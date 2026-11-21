@@ -1,0 +1,4 @@
+; LIBRARY name comes from CMake OUTPUT_NAME (ambxrt)
+
+EXPORTS
+    amBXCreateInterface @1

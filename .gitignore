@@ -101,8 +101,12 @@ integrations/**/run/
 # Game-wrapper vendor shim CMake out-of-tree builds
 tools/game_wrappers/razer/chroma_shim/build/
 tools/game_wrappers/razer/chroma_shim/build32/
+tools/game_wrappers/ambx/ambx_shim/build/
+tools/game_wrappers/ambx/ambx_shim/build32/
 tools/game_wrappers/*/shim/build/
 tools/game_wrappers/*/shim/build32/
+tools/game_wrappers/ambx/_ref/
+tools/game_wrappers/ambx/_stage_*/
 
 # Local Steam ∩ Chroma shortlists (personal library dump)
 tools/game_wrappers/razer/owned_chroma_candidates.txt

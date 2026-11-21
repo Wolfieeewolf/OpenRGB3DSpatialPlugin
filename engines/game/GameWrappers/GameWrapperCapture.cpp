@@ -88,12 +88,62 @@ static void ControllerLocalUv01(const ControllerTransform* ctrl,
     }
 }
 
+/** amBX cube on the wire: 9×3 = Top/Mid/Bot strata × 3×3 compass (N at top of each stratum). */
+static bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample)
+{
+    return sample.has_grid && sample.grid_rows == 9 && sample.grid_cols == 3;
+}
+
+static void ReadGridCell(const GameLightingBridge::DeviceSample& sample,
+                         int row,
+                         int col,
+                         float& out_r,
+                         float& out_g,
+                         float& out_b)
+{
+    const int rows = (int)sample.grid_rows;
+    const int cols = (int)sample.grid_cols;
+    row = std::clamp(row, 0, rows - 1);
+    col = std::clamp(col, 0, cols - 1);
+    const std::size_t off = ((std::size_t)row * (std::size_t)cols + (std::size_t)col) * 3u;
+    out_r = sample.grid_rgb[off + 0] / 255.0f;
+    out_g = sample.grid_rgb[off + 1] / 255.0f;
+    out_b = sample.grid_rgb[off + 2] / 255.0f;
+}
+
+/** Brightest non-black cell — wash / failsafe when UV lands on an empty cube slot. */
+static bool SampleAmbxCubeAnyLit(const GameLightingBridge::DeviceSample& sample,
+                                 float& out_r,
+                                 float& out_g,
+                                 float& out_b)
+{
+    float best = -1.f;
+    out_r = out_g = out_b = 0.f;
+    for(int i = 0; i < 27; ++i)
+    {
+        const float r = sample.grid_rgb[(size_t)i * 3u + 0] / 255.0f;
+        const float g = sample.grid_rgb[(size_t)i * 3u + 1] / 255.0f;
+        const float b = sample.grid_rgb[(size_t)i * 3u + 2] / 255.0f;
+        const float lum = r + g + b;
+        if(lum > best)
+        {
+            best = lum;
+            out_r = r;
+            out_g = g;
+            out_b = b;
+        }
+    }
+    return best > 0.02f;
+}
+
 static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
                               float u01,
                               float v01,
                               float& out_r,
                               float& out_g,
-                              float& out_b)
+                              float& out_b,
+                              float depth01 = 0.5f,
+                              bool flatten_ambx_heights = false)
 {
     if(!sample.has_grid || sample.grid_rows == 0 || sample.grid_cols == 0)
     {
@@ -107,6 +157,54 @@ static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
     const int cols = (int)sample.grid_cols;
     const float u = std::clamp(u01, 0.0f, 1.0f);
     const float v = std::clamp(v01, 0.0f, 1.0f);
+    const float d = std::clamp(depth01, 0.0f, 1.0f);
+
+    if(IsAmbxCubeGrid(sample))
+    {
+        /* u = west→east, d = south→north within a 3×3 stratum. */
+        const int compass_row = std::clamp((int)std::lround((1.0f - d) * 2.0f), 0, 2);
+        const int col = std::clamp((int)std::lround(u * 2.0f), 0, 2);
+        if(flatten_ambx_heights)
+        {
+            /* Peripheral / 2D UV: max-blend Top+Mid+Bot at this compass cell. */
+            out_r = out_g = out_b = 0.f;
+            for(int layer = 0; layer < 3; ++layer)
+            {
+                float r, g, b;
+                ReadGridCell(sample, layer * 3 + compass_row, col, r, g, b);
+                out_r = std::max(out_r, r);
+                out_g = std::max(out_g, g);
+                out_b = std::max(out_b, b);
+            }
+            if(out_r + out_g + out_b < 0.02f)
+            {
+                SampleAmbxCubeAnyLit(sample, out_r, out_g, out_b);
+            }
+            return;
+        }
+
+        /* Spatial: v = height (0 floor → 1 ceiling) → stratum 2 Bottom … 0 Top. */
+        const int layer = std::clamp((int)std::lround((1.0f - v) * 2.0f), 0, 2);
+        ReadGridCell(sample, layer * 3 + compass_row, col, out_r, out_g, out_b);
+        if(out_r + out_g + out_b < 0.02f)
+        {
+            /* Same compass, any height, then any lit cell. */
+            out_r = out_g = out_b = 0.f;
+            for(int L = 0; L < 3; ++L)
+            {
+                float r, g, b;
+                ReadGridCell(sample, L * 3 + compass_row, col, r, g, b);
+                out_r = std::max(out_r, r);
+                out_g = std::max(out_g, g);
+                out_b = std::max(out_b, b);
+            }
+            if(out_r + out_g + out_b < 0.02f)
+            {
+                SampleAmbxCubeAnyLit(sample, out_r, out_g, out_b);
+            }
+        }
+        return;
+    }
 
     int col = (int)std::lround(u * (float)(cols - 1));
     int row = 0;
@@ -116,11 +214,7 @@ static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
     }
     col = std::clamp(col, 0, cols - 1);
     row = std::clamp(row, 0, rows - 1);
-
-    const std::size_t off = ((std::size_t)row * (std::size_t)cols + (std::size_t)col) * 3u;
-    out_r = sample.grid_rgb[off + 0] / 255.0f;
-    out_g = sample.grid_rgb[off + 1] / 255.0f;
-    out_b = sample.grid_rgb[off + 2] / 255.0f;
+    ReadGridCell(sample, row, col, out_r, out_g, out_b);
 }
 
 } // namespace
@@ -353,6 +447,7 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
 
     const float x01 = NormalizeGridAxis01(grid_x, grid.min_x, grid.max_x);
     const float y01 = SampleStratumYNorm01(grid_y, grid, Vector3D{origin_x, origin_y, origin_z});
+    const float z01 = NormalizeGridAxis01(grid_z, grid.min_z, grid.max_z);
 
     RGBColor out = 0;
     bool any = false;
@@ -376,7 +471,14 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
             if(candidate == 0 && sample.has_grid)
             {
                 float wr, wg, wb;
-                SampleDeviceColor(sample, 0.5f, 0.5f, wr, wg, wb);
+                if(IsAmbxCubeGrid(sample))
+                {
+                    SampleAmbxCubeAnyLit(sample, wr, wg, wb);
+                }
+                else
+                {
+                    SampleDeviceColor(sample, 0.5f, 0.5f, wr, wg, wb);
+                }
                 candidate = MakeRgb(wr, wg, wb);
             }
             if(candidate != 0 || !have_wash)
@@ -419,14 +521,26 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
 
         float sample_u = local_u;
         float sample_v = local_v;
+        float sample_d = 0.5f;
+        bool flatten_heights = false;
         if(hit_spatial)
         {
             sample_u = x01;
             sample_v = y01;
+            sample_d = z01;
+        }
+        else if(IsAmbxCubeGrid(sample))
+        {
+            /* Keyboard etc.: compass on device UV; max-blend heights so Top-only
+               lights still show (Test Tool often uses a single height). */
+            sample_u = local_u;
+            sample_v = 0.5f;
+            sample_d = local_v;
+            flatten_heights = true;
         }
 
         float r, g, b;
-        SampleDeviceColor(sample, sample_u, sample_v, r, g, b);
+        SampleDeviceColor(sample, sample_u, sample_v, r, g, b, sample_d, flatten_heights);
         const RGBColor c = MakeRgb(r, g, b);
         if(!any)
         {
