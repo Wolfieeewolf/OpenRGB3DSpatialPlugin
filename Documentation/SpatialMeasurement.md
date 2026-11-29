@@ -91,7 +91,7 @@ Plugin UI knobs for Room Ambilight quality: **cubemap face size**, **texture UV 
 Plugin (`MinecraftGame::ComputeRoomToWorldScale`):
 
 ```
-blocks_per_m     = from mod telemetry (config `blocksPerMeter`, default 4)
+blocks_per_m     = from mod telemetry (config `blocksPerMeter`, default 1: the game's 1 block = 1 m)
 mm_per_block     = 1000 / blocks_per_m
 grid_units_per_block = mm_per_block / grid_scale_mm
 room_to_world_scale  = 1 / grid_units_per_block   // blocks per grid unit
@@ -110,9 +110,14 @@ Cubemap LED rays use `mapLocalDirToWorldTarget` (eye + PlayerLocal direction × 
 
 **Sanity check (typical setup):**
 
-- `grid_scale_mm = 10`, `blocks_per_m = 4` → `mm_per_block = 250`
-- `grid_units_per_block = 25` → `scale = 0.04` blocks/grid unit
-- One grid unit = 10 mm ≈ 0.04 blocks → 250 mm/block ✓
+- `grid_scale_mm = 10`, `blocks_per_m = 1` → `mm_per_block = 1000`
+- `grid_units_per_block = 100` → `scale = 0.01` blocks/grid unit
+- One grid unit = 10 mm = 0.01 blocks → 1000 mm/block ✓
+
+Rays start at the character's eyes: the effect origin (reference point) is your eyes in the room, so
+every room offset from it is the same offset from the character's eyes. They reach the room walls, or the plugin's
+**View distance** (blocks, config reserved[20..23]) if further. A ray that hits nothing takes the game's
+sky colour when it aims up under open sky; otherwise it stays black.
 
 If this chain is wrong anywhere, alignment drifts uniformly (scale) or along one axis (origin / standing spot).
 

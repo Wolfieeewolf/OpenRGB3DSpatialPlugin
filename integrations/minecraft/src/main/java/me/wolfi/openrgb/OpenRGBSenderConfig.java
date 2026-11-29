@@ -24,7 +24,10 @@ public final class OpenRGBSenderConfig
     public boolean enabled = true;
     public String host = "127.0.0.1";
     public int port = 9876;
-    public float blocksPerMeter = 4.0f;
+    /** Minecraft's own scale: 1 block = 1 m (true 1:1 with the room). */
+    public float blocksPerMeter = 1.0f;
+    /** 2 = blocksPerMeter defaults to 1:1 (older files had 4, which squashed heights 4x). */
+    public int configVersion = 0;
     /** Room Ambilight: sparse LED cubemap SHM frames (important texels only). */
     public boolean sendRoomSampleFrames = true;
     /** Client ticks between telemetry batches (1 = 20 Hz at 20 tps; room samples always run every tick). */
@@ -47,9 +50,11 @@ public final class OpenRGBSenderConfig
         Path path = configPath();
         if(!Files.isRegularFile(path))
         {
+            configVersion = 2;
             clamp();
             return;
         }
+        boolean migrated = false;
         try(Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8))
         {
             OpenRGBSenderConfig loaded = GSON.fromJson(reader, OpenRGBSenderConfig.class);
@@ -59,6 +64,13 @@ public final class OpenRGBSenderConfig
                 host = loaded.host != null ? loaded.host : host;
                 port = loaded.port;
                 blocksPerMeter = loaded.blocksPerMeter;
+                if(loaded.configVersion < 2)
+                {
+                    /* Older default was 4 blocks per metre; the game's scale is 1 block = 1 m. */
+                    blocksPerMeter = 1.0f;
+                    migrated = true;
+                }
+                configVersion = 2;
                 sendRoomSampleFrames = loaded.sendRoomSampleFrames;
                 telemetryTickDivisor = loaded.telemetryTickDivisor > 0 ? loaded.telemetryTickDivisor : 1;
                 if(loaded.roomSampleSendInterval > 0)
@@ -72,6 +84,10 @@ public final class OpenRGBSenderConfig
             LOGGER.warn("Failed to load OpenRGB sender config from {}: {}", path, e.toString());
         }
         clamp();
+        if(migrated)
+        {
+            save();
+        }
     }
 
     public void save()

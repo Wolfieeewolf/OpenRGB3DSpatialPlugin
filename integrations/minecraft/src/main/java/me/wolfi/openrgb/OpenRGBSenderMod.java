@@ -82,7 +82,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
     private static final long CLIENT_TICK_WORK_BUDGET_NS = 6_000_000L;
     /** Only skip a tick after a clear whole-frame hitch. */
     private static final long ROOM_SAMPLE_SOFT_HITCH_NS = 8_000_000L;
-    private static final double ENTITY_PROBE_RADIUS_MAX = 28.0;
+    private static final double ENTITY_PROBE_RADIUS_MAX = 64.0;
     private static final ThreadLocal<int[]> ROOM_CELL_SCRATCH = ThreadLocal.withInitial(() -> new int[4]);
     private static final ThreadLocal<int[]> ROOM_ACCUM_SCRATCH = ThreadLocal.withInitial(() -> new int[4]);
     private static final ThreadLocal<int[]> ROOM_LAYER_SCRATCH = ThreadLocal.withInitial(() -> new int[4]);
@@ -608,10 +608,11 @@ public class OpenRGBSenderMod implements ClientModInitializer
      * Viewport ray with layered compositing: UV block texels, cutouts (plants/fire/glass),
      * entities (mobs/drops), water, and light blocks blend front-to-back.
      */
-    private static void sampleRoomCellAtWorldTarget(Level world, LocalPlayer player, Vec3 target, int[] out)
+    private static void sampleRoomCellAtWorldTarget(RoomSampleConfigReader.Config cfg, Level world, LocalPlayer player,
+                                                    Vec3 target, int[] out)
     {
         BlockUvTexelSampler.beginRay();
-        final Vec3 eye = player.getEyePosition();
+        final Vec3 eye = RoomSampleWorldMapper.rayOrigin(cfg, player);
         final int[] accum = ROOM_ACCUM_SCRATCH.get();
         final int[] layer = ROOM_LAYER_SCRATCH.get();
         final int[] immersion = ROOM_IMMERSION_SCRATCH.get();
@@ -799,8 +800,8 @@ public class OpenRGBSenderMod implements ClientModInitializer
     }
 
     /**
-     * Sky only on empty rays that aim upward. Eye-level / horizontal misses (forest gaps,
-     * horizon through foliage) stay dark so desk/monitor-back LEDs don't turn sky-blue.
+     * Empty rays aiming up under open sky get the game's sky for that direction. Level or downward
+     * misses, and anything under a roof or underground, stay black.
      */
     /* Just above the horizon: an empty ray pointing up sees sky (below it, far terrain / fog). */
     private static final float SKY_FILL_MIN_LOCAL_UP = 0.05f;
@@ -818,6 +819,8 @@ public class OpenRGBSenderMod implements ClientModInitializer
         {
             return;
         }
+        /* Level or downward and nothing hit within reach: stays black (the user's choice; fog
+           washed the room white). */
         if(localUp < SKY_FILL_MIN_LOCAL_UP)
         {
             return;
@@ -902,9 +905,9 @@ public class OpenRGBSenderMod implements ClientModInitializer
         final int[] cell = ROOM_CELL_SCRATCH.get();
         final float[] localDir = ROOM_CUBEMAP_DIR.get();
         final AtmosphereSampler.Frame atmosphere = AtmosphereSampler.captureFrame(world);
-        final Vec3 eye = player.getEyePosition();
-        final double probeRadius = Math.max(12.0,
-                Math.min(ENTITY_PROBE_RADIUS_MAX, RoomSampleWorldMapper.roomHalfDiagonalBlocks(cfg) + 4.0));
+        final Vec3 eye = RoomSampleWorldMapper.rayOrigin(cfg, player);
+        final double probeRadius = Math.max(12.0, Math.min(ENTITY_PROBE_RADIUS_MAX,
+                Math.max(RoomSampleWorldMapper.roomHalfDiagonalBlocks(cfg) + 4.0, cfg.viewDistance + 2.0)));
 
         if(roomSampleClearedForConfigId != cfg.configId)
         {
@@ -1101,7 +1104,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
                 cfg, localDir[0], localDir[1], localDir[2]);
         final Vec3 target = RoomSampleWorldMapper.mapLocalDirToWorldTarget(
                 cfg, player, localDir[0], localDir[1], localDir[2], range);
-        sampleRoomCellAtWorldTarget(world, player, target, cell);
+        sampleRoomCellAtWorldTarget(cfg, world, player, target, cell);
         maybeFillOutdoorSky(cfg, world, eye, target, atmosphere, localDir[1], cell);
         final int rgbaIndex = compactIndex * 4;
         rgba[rgbaIndex] = (byte)cell[0];

@@ -32,6 +32,8 @@ final class RoomSampleConfigReader
     static final int OPT_SCREEN_CAPTURE = 1;
     /** Picture width before read-back (uint32; 0 from older plugins = default). */
     static final int SCREEN_WIDTH_OFFSET = 108;
+    /** How far LED rays look, in blocks (uint32; 0 from older plugins = to the room walls only). */
+    static final int VIEW_DISTANCE_OFFSET = 112;
 
 
     static final class Config
@@ -60,6 +62,8 @@ final class RoomSampleConfigReader
         int options;
         float screenEdge = 0.15f;
         int screenWidth = 320;
+        /** Blocks; rays look at least this far (0 = to the room walls only). */
+        float viewDistance;
 
         boolean screenCapture()
         {
@@ -177,6 +181,8 @@ final class RoomSampleConfigReader
         cfg.screenEdge = Float.isFinite(edge) ? Math.max(0.0f, Math.min(0.5f, edge)) : 0.15f;
         final int sw = ByteBuffer.wrap(bytes, SCREEN_WIDTH_OFFSET, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
         cfg.screenWidth = sw <= 0 ? 320 : Math.max(64, Math.min(1280, sw));
+        final int vd = ByteBuffer.wrap(bytes, VIEW_DISTANCE_OFFSET, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        cfg.viewDistance = Math.max(0, Math.min(64, vd));
 
         if((cfg.flags & FLAG_IMPORTANT_CELLS) != 0 && bytes.length > HEADER_BYTES)
         {

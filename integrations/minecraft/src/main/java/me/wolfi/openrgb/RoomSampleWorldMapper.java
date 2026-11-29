@@ -30,9 +30,16 @@ final class RoomSampleWorldMapper
     }
 
     /**
-     * Maps a room-grid sample to a world target. Anchor is the player eye position so room offsets
-     * align with plugin reference points (eye height), not feet.
+     * Where LED rays start: the character's eyes. The plugin's reference point (the effect origin)
+     * is your eyes in the room, so room offsets from it are offsets from the character's eyes,
+     * 1 block = 1 m (crouching, swimming and so on move the eyes, as in the game).
      */
+    static Vec3 rayOrigin(RoomSampleConfigReader.Config cfg, LocalPlayer player)
+    {
+        return player.getEyePosition();
+    }
+
+    /** Maps a room-grid sample to a world target, from the ray origin (see rayOrigin). */
     static Vec3 mapRoomToWorldTarget(RoomSampleConfigReader.Config cfg, LocalPlayer player, float roomX, float roomY, float roomZ)
     {
         final float scale = Math.max(0.005f, Math.min(0.80f, cfg.roomToWorldScale));
@@ -51,9 +58,10 @@ final class RoomSampleWorldMapper
         }
 
         final Basis basis = buildHorizontalBasis(player);
-        final double ax = player.getX();
-        final double ay = player.getEyeY();
-        final double az = player.getZ();
+        final Vec3 origin = rayOrigin(cfg, player);
+        final double ax = origin.x;
+        final double ay = origin.y;
+        final double az = origin.z;
 
         final double wx = ax + rightBlocks * basis.rightX + upBlocks * basis.upX + forwardBlocks * basis.forwardX;
         final double wy = ay + rightBlocks * basis.rightY + upBlocks * basis.upY + forwardBlocks * basis.forwardY;
@@ -62,7 +70,7 @@ final class RoomSampleWorldMapper
     }
 
     /**
-     * Eye + player-local direction (right, up, forward) scaled by range — used for cubemap rays.
+     * Ray origin + player-local direction (right, up, forward) scaled by range — used for cubemap rays.
      * Local axes match OpenGL-style player frame: +X right, +Y up, +Z look-forward (horizontal).
      * Minecraft world: +X east, +Y up, +Z south; yaw 0 faces south (+Z).
      */
@@ -74,7 +82,7 @@ final class RoomSampleWorldMapper
                                          double range)
     {
         final Basis basis = buildHorizontalBasis(player);
-        final Vec3 eye = player.getEyePosition();
+        final Vec3 eye = rayOrigin(cfg, player);
         final double wx = eye.x + range * (localRight * basis.rightX + localUp * basis.upX + localForward * basis.forwardX);
         final double wy = eye.y + range * (localRight * basis.rightY + localUp * basis.upY + localForward * basis.forwardY);
         final double wz = eye.z + range * (localRight * basis.rightZ + localUp * basis.upZ + localForward * basis.forwardZ);
@@ -82,8 +90,8 @@ final class RoomSampleWorldMapper
     }
 
     /**
-     * Distance in blocks from the effect origin to the published room AABB along a local direction.
-     * Cubemap rays stop here so we never sample beyond the physical room grid.
+     * How far an LED ray looks, in blocks: to the room's walls along that direction, or the view
+     * distance from the plugin if that is further (so trees and hills past the walls still show).
      */
     static double roomRayRangeBlocks(RoomSampleConfigReader.Config cfg,
                                      float localRight,
@@ -143,7 +151,7 @@ final class RoomSampleWorldMapper
             final double hz = Math.max(Math.abs(minF), Math.abs(maxF));
             tExit = Math.sqrt(hx * hx + hy * hy + hz * hz);
         }
-        return Math.max(0.5, tExit + 0.35);
+        return Math.max(Math.max(0.5, tExit + 0.35), cfg.viewDistance);
     }
 
     /** Half-diagonal of the room in blocks — upper bound for entity probe radius. */

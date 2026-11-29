@@ -42,6 +42,8 @@ struct Settings
     float room_ambilight_screen_edge = 0.15f;
     /** Width the game picture is shrunk to before it is read back (64..1280). */
     int room_ambilight_screen_width = 320;
+    /** How far LED rays look in blocks (1 block = 1 m); 0 = to the room walls only. */
+    int room_ambilight_view_distance = 16;
     float damage_flash_strength = 1.0f;
     bool health_per_heart_strip = false;
     bool health_per_heart_indexed = false;

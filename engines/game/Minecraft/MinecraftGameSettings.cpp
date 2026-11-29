@@ -43,6 +43,7 @@ void SettingsToJson(const Settings& s, nlohmann::json& j)
     put_bool(j, "room_ambilight_screen_capture", s.room_ambilight_screen_capture);
     put_f(j, "room_ambilight_screen_edge", s.room_ambilight_screen_edge);
     put_i(j, "room_ambilight_screen_width", s.room_ambilight_screen_width);
+    put_i(j, "room_ambilight_view_distance", s.room_ambilight_view_distance);
     put_f(j, "damage_flash_strength", s.damage_flash_strength);
     put_bool(j, "health_per_heart_strip", s.health_per_heart_strip);
     put_bool(j, "health_per_heart_indexed", s.health_per_heart_indexed);
@@ -69,6 +70,7 @@ void SettingsFromJson(const nlohmann::json& j, Settings& s)
     s.room_ambilight_screen_capture = get_bool(j, "room_ambilight_screen_capture", s.room_ambilight_screen_capture);
     s.room_ambilight_screen_edge = std::clamp(get_f(j, "room_ambilight_screen_edge", s.room_ambilight_screen_edge), 0.0f, 0.5f);
     s.room_ambilight_screen_width = std::clamp(get_i(j, "room_ambilight_screen_width", s.room_ambilight_screen_width), 64, 1280);
+    s.room_ambilight_view_distance = std::clamp(get_i(j, "room_ambilight_view_distance", s.room_ambilight_view_distance), 0, 64);
     s.room_ambilight_texture_uv_dim = get_i(j, "room_ambilight_texture_uv_dim", s.room_ambilight_texture_uv_dim);
     s.damage_flash_strength = get_f(j, "damage_flash_strength", s.damage_flash_strength);
     s.health_per_heart_strip = get_bool(j, "health_per_heart_strip", s.health_per_heart_strip);

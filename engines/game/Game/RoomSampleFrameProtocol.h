@@ -67,6 +67,9 @@ constexpr std::size_t kReservedOptionsOffset = 8;
 constexpr std::size_t kReservedScreenEdgeOffset = 12;
 /** uint32: width in pixels the game picture is shrunk to before read-back (0 = mod default). */
 constexpr std::size_t kReservedScreenWidthOffset = 16;
+/** reserved[20..23]: how far LED rays look, in blocks (uint32; 0 = to the room walls only). */
+constexpr std::size_t kReservedViewDistanceOffset = 20;
+constexpr int kViewDistanceMax = 64;
 constexpr int kScreenWidthMin = 64;
 constexpr int kScreenWidthMax = 1280;
 /** Front LEDs from the game's rendered picture (where an LED's direction is on screen). */

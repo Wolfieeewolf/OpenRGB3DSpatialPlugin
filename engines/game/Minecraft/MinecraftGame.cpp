@@ -691,6 +691,18 @@ QWidget* CreateSettingsWidget(QWidget* parent,
         }
         AddSliderRow(room_layout,
                      panel,
+                     QStringLiteral("View distance"),
+                     0,
+                     64,
+                     std::clamp(s.room_ambilight_view_distance, 0, 64),
+                     [&s](int x) { s.room_ambilight_view_distance = std::clamp(x, 0, 64); },
+                     [](int x) { return x == 0 ? QStringLiteral("Room only") : QStringLiteral("%1 blocks").arg(x); },
+                     QStringLiteral("How far the LED rays look (1 block = 1 m). The room is 1:1 with the game, so "
+                                    "without this the rays stop at your walls; further shows trees and hills past "
+                                    "them. Rays stop at the first solid block, so most stay short: up to about 16 "
+                                    "costs about the same as before."));
+        AddSliderRow(room_layout,
+                     panel,
                      QStringLiteral("Cubemap face size"),
                      32,
                      512,

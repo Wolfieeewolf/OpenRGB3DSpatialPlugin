@@ -341,6 +341,10 @@ void PublishIfNeeded(const GridContext3D& grid,
                                                              RoomSampleFrameProtocol::kScreenWidthMin,
                                                              RoomSampleFrameProtocol::kScreenWidthMax);
     std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedScreenWidthOffset, &screen_w, sizeof(screen_w));
+    const std::uint32_t view_distance = (std::uint32_t)std::clamp(settings.room_ambilight_view_distance,
+                                                                  0,
+                                                                  RoomSampleFrameProtocol::kViewDistanceMax);
+    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedViewDistanceOffset, &view_distance, sizeof(view_distance));
 
     std::vector<std::uint32_t> important_cells;
     BuildImportantCubemapTexels(hdr, led_xyz, important_cells);
