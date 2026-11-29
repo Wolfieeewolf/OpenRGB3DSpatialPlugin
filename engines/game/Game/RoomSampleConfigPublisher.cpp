@@ -371,9 +371,15 @@ void PublishIfNeeded(const GridContext3D& grid,
     hdr.sequence = 2;
     WriteConfigFile(hdr, important_cells);
 
-    g_last_config = hdr;
-    g_has_last_config = true;
-    g_last_important_cells = std::move(important_cells);
+    std::size_t mapped_texels = 0;
+    {
+        /* Read from the poll / UDP threads and the status card too. */
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_last_config = hdr;
+        g_has_last_config = true;
+        g_last_important_cells = std::move(important_cells);
+        mapped_texels = g_last_important_cells.size();
+    }
 
     if(config_changed)
     {
@@ -388,8 +394,8 @@ void PublishIfNeeded(const GridContext3D& grid,
                  span_y,
                  span_z,
                  led_xyz.size() / 3u,
-                 g_last_important_cells.size());
-        if(led_xyz.size() / 3u > g_last_important_cells.size())
+                 mapped_texels);
+        if(led_xyz.size() / 3u > mapped_texels)
         {
             LOG_INFO("[3DSpatial] room config: layout LEDs exceed unique mapped texels — "
                      "dense wallpaper rows share neighbours (cap %u)",
@@ -403,6 +409,7 @@ void PublishIfNeeded(const GridContext3D& grid,
 
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)
 {
+    std::lock_guard<std::mutex> lock(g_mu);
     if(!g_has_last_config)
     {
         return false;
@@ -411,8 +418,9 @@ bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)
     return (out.flags & RoomSampleFrameProtocol::kFlagEnabled) != 0;
 }
 
-const std::vector<std::uint32_t>& GetLastImportantCells()
+std::vector<std::uint32_t> GetLastImportantCells()
 {
+    std::lock_guard<std::mutex> lock(g_mu);
     return g_last_important_cells;
 }
 
@@ -426,6 +434,7 @@ void Disable()
     hdr.sequence = 1;
     hdr.flags = 0;
     WriteConfigFile(hdr, {});
+    std::lock_guard<std::mutex> lock(g_mu);
     g_has_last_config = false;
     g_last_important_cells.clear();
 }

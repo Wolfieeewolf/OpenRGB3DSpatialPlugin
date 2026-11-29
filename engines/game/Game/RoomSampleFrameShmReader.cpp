@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstring>
 #include <cstddef>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -35,9 +36,48 @@ static unsigned long long NowMs()
 }
 
 #ifdef _WIN32
-static bool ReadMappedOrFileBytes(const std::wstring& path, std::vector<unsigned char>& out_bytes)
+/* The mod's frame file stays mapped between calls (it is 8 MiB; the frame in it is a few KB).
+   Reopened when it cannot be read, or when no new frame has shown up for a while (the mod may
+   have recreated the file). */
+struct FrameMapping
 {
-    out_bytes.clear();
+    HANDLE file = INVALID_HANDLE_VALUE;
+    HANDLE mapping = nullptr;
+    const unsigned char* view = nullptr;
+    std::size_t size = 0;
+    unsigned long long opened_ms = 0;
+    unsigned long long last_attempt_ms = 0;
+};
+
+static void CloseFrameMapping(FrameMapping& m)
+{
+    if(m.view)
+    {
+        UnmapViewOfFile(m.view);
+    }
+    if(m.mapping)
+    {
+        CloseHandle(m.mapping);
+    }
+    if(m.file != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(m.file);
+    }
+    m = FrameMapping{};
+}
+
+static bool EnsureFrameMapping(FrameMapping& m, unsigned long long now)
+{
+    if(m.view)
+    {
+        return true;
+    }
+    if(now - m.last_attempt_ms < 500ULL)
+    {
+        return false; /* do not hammer the file system while the game is not running */
+    }
+    m.last_attempt_ms = now;
+    const std::wstring path = RoomSampleShmPaths::FrameFilePathW();
     HANDLE file = CreateFileW(path.c_str(),
                               GENERIC_READ,
                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -49,50 +89,89 @@ static bool ReadMappedOrFileBytes(const std::wstring& path, std::vector<unsigned
     {
         return false;
     }
-
     LARGE_INTEGER file_size{};
-    if(!GetFileSizeEx(file, &file_size) ||
-       file_size.QuadPart < (LONGLONG)RoomSampleFrameProtocol::kFrameHeaderBytes)
+    if(!GetFileSizeEx(file, &file_size) || file_size.QuadPart < (LONGLONG)RoomSampleFrameProtocol::kFrameHeaderBytes)
     {
         CloseHandle(file);
         return false;
     }
-
-    const DWORD to_read =
-        (DWORD)std::min<std::int64_t>(file_size.QuadPart, (std::int64_t)RoomSampleFrameProtocol::kShmTotalBytes);
-
-    // Prefer section mapping of the shared frame file (matches Java MappedByteBuffer writer).
+    const std::size_t size =
+        (std::size_t)std::min<std::int64_t>(file_size.QuadPart, (std::int64_t)RoomSampleFrameProtocol::kShmTotalBytes);
     HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-    if(mapping != nullptr)
+    if(mapping == nullptr)
     {
-        void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, to_read);
-        if(view != nullptr)
-        {
-            out_bytes.resize(to_read);
-            std::memcpy(out_bytes.data(), view, to_read);
-            UnmapViewOfFile(view);
-            CloseHandle(mapping);
-            CloseHandle(file);
-            return true;
-        }
+        CloseHandle(file);
+        return false;
+    }
+    void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, size);
+    if(view == nullptr)
+    {
         CloseHandle(mapping);
+        CloseHandle(file);
+        return false;
     }
-
-    out_bytes.resize(to_read);
-    DWORD read_total = 0;
-    while(read_total < to_read)
-    {
-        DWORD chunk = 0;
-        if(!ReadFile(file, out_bytes.data() + read_total, to_read - read_total, &chunk, nullptr) || chunk == 0)
-        {
-            CloseHandle(file);
-            out_bytes.clear();
-            return false;
-        }
-        read_total += chunk;
-    }
-    CloseHandle(file);
+    m.file = file;
+    m.mapping = mapping;
+    m.view = static_cast<const unsigned char*>(view);
+    m.size = size;
+    m.opened_ms = now;
     return true;
+}
+
+enum class FrameRead
+{
+    NewFrame,  /* out_bytes holds header + payload */
+    Unchanged, /* same frame as last time */
+    Busy,      /* the writer kept the frame locked; try next time */
+    Invalid    /* not a frame file (any more): map it again */
+};
+
+/* Header first (seqlock); if it names a frame other than last_frame_id, copy just the header and
+   its payload, then check the writer did not move meanwhile. */
+static FrameRead ReadNewFrameBytes(FrameMapping& m, std::uint32_t last_frame_id, std::vector<unsigned char>& out_bytes)
+{
+    using RoomSampleFrameProtocol::FrameHeader;
+    out_bytes.clear();
+    const volatile std::uint32_t* seq_ptr =
+        reinterpret_cast<const volatile std::uint32_t*>(m.view + offsetof(FrameHeader, sequence));
+    for(int attempt = 0; attempt < 8; ++attempt)
+    {
+        const std::uint32_t seq1 = *seq_ptr;
+        if(seq1 & 1u)
+        {
+            std::this_thread::yield();
+            continue;
+        }
+        FrameHeader hdr{};
+        std::memcpy(&hdr, m.view, sizeof(hdr));
+        if(hdr.magic != RoomSampleFrameProtocol::kFrameMagic)
+        {
+            return *seq_ptr == seq1 ? FrameRead::Invalid : FrameRead::Busy;
+        }
+        if(hdr.frame_id == last_frame_id)
+        {
+            if(*seq_ptr == seq1)
+            {
+                return FrameRead::Unchanged;
+            }
+            continue;
+        }
+        std::size_t total = sizeof(hdr);
+        if(hdr.header_bytes == RoomSampleFrameProtocol::kFrameHeaderBytes &&
+           (std::size_t)hdr.header_bytes + hdr.rgba_stored_size <= m.size)
+        {
+            total = (std::size_t)hdr.header_bytes + hdr.rgba_stored_size;
+        }
+        out_bytes.resize(total);
+        std::memcpy(out_bytes.data(), m.view, total);
+        if(*seq_ptr == seq1)
+        {
+            return FrameRead::NewFrame;
+        }
+        std::this_thread::yield();
+    }
+    out_bytes.clear();
+    return FrameRead::Busy;
 }
 #else
 /* The mod maps the same file; a plain read sees its writes through the page cache. Reads only
@@ -151,7 +230,7 @@ static bool PeekFrameId(const unsigned char* base, std::size_t view_size, std::u
         seq1 = *reinterpret_cast<const std::uint32_t*>(base + offsetof(RoomSampleFrameProtocol::FrameHeader, sequence));
         if(seq1 & 1u)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::yield();
             continue;
         }
         std::memcpy(&hdr, base, sizeof(RoomSampleFrameProtocol::FrameHeader));
@@ -165,7 +244,7 @@ static bool PeekFrameId(const unsigned char* base, std::size_t view_size, std::u
             frame_id_out = hdr.frame_id;
             return true;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::yield();
     }
     return false;
 }
@@ -191,7 +270,7 @@ static bool ReadSnapshot(const unsigned char* base,
         seq1 = *reinterpret_cast<const std::uint32_t*>(base + offsetof(RoomSampleFrameProtocol::FrameHeader, sequence));
         if(seq1 & 1u)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::yield();
             continue;
         }
         std::memcpy(&hdr, base, sizeof(RoomSampleFrameProtocol::FrameHeader));
@@ -201,7 +280,7 @@ static bool ReadSnapshot(const unsigned char* base,
             hdr_ok = true;
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::yield();
     }
 
     if(!hdr_ok)
@@ -302,6 +381,15 @@ static bool ReadSnapshot(const unsigned char* base,
 }
 }
 
+namespace
+{
+/* Shared by the poll thread, the UDP thread and the UI thread: each frame is read and applied once. */
+std::mutex g_reader_mu;
+#ifdef _WIN32
+FrameMapping g_mapping;
+#endif
+}
+
 RoomSampleFrameShmReader::RoomSampleFrameShmReader() = default;
 
 RoomSampleFrameShmReader::~RoomSampleFrameShmReader()
@@ -328,28 +416,58 @@ void RoomSampleFrameShmReader::Stop()
     {
         thread_.join();
     }
+#ifdef _WIN32
+    /* Let go of the file so the mod can resize or recreate it. */
+    std::lock_guard<std::mutex> lock(g_reader_mu);
+    CloseFrameMapping(g_mapping);
+#endif
 }
 
 bool RoomSampleFrameShmReader::TryApplyLatest()
 {
-    static thread_local std::uint32_t last_applied_frame_id = 0;
-    static thread_local int last_size_x = -1;
-    static thread_local int last_size_y = -1;
-    static thread_local int last_size_z = -1;
-    static thread_local unsigned long long last_fail_log_ms = 0;
-    static thread_local unsigned long long last_missing_log_ms = 0;
+    std::lock_guard<std::mutex> lock(g_reader_mu);
+    static std::uint32_t last_applied_frame_id = 0;
+    static int last_size_x = -1;
+    static int last_size_y = -1;
+    static int last_size_z = -1;
+    static unsigned long long last_fail_log_ms = 0;
+    static unsigned long long last_missing_log_ms = 0;
+    static unsigned long long last_new_frame_ms = 0;
+    static std::vector<unsigned char> file_bytes;
+    static std::vector<unsigned char> rgba;
+    static std::vector<std::uint32_t> flats;
 
+    const unsigned long long now = NowMs();
 #ifdef _WIN32
-    const std::wstring path = RoomSampleShmPaths::FrameFilePathW();
+    FrameMapping& mapping = g_mapping;
+    /* No new frame for 3 s: the mod may have recreated the file; map it again. */
+    if(mapping.view && now - std::max(last_new_frame_ms, mapping.opened_ms) > 3000ULL)
+    {
+        CloseFrameMapping(mapping);
+    }
+    if(!EnsureFrameMapping(mapping, now))
+    {
+        if(now - last_missing_log_ms > 15000ULL)
+        {
+            last_missing_log_ms = now;
+            LOG_INFO("[3DSpatial] waiting for room sample SHM file from Minecraft mod");
+        }
+        return false;
+    }
+    const FrameRead read = ReadNewFrameBytes(mapping, last_applied_frame_id, file_bytes);
+    if(read == FrameRead::Invalid)
+    {
+        CloseFrameMapping(mapping);
+        return false;
+    }
+    if(read != FrameRead::NewFrame)
+    {
+        return false; /* unchanged, or the writer is mid-frame: next call */
+    }
 #else
     const std::string path = RoomSampleShmPaths::FrameFilePath();
-#endif
-    static thread_local std::vector<unsigned char> file_bytes;
-    static thread_local std::vector<unsigned char> rgba;
-    static thread_local std::vector<std::uint32_t> flats;
     if(!ReadMappedOrFileBytes(path, file_bytes))
     {
-        const unsigned long long now = NowMs();
         if(now - last_missing_log_ms > 15000ULL)
         {
             last_missing_log_ms = now;
@@ -364,11 +482,11 @@ bool RoomSampleFrameShmReader::TryApplyLatest()
     {
         return false;
     }
+#endif
 
     RoomSampleFrameProtocol::FrameHeader hdr{};
     if(!ReadSnapshot(file_bytes.data(), file_bytes.size(), hdr, flats, rgba))
     {
-        const unsigned long long now = NowMs();
         if(now - last_fail_log_ms > 8000ULL)
         {
             last_fail_log_ms = now;
@@ -408,6 +526,7 @@ bool RoomSampleFrameShmReader::TryApplyLatest()
     last_size_y = hdr.size_y;
     last_size_z = hdr.size_z;
     last_applied_frame_id = hdr.frame_id;
+    last_new_frame_ms = now;
     GameTelemetryBridge::ApplyRoomSampleShmFrame(hdr, std::move(flats), std::move(rgba));
     GameTelemetryBridge::NotifyTelemetryDataUpdated();
     return true;

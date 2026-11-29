@@ -39,7 +39,7 @@ void Disable();
 
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out);
 
-const std::vector<std::uint32_t>& GetLastImportantCells();
+std::vector<std::uint32_t> GetLastImportantCells();
 
 }
 

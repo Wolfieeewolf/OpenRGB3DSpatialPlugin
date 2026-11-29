@@ -264,7 +264,11 @@ const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridConte
         state.room_config_published = false;
     }
 
-    snapshot = GameTelemetryBridge::GetTelemetrySnapshot();
+    /* Once per update, not per LED (it locks and copies; every LED of one update sees the same frame). */
+    if(new_frame)
+    {
+        snapshot = GameTelemetryBridge::GetTelemetrySnapshot();
+    }
 
     if(ch(channels, ChRoomAmbilight) && !state.room_config_published)
     {

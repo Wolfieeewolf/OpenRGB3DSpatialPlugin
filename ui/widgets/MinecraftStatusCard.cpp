@@ -123,6 +123,7 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     for(QLabel* l : {vitals_meter_text_, room_meter_text_, led_meter_text_})
     {
         l->setMinimumWidth(96);
+        l->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred); /* the bar gives way, not the text */
     }
     v->addWidget(meters_);
 
@@ -284,6 +285,13 @@ void MinecraftStatusCard::refresh()
     const QPalette pal = palette();
     const QColor track = PluginUiBlendColors(pal.color(QPalette::Window), pal.color(QPalette::WindowText), 0.18f);
     const auto paint = [&track](QProgressBar* bar, const QColor& c) {
+        /* Restyling re-polishes the widget: only when the colour actually changes. */
+        const QString key = track.name() + c.name();
+        if(bar->property("mc_meter_style").toString() == key)
+        {
+            return;
+        }
+        bar->setProperty("mc_meter_style", key);
         bar->setStyleSheet(QStringLiteral("QProgressBar { border: none; border-radius: 4px; background: %1; }"
                                           "QProgressBar::chunk { border-radius: 4px; background: %2; }")
                                .arg(track.name(), c.name()));

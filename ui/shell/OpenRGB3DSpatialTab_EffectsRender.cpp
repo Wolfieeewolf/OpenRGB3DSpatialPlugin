@@ -758,7 +758,9 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
         }
     }
 
-    static uint64_t s_overlay_preview_seq = 0;
+    /* Own range, so a preview pass never shares a sequence number with an LED frame (the
+       per-frame caches keyed on it would treat one as the other). */
+    static uint64_t s_overlay_preview_seq = 1ULL << 62;
     const uint64_t seq = ++s_overlay_preview_seq;
     std::vector<EffectSlotGridOverride> overrides;
     BuildEffectSlotGridOverrides(overrides,

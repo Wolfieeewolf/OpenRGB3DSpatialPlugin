@@ -8,7 +8,6 @@ class QListWidget;
 class QProgressBar;
 class QTimer;
 class QToolButton;
-class MinecraftLinkDiagram;
 
 /** Top of every Minecraft effect panel: is the mod connected, the player's vitals as bars,
     what Room Ambilight is doing, live rates, and a short log of what happened. Refreshes four
@@ -45,7 +44,6 @@ private:
     QListWidget* log_ = nullptr;
     QToolButton* details_toggle_ = nullptr;
     QLabel* details_ = nullptr;
-    MinecraftLinkDiagram* diagram_ = nullptr; /* unused (replaced by meters) */
     QWidget* meters_ = nullptr;
     QProgressBar* vitals_meter_ = nullptr;
     QProgressBar* room_meter_ = nullptr;
