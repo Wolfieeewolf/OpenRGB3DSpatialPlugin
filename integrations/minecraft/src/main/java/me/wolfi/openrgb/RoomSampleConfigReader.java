@@ -142,14 +142,17 @@ final class RoomSampleConfigReader
             return null;
         }
 
-        if(cached != null && sequence == cachedSequence && size == cachedSize)
+        /* The plugin always writes sequence 2 once a write is complete, and a checkbox does not change
+           the file size: the config id (a hash of everything) tells whether anything changed. */
+        final int configId = buffer.getInt();
+        if(cached != null && sequence == cachedSequence && size == cachedSize && configId == cached.configId)
         {
             cachedMtime = mtime;
             return cached;
         }
 
         final Config cfg = new Config();
-        cfg.configId = buffer.getInt();
+        cfg.configId = configId;
         cfg.flags = buffer.getInt();
         cfg.sizeX = buffer.getInt();
         cfg.sizeY = buffer.getInt();
