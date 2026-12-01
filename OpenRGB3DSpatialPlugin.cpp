@@ -8,6 +8,7 @@
 #include "ResourceManagerCallback.h"
 #include "ProfileManager.h"
 #include "LogManager.h"
+#include "DeviceLedSender.h"
 
 #include <QMetaObject>
 #include <QSizePolicy>
@@ -114,6 +115,7 @@ QMenu* OpenRGB3DSpatialPlugin::GetTrayMenu()
 
 void OpenRGB3DSpatialPlugin::Unload()
 {
+    DeviceLedSender::Shutdown();
     if(game_telemetry_bridge)
     {
         game_telemetry_bridge->Unregister(APIPointer);
@@ -183,17 +185,31 @@ void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)
 
 void OpenRGB3DSpatialPlugin::ResourceManagerUpdated(unsigned int update_reason)
 {
+    /* OpenRGB's rule: release controllers on DETECTION_STARTED (they may be freed after).
+       The LED sender threads stop here and start again once the scene has the new devices. */
+    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_STARTED)
+    {
+        DeviceLedSender::Pause();
+    }
+
+    const bool list_settled = update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED
+                           || update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE;
     if(!APIPointer || !ui)
     {
+        if(list_settled)
+        {
+            DeviceLedSender::Resume();
+        }
         return;
     }
 
-    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED
-    || update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE)
+    if(list_settled)
     {
         QMetaObject::invokeMethod(ui, "UpdateDeviceList", Qt::QueuedConnection);
         OpenRGB3DSpatialTab::OnOpenRgbDetectionEnded(ui);
         QMetaObject::invokeMethod(ui, "TryAttachMissingLayoutControllers", Qt::QueuedConnection);
+        /* Queued after the rebuild above, so senders only ever get the new devices. */
+        QMetaObject::invokeMethod(ui, []() { DeviceLedSender::Resume(); }, Qt::QueuedConnection);
     }
 }
 

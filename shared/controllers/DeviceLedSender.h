@@ -1,0 +1,45 @@
+/*---------------------------------------------------------*\
+| DeviceLedSender.h                                         |
+|                                                           |
+|   Sends each effect frame to the devices on one small     |
+|   thread per device, so a device that is still writing    |
+|   its last frame never holds up the effect loop or the    |
+|   other devices. Public OpenRGB API only (SetColor /      |
+|   UpdateLEDs).                                            |
+|                                                           |
+|   This file is part of the OpenRGB project                |
+|   SPDX-License-Identifier: GPL-2.0-or-later               |
+\*---------------------------------------------------------*/
+
+#pragma once
+
+#include "RGBController.h"
+
+namespace DeviceLedSender
+{
+/* zone + LED in zone -> the device's LED index, from a cached copy of the zone layout.
+   OpenRGB's zone getters take the device lock, so asking per LED while a device is busy
+   writing stalled the caller. The cache is refreshed by the device's sender after each write,
+   and every couple of seconds for devices we do not send to. Window thread. */
+bool GlobalLedIndex(RGBControllerInterface* controller, unsigned int zone, unsigned int led, unsigned int* out);
+
+/* Effect loop (window thread): stage one LED's colour for this frame. */
+void Set(RGBControllerInterface* controller, unsigned int led, RGBColor color);
+
+/* Effect loop: the frame for this device is complete; its sender thread writes it.
+   A frame the device has not taken yet is merged into (newest colour per LED wins). */
+void Flush(RGBControllerInterface* controller);
+
+/* Effect loop, end of frame: send anything staged but not flushed (devices only some LEDs map to). */
+void FlushRemaining();
+
+/* OpenRGB is about to rescan or remove devices: stop every sender and drop all pointers.
+   Nothing is sent until Resume(). Safe from any thread. */
+void Pause();
+
+/* Devices are settled again and the plugin's scene points at the new ones. */
+void Resume();
+
+/* Plugin unload: stop every sender. */
+void Shutdown();
+}

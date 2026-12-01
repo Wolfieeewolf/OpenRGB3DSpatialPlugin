@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "DeviceLedSender.h"
 #include "LEDViewport3D.h"
 #include "ControllerDisplayUtils.h"
 #include "ControllerLayout3D.h"
@@ -39,21 +40,7 @@ bool TryGetViewportGlobalLedIndex(RGBControllerInterface* controller,
                                   unsigned int led_idx,
                                   unsigned int* global_led_idx)
 {
-    if(!controller || !global_led_idx)
-    {
-        return false;
-    }
-    if(zone_idx >= controller->GetZoneCount())
-    {
-        return false;
-    }
-    if(led_idx >= controller->GetZoneLEDsCount(zone_idx))
-    {
-        return false;
-    }
-
-    *global_led_idx = controller->GetZoneStartIndex(zone_idx) + led_idx;
-    return (*global_led_idx < controller->GetLEDCount());
+    return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_led_idx);
 }
 } // namespace
 
@@ -196,7 +183,9 @@ size_t LEDViewport3D::populateLedDrawBuffers(ControllerTransform* ctrl)
     auto resolve_mapped_led_color = [](const LEDPosition3D& led_pos) -> RGBColor
     {
         RGBColor color = led_pos.preview_color;
-        if(!led_pos.controller)
+        /* The frame we built already says what this LED shows: no need to ask the device
+           (that read waits whenever the device is busy writing). */
+        if(!led_pos.controller || color != 0x00FFFFFF)
         {
             return color;
         }

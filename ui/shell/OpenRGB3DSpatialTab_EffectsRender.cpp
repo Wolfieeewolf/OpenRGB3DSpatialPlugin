@@ -18,6 +18,7 @@
 #include "GridSpaceUtils.h"
 #include "ZoneManager3D.h"
 #include "SpatialTabLedHelpers.h"
+#include "DeviceLedSender.h"
 #include "PluginUiUtils.h"
 #include "Game/RoomSampleConfigPublisher.h"
 #include "ui_OpenRGB3DSpatialTab.h"
@@ -620,21 +621,7 @@ static bool TryGetGlobalLedIndex(RGBControllerInterface* controller,
                                  unsigned int led_idx,
                                  unsigned int* global_idx)
 {
-    if(!controller || !global_idx)
-    {
-        return false;
-    }
-    if(zone_idx >= controller->GetZoneCount())
-    {
-        return false;
-    }
-    if(led_idx >= controller->GetZoneLEDsCount(zone_idx))
-    {
-        return false;
-    }
-
-    *global_idx = controller->GetZoneStartIndex(zone_idx) + led_idx;
-    return (*global_idx < controller->GetLEDCount());
+    return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_idx);
 }
 
 void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
@@ -965,7 +952,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                                                 led_position.led_idx,
                                                 &led_global_idx))
                         {
-                            mapping_controller->SetColor(led_global_idx, black);
+                            DeviceLedSender::Set(mapping_controller, led_global_idx, black);
                             controllers_to_update.insert(mapping_controller);
                         }
                     }
@@ -982,15 +969,16 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                 led_position.preview_color = black;
                 unsigned int led_global_idx = 0;
                 if(TryGetGlobalLedIndex(controller, led_position.zone_idx, led_position.led_idx, &led_global_idx))
-                    controller->SetColor(led_global_idx, black);
+                    DeviceLedSender::Set(controller, led_global_idx, black);
             }
             controllers_to_update.insert(controller);
         }
 
         for(RGBControllerInterface* ctrl : controllers_to_update)
         {
-            if(ctrl) ctrl->UpdateLEDs();
+            if(ctrl) DeviceLedSender::Flush(ctrl);
         }
+        DeviceLedSender::FlushRemaining();
 
         if(viewport)
         {
@@ -1433,7 +1421,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                                                 led_position.led_idx,
                                                 &led_global_idx))
                         {
-                            mapping_controller->SetColor(led_global_idx, final_color);
+                            DeviceLedSender::Set(mapping_controller, led_global_idx, final_color);
                         }
                     }
                     continue;
@@ -1522,7 +1510,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                                             led_position.led_idx,
                                             &led_global_idx))
                     {
-                        mapping_controller->SetColor(led_global_idx, final_color);
+                        DeviceLedSender::Set(mapping_controller, led_global_idx, final_color);
                     }
                 }
             }
@@ -1616,7 +1604,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                     transform->led_positions[led_pos_idx].preview_color = final_color;
                     if(led_global_idx < controller->GetLEDCount())
                     {
-                        controller->SetColor(led_global_idx, final_color);
+                        DeviceLedSender::Set(controller, led_global_idx, final_color);
                     }
                     continue;
                 }
@@ -1693,7 +1681,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
 
                 if(led_global_idx < controller->GetLEDCount())
                 {
-                    controller->SetColor(led_global_idx, final_color);
+                    DeviceLedSender::Set(controller, led_global_idx, final_color);
                 }
             }
         }
@@ -1738,7 +1726,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                 if(mappings[mapping_idx].controller &&
                    updated_physical_controllers.find(mappings[mapping_idx].controller) == updated_physical_controllers.end())
                 {
-                    mappings[mapping_idx].controller->UpdateLEDs();
+                    DeviceLedSender::Flush(mappings[mapping_idx].controller);
                     updated_physical_controllers.insert(mappings[mapping_idx].controller);
                 }
             }
@@ -1747,12 +1735,13 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         {
             if(updated_physical_controllers.find(transform->controller) == updated_physical_controllers.end())
             {
-                transform->controller->UpdateLEDs();
+                DeviceLedSender::Flush(transform->controller);
                 updated_physical_controllers.insert(transform->controller);
             }
         }
     }
 
+    DeviceLedSender::FlushRemaining();
     MinecraftGame::ClearRenderSampleIndexContext();
 
     if(viewport)

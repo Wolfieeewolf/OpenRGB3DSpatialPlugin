@@ -12,6 +12,7 @@
 
 #include "ActionColorMath.h"
 #include "ControllerLayout3D.h"
+#include "DeviceLedSender.h"
 #include "GridSpaceUtils.h"
 #include "LEDPosition3D.h"
 #include "RoomSpatialLightingUi.h"
@@ -47,12 +48,7 @@ std::unordered_map<const SpatialEffect3D*, RelayCacheEntry>& RelayModels()
 
 bool GlobalLedIndex(RGBControllerInterface* c, unsigned int zone, unsigned int led, unsigned int* out)
 {
-    if(!c || zone >= c->GetZoneCount() || led >= c->GetZoneLEDsCount(zone))
-    {
-        return false;
-    }
-    *out = c->GetZoneStartIndex(zone) + led;
-    return *out < c->GetLEDCount();
+    return DeviceLedSender::GlobalLedIndex(c, zone, led, out);
 }
 
 /** What the LED is showing (preview colour, or the device's own when unset). */
@@ -363,10 +359,15 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         unsigned int global = 0;
         if(led.controller && GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
         {
-            led.controller->SetColor(global, c);
             if(touched)
             {
+                /* Action / trigger / Movie Sync frame: that player sends it itself. */
+                led.controller->SetColor(global, c);
                 touched->insert(led.controller);
+            }
+            else
+            {
+                DeviceLedSender::Set(led.controller, global, c);
             }
         }
     }

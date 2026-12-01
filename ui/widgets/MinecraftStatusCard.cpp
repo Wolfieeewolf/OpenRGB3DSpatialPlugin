@@ -40,12 +40,15 @@ QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, QPr
     h->setSpacing(8);
     QLabel* label = new QLabel(name, row);
     label->setMinimumWidth(64);
+    /* Text never gets cut: the bar gives way instead when the panel is narrow. */
+    label->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     h->addWidget(label);
     *bar = new QProgressBar(row);
     (*bar)->setTextVisible(false);
     (*bar)->setRange(0, 1000);
     (*bar)->setFixedHeight(8);
     (*bar)->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    (*bar)->setMinimumWidth(24);
     /* Track from the OpenRGB theme (window colour moved toward the text colour), so it fits
        light and dark themes alike. */
     const QPalette pal = parent->palette();
@@ -57,6 +60,7 @@ QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, QPr
     *value = new QLabel(row);
     (*value)->setMinimumWidth(56);
     (*value)->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    (*value)->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     h->addWidget(*value);
     return row;
 }

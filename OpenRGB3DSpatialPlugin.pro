@@ -161,6 +161,7 @@ HEADERS += \
     shared/GpuRoomGridOverlay.h \
     shared/effects/StackPreset3D.h \
     shared/controllers/VirtualController3D.h \
+    shared/controllers/DeviceLedSender.h \
     shared/scene/VirtualReferencePoint3D.h \
     shared/zones/Zone3D.h \
     shared/zones/ZoneManager3D.h \
@@ -390,6 +391,7 @@ SOURCES += \
     shared/effects/EffectInstance3D.cpp \
     shared/effects/StackPreset3D.cpp \
     shared/controllers/VirtualController3D.cpp \
+    shared/controllers/DeviceLedSender.cpp \
     shared/scene/VirtualReferencePoint3D.cpp \
     shared/zones/Zone3D.cpp \
     shared/zones/ZoneManager3D.cpp \

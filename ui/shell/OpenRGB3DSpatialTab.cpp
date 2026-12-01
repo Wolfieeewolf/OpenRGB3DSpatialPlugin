@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "DeviceLedSender.h"
 #include "AudioInputPanel.h"
 #include "ReactiveInputManager.h"
 #include "ScreenCaptureManager.h"
@@ -196,6 +197,7 @@ OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
         effect_timer->stop();
     }
     effect_running = false;
+    DeviceLedSender::Shutdown();
     SyncScreenCaptureSession();
     ScreenCaptureManager::Instance().SetScreenShareTokenSaver(nullptr);
     SyncReactiveInputSession();

@@ -9,6 +9,7 @@
    gets in every direction, so housings shape it and blockers cast shadows. The GPU lights each
    grid point only where the ray towards it got that far. */
 
+#include "DeviceLedSender.h"
 #include "LEDViewport3D.h"
 #include "viewport/MeshBatch.h"
 #include "viewport/ViewportMath.h"
@@ -46,12 +47,7 @@ const float* SrgbToLinearTable()
 
 bool GlobalLedIndex(RGBControllerInterface* c, unsigned int zone, unsigned int led, unsigned int* out)
 {
-    if(!c || zone >= c->GetZoneCount() || led >= c->GetZoneLEDsCount(zone))
-    {
-        return false;
-    }
-    *out = c->GetZoneStartIndex(zone) + led;
-    return *out < c->GetLEDCount();
+    return DeviceLedSender::GlobalLedIndex(c, zone, led, out);
 }
 
 } // namespace
