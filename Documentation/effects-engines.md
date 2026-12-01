@@ -15,7 +15,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on shared **`SpatialOffscreenGlPool`** (OpenGL 4.1; fail closed — no CPU dual, no second context, no gradient fake thumbs). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. Clear-on-idle uses `ClearActionPreview`. |
 | **Reactive** | Player codec (no Effect Library folder) | HID input + waves |
 | **Ambilight** | Player codec (no Effect Library folder) | Screen Mirror capture |
-| **Movie Sync** | Player codec + `movie-sync/effects/` | Script API + VLC sidecars |
+| **Movie Sync** | Player codec + `movie-sync/effects/`, `movie-sync/streams/` | Script API, VLC sidecars, browser extension (streaming), system media controls |
 | **Game** | Player codec (`integrations/minecraft/` mod sources) | Minecraft bridge |
 
 Shared hard services (FFT, HID input, screen capture, game telemetry) stay in the player. Engines stay **in the plugin binary** for now.
@@ -26,7 +26,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 2. `RegisterPlayerEngines()` — Reactive, Screen Mirror (Ambilight), Movie Sync, Shader Field files (GPU UV point-eval for LEDs).
 3. Minecraft — `REGISTER_EFFECT_3D` under **Game**.
 
-**Movie Sync:** add the effect to the stack and enable Script API. Cue timelines are **sidecars next to the video** (`Movie.movie_sync.json`). Shared looks / VLC helper / authoring notes ship in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) under `movie-sync/`.
+**Movie Sync:** add the effect to the stack and enable Script API. For VLC, cue timelines are **sidecars next to the video** (`Movie.movie_sync.json`); for streaming services they go in `movie-sync/streams/` and the browser extension ([integrations/browser-extension/](../integrations/browser-extension/)) reports what plays and where. Shared looks / VLC helper / authoring notes ship in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) under `movie-sync/`.
 
 **Content pack:** the plugin does **not** ship Volume/Audio/Media looks, Action toolbox `.fx`, trigger actions, or Movie Sync catalogs. Install from [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) into AppData (same folder names). Reload OpenRGB so disk registrations pick up new files.
 
@@ -155,13 +155,13 @@ Library category **Ambilight**. No Effect Library content folder.
 ## Movie Sync engine
 
 **Player codec** registered at Load via `RegisterMovieSyncEngine()`.  
-Content: `movie-sync/effects/`. Sidecars beside the video.
+Content: `movie-sync/effects/`. VLC: sidecars beside the video. Streaming: cue files in `movie-sync/streams/`, timing from the browser extension over `127.0.0.1:27180` ([LocalAPI.md](LocalAPI.md)); without it, Windows media controls / Linux MPRIS by title and length. The **Now Playing** panel shows artwork, metadata, the cue timeline and an activity log.
 
 **Spatial Anchor:** follows the stack hub (same LED-frame apply as Volume / Shader Field). Action RoomBox clips use their own `origin_ref`, not the stack combo — see [effect-event-maker.md](effect-event-maker.md).
 
 ## Game engine
 
-Minecraft under library category **Game**. Bridge mod sources: `integrations/minecraft/` (jar goes in Minecraft’s mods folder).
+Minecraft under library category **Game**. Bridge mod sources: `integrations/minecraft/` (jar goes in Minecraft’s mods folder). Room Ambilight colours come from six game pictures the mod draws around the player ([MinecraftSixView.md](MinecraftSixView.md)); vitals arrive over UDP ([SpatialMeasurement.md](SpatialMeasurement.md)).
 
 **Spatial Anchor:** Minecraft sub-effects use `GetEffectOriginGrid` and follow the stack hub every LED frame.
 
@@ -205,8 +205,8 @@ Image / GIF / texture projection      → Media
 Beat / FFT driven fields              → Audio
 Desktop / monitor glow                → Ambilight
 Keyboard / HID waves                  → Reactive
-Film sidecar cues and looks           → Movie Sync (movie-sync/effects)
-Minecraft Fabric telemetry            → Game
+Film / streaming cues and looks       → Movie Sync (movie-sync/effects, movie-sync/streams)
+Minecraft world colours and vitals    → Game
 Timed trigger actions                 → Triggers (triggers/effects)
 Strip chase / comet colormap          → Patterns (effects/patterns)
 ```

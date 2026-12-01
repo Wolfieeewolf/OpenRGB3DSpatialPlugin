@@ -25,8 +25,8 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 * Reactive effects: waves that start at the key, mouse button or gamepad button pressed
 * Actions: a timeline editor for your own light shows
 * Triggers: play an action on a system or game event
-* Movie Sync: lighting cues synchronised with video playback in VLC
-* Minecraft integration: the room reflects the game world around the player
+* Movie Sync: lighting cues in time with video in VLC and on streaming services (Netflix, Prime Video, Crunchyroll, Disney+, YouTube and others) through a browser extension, with a Now Playing panel
+* Minecraft integration: a Fabric mod draws the game around the player, so every LED shows what the game shows in its direction (Room Ambilight), plus health, hunger, air and damage effects
 * Custom controllers: group devices, for example a PC case with its fans and RAM inside
 * Layouts and effect stacks are saved in OpenRGB profiles
 

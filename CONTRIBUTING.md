@@ -139,7 +139,7 @@ Follow [`OpenRGB/Documentation/RGBControllerAPI.md`](OpenRGB/Documentation/RGBCo
 ### Game integrations
 
 - Telemetry (localhost UDP for pose / vitals / damage) is separate from the RGBController protocol; still validate input, log with `LogManager` and keep it thread-safe.
-- Minecraft Room Ambilight reads a **sparse cubemap over SHM** from the Fabric mod in `integrations/minecraft/` (LED texels only). Treat the bridge as alpha: vanilla-shaped, modpacks largely untested.
+- Minecraft Room Ambilight reads a **sparse cubemap over SHM** from the Fabric mod in `integrations/minecraft/` (LED texels only). The mod fills it from six game pictures drawn around the player ([MinecraftSixView.md](Documentation/MinecraftSixView.md)). Treat the bridge as alpha: vanilla-shaped, modpacks largely untested.
 
 ## Before you open a pull request
 
