@@ -251,15 +251,6 @@ void VirtualController3D::EnsureLayerNamesArray()
     }
 }
 
-std::string VirtualController3D::LayerDisplayName(int layer) const
-{
-    if(layer >= 0 && layer < static_cast<int>(layer_names.size()) && !layer_names[static_cast<size_t>(layer)].empty())
-    {
-        return layer_names[static_cast<size_t>(layer)];
-    }
-    return DefaultLayerName(layer);
-}
-
 void VirtualController3D::EnsureGridSizeArrays()
 {
     while(static_cast<int>(column_widths_mm.size()) < width)
@@ -287,23 +278,6 @@ void VirtualController3D::EnsureGridSizeArrays()
     while(static_cast<int>(layer_depths_mm.size()) > depth)
     {
         layer_depths_mm.pop_back();
-    }
-}
-
-void VirtualController3D::ApplyUniformCellSizesFromSpacing()
-{
-    EnsureGridSizeArrays();
-    for(float& value : column_widths_mm)
-    {
-        value = spacing_mm_x;
-    }
-    for(float& value : row_heights_mm)
-    {
-        value = spacing_mm_y;
-    }
-    for(float& value : layer_depths_mm)
-    {
-        value = spacing_mm_z;
     }
 }
 

@@ -276,22 +276,6 @@ void OpenRGB3DSpatialTab::LoadDefaultLedSpacingFromSettings()
     }
 }
 
-void OpenRGB3DSpatialTab::SaveDefaultLedSpacingToSettings()
-{
-    try
-    {
-        nlohmann::json settings = GetPluginSettings();
-        settings["LEDSpacing"]["X"] = default_led_spacing_x_;
-        settings["LEDSpacing"]["Y"] = default_led_spacing_y_;
-        settings["LEDSpacing"]["Z"] = default_led_spacing_z_;
-        SetPluginSettings(settings);
-    }
-    catch(const std::exception& e)
-    {
-        LOG_WARNING("[OpenRGB3DSpatialPlugin] Failed to save LED spacing settings: %s", e.what());
-    }
-}
-
 void OpenRGB3DSpatialTab::GetSuggestedSpacingForAvailableRgb(int controller_index,
                                                            float& x_mm,
                                                            float& y_mm,
@@ -1242,14 +1226,6 @@ void OpenRGB3DSpatialTab::SyncControllerLinkedReferencePoint(int transform_index
     ref_point->SetPosition(ControllerLayout3D::GetControllerCenterWorld(transform));
 }
 
-void OpenRGB3DSpatialTab::SyncAllControllerLinkedReferencePoints()
-{
-    for(size_t i = 0; i < controller_transforms.size(); i++)
-    {
-        SyncControllerLinkedReferencePoint(static_cast<int>(i));
-    }
-}
-
 void OpenRGB3DSpatialTab::RemoveControllerLinkedReferencePoint(int transform_index)
 {
     if(transform_index < 0 || transform_index >= (int)controller_transforms.size())
@@ -1848,7 +1824,6 @@ void OpenRGB3DSpatialTab::sceneControllerCardsSelectionChanged(int row)
         ui->sceneObjectEditHostPanel->syncFromSceneRow(row);
     }
 }
-
 
 int OpenRGB3DSpatialTab::FindDisplayPlaneIndexById(int plane_id) const
 {

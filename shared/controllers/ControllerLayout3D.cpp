@@ -408,20 +408,6 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayoutWithSpaci
     return positions;
 }
 
-Vector3D ControllerLayout3D::CalculateWorldPosition(Vector3D local_pos, Transform3D transform)
-{
-    float rotation_matrix[9];
-    Geometry3D::ComputeRotationMatrix(transform.rotation, rotation_matrix);
-    Vector3D rotated = Geometry3D::RotateVector(local_pos, rotation_matrix);
-
-    Vector3D world_pos;
-    world_pos.x = rotated.x + transform.position.x;
-    world_pos.y = rotated.y + transform.position.y;
-    world_pos.z = rotated.z + transform.position.z;
-
-    return world_pos;
-}
-
 void ControllerLayout3D::CalculateControllerLocalBounds(const ControllerTransform* ctrl,
                                                         Vector3D& min_bounds,
                                                         Vector3D& max_bounds)

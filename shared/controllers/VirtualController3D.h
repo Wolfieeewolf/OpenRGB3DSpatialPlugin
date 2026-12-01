@@ -63,12 +63,8 @@ public:
     const std::vector<float>& GetLayerDepthsMm() const { return layer_depths_mm; }
     void SetColumnWidthsMm(std::vector<float> widths) { column_widths_mm = std::move(widths); EnsureGridSizeArrays(); }
     void SetRowHeightsMm(std::vector<float> heights) { row_heights_mm = std::move(heights); EnsureGridSizeArrays(); }
-    void SetLayerDepthsMm(std::vector<float> depths) { layer_depths_mm = std::move(depths); EnsureGridSizeArrays(); }
-    void ApplyUniformCellSizesFromSpacing();
 
     const std::vector<std::string>& GetLayerNames() const { return layer_names; }
-    void SetLayerNames(std::vector<std::string> names) { layer_names = std::move(names); EnsureLayerNamesArray(); }
-    std::string LayerDisplayName(int layer) const;
 
     float ColumnWidthMm(int column) const;
     float RowHeightMm(int row) const;
@@ -85,7 +81,6 @@ public:
     void SetLightOutputLm(float lm) { light_output_lm = lm > 0.0f ? lm : 0.0f; }
 
     int GetLedsPerCluster() const { return leds_per_cluster; }
-    void SetLedsPerCluster(int count) { leds_per_cluster = (count > 1) ? 3 : 1; }
 
     std::vector<LEDPosition3D> GenerateLEDPositions(float grid_scale_mm = 10.0f);
 

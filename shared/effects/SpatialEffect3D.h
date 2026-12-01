@@ -315,13 +315,6 @@ inline float EffectGridMedianOfHalfExtents(const EffectGridAxisHalfExtents& e)
     return std::max(med, kDominantAxisFraction * max_e);
 }
 
-inline float EffectGridGpuAtlasMedianHalfExtent(const GridContext3D& grid,
-                                               const Vector3D& origin,
-                                               float normalized_scale)
-{
-    return EffectGridMedianOfHalfExtents(MakeEffectGpuAtlasHalfExtents(grid, origin, normalized_scale));
-}
-
 struct EffectInfo3D
 {
     const char*         effect_name;
@@ -432,7 +425,6 @@ public:
     void PrepareTrueGpuSamplePoint(float& x, float& y, float& z, const GridContext3D& grid) const;
 
     RGBColor EvaluateColorGrid(float x, float y, float z, float time, const GridContext3D& grid);
-    static const SpatialEffect3D* GetEvaluatingEffect();
     virtual bool UsesSpatialSamplingQuantization() const { return true; }
 
     bool EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const;
@@ -440,9 +432,6 @@ public:
     virtual void CreateCommonEffectControls(QWidget* parent, bool include_start_stop = true);
     void MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout);
     virtual void ApplyControlVisibility();
-
-    virtual void SetEffectEnabled(bool enabled) { effect_enabled = enabled; }
-    virtual bool IsEffectEnabled() { return effect_enabled; }
 
     virtual void SetSpeed(unsigned int speed) { effect_speed = speed; }
     virtual unsigned int GetSpeed() const { return effect_speed; }
@@ -469,20 +458,15 @@ public:
     float GetColorSatMul() const { return color_sat_mul_; }
     /** Snapshot authored Look stops (FolderVolume colors: / effect defaults). */
     void SetLookColors(const std::vector<RGBColor>& look);
-    const std::vector<RGBColor>& GetLookColors() const { return look_colors_; }
     void ResetColorsToLook();
     /** Palette for finish packing — Look/Custom stops; empty when Rainbow. */
     std::vector<RGBColor> GetFinishPaletteColors() const;
     /** Rich Custom: densify thin stop lists for smoother ramp sampling. Flat uses stops as-is. */
     static void EnrichPaletteForRich(std::vector<RGBColor>& stops, int target_stops = 6);
 
-    bool UseSpatialRoomTint() const { return spatial_mapping_mode != SpatialMappingMode::Off; }
-
     void SetSpatialMappingMode(SpatialMappingMode mode);
     virtual void SetFrequency(unsigned int frequency);
-    virtual unsigned int GetFrequency() const;
     virtual void SetDetail(unsigned int detail);
-    virtual unsigned int GetDetail() const;
     float GetScaledDetail() const;
     /** Spatial rainbow / ring density from Detail + Frequency.
      *  ~1 at low (soft blend), ~12 at mid, up to ~56 at max (LED-tight overlapping bands). */
@@ -503,7 +487,6 @@ public:
     virtual bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const;
     virtual ReferenceMode GetReferenceMode() const;
     virtual void SetGlobalReferencePoint(const Vector3D& point);
-    virtual Vector3D GetGlobalReferencePoint() const;
     virtual void SetCustomReferencePoint(const Vector3D& point);
     virtual void SetUseCustomReference(bool use_custom);
 
@@ -560,9 +543,6 @@ public:
         effect_rotation_roll = roll_deg;
     }
 
-    unsigned int GetAxisScaleX() const { return effect_scale_x; }
-    unsigned int GetAxisScaleY() const { return effect_scale_y; }
-    unsigned int GetAxisScaleZ() const { return effect_scale_z; }
     void SetAxisScalePercents(unsigned int sx, unsigned int sy, unsigned int sz)
     {
         effect_scale_x = std::clamp(sx, 1u, 400u);
@@ -581,7 +561,6 @@ public:
     {
         effect_scale = std::clamp(pct, 1u, 200u);
     }
-    unsigned int GetOccupancyScalePercent() const { return effect_scale; }
 
     float GetShearXY() const { return effect_shear_xy; }
     float GetShearXZ() const { return effect_shear_xz; }
@@ -593,14 +572,9 @@ public:
         effect_shear_yz = std::clamp(yz, -2.0f, 2.0f);
     }
 
-    /** Occupancy 0..N (1.0 = fill grid from anchor). Public for effect-volume gizmos. */
-    float GetOccupancyScale() const { return GetNormalizedScale(); }
-
     RGBColor PostProcessColorGrid(RGBColor color) const;
 
     Vector3D GetEffectOriginGrid(const GridContext3D& grid) const;
-    float GetBoundaryMultiplier(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const;
-    float ApplyEdgeToIntensity(float normalized_dist) const;
 
     SpatialRoom::SpatialRoomOutputRole GetRoomOutputRole() const { return effect_room_output_role_; }
     const std::vector<int>& roomEmitterControllerIndices() const { return effect_emitter_controller_indices_; }
@@ -609,10 +583,6 @@ public:
     bool isRoomEmitterController(int index) const;
     bool isRoomReceiverController(int index) const;
     bool appliesRoomOutputToController(int controller_index) const;
-    bool UsesRoomMappedCoordinates() const
-    {
-        return effect_room_coordinate_mode_ == SpatialRoom::SpatialRoomCoordinateMode::RoomMapped;
-    }
     const RoomSpatialLightingUi::RoomSpatialLightParams& roomRelayParams() const { return effect_room_relay_params_; }
     RGBColor ApplyLayerRoomAmbientShading(float room_x,
                                           float room_y,
@@ -679,7 +649,6 @@ public:
                                      const std::function<void()>& on_changed,
                                      const std::function<QString(int)>& transform_label = {});
     void DisconnectStackRoomOutputPanel();
-    void InvalidateRelayShadeCache();
     void SyncRoomCoordinateModeFromReference();
 
 signals:
@@ -785,7 +754,6 @@ protected:
     QPushButton*        start_effect_button;
     QPushButton*        stop_effect_button;
 
-    bool                effect_enabled;
     unsigned int        effect_speed;
     unsigned int        effect_brightness;
     unsigned int        effect_frequency;
@@ -907,7 +875,6 @@ protected:
     /** Durable W×2 pattern atlas for overlay borrow (strip + palette). Mutable: FillOverlayPattern is const. */
     mutable SpatialOverlayHandoff pattern_overlay_handoff_;
 
-    Vector3D GetEffectOrigin() const;
     RGBColor GetRainbowColor(float hue) const;
     RGBColor GetColorAtPosition(float position) const;
     RGBColor GetPerBeatPulseColor(uint32_t color_slot) const;
@@ -923,7 +890,6 @@ protected:
     float GetNormalizedDetail() const;
     float GetNormalizedSize() const;
     float GetNormalizedScale() const;
-    void SetScaleInverted(bool inverted);
 
     /** Speed slider → animation rate in cycles/sec. Speed 100 ≈ 0.42 Hz. */
     float GetMotionHz() const;
@@ -952,8 +918,6 @@ protected:
     float GetColorCycleHz() const;
     /** Elapsed motion cycles: time * GetMotionHz(). */
     float CalculateProgress(float time) const;
-    /** Fractional cycle in [0,1). */
-    float GetMotionCycle01(float time) const;
 
     float ApplySpatialPalette01(float base_pos01,
                                 const SpatialLayerCore::Basis& basis,
@@ -987,7 +951,6 @@ protected:
 
 private slots:
     void OnParameterChanged();
-    void OnRainbowModeChanged();
     void OnColorSourceChanged();
     void OnColorStyleChanged();
     void OnResetLookClicked();

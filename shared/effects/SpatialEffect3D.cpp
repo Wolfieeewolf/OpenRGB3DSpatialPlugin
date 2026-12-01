@@ -41,7 +41,6 @@ static_assert(GpuRoomGridOverlayLayer::kPatternWidth <= SpatialStripFieldEngine:
 
 SpatialEffect3D::SpatialEffect3D(QWidget* parent) : QWidget(parent)
 {
-    effect_enabled = false;
     effect_speed = 0;
     effect_brightness = 100;
     effect_frequency = 0;
@@ -761,7 +760,6 @@ void SpatialEffect3D::SyncEffectStratumPanelFromModel()
     }
 }
 
-
 void SpatialEffect3D::LoadEffectStratumSettings(const nlohmann::json& settings)
 {
     effect_stratum_layout_mode = 0;
@@ -1045,19 +1043,6 @@ void SpatialEffect3D::RemoveLastColorButton()
         color_buttons.pop_back();
         last_button->deleteLater();
     }
-}
-
-
-void SpatialEffect3D::OnRainbowModeChanged()
-{
-    if(rainbow_mode_check)
-    {
-        rainbow_mode = rainbow_mode_check->isChecked();
-        color_source_ = rainbow_mode ? ColorSourceRainbow : ColorSourceCustom;
-    }
-    SyncColorSourceUi();
-    SyncColorControlVisibilityForPatternMode();
-    emit ParametersChanged();
 }
 
 void SpatialEffect3D::OnColorSourceChanged()

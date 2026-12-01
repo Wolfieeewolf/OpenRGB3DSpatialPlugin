@@ -674,18 +674,6 @@ bool SegmentHitsBlockerGridsExact(float ax,
     return false;
 }
 
-bool SegmentBlockedByOwnHousing(float fx,
-                                float fy,
-                                float fz,
-                                float tx,
-                                float ty,
-                                float tz,
-                                int controller_index)
-{
-    return SegmentBlockedByOwnHousingIn(SpatialLightingSceneProvider::instance()->frameBlockerGrids(),
-                                        fx, fy, fz, tx, ty, tz, controller_index);
-}
-
 bool SegmentBlockedByOwnHousingIn(const std::vector<BlockerGridOccluder>& grids,
                                   float fx,
                                   float fy,

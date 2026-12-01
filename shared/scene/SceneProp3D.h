@@ -75,7 +75,6 @@ public:
 
     ScenePropFaceKind   GetFaceKind(ScenePropFace face) const;
     void                SetFaceKind(ScenePropFace face, ScenePropFaceKind kind);
-    void                SetAllFaces(ScenePropFaceKind kind);
 
     bool                IsVisible() const { return visible; }
     void                SetVisible(bool v) { visible = v; }

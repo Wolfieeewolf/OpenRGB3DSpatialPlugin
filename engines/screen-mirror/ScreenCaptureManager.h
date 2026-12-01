@@ -50,7 +50,6 @@ public:
     void RefreshSources();
     std::vector<CaptureSourceInfo> GetAvailableSources() const;
     bool StartCapture(const std::string& source_id);
-    void StopCapture(const std::string& source_id);
     bool IsCapturing(const std::string& source_id) const;
     std::shared_ptr<CapturedFrame> GetLatestFrame(const std::string& source_id) const;
 

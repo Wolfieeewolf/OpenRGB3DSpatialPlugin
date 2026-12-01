@@ -16,9 +16,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Mod Menu screen. Status: live lights, what OpenRGB asked for, how Room Ambilight is doing,
- * the captured game picture with each LED's spot on it, and the colours going to the LEDs.
- * Settings: the switches that belong to the mod (the look is set in OpenRGB, shown read-only).
+ * Mod Menu screen. Status: live lights, how Room Ambilight is doing, the front game picture and
+ * the colours going to the LEDs. Settings: the switches that belong to the mod (the look is set in
+ * OpenRGB).
  */
 public class OpenRGBConfigScreen extends Screen
 {
@@ -35,7 +35,7 @@ public class OpenRGBConfigScreen extends Screen
     private Button statusButton;
     private Button settingsButton;
 
-    /* Frames per second from two readings a second apart. */
+    /* LED frames per second from two readings a second apart. */
     private long rateFrames;
     private long rateAtMs;
     private int framesPerSecond;
@@ -79,17 +79,12 @@ public class OpenRGBConfigScreen extends Screen
         final CycleButton<Boolean> room = CycleButton.onOffBuilder(config.sendRoomSampleFrames)
                 .create(x, y, w, 20, Component.literal("Room Ambilight"), (btn, val) -> config.sendRoomSampleFrames = val);
         room.setTooltip(Tooltip.create(Component.literal(
-                "Room colours from the world around you. Off = vitals and damage only.")));
+                "Room colours from the game pictures around you. Off = vitals and damage only.")));
         settingsWidgets.add(addRenderableWidget(room));
         y += 24;
         settingsWidgets.add(addRenderableWidget(new IntSlider(x, y, w, "Vitals every", 1, 20, config.telemetryTickDivisor,
                 " tick(s)", v -> config.telemetryTickDivisor = v,
                 "How often health, hunger, air and pose are sent (20 ticks = 1 second). Higher = less traffic.")));
-        y += 24;
-        settingsWidgets.add(addRenderableWidget(new IntSlider(x, y, w, "Room rays every", 1, 8,
-                config.roomSampleSendInterval, " tick(s)", v -> config.roomSampleSendInterval = v,
-                "How often LEDs beside and behind you are traced. LEDs on the game picture update every frame "
-                        + "regardless. Higher = lighter on slow PCs.")));
 
         final int by = height - 28;
         addRenderableWidget(Button.builder(Component.literal("Done"), b -> closeAndSave())
@@ -126,9 +121,9 @@ public class OpenRGBConfigScreen extends Screen
         else
         {
             final int x = left();
-            final int y = 56 + 24 * 4 + 6;
-            g.text(font, "Facing, picture, resolution, face size and texture quality", x, y, MUTED);
-            g.text(font, "are set in OpenRGB: Minecraft effect → Room Ambilight.", x, y + 11, MUTED);
+            final int y = 56 + 24 * 3 + 6;
+            g.text(font, "Facing, picture size and read-back size are set in OpenRGB:", x, y, MUTED);
+            g.text(font, "Minecraft effect → Room Ambilight.", x, y + 11, MUTED);
         }
     }
 
@@ -137,7 +132,6 @@ public class OpenRGBConfigScreen extends Screen
         final int x = left();
         final int w = contentWidth();
         int y = 52;
-        final OpenRGBSenderMod.LinkStatus link = OpenRGBSenderMod.getLinkStatus();
         final OpenRGBSenderMod.LiveStats s = OpenRGBSenderMod.liveStats();
 
         final long now = System.currentTimeMillis();
@@ -151,84 +145,56 @@ public class OpenRGBConfigScreen extends Screen
             rateFrames = s.framesSent;
         }
         final boolean sending = config.enabled && config.sendRoomSampleFrames && framesPerSecond > 0;
-        final boolean pictureLive = s.pictureOn && s.picture != null;
 
-        /* Lights */
         int lx = x;
-        lx = light(g, lx, y, link.linked, "OpenRGB link");
-        lx = light(g, lx + 14, y, sending, "Room Ambilight");
-        light(g, lx + 14, y, pictureLive, s.pictureOn && !s.firstPerson ? "Game picture (first person only)" : "Game picture");
+        lx = light(g, lx, y, s.linked, "OpenRGB link");
+        lx = light(g, lx + 14, y, s.picturesOn && s.picturesPerSecond > 0, "Game pictures");
+        light(g, lx + 14, y, sending, "Sending to LEDs");
         y += 16;
 
-        /* What OpenRGB asked for */
-        if(link.linked)
-        {
-            String asked = String.format(Locale.US, "From OpenRGB: %s · face %d · texture %d",
-                    s.pictureOn ? "picture + rays" : "rays only", link.faceSize, link.uvDim);
-            if(s.pictureOn)
-            {
-                asked += String.format(Locale.US, " · picture %d wide · blend %d%%", s.pictureWidthSetting,
-                        Math.round(s.edge * 100));
-            }
-            if(Math.abs(s.headingDeg) > 0.05f)
-            {
-                asked += String.format(Locale.US, " · facing %.0f°", s.headingDeg);
-            }
-            g.text(font, asked, x, y, MUTED);
-        }
-        else
+        if(!s.linked)
         {
             g.text(font, "Waiting for OpenRGB: add Room Ambilight to the effect stack and start it.", x, y, MUTED);
+            return;
         }
-        y += 12;
-
-        /* How it is doing */
-        g.text(font, String.format(Locale.US, "Sending %d frames/s · rays %.1f ms per tick", framesPerSecond,
-                s.raysMsPerTick), x, y, TEXT);
-        y += 11;
-        if(s.leds > 0)
+        String asked = String.format(Locale.US, "Pictures %d×%d, read back at %d×%d", s.pictureSize, s.pictureSize,
+                s.readSize, s.readSize);
+        if(Math.abs(s.headingDeg) > 0.05f)
         {
-            g.text(font, String.format(Locale.US, "%d LEDs: %d from the picture, %d blended, %d from rays", s.leds,
-                    s.fromPicture, s.blended, s.fromRays), x, y, TEXT);
+            asked += String.format(Locale.US, " · facing %.0f°", s.headingDeg);
         }
+        g.text(font, asked, x, y, MUTED);
+        y += 12;
+        g.text(font, String.format(Locale.US, "%d pictures a second (each side %.1f×), %.1f ms each · %d LED updates a second",
+                s.picturesPerSecond, s.picturesPerSecond / 6.0, s.msPerPicture, framesPerSecond), x, y, TEXT);
         y += 16;
 
-        /* Picture with each LED's spot on it */
-        final int thumbW = Math.min(w, 240);
-        final int thumbH = thumbW * 9 / 16;
-        g.fill(x - 2, y - 2, x + thumbW + 2, y + thumbH + 2, PANEL);
-        if(pictureLive)
+        /* The front picture */
+        final int thumb = Math.min(Math.min(w, 160), height - y - 40);
+        if(thumb > 24)
         {
-            drawPicture(g, s.picture, x, y, thumbW, thumbH);
-            for(int i = 0; i < s.leds; i++)
+            g.fill(x - 2, y - 2, x + thumb + 2, y + thumb + 2, PANEL);
+            if(s.front != null)
             {
-                if(s.ledU[i] < 0.0f)
-                {
-                    continue;
-                }
-                final int px = x + Math.round(s.ledU[i] * thumbW);
-                final int py = y + Math.round((1.0f - s.ledV[i]) * thumbH);
-                final int col = ledColour(s.ledRgba, i);
-                g.fill(px - 2, py - 2, px + 3, py + 3, 0xFF000000);
-                g.fill(px - 1, py - 1, px + 2, py + 2, col);
+                drawPicture(g, s.front, x, y, thumb, thumb);
+                g.outline(x, y, thumb, thumb, 0x60FFFFFF);
+                g.text(font, "Front", x + 3, y + 3, TEXT);
             }
-            g.outline(x, y, thumbW, thumbH, 0x60FFFFFF);
-        }
-        else
-        {
-            g.text(font, s.pictureOn ? "No picture right now (paused, menu, third person)"
-                                     : "Game picture is off (rays only)", x + 6, y + thumbH / 2 - 4, MUTED);
+            else
+            {
+                g.text(font, "No pictures yet", x + 6, y + thumb / 2 - 4, MUTED);
+            }
         }
 
         /* LED colours, as sent */
-        final int sx = x + thumbW + 10;
+        final int sx = x + Math.max(thumb, 0) + 10;
         final int sw = x + w - sx;
         if(sw >= 40 && s.leds > 0)
         {
             g.text(font, "LEDs", sx, y, MUTED);
             final int cell = 6;
             final int perRow = Math.max(1, (sw + 1) / (cell + 1));
-            final int maxRows = Math.max(1, (thumbH - 12) / (cell + 1));
+            final int maxRows = Math.max(1, (Math.max(thumb, 60) - 12) / (cell + 1));
             for(int i = 0; i < s.leds && i / perRow < maxRows; i++)
             {
                 final int cx = sx + (i % perRow) * (cell + 1);
@@ -245,8 +211,8 @@ public class OpenRGBConfigScreen extends Screen
         return x + 11 + font.width(label);
     }
 
-    /** The small captured picture, in cells (row 0 of the picture is its bottom). */
-    private static void drawPicture(GuiGraphicsExtractor g, ScreenFrameCapture.Frame f, int x, int y, int w, int h)
+    /** A game picture, in cells (row 0 of the picture is its bottom). */
+    private static void drawPicture(GuiGraphicsExtractor g, SixViewCapture.Picture f, int x, int y, int w, int h)
     {
         final int cell = 3;
         for(int cy = 0; cy < h; cy += cell)
@@ -269,12 +235,7 @@ public class OpenRGBConfigScreen extends Screen
         {
             return 0xFF000000;
         }
-        /* Shown as the LED gets it: colour scaled by its alpha (coverage). */
-        final int a = rgba[o + 3] & 0xFF;
-        final int r = (rgba[o] & 0xFF) * a / 255;
-        final int gg = (rgba[o + 1] & 0xFF) * a / 255;
-        final int b = (rgba[o + 2] & 0xFF) * a / 255;
-        return 0xFF000000 | (r << 16) | (gg << 8) | b;
+        return 0xFF000000 | ((rgba[o] & 0xFF) << 16) | ((rgba[o + 1] & 0xFF) << 8) | (rgba[o + 2] & 0xFF);
     }
 
     private void closeAndSave()

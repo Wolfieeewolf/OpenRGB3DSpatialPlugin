@@ -306,13 +306,6 @@ RGBControllerInterface* FindControllerForMappings(const std::vector<RGBControlle
     return nullptr;
 }
 
-RGBControllerInterface* FindByStoredIdentity(const std::vector<RGBControllerInterface*>& controllers,
-                                    const std::string& controller_name,
-                                    const std::string& controller_location)
-{
-    return FindControllerForMappings(controllers, controller_name, controller_location, {});
-}
-
 bool MappingOwnedByController(const GridLEDMapping& mapping,
                               RGBControllerInterface* controller,
                               const std::vector<RGBControllerInterface*>& controllers)

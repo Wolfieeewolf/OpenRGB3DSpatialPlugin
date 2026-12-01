@@ -74,11 +74,6 @@ public:
     /** When true, effect tick uploads plane textures; stop the independent preview timer. */
     void SetEffectRenderOwnsScreenPreviewUploads(bool owns);
     void SetScreenPreviewTickCallback(std::function<void()> cb) { screen_preview_tick_cb = std::move(cb); }
-    bool GetShowScreenPreview() const { return show_screen_preview; }
-    bool IsScreenPreviewRefreshActive() const
-    {
-        return screen_preview_refresh_timer && screen_preview_refresh_timer->isActive();
-    }
     void SetShowCalibrationPattern(bool show) { show_calibration_pattern = show; update(); }
     void ClearDisplayPlaneTextures();
 
@@ -125,16 +120,6 @@ public:
         camera_target_z = target_z;
         update();
     }
-    void GetCamera(float& distance, float& yaw, float& pitch,
-                   float& target_x, float& target_y, float& target_z) const
-    {
-        distance = camera_distance;
-        yaw = camera_yaw;
-        pitch = camera_pitch;
-        target_x = camera_target_x;
-        target_y = camera_target_y;
-        target_z = camera_target_z;
-    }
     void ResetCameraToDefault();
     static void DefaultCamera(float& distance, float& yaw, float& pitch,
                               float& target_x, float& target_y, float& target_z);
@@ -158,18 +143,9 @@ public:
     /** Stack effect volume box (gizmo target). Clears other scene-object selection. */
     void SelectEffectVolume(const EffectVolume3D& volume, const GridContext3D& grid);
     void ClearEffectVolumeSelection();
-    bool HasEffectVolumeSelection() const { return effect_volume_active_; }
-    int GetSelectedEffectStackIndex() const
-    {
-        return effect_volume_active_ ? effect_volume_.stack_index : -1;
-    }
     EffectVolume3D* ActiveEffectVolume()
     {
         return effect_volume_active_ ? &effect_volume_ : nullptr;
-    }
-    const GridContext3D* ActiveEffectVolumeGrid() const
-    {
-        return effect_volume_grid_.get();
     }
     /** Refresh the grid snapshot used by ApplyToEffect / wireframe clipping. */
     void SetEffectVolumeGrid(const GridContext3D& grid);

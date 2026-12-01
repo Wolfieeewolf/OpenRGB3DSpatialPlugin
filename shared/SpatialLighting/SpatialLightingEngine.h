@@ -121,24 +121,7 @@ void BuildSpatialOccluders(std::vector<OccluderQuad>& out,
                            const GridContext3D& grid,
                            const OccluderBuildOptions& options);
 
-Vec3 GridToVec3(float x, float y, float z);
-
 RGBColor ShadeLed(const RoomScene& scene, float led_x, float led_y, float led_z);
-
-/** Receiver shading: center shadow + AO, combined into one multiplier in [0,1]. */
-float ComputeRoomAmbientShadeFactor(float room_x,
-                                    float room_y,
-                                    float room_z,
-                                    float room_center_x,
-                                    float room_center_y,
-                                    float room_center_z,
-                                    const std::vector<OccluderAabb>& aabbs,
-                                    const std::vector<OccluderQuad>& quads,
-                                    const std::vector<BlockerGridOccluder>& blocker_grids,
-                                    float ao_strength_norm,
-                                    float probe_span,
-                                    const OccluderSpatialIndex* aabb_index = nullptr,
-                                    const RoomBlockerField* room_blocker_field = nullptr);
 
 /** Same, ignoring one controller's own body (the lit LED's housing). Thread-safe: does not
     read the global shading controller. */
@@ -161,20 +144,6 @@ float ComputeRoomAmbientShadeFactorSkip(float room_x,
 void BuildOccluderAabbSpatialIndex(const std::vector<OccluderAabb>& aabbs,
                                    const GridContext3D& grid,
                                    OccluderSpatialIndex& out_index);
-
-/** Line-of-sight test. skip_controller = -1 tests every housing cell, including the emitter's. */
-bool SegmentIsOccluded(float ax,
-                       float ay,
-                       float az,
-                       float bx,
-                       float by,
-                       float bz,
-                       const std::vector<OccluderAabb>& aabbs,
-                       const std::vector<OccluderQuad>& quads,
-                       const std::vector<BlockerGridOccluder>& blocker_grids,
-                       const RoomBlockerField* room_blocker_field,
-                       const OccluderSpatialIndex* aabb_index,
-                       int skip_controller);
 
 /** Same, ignoring two controllers' own bodies (e.g. the light's and the lit LED's housings). */
 bool SegmentIsOccludedSkip2(float ax,

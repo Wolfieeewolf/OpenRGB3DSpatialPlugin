@@ -119,12 +119,10 @@ private:
     bool RaySphereIntersect(const Ray3D& ray, float sphere_x, float sphere_y, float sphere_z, float radius, float& distance);
 
     GizmoAxis PickGizmoAxis(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
-    bool PickGizmoCenter(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
 
     void UpdateTransform(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
     void captureDragStartPosition();
     void setTargetWorldPosition(float x, float y, float z);
-    void ApplyTranslation(float delta_x, float delta_y, float delta_z);
     void ApplyRotation(float delta_x, float delta_y, float delta_z);
     void ApplyScaleAlongAxis(float along);
     void ApplyUniformScale(float along);

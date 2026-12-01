@@ -751,14 +751,6 @@ GizmoAxis Gizmo3D::PickGizmoAxis(int mouse_x, int mouse_y, const float* modelvie
     return closest_axis;
 }
 
-bool Gizmo3D::PickGizmoCenter(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport)
-{
-    Ray3D ray = GenerateRay(mouse_x, mouse_y, modelview, projection, viewport);
-
-    float distance;
-    return RaySphereIntersect(ray, gizmo_x, gizmo_y, gizmo_z, center_hit_radius_, distance);
-}
-
 void Gizmo3D::UpdateTransform(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport)
 {
     if(!hasAnyTarget())
@@ -1048,11 +1040,6 @@ float Gizmo3D::ClosestAxisParamToRay(const float axis_origin[3], const float axi
     float denom = A*C - B*B;
     if(fabsf(denom) < 1e-6f) return D;
     return (B*E - C*D) / denom;
-}
-
-void Gizmo3D::ApplyTranslation(float delta_x, float delta_y, float delta_z)
-{
-    setTargetWorldPosition(gizmo_x + delta_x, gizmo_y + delta_y, gizmo_z + delta_z);
 }
 
 void Gizmo3D::ApplyRotation(float delta_x, float delta_y, float delta_z)

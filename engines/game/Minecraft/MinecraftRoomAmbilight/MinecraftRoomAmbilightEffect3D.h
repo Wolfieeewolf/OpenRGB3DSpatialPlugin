@@ -19,7 +19,6 @@ public:
                               []() { return new MinecraftRoomAmbilightEffect3D; })
 
     EffectInfo3D GetEffectInfo() const override;
-    void SetupCustomUI(QWidget* parent) override;
     RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
 
 private:

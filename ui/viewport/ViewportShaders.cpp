@@ -984,7 +984,7 @@ bool mcRoomSample(int i, vec3 world, out vec3 rgb)
         if(d.z >= 0.0) { face = 4; u = 0.5 + ( d.x / a.z) * 0.5; v = 0.5 + (-d.y / a.z) * 0.5; }
         else           { face = 5; u = 0.5 + (-d.x / a.z) * 0.5; v = 0.5 + (-d.y / a.z) * 0.5; }
     }
-    /* NearestFaceSample: nearest texel, then nearest filled neighbour (rings 1..3). */
+    /* NearestFaceSample: nearest texel; the neighbour search (rings 1..3) only matters when that texel is empty. */
     int iu0 = clamp(int(floor(clamp(u, 0.0, 1.0) * float(S) - 0.5 + 0.5)), 0, S - 1);
     int iv0 = clamp(int(floor(clamp(v, 0.0, 1.0) * float(S) - 0.5 + 0.5)), 0, S - 1);
     vec4 t = mcCubeTexel(i, S, face, iu0, iv0);

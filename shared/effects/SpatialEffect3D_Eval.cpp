@@ -266,23 +266,6 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     return spatial_color;
 }
 
-Vector3D SpatialEffect3D::GetEffectOrigin() const
-{
-    switch(reference_mode)
-    {
-        case REF_MODE_USER_POSITION:
-            return global_reference_point;
-        case REF_MODE_CUSTOM_POINT:
-            return custom_reference_point;
-        case REF_MODE_WORLD_ORIGIN:
-        case REF_MODE_LED_CENTROID:
-        case REF_MODE_TARGET_ZONE_CENTER:
-        case REF_MODE_ROOM_CENTER:
-        default:
-            return {0.0f, 0.0f, 0.0f};
-    }
-}
-
 Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
 {
     switch(reference_mode)
@@ -478,11 +461,6 @@ RGBColor SpatialEffect3D::EvaluateColorGrid(float x, float y, float z, float tim
     return base;
 }
 
-const SpatialEffect3D* SpatialEffect3D::GetEvaluatingEffect()
-{
-    return g_tls_eval_effect;
-}
-
 float SpatialEffect3D::ApplySpatialPalette01(float base_pos01,
                                             const SpatialLayerCore::Basis& basis,
                                             const SpatialLayerCore::SamplePoint& sp,
@@ -651,11 +629,6 @@ float SpatialEffect3D::CalculateProgress(float time) const
     return time * GetMotionHz();
 }
 
-float SpatialEffect3D::GetMotionCycle01(float time) const
-{
-    return std::fmod(CalculateProgress(time) + 1000.0f, 1.0f);
-}
-
 RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
 {
     float intensity_normalized = effect_intensity / 200.0f;
@@ -697,63 +670,6 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
     }
 
     return (bb << 16) | (gg << 8) | rr;
-}
-
-static float smoothstep_edge(float edge0, float edge1, float x)
-{
-    float t = (x - edge0) / (std::max(0.0001f, edge1 - edge0));
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-float SpatialEffect3D::ApplyEdgeToIntensity(float normalized_dist) const
-{
-    float thick = 0.05f + 0.45f * (effect_edge_thickness / 100.0f);
-    float glow = 0.15f * (effect_glow_level / 100.0f);
-    int profile = std::clamp(effect_edge_profile, 0, 4);
-
-    float mult = 0.0f;
-    switch(profile)
-    {
-    case 0:
-        mult = (normalized_dist < 1.0f) ? 1.0f : 0.0f;
-        break;
-    case 1:
-        mult = (normalized_dist <= 1.0f) ? 1.0f : 0.0f;
-        break;
-    case 2:
-        mult = 1.0f - smoothstep_edge(1.0f - thick, 1.0f, normalized_dist);
-        break;
-    case 3:
-        mult = 1.0f - smoothstep_edge(1.0f - thick * 1.5f, 1.0f + thick * 0.5f, normalized_dist);
-        break;
-    case 4:
-        {
-            float margin = 0.08f * (1.0f - effect_edge_thickness / 100.0f);
-            mult = (normalized_dist < 1.0f - margin) ? 1.0f : (1.0f - smoothstep_edge(1.0f - margin, 1.0f, normalized_dist));
-        }
-        break;
-    default:
-        mult = (normalized_dist < 1.0f) ? 1.0f : 0.0f;
-        break;
-    }
-    if(normalized_dist > 1.0f && glow > 0.0f)
-    {
-        float fall = std::exp(-(normalized_dist - 1.0f) * 2.5f);
-        mult = std::max(mult, glow * fall);
-    }
-    return std::clamp(mult, 0.0f, 1.0f);
-}
-
-float SpatialEffect3D::GetBoundaryMultiplier(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const
-{
-    const float nd = VolumeNormalizedDistance(rel_x, rel_y, rel_z, grid);
-    /* Tight volume: no exterior soft buffer / glow past the shape surface. */
-    if(nd > 1.0f)
-    {
-        return 0.0f;
-    }
-    return ApplyEdgeToIntensity(nd);
 }
 
 Vector3D SpatialEffect3D::VolumeWorldDeltaToLocal(float dx, float dy, float dz) const

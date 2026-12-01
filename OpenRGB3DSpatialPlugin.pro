@@ -176,7 +176,6 @@ HEADERS += \
     shared/utils/MediaTextureEffectUtils.h \
     shared/StripPatternSurface.h \
     shared/utils/QtCompat.h \
-    ui/widgets/GameTelemetryStatusPanel.h \
     ui/widgets/MinecraftStatusCard.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
@@ -397,7 +396,6 @@ SOURCES += \
     shared/scene/DisplayPlane3D.cpp \
     shared/scene/SceneProp3D.cpp \
     engines/screen-mirror/ScreenCaptureManager.cpp \
-    ui/widgets/GameTelemetryStatusPanel.cpp \
     ui/widgets/MinecraftStatusCard.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/RoomSampleFrameShmReader.cpp \
@@ -710,7 +708,6 @@ FORMS += \
     ui/forms/DisplayPlaneDialog.ui \
     ui/forms/StratumBandPanel.ui \
     ui/forms/StripKernelColormapPanel.ui \
-    ui/forms/GameTelemetryStatusPanel.ui \
     ui/forms/EffectTransportRow.ui \
     ui/forms/AudioEqBandColumn.ui \
     ui/forms/CustomControllerPreviewDialog.ui \

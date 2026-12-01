@@ -58,15 +58,6 @@ public:
 
     int LocalMs() const { return local_ms_; }
 
-    bool ColorForTrack(size_t track_index, RGBColor* out_color, float* out_intensity) const
-    {
-        if(track_index >= pack_.tracks.size())
-        {
-            return false;
-        }
-        return EvaluateTrackColor(pack_.tracks[track_index], local_ms_, out_color, out_intensity);
-    }
-
 private:
     Pack pack_;
     int elapsed_ms_ = 0;

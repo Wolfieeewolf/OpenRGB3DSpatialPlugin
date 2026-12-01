@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 struct GridContext3D;
 
@@ -35,11 +34,7 @@ void PublishIfNeeded(const GridContext3D& grid,
                      float effect_origin_z,
                      float room_to_world_scale);
 
-void Disable();
-
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out);
-
-std::vector<std::uint32_t> GetLastImportantCells();
 
 }
 

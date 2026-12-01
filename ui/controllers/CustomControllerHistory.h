@@ -44,11 +44,6 @@ public:
         baseline_ = std::move(snapshot);
     }
 
-    const CustomControllerHistorySnapshot& Baseline() const
-    {
-        return baseline_;
-    }
-
     void PushUndoFromBaseline()
     {
         undo_.push_back(baseline_);

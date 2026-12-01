@@ -52,8 +52,6 @@ struct BlockerGridOccluder
 
 void BuildBlockerGridOccluders(std::vector<BlockerGridOccluder>& out, float grid_scale_mm);
 
-
-
 void BuildRoomBlockerField(RoomBlockerField& out,
                            float grid_scale_mm,
                            const GridContext3D* clip_grid = nullptr);
@@ -92,18 +90,6 @@ bool SegmentHitsBlockerGridsExact(float ax,
                                   const std::vector<BlockerGridOccluder>& grids,
                                   int skip_controller_a,
                                   int skip_controller_b);
-
-/** Light between one of controller_index's own LEDs (from) and a point outside it (to):
-    true when that controller's own light blocker cells are in the way. Exact cell walk from
-    the LED's own cell, so housings with pockets and openings (speakers, keyboards) shape
-    their light the way the real device does. Uses the frame's blocker grids. */
-bool SegmentBlockedByOwnHousing(float fx,
-                                float fy,
-                                float fz,
-                                float tx,
-                                float ty,
-                                float tz,
-                                int controller_index);
 
 /** Same, against the given blocker grids (e.g. built for the viewport's Real light). */
 bool SegmentBlockedByOwnHousingIn(const std::vector<BlockerGridOccluder>& grids,

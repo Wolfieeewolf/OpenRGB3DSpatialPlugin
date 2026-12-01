@@ -123,6 +123,14 @@ final class RoomSampleFrameShmWriter
             buffer.putInt(denseBytes);
             buffer.putInt(storedSize);
             buffer.putInt(FLAG_SPARSE_LED_TEXELS);
+            /* Live stats for the plugin's status card (reserved[0..11]). */
+            final net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            buffer.putShort((short)Math.min(65535, mc != null ? mc.getFps() : 0));
+            final boolean six = SixViewCapture.enabled;
+            buffer.putShort((short)Math.min(65535, six ? SixViewCapture.statViewsPerSec : 0));
+            buffer.putShort((short)Math.min(65535, six ? SixViewCapture.statViewMsX100 : 0));
+            buffer.putShort((short)Math.min(65535, six ? SixViewCapture.faceSize : 0));
+            buffer.putInt(six ? SixViewCapture.statReadKBps : 0);
             buffer.position(HEADER_BYTES);
             buffer.putInt(count);
             for(int i = 0; i < count; i++)

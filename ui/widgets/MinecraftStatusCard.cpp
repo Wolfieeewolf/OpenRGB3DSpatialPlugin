@@ -12,12 +12,9 @@
 #include <QHideEvent>
 #include <QLabel>
 #include <QListWidget>
-#include <QPainter>
-#include <QPainterPath>
 #include <QProgressBar>
 #include <QShowEvent>
 #include <QTimer>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -117,10 +114,23 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     mv->setContentsMargins(0, 2, 0, 0);
     mv->setSpacing(3);
     const QColor accent = card->palette().color(QPalette::Highlight);
-    mv->addWidget(StatRow(meters_, tr("Vitals"), accent, &vitals_meter_, &vitals_meter_text_));
-    mv->addWidget(StatRow(meters_, tr("Room"), accent, &room_meter_, &room_meter_text_));
-    mv->addWidget(StatRow(meters_, tr("LEDs"), accent, &led_meter_, &led_meter_text_));
-    for(QLabel* l : {vitals_meter_text_, room_meter_text_, led_meter_text_})
+    QWidget* game_row = StatRow(meters_, tr("Game"), accent, &game_meter_, &game_meter_text_);
+    game_row->setToolTip(tr("How smoothly Minecraft is running (frames per second).\n"
+                            "The bar compares it with its best this session."));
+    mv->addWidget(game_row);
+    pics_row_ = StatRow(meters_, tr("Look-around"), accent, &pics_meter_, &pics_meter_text_);
+    mv->addWidget(pics_row_);
+    QWidget* vitals_row = StatRow(meters_, tr("Player data"), accent, &vitals_meter_, &vitals_meter_text_);
+    vitals_row->setToolTip(tr("Health, hunger and position coming from the game each second.\n"
+                              "The bar turns red if many messages arrive broken."));
+    mv->addWidget(vitals_row);
+    QWidget* room_row = StatRow(meters_, tr("Room colours"), accent, &room_meter_, &room_meter_text_);
+    room_row->setToolTip(tr("Room Ambilight colours arriving from the game each second,\n"
+                            "and how far behind the game they are."));
+    mv->addWidget(room_row);
+    led_row_ = StatRow(meters_, tr("Your LEDs"), accent, &led_meter_, &led_meter_text_);
+    mv->addWidget(led_row_);
+    for(QLabel* l : {game_meter_text_, pics_meter_text_, vitals_meter_text_, room_meter_text_, led_meter_text_})
     {
         l->setMinimumWidth(96);
         l->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred); /* the bar gives way, not the text */
@@ -184,14 +194,17 @@ void MinecraftStatusCard::refresh()
     const bool room_fresh = r.room_last_ms > 0 && now - r.room_last_ms < 1500;
     RoomSampleFrameProtocol::ConfigHeader cfg{};
     const bool have_cfg = RoomSampleConfigPublisher::GetLastPublishedConfig(cfg);
-    std::uint32_t options = 0;
     std::uint32_t led_texels = 0;
     if(have_cfg)
     {
-        std::memcpy(&options, cfg.reserved + RoomSampleFrameProtocol::kReservedOptionsOffset, sizeof(options));
         std::memcpy(&led_texels, cfg.reserved + RoomSampleFrameProtocol::kReservedImportantCountOffset, sizeof(led_texels));
     }
-    const bool picture = (options & RoomSampleFrameProtocol::kOptScreenCapture) != 0;
+    std::uint32_t six_size = 0;
+    if(have_cfg)
+    {
+        std::memcpy(&six_size, cfg.reserved + RoomSampleFrameProtocol::kReservedSixViewSizeOffset, sizeof(six_size));
+    }
+    const QString source_text = tr("six game pictures (%1 px)").arg(six_size);
 
     const int link = telemetry_fresh || room_fresh ? 1 : (seen_link_ == 1 || seen_link_ == 2 ? 2 : 0);
     if(link != seen_link_)
@@ -212,9 +225,8 @@ void MinecraftStatusCard::refresh()
                      QStringLiteral("&nbsp;&nbsp;&nbsp;") +
                      Dot(room_fresh, tr("Room Ambilight"), tr("Room Ambilight frames from the mod")) +
                      QStringLiteral("&nbsp;&nbsp;&nbsp;") +
-                     Dot(picture && room_fresh, tr("Game picture"),
-                         picture ? tr("Front LEDs from the game picture (needs first person)")
-                                 : tr("Off: rays only (Room Ambilight settings)")));
+                     Dot(have_cfg && room_fresh, tr("Game pictures"),
+                         tr("Every LED from six pictures the game draws around you")));
 
     /* ---- vitals ---- */
     const bool vitals = t.has_health_state && telemetry_fresh;
@@ -243,17 +255,16 @@ void MinecraftStatusCard::refresh()
     }
 
     /* ---- Room Ambilight ---- */
-    if(have_cfg && (cfg.config_id != seen_room_config_ || options != seen_options_))
+    if(have_cfg && (seen_room_first_ || cfg.config_id != seen_room_config_))
     {
-        if(seen_options_ != 0xFFFFFFFFu)
+        if(!seen_room_first_)
         {
-            log(tr("Room Ambilight settings sent: %1, face %2, %3 LED directions")
-                    .arg(picture ? tr("picture + rays") : tr("rays only"))
-                    .arg(cfg.size_x)
+            log(tr("Room Ambilight settings sent: %1, %2 LED directions")
+                    .arg(source_text)
                     .arg(led_texels));
         }
         seen_room_config_ = cfg.config_id;
-        seen_options_ = options;
+        seen_room_first_ = false;
     }
     if(!have_cfg)
     {
@@ -261,10 +272,9 @@ void MinecraftStatusCard::refresh()
     }
     else
     {
-        QString line = tr("Room Ambilight: %1 · %2 LED directions · face %3")
-                           .arg(picture ? tr("game picture + rays") : tr("rays"))
-                           .arg(led_texels)
-                           .arg(cfg.size_x);
+        QString line = tr("Room Ambilight: %1 · %2 LED directions")
+                           .arg(source_text)
+                           .arg(led_texels);
         if(std::fabs(cfg.heading_offset_deg) > 0.05f)
         {
             line += tr(" · facing %1°").arg(cfg.heading_offset_deg, 0, 'f', 0);
@@ -315,21 +325,36 @@ void MinecraftStatusCard::refresh()
                tick and frame rate); LEDs against the rate the effect stack aims for. */
             vitals_peak_ = std::max(msg_ps, vitals_peak_ * 0.98);
             room_peak_ = std::max(room_fps, room_peak_ * 0.98);
-            const double led_target = picture ? 240.0 : 60.0;
-            meter(vitals_meter_, vitals_meter_text_, msg_ps, vitals_peak_, tr("%1/s").arg(msg_ps, 0, 'f', 0),
+            const double led_target = 60.0; /* LEDs follow the game pictures, one per frame */
+            meter(vitals_meter_, vitals_meter_text_, msg_ps, vitals_peak_, tr("%1 a second").arg(msg_ps, 0, 'f', 0),
                   telemetry_fresh, errors > 0 && total > 0 && errors * 10u > total);
-            QString room_text = tr("%1/s").arg(room_fps, 0, 'f', 0);
+            QString room_text = tr("%1 a second").arg(room_fps, 0, 'f', 0);
             if(r.room_delay_ms >= 0)
             {
-                room_text += tr(" \u00B7 %1 ms").arg(r.room_delay_ms);
+                room_text += tr(", %1 ms late").arg(r.room_delay_ms);
             }
             meter(room_meter_, room_meter_text_, room_fps, room_peak_, room_text, room_fresh, false);
-            QString led_text = tr("%1 / %2/s").arg(led_fps, 0, 'f', 0).arg(led_target, 0, 'f', 0);
-            if(r.led_frame_ms > 0.0)
-            {
-                led_text += tr(" \u00B7 %1 ms").arg(r.led_frame_ms, 0, 'f', r.led_frame_ms < 10.0 ? 1 : 0);
-            }
-            meter(led_meter_, led_meter_text_, led_fps, led_target, led_text, led_fps > 0.5, false);
+            meter(led_meter_, led_meter_text_, led_fps, led_target,
+                  tr("%1 of %2 a second").arg(led_fps, 0, 'f', 0).arg(led_target, 0, 'f', 0), led_fps > 0.5, false);
+            led_row_->setToolTip(tr("How often your real LEDs get new colours (aiming for %1 a second).\n"
+                                    "One update takes %2 ms.")
+                                     .arg(led_target, 0, 'f', 0)
+                                     .arg(r.led_frame_ms, 0, 'f', r.led_frame_ms < 10.0 ? 1 : 0));
+            /* Game: its own frame rate against its recent best. Pictures: extra
+               pictures per second against the frame rate (one per frame is the aim), with the
+               time each takes and the data copied back from the graphics card. */
+            game_peak_ = std::max((double)r.game_fps, game_peak_ * 0.98);
+            meter(game_meter_, game_meter_text_, r.game_fps, game_peak_, tr("%1 fps").arg(r.game_fps),
+                  room_fresh && r.game_fps > 0, false);
+            const double per_side = r.six_views_per_sec / 6.0;
+            meter(pics_meter_, pics_meter_text_, r.six_views_per_sec, std::max(1, r.game_fps),
+                  tr("each side %1\u00D7 a second").arg(per_side, 0, 'f', per_side < 10.0 ? 1 : 0),
+                  room_fresh && r.six_views_per_sec > 0, false);
+            pics_row_->setToolTip(tr("The game draws six views around you (one per frame, in turn) so every LED\n"
+                                     "shows what is really in its direction. Each view takes %1 ms of game time;\n"
+                                     "%2 MB a second comes back from the graphics card.")
+                                      .arg(r.six_view_ms, 0, 'f', r.six_view_ms < 10.0 ? 1 : 0)
+                                      .arg(r.six_read_kbps / 1024.0, 0, 'f', 1));
         }
         rates_ms_ = now;
         rates_led_ = r.led_frames;
@@ -337,27 +362,4 @@ void MinecraftStatusCard::refresh()
         rates_msgs_ = total;
     }
 
-    if(meters_)
-    {
-        QString tip = tr("Vitals: UDP 127.0.0.1:9876 \u2014 %1 messages, %2 valid, %3 errors").arg(total).arg(valid).arg(errors);
-        if(!source.empty() || !type.empty())
-        {
-            tip += tr("\nLast message: %1 / %2").arg(QString::fromStdString(source), QString::fromStdString(type));
-        }
-        if(t.last_event_ms > 0)
-        {
-            tip += tr(" (%1 s ago)").arg((now - t.last_event_ms) / 1000.0, 0, 'f', 1);
-        }
-        tip += t.room_sample.has_frame
-                   ? tr("\nRoom: shared memory, cubemap %1\u00D7%2\u00D7%3, %4 LED texels per frame; bar = against its "
-                        "recent best; ms = mod to plugin delay")
-                         .arg(t.room_sample.size_x)
-                         .arg(t.room_sample.size_y)
-                         .arg(t.room_sample.size_z)
-                         .arg(t.room_sample.texel_flats ? (int)t.room_sample.texel_flats->size() : 0)
-                   : tr("\nRoom: no frames yet");
-        tip += tr("\nLEDs: effect-stack updates per second against what it aims for, and how long one update "
-                  "takes (everything in the stack plus sending to the devices). Amber = well short.");
-        meters_->setToolTip(tip);
-    }
 }

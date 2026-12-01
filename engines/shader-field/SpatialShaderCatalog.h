@@ -11,21 +11,10 @@ namespace SpatialShaderCatalog
 
 QString UserShadersFolderPath();
 bool EnsureUserShadersFolder();
-struct EffectShaderPattern
-{
-    QString name;
-    QString tip;
-};
 
 /** Strip `#` / `key: value` header lines from a `.fs` file; returns GLSL body. */
 QString LoadShaderBodyFromPath(const QString& path);
 QString LoadEffectShader(const QString& id);
-QList<EffectShaderPattern> EffectShaderPatterns(const QString& id);
-
-/** Defaults for header params beyond the four engine params (zoom/contrast/hue/detail),
- *  in `param:` order, from each param's `slider:` default (pct / unit → /100). These feed
- *  u_params[4..7] so a look renders as authored, the same header contract Volume uses. */
-QList<float> LoadExtraParamDefaults(const QString& path);
 
 /** One on-screen slider for a header param beyond the four engine params. */
 struct ExtraParamSlider

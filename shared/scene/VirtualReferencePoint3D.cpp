@@ -17,11 +17,6 @@ VirtualReferencePoint3D::VirtualReferencePoint3D(const std::string& name, Refere
 
 VirtualReferencePoint3D::~VirtualReferencePoint3D() = default;
 
-int VirtualReferencePoint3D::GetIconType() const
-{
-    return (int)type;
-}
-
 const char* VirtualReferencePoint3D::GetTypeName(ReferencePointType type)
 {
     switch(type)

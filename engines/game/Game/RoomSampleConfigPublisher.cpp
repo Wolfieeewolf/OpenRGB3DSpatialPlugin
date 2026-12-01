@@ -37,7 +37,6 @@ static std::mutex g_mu;
 static bool g_has_publish_room_grid = false;
 static GridContext3D g_publish_room_grid(0, 1, 0, 1, 0, 1, 10.0f);
 static std::vector<float> g_frame_led_xyz;
-static std::vector<std::uint32_t> g_last_important_cells;
 
 static unsigned long long NowMs()
 {
@@ -273,9 +272,7 @@ void PublishIfNeeded(const GridContext3D& grid,
     const float span_y = std::max(1e-3f, publish_grid.max_y - publish_grid.min_y);
     const float span_z = std::max(1e-3f, publish_grid.max_z - publish_grid.min_z);
 
-    const int face = std::clamp(settings.room_ambilight_cubemap_face_size,
-                                32,
-                                RoomSampleFrameProtocol::kCubemapFaceSizeMax);
+    const int face = RoomSampleFrameProtocol::kCubemapFaceSizeMax;
     const int nx = face;
     const int ny = face;
     const int nz = RoomSampleFrameProtocol::kCubemapFaceCount;
@@ -287,8 +284,6 @@ void PublishIfNeeded(const GridContext3D& grid,
     hdr.sequence = 2;
     hdr.config_id = 0;
     hdr.flags = RoomSampleFrameProtocol::kFlagEnabled | RoomSampleFrameProtocol::kFlagCubemap;
-    /* Sky is always on (1:1 with the game); the flag stays set for older mods. */
-    hdr.flags |= RoomSampleFrameProtocol::kFlagSkyEnabled;
     hdr.target_cells = (std::uint32_t)((std::size_t)nx * (std::size_t)ny * (std::size_t)nz);
     hdr.size_x = nx;
     hdr.size_y = ny;
@@ -326,25 +321,13 @@ void PublishIfNeeded(const GridContext3D& grid,
             }
         }
     }
-    hdr.pos_offset_forward_blocks = 0.0f;
-    hdr.pos_offset_right_blocks = 0.0f;
-    hdr.pos_offset_up_blocks = 0.0f;
 
-    const std::uint32_t uv_dim =
-        (std::uint32_t)RoomSampleFrameProtocol::SnapUvTextureDim(settings.room_ambilight_texture_uv_dim);
-    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedUvMaxDimOffset, &uv_dim, sizeof(uv_dim));
-    const std::uint32_t options = settings.room_ambilight_screen_capture ? RoomSampleFrameProtocol::kOptScreenCapture : 0u;
+    const std::uint32_t options = RoomSampleFrameProtocol::kOptSixView;
     std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedOptionsOffset, &options, sizeof(options));
-    const float edge = std::clamp(settings.room_ambilight_screen_edge, 0.0f, 0.5f);
-    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedScreenEdgeOffset, &edge, sizeof(edge));
-    const std::uint32_t screen_w = (std::uint32_t)std::clamp(settings.room_ambilight_screen_width,
-                                                             RoomSampleFrameProtocol::kScreenWidthMin,
-                                                             RoomSampleFrameProtocol::kScreenWidthMax);
-    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedScreenWidthOffset, &screen_w, sizeof(screen_w));
-    const std::uint32_t view_distance = (std::uint32_t)std::clamp(settings.room_ambilight_view_distance,
-                                                                  0,
-                                                                  RoomSampleFrameProtocol::kViewDistanceMax);
-    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedViewDistanceOffset, &view_distance, sizeof(view_distance));
+    const std::uint32_t six_size = (std::uint32_t)std::clamp(settings.room_ambilight_six_view_size, 32, 2048);
+    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedSixViewSizeOffset, &six_size, sizeof(six_size));
+    const std::uint32_t six_read = (std::uint32_t)std::clamp(settings.room_ambilight_six_view_read, 64, 1024);
+    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedSixViewReadOffset, &six_read, sizeof(six_read));
 
     std::vector<std::uint32_t> important_cells;
     BuildImportantCubemapTexels(hdr, led_xyz, important_cells);
@@ -381,17 +364,14 @@ void PublishIfNeeded(const GridContext3D& grid,
         std::lock_guard<std::mutex> lock(g_mu);
         g_last_config = hdr;
         g_has_last_config = true;
-        g_last_important_cells = std::move(important_cells);
-        mapped_texels = g_last_important_cells.size();
+        mapped_texels = important_cells.size();
     }
 
     if(config_changed)
     {
-        LOG_INFO("[3DSpatial] room config published (cubemap %dx%d x6, UV %u, config id %u, scale %.4f, "
+        LOG_INFO("[3DSpatial] room config published (pictures %u px, config id %u, scale %.4f, "
                  "room spans %.1f/%.1f/%.1f, layout LEDs %zu, mapped LED texels %zu)",
-                 nx,
-                 ny,
-                 uv_dim,
+                 six_size,
                  hdr.config_id,
                  hdr.room_to_world_scale,
                  span_x,
@@ -422,25 +402,5 @@ bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)
     return (out.flags & RoomSampleFrameProtocol::kFlagEnabled) != 0;
 }
 
-std::vector<std::uint32_t> GetLastImportantCells()
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    return g_last_important_cells;
-}
-
-void Disable()
-{
-    RoomSampleFrameProtocol::ConfigHeader hdr{};
-    hdr.magic = RoomSampleFrameProtocol::kConfigMagic;
-    hdr.version = RoomSampleFrameProtocol::kVersion;
-    hdr.header_bytes = RoomSampleFrameProtocol::kConfigHeaderBytes;
-    hdr.config_id = HashConfig(hdr, {});
-    hdr.sequence = 1;
-    hdr.flags = 0;
-    WriteConfigFile(hdr, {});
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_has_last_config = false;
-    g_last_important_cells.clear();
-}
 
 }

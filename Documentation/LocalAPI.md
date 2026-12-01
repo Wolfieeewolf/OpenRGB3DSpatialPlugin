@@ -137,10 +137,11 @@ Messages with another `version`, or missing one of those fields, are ignored.
 
 Room Ambilight config (plugin → mod, the config file's 128-byte header; layout in
 `engines/game/Game/RoomSampleFrameProtocol.h`): besides the room box, origin and scale it
-carries `heading_offset_deg` (Facing) and, in the reserved bytes, the LED texel count, block
-texture size, option bits (bit 0 = front LEDs from the game picture), picture edge blend
-(float) and picture width (uint32). Older plugins write 0 there, which the mod reads as
-"rays only".
+carries `heading_offset_deg` (Facing) and, in the reserved bytes, the LED texel count
+(reserved[0..3]), option bits (reserved[8..11], `kOptSixView` = 2), picture size
+(reserved[24..27]) and read-back size (reserved[28..31]); reserved[4..7] and [12..23] are
+unused. Each LED frame's header carries live stats in reserved[0..11]: game fps, pictures per
+second, ms per picture ×100, picture size (uint16 each) and read-back KB/s (uint32).
 
 Units, coordinate spaces and the Room Ambilight shared-memory layout:
 [SpatialMeasurement.md](SpatialMeasurement.md).

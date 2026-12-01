@@ -292,40 +292,6 @@ bool ScreenCaptureManager::StartCapture(const std::string& source_id)
     return true;
 }
 
-void ScreenCaptureManager::StopCapture(const std::string& source_id)
-{
-    {
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        std::map<std::string, std::atomic<bool>>::iterator active_it = capture_active.find(source_id);
-        if(active_it != capture_active.end())
-        {
-            active_it->second.store(false);
-        }
-    }
-
-    std::thread thread_to_join;
-    {
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        std::map<std::string, std::thread>::iterator thread_it = capture_threads.find(source_id);
-        if(thread_it != capture_threads.end())
-        {
-            thread_to_join = std::move(thread_it->second);
-            capture_threads.erase(thread_it);
-        }
-    }
-    if(thread_to_join.joinable())
-    {
-        thread_to_join.join();
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        capture_active.erase(source_id);
-    }
-
-    StopCapturePlatform(source_id);
-}
-
 bool ScreenCaptureManager::IsCapturing(const std::string& source_id) const
 {
     std::lock_guard<std::mutex> lock(threads_mutex);

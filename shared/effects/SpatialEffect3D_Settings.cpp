@@ -126,17 +126,10 @@ void SpatialEffect3D::RefreshRoomOutputControllerLists()
     }
 }
 
-void SpatialEffect3D::InvalidateRelayShadeCache()
-{
-    SpatialLightingSceneProvider::instance()->InvalidateFrameOccluders();
-}
-
 void SpatialEffect3D::SetSpatialMappingMode(SpatialMappingMode mode)
 {
     spatial_mapping_mode = mode;
 }
-
-
 
 void SpatialEffect3D::SetColors(const std::vector<RGBColor>& new_colors)
 {
@@ -312,11 +305,6 @@ void SpatialEffect3D::SetFrequency(unsigned int frequency)
     }
 }
 
-unsigned int SpatialEffect3D::GetFrequency() const
-{
-    return effect_frequency;
-}
-
 void SpatialEffect3D::SetDetail(unsigned int detail)
 {
     effect_detail = detail;
@@ -324,11 +312,6 @@ void SpatialEffect3D::SetDetail(unsigned int detail)
     {
         detail_slider->setValue(detail);
     }
-}
-
-unsigned int SpatialEffect3D::GetDetail() const
-{
-    return effect_detail;
 }
 
 void SpatialEffect3D::SetReferenceMode(ReferenceMode mode)
@@ -353,11 +336,6 @@ ReferenceMode SpatialEffect3D::GetReferenceMode() const
 void SpatialEffect3D::SetGlobalReferencePoint(const Vector3D& point)
 {
     global_reference_point = point;
-}
-
-Vector3D SpatialEffect3D::GetGlobalReferencePoint() const
-{
-    return global_reference_point;
 }
 
 void SpatialEffect3D::SetCustomReferencePoint(const Vector3D& point)
@@ -796,18 +774,3 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     LoadEffectStripColormapSettings(settings);
 }
 
-void SpatialEffect3D::SetScaleInverted(bool inverted)
-{
-    if(scale_inverted == inverted)
-    {
-        return;
-    }
-
-    scale_inverted = inverted;
-    if(scale_invert_check)
-    {
-        QSignalBlocker blocker(scale_invert_check);
-        scale_invert_check->setChecked(inverted);
-    }
-    emit ParametersChanged();
-}

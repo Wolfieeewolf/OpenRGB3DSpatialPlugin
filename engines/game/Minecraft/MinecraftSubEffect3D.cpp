@@ -54,7 +54,6 @@ void MinecraftSubEffect3D::SetupCustomUI(QWidget* parent)
                                                    QString::fromUtf8(effect_title_),
                                                    mc_settings_,
                                                    channels_,
-                                                   this,
                                                    [this]() { emit ParametersChanged(); });
     AddWidgetToParent(w, parent);
 }

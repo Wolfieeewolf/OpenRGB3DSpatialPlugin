@@ -30,7 +30,6 @@ public:
                                                                           bool center_layout = true,
                                                                           MatrixWiringOrder linear_order = MatrixWiringOrder::HorizontalTopLeftZigzag,
                                                                           bool use_openrgb_matrix_maps = true);
-    static Vector3D CalculateWorldPosition(Vector3D local_pos, Transform3D transform);
     static Vector3D GetControllerCenterWorld(const ControllerTransform* ctrl_transform);
     /** LED AABB center in local layout space — same pivot UpdateWorldPositions / effects use. */
     static Vector3D GetLedLocalCenter(const ControllerTransform* ctrl_transform);

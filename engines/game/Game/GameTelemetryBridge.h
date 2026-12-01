@@ -30,17 +30,10 @@ public:
     {
         bool has_frame = false;
         unsigned int frame_id = 0;
-        unsigned int config_id = 0;
         std::uint32_t flags = 0;
         int size_x = 0;
         int size_y = 0;
         int size_z = 0;
-        float room_min_x = 0.0f;
-        float room_min_y = 0.0f;
-        float room_min_z = 0.0f;
-        float room_max_x = 0.0f;
-        float room_max_y = 0.0f;
-        float room_max_z = 0.0f;
         float effect_origin_x = 0.0f;
         float effect_origin_y = 0.0f;
         float effect_origin_z = 0.0f;
@@ -50,7 +43,6 @@ public:
             indices ((ix * size_y + iy) * size_z + face) and their RGBA, 4 bytes each, same order. */
         std::shared_ptr<const std::vector<std::uint32_t>> texel_flats;
         std::shared_ptr<const std::vector<unsigned char>> rgba;
-        unsigned long long received_ms = 0;
     };
 
     struct TelemetrySnapshot
@@ -108,8 +100,6 @@ public:
                          std::string& last_type);
     static TelemetrySnapshot GetTelemetrySnapshot();
 
-    static std::uint64_t TelemetryDataRevision();
-    static void NotifyTelemetryDataUpdated();
     static void ApplyRoomSampleShmFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
                                         std::vector<std::uint32_t> flats,
                                         std::vector<unsigned char> rgba);
@@ -122,6 +112,11 @@ public:
         long long room_delay_ms = -1;        /* newest frame: mod wrote it -> plugin read it (-1 = unknown) */
         unsigned long long room_last_ms = 0; /* steady clock when the newest frame arrived */
         double led_frame_ms = 0.0;           /* average time one effect-stack update takes */
+        /* From the mod, in every frame (0 = not reported): */
+        int game_fps = 0;                    /* the game's own frame rate */
+        int six_views_per_sec = 0;           /* extra game pictures drawn per second (all six sides) */
+        double six_view_ms = 0.0;            /* render-thread time per extra picture */
+        int six_read_kbps = 0;               /* pictures copied back from the GPU, KB per second */
     };
     /** Called each time the effect stack has sent colours to the devices (and how long it took). */
     static void NoteLedFrameOutput(double frame_ms = 0.0);

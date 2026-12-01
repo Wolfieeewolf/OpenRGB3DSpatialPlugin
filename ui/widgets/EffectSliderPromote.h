@@ -219,35 +219,6 @@ inline EffectSliderRow* PromoteSliderLabelInGrid(QGridLayout* grid,
     return effect_row;
 }
 
-/** Replace a QSpinBox inside a known QHBoxLayout with EffectSliderRow (spin = row->spinBox()). */
-inline EffectSliderRow* ReplaceSpinInHBox(QHBoxLayout* hbox, QSpinBox* spin, const QString& suffix = QString())
-{
-    if(!hbox || !spin)
-    {
-        return nullptr;
-    }
-    const int idx = hbox->indexOf(spin);
-    if(idx < 0)
-    {
-        return nullptr;
-    }
-    auto* row = new EffectSliderRow(hbox->parentWidget());
-    row->configure(spin->minimum(), spin->maximum(), spin->value(), spin->toolTip());
-    if(!suffix.isEmpty())
-    {
-        row->setSuffix(suffix);
-    }
-    else if(!spin->suffix().isEmpty())
-    {
-        row->setSuffix(spin->suffix());
-    }
-    hbox->removeWidget(spin);
-    spin->hide();
-    spin->deleteLater();
-    hbox->insertWidget(idx, row, 1);
-    return row;
-}
-
 /** Wrap an existing QDoubleSpinBox in EffectDoubleSliderRow (does not insert into a layout). */
 inline EffectDoubleSliderRow* MakeDoubleSpinOverThinSliderStack(QDoubleSpinBox* spin, QWidget* parent = nullptr)
 {

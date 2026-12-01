@@ -167,7 +167,6 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
     SelectAvailableControllerEntry(-1, new_index);
 }
 
-
 void OpenRGB3DSpatialTab::exportCustomControllerClicked()
 {
     if(virtual_controllers.empty())
@@ -693,21 +692,6 @@ void OpenRGB3DSpatialTab::deleteCustomControllerClicked()
     UpdateAvailableControllersList();
     SetObjectCreatorStatus(QString("Custom controller '%1' deleted.").arg(QString::fromStdString(name)));
     QMessageBox::information(this, "Deleted", QString("Custom controller '%1' removed from library.").arg(QString::fromStdString(name)));
-}
-
-std::string OpenRGB3DSpatialTab::SafeControllerJsonFilename(const std::string& controller_name)
-{
-    std::string safe_name = controller_name;
-    for(unsigned int j = 0; j < safe_name.length(); j++)
-    {
-        if(safe_name[j] == '/' || safe_name[j] == '\\' || safe_name[j] == ':' || safe_name[j] == '*'
-           || safe_name[j] == '?' || safe_name[j] == '"' || safe_name[j] == '<' || safe_name[j] == '>'
-           || safe_name[j] == '|')
-        {
-            safe_name[j] = '_';
-        }
-    }
-    return safe_name + ".json";
 }
 
 void OpenRGB3DSpatialTab::RemoveVirtualControllerFromLibrary(int index)

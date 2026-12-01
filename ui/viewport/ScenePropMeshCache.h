@@ -66,12 +66,6 @@ public:
         cache_[absolute_path] = std::move(mesh);
     }
 
-    void Invalidate(const std::string& absolute_path)
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        cache_.erase(absolute_path);
-    }
-
     void Clear()
     {
         std::lock_guard<std::mutex> lock(mutex_);

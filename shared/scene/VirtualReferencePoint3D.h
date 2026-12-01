@@ -31,16 +31,12 @@ public:
 
     Vector3D GetPosition() const { return transform.position; }
     Rotation3D GetRotation() const { return transform.rotation; }
-    Vector3D GetScale() const { return transform.scale; }
 
     void SetPosition(const Vector3D& pos) { transform.position = pos; }
     void SetRotation(const Rotation3D& rot) { transform.rotation = rot; }
-    void SetScale(const Vector3D& scale_val) { transform.scale = scale_val; }
 
     Transform3D GetTransform() const { return transform; }
-    void SetTransform(const Transform3D& t) { transform = t; }
 
-    int GetIconType() const;
     static const char* GetTypeName(ReferencePointType type);
     static RGBColor GetDefaultColor(ReferencePointType type);
 

@@ -23,8 +23,6 @@ public:
     EventSource* Find(const std::string& source_id) const;
     ManualTriggerSource* manual() const { return manual_; }
 
-    bool HasSource(const std::string& source_id) const { return Find(source_id) != nullptr; }
-
 private:
     std::vector<std::unique_ptr<EventSource>> sources_;
     ManualTriggerSource* manual_ = nullptr;

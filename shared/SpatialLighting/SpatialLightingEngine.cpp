@@ -334,27 +334,6 @@ static const OccluderSpatialIndex* ResolveAabbSpatialIndex(const std::vector<Occ
 
 } // namespace
 
-float ComputeRoomAmbientShadeFactor(float room_x,
-                                    float room_y,
-                                    float room_z,
-                                    float room_center_x,
-                                    float room_center_y,
-                                    float room_center_z,
-                                    const std::vector<OccluderAabb>& aabbs,
-                                    const std::vector<OccluderQuad>& quads,
-                                    const std::vector<BlockerGridOccluder>& blocker_grids,
-                                    float ao_strength_norm,
-                                    float probe_span,
-                                    const OccluderSpatialIndex* aabb_index,
-                                    const RoomBlockerField* room_blocker_field)
-{
-    return ComputeRoomAmbientShadeFactorSkip(room_x, room_y, room_z, room_center_x, room_center_y, room_center_z,
-                                             aabbs, quads, blocker_grids, ao_strength_norm, probe_span, aabb_index,
-                                             room_blocker_field,
-                                             SpatialLightingSceneProvider::instance()->shadingControllerIndex(),
-                                             false);
-}
-
 float ComputeRoomAmbientShadeFactorSkip(float room_x,
                                         float room_y,
                                         float room_z,
@@ -419,11 +398,6 @@ void BuildOccluderAabbSpatialIndex(const std::vector<OccluderAabb>& aabbs,
                     grid.max_x,
                     grid.max_y,
                     grid.max_z);
-}
-
-Vec3 GridToVec3(float x, float y, float z)
-{
-    return {x, y, z};
 }
 
 static void PushQuad(std::vector<OccluderQuad>& out, Vec3 c0, Vec3 c1, Vec3 c2, Vec3 c3)
@@ -865,36 +839,6 @@ RGBColor ShadeLed(const RoomScene& scene, float led_x, float led_y, float led_z)
     return ToRGBColor((int)(Clamp01(sum_r) * 255.0f + 0.5f),
                       (int)(Clamp01(sum_g) * 255.0f + 0.5f),
                       (int)(Clamp01(sum_b) * 255.0f + 0.5f));
-}
-
-bool SegmentIsOccluded(float ax,
-                       float ay,
-                       float az,
-                       float bx,
-                       float by,
-                       float bz,
-                       const std::vector<OccluderAabb>& aabbs,
-                       const std::vector<OccluderQuad>& quads,
-                       const std::vector<BlockerGridOccluder>& blocker_grids,
-                       const RoomBlockerField* room_blocker_field,
-                       const OccluderSpatialIndex* aabb_index,
-                       int skip_controller)
-{
-    const OccluderSpatialIndex* index = aabb_index;
-    if(!index)
-    {
-        index = ResolveAabbSpatialIndex(aabbs);
-    }
-    const std::vector<BlockerGridOccluder>* grids = blocker_grids.empty() ? nullptr : &blocker_grids;
-    return SegmentHitsOccluderSet({ax, ay, az},
-                                  {bx, by, bz},
-                                  aabbs,
-                                  quads,
-                                  -1,
-                                  skip_controller,
-                                  index,
-                                  grids,
-                                  room_blocker_field);
 }
 
 bool SegmentIsOccludedSkip2(float ax,

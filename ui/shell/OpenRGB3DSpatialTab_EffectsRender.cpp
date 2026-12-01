@@ -1145,9 +1145,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         SpatialLightingSceneProvider::instance()->EnsureFrameOccluders(room_grid, frame_occluder_options);
     }
 
-    const float shade_cache_quant = MMToGridUnits(24.0f, room_grid.grid_scale_mm);
-    SpatialLightingSceneProvider::instance()->BeginAmbientShadeCacheFrame(shade_cache_quant);
-
     if(ReactiveInputManager* reactive_mgr = ReactiveInputManager::instance())
     {
         if(reactive_mgr->isRunning())

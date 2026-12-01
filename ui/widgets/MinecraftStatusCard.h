@@ -7,7 +7,6 @@ class QLabel;
 class QListWidget;
 class QProgressBar;
 class QTimer;
-class QToolButton;
 
 /** Top of every Minecraft effect panel: is the mod connected, the player's vitals as bars,
     what Room Ambilight is doing, live rates, and a short log of what happened. Refreshes four
@@ -40,11 +39,15 @@ private:
     QWidget* air_row_ = nullptr;
     QWidget* durability_row_ = nullptr;
     QLabel* room_ = nullptr;
-    QLabel* rates_ = nullptr;
     QListWidget* log_ = nullptr;
-    QToolButton* details_toggle_ = nullptr;
-    QLabel* details_ = nullptr;
     QWidget* meters_ = nullptr;
+    QProgressBar* game_meter_ = nullptr;
+    QLabel* game_meter_text_ = nullptr;
+    QWidget* pics_row_ = nullptr;
+    QWidget* led_row_ = nullptr;
+    QProgressBar* pics_meter_ = nullptr;
+    QLabel* pics_meter_text_ = nullptr;
+    double game_peak_ = 0.0;
     QProgressBar* vitals_meter_ = nullptr;
     QProgressBar* room_meter_ = nullptr;
     QProgressBar* led_meter_ = nullptr;
@@ -60,11 +63,10 @@ private:
     int seen_link_ = -1; /* -1 unknown, 0 waiting, 1 connected, 2 lost */
     unsigned long long seen_damage_ms_ = 0;
     unsigned int seen_room_config_ = 0;
-    std::uint32_t seen_options_ = 0xFFFFFFFFu;
+    bool seen_room_first_ = true; /* the first config is not logged as a change */
 
     /* Rates between refreshes. */
     unsigned long long rates_ms_ = 0;
     unsigned long long rates_room_ = 0;
     unsigned long long rates_led_ = 0;
-    QString rates_text_;
 };

@@ -30,10 +30,8 @@ public final class OpenRGBSenderConfig
     public int configVersion = 0;
     /** Room Ambilight: sparse LED cubemap SHM frames (important texels only). */
     public boolean sendRoomSampleFrames = true;
-    /** Client ticks between telemetry batches (1 = 20 Hz at 20 tps; room samples always run every tick). */
+    /** Client ticks between vitals batches (1 = 20 Hz at 20 tps). Room Ambilight goes out per new game picture. */
     public int telemetryTickDivisor = 1;
-    /** Telemetry batches between room-sample frames (rarely raised; sparse payload stays small). */
-    public int roomSampleSendInterval = 1;
 
     public static OpenRGBSenderConfig get()
     {
@@ -73,10 +71,6 @@ public final class OpenRGBSenderConfig
                 configVersion = 2;
                 sendRoomSampleFrames = loaded.sendRoomSampleFrames;
                 telemetryTickDivisor = loaded.telemetryTickDivisor > 0 ? loaded.telemetryTickDivisor : 1;
-                if(loaded.roomSampleSendInterval > 0)
-                {
-                    roomSampleSendInterval = loaded.roomSampleSendInterval;
-                }
             }
         }
         catch(IOException | RuntimeException e)
@@ -119,7 +113,6 @@ public final class OpenRGBSenderConfig
         port = Math.max(1, Math.min(65535, port));
         blocksPerMeter = Math.max(0.25f, Math.min(16.0f, blocksPerMeter));
         telemetryTickDivisor = Math.max(1, Math.min(20, telemetryTickDivisor));
-        roomSampleSendInterval = Math.max(1, Math.min(32, roomSampleSendInterval));
     }
 
     private static Path configPath()

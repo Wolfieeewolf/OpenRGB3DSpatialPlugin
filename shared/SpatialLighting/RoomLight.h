@@ -126,7 +126,6 @@ public:
                 const RayTestFn& own_housing,
                 const RayTestFn& scene,
                 std::vector<const float*>& out);
-    float MaxDist() const { return max_dist_; }
     std::uint64_t Signature() const { return signature_; }
 
 private:

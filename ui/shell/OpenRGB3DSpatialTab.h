@@ -99,8 +99,6 @@ public:
     explicit OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget *parent = nullptr);
     ~OpenRGB3DSpatialTab();
 
-    float GetGridScaleMM() const { return grid_scale_mm; }
-
     void SavePluginUiSettings();
 
     void OnProfileAboutToLoad();
@@ -293,7 +291,6 @@ private:
     void RebindCustomControllerDeviceMappings();
     bool LoadControllerFromJsonFile(const filesystem::path& json_path, bool replace_if_same_filename);
     void RemoveVirtualControllerFromLibrary(int index);
-    static std::string SafeControllerJsonFilename(const std::string& controller_name);
     void UpdateAvailableItemCombo();
     void RebuildAvailableControllerCards();
     void RebuildSceneControllerCards();
@@ -311,11 +308,9 @@ private:
                                    float spacing_z_mm,
                                    bool  show_messages = true);
     void LoadDefaultLedSpacingFromSettings();
-    void SaveDefaultLedSpacingToSettings();
     int  CreateControllerLinkedReferencePoint(int transform_index, const QString& base_name);
     void EnsureControllerLinkedReferencePoint(int transform_index, const QString& base_name);
     void SyncControllerLinkedReferencePoint(int transform_index);
-    void SyncAllControllerLinkedReferencePoints();
     void RemoveControllerLinkedReferencePoint(int transform_index);
     bool IsDeviceLinkedReferencePoint(int ref_index) const;
     int  ReferencePointIndexFromListRow(int list_row) const;
@@ -405,7 +400,6 @@ private:
     bool ControllerTransformHasVirtualController(int transform_index) const;
     int  FindVirtualControllerLibraryIndex(const VirtualController3D* vc) const;
     void InitLedViewport();
-    bool IsAmbilightEffectClass(const std::string& class_name) const;
     bool PlaybackUsesScreenMirror() const;
     void SyncScreenCaptureSession();
     void SyncReactiveInputSession();
@@ -645,8 +639,6 @@ private:
     void SyncDisplayPlaneControls(DisplayPlane3D* plane);
     void SyncScenePropControls(SceneProp3D* prop);
     void SyncScenePropManager();
-    void SetDisplayPlaneVisibleInScene(DisplayPlane3D* plane, bool visible);
-    void SetScenePropVisibleInScene(SceneProp3D* prop, bool visible);
     bool EditReferencePointAtIndex(int ref_index);
     bool EditDisplayPlaneAtIndex(int plane_index);
     int  FindAvailableControllerRow(int type_code, int object_index) const;

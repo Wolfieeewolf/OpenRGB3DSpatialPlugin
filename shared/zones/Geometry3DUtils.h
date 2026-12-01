@@ -167,34 +167,6 @@ namespace Geometry3D
         return {p.x * inv_sx, p.y * inv_sy, p.z * inv_sz};
     }
 
-    inline float ComputeFalloff(float distance, float max_range, float feather_percent = 30.0f)
-    {
-        if (max_range <= 0.0f)
-        {
-            return 1.0f;
-        }
-
-        float feather_width = max_range * (feather_percent / 100.0f);
-        float core_range = max_range - feather_width;
-
-        if (distance <= core_range)
-        {
-            return 1.0f;
-        }
-
-        if (distance >= max_range)
-        {
-            return 0.0f;
-        }
-
-        float t = (distance - core_range) / feather_width;
-        t = fmaxf(0.0f, fminf(1.0f, t));
-
-        float fade = 1.0f - (t * t * (3.0f - 2.0f * t));
-
-        return fade;
-    }
-
     /** Screen Mirror UV: outside / convex sphere map (Newell dual).
         Inside map used (nx,ny)/len → mid-frame for axial LEDs (concave cave / tunnel
         suck). This uses the other pole (pz − 1) so the room sees a convex bulge —

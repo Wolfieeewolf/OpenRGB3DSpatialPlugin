@@ -30,11 +30,8 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QPointer>
-#include <cstring>
 #include <QElapsedTimer>
 #include "Game/GameTelemetryBridge.h"
-#include "Game/RoomSampleConfigPublisher.h"
-#include "Game/RoomSampleFrameProtocol.h"
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -1021,11 +1018,6 @@ void OpenRGB3DSpatialTab::setStackLayerVolumeToolsChromeVisible(bool unlocked)
     }
 }
 
-bool OpenRGB3DSpatialTab::IsAmbilightEffectClass(const std::string& class_name) const
-{
-    return class_name == "ScreenMirror";
-}
-
 bool OpenRGB3DSpatialTab::PlaybackUsesScreenMirror() const
 {
     for(size_t i = 0; i < effect_stack.size(); i++)
@@ -1298,20 +1290,13 @@ void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
                 }
                 break;
             }
-            /* Room Ambilight using the game picture: the mod sends up to 240 frames a second, so
-               the LEDs keep up with it (rays alone only change 20 times a second: 60 is plenty). */
+            /* Room Ambilight: LEDs follow the six game pictures (one per game frame), so run at
+               least 60 updates a second. */
             if(inst && inst->enabled && inst->effect_class_name == "MinecraftRoomAmbilight")
             {
-                RoomSampleFrameProtocol::ConfigHeader cfg{};
-                std::uint32_t options = 0;
-                if(RoomSampleConfigPublisher::GetLastPublishedConfig(cfg))
+                if(target_fps < 60u)
                 {
-                    std::memcpy(&options, cfg.reserved + RoomSampleFrameProtocol::kReservedOptionsOffset, sizeof(options));
-                }
-                const unsigned int want = (options & RoomSampleFrameProtocol::kOptScreenCapture) ? 240u : 60u;
-                if(target_fps < want)
-                {
-                    target_fps = want;
+                    target_fps = 60u;
                 }
             }
         }
@@ -1740,7 +1725,6 @@ void OpenRGB3DSpatialTab::deleteStackPresetClicked()
     QMessageBox::information(this, "Success",
                             QString("Stack preset \"%1\" deleted successfully!").arg(preset_name));
 }
-
 
 namespace
 {

@@ -27,10 +27,6 @@ RGBControllerInterface* FindControllerForMappings(const std::vector<RGBControlle
                                            const std::string& controller_location,
                                            const std::vector<const GridLEDMapping*>& mappings);
 
-RGBControllerInterface* FindByStoredIdentity(const std::vector<RGBControllerInterface*>& controllers,
-                                    const std::string& controller_name,
-                                    const std::string& controller_location);
-
 bool MappingOwnedByController(const GridLEDMapping& mapping,
                               RGBControllerInterface* controller,
                               const std::vector<RGBControllerInterface*>& controllers);

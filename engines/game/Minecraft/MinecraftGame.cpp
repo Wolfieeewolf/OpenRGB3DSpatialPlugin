@@ -2,7 +2,6 @@
 
 #include "MinecraftGame.h"
 #include "MinecraftGameSettings.h"
-#include "GameTelemetryStatusPanel.h"
 #include "MinecraftStatusCard.h"
 #include "PluginUiUtils.h"
 #include "SpatialBasisUtils.h"
@@ -22,7 +21,6 @@
 #include "EffectUiRows.h"
 #include "ui_MinecraftGameSettingsScroll.h"
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QScrollArea>
 #include <QSlider>
@@ -645,106 +643,57 @@ QWidget* CreateSettingsWidget(QWidget* parent,
                 s.room_ambilight_facing_display_id = facing->itemData(idx).toInt();
             });
         }
-        AddCheckRow(room_layout,
-                    panel,
-                    QStringLiteral("Front from the game picture"),
-                    s.room_ambilight_screen_capture,
-                    [&s](bool v) { s.room_ambilight_screen_capture = v; },
-                    QStringLiteral("LEDs whose direction is on screen take their colour from what the game "
-                                   "actually draws (lighting, sky, particles, shader packs), every frame. LEDs "
-                                   "beside and behind you keep the ray sampler. Needs mod 0.10 or newer."));
-        AddSliderRow(room_layout,
-                     panel,
-                     QStringLiteral("Picture edge blend"),
-                     0,
-                     50,
-                     (int)std::lround(std::clamp(s.room_ambilight_screen_edge, 0.0f, 0.5f) * 100.0f),
-                     [&s](int x) { s.room_ambilight_screen_edge = std::clamp(x / 100.0f, 0.0f, 0.5f); },
-                     [](int x) { return QStringLiteral("%1%").arg(x); },
-                     QStringLiteral("How much of the screen, from each edge, fades from the picture to the ray "
-                                    "colours, so the join does not show."));
-        if(QComboBox* res = AddComboRow(room_layout, QStringLiteral("Picture resolution")))
+        /* LED colours come from six pictures the game draws around the player. */
+        if(QComboBox* size = AddComboRow(room_layout, QStringLiteral("Picture size")))
         {
-            res->setToolTip(QStringLiteral(
-                "Width the game picture is shrunk to before it is read back. Higher = finer detail on dense "
-                "LED displays (wallpaper, matrices); single strips barely change. Cost grows with the area "
-                "(1280 wide reads 1.3 MB per frame)."));
-            for(int w : {96, 192, 320, 480, 640, 960, 1280})
+            size->setToolTip(QStringLiteral(
+                "Size of each of the six pictures the game draws around you (one per frame, in turn). "
+                "Bigger = finer detail for dense LEDs; costs more GPU time per frame."));
+            for(int px : {32, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048})
             {
-                res->addItem(QStringLiteral("%1 \u00D7 %2").arg(w).arg((int)std::lround(w * 9.0 / 16.0)), w);
+                size->addItem(QStringLiteral("%1 \u00D7 %1").arg(px), px);
             }
-            int sel = 2;
-            for(int i = 0; i < res->count(); i++)
+            int sel = std::max(0, size->findData(512));
+            for(int i = 0; i < size->count(); i++)
             {
-                if(res->itemData(i).toInt() == s.room_ambilight_screen_width)
+                if(size->itemData(i).toInt() == s.room_ambilight_six_view_size)
                 {
                     sel = i;
                 }
             }
-            res->setCurrentIndex(sel);
-            QObject::connect(res, QOverload<int>::of(&QComboBox::currentIndexChanged), panel, [&s, res](int idx) {
+            size->setCurrentIndex(sel);
+            QObject::connect(size, QOverload<int>::of(&QComboBox::currentIndexChanged), panel, [&s, size](int idx) {
                 if(idx >= 0)
                 {
-                    s.room_ambilight_screen_width = res->itemData(idx).toInt();
+                    s.room_ambilight_six_view_size = size->itemData(idx).toInt();
                 }
             });
         }
-        AddSliderRow(room_layout,
-                     panel,
-                     QStringLiteral("View distance"),
-                     0,
-                     64,
-                     std::clamp(s.room_ambilight_view_distance, 0, 64),
-                     [&s](int x) { s.room_ambilight_view_distance = std::clamp(x, 0, 64); },
-                     [](int x) { return x == 0 ? QStringLiteral("Room only") : QStringLiteral("%1 blocks").arg(x); },
-                     QStringLiteral("How far the LED rays look (1 block = 1 m). The room is 1:1 with the game, so "
-                                    "without this the rays stop at your walls; further shows trees and hills past "
-                                    "them. Rays stop at the first solid block, so most stay short: up to about 16 "
-                                    "costs about the same as before."));
-        AddSliderRow(room_layout,
-                     panel,
-                     QStringLiteral("Cubemap face size"),
-                     32,
-                     512,
-                     std::clamp(s.room_ambilight_cubemap_face_size, 32, 512),
-                     [&s](int x) { s.room_ambilight_cubemap_face_size = std::clamp(x, 32, 512); },
-                     [](int x) { return QString::number(x); },
-                     QStringLiteral("Resolution per cubemap face (default 128). Only mapped LED directions "
-                                    "are raycast — face size no longer allocates a dense face² buffer. "
-                                    "256–512 sharpens aiming for small props; cost stays LED-count driven."));
-        if(QComboBox* tex_combo = AddComboRow(room_layout, QStringLiteral("Texture quality (UV)")))
+        if(QComboBox* read = AddComboRow(room_layout, QStringLiteral("Read-back size")))
         {
-            tex_combo->addItem(QStringLiteral("64 — Fast"), 64);
-            tex_combo->addItem(QStringLiteral("128 — Light"), 128);
-            tex_combo->addItem(QStringLiteral("256 — Balanced"), 256);
-            tex_combo->addItem(QStringLiteral("512 — HQ"), 512);
-            tex_combo->addItem(QStringLiteral("720 — HD-ish"), 720);
-            tex_combo->addItem(QStringLiteral("1024 — Ultra"), 1024);
-            tex_combo->addItem(QStringLiteral("1080 — Full HD"), 1080);
-            tex_combo->addItem(QStringLiteral("2048 — 2K"), 2048);
-            tex_combo->addItem(QStringLiteral("4096 — 4K (fast PCs)"), 4096);
-            tex_combo->setToolTip(
-                QStringLiteral("Block texture sample resolution in Minecraft. Higher = less blocky / more "
-                               "photo-like grain on LEDs. Uses more RAM and async decode time — 2K/4K can hitch "
-                               "on slower machines. Animated textures (fire) use a capped fraction of this size."));
-            const int want = RoomSampleFrameProtocol::SnapUvTextureDim(s.room_ambilight_texture_uv_dim);
-            for(int i = 0; i < tex_combo->count(); i++)
+            read->setToolTip(QStringLiteral(
+                "Each picture is averaged down to this on the graphics card before it is copied back, so only a "
+                "little data leaves the GPU and every LED gets a smooth average of its spot. Larger than the "
+                "picture size has no effect. 256 suits most setups; higher only helps very dense LEDs."));
+            for(int px : {64, 128, 256, 512, 1024})
             {
-                if(tex_combo->itemData(i).toInt() == want)
+                read->addItem(QStringLiteral("%1 \u00D7 %1").arg(px), px);
+            }
+            int sel = 2;
+            for(int i = 0; i < read->count(); i++)
+            {
+                if(read->itemData(i).toInt() == s.room_ambilight_six_view_read)
                 {
-                    tex_combo->setCurrentIndex(i);
-                    break;
+                    sel = i;
                 }
             }
-            QObject::connect(tex_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), panel,
-                             [&s, tex_combo](int idx) {
-                                 if(idx < 0)
-                                 {
-                                     return;
-                                 }
-                                 s.room_ambilight_texture_uv_dim =
-                                     RoomSampleFrameProtocol::SnapUvTextureDim(tex_combo->itemData(idx).toInt());
-                             });
+            read->setCurrentIndex(sel);
+            QObject::connect(read, QOverload<int>::of(&QComboBox::currentIndexChanged), panel, [&s, read](int idx) {
+                if(idx >= 0)
+                {
+                    s.room_ambilight_six_view_read = read->itemData(idx).toInt();
+                }
+            });
         }
     }
 
@@ -755,7 +704,6 @@ QWidget* CreateEffectWidget(QWidget* parent,
                             const QString& title,
                             Settings& settings,
                             std::uint32_t channels,
-                            QWidget* telemetry_owner,
                             const std::function<void()>& on_changed)
 {
     QGroupBox* w = new QGroupBox(title, parent);
@@ -773,7 +721,6 @@ QWidget* CreateEffectWidget(QWidget* parent,
         WireChildWidgetsToParametersChanged(settings_widget, on_changed);
     }
 
-    (void)telemetry_owner; /* connection details now live on the status card */
     return w;
 }
 
@@ -950,13 +897,13 @@ RGBColor RenderColor(const GameTelemetryBridge::TelemetrySnapshot& t,
         bool got_room_sample = false;
         RGBColor room_rgb = (RGBColor)0;
 
-        // Room sample grid — true 1:1 per-LED game-world block colours.
+        // Room sample grid — per-LED colour from the six game pictures drawn around the player.
         if(t.room_sample.has_frame)
         {
             room_rgb = RoomSampleMapping::SampleAtRoomGrid(t, grid_x, grid_y, grid_z, &got_room_sample);
         }
 
-        // No sky/ambient fill while room viewport is active — air and open LOS stay dark on LEDs.
+        // No fill: LEDs without a sample are left unchanged.
         if(got_room_sample)
         {
             out = room_rgb;
@@ -976,8 +923,8 @@ RGBColor RenderColor(const GameTelemetryBridge::TelemetrySnapshot& t,
  *  1  health colour (uniform / strip fallback)   2 health bar colour   3 health fill (end, slots)
  *  4..6  hunger / air / durability colour        7..9  (mix, per_strip, active)
  *  10..12 (fill end, total slots)                13 damage (flash, dir mix, sharpness)
- *  14 damage dir (player-local)                  15 cubemap origin    16 (scale, face size, has_frame)
- *  17 effect origin */
+ *  14 damage dir (player-local)                  15 cubemap origin    16 (scale, atlas size, has_frame)
+ *  17 effect origin                              18 heading (degrees) */
 bool FillOverlayLayer(::GpuRoomGridOverlayLayer& out,
                       const GameTelemetryBridge::TelemetrySnapshot& t,
                       const GridContext3D& grid,
@@ -1102,8 +1049,8 @@ bool FillOverlayLayer(::GpuRoomGridOverlayLayer& out,
     {
         const int S = rs.size_x;
         {
-            /* The effect field shows the whole room, but the mod only traces the directions LEDs
-               point in. Fill a small atlas so every direction takes the colour of the nearest LED
+            /* The effect field shows the whole room, but the mod only sends colours for the directions
+               LEDs point in (taken from the six game pictures). Fill a small atlas so every direction takes the colour of the nearest LED
                direction (the region that LED "sees"). Which LED is nearest is worked out once
                per LED layout; each new frame is then a plain colour copy. LED colours themselves
                are untouched (they come from RoomSampleMapping on the CPU). */

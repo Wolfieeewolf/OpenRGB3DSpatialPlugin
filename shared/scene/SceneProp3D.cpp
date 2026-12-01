@@ -126,14 +126,6 @@ void SceneProp3D::SetFaceKind(ScenePropFace face, ScenePropFaceKind kind)
     faces[i] = kind;
 }
 
-void SceneProp3D::SetAllFaces(ScenePropFaceKind kind)
-{
-    for(int i = 0; i < kFaceCount; ++i)
-    {
-        faces[i] = kind;
-    }
-}
-
 void SceneProp3D::FaceLocalCorners(ScenePropFace face,
                                    float hw, float hh, float hd,
                                    Vector3D out_corners[4])

@@ -528,7 +528,6 @@ bool RoomSampleFrameShmReader::TryApplyLatest()
     last_applied_frame_id = hdr.frame_id;
     last_new_frame_ms = now;
     GameTelemetryBridge::ApplyRoomSampleShmFrame(hdr, std::move(flats), std::move(rgba));
-    GameTelemetryBridge::NotifyTelemetryDataUpdated();
     return true;
 }
 

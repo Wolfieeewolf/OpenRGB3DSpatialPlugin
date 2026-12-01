@@ -20,30 +20,14 @@ constexpr std::uint32_t ChRoomAmbilight = 1u << 7;
 struct Settings
 {
     float damage_flash_decay_s = 0.35f;
-    /** Fill open-air LED rays with outdoor sky/weather when the column can see sky. */
-    bool room_ambilight_sky_enabled = true;
-    /**
-     * Cubemap face resolution (size_x == size_y; size_z == 6). Cost is LED-count driven —
-     * higher values mainly improve direction→texel precision for WYSIWYG LED mapping.
-     */
-    int room_ambilight_cubemap_face_size = 128;
-    /**
-     * Block texture UV sample resolution in the Fabric mod (64…4096).
-     * Higher = less blocky / more photo-like grain; costs RAM + async decode budget.
-     */
-    int room_ambilight_texture_uv_dim = 512;
     /** Which way is "straight ahead" in the game: 0 = the room's front (-Z), 1 = toward a display. */
     int room_ambilight_facing = 0;
     /** Display plane id for facing 1 (the screen you play on); -1 = the first one. */
     int room_ambilight_facing_display_id = -1;
-    /** Front LEDs from the game's rendered picture (the rest from rays). */
-    bool room_ambilight_screen_capture = true;
-    /** Fraction of the screen from each edge that fades from picture to rays (0..0.5). */
-    float room_ambilight_screen_edge = 0.15f;
-    /** Width the game picture is shrunk to before it is read back (64..1280). */
-    int room_ambilight_screen_width = 320;
-    /** How far LED rays look in blocks (1 block = 1 m); 0 = to the room walls only. */
-    int room_ambilight_view_distance = 16;
+    /** Size of each of the six game pictures drawn around the player, in pixels. */
+    int room_ambilight_six_view_size = 512;
+    /** Read-back size: each picture is averaged down to this on the GPU before it is copied. */
+    int room_ambilight_six_view_read = 256;
     float damage_flash_strength = 1.0f;
     bool health_per_heart_strip = false;
     bool health_per_heart_indexed = false;

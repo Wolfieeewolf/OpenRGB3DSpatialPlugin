@@ -15,7 +15,6 @@ public:
 
     void SetName(const std::string& name);
     void AddController(int controller_idx);
-    void RemoveController(int controller_idx);
     void ClearControllers();
     bool ContainsController(int controller_idx) const;
     /** Replace membership order (used by Actions timeline drag-reorder). */

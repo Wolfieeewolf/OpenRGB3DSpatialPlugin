@@ -9,7 +9,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -31,7 +30,6 @@ public:
     void SetRelayEmitterControllers(std::unordered_set<int> emitter_controller_indices);
     bool isEmitterController(int controller_index) const;
     /** Changes whenever blockers / occluders are rebuilt (relay visibility caches key on it). */
-    std::uint64_t sceneGeometryEpoch() const { return scene_geometry_epoch_; }
 
     void InvalidateFrameOccluders();
     void EnsureFrameOccluders(const GridContext3D& grid, const SpatialLighting::OccluderBuildOptions& options);
@@ -40,17 +38,6 @@ public:
     const SpatialLighting::OccluderSpatialIndex& frameOccluderSpatialIndex() const { return frame_occluder_index_; }
     const std::vector<SpatialLighting::BlockerGridOccluder>& frameBlockerGrids() const { return frame_blocker_grids_; }
     const SpatialLighting::RoomBlockerField& frameRoomBlockerField() const { return frame_room_blocker_field_; }
-
-    void BeginAmbientShadeCacheFrame(float quant_size);
-    float ComputeAmbientShadeFactorCached(int shade_slot,
-                                          float room_x,
-                                          float room_y,
-                                          float room_z,
-                                          float room_center_x,
-                                          float room_center_y,
-                                          float room_center_z,
-                                          float ao_strength_norm,
-                                          float probe_span);
 
 private:
     SpatialLightingSceneProvider() = default;
@@ -68,8 +55,6 @@ private:
     std::vector<SpatialLighting::BlockerGridOccluder> frame_blocker_grids_;
     SpatialLighting::RoomBlockerField frame_room_blocker_field_;
 
-    std::uint64_t scene_geometry_epoch_ = 0;
-    float shade_cache_quant_ = 1.0f;
 };
 
 #endif

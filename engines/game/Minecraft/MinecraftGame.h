@@ -29,7 +29,6 @@ QWidget* CreateEffectWidget(QWidget* parent,
                             const QString& title,
                             Settings& settings,
                             std::uint32_t channels,
-                            QWidget* telemetry_owner,
                             const std::function<void()>& on_changed);
 /** One telemetry copy per render frame (not per LED). Publishes room ambilight config once when active. */
 const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridContext3D& grid,

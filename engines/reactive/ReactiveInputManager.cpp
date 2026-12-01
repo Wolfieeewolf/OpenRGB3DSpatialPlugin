@@ -1287,22 +1287,6 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
     out_edges = impl_->edge_frame;
 }
 
-void ReactiveInputManager::DrainOriginEdges(std::vector<ReactiveOriginEvent>& out_edges)
-{
-    if(!impl_)
-    {
-        out_edges.clear();
-        return;
-    }
-    std::uint64_t key = 0;
-    {
-        QMutexLocker lock(&impl_->mutex);
-        key = ++impl_->edge_frame_key;
-        impl_->edge_frame_valid = false;
-    }
-    CopyOriginEdgesForFrame(key, out_edges);
-}
-
 void ReactiveInputManager::CopyHeldOrigins(std::vector<ReactiveHeldOrigin>& out_held)
 {
     out_held.clear();
