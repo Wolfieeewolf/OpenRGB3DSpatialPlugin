@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionApplier.h"
+#include "DeviceLedSender.h"
 #include "ActionApplierDetail.h"
 #include "VirtualController3D.h"
 #include "ZoneManager3D.h"
@@ -27,20 +28,8 @@ bool TryGetGlobalLedIndex(RGBControllerInterface* controller,
                           unsigned int led_idx,
                           unsigned int* global_idx)
 {
-    if(!controller || !global_idx)
-    {
-        return false;
-    }
-    if(zone_idx >= controller->GetZoneCount())
-    {
-        return false;
-    }
-    if(led_idx >= controller->GetZoneLEDsCount(zone_idx))
-    {
-        return false;
-    }
-    *global_idx = controller->GetZoneStartIndex(zone_idx) + led_idx;
-    return (*global_idx < controller->GetLEDCount());
+    /* Cached zone layout: OpenRGB's zone getters take the device lock on every call. */
+    return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_idx);
 }
 
 bool LedIndexInList(const std::vector<int>& indices, int value)

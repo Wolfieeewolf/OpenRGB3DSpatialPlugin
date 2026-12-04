@@ -23,7 +23,15 @@ namespace DeviceLedSender
    and every couple of seconds for devices we do not send to. Window thread. */
 bool GlobalLedIndex(RGBControllerInterface* controller, unsigned int zone, unsigned int led, unsigned int* out);
 
-/* Effect loop (window thread): stage one LED's colour for this frame. */
+/* First LED index and LED count of a zone, from the same cache. Window thread. */
+bool ZoneRange(RGBControllerInterface* controller, unsigned int zone, unsigned int* start, unsigned int* count);
+
+/* True from OpenRGB's DETECTION_STARTED until the plugin has the new device list. While it is
+   set, nothing may touch a controller: OpenRGB may free them (its rule for plugins). The effect
+   loop, Actions and the 3D view check this and skip their frame. Any thread. */
+bool IsPaused();
+
+/* Effect loop / Actions (window thread): stage one LED's colour for this frame. */
 void Set(RGBControllerInterface* controller, unsigned int led, RGBColor color);
 
 /* Effect loop: the frame for this device is complete; its sender thread writes it.

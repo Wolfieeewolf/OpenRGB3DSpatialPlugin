@@ -289,6 +289,8 @@ bool PrepareGpu(const Clip& clip,
     if(!g_assist)
     {
         g_assist = std::make_unique<SpatialVolumeFieldAssist>();
+        /* One engine serves every clip and lane: never hand back another call's colours. */
+        g_assist->setDeferredPointReadback(false);
     }
     const float size = std::clamp(g_size > 0.0f ? g_size : clip.effect_size, 0.05f, 2.0f);
     const bool helix = (mode == "helix");

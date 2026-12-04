@@ -31,6 +31,9 @@ public:
     /** volumeMain at each point (interleaved xyz -> interleaved rgb). */
     bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb);
 
+    /** See SpatialVolumeFieldEngine::setDeferredPointReadback. Off for the shared Action engines. */
+    void setDeferredPointReadback(bool on) { deferred_point_readback_ = on; }
+
     /** Overlay-matching finish bake into rgb_inout (LED display colours). */
     bool applyDisplayFinish(float* rgb_inout, int count, const SpatialVolumeFieldEngine::DisplayFinish& finish);
 
@@ -45,4 +48,5 @@ private:
     QImage pending_media_;
     bool pending_wrap_ = false;
     bool has_pending_media_ = false;
+    bool deferred_point_readback_ = true;
 };

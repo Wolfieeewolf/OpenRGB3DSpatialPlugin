@@ -288,20 +288,65 @@ void LEDViewport3D::SetRoomGridPointSize(float size)
 
 void LEDViewport3D::releaseOwnedOverlayAtlasTextures()
 {
-    if(owned_overlay_atlas_textures_.empty())
+    if(overlay_tex_pool_.empty())
     {
         return;
     }
     makeCurrent();
-    for(unsigned int tex : owned_overlay_atlas_textures_)
+    for(const OverlayTexSlot& slot : overlay_tex_pool_)
     {
-        if(tex != 0)
+        if(slot.id != 0)
         {
-            GLuint id = tex;
+            GLuint id = slot.id;
             glDeleteTextures(1, &id);
         }
     }
-    owned_overlay_atlas_textures_.clear();
+    overlay_tex_pool_.clear();
+}
+
+/* Our own overlay textures are kept and refilled in place (glTexSubImage2D when the size and
+   format match). Creating and deleting them on every effect frame made the driver allocate,
+   and wait on textures the GPU was still reading, while a game kept the GPU busy. */
+unsigned int LEDViewport3D::fillOverlayTexture(size_t& slot_index, int w, int h, unsigned int internal_format,
+                                               unsigned int format, unsigned int type, const void* data,
+                                               int filter, int unpack_alignment)
+{
+    if(slot_index >= overlay_tex_pool_.size())
+    {
+        overlay_tex_pool_.resize(slot_index + 1u);
+    }
+    OverlayTexSlot& slot = overlay_tex_pool_[slot_index++];
+    if(slot.id == 0)
+    {
+        GLuint id = 0;
+        glGenTextures(1, &id);
+        if(id == 0)
+        {
+            return 0;
+        }
+        slot.id = id;
+        slot.w = 0;
+        slot.h = 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, slot.id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment);
+    if(slot.w == w && slot.h == h && slot.internal_format == internal_format)
+    {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, format, type, data);
+    }
+    else
+    {
+        glTexImage2D(GL_TEXTURE_2D, 0, (GLint)internal_format, w, h, 0, format, type, data);
+        slot.w = w;
+        slot.h = h;
+        slot.internal_format = internal_format;
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    return slot.id;
 }
 
 void LEDViewport3D::SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLayer> layers)
@@ -310,16 +355,43 @@ void LEDViewport3D::SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLa
     {
         layers.resize((size_t)GpuRoomGridOverlayLayer::kMaxLayers);
     }
+    /* Effect frames only hand the layers over; they reach the GPU when the view next draws
+       (effect frames run up to 60 a second, the view redraws far less often while busy). */
+    pending_overlay_layers_ = std::move(layers);
+    overlay_layers_dirty_ = true;
+    update();
+}
+
+void LEDViewport3D::ClearGpuRoomGridOverlayLayers()
+{
+    if(gpu_room_grid_overlay_layers_.empty() && pending_overlay_layers_.empty() && !overlay_layers_dirty_)
+    {
+        return;
+    }
+    pending_overlay_layers_.clear();
+    overlay_layers_dirty_ = true;
+    update();
+}
+
+/* In paintGL (context current): upload the newest layers handed over since the last draw. */
+void LEDViewport3D::applyPendingOverlayLayers()
+{
+    if(!overlay_layers_dirty_)
+    {
+        return;
+    }
+    overlay_layers_dirty_ = false;
+    std::vector<GpuRoomGridOverlayLayer> layers = std::move(pending_overlay_layers_);
+    pending_overlay_layers_.clear();
+    size_t slot_index = 0;
 
     /* Prefer same-frame pool_src_tex (durable SpatialOverlayHandoff). Borrow the share-group
        name as atlas_tex — do not blit or own it. atlas_rgba only when the pool was cold. */
-    releaseOwnedOverlayAtlasTextures();
-    makeCurrent();
 
     /* Colors-and-patterns strip: kPatternWidth × 2 RGBA32F, row 0 = strip value (R),
        row 1 = kernel palette RGB. Float texels keep full colour precision while blending;
        LEDs still finish as 8-bit/channel RGB. */
-    auto upload_pattern = [this](GpuRoomGridOverlayLayer& layer) {
+    auto upload_pattern = [this, &slot_index](GpuRoomGridOverlayLayer& layer) {
         layer.pattern_tex = 0;
         if(!layer.pattern_on)
         {
@@ -342,23 +414,14 @@ void LEDViewport3D::SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLa
             pal[2] = layer.pattern_lut[x][2];
             pal[3] = 1.0f;
         }
-        GLuint id = 0;
-        glGenTextures(1, &id);
+        const unsigned int id = fillOverlayTexture(slot_index, n, 2, GL_RGBA32F, GL_RGBA, GL_FLOAT, texels.data(),
+                                                   GL_NEAREST, 4);
         if(id == 0)
         {
             layer.pattern_on = false;
             return;
         }
-        glBindTexture(GL_TEXTURE_2D, id);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, n, 2, 0, GL_RGBA, GL_FLOAT, texels.data());
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         layer.pattern_tex = id;
-        owned_overlay_atlas_textures_.push_back(id);
     };
 
     std::vector<GpuRoomGridOverlayLayer> kept;
@@ -372,24 +435,15 @@ void LEDViewport3D::SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLa
             const int rows = std::max(1, layer.data_rows);
             std::vector<float> data = layer.data_f32;
             data.resize((size_t)rows * 16u, 0.0f);
-            GLuint dst = 0;
-            glGenTextures(1, &dst);
+            const unsigned int dst = fillOverlayTexture(slot_index, 4, rows, GL_RGBA32F, GL_RGBA, GL_FLOAT,
+                                                        data.data(), GL_NEAREST, 4);
             if(dst == 0)
             {
                 continue;
             }
-            glBindTexture(GL_TEXTURE_2D, dst);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, rows, 0, GL_RGBA, GL_FLOAT, data.data());
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             layer.atlas_tex = dst;
             layer.data_f32.clear();
             layer.data_f32.shrink_to_fit();
-            owned_overlay_atlas_textures_.push_back(dst);
             kept.push_back(std::move(layer));
             continue;
         }
@@ -408,55 +462,27 @@ void LEDViewport3D::SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLa
         const bool size_ok = projected ? (w >= 1 && h >= 1) : (n >= 2 || (layer.pool_src_tex != 0 && w >= 1 && h >= 1));
         if(!size_ok)
         {
-            layer.atlas_tex = 0;
-            layer.pool_src_tex = 0;
-            layer.atlas_rgba.clear();
             continue;
         }
 
-        GLuint dst = 0;
-        bool uploaded = false;
-        bool borrowed = false;
+        unsigned int dst = 0;
         if(layer.pool_src_tex != 0)
         {
             /* Durable handoff from the pool — borrow; do not glDelete. */
             dst = layer.pool_src_tex;
-            uploaded = true;
-            borrowed = true;
         }
-        if(!uploaded)
+        else
         {
             const size_t need = (size_t)w * (size_t)h * 4u;
             if(layer.atlas_rgba.size() < need)
             {
-                layer.atlas_tex = 0;
-                layer.pool_src_tex = 0;
-                layer.atlas_rgba.clear();
                 continue;
             }
-            glGenTextures(1, &dst);
-            if(dst == 0)
-            {
-                layer.atlas_tex = 0;
-                layer.pool_src_tex = 0;
-                layer.atlas_rgba.clear();
-                continue;
-            }
-            glBindTexture(GL_TEXTURE_2D, dst);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                         layer.atlas_rgba.data());
-            uploaded = true;
+            dst = fillOverlayTexture(slot_index, w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE,
+                                     layer.atlas_rgba.data(), GL_LINEAR, 1);
         }
-        if(!uploaded || dst == 0)
+        if(dst == 0)
         {
-            layer.atlas_tex = 0;
-            layer.pool_src_tex = 0;
-            layer.atlas_rgba.clear();
             continue;
         }
         layer.atlas_tex = dst;
@@ -475,27 +501,11 @@ void LEDViewport3D::SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLa
         {
             layer.atlas_n = n > 0 ? n : (int)std::lround(std::sqrt((double)h));
         }
-        if(!borrowed)
-        {
-            owned_overlay_atlas_textures_.push_back(dst);
-        }
         kept.push_back(std::move(layer));
     }
     glBindTexture(GL_TEXTURE_2D, 0);
 
     gpu_room_grid_overlay_layers_ = std::move(kept);
-    update();
-}
-
-void LEDViewport3D::ClearGpuRoomGridOverlayLayers()
-{
-    releaseOwnedOverlayAtlasTextures();
-    if(gpu_room_grid_overlay_layers_.empty())
-    {
-        return;
-    }
-    gpu_room_grid_overlay_layers_.clear();
-    update();
 }
 
 void LEDViewport3D::DrawRoomGridOverlay()
@@ -504,6 +514,7 @@ void LEDViewport3D::DrawRoomGridOverlay()
     {
         return;
     }
+    applyPendingOverlayLayers();
 
     const bool have_effect_layers = !gpu_room_grid_overlay_layers_.empty()
                                     && gl_prog_volume_atlas_point_.IsValid();

@@ -142,10 +142,20 @@ std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> g_senders;
 std::unordered_map<RGBControllerInterface*, Staged> g_staged;
 bool g_paused = false;
 bool g_shut_down = false; /* plugin unloading: never start a sender again */
+std::atomic<bool> g_output_paused{false}; /* readable without g_mu: IsPaused() */
 
-void StopAllLocked()
+/* Takes the senders out under g_mu; the caller stops and joins them after releasing it, so a
+   sender still finishing a slow device write never holds up the window thread's Flush. */
+std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> TakeAllLocked()
 {
-    for(auto& kv : g_senders)
+    std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> taken;
+    taken.swap(g_senders);
+    return taken;
+}
+
+void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>>& senders)
+{
+    for(auto& kv : senders)
     {
         {
             std::lock_guard<std::mutex> lock(kv.second->mu);
@@ -153,28 +163,20 @@ void StopAllLocked()
         }
         kv.second->cv.notify_one();
     }
-    for(auto& kv : g_senders)
+    for(auto& kv : senders)
     {
         if(kv.second->thread.joinable())
         {
             kv.second->thread.join();
         }
     }
-    g_senders.clear();
+    senders.clear();
     std::lock_guard<std::mutex> lock(g_layout_mu);
     g_layouts.clear();
 }
-}
 
-namespace DeviceLedSender
+const ZoneLayout* CachedLayoutLocked(RGBControllerInterface* controller, std::unique_lock<std::mutex>& lock)
 {
-bool GlobalLedIndex(RGBControllerInterface* controller, unsigned int zone, unsigned int led, unsigned int* out)
-{
-    if(!controller || !out)
-    {
-        return false;
-    }
-    std::unique_lock<std::mutex> lock(g_layout_mu);
     auto it = g_layouts.find(controller);
     if(it == g_layouts.end() || std::chrono::steady_clock::now() - it->second.read_at > std::chrono::seconds(2))
     {
@@ -184,13 +186,48 @@ bool GlobalLedIndex(RGBControllerInterface* controller, unsigned int zone, unsig
         lock.lock();
         it = g_layouts.insert_or_assign(controller, std::move(fresh)).first;
     }
-    const ZoneLayout& l = it->second;
+    return &it->second;
+}
+}
+
+namespace DeviceLedSender
+{
+bool GlobalLedIndex(RGBControllerInterface* controller, unsigned int zone, unsigned int led, unsigned int* out)
+{
+    if(!controller || !out || g_output_paused.load())
+    {
+        return false;
+    }
+    std::unique_lock<std::mutex> lock(g_layout_mu);
+    const ZoneLayout& l = *CachedLayoutLocked(controller, lock);
     if(zone >= l.start.size() || led >= l.count[zone])
     {
         return false;
     }
     *out = l.start[zone] + led;
     return *out < l.led_count;
+}
+
+bool ZoneRange(RGBControllerInterface* controller, unsigned int zone, unsigned int* start, unsigned int* count)
+{
+    if(!controller || !start || !count || g_output_paused.load())
+    {
+        return false;
+    }
+    std::unique_lock<std::mutex> lock(g_layout_mu);
+    const ZoneLayout& l = *CachedLayoutLocked(controller, lock);
+    if(zone >= l.start.size())
+    {
+        return false;
+    }
+    *start = l.start[zone];
+    *count = l.count[zone];
+    return *start + *count <= l.led_count;
+}
+
+bool IsPaused()
+{
+    return g_output_paused.load();
 }
 
 void Set(RGBControllerInterface* controller, unsigned int led, RGBColor color)
@@ -271,21 +308,31 @@ void FlushRemaining()
 
 void Pause()
 {
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_paused = true;
-    StopAllLocked();
+    std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> taken;
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_paused = true;
+        g_output_paused.store(true);
+        taken = TakeAllLocked();
+    }
+    StopAndJoin(taken);
 }
 
 void Resume()
 {
     std::lock_guard<std::mutex> lock(g_mu);
     g_paused = false;
+    g_output_paused.store(false);
 }
 
 void Shutdown()
 {
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_shut_down = true;
-    StopAllLocked();
+    std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> taken;
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_shut_down = true;
+        taken = TakeAllLocked();
+    }
+    StopAndJoin(taken);
 }
 }

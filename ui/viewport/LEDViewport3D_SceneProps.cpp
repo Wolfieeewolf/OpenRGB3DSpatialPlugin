@@ -75,12 +75,19 @@ struct MeshDrawCacheEntry
     float g = 0.0f;
     float b = 0.0f;
     std::vector<float> tris;
+    unsigned int version = 0; /* bumped whenever tris is rebuilt */
 };
 
 std::unordered_map<int, MeshDrawCacheEntry>& MeshDrawCache()
 {
     static std::unordered_map<int, MeshDrawCacheEntry> cache;
     return cache;
+}
+
+unsigned int CachedScaledMeshVersion(int prop_id)
+{
+    auto it = MeshDrawCache().find(prop_id);
+    return it == MeshDrawCache().end() ? 0u : it->second.version;
 }
 
 const std::vector<float>& CachedScaledMesh(int prop_id,
@@ -106,6 +113,10 @@ const std::vector<float>& CachedScaledMesh(int prop_id,
     entry.b = b;
     entry.tris.clear();
     AppendScaledMeshPosColor(entry.tris, mesh, hw, hh, hd, r, g, b);
+    /* One counter for all entries that never restarts: the cache is cleared on every prop
+       edit, and a per-entry count starting again would match the GPU copy and skip the upload. */
+    static unsigned int s_mesh_version = 0;
+    entry.version = ++s_mesh_version;
     return entry.tris;
 }
 } // namespace
@@ -185,6 +196,32 @@ void LEDViewport3D::DrawSceneProps()
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    /* Free the GPU buffers of models no longer in the scene. */
+    for(auto it = scene_prop_mesh_gpu_.begin(); it != scene_prop_mesh_gpu_.end();)
+    {
+        bool alive = false;
+        for(const auto& p : *scene_props_)
+        {
+            if(p && p->GetId() == it->first && p->GetShape() == ScenePropShape::Mesh)
+            {
+                alive = true;
+                break;
+            }
+        }
+        if(!alive)
+        {
+            if(it->second.batch)
+            {
+                it->second.batch->Destroy();
+            }
+            it = scene_prop_mesh_gpu_.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
     for(size_t i = 0; i < scene_props_->size(); ++i)
     {
         SceneProp3D* prop = (*scene_props_)[i].get();
@@ -253,10 +290,20 @@ void LEDViewport3D::DrawSceneProps()
             }
             if(!tris.empty())
             {
-                scene_prop_faces_batch_.Upload(MeshBatch::Layout::PosColor,
-                                               tris.data(), tris.size() / 6);
-                drawUnlitBatch(scene_prop_faces_batch_, MeshBatch::Primitive::Triangles, 1.0f,
-                               alpha, &model);
+                /* Each model keeps its own GPU buffer, filled again only when its shape, size or
+                   colour changes (it used to be re-sent to the GPU on every redraw). */
+                ScenePropMeshGpu& gpu = scene_prop_mesh_gpu_[prop->GetId()];
+                if(!gpu.batch)
+                {
+                    gpu.batch = std::make_unique<MeshBatch>();
+                }
+                const unsigned int version = CachedScaledMeshVersion(prop->GetId());
+                if(!gpu.batch->IsValid() || gpu.version != version)
+                {
+                    gpu.batch->Upload(MeshBatch::Layout::PosColor, tris.data(), tris.size() / 6);
+                    gpu.version = version;
+                }
+                drawUnlitBatch(*gpu.batch, MeshBatch::Primitive::Triangles, 1.0f, alpha, &model);
             }
             if(prop->GetMeshBodyKind() == ScenePropFaceKind::Glass)
             {

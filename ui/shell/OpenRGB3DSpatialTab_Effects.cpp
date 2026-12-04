@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
 #include "EffectStackBlendRow.h"
 #include "EffectTransportRow.h"
@@ -1326,6 +1327,12 @@ void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
 void OpenRGB3DSpatialTab::effectTimerTimeout()
 {
     if(!effect_running)
+    {
+        return;
+    }
+    /* OpenRGB is rescanning devices: they may be freed, so no frame touches them until the
+       new list is attached (DeviceLedSender::Resume, queued after the rebuild). */
+    if(DeviceLedSender::IsPaused())
     {
         return;
     }

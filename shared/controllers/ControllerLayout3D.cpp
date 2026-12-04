@@ -31,7 +31,7 @@ static LEDPosition3D MakeLedPosition(RGBControllerInterface* controller, unsigne
     led_pos.local_position.z = z;
     led_pos.world_position = led_pos.local_position;
     led_pos.room_position = led_pos.local_position;
-    led_pos.preview_color = 0x00FFFFFF;
+    led_pos.preview_color = LED_PREVIEW_UNSET;
     return led_pos;
 }
 
@@ -402,7 +402,7 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayoutWithSpaci
         positions[i].local_position.z *= scale_z;
         positions[i].world_position = positions[i].local_position;
         positions[i].room_position = positions[i].local_position;
-        positions[i].preview_color = 0x00FFFFFF;
+        positions[i].preview_color = LED_PREVIEW_UNSET;
     }
 
     return positions;

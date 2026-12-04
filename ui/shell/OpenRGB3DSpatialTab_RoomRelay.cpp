@@ -56,7 +56,7 @@ RGBColor ShownColor(const LEDPosition3D& led)
 {
     RGBColor c = led.preview_color;
     unsigned int global = 0;
-    if(c == 0x00FFFFFF && led.controller && GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+    if(c == LED_PREVIEW_UNSET && led.controller && GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
     {
         c = led.controller->GetColor(global);
     }
@@ -359,15 +359,12 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         unsigned int global = 0;
         if(led.controller && GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
         {
+            /* Effect loop and Action / trigger / Movie Sync frames alike stage it for the device's
+               sender; an Action frame's own flush (touched) sends it with the rest. */
+            DeviceLedSender::Set(led.controller, global, c);
             if(touched)
             {
-                /* Action / trigger / Movie Sync frame: that player sends it itself. */
-                led.controller->SetColor(global, c);
                 touched->insert(led.controller);
-            }
-            else
-            {
-                DeviceLedSender::Set(led.controller, global, c);
             }
         }
     }

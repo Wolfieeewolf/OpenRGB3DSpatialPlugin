@@ -14,6 +14,7 @@
 #include "SpatialEffect3D.h"
 #include "SpatialOffscreenGlPool.h"
 #include "EffectInstance3D.h"
+#include "DeviceLedSender.h"
 
 #include <algorithm>
 #include <chrono>
@@ -42,19 +43,6 @@ bool g_composite_force_hw = false;
 std::unordered_set<RGBControllerInterface*> g_composite_touched;
 int g_trail_clock_ms = 0;
 
-/* Per-controller flush pacing: as fast as each device keeps up with, never more often
-   than kMinFlushGapMs. A device whose UpdateLEDs is slow is paced by its own cost, so
-   it cannot hold back the others (the old single 45 ms gate capped every device). */
-constexpr std::int64_t kMinFlushGapMs = 12;
-
-struct FlushPace
-{
-    std::int64_t last_ms = 0;
-    float cost_ms = 0.0f;
-};
-
-std::unordered_map<RGBControllerInterface*, FlushPace> g_flush_pace;
-
 PostPaintHook g_post_paint_hook;
 
 void RunPostPaintHook(std::unordered_set<RGBControllerInterface*>& touched)
@@ -65,37 +53,17 @@ void RunPostPaintHook(std::unordered_set<RGBControllerInterface*>& touched)
     }
 }
 
-void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched, bool force)
+/* The frame goes to each device's sender thread (DeviceLedSender), the same path as the effect
+   loop: a busy device never holds up the window thread, unchanged LEDs are skipped, and each
+   device is paced by how fast it takes frames. */
+void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched, bool /*force*/)
 {
-    if(g_flush_pace.size() > 512)
-    {
-        g_flush_pace.clear(); /* controllers come and go; keys are never dereferenced */
-    }
-    const std::int64_t now = SteadyNowMs();
     for(RGBControllerInterface* c : touched)
     {
-        if(!c)
+        if(c)
         {
-            continue;
+            DeviceLedSender::Flush(c);
         }
-        FlushPace& pace = g_flush_pace[c];
-        const std::int64_t gap = std::max<std::int64_t>(kMinFlushGapMs, (std::int64_t)(pace.cost_ms * 1.5f));
-        if(!force && pace.last_ms != 0 && now - pace.last_ms < gap)
-        {
-            continue;
-        }
-        const auto t0 = std::chrono::steady_clock::now();
-        try
-        {
-            c->UpdateLEDs();
-        }
-        catch(...)
-        {
-        }
-        const float cost = (float)std::chrono::duration_cast<std::chrono::microseconds>(
-                               std::chrono::steady_clock::now() - t0).count() / 1000.0f;
-        pace.cost_ms = (pace.cost_ms <= 0.0f) ? cost : (pace.cost_ms * 0.8f + cost * 0.2f);
-        pace.last_ms = now;
     }
 }
 
@@ -158,17 +126,26 @@ void ApplyToControllerAll(RGBControllerInterface* c, RGBColor color, std::unorde
     {
         return;
     }
-    c->SetAllColors(color);
+    const unsigned int led_count = c->GetLEDCount();
+    for(unsigned int i = 0; i < led_count; i++)
+    {
+        DeviceLedSender::Set(c, i, color);
+    }
     touched->insert(c);
 }
 
 void ApplyToZone(RGBControllerInterface* c, int zone, RGBColor color, std::unordered_set<RGBControllerInterface*>* touched)
 {
-    if(!c || zone < 0 || (unsigned int)zone >= c->GetZoneCount())
+    unsigned int start = 0;
+    unsigned int count = 0;
+    if(!c || zone < 0 || !DeviceLedSender::ZoneRange(c, (unsigned int)zone, &start, &count))
     {
         return;
     }
-    c->SetAllZoneColors(zone, color);
+    for(unsigned int i = 0; i < count; i++)
+    {
+        DeviceLedSender::Set(c, start + i, color);
+    }
     touched->insert(c);
 }
 
@@ -187,7 +164,7 @@ void ApplyToLeds(RGBControllerInterface* c, const std::vector<int>& indices, RGB
         {
             continue;
         }
-        c->SetColor((unsigned int)idx, color);
+        DeviceLedSender::Set(c, (unsigned int)idx, color);
         any = true;
     }
     if(any)
@@ -483,6 +460,11 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                           std::vector<GpuRoomGridOverlayLayer>* overlay_out)
 {
     ApplyStats stats;
+    /* OpenRGB is rescanning devices: they may be freed, so this frame touches none of them. */
+    if(DeviceLedSender::IsPaused())
+    {
+        return stats;
+    }
     std::unordered_set<RGBControllerInterface*> touched;
     OverlayLattice overlay_lattice;
     const bool use_transforms = transforms && !transforms->empty();
@@ -685,6 +667,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                 }
 
                 int painted = 0;
+                applier_detail::FieldBatch field_batch;
                 for(int ti = 0; ti < (int)transforms->size(); ++ti)
                 {
                     ControllerTransform* transform = (*transforms)[(size_t)ti].get();
@@ -704,7 +687,12 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                     }
                     painted += applier_detail::PaintTransformTargetSpatial(transform, track, top, local_ms, &touched,
                                                            shared_bounds.valid ? &shared_bounds : nullptr,
-                                                           seq_axes);
+                                                           seq_axes, &field_batch);
+                }
+                /* Every device this clip lights, in one GPU evaluation. */
+                if(top)
+                {
+                    painted += applier_detail::PaintFieldBatch(field_batch, *top, local_ms, &touched);
                 }
                 if(painted > 0)
                 {

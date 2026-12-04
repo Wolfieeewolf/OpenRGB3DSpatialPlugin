@@ -108,6 +108,10 @@ public:
     void ClearGpuRoomGridOverlayLayers();
     /** Drop viewport-owned atlas uploads (CPU fallback / pattern / reactive). Borrowed handoffs are not owned. */
     void releaseOwnedOverlayAtlasTextures();
+    void applyPendingOverlayLayers();
+    unsigned int fillOverlayTexture(size_t& slot_index, int w, int h, unsigned int internal_format,
+                                    unsigned int format, unsigned int type, const void* data,
+                                    int filter, int unpack_alignment);
 
     void SetCamera(float distance, float yaw, float pitch,
                    float target_x, float target_y, float target_z)
@@ -406,6 +410,8 @@ private:
     float room_exposure_ = 1.0f;
     unsigned int real_light_tex_ = 0;
     std::vector<float> real_light_texels_;
+    std::vector<float> real_light_uploaded_; /* what real_light_tex_ holds now */
+    int real_light_tex_rows_ = 0;
     /** Cluster every lit LED into at most a few hundred lights; returns the light count. */
     int buildRealLightTexels(float reach_units);
     /** Real light pass over the room-grid points (room_grid_overlay_batch_ already uploaded). */
@@ -414,7 +420,16 @@ private:
     void UploadScreenMirrorOverlayUniforms(const GpuRoomGridOverlayLayer& layer);
     std::vector<GpuRoomGridOverlayLayer> gpu_room_grid_overlay_layers_;
     /** Viewport-owned overlay uploads only (not borrowed SpatialOverlayHandoff ids). */
-    std::vector<unsigned int>            owned_overlay_atlas_textures_;
+    struct OverlayTexSlot
+    {
+        unsigned int id = 0;
+        int w = 0;
+        int h = 0;
+        unsigned int internal_format = 0;
+    };
+    std::vector<OverlayTexSlot>          overlay_tex_pool_;
+    std::vector<GpuRoomGridOverlayLayer> pending_overlay_layers_;
+    bool                                 overlay_layers_dirty_ = false;
     GlProgram gl_prog_textured_unlit_;
     bool      viewport_shader_programs_ok_ = false;
     MeshBatch floor_fill_batch_;
@@ -434,6 +449,12 @@ private:
     MeshBatch display_plane_batch_;
     MeshBatch scene_prop_faces_batch_;
     MeshBatch scene_prop_edges_batch_;
+    struct ScenePropMeshGpu
+    {
+        std::unique_ptr<MeshBatch> batch;
+        unsigned int version = 0;
+    };
+    std::map<int, ScenePropMeshGpu> scene_prop_mesh_gpu_; /* imported models, one GPU buffer each */
     MeshBatch gizmo_lines_batch_;
     MeshBatch gizmo_tris_batch_;
     MeshBatch effect_volume_lines_batch_;

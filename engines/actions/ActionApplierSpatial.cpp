@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionApplier.h"
+#include "DeviceLedSender.h"
 #include "ActionScript.h"
 #include "ActionApplierDetail.h"
 #include "ActionColorMath.h"
@@ -125,7 +126,7 @@ void ApplyColorToMappedLed(const LEDPosition3D& led,
     {
         return;
     }
-    mapping->SetColor(global_idx, color);
+    DeviceLedSender::Set(mapping, global_idx, color);
     touched->insert(mapping);
 }
 
@@ -229,6 +230,57 @@ void PaintClipLed(LEDPosition3D& led,
                   now_ms, touched);
 }
 
+int PaintFieldBatch(FieldBatch& batch,
+                    const Clip& clip,
+                    int local_ms,
+                    std::unordered_set<RGBControllerInterface*>* touched)
+{
+    const int n = (int)batch.leds.size();
+    if(batch.kind == FieldBatch::None || n == 0)
+    {
+        return 0;
+    }
+    std::vector<float> rgb((size_t)n * 3u, 0.0f);
+    bool ok = false;
+    switch(batch.kind)
+    {
+        case FieldBatch::Volume:   ok = volume_field::EvaluateAtPoints(batch.xyz.data(), n, rgb.data());   break;
+        case FieldBatch::Particle: ok = particle_field::EvaluateAtPoints(batch.xyz.data(), n, rgb.data()); break;
+        case FieldBatch::Ribbon:   ok = ribbon_field::EvaluateAtPoints(batch.xyz.data(), n, rgb.data());   break;
+        case FieldBatch::Builtin:  ok = builtin_gpu::EvaluateAtPoints(batch.xyz.data(), n, rgb.data());    break;
+        default: break;
+    }
+    if(!ok)
+    {
+        return 0;
+    }
+
+    float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
+    ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms), ClipPeriodProgress(clip, local_ms), &intensity);
+    int painted = 0;
+    for(int i = 0; i < n; ++i)
+    {
+        if(batch.outside[(size_t)i])
+        {
+            continue;
+        }
+        const float r = rgb[(size_t)i * 3u + 0u];
+        const float g = rgb[(size_t)i * 3u + 1u];
+        const float b = rgb[(size_t)i * 3u + 2u];
+        if(std::max(r, std::max(g, b)) < 0.02f)
+        {
+            continue;
+        }
+        PaintClipLedF(*batch.leds[(size_t)i], batch.controllers[(size_t)i], clip,
+                      std::clamp(r * intensity, 0.0f, 1.0f),
+                      std::clamp(g * intensity, 0.0f, 1.0f),
+                      std::clamp(b * intensity, 0.0f, 1.0f),
+                      TrailClockMs(), touched);
+        ++painted;
+    }
+    return painted;
+}
+
 void ExpandBounds(SampleBounds* b, const Vector3D& p)
 {
     if(!b)
@@ -254,7 +306,8 @@ int PaintTransformTargetSpatial(ControllerTransform* transform,
                                 int local_ms,
                                 std::unordered_set<RGBControllerInterface*>* touched,
                                 const SampleBounds* shared_bounds,
-                                const std::vector<float>* sequence_axes)
+                                const std::vector<float>* sequence_axes,
+                                FieldBatch* field_batch)
 {
     if(!transform)
     {
@@ -392,6 +445,22 @@ int PaintTransformTargetSpatial(ControllerTransform* transform,
                 xyz[(size_t)i * 3u + 0u] = nx;
                 xyz[(size_t)i * 3u + 1u] = ny;
                 xyz[(size_t)i * 3u + 2u] = nz;
+            }
+
+            if(field_batch)
+            {
+                field_batch->kind = field_clip ? FieldBatch::Volume
+                                  : particle_clip ? FieldBatch::Particle
+                                  : ribbon_clip ? FieldBatch::Ribbon
+                                  : FieldBatch::Builtin;
+                field_batch->xyz.insert(field_batch->xyz.end(), xyz.begin(), xyz.end());
+                field_batch->outside.insert(field_batch->outside.end(), outside.begin(), outside.end());
+                for(int i = 0; i < n; ++i)
+                {
+                    field_batch->leds.push_back(matching[(size_t)i]);
+                    field_batch->controllers.push_back(transform->controller);
+                }
+                return 0;
             }
 
             std::vector<float> rgb((size_t)n * 3u, 0.0f);

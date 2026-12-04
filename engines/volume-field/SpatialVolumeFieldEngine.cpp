@@ -1028,7 +1028,7 @@ bool SpatialVolumeFieldEngine::evaluateAtPoints(const float* xyz01, int count, f
 
     QOpenGLExtraFunctions* xf = SpatialOffscreenGlPool::sharedContext()->extraFunctions();
     bool filled = false;
-    if(xf && ensurePointPbos((int)bytes))
+    if(deferred_point_readback_ && xf && ensurePointPbos((int)bytes))
     {
         xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[point_pbo_write_idx_]);
         glf->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);

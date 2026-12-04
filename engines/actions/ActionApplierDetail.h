@@ -88,13 +88,34 @@ void ExpandBounds(SampleBounds* b, const Vector3D& p);
 
 using SeqAxesMap = std::unordered_map<ControllerTransform*, std::vector<float>>;
 
+/** One GPU field evaluation for a clip across every device it lights. Evaluating each device
+ *  on its own did one GPU round trip per device, and the engines' two-buffer read-back then
+ *  handed a device the previous device's colours when their LED counts matched. */
+struct FieldBatch
+{
+    enum Kind : int { None = 0, Volume, Particle, Ribbon, Builtin };
+    Kind kind = None;
+    std::vector<LEDPosition3D*> leds;
+    std::vector<RGBControllerInterface*> controllers;
+    std::vector<float> xyz;
+    std::vector<char> outside;
+};
+
+/** With `field_batch`, a GPU field clip only adds its sample points to the batch (returns 0);
+ *  PaintFieldBatch then evaluates and paints them all at once. */
 int PaintTransformTargetSpatial(ControllerTransform* transform,
                                 const Track& track,
                                 const Clip* clip,
                                 int local_ms,
                                 std::unordered_set<RGBControllerInterface*>* touched,
                                 const SampleBounds* shared_bounds,
-                                const std::vector<float>* sequence_axes);
+                                const std::vector<float>* sequence_axes,
+                                FieldBatch* field_batch = nullptr);
+
+int PaintFieldBatch(FieldBatch& batch,
+                    const Clip& clip,
+                    int local_ms,
+                    std::unordered_set<RGBControllerInterface*>* touched);
 
 void BuildOrderedSequenceLeds(const Pack& pack,
                               const Track& track,

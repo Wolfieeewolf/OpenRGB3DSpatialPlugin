@@ -88,7 +88,7 @@ int LEDViewport3D::buildRealLightTexels(float /*reach_units*/)
         const LEDPosition3D& led = *leds.led[i];
         RGBColor c = led.preview_color;
         unsigned int global = 0;
-        if(c == 0x00FFFFFF && led.controller && GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+        if(c == LED_PREVIEW_UNSET && led.controller && GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
         {
             c = led.controller->GetColor(global);
         }
@@ -131,23 +131,45 @@ void LEDViewport3D::drawRealLightOverlay()
     const float reach = std::max(0.05f, MMToGridUnits(real_light_reach_mm_, grid_scale_mm));
     const int lights = buildRealLightTexels(reach);
 
+    bool fresh_tex = false;
     if(real_light_tex_ == 0)
     {
         GLuint id = 0;
         glGenTextures(1, &id);
         real_light_tex_ = id;
+        real_light_tex_rows_ = 0;
+        real_light_uploaded_.clear();
+        fresh_tex = true;
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, real_light_tex_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if(fresh_tex)
+    {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    /* Same lights and colours as last redraw: the texture already holds them. Otherwise refill
+       it in place, and only allocate when the number of lights changed. */
     static const std::vector<float> none((size_t)kTexelsPerLight * 4u, 0.0f);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kTexelsPerLight, std::max(1, lights), 0, GL_RGBA, GL_FLOAT,
-                 lights > 0 ? real_light_texels_.data() : none.data());
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    const std::vector<float>& src = lights > 0 ? real_light_texels_ : none;
+    const int rows = std::max(1, lights);
+    if(rows != real_light_tex_rows_ || src != real_light_uploaded_)
+    {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        if(rows == real_light_tex_rows_)
+        {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTexelsPerLight, rows, GL_RGBA, GL_FLOAT, src.data());
+        }
+        else
+        {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kTexelsPerLight, rows, 0, GL_RGBA, GL_FLOAT, src.data());
+            real_light_tex_rows_ = rows;
+        }
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        real_light_uploaded_ = src;
+    }
 
     ViewportMat4 projection;
     ViewportMat4 view;

@@ -823,6 +823,8 @@ void LEDViewport3D::destroyViewportGlResources()
 {
     releaseOwnedOverlayAtlasTextures();
     gpu_room_grid_overlay_layers_.clear();
+    pending_overlay_layers_.clear();
+    overlay_layers_dirty_ = false;
     floor_fill_batch_.Destroy();
     floor_grid_batch_.Destroy();
     floor_border_batch_.Destroy();
@@ -840,6 +842,14 @@ void LEDViewport3D::destroyViewportGlResources()
     display_plane_batch_.Destroy();
     scene_prop_faces_batch_.Destroy();
     scene_prop_edges_batch_.Destroy();
+    for(auto& kv : scene_prop_mesh_gpu_)
+    {
+        if(kv.second.batch)
+        {
+            kv.second.batch->Destroy();
+        }
+    }
+    scene_prop_mesh_gpu_.clear();
     gizmo_lines_batch_.Destroy();
     gizmo_tris_batch_.Destroy();
     room_boundary_cached_max_x_ = -1.0f;
@@ -856,15 +866,21 @@ void LEDViewport3D::destroyViewportGlResources()
         glDeleteTextures(1, &id);
         real_light_tex_ = 0;
     }
+    real_light_tex_rows_ = 0;
+    real_light_uploaded_.clear();
     viewport_shader_programs_ok_ = false;
 }
 
 void LEDViewport3D::abandonViewportGlHandles()
 {
     /* Context is going away — drop IDs without glDelete. */
-    owned_overlay_atlas_textures_.clear();
+    overlay_tex_pool_.clear();
     real_light_tex_ = 0;
+    real_light_tex_rows_ = 0;
+    real_light_uploaded_.clear();
     gpu_room_grid_overlay_layers_.clear();
+    pending_overlay_layers_.clear();
+    overlay_layers_dirty_ = false;
     floor_fill_batch_.Abandon();
     floor_grid_batch_.Abandon();
     floor_border_batch_.Abandon();
@@ -882,6 +898,14 @@ void LEDViewport3D::abandonViewportGlHandles()
     display_plane_batch_.Abandon();
     scene_prop_faces_batch_.Abandon();
     scene_prop_edges_batch_.Abandon();
+    for(auto& kv : scene_prop_mesh_gpu_)
+    {
+        if(kv.second.batch)
+        {
+            kv.second.batch->Abandon();
+        }
+    }
+    scene_prop_mesh_gpu_.clear();
     gizmo_lines_batch_.Abandon();
     gizmo_tris_batch_.Abandon();
     room_boundary_cached_max_x_ = -1.0f;

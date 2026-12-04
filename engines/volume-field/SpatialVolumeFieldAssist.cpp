@@ -83,6 +83,7 @@ bool SpatialVolumeFieldAssist::evaluateAtPoints(const float* xyz01, int count, f
     {
         return false;
     }
+    engine_->setDeferredPointReadback(deferred_point_readback_);
     return engine_->evaluateAtPoints(xyz01, count, out_rgb);
 }
 

@@ -26,6 +26,15 @@ struct Transform3D
     Vector3D    scale;
 };
 
+/*---------------------------------------------------------*\
+| preview_color before any frame has set it. OpenRGB        |
+| colours use only the low three bytes (0x00BBGGRR), so     |
+| this can never be a real colour (0x00FFFFFF, the old      |
+| marker, was pure white: white LEDs were then read from    |
+| the device).                                              |
+\*---------------------------------------------------------*/
+#define LED_PREVIEW_UNSET 0xFF000000u
+
 struct LEDPosition3D
 {
     RGBControllerInterface*  controller;

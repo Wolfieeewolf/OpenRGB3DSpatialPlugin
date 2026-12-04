@@ -48,6 +48,8 @@ SpatialVolumeFieldAssist& Assist()
     if(!g_assist)
     {
         g_assist = std::make_unique<SpatialVolumeFieldAssist>();
+        /* One engine serves every clip and lane: never hand back another call's colours. */
+        g_assist->setDeferredPointReadback(false);
     }
     return *g_assist;
 }

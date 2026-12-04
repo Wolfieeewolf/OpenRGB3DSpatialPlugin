@@ -102,7 +102,7 @@ RowLights CollectRowLights(const Target& target,
 
 RGBColor ShownColor(const LEDPosition3D& led)
 {
-    if(led.preview_color != 0x00FFFFFF || !led.controller)
+    if(led.preview_color != LED_PREVIEW_UNSET || !led.controller)
     {
         return led.preview_color;
     }

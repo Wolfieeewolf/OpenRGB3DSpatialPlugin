@@ -482,7 +482,7 @@ std::vector<LEDPosition3D> VirtualController3D::GenerateLEDPositions(float grid_
         pos.local_position.z = MMToGridUnits(grid_point_mm.z, grid_scale_mm);
         pos.world_position = pos.local_position;
         pos.room_position = pos.local_position;
-        pos.preview_color = 0x00FFFFFF;
+        pos.preview_color = LED_PREVIEW_UNSET;
         positions.push_back(pos);
     }
 

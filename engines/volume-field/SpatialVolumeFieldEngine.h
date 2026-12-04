@@ -81,6 +81,12 @@ public:
      */
     bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb);
 
+    /** Deferred read-back returns the previous call's colours (one frame late, no GPU wait).
+     *  Only correct when one caller evaluates the same points every frame: a shared engine
+     *  called for several clips or devices per frame must turn it off, or one caller gets
+     *  another's colours whenever their point counts match. */
+    void setDeferredPointReadback(bool on) { deferred_point_readback_ = on; }
+
     /** Overlay-matching display finish (HSV/surface/hex/…). In-place on interleaved RGB. */
     struct DisplayFinish
     {
@@ -178,6 +184,7 @@ private:
     int point_pbo_write_idx_ = 0;
     int point_pbo_bytes_ = 0;
     bool point_pbo_has_pending_ = false;
+    bool deferred_point_readback_ = true;
     int point_pbo_pending_w_ = 0;
     int point_pbo_pending_h_ = 0;
     int point_pbo_pending_count_ = 0;

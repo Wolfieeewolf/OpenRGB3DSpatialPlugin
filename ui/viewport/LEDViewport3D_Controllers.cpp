@@ -182,27 +182,21 @@ size_t LEDViewport3D::populateLedDrawBuffers(ControllerTransform* ctrl)
 
     auto resolve_mapped_led_color = [](const LEDPosition3D& led_pos) -> RGBColor
     {
-        RGBColor color = led_pos.preview_color;
         /* The frame we built already says what this LED shows: no need to ask the device
            (that read waits whenever the device is busy writing). */
-        if(!led_pos.controller || color != 0x00FFFFFF)
+        if(led_pos.preview_color != LED_PREVIEW_UNSET)
         {
-            return color;
+            return led_pos.preview_color;
         }
 
+        /* No frame yet: the device's own colour, or white when there is none to read. */
         unsigned int global_led_idx = 0;
-        if(!TryGetViewportGlobalLedIndex(led_pos.controller, led_pos.zone_idx, led_pos.led_idx, &global_led_idx))
+        if(led_pos.controller
+           && TryGetViewportGlobalLedIndex(led_pos.controller, led_pos.zone_idx, led_pos.led_idx, &global_led_idx))
         {
-            return color;
+            return led_pos.controller->GetColor(global_led_idx);
         }
-
-        const RGBColor live_color = led_pos.controller->GetColor(global_led_idx);
-        if(color == 0x00FFFFFF)
-        {
-            return live_color;
-        }
-
-        return color;
+        return (RGBColor)0x00FFFFFF;
     };
 
     std::vector<ControllerLayout3D::ViewportStripDrawSample> strip_samples;
