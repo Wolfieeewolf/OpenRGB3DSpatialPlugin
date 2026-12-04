@@ -66,9 +66,6 @@ void LEDViewport3D::DrawLightBlockerLayers()
             continue;
         }
 
-        Vector3D min_bounds{};
-        Vector3D max_bounds{};
-        CalculateControllerBounds(ctrl, min_bounds, max_bounds);
         const Vector3D led_center = ControllerLayout3D::GetLedLocalCenter(ctrl);
         const Vector3D center_offset = {
             -led_center.x,

@@ -279,11 +279,13 @@ private:
     void initViewportShaderPrograms();
     void destroyViewportGlResources();
     void abandonViewportGlHandles();
-    size_t populateLedDrawBuffers(ControllerTransform* ctrl);
+    struct ControllerDrawCache;
+    size_t populateLedDrawBuffers(ControllerTransform* ctrl, const ControllerDrawCache& cache);
+    ControllerDrawCache& controllerDrawCache(ControllerTransform* ctrl, int selection_state);
     void RebuildFloorGridCache(const GridExtents& extents);
     void RebuildRoomShellCache(const GridExtents& extents);
     void DrawControllers();
-    void DrawLEDs(ControllerTransform* ctrl, const ViewportMat4& model);
+    void DrawLEDs(ControllerTransform* ctrl, const ViewportMat4& model, const ControllerDrawCache& cache);
     void DrawUserFigure();
     void DrawRoomBoundary();
     void DrawRoomGridOverlay();
@@ -451,6 +453,26 @@ private:
     MeshBatch controller_edges_batch_;
     MeshBatch controller_leds_batch_;
     MeshBatch controller_indicator_batch_;
+
+    /* Per device: box, outline, top marker and LED sample positions, rebuilt only when its layout
+       or selection changes (they were rebuilt and re-uploaded for every device on every redraw;
+       per frame only the LED colours change). */
+    struct ControllerDrawCache
+    {
+        std::uint64_t key = 0;
+        int selection_state = -1;
+        Vector3D min_bounds{};
+        Vector3D max_bounds{};
+        std::vector<ControllerLayout3D::ViewportStripDrawSample> strip_samples;
+        std::unique_ptr<MeshBatch> faces;
+        std::unique_ptr<MeshBatch> edges;
+        std::unique_ptr<MeshBatch> indicator;
+        std::unique_ptr<MeshBatch> leds;
+        float face_alpha = 0.10f;
+        float edge_width = 1.25f;
+    };
+    std::map<const ControllerTransform*, ControllerDrawCache> controller_draw_cache_;
+    void releaseControllerDrawCache(bool gl_alive);
     MeshBatch room_grid_overlay_batch_;
     MeshBatch display_plane_batch_;
     MeshBatch scene_prop_faces_batch_;

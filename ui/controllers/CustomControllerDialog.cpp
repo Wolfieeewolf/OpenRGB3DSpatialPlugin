@@ -368,6 +368,15 @@ void CustomControllerDialog::SetupUI()
     ui->mainSplitter->setStretchFactor(1, 1);
     ui->mainSplitter->setSizes({260, 760});
 
+    /* Spare height goes to the devices / canvas area. Without a stretch here the title,
+       summary and help lines shared it and opened large gaps above the canvas. */
+    ui->mainLayout->setStretchFactor(ui->mainSplitter, 1);
+    for(QWidget* header : {static_cast<QWidget*>(ui->titleLabel), static_cast<QWidget*>(ui->summaryLabel),
+                           static_cast<QWidget*>(ui->helpLabel)})
+    {
+        header->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    }
+
     save_button = ui->saveButton;
     PluginUiApplyPrimaryButton(save_button);
     connect(ui->previewButton, &QPushButton::clicked, this, &CustomControllerDialog::showPreview3dClicked);

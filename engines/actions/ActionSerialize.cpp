@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <sstream>
+#include <unordered_map>
 
 namespace Action
 {
@@ -827,8 +829,46 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
     return true;
 }
 
+namespace
+{
+/*---------------------------------------------------------*\
+| Parsed packs by file, valid while the file's size and     |
+| modified time are unchanged. Every Movie Sync cue and     |
+| every trigger event loads its pack (and finding a pack by |
+| id lists, so loads, the whole folder): unchanged files    |
+| are now a quick file check and a copy, not a JSON parse.  |
+\*---------------------------------------------------------*/
+struct ParsedPackEntry
+{
+    filesystem::file_time_type  modified;
+    std::uintmax_t              size = 0;
+    Pack                        pack;
+};
+
+std::mutex g_parsed_packs_mu;
+std::unordered_map<std::string, ParsedPackEntry> g_parsed_packs;
+constexpr std::size_t kMaxParsedPacks = 512;
+}
+
 bool LoadFromFile(const filesystem::path& path, Pack* out, std::string* error)
 {
+    std::error_code time_ec;
+    std::error_code size_ec;
+    const filesystem::file_time_type modified = filesystem::last_write_time(path, time_ec);
+    const std::uintmax_t size = filesystem::file_size(path, size_ec);
+    const bool cacheable = out && !time_ec && !size_ec;
+    const std::string cache_key = path.string();
+    if(cacheable)
+    {
+        std::lock_guard<std::mutex> lock(g_parsed_packs_mu);
+        auto it = g_parsed_packs.find(cache_key);
+        if(it != g_parsed_packs.end() && it->second.modified == modified && it->second.size == size)
+        {
+            *out = it->second.pack;
+            return true;
+        }
+    }
+
     std::ifstream in(path, std::ios::binary);
     if(!in)
     {
@@ -872,7 +912,23 @@ bool LoadFromFile(const filesystem::path& path, Pack* out, std::string* error)
         }
         return false;
     }
-    return FromJson(j, out, error);
+    if(!FromJson(j, out, error))
+    {
+        return false;
+    }
+    if(cacheable)
+    {
+        std::lock_guard<std::mutex> lock(g_parsed_packs_mu);
+        if(g_parsed_packs.size() >= kMaxParsedPacks)
+        {
+            g_parsed_packs.clear();
+        }
+        ParsedPackEntry& entry = g_parsed_packs[cache_key];
+        entry.modified = modified;
+        entry.size = size;
+        entry.pack = *out;
+    }
+    return true;
 }
 
 bool SaveToFile(const filesystem::path& path, const Pack& pack, std::string* error)

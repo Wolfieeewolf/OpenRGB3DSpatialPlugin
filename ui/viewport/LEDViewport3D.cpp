@@ -859,6 +859,7 @@ void LEDViewport3D::destroyViewportGlResources()
     controller_edges_batch_.Destroy();
     controller_leds_batch_.Destroy();
     controller_indicator_batch_.Destroy();
+    releaseControllerDrawCache(true);
     room_grid_overlay_batch_.Destroy();
     display_plane_batch_.Destroy();
     scene_prop_faces_batch_.Destroy();
@@ -915,6 +916,7 @@ void LEDViewport3D::abandonViewportGlHandles()
     controller_edges_batch_.Abandon();
     controller_leds_batch_.Abandon();
     controller_indicator_batch_.Abandon();
+    releaseControllerDrawCache(false);
     room_grid_overlay_batch_.Abandon();
     display_plane_batch_.Abandon();
     scene_prop_faces_batch_.Abandon();

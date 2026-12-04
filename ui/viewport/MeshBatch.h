@@ -35,7 +35,9 @@ public:
     void Destroy();
     /** Drop VAO/VBO ids without glDelete (context lost / recreated). */
     void Abandon();
-    bool IsValid() const { return vao_ != 0 && vertex_count_ > 0; }
+    /** Uploaded, and in the GL context that is current now (a batch from an earlier or other
+     *  context is not usable here: callers re-upload it). */
+    bool IsValid() const;
 
     bool Upload(Layout layout, const float* interleaved, size_t vertex_count);
     void Draw(Primitive primitive) const;

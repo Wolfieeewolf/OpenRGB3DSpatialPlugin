@@ -309,6 +309,16 @@ void ScreenMirror::RefreshFrameCacheForRenderSequence(const GridContext3D& grid)
         if(!plane) continue;
         std::string capture_id = plane->GetCaptureSourceId();
         if(capture_id.empty()) continue;
+        /* A monitor switched off in this effect is not sampled: do not capture it for this
+           effect either (a capture thread, a GPU copy and a read-back per frame). The 3D view's
+           screen preview starts its own capture when it wants one. */
+        {
+            std::map<std::string, MonitorSettings>::const_iterator settings_it = monitor_settings.find(plane->GetName());
+            const bool monitor_enabled = (settings_it == monitor_settings.end())
+                ? DefaultMonitorEnabledForPlane(plane)
+                : (settings_it->second.group_box ? settings_it->second.group_box->isChecked() : settings_it->second.enabled);
+            if(!monitor_enabled) continue;
+        }
         seen_capture_ids.insert(capture_id);
         if(!capture_mgr.IsCapturing(capture_id))
         {
