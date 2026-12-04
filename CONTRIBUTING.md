@@ -136,6 +136,16 @@ Follow [`OpenRGB/Documentation/RGBControllerAPI.md`](OpenRGB/Documentation/RGBCo
 - Keep signal connect / disconnect symmetrical for dynamic effect UI, keep list / combo / selection state in sync, and disable dependent controls when the selection is invalid.
 - The main tab is `ui/forms/OpenRGB3DSpatialTab.ui`, implemented in `ui/shell/OpenRGB3DSpatialTab_*.cpp` by concern; reach widgets through `ui->…` and panel getters.
 
+### LED output, GPU and per-frame work
+
+These keep the LEDs at full rate while a game loads the GPU; follow them in new code.
+
+- **LED writes go through `DeviceLedSender`** (`shared/controllers/`): `Set` per LED, `Flush` per device (or `FlushRemaining`). Never call `SetColor` / `UpdateLEDs` from the effect loop or Action playback: `SetColor` waits on the device lock while the device writes. LED index lookups use `DeviceLedSender::GlobalLedIndex` / `ZoneRange` (cached zone layout).
+- **Device rescans:** from OpenRGB's `DETECTION_STARTED` until the new list is attached, `DeviceLedSender::IsPaused()` is true and frames touch no controller (OpenRGB may free them).
+- **GPU work** runs inside `SpatialOffscreenGlPool::Session`; frames open a `FrameScope` so a frame switches contexts at most once. LED read-backs use `GpuReadbackRing`; don't add plain `glReadPixels` in a per-frame path. Reuse textures and buffers (`glTexSubImage2D`, grow-only) instead of re-creating them per frame.
+- **Only on change:** data built from the LED layout keys on `ControllerLayout3D::LayoutRevision()` (plus a device-list fingerprint, see `SceneLayoutKey`); per-frame code calls `EnsureWorldPositions`, not `UpdateWorldPositions`. Room blockers come from `RoomLightScene::SharedBlockers`.
+- **"No preview colour yet"** is `LED_PREVIEW_UNSET`, never a colour value.
+
 ### Game integrations
 
 - Telemetry (localhost UDP for pose / vitals / damage) is separate from the RGBController protocol; still validate input, log with `LogManager` and keep it thread-safe.

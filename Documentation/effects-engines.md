@@ -66,7 +66,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 ## Volume engine
 
-**Runs:** soft 3D fields via `engines/volume-field` (`SpatialVolumeFieldEngine`) hosted by `engines/folder-volume` (FolderVolume) on shared **`SpatialOffscreenGlPool`** (**4.1 Core**; shares with the room viewport — no second context). LEDs use **true** `volumeMain` via `evaluateAtPoints` (PBO bake) then FolderVolume finish (HSV/surface/rainbow/…). Room-grid overlay samples the dense atlas on the GPU and applies the same finish family in `VolumeAtlasPoint` (no voxel CPU readback / no CPU overlay path). Fail closed if GL is unavailable.
+**Runs:** soft 3D fields via `engines/volume-field` (`SpatialVolumeFieldEngine`) hosted by `engines/folder-volume` (FolderVolume) on shared **`SpatialOffscreenGlPool`** (**4.1 Core**; shares with the room viewport — no second context). LEDs use **true** `volumeMain` via `evaluateAtPoints`, with the FolderVolume finish (HSV/surface/rainbow/…) run on the GPU right after it in the same pass pair, then one never-wait read-back (`GpuReadbackRing`: fenced, three buffers, newest finished result). Room-grid overlay samples the dense atlas on the GPU and applies the same finish family in `VolumeAtlasPoint` (no voxel CPU readback / no CPU overlay path). Fail closed if GL is unavailable.
 
 **Colors:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich; Flat/Basic stay first-class. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
@@ -96,7 +96,7 @@ Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local 
 
 ## Shader Field engine
 
-**Runs:** 2D `spatialMain` via `SpatialShaderEngine`. LED colours use **true GPU UV point-eval** (`BakeTrueGpuVolumeSamples` → `sampleAtUvs` with PBO readback) — same idea as Volume `evaluateAtPoints`; projection (floor/walls/sphere/…) stays on CPU. Overlay borrows a durable upright `SpatialOverlayHandoff` of the atlas (default 1024×576); fail closed when the GL pool is warm (CPU `exportAtlasRgba8` only if the pool is cold). Bodies load through `SpatialShaderCatalog::LoadShaderBodyFromPath` (same `#` / `key: value` header strip as Volume `.fs`).  
+**Runs:** 2D `spatialMain` via `SpatialShaderEngine`. LED colours use **true GPU UV point-eval** (`BakeTrueGpuVolumeSamples` → `sampleAtUvs` with a never-wait `GpuReadbackRing` read-back) — same idea as Volume `evaluateAtPoints`; projection (floor/walls/sphere/…) stays on CPU. Overlay borrows a durable upright `SpatialOverlayHandoff` of the atlas (default 1024×576); fail closed when the GL pool is warm (CPU `exportAtlasRgba8` only if the pool is cold). Bodies load through `SpatialShaderCatalog::LoadShaderBodyFromPath` (same `#` / `key: value` header strip as Volume `.fs`).  
 **Library category:** Shader Field (`effects/shader-field/`).
 
 **Spatial Anchor:** same origin-local path as Volume (`SampleVolumeLocalUv01` + `FillOverlayVolumeFrame`). Stack Spatial Anchor and Position offset apply every LED frame. Scale 100% behaviour matches Volume (hub recentres UV; occupancy still fills the room).
@@ -182,9 +182,9 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 | Path | GPU | Notes |
 |------|-----|--------|
-| Volume / Audio / Media LEDs | Yes — `evaluateAtPoints` + display finish bake | Overlay-matching HSV/surface/hex/… when sample-only |
-| Shader Field LEDs | Yes — `sampleAtUvs` + PBO | Projection UV on CPU |
-| Action field / particle / ribbon | Yes — `EvaluateAtPoints` | |
+| Volume / Audio / Media LEDs | Yes — `evaluateAtPoints` with the display finish chained on the GPU | One never-wait read-back (`GpuReadbackRing`); overlay-matching HSV/surface/hex/… when sample-only |
+| Shader Field LEDs | Yes — `sampleAtUvs` + `GpuReadbackRing` | Projection UV on CPU |
+| Action field / particle / ribbon | Yes — `EvaluateAtPoints`, one batch per clip for all devices | Shared engines read back directly (no deferred buffers: several callers per frame) |
 | Action `.fx` scripts (blink, wipe, chase…) | Yes — translated to GLSL at load (`ActionScriptGpu`) | One draw per clip, all LEDs; per-LED inputs (axis, world sample, `sample_axis`) built on the CPU as before. CPU interpreter only if GL is down or a shader fails to compile; editor timeline thumbnails stay CPU |
 | Action Media LEDs | Yes — `EvaluateMediaAtUvsGpu` | NEAREST + alpha; column-max for 1D; fail closed (no CPU dual) |
 | Patterns strip bake | Yes bake, CPU sample | 512×1 — negligible |
@@ -193,6 +193,8 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 | Patterns overlay W×2 atlas | Pool `publishFromRgba32f` handoff | Fail closed when pool warm; LEDs still CPU `sample01` (512) |
 | Ambilight capture | DXGI GPU | LED map intentionally CPU |
 | Reactive waves | CPU (cheap) | Overlay wave tex GPU |
+
+**Frame rules:** every effect frame and Action frame runs inside `SpatialOffscreenGlPool::FrameScope`: the first GPU job switches to the pool context, later jobs in the frame reuse it, and it switches back once at the end (none when no layer uses the GPU). Read-backs for the LEDs go through `GpuReadbackRing` (never wait on a busy GPU); results are keyed to the exact sample points, so one never lands on another point set.
 
 Target GPUs (Arc / 1050 Ti verified; typical 3060+) have headroom — prefer denser overlay atlases and point-eval over CPU field sampling.
 

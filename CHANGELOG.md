@@ -32,6 +32,27 @@
   short tooltips. The Mod Menu has a status page with the front picture and LED colours.
 - Settings changes in the plugin reach the mod at once.
 
+### Performance: LEDs keep up while gaming
+LED updates used to drop to 12 a second with a game running; they now reach 60 with OpenRGB
+minimised and 40 or more with it open.
+- **Device output:** each device gets its own sender thread (public OpenRGB API only), so a
+  device busy with a hardware write no longer holds up the effect loop or the other devices.
+  Only changed LEDs are sent, everything again once a second. Effects, Actions, Triggers and
+  Movie Sync all send this way.
+- **GPU read-backs never wait:** Volume and Shader Field LED colours come back through fenced
+  buffers; while the GPU is busy the LEDs keep the newest finished result for a frame or two.
+  The Volume colour finish runs on the GPU right after the colour pass (one read-back, not
+  three steps).
+- **One GL context switch per frame**, and none when no layer uses the GPU.
+- **Only on change:** LED positions, the Minecraft room config, the Reactive layout, room
+  blockers, 3D view device geometry and prop meshes are rebuilt when something is edited, not
+  every frame. Action packs are cached after the first read.
+- **Rate caps:** Screen Mirror follows its FPS setting (at least 60) instead of forcing 240; the
+  3D view redraws about 30 times a second while effects run; game listeners run only with a
+  Minecraft layer in the stack; Movie Sync checks media controls less often when nothing plays.
+- **Minecraft mod and browser extension:** less work per frame and fewer messages (behaviour
+  and the game's look unchanged).
+
 ### Light
 - One light engine for the Real light overlay and Emitter + relay: light is blocked by
   blockers (ray maps per light), falls off like real light, and **Room exposure** sets the
@@ -40,6 +61,13 @@
   regular devices), with sensible defaults per device type.
 
 ### Fixes
+- Plugging in or removing a device while effects run could crash OpenRGB: nothing touches a
+  device from the start of OpenRGB's rescan until the new list is in place.
+- Action field, particle and ribbon clips could show another device's (or lane's) colours.
+- Pure white LEDs were read back from the device in the 3D view.
+- Scene prop meshes could draw as scattered points after Qt re-created a window's GL context.
+- Edits to an imported prop model did not show until another change.
+- Gap above the canvas in the custom controller editor.
 - Sheared room label text in the viewport on some GPUs.
 - Blockers on custom controllers (rays now stop inside the box and count the device's own
   housing).
