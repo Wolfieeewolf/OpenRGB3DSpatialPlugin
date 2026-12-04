@@ -8,7 +8,11 @@
 #include "VirtualController3D.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
+
+/* Window thread only (effect loop, editors); see ControllerLayout3D::LayoutRevision. */
+static unsigned int g_layout_revision = 1;
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -854,6 +858,30 @@ void ControllerLayout3D::UpdateWorldPositions(ControllerTransform* ctrl_transfor
     }
 
     ctrl_transform->world_positions_dirty = false;
+    ctrl_transform->world_positions_from = ctrl_transform->transform;
+    ctrl_transform->world_positions_led_count = ctrl_transform->led_positions.size();
+    ctrl_transform->world_positions_valid = true;
+    ++g_layout_revision;
+}
+
+void ControllerLayout3D::EnsureWorldPositions(ControllerTransform* ctrl_transform)
+{
+    if(!ctrl_transform)
+    {
+        return;
+    }
+    if(ctrl_transform->world_positions_dirty
+       || !ctrl_transform->world_positions_valid
+       || ctrl_transform->world_positions_led_count != ctrl_transform->led_positions.size()
+       || std::memcmp(&ctrl_transform->world_positions_from, &ctrl_transform->transform, sizeof(Transform3D)) != 0)
+    {
+        UpdateWorldPositions(ctrl_transform);
+    }
+}
+
+unsigned int ControllerLayout3D::LayoutRevision()
+{
+    return g_layout_revision;
 }
 
 void ControllerLayout3D::MarkWorldPositionsDirty(ControllerTransform* ctrl_transform)

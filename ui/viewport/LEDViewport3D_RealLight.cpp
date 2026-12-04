@@ -74,8 +74,7 @@ int LEDViewport3D::buildRealLightTexels(float /*reach_units*/)
     {
         return 0;
     }
-    RoomLightScene::Blockers blockers;
-    RoomLightScene::Gather(controller_transforms, grid_scale_mm, blockers);
+    const RoomLightScene::Blockers& blockers = RoomLightScene::SharedBlockers(controller_transforms, grid_scale_mm);
     std::vector<RoomLight::Light> lights;
     std::vector<int> led_light;
     std::vector<const float*> ray_maps;

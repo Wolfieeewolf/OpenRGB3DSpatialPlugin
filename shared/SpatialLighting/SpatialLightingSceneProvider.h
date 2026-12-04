@@ -29,7 +29,9 @@ public:
     /** Emitter controllers of the stack's Emitter + relay layer this frame. */
     void SetRelayEmitterControllers(std::unordered_set<int> emitter_controller_indices);
     bool isEmitterController(int controller_index) const;
-    /** Changes whenever blockers / occluders are rebuilt (relay visibility caches key on it). */
+    /** Goes up on every InvalidateFrameOccluders (a scene edit): shared blocker caches rebuild
+     *  at once when it moves (RoomLightScene::SharedBlockers). */
+    unsigned int sceneRevision() const { return scene_revision_; }
 
     void InvalidateFrameOccluders();
     void EnsureFrameOccluders(const GridContext3D& grid, const SpatialLighting::OccluderBuildOptions& options);
@@ -48,6 +50,7 @@ private:
     std::unordered_set<int> emitter_controller_indices_;
 
     bool frame_occluders_valid_ = false;
+    unsigned int scene_revision_ = 1;
     SpatialLighting::OccluderBuildOptions frame_occluder_options_{};
     std::vector<SpatialLighting::OccluderQuad> frame_occluder_quads_;
     std::vector<SpatialLighting::OccluderAabb> frame_occluder_aabbs_;

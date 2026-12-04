@@ -78,6 +78,11 @@ struct ControllerTransform
     int                 linked_reference_point_index = -1;
 
     bool                world_positions_dirty;
+    /* What the last UpdateWorldPositions used: EnsureWorldPositions recomputes when the flag
+       is set or any of these moved, so an edit that forgot the flag is still picked up. */
+    Transform3D         world_positions_from = {};
+    size_t              world_positions_led_count = 0;
+    bool                world_positions_valid = false;
 
     /** This placed device's light output at full white, lumens (0 = not set). For custom
         controllers their own setting wins; this covers regular devices. */

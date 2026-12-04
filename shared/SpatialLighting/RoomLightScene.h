@@ -35,6 +35,14 @@ struct Blockers
 /** Gather the room's blockers for these transforms (the scene's own list). */
 void Gather(const std::vector<std::unique_ptr<ControllerTransform>>* transforms, float grid_scale_mm, Blockers& out);
 
+/** The same, shared by the relay and the Real light overlay and rebuilt only when needed: at
+ *  once when an LED layout or the scene changed (ControllerLayout3D::LayoutRevision, provider
+ *  sceneRevision), otherwise at most every 500 ms so edits nothing reports still show.
+ *  Gathering every frame rebuilt every blocker grid and re-hashed it. Window thread only; the
+ *  reference stays valid until the next call. */
+const Blockers& SharedBlockers(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
+                               float grid_scale_mm);
+
 /** Ray tests for RoomLight::RayMapCache / RelayModel over these blockers. */
 RoomLight::RayTestFn OwnHousingTest(const Blockers& blockers);
 RoomLight::RayTestFn SceneTest(const Blockers& blockers);

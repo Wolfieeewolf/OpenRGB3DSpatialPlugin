@@ -204,8 +204,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
 
     /* The room's blockers, once for every relay (the same ones the overlay uses). */
     SpatialLightingSceneProvider::instance()->SetControllers(&controller_transforms);
-    RoomLightScene::Blockers blockers;
-    RoomLightScene::Gather(&controller_transforms, grid_scale_mm, blockers);
+    const RoomLightScene::Blockers& blockers = RoomLightScene::SharedBlockers(&controller_transforms, grid_scale_mm);
     const RoomLight::RayTestFn receiver_housing = RoomLightScene::OwnHousingTest(blockers);
     const std::vector<SpatialLighting::OccluderAabb> no_aabbs;
 

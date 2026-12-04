@@ -34,6 +34,7 @@ bool SpatialLightingSceneProvider::isEmitterController(int controller_index) con
 
 void SpatialLightingSceneProvider::InvalidateFrameOccluders()
 {
+    ++scene_revision_;
     frame_occluders_valid_ = false;
     frame_occluder_index_.Clear();
     frame_blocker_grids_.clear();

@@ -37,6 +37,7 @@ static std::mutex g_mu;
 static bool g_has_publish_room_grid = false;
 static GridContext3D g_publish_room_grid(0, 1, 0, 1, 0, 1, 10.0f);
 static std::vector<float> g_frame_led_xyz;
+static std::uint64_t g_frame_led_revision = 0; /* bumped when the LED positions are replaced */
 
 static unsigned long long NowMs()
 {
@@ -236,6 +237,7 @@ void SetFrameLedRoomPositions(const float* xyz_triplets, std::size_t triplet_cou
 {
     std::lock_guard<std::mutex> lock(g_mu);
     g_frame_led_xyz.clear();
+    ++g_frame_led_revision;
     if(xyz_triplets == nullptr || triplet_count == 0)
     {
         return;
@@ -254,10 +256,14 @@ void PublishIfNeeded(const GridContext3D& grid,
 {
     static std::uint32_t last_hash = 0;
     static unsigned long long last_write_ms = 0;
+    static std::uint64_t last_input_key = 0;
+    static bool have_written = false;
+    static RoomSampleFrameProtocol::ConfigHeader written_hdr{};
+    static std::vector<std::uint32_t> written_cells;
     const unsigned long long now = NowMs();
 
     GridContext3D publish_grid = grid;
-    std::vector<float> led_xyz;
+    std::uint64_t led_revision = 0;
     {
         std::lock_guard<std::mutex> lock(g_mu);
         if(g_has_publish_room_grid)
@@ -265,6 +271,74 @@ void PublishIfNeeded(const GridContext3D& grid,
             // Always size/map against the global room grid, never a zone-local effect grid.
             publish_grid = g_publish_room_grid;
         }
+        led_revision = g_frame_led_revision;
+    }
+
+    /*-----------------------------------------------------*\
+    | Facing display: worked out first because its position  |
+    | is one of the inputs below.                            |
+    \*-----------------------------------------------------*/
+    const DisplayPlane3D* facing_pick = nullptr;
+    if(settings.room_ambilight_facing == 1)
+    {
+        for(DisplayPlane3D* p : DisplayPlaneManager::instance()->GetDisplayPlanes())
+        {
+            if(p && (settings.room_ambilight_facing_display_id < 0 || p->GetId() == settings.room_ambilight_facing_display_id))
+            {
+                facing_pick = p;
+                break;
+            }
+        }
+    }
+
+    /*-----------------------------------------------------*\
+    | This runs every LED frame. When nothing it depends on |
+    | changed, skip rebuilding the config (copying every    |
+    | LED and mapping it to the cubemap) and only re-send   |
+    | the last one every 2 s, so a restarted mod still      |
+    | picks it up.                                          |
+    \*-----------------------------------------------------*/
+    std::uint64_t input_key = 0;
+    {
+        std::uint64_t k = 1469598103934665603ull;
+        auto mix = [&k](const void* p, std::size_t n) {
+            const unsigned char* b = static_cast<const unsigned char*>(p);
+            for(std::size_t i = 0; i < n; i++)
+            {
+                k = (k ^ b[i]) * 1099511628211ull;
+            }
+        };
+        const float in_f[] = {publish_grid.min_x, publish_grid.max_x, publish_grid.min_y, publish_grid.max_y,
+                              publish_grid.min_z, publish_grid.max_z, effect_origin_x, effect_origin_y,
+                              effect_origin_z, room_to_world_scale,
+                              facing_pick ? facing_pick->GetTransform().position.x : 0.0f,
+                              facing_pick ? facing_pick->GetTransform().position.z : 0.0f};
+        const int in_i[] = {settings.room_ambilight_facing, settings.room_ambilight_facing_display_id,
+                            settings.room_ambilight_six_view_size, settings.room_ambilight_six_view_read,
+                            facing_pick ? 1 : 0};
+        mix(&led_revision, sizeof(led_revision));
+        mix(in_f, sizeof(in_f));
+        mix(in_i, sizeof(in_i));
+        if(have_written && k == last_input_key)
+        {
+            if(now - last_write_ms >= 2000ULL)
+            {
+                written_hdr.sequence = 1;
+                if(WriteConfigFile(written_hdr, written_cells))
+                {
+                    written_hdr.sequence = 2;
+                    WriteConfigFile(written_hdr, written_cells);
+                    last_write_ms = now;
+                }
+            }
+            return;
+        }
+        input_key = k;
+    }
+
+    std::vector<float> led_xyz;
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
         led_xyz = g_frame_led_xyz;
     }
 
@@ -300,25 +374,13 @@ void PublishIfNeeded(const GridContext3D& grid,
     hdr.room_to_world_scale = std::clamp(room_to_world_scale, 0.005f, 0.80f);
     /* Facing: room forward points from the origin (your head) to the chosen display's centre. */
     hdr.heading_offset_deg = 0.0f;
-    if(settings.room_ambilight_facing == 1)
+    if(facing_pick)
     {
-        const DisplayPlane3D* pick = nullptr;
-        for(DisplayPlane3D* p : DisplayPlaneManager::instance()->GetDisplayPlanes())
+        const float right = facing_pick->GetTransform().position.x - effect_origin_x;
+        const float forward = effect_origin_z - facing_pick->GetTransform().position.z;
+        if(std::fabs(right) + std::fabs(forward) > 1e-3f)
         {
-            if(p && (settings.room_ambilight_facing_display_id < 0 || p->GetId() == settings.room_ambilight_facing_display_id))
-            {
-                pick = p;
-                break;
-            }
-        }
-        if(pick)
-        {
-            const float right = pick->GetTransform().position.x - effect_origin_x;
-            const float forward = effect_origin_z - pick->GetTransform().position.z;
-            if(std::fabs(right) + std::fabs(forward) > 1e-3f)
-            {
-                hdr.heading_offset_deg = std::atan2(right, forward) * 180.0f / 3.14159265358979f;
-            }
+            hdr.heading_offset_deg = std::atan2(right, forward) * 180.0f / 3.14159265358979f;
         }
     }
 
@@ -344,6 +406,10 @@ void PublishIfNeeded(const GridContext3D& grid,
     const unsigned long long refresh_ms = important_cells.empty() ? 1000ULL : 250ULL;
     if(hash == last_hash && now - last_write_ms < refresh_ms)
     {
+        if(have_written)
+        {
+            last_input_key = input_key; /* new inputs, same config as already written */
+        }
         return;
     }
 
@@ -357,6 +423,10 @@ void PublishIfNeeded(const GridContext3D& grid,
     }
     hdr.sequence = 2;
     WriteConfigFile(hdr, important_cells);
+    written_hdr = hdr;
+    written_cells = important_cells;
+    have_written = true;
+    last_input_key = input_key;
 
     std::size_t mapped_texels = 0;
     {

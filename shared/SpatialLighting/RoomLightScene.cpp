@@ -7,6 +7,7 @@
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "VirtualController3D.h"
 
+#include <chrono>
 #include <cstring>
 
 namespace RoomLightScene
@@ -89,6 +90,34 @@ void Gather(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
         }
     }
     out.signature = m.h;
+}
+
+const Blockers& SharedBlockers(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
+                               float grid_scale_mm)
+{
+    static Blockers cached;
+    static const void* cached_transforms = nullptr;
+    static float cached_scale = 0.0f;
+    static unsigned int cached_layout = 0;
+    static unsigned int cached_scene = 0;
+    static bool valid = false;
+    static std::chrono::steady_clock::time_point built_at{};
+
+    const unsigned int layout = ControllerLayout3D::LayoutRevision();
+    const unsigned int scene = SpatialLightingSceneProvider::instance()->sceneRevision();
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    if(!valid || cached_transforms != transforms || cached_scale != grid_scale_mm || cached_layout != layout
+       || cached_scene != scene || now - built_at >= std::chrono::milliseconds(500))
+    {
+        Gather(transforms, grid_scale_mm, cached);
+        cached_transforms = transforms;
+        cached_scale = grid_scale_mm;
+        cached_layout = layout;
+        cached_scene = scene;
+        built_at = now;
+        valid = true;
+    }
+    return cached;
 }
 
 RoomLight::RayTestFn OwnHousingTest(const Blockers& blockers)

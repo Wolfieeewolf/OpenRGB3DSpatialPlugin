@@ -34,6 +34,33 @@
 
 namespace
 {
+/*---------------------------------------------------------*\
+| Changes whenever any LED position is recomputed or a      |
+| device is added, removed, hidden or swapped. Data built   |
+| from the LED layout is rebuilt only when this moves.      |
+| Call after EnsureWorldPositions on every transform.       |
+\*---------------------------------------------------------*/
+std::uint64_t SceneLayoutKey(const std::vector<std::unique_ptr<ControllerTransform>>& transforms)
+{
+    std::uint64_t k = 1469598103934665603ull ^ (std::uint64_t)ControllerLayout3D::LayoutRevision();
+    auto mix = [&k](std::uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+    for(const std::unique_ptr<ControllerTransform>& t : transforms)
+    {
+        mix(reinterpret_cast<std::uintptr_t>(t.get()));
+        if(t)
+        {
+            mix(reinterpret_cast<std::uintptr_t>(t->controller));
+            mix(t->hidden_by_virtual ? 1u : 0u);
+            mix((std::uint64_t)t->led_positions.size());
+        }
+    }
+    return k;
+}
+
+/* Window thread only: the layout key each per-frame consumer last built from. */
+std::uint64_t g_room_config_layout_key = 0;
+std::uint64_t g_reactive_layout_key = 0;
+
 struct EffectSlotGridOverride
 {
     bool use_zone_grid = false;
@@ -827,25 +854,37 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
     // (Effect-local zone grids must not be used for room bounds - that mapped LEDs to the wrong side.)
     {
         RoomSampleConfigPublisher::SetPublishRoomGrid(room_grid);
-        std::vector<float> led_xyz;
-        led_xyz.reserve(4096);
         for(const std::unique_ptr<ControllerTransform>& transform : controller_transforms)
         {
-            if(!transform || transform->hidden_by_virtual)
+            if(transform)
             {
-                continue;
-            }
-            ControllerLayout3D::UpdateWorldPositions(transform.get());
-            for(const LEDPosition3D& led : transform->led_positions)
-            {
-                led_xyz.push_back(led.room_position.x);
-                led_xyz.push_back(led.room_position.y);
-                led_xyz.push_back(led.room_position.z);
+                ControllerLayout3D::EnsureWorldPositions(transform.get());
             }
         }
-        RoomSampleConfigPublisher::SetFrameLedRoomPositions(
-            led_xyz.empty() ? nullptr : led_xyz.data(),
-            led_xyz.size() / 3u);
+        /* LED positions change only on layout edits: hand them over again only then. */
+        const std::uint64_t layout_key = SceneLayoutKey(controller_transforms);
+        if(layout_key != g_room_config_layout_key)
+        {
+            g_room_config_layout_key = layout_key;
+            std::vector<float> led_xyz;
+            led_xyz.reserve(4096);
+            for(const std::unique_ptr<ControllerTransform>& transform : controller_transforms)
+            {
+                if(!transform || transform->hidden_by_virtual)
+                {
+                    continue;
+                }
+                for(const LEDPosition3D& led : transform->led_positions)
+                {
+                    led_xyz.push_back(led.room_position.x);
+                    led_xyz.push_back(led.room_position.y);
+                    led_xyz.push_back(led.room_position.z);
+                }
+            }
+            RoomSampleConfigPublisher::SetFrameLedRoomPositions(
+                led_xyz.empty() ? nullptr : led_xyz.data(),
+                led_xyz.size() / 3u);
+        }
     }
 
     ReferenceMode stack_origin_mode = REF_MODE_USER_POSITION;
@@ -1135,8 +1174,15 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
 
     if(ReactiveInputManager* reactive_mgr = ReactiveInputManager::instance())
     {
-        if(reactive_mgr->isRunning())
+        if(!reactive_mgr->isRunning())
         {
+            g_reactive_layout_key = 0; /* stopping clears its layout: rebuild on the next start */
+        }
+        /* Names, device types and USB ids are read from each device (taking its lock), so
+           the layout is rebuilt only when it changed, not every frame. */
+        else if(SceneLayoutKey(controller_transforms) != g_reactive_layout_key)
+        {
+            g_reactive_layout_key = SceneLayoutKey(controller_transforms);
             std::vector<ReactiveLedSample> samples;
             samples.reserve(256);
             for(const std::unique_ptr<ControllerTransform>& transform : controller_transforms)
@@ -1145,7 +1191,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                 {
                     continue;
                 }
-                ControllerLayout3D::UpdateWorldPositions(transform.get());
                 for(const LEDPosition3D& led : transform->led_positions)
                 {
                     RGBControllerInterface* ctrl = led.controller;
@@ -1224,7 +1269,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
             {
                 continue; /* lit by the relay pass; never samples the stack */
             }
-            ControllerLayout3D::UpdateWorldPositions(transform);
+            ControllerLayout3D::EnsureWorldPositions(transform);
             for(const LEDPosition3D& led_position : transform->led_positions)
             {
                 for(size_t effect_idx = 0; effect_idx < active_effects.size(); ++effect_idx)
@@ -1332,7 +1377,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
             continue;
         }
 
-        ControllerLayout3D::UpdateWorldPositions(transform);
+        ControllerLayout3D::EnsureWorldPositions(transform);
         SpatialLightingSceneProvider::instance()->SetShadingControllerIndex(static_cast<int>(ctrl_idx));
 
         if(transform->virtual_controller && !transform->controller)

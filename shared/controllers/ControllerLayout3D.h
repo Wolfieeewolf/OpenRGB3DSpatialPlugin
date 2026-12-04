@@ -34,6 +34,12 @@ public:
     /** LED AABB center in local layout space — same pivot UpdateWorldPositions / effects use. */
     static Vector3D GetLedLocalCenter(const ControllerTransform* ctrl_transform);
     static void UpdateWorldPositions(ControllerTransform* ctrl_transform);
+    /** UpdateWorldPositions only when needed: the dirty flag is set, or the transform or LED
+     *  count changed since the last update. Per-frame paths call this. */
+    static void EnsureWorldPositions(ControllerTransform* ctrl_transform);
+    /** Goes up every time any device's LED positions are recomputed. Caches of data built from
+     *  LED positions (with a device-list fingerprint) rebuild only when it moves. */
+    static unsigned int LayoutRevision();
     static void MarkWorldPositionsDirty(ControllerTransform* ctrl_transform);
     static void CalculateControllerLocalBounds(const ControllerTransform* ctrl_transform,
                                                Vector3D& min_bounds,
