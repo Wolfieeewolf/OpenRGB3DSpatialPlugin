@@ -345,12 +345,6 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
         return;
     }
 
-    std::vector<float> rgb((size_t)unique * 3u, 0.0f);
-    if(!volume_assist_.evaluateAtPoints(n01.data(), unique, rgb.data()))
-    {
-        return;
-    }
-
     /* GPU display finish (overlay applyFinish) when the mode is sample-only — skips
        per-LED HSV/surface/hex work. Position-dependent finishes stay raw+CPU. */
     const bool strip = UseEffectStripColormap();
@@ -363,10 +357,11 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
         && (spec_.finish_hsv || (spec_.finish_hex && !spec_.finish_atlas));
     const bool needs_depth = spec_.finish_depth;
     bool baked_display = false;
+    bool fin_chained = false;
+    SpatialVolumeFieldEngine::DisplayFinish fin;
     if(!strip && !surface_styled && !audio_complex && !edge_fade && !spatial_rainbow
        && !needs_depth)
     {
-        SpatialVolumeFieldEngine::DisplayFinish fin;
         fin.hue_scroll_deg = time * GetColorCycleHz() * 360.0f;
         fin.rainbow = GetRainbowMode();
         fin.material_rich = GetMaterialRich();
@@ -438,11 +433,26 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
             {
                 fin.mode = GpuRoomGridOverlayLayer::FinishScalarRainbow;
             }
-            if(!volume_assist_.applyDisplayFinish(rgb.data(), unique, fin))
-            {
-                baked_display = false;
-            }
+            fin_chained = true;
         }
+    }
+
+    /* One GPU pass pair and one never-wait read-back: the display finish runs on the GPU
+       straight after the point eval (it used to read colours back, upload them again and
+       read the finished ones back synchronously). */
+    std::vector<float> rgb((size_t)unique * 3u, 0.0f);
+    bool evaluated = false;
+    if(fin_chained)
+    {
+        evaluated = volume_assist_.evaluateAtPointsFinished(n01.data(), unique, rgb.data(), fin);
+        if(!evaluated)
+        {
+            baked_display = false; /* finish failed: raw colours, CPU finish as before */
+        }
+    }
+    if(!evaluated && !volume_assist_.evaluateAtPoints(n01.data(), unique, rgb.data()))
+    {
+        return;
     }
     /* One flag covers the whole map. An append onto an empty map sets it; onto existing
        samples both bakes use the same finish settings, so they only disagree if the GPU

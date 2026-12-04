@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "GpuReadbackRing.h"
 #include "SpatialOverlayHandoff.h"
 
 #include <QImage>
@@ -81,6 +82,11 @@ public:
      */
     bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb);
 
+    struct DisplayFinish;
+    /** As above, with the display finish applied on the GPU straight after (no CPU round trip,
+     *  one never-wait read of the finished colours). finish == nullptr or mode 0: raw colours. */
+    bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb, const DisplayFinish* finish);
+
     /** Deferred read-back returns the previous call's colours (one frame late, no GPU wait).
      *  Only correct when one caller evaluates the same points every frame: a shared engine
      *  called for several clips or devices per frame must turn it off, or one caller gets
@@ -100,7 +106,6 @@ public:
         int palette_count = 0;
         float palette[8][3] = {};
     };
-    bool applyDisplayFinish(float* rgb_inout, int count, const DisplayFinish& finish);
 
     /** Trilinear sample of atlas RGB (0..1). Safe if ensureReady failed (returns 0). */
     QVector3D sample01(float x, float y, float z) const;
@@ -123,13 +128,10 @@ private:
     void destroyPbos();
     bool ensurePbos(int n);
     void destroyPointPbos();
-    bool ensurePointPbos(int bytes);
     void destroyMediaTexture();
     bool uploadMediaTexture();
     void destroyPointsTexture();
     bool uploadPointsTexture(const float* xyz01, int count, int w, int h);
-    void destroyRawRgbTexture();
-    bool uploadRawRgbTexture(const float* rgb, int count, int w, int h);
     void unpackPointReadback(const unsigned char* rgba, int w, int h, int count, float* out_rgb);
 
     QString fragment_body_;
@@ -158,6 +160,7 @@ private:
     std::unique_ptr<QOpenGLShaderProgram> program_;
     std::unique_ptr<QOpenGLShaderProgram> point_program_;
     std::unique_ptr<QOpenGLShaderProgram> finish_program_;
+    std::unique_ptr<QOpenGLFramebufferObject> finish_fbo_; /* finish chained after point eval */
     std::unique_ptr<QOpenGLFramebufferObject> fbo_;
     std::unique_ptr<QOpenGLFramebufferObject> point_fbo_;
     SpatialOverlayHandoff overlay_handoff_;
@@ -167,10 +170,6 @@ private:
     unsigned int points_tex_id_ = 0;
     int points_tex_w_ = 0;
     int points_tex_h_ = 0;
-    unsigned int raw_rgb_tex_id_ = 0;
-    int raw_rgb_tex_w_ = 0;
-    int raw_rgb_tex_h_ = 0;
-    std::vector<float> raw_rgb_upload_;
     bool gl_ok_ = false;
 
     unsigned int pbos_[2] = {0, 0};
@@ -179,15 +178,9 @@ private:
     bool pbo_has_pending_ = false;
     int pbo_pending_n_ = 0;
 
-    /** Separate PBOs for evaluateAtPoints (atlas PBOs are sized to n³). */
-    unsigned int point_pbos_[2] = {0, 0};
-    int point_pbo_write_idx_ = 0;
-    int point_pbo_bytes_ = 0;
-    bool point_pbo_has_pending_ = false;
+    /** LED point read-back (separate from the atlas PBOs): never waits on the GPU. */
+    GpuReadbackRing point_readback_;
     bool deferred_point_readback_ = true;
-    int point_pbo_pending_w_ = 0;
-    int point_pbo_pending_h_ = 0;
-    int point_pbo_pending_count_ = 0;
 
     std::vector<unsigned char> readback_staging_;
     std::vector<float> points_upload_;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "GpuReadbackRing.h"
 #include "SpatialOverlayHandoff.h"
 #include "SpatialShaderUniforms.h"
 
@@ -75,7 +76,6 @@ private:
     bool renderAtlas(bool readback_cpu);
     void destroyPointResources();
     void destroyPointPbos();
-    bool ensurePointPbos(int bytes);
     bool ensurePointFbo(int w, int h);
     bool uploadUvTexture(const float* uv01, int count, int w, int h);
     void unpackPointReadback(const unsigned char* rgba, int w, int count, float* out_rgb) const;
@@ -108,12 +108,6 @@ private:
     std::vector<float> uv_upload_;
     std::vector<unsigned char> readback_staging_;
 
-    /** PBO double-buffer for sampleAtUvs (same idea as Volume evaluateAtPoints). */
-    unsigned int point_pbos_[2] = {0, 0};
-    int point_pbo_write_idx_ = 0;
-    int point_pbo_bytes_ = 0;
-    bool point_pbo_has_pending_ = false;
-    int point_pbo_pending_w_ = 0;
-    int point_pbo_pending_h_ = 0;
-    int point_pbo_pending_count_ = 0;
+    /** sampleAtUvs read-back: never waits on the GPU (fenced, three buffers). */
+    GpuReadbackRing point_readback_;
 };

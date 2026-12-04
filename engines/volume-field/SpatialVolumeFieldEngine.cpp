@@ -163,16 +163,6 @@ void SpatialVolumeFieldEngine::destroyPbos()
 
 void SpatialVolumeFieldEngine::destroyPointPbos()
 {
-    if(point_pbos_[0] == 0 && point_pbos_[1] == 0)
-    {
-        point_pbo_has_pending_ = false;
-        point_pbo_bytes_ = 0;
-        point_pbo_pending_w_ = 0;
-        point_pbo_pending_h_ = 0;
-        point_pbo_pending_count_ = 0;
-        return;
-    }
-
     QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
     QOpenGLExtraFunctions* xf = ctx ? ctx->extraFunctions() : nullptr;
     if(xf && ctx && ctx->isValid())
@@ -180,55 +170,11 @@ void SpatialVolumeFieldEngine::destroyPointPbos()
         SpatialOffscreenGlPool::Session gl;
         if(gl)
         {
-            xf->glDeleteBuffers(2, point_pbos_);
+            point_readback_.Release(xf);
+            return;
         }
     }
-
-    point_pbos_[0] = point_pbos_[1] = 0;
-    point_pbo_has_pending_ = false;
-    point_pbo_bytes_ = 0;
-    point_pbo_write_idx_ = 0;
-    point_pbo_pending_w_ = 0;
-    point_pbo_pending_h_ = 0;
-    point_pbo_pending_count_ = 0;
-}
-
-bool SpatialVolumeFieldEngine::ensurePointPbos(int bytes)
-{
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLExtraFunctions* xf = ctx ? ctx->extraFunctions() : nullptr;
-    if(!xf || bytes <= 0)
-    {
-        return false;
-    }
-    if(point_pbos_[0] != 0 && point_pbo_bytes_ == bytes)
-    {
-        return true;
-    }
-    destroyPointPbos();
-    xf->glGenBuffers(2, point_pbos_);
-    if(point_pbos_[0] == 0 || point_pbos_[1] == 0)
-    {
-        point_pbos_[0] = point_pbos_[1] = 0;
-        return false;
-    }
-    for(int i = 0; i < 2; ++i)
-    {
-        xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[i]);
-        xf->glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
-    }
-    xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    point_pbo_bytes_ = bytes;
-    point_pbo_write_idx_ = 0;
-    point_pbo_has_pending_ = false;
-    point_pbo_pending_w_ = 0;
-    point_pbo_pending_h_ = 0;
-    point_pbo_pending_count_ = 0;
-    if(readback_staging_.size() < (size_t)bytes)
-    {
-        readback_staging_.resize((size_t)bytes);
-    }
-    return true;
+    point_readback_.Release(nullptr);
 }
 
 void SpatialVolumeFieldEngine::unpackPointReadback(const unsigned char* rgba,
@@ -259,7 +205,6 @@ void SpatialVolumeFieldEngine::shutdownGl()
     {
         destroyMediaTexture();
         destroyPointsTexture();
-        destroyRawRgbTexture();
         if(fbo_ && fbo_->isValid())
         {
             overlay_handoff_.retireBeforeDestroy(fbo_->takeTexture());
@@ -270,6 +215,7 @@ void SpatialVolumeFieldEngine::shutdownGl()
         program_.reset();
         point_program_.reset();
         finish_program_.reset();
+        finish_fbo_.reset();
     }
     else
     {
@@ -279,15 +225,13 @@ void SpatialVolumeFieldEngine::shutdownGl()
         points_tex_id_ = 0;
         points_tex_w_ = 0;
         points_tex_h_ = 0;
-        raw_rgb_tex_id_ = 0;
-        raw_rgb_tex_w_ = 0;
-        raw_rgb_tex_h_ = 0;
         fbo_.reset();
         point_fbo_.reset();
         overlay_handoff_ = SpatialOverlayHandoff{};
         program_.reset();
         point_program_.reset();
         finish_program_.reset();
+        finish_fbo_.reset();
     }
     fbo_n_ = 0;
     point_fbo_w_ = 0;
@@ -923,6 +867,16 @@ bool SpatialVolumeFieldEngine::renderAtlas(bool readback_cpu)
 
 bool SpatialVolumeFieldEngine::evaluateAtPoints(const float* xyz01, int count, float* out_rgb)
 {
+    return evaluateAtPoints(xyz01, count, out_rgb, nullptr);
+}
+
+bool SpatialVolumeFieldEngine::evaluateAtPoints(const float* xyz01, int count, float* out_rgb,
+                                                const DisplayFinish* finish)
+{
+    if(finish && finish->mode == 0)
+    {
+        finish = nullptr; /* FinishRgb: the raw colours are already display colours */
+    }
     if(!xyz01 || !out_rgb || count <= 0)
     {
         return false;
@@ -1019,6 +973,68 @@ bool SpatialVolumeFieldEngine::evaluateAtPoints(const float* xyz01, int count, f
         return false;
     }
 
+    /* Display finish chained on the GPU: it reads the point pass's texture directly (same
+       texel layout and 8-bit values the CPU used to read back, divide by 255 and upload). */
+    bool finished = false;
+    if(finish)
+    {
+        if(!ensureFinishProgram())
+        {
+            glf->glActiveTexture(GL_TEXTURE1);
+            glf->glBindTexture(GL_TEXTURE_2D, 0);
+            glf->glActiveTexture(GL_TEXTURE0);
+            glf->glBindTexture(GL_TEXTURE_2D, 0);
+            point_fbo_->release();
+            point_program_->release();
+            return false;
+        }
+        if(!finish_fbo_ || finish_fbo_->width() != w || finish_fbo_->height() != h || !finish_fbo_->isValid())
+        {
+            finish_fbo_ = std::make_unique<QOpenGLFramebufferObject>(w, h);
+        }
+        if(finish_fbo_->isValid())
+        {
+            point_program_->release();
+            finish_program_->bind();
+            finish_fbo_->bind();
+            glf->glViewport(0, 0, w, h);
+            glf->glActiveTexture(GL_TEXTURE1);
+            glf->glBindTexture(GL_TEXTURE_2D, 0);
+            glf->glActiveTexture(GL_TEXTURE0);
+            glf->glBindTexture(GL_TEXTURE_2D, point_fbo_->texture());
+            finish_program_->setUniformValue("u_raw", 0);
+            finish_program_->setUniformValue("u_point_atlas", QVector2D((float)w, (float)h));
+            finish_program_->setUniformValue("u_point_count", count);
+            finish_program_->setUniformValue("u_finish", finish->mode);
+            finish_program_->setUniformValue("u_hue_scroll", finish->hue_scroll_deg);
+            finish_program_->setUniformValue("u_rainbow", finish->rainbow ? 1 : 0);
+            finish_program_->setUniformValue("u_material_rich", finish->material_rich);
+            finish_program_->setUniformValue("u_hue_shift", finish->hue_shift_deg);
+            finish_program_->setUniformValue("u_sat_mul", finish->sat_mul);
+            const int pc = std::clamp(finish->palette_count, 0, 8);
+            finish_program_->setUniformValue("u_palette_count", pc);
+            QVector3D pals[8];
+            for(int i = 0; i < 8; ++i)
+            {
+                pals[i] = QVector3D(finish->palette[i][0], finish->palette[i][1], finish->palette[i][2]);
+            }
+            finish_program_->setUniformValueArray("u_palette", pals, 8);
+            finished = FieldFullscreenQuad410::Draw(SpatialOffscreenGlPool::sharedContext());
+        }
+        if(!finished)
+        {
+            last_error_ = QStringLiteral("Display finish pass failed.");
+            glf->glBindTexture(GL_TEXTURE_2D, 0);
+            if(finish_fbo_)
+            {
+                finish_fbo_->release();
+            }
+            finish_program_->release();
+            point_fbo_->release();
+            return false;
+        }
+    }
+
     const size_t bytes = (size_t)w * (size_t)h * 4u;
     if(readback_staging_.size() < bytes)
     {
@@ -1028,33 +1044,16 @@ bool SpatialVolumeFieldEngine::evaluateAtPoints(const float* xyz01, int count, f
 
     QOpenGLExtraFunctions* xf = SpatialOffscreenGlPool::sharedContext()->extraFunctions();
     bool filled = false;
-    if(deferred_point_readback_ && xf && ensurePointPbos((int)bytes))
+    /* Never wait: take the newest read the GPU has finished (normally last frame's), and read
+       synchronously only when there is none yet for these points (first frame, LED change). */
+    const std::uint64_t key = GpuReadbackRing::PointsKey(xyz01, count * 3, w, h, finished ? 2u : 1u);
+    if(deferred_point_readback_ && xf && point_readback_.Issue(xf, w, h, key))
     {
-        xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[point_pbo_write_idx_]);
-        glf->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-
-        if(point_pbo_has_pending_
-           && point_pbo_pending_w_ == w
-           && point_pbo_pending_h_ == h
-           && point_pbo_pending_count_ == count)
+        if(const unsigned char* rgba = point_readback_.Latest(xf, key))
         {
-            const int read_idx = 1 - point_pbo_write_idx_;
-            xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[read_idx]);
-            void* ptr = xf->glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)bytes, GL_MAP_READ_BIT);
-            if(ptr)
-            {
-                unpackPointReadback(static_cast<const unsigned char*>(ptr), w, h, count, out_rgb);
-                xf->glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-                filled = true;
-            }
+            unpackPointReadback(rgba, w, h, count, out_rgb);
+            filled = true;
         }
-
-        xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        point_pbo_write_idx_ = 1 - point_pbo_write_idx_;
-        point_pbo_has_pending_ = true;
-        point_pbo_pending_w_ = w;
-        point_pbo_pending_h_ = h;
-        point_pbo_pending_count_ = count;
     }
 
     if(!filled)
@@ -1067,66 +1066,20 @@ bool SpatialVolumeFieldEngine::evaluateAtPoints(const float* xyz01, int count, f
     glf->glBindTexture(GL_TEXTURE_2D, 0);
     glf->glActiveTexture(GL_TEXTURE0);
     glf->glBindTexture(GL_TEXTURE_2D, 0);
-    point_fbo_->release();
-    point_program_->release();
+    if(finished)
+    {
+        finish_fbo_->release();
+        finish_program_->release();
+    }
+    else
+    {
+        point_fbo_->release();
+        point_program_->release();
+    }
 
     params_dirty_ = false;
     last_error_.clear();
     available_.store(true);
-    return true;
-}
-
-void SpatialVolumeFieldEngine::destroyRawRgbTexture()
-{
-    if(raw_rgb_tex_id_ == 0)
-    {
-        return;
-    }
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLFunctions* gl = ctx ? ctx->functions() : nullptr;
-    if(gl)
-    {
-        gl->glDeleteTextures(1, &raw_rgb_tex_id_);
-    }
-    raw_rgb_tex_id_ = 0;
-    raw_rgb_tex_w_ = 0;
-    raw_rgb_tex_h_ = 0;
-}
-
-bool SpatialVolumeFieldEngine::uploadRawRgbTexture(const float* rgb, int count, int w, int h)
-{
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLFunctions* gl = ctx ? ctx->functions() : nullptr;
-    if(!gl || !rgb || count <= 0 || w < 1 || h < 1)
-    {
-        return false;
-    }
-    const int cells = w * h;
-    raw_rgb_upload_.assign((size_t)cells * 3u, 0.0f);
-    for(int i = 0; i < count; ++i)
-    {
-        raw_rgb_upload_[(size_t)i * 3u + 0u] = rgb[(size_t)i * 3u + 0u];
-        raw_rgb_upload_[(size_t)i * 3u + 1u] = rgb[(size_t)i * 3u + 1u];
-        raw_rgb_upload_[(size_t)i * 3u + 2u] = rgb[(size_t)i * 3u + 2u];
-    }
-    if(raw_rgb_tex_id_ == 0)
-    {
-        gl->glGenTextures(1, &raw_rgb_tex_id_);
-        if(raw_rgb_tex_id_ == 0)
-        {
-            return false;
-        }
-    }
-    gl->glBindTexture(GL_TEXTURE_2D, raw_rgb_tex_id_);
-    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB32F, w, h, 0, GL_RGB, GL_FLOAT, raw_rgb_upload_.data());
-    gl->glBindTexture(GL_TEXTURE_2D, 0);
-    raw_rgb_tex_w_ = w;
-    raw_rgb_tex_h_ = h;
     return true;
 }
 
@@ -1145,92 +1098,6 @@ bool SpatialVolumeFieldEngine::ensureFinishProgram()
         return false;
     }
     finish_program_ = std::move(prog);
-    return true;
-}
-
-bool SpatialVolumeFieldEngine::applyDisplayFinish(float* rgb_inout, int count, const DisplayFinish& finish)
-{
-    if(!rgb_inout || count <= 0 || count > kMaxPointEdge * kMaxPointEdge)
-    {
-        return false;
-    }
-    if(finish.mode == 0)
-    {
-        return true; /* FinishRgb — already display */
-    }
-
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!initGl())
-    {
-        return false;
-    }
-    SpatialOffscreenGlPool::Session gl;
-    if(!gl)
-    {
-        return false;
-    }
-    if(!ensureFinishProgram())
-    {
-        return false;
-    }
-
-    const int w = std::min(count, kMaxPointEdge);
-    const int h = (count + w - 1) / w;
-    if(!ensurePointFbo(w, h) || !uploadRawRgbTexture(rgb_inout, count, w, h))
-    {
-        return false;
-    }
-
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLFunctions* glf = ctx ? ctx->functions() : nullptr;
-    if(!glf || !finish_program_)
-    {
-        return false;
-    }
-
-    finish_program_->bind();
-    point_fbo_->bind();
-    glf->glViewport(0, 0, w, h);
-    glf->glActiveTexture(GL_TEXTURE0);
-    glf->glBindTexture(GL_TEXTURE_2D, raw_rgb_tex_id_);
-    finish_program_->setUniformValue("u_raw", 0);
-    finish_program_->setUniformValue("u_point_atlas", QVector2D((float)w, (float)h));
-    finish_program_->setUniformValue("u_point_count", count);
-    finish_program_->setUniformValue("u_finish", finish.mode);
-    finish_program_->setUniformValue("u_hue_scroll", finish.hue_scroll_deg);
-    finish_program_->setUniformValue("u_rainbow", finish.rainbow ? 1 : 0);
-    finish_program_->setUniformValue("u_material_rich", finish.material_rich);
-    finish_program_->setUniformValue("u_hue_shift", finish.hue_shift_deg);
-    finish_program_->setUniformValue("u_sat_mul", finish.sat_mul);
-    const int pc = std::clamp(finish.palette_count, 0, 8);
-    finish_program_->setUniformValue("u_palette_count", pc);
-    QVector3D pals[8];
-    for(int i = 0; i < 8; ++i)
-    {
-        pals[i] = QVector3D(finish.palette[i][0], finish.palette[i][1], finish.palette[i][2]);
-    }
-    finish_program_->setUniformValueArray("u_palette", pals, 8);
-
-    if(!FieldFullscreenQuad410::Draw(ctx))
-    {
-        glf->glBindTexture(GL_TEXTURE_2D, 0);
-        point_fbo_->release();
-        finish_program_->release();
-        return false;
-    }
-
-    const size_t bytes = (size_t)w * (size_t)h * 4u;
-    if(readback_staging_.size() < bytes)
-    {
-        readback_staging_.resize(bytes);
-    }
-    glf->glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glf->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, readback_staging_.data());
-    unpackPointReadback(readback_staging_.data(), w, h, count, rgb_inout);
-
-    glf->glBindTexture(GL_TEXTURE_2D, 0);
-    point_fbo_->release();
-    finish_program_->release();
     return true;
 }
 

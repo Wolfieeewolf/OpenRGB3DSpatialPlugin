@@ -354,6 +354,7 @@ HEADERS += \
     shared/Shaders/SpatialFieldAssistBase.h \
     engines/volume-field/SpatialVolumeFieldEngine.h \
     shared/Shaders/SpatialOffscreenGlPool.h \
+    shared/Shaders/GpuReadbackRing.h \
     shared/Shaders/SpatialOverlayHandoff.h \
     shared/Shaders/FieldFullscreenQuad410.h \
     shared/Shaders/SpatialVfxLib410.h \
@@ -556,6 +557,7 @@ SOURCES += \
     engines/shader-field/SpatialShaderCatalog.cpp \
     engines/volume-field/SpatialVolumeFieldEngine.cpp \
     shared/Shaders/SpatialOffscreenGlPool.cpp \
+    shared/Shaders/GpuReadbackRing.cpp \
     shared/Shaders/SpatialOverlayHandoff.cpp \
     shared/Shaders/FieldFullscreenQuad410.cpp \
     engines/volume-field/SpatialVolumeFieldAssist.cpp \

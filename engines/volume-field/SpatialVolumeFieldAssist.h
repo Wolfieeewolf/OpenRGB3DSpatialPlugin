@@ -31,11 +31,12 @@ public:
     /** volumeMain at each point (interleaved xyz -> interleaved rgb). */
     bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb);
 
+    /** Point eval with the display finish chained on the GPU (one pass pair, one read-back). */
+    bool evaluateAtPointsFinished(const float* xyz01, int count, float* out_rgb,
+                                  const SpatialVolumeFieldEngine::DisplayFinish& finish);
+
     /** See SpatialVolumeFieldEngine::setDeferredPointReadback. Off for the shared Action engines. */
     void setDeferredPointReadback(bool on) { deferred_point_readback_ = on; }
-
-    /** Overlay-matching finish bake into rgb_inout (LED display colours). */
-    bool applyDisplayFinish(float* rgb_inout, int count, const SpatialVolumeFieldEngine::DisplayFinish& finish);
 
     /** Single-point volumeMain; prefer evaluateAtPoints for batches. */
     QVector3D sampleTrue01(float x, float y, float z);

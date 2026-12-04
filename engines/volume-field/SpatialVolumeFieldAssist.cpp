@@ -87,15 +87,15 @@ bool SpatialVolumeFieldAssist::evaluateAtPoints(const float* xyz01, int count, f
     return engine_->evaluateAtPoints(xyz01, count, out_rgb);
 }
 
-bool SpatialVolumeFieldAssist::applyDisplayFinish(float* rgb_inout,
-                                                  int count,
-                                                  const SpatialVolumeFieldEngine::DisplayFinish& finish)
+bool SpatialVolumeFieldAssist::evaluateAtPointsFinished(const float* xyz01, int count, float* out_rgb,
+                                                        const SpatialVolumeFieldEngine::DisplayFinish& finish)
 {
-    if(!engine_ || !rgb_inout || count <= 0)
+    if(!engine_ || !xyz01 || !out_rgb || count <= 0)
     {
         return false;
     }
-    return engine_->applyDisplayFinish(rgb_inout, count, finish);
+    engine_->setDeferredPointReadback(deferred_point_readback_);
+    return engine_->evaluateAtPoints(xyz01, count, out_rgb, &finish);
 }
 
 QVector3D SpatialVolumeFieldAssist::sampleTrue01(float x, float y, float z)

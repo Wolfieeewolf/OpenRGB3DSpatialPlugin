@@ -212,16 +212,6 @@ bool SpatialShaderEngine::ensurePrograms()
 
 void SpatialShaderEngine::destroyPointPbos()
 {
-    if(point_pbos_[0] == 0 && point_pbos_[1] == 0)
-    {
-        point_pbo_has_pending_ = false;
-        point_pbo_bytes_ = 0;
-        point_pbo_pending_w_ = 0;
-        point_pbo_pending_h_ = 0;
-        point_pbo_pending_count_ = 0;
-        return;
-    }
-
     QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
     QOpenGLExtraFunctions* xf = ctx ? ctx->extraFunctions() : nullptr;
     if(xf && ctx && ctx->isValid())
@@ -229,55 +219,11 @@ void SpatialShaderEngine::destroyPointPbos()
         SpatialOffscreenGlPool::Session gl;
         if(gl)
         {
-            xf->glDeleteBuffers(2, point_pbos_);
+            point_readback_.Release(xf);
+            return;
         }
     }
-
-    point_pbos_[0] = point_pbos_[1] = 0;
-    point_pbo_has_pending_ = false;
-    point_pbo_bytes_ = 0;
-    point_pbo_write_idx_ = 0;
-    point_pbo_pending_w_ = 0;
-    point_pbo_pending_h_ = 0;
-    point_pbo_pending_count_ = 0;
-}
-
-bool SpatialShaderEngine::ensurePointPbos(int bytes)
-{
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLExtraFunctions* xf = ctx ? ctx->extraFunctions() : nullptr;
-    if(!xf || bytes <= 0)
-    {
-        return false;
-    }
-    if(point_pbos_[0] != 0 && point_pbo_bytes_ == bytes)
-    {
-        return true;
-    }
-    destroyPointPbos();
-    xf->glGenBuffers(2, point_pbos_);
-    if(point_pbos_[0] == 0 || point_pbos_[1] == 0)
-    {
-        point_pbos_[0] = point_pbos_[1] = 0;
-        return false;
-    }
-    for(int i = 0; i < 2; ++i)
-    {
-        xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[i]);
-        xf->glBufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
-    }
-    xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    point_pbo_bytes_ = bytes;
-    point_pbo_write_idx_ = 0;
-    point_pbo_has_pending_ = false;
-    point_pbo_pending_w_ = 0;
-    point_pbo_pending_h_ = 0;
-    point_pbo_pending_count_ = 0;
-    if(readback_staging_.size() < (size_t)bytes)
-    {
-        readback_staging_.resize((size_t)bytes);
-    }
-    return true;
+    point_readback_.Release(nullptr);
 }
 
 void SpatialShaderEngine::destroyPointResources()
@@ -563,33 +509,16 @@ bool SpatialShaderEngine::sampleAtUvs(const float* uv01, int count, float* out_r
 
     QOpenGLExtraFunctions* xf = ctx->extraFunctions();
     bool filled = false;
-    if(xf && ensurePointPbos((int)bytes))
+    /* Never wait: take the newest read the GPU has finished (normally last frame's), and read
+       synchronously only when there is none yet for these points (first frame, LED change). */
+    const std::uint64_t key = GpuReadbackRing::PointsKey(uv01, count * 2, w, h, 1u);
+    if(xf && point_readback_.Issue(xf, w, h, key))
     {
-        xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[point_pbo_write_idx_]);
-        glf->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-
-        if(point_pbo_has_pending_
-           && point_pbo_pending_w_ == w
-           && point_pbo_pending_h_ == h
-           && point_pbo_pending_count_ == count)
+        if(const unsigned char* rgba = point_readback_.Latest(xf, key))
         {
-            const int read_idx = 1 - point_pbo_write_idx_;
-            xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, point_pbos_[read_idx]);
-            void* ptr = xf->glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)bytes, GL_MAP_READ_BIT);
-            if(ptr)
-            {
-                unpackPointReadback(static_cast<const unsigned char*>(ptr), w, count, out_rgb);
-                xf->glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-                filled = true;
-            }
+            unpackPointReadback(rgba, w, count, out_rgb);
+            filled = true;
         }
-
-        xf->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        point_pbo_write_idx_ = 1 - point_pbo_write_idx_;
-        point_pbo_has_pending_ = true;
-        point_pbo_pending_w_ = w;
-        point_pbo_pending_h_ = h;
-        point_pbo_pending_count_ = count;
     }
 
     if(!filled)
