@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <set>
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
@@ -570,8 +571,12 @@ void LEDViewport3D::DrawRoomGridOverlay()
     const float pg = have_effect_layers ? 1.0f : 0.0f;
     const float pb = have_effect_layers ? 1.0f : 0.0f;
 
-    if(layout_changed || !room_grid_overlay_batch_.IsValid() || guide_only)
+    /* The lattice only changes with the layout or its colour (white under effect layers, black
+       guide points otherwise): it used to be rebuilt and re-uploaded on every redraw. */
+    const int lattice_lit = have_effect_layers ? 1 : 0;
+    if(layout_changed || !room_grid_overlay_batch_.IsValid() || lattice_lit != room_grid_overlay_uploaded_lit_)
     {
+        room_grid_overlay_uploaded_lit_ = lattice_lit;
         room_grid_overlay_interleaved_.resize(6u * count);
         for(size_t i = 0; i < count; ++i)
         {
@@ -904,6 +909,7 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
         if(!capture_mgr.IsInitialized()) return;
     }
 
+    std::set<std::string> shown_sources;
     for(size_t i = 0; i < display_planes->size(); i++)
     {
         DisplayPlane3D* plane = (*display_planes)[i].get();
@@ -912,6 +918,7 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
 
         std::string source_id = plane->GetCaptureSourceId();
         if(source_id.empty()) continue;
+        shown_sources.insert(source_id);
 
         if(!capture_mgr.IsCapturing(source_id))
         {
@@ -966,6 +973,24 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
         up.frame_id = frame->frame_id;
         up.width = frame->width;
         up.height = frame->height;
+    }
+
+    /* A deleted plane, or one switched to another screen, left its full-size texture behind
+       until preview was turned off entirely. */
+    for(std::map<std::string, GLuint>::iterator it = display_plane_textures.begin(); it != display_plane_textures.end();)
+    {
+        if(shown_sources.count(it->first))
+        {
+            ++it;
+            continue;
+        }
+        if(it->second != 0)
+        {
+            glDeleteTextures(1, &it->second);
+        }
+        display_plane_tex_upload_state.erase(it->first);
+        display_plane_tex_params_set.erase(it->first);
+        it = display_plane_textures.erase(it);
     }
 }
 

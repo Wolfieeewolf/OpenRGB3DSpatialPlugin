@@ -74,12 +74,11 @@ bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerInterface
     {
         return false;
     }
-    const zone z = controller->GetZone(mapping.zone_idx);
     if(mapping.granularity == 1)
     {
         return true;
     }
-    return mapping.led_idx < z.leds_count;
+    return mapping.led_idx < controller->GetZoneLEDsCount(mapping.zone_idx);
 }
 
 bool ControllerSupportsMappings(RGBControllerInterface* controller,
@@ -109,8 +108,7 @@ unsigned int MappingMaxGlobalLedIndex(const GridLEDMapping& mapping, RGBControll
     {
         return (controller->GetLEDCount() == 0) ? 0U : (controller->GetLEDCount() - 1);
     }
-    const zone z = controller->GetZone(mapping.zone_idx);
-    return z.start_idx + mapping.led_idx;
+    return controller->GetZoneStartIndex(mapping.zone_idx) + mapping.led_idx;
 }
 
 unsigned int GroupMaxGlobalLedIndex(RGBControllerInterface* controller,

@@ -88,6 +88,8 @@ struct Program
 std::unordered_map<std::string, Program> g_programs;
 std::unordered_map<std::string, std::string> g_alias;
 filesystem::path g_dir;
+/* g_dir has been scanned (it may hold no tools: an empty toolbox is not "not scanned"). */
+bool g_dir_scanned = false;
 std::mutex g_mu;
 
 float Hash01(unsigned int h)
@@ -1839,12 +1841,14 @@ void SetDirectory(const filesystem::path& dir)
 {
     {
         std::lock_guard<std::mutex> lock(g_mu);
-        if(dir == g_dir && !g_programs.empty())
+        /* Called every Action frame: only a new folder is scanned (an empty toolbox used to be
+           rescanned, and every GPU engine reset, on each frame). */
+        if(dir == g_dir && g_dir_scanned)
         {
-            volume_field::SetToolboxDirectory(dir);
             return;
         }
         g_dir = dir;
+        g_dir_scanned = true;
         g_programs.clear();
         g_alias.clear();
         ScanDir(dir, "", 0);

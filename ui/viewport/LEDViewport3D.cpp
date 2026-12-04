@@ -947,6 +947,7 @@ void LEDViewport3D::hideEvent(QHideEvent* event)
 {
     QOpenGLWidget::hideEvent(event);
     viewport_paint_enabled_ = false;
+    SyncScreenPreviewTimer(); /* the 50 ms preview timer kept waking while hidden */
 }
 
 void LEDViewport3D::showEvent(QShowEvent* event)
@@ -954,6 +955,7 @@ void LEDViewport3D::showEvent(QShowEvent* event)
     QOpenGLWidget::showEvent(event);
     const bool was_frozen = !viewport_paint_enabled_;
     viewport_paint_enabled_ = true;
+    SyncScreenPreviewTimer();
     update();
     if(was_frozen)
     {

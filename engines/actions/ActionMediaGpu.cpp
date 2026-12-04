@@ -58,6 +58,8 @@ unsigned int g_flag_tex = 0;
 std::vector<float> g_uv_upload;
 std::vector<unsigned char> g_flag_upload;
 std::vector<unsigned char> g_readback;
+int g_uv_tex_w = 0; /* grow-only storage of g_uv_tex / g_flag_tex */
+int g_uv_tex_h = 0;
 qint64 g_frame_key = 0;
 bool g_ready = false;
 
@@ -150,6 +152,7 @@ void DestroyTexturesUnlocked()
         }
     }
     g_media_tex = g_column_tex = g_uv_tex = g_flag_tex = 0;
+    g_uv_tex_w = g_uv_tex_h = 0;
     g_media_w = g_media_h = g_column_w = g_uv_w = g_uv_h = 0;
     g_point_fbo.reset();
     g_point_w = g_point_h = 0;
@@ -229,6 +232,7 @@ void Reset()
     if(!SpatialOffscreenGlPool::hostContextReady())
     {
         g_media_tex = g_column_tex = g_uv_tex = g_flag_tex = 0;
+        g_uv_tex_w = g_uv_tex_h = 0;
         g_program.reset();
         g_point_fbo.reset();
         g_ready = false;
@@ -244,6 +248,7 @@ void Reset()
     else
     {
         g_media_tex = g_column_tex = g_uv_tex = g_flag_tex = 0;
+        g_uv_tex_w = g_uv_tex_h = 0;
         g_program.reset();
         g_point_fbo.reset();
         g_ready = false;
@@ -357,11 +362,15 @@ bool SampleAtUvs(const float* uv01,
 
     const int w = std::min(count, kMaxPointEdge);
     const int h = (count + w - 1) / w;
-    if(!g_point_fbo || g_point_w != w || g_point_h != h || !g_point_fbo->isValid())
+    /* Grow-only (called per device per lane with different counts): the shader addresses
+       points by gl_FragCoord / texelFetch, so the w x h corner of a bigger target is exact. */
+    if(!g_point_fbo || g_point_w < w || g_point_h < h || !g_point_fbo->isValid())
     {
-        g_point_fbo = std::make_unique<QOpenGLFramebufferObject>(w, h);
-        g_point_w = w;
-        g_point_h = h;
+        const int fw = std::max(w, g_point_w);
+        const int fh = std::max(h, g_point_h);
+        g_point_fbo = std::make_unique<QOpenGLFramebufferObject>(fw, fh);
+        g_point_w = fw;
+        g_point_h = fh;
         if(!g_point_fbo->isValid())
         {
             g_point_fbo.reset();
@@ -389,7 +398,14 @@ bool SampleAtUvs(const float* uv01,
     glf->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glf->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glf->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glf->glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, w, h, 0, GL_RG, GL_FLOAT, g_uv_upload.data());
+    const bool grow = w > g_uv_tex_w || h > g_uv_tex_h;
+    if(grow)
+    {
+        g_uv_tex_w = std::max(w, g_uv_tex_w);
+        g_uv_tex_h = std::max(h, g_uv_tex_h);
+        glf->glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, g_uv_tex_w, g_uv_tex_h, 0, GL_RG, GL_FLOAT, nullptr);
+    }
+    glf->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RG, GL_FLOAT, g_uv_upload.data());
 
     if(g_flag_tex == 0)
     {
@@ -400,7 +416,11 @@ bool SampleAtUvs(const float* uv01,
     glf->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glf->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glf->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glf->glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, g_flag_upload.data());
+    if(grow)
+    {
+        glf->glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, g_uv_tex_w, g_uv_tex_h, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+    }
+    glf->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, g_flag_upload.data());
     glf->glBindTexture(GL_TEXTURE_2D, 0);
 
     g_point_fbo->bind();

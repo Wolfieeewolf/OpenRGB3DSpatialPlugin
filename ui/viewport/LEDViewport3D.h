@@ -400,6 +400,7 @@ private:
     QTimer  gizmo_mode_feedback_timer_;
     bool    viewport_keyboard_shortcuts_installed_ = false;
     bool    viewport_paint_enabled_ = false;
+    int     room_grid_overlay_uploaded_lit_ = -1; /* lattice colour last uploaded (-1 = none) */
     /* UpdateColors (the effect loop, every frame) redraws at most this often; the last frame is
        always drawn. Interaction redraws (update()) are not limited. */
     static constexpr qint64 kColorsRedrawGapMs = 33;

@@ -414,69 +414,6 @@ int PackAmbientShadeSlot(int controller_index, int led_index)
 
 }
 
-static float AverageAlongAxis(ControllerTransform* transform,
-                              EffectAxis sort_axis,
-                              const Vector3D& stack_ref_origin)
-{
-    if(!transform)
-    {
-        return 0.0f;
-    }
-
-    if(!transform->led_positions.empty())
-    {
-        if(transform->world_positions_dirty)
-        {
-            ControllerLayout3D::UpdateWorldPositions(transform);
-        }
-
-        double accumulator = 0.0;
-        for(size_t led_index = 0; led_index < transform->led_positions.size(); led_index++)
-        {
-            switch(sort_axis)
-            {
-                case AXIS_X:
-                    accumulator += transform->led_positions[led_index].world_position.x;
-                    break;
-                case AXIS_Y:
-                    accumulator += transform->led_positions[led_index].world_position.y;
-                    break;
-                case AXIS_Z:
-                    accumulator += transform->led_positions[led_index].world_position.z;
-                    break;
-                case AXIS_RADIAL:
-                default:
-                {
-                    float dx = transform->led_positions[led_index].world_position.x - stack_ref_origin.x;
-                    float dy = transform->led_positions[led_index].world_position.y - stack_ref_origin.y;
-                    float dz = transform->led_positions[led_index].world_position.z - stack_ref_origin.z;
-                    accumulator += sqrtf(dx * dx + dy * dy + dz * dz);
-                    break;
-                }
-            }
-        }
-        return (float)(accumulator / (double)transform->led_positions.size());
-    }
-
-    switch(sort_axis)
-    {
-        case AXIS_X:
-            return transform->transform.position.x;
-        case AXIS_Y:
-            return transform->transform.position.y;
-        case AXIS_Z:
-            return transform->transform.position.z;
-        case AXIS_RADIAL:
-        default:
-        {
-            float dx = transform->transform.position.x - stack_ref_origin.x;
-            float dy = transform->transform.position.y - stack_ref_origin.y;
-            float dz = transform->transform.position.z - stack_ref_origin.z;
-            return sqrtf(dx * dx + dy * dy + dz * dz);
-        }
-    }
-}
-
 namespace
 {
 
@@ -1739,57 +1676,9 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
     /* Every emitter now shows its final colour: light the relay receivers from it. */
     ApplyRoomRelayReceivers(nullptr);
 
-    EffectAxis sort_axis = AXIS_Y;
-    std::vector<std::pair<float, unsigned int>> sorted_controllers;
-    sorted_controllers.reserve(controller_transforms.size());
-
-    for(unsigned int i = 0; i < controller_transforms.size(); i++)
-    {
-        ControllerTransform* transform = controller_transforms[i].get();
-        if(!transform) continue;
-        float key = AverageAlongAxis(transform, sort_axis, stack_ref_origin);
-        sorted_controllers.emplace_back(key, i);
-    }
-
-    std::sort(sorted_controllers.begin(), sorted_controllers.end(),
-        [&](const std::pair<float, unsigned int>& a, const std::pair<float, unsigned int>& b){
-        return a.first < b.first;
-    });
-
-    std::set<RGBControllerInterface*> updated_physical_controllers;
-
-    for(unsigned int i = 0; i < sorted_controllers.size(); i++)
-    {
-        unsigned int ctrl_idx = sorted_controllers[i].second;
-        ControllerTransform* transform = controller_transforms[ctrl_idx].get();
-
-        if(!transform) continue;
-
-        if(transform->virtual_controller && !transform->controller)
-        {
-            VirtualController3D* virtual_ctrl = transform->virtual_controller;
-            const std::vector<GridLEDMapping>& mappings = virtual_ctrl->GetMappings();
-
-            for(unsigned int mapping_idx = 0; mapping_idx < mappings.size(); mapping_idx++)
-            {
-                if(mappings[mapping_idx].controller &&
-                   updated_physical_controllers.find(mappings[mapping_idx].controller) == updated_physical_controllers.end())
-                {
-                    DeviceLedSender::Flush(mappings[mapping_idx].controller);
-                    updated_physical_controllers.insert(mappings[mapping_idx].controller);
-                }
-            }
-        }
-        else if(transform->controller)
-        {
-            if(updated_physical_controllers.find(transform->controller) == updated_physical_controllers.end())
-            {
-                DeviceLedSender::Flush(transform->controller);
-                updated_physical_controllers.insert(transform->controller);
-            }
-        }
-    }
-
+    /* Every device with a staged frame goes to its own sender thread. (The order used to come
+       from sorting devices by average LED position each frame; with one sender per device it
+       no longer matters.) */
     DeviceLedSender::FlushRemaining();
     MinecraftGame::ClearRenderSampleIndexContext();
 

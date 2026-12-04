@@ -1537,15 +1537,16 @@ QColor CustomControllerDialog::GetAverageZoneColor(RGBControllerInterface* contr
 {
     if(zone_idx >= controller->GetZoneCount()) return QColor(128, 128, 128);
 
-    const zone z = controller->GetZone(zone_idx);
-    if(z.leds_count == 0) return QColor(128, 128, 128);
+    const unsigned int zone_start = controller->GetZoneStartIndex(zone_idx);
+    const unsigned int zone_leds = controller->GetZoneLEDsCount(zone_idx);
+    if(zone_leds == 0) return QColor(128, 128, 128);
 
     unsigned int total_r = 0, total_g = 0, total_b = 0;
     unsigned int led_count = 0;
 
-    for(unsigned int i = 0; i < z.leds_count && (z.start_idx + i) < controller->GetLEDCount(); i++)
+    for(unsigned int i = 0; i < zone_leds && (zone_start + i) < controller->GetLEDCount(); i++)
     {
-        unsigned int color = controller->GetColor(z.start_idx + i);
+        unsigned int color = controller->GetColor(zone_start + i);
         total_r += (color >> 0) & 0xFF;
         total_g += (color >> 8) & 0xFF;
         total_b += (color >> 16) & 0xFF;
@@ -1587,8 +1588,7 @@ QColor CustomControllerDialog::GetMappingColor(const GridLEDMapping& mapping) co
     if(mapping.zone_idx >= mapping.controller->GetZoneCount())
         return QColor(128, 128, 128);
 
-    const zone z = mapping.controller->GetZone(mapping.zone_idx);
-    unsigned int global_led_idx = z.start_idx + mapping.led_idx;
+    const unsigned int global_led_idx = mapping.controller->GetZoneStartIndex(mapping.zone_idx) + mapping.led_idx;
 
     if(global_led_idx >= mapping.controller->GetLEDCount())
         return QColor(128, 128, 128);

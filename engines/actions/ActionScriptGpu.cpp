@@ -47,6 +47,9 @@ std::unique_ptr<QOpenGLFramebufferObject> g_fbo;
 int g_fbo_w = 0;
 int g_fbo_h = 0;
 unsigned int g_attr_tex = 0;
+int g_attr_tex_w = 0; /* texels */
+int g_attr_tex_h = 0;
+std::vector<unsigned char> g_readback;
 std::vector<float> g_attr_upload;
 bool g_gl_ok = false;
 
@@ -104,12 +107,17 @@ QOpenGLShaderProgram* ProgramFor(const std::shared_ptr<const std::string>& sourc
     return entry.program.get();
 }
 
+/* Grow-only: called once per device per lane with different LED counts, so matching each size
+   destroyed and re-created the framebuffer several times a frame. The shader addresses LEDs by
+   gl_FragCoord / texelFetch, so drawing into the w x h corner of a bigger target is exact. */
 bool EnsureFbo(int w, int h)
 {
-    if(g_fbo && g_fbo_w == w && g_fbo_h == h && g_fbo->isValid())
+    if(g_fbo && g_fbo_w >= w && g_fbo_h >= h && g_fbo->isValid())
     {
         return true;
     }
+    w = std::max(w, g_fbo_w);
+    h = std::max(h, g_fbo_h);
     g_fbo = std::make_unique<QOpenGLFramebufferObject>(w, h);
     g_fbo_w = w;
     g_fbo_h = h;
@@ -147,7 +155,15 @@ bool UploadAttrs(QOpenGLFunctions* gl, const float* attrs, int count, int w, int
     gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     gl->glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, w * kTexelsPerLed, h, 0, GL_RGBA, GL_FLOAT, g_attr_upload.data());
+    const int tw = w * kTexelsPerLed;
+    if(tw > g_attr_tex_w || h > g_attr_tex_h)
+    {
+        /* Grow-only storage; refilled in place below. */
+        g_attr_tex_w = std::max(tw, g_attr_tex_w);
+        g_attr_tex_h = std::max(h, g_attr_tex_h);
+        gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, g_attr_tex_w, g_attr_tex_h, 0, GL_RGBA, GL_FLOAT, nullptr);
+    }
+    gl->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tw, h, GL_RGBA, GL_FLOAT, g_attr_upload.data());
     gl->glBindTexture(GL_TEXTURE_2D, 0);
     return true;
 }
@@ -220,9 +236,9 @@ bool Run(const std::shared_ptr<const std::string>& fragment_source,
     if(drawn)
     {
         gl->glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        std::vector<unsigned char> readback((size_t)w * (size_t)h * 4u);
-        gl->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, readback.data());
-        std::copy(readback.begin(), readback.begin() + (ptrdiff_t)count * 4, rgba_out);
+        g_readback.resize((size_t)w * (size_t)h * 4u);
+        gl->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, g_readback.data());
+        std::copy(g_readback.begin(), g_readback.begin() + (ptrdiff_t)count * 4, rgba_out);
     }
     gl->glBindTexture(GL_TEXTURE_2D, 0);
     g_fbo->release();

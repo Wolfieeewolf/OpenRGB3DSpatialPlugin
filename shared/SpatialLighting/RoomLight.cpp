@@ -2,6 +2,9 @@
 
 #include "RoomLight.h"
 
+#include <QSemaphore>
+#include <QThreadPool>
+
 #include <cstring>
 #include <thread>
 
@@ -35,8 +38,10 @@ void HashValue(uint64_t& h, const T& v)
     HashBytes(h, &v, sizeof(T));
 }
 
-/* Run fn(begin, end) over [0, count) on worker threads; a worker that fails or cannot start
-   leaves its range to the calling thread, so a thread error never takes the app down. */
+/* Run fn(begin, end) over [0, count) on Qt's shared thread pool, with the calling thread doing
+   one range itself. A range that throws is run again on the calling thread, so a worker error
+   never takes the app down. (It used to start and join up to 8 new threads per call, up to
+   several times per relay frame while dragging; pool threads also keep their caches.) */
 void Parallel(std::size_t count, std::size_t work, const std::function<void(std::size_t, std::size_t)>& fn)
 {
     unsigned int threads = std::min<unsigned int>(8u, std::max(1u, std::thread::hardware_concurrency()));
@@ -49,10 +54,8 @@ void Parallel(std::size_t count, std::size_t work, const std::function<void(std:
         fn(0, count);
         return;
     }
-    std::vector<std::thread> pool;
-    std::vector<std::pair<std::size_t, std::size_t>> redo;
-    std::vector<char> failed(threads, 0);
     const std::size_t chunk = (count + threads - 1) / threads;
+    std::vector<std::pair<std::size_t, std::size_t>> ranges;
     for(unsigned int t = 0; t < threads; ++t)
     {
         const std::size_t b = (std::size_t)t * chunk;
@@ -61,39 +64,43 @@ void Parallel(std::size_t count, std::size_t work, const std::function<void(std:
         {
             break;
         }
-        try
-        {
-            pool.emplace_back([&fn, &failed, b, e, t]() {
-                try
-                {
-                    fn(b, e);
-                }
-                catch(...)
-                {
-                    failed[t] = 1;
-                }
-            });
-        }
-        catch(...)
-        {
-            redo.emplace_back(b, e);
-        }
+        ranges.emplace_back(b, e);
     }
-    for(std::thread& th : pool)
+    std::vector<char> failed(ranges.size(), 0);
+    QSemaphore done(0);
+    QThreadPool* pool = QThreadPool::globalInstance();
+    int queued = 0;
+    for(std::size_t i = 1; i < ranges.size(); ++i)
     {
-        th.join();
+        const std::pair<std::size_t, std::size_t> range = ranges[i];
+        pool->start([&fn, &failed, &done, range, i]() {
+            try
+            {
+                fn(range.first, range.second);
+            }
+            catch(...)
+            {
+                failed[i] = 1;
+            }
+            done.release();
+        });
+        ++queued;
     }
-    for(unsigned int t = 0; t < threads; ++t)
+    try
     {
-        if(failed[t])
+        fn(ranges[0].first, ranges[0].second);
+    }
+    catch(...)
+    {
+        failed[0] = 1;
+    }
+    done.acquire(queued);
+    for(std::size_t i = 0; i < ranges.size(); ++i)
+    {
+        if(failed[i])
         {
-            const std::size_t b = (std::size_t)t * chunk;
-            redo.emplace_back(b, std::min(count, b + chunk));
+            fn(ranges[i].first, ranges[i].second);
         }
-    }
-    for(const auto& range : redo)
-    {
-        fn(range.first, range.second);
     }
 }
 
