@@ -195,8 +195,13 @@ void PrepareControllersForPreview(const std::vector<RGBControllerInterface*>& co
         {
             c->SetCustomMode();
         }
+        catch(const std::exception& ex)
+        {
+            LOG_WARNING("[3DSpatial] Action preview: could not switch a device to direct mode: %s", ex.what());
+        }
         catch(...)
         {
+            LOG_WARNING("[3DSpatial] Action preview: could not switch a device to direct mode");
         }
     }
 }

@@ -377,8 +377,13 @@ void MovieSyncEffect::onStreamReport(const std::string& json_body)
         extension_state_ = st;
         extension_last_ms_ = st.received_ms;
     }
+    catch(const std::exception& ex)
+    {
+        LOG_WARNING("[3DSpatial] Movie Sync: ignored a malformed playback report: %s", ex.what());
+    }
     catch(...)
     {
+        LOG_WARNING("[3DSpatial] Movie Sync: ignored a malformed playback report");
     }
 }
 

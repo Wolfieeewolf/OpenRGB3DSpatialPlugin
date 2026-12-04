@@ -14,6 +14,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -23,11 +24,14 @@ struct ZoneLayout
     std::vector<unsigned int> start;
     std::vector<unsigned int> count;
     unsigned int led_count = 0;
-    std::chrono::steady_clock::time_point read_at{};
+    bool stale = false; /* OpenRGB reported a zone / device change: read again on next use */
 };
 
 std::mutex g_layout_mu;
 std::unordered_map<RGBControllerInterface*, ZoneLayout> g_layouts;
+/* Controllers we registered OpenRGB's update callback on (callback arg = the controller). */
+std::unordered_set<RGBControllerInterface*> g_watched;
+std::function<void()> g_device_list_changed;
 
 ZoneLayout ReadLayout(RGBControllerInterface* c)
 {
@@ -41,14 +45,83 @@ ZoneLayout ReadLayout(RGBControllerInterface* c)
         l.count[z] = c->GetZoneLEDsCount(z);
     }
     l.led_count = c->GetLEDCount();
-    l.read_at = std::chrono::steady_clock::now();
     return l;
 }
 
-void StoreLayout(RGBControllerInterface* c, ZoneLayout&& l)
+/*---------------------------------------------------------*\
+| OpenRGB's RGBController update callback (public API). It  |
+| runs on whichever thread changed the device; most calls   |
+| are UpdateLEDs and return at once. Zone or device changes |
+| mark the cached layout stale; hide / unhide refreshes the |
+| plugin's device list, as OpenRGB refreshes its own.       |
+\*---------------------------------------------------------*/
+void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
 {
-    std::lock_guard<std::mutex> lock(g_layout_mu);
-    g_layouts[c] = std::move(l);
+    RGBControllerInterface* controller = static_cast<RGBControllerInterface*>(arg);
+    switch(reason)
+    {
+        case RGBCONTROLLER_UPDATE_REASON_CONFIGUREZONE:
+        case RGBCONTROLLER_UPDATE_REASON_CLEARSEGMENTS:
+        case RGBCONTROLLER_UPDATE_REASON_ADDSEGMENT:
+        case RGBCONTROLLER_UPDATE_REASON_SETDEVICESPECIFICCONFIGURATION:
+        case RGBCONTROLLER_UPDATE_REASON_SETDEVICESPECIFICZONECONFIGURATION:
+        case RGBCONTROLLER_UPDATE_REASON_CONFIGUREDEVICE:
+        case RGBCONTROLLER_UPDATE_REASON_DEVICE_CHANGED:
+        {
+            std::lock_guard<std::mutex> lock(g_layout_mu);
+            auto it = g_layouts.find(controller);
+            if(it != g_layouts.end())
+            {
+                it->second.stale = true;
+            }
+            break;
+        }
+        case RGBCONTROLLER_UPDATE_REASON_HIDDEN:
+        case RGBCONTROLLER_UPDATE_REASON_UNHIDDEN:
+        {
+            std::function<void()> notify;
+            {
+                std::lock_guard<std::mutex> lock(g_layout_mu);
+                notify = g_device_list_changed;
+            }
+            if(notify)
+            {
+                notify();
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+/* Register the callback once per controller; outside g_layout_mu (OpenRGB takes its own lock). */
+void Watch(RGBControllerInterface* controller)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_layout_mu);
+        if(!g_watched.insert(controller).second)
+        {
+            return;
+        }
+    }
+    controller->RegisterUpdateCallback(OnControllerUpdate, controller);
+}
+
+/* Before OpenRGB may free controllers: drop every registration (called with g_mu held or not,
+   never with g_layout_mu held). */
+void UnwatchAll()
+{
+    std::unordered_set<RGBControllerInterface*> watched;
+    {
+        std::lock_guard<std::mutex> lock(g_layout_mu);
+        watched.swap(g_watched);
+        g_layouts.clear();
+    }
+    for(RGBControllerInterface* controller : watched)
+    {
+        controller->UnregisterUpdateCallback(controller);
+    }
 }
 
 /* RGBController::SetColor takes the device's lock, which its own update thread holds for the whole
@@ -124,8 +197,6 @@ struct Sender
                 continue;
             }
             controller->UpdateLEDs();
-            /* No write of ours is waiting now, so this read does not queue behind one. */
-            StoreLayout(controller, ReadLayout(controller));
         }
     }
 };
@@ -171,17 +242,21 @@ void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sen
         }
     }
     senders.clear();
-    std::lock_guard<std::mutex> lock(g_layout_mu);
-    g_layouts.clear();
 }
 
+/* The cached layout: read on first use, and again only after OpenRGB reports a zone or device
+   change through its update callback (no timed re-reads, no reads after every write). */
 const ZoneLayout* CachedLayoutLocked(RGBControllerInterface* controller, std::unique_lock<std::mutex>& lock)
 {
     auto it = g_layouts.find(controller);
-    if(it == g_layouts.end() || std::chrono::steady_clock::now() - it->second.read_at > std::chrono::seconds(2))
+    if(it == g_layouts.end() || it->second.stale)
     {
-        /* First use, or a device no sender refreshes: read it here (rarely). */
+        const bool first = (it == g_layouts.end());
         lock.unlock();
+        if(first)
+        {
+            Watch(controller);
+        }
         ZoneLayout fresh = ReadLayout(controller);
         lock.lock();
         it = g_layouts.insert_or_assign(controller, std::move(fresh)).first;
@@ -316,6 +391,7 @@ void Pause()
         taken = TakeAllLocked();
     }
     StopAndJoin(taken);
+    UnwatchAll(); /* OpenRGB may free the controllers after DETECTION_STARTED */
 }
 
 void Resume()
@@ -334,5 +410,12 @@ void Shutdown()
         taken = TakeAllLocked();
     }
     StopAndJoin(taken);
+    UnwatchAll();
+}
+
+void SetDeviceListChangedHandler(std::function<void()> handler)
+{
+    std::lock_guard<std::mutex> lock(g_layout_mu);
+    g_device_list_changed = std::move(handler);
 }
 }

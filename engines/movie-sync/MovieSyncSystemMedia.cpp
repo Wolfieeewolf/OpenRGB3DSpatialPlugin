@@ -60,6 +60,7 @@ bool WaitFor(const Op& op, int ms)
     }
     catch(...)
     {
+        /* Already finished or not cancellable: nothing left to stop. */
     }
     return false;
 }

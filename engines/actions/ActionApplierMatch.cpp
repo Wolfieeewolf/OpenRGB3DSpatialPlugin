@@ -263,6 +263,7 @@ int FindZoneIndex(RGBControllerInterface* c, const std::string& zone_name)
             }
             catch(...)
             {
+                /* "Zone x" with no number after it: not a numbered zone, match by name below. */
             }
         }
     }

@@ -177,6 +177,18 @@ void OpenRGB3DSpatialTab::RunDeferredStartupTasks()
     UpdateEffectZoneCombo();
     UpdateEffectOriginCombo();
 
+    /* A device hidden / unhidden in OpenRGB (reported by its update callback on any thread):
+       refresh the plugin's device list on the window thread. */
+    QPointer<OpenRGB3DSpatialTab> self(this);
+    DeviceLedSender::SetDeviceListChangedHandler([self]() {
+        QMetaObject::invokeMethod(qApp, [self]() {
+            if(self)
+            {
+                self->UpdateAvailableControllersList();
+            }
+        }, Qt::QueuedConnection);
+    });
+
     /* Action / trigger / Movie Sync frames light Emitter + relay receivers too. */
     Action::SetPostPaintHook([this](std::unordered_set<RGBControllerInterface*>& touched) {
         ApplyRoomRelayReceivers(&touched);
@@ -185,6 +197,7 @@ void OpenRGB3DSpatialTab::RunDeferredStartupTasks()
 
 OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
 {
+    DeviceLedSender::SetDeviceListChangedHandler({});
     Action::SetPostPaintHook({});
     if(AudioInputManager* audio = AudioInputManager::instance())
     {
@@ -1345,8 +1358,9 @@ void OpenRGB3DSpatialTab::SyncEffectLibraryUnlockVolumePreference()
             prefer_unlock = settings["effect_library_unlock_volume_on_add"].get<bool>();
         }
     }
-    catch(...)
+    catch(const std::exception& ex)
     {
+        LOG_WARNING("[3DSpatial] Could not read the 'unlock volume on add' setting: %s", ex.what());
     }
     QSignalBlocker blocker(effectLibraryUnlockVolumeOnAddCheck());
     effectLibraryUnlockVolumeOnAddCheck()->setChecked(prefer_unlock);

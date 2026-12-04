@@ -93,7 +93,7 @@ RGBColor SpatialEffect3D::GetRainbowColor(float hue) const
     else if(hue < 300) { r = x; g = 0; b = c; }
     else { r = c; g = 0; b = x; }
 
-    return ((int)(b * 255) << 16) | ((int)(g * 255) << 8) | (int)(r * 255);
+    return ToRGBColor((int)(r * 255), (int)(g * 255), (int)(b * 255));
 }
 
 RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
@@ -139,7 +139,7 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
     int g = (int)(g1 + (g2 - g1) * frac);
     int b = (int)(b1 + (b2 - b1) * frac);
 
-    return (b << 16) | (g << 8) | r;
+    return ToRGBColor(r, g, b);
 }
 
 RGBColor SpatialEffect3D::GetPerBeatPulseColor(uint32_t color_slot) const
@@ -669,7 +669,7 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
         }
     }
 
-    return (bb << 16) | (gg << 8) | rr;
+    return ToRGBColor(rr, gg, bb);
 }
 
 Vector3D SpatialEffect3D::VolumeWorldDeltaToLocal(float dx, float dy, float dz) const

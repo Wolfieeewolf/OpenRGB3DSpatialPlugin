@@ -1836,7 +1836,7 @@ RGBColor SpatialEffect3D::ResolvePatternColor(float time,
         g = (int)std::lround(std::clamp((float)g * lum * tip, 0.0f, 255.0f));
         b = (int)std::lround(std::clamp((float)b * lum * tip, 0.0f, 255.0f));
     }
-    return ((unsigned int)b << 16) | ((unsigned int)g << 8) | (unsigned int)r;
+    return ToRGBColor(r, g, b);
 }
 
 void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float time) const

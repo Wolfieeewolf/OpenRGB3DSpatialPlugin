@@ -15,12 +15,14 @@
 
 #include "RGBController.h"
 
+#include <functional>
+
 namespace DeviceLedSender
 {
 /* zone + LED in zone -> the device's LED index, from a cached copy of the zone layout.
    OpenRGB's zone getters take the device lock, so asking per LED while a device is busy
-   writing stalled the caller. The cache is refreshed by the device's sender after each write,
-   and every couple of seconds for devices we do not send to. Window thread. */
+   writing stalled the caller. The cache is read on first use and again when OpenRGB's update
+   callback reports a zone or device change. Window thread. */
 bool GlobalLedIndex(RGBControllerInterface* controller, unsigned int zone, unsigned int led, unsigned int* out);
 
 /* First LED index and LED count of a zone, from the same cache. Window thread. */
@@ -50,4 +52,8 @@ void Resume();
 
 /* Plugin unload: stop every sender. */
 void Shutdown();
+
+/* Called (from any thread) when OpenRGB hides or unhides a device we use; the handler should
+   queue a refresh of the plugin's device lists to the window thread. */
+void SetDeviceListChangedHandler(std::function<void()> handler);
 }

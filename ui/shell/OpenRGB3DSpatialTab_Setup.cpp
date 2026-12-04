@@ -89,6 +89,12 @@ void OpenRGB3DSpatialTab::UpdateAvailableControllersList()
 
     for(unsigned int i = 0; i < controllers.size(); i++)
     {
+        /* Hidden in OpenRGB: OpenRGB leaves it out of its device list, so does the plugin
+           (devices already placed keep working, as OpenRGB keeps controlling them). */
+        if(!controllers[i] || controllers[i]->GetHidden())
+        {
+            continue;
+        }
         const int unassigned_zones = GetUnassignedZoneCount(controllers[i]);
         const int unassigned_leds  = GetUnassignedLEDCount(controllers[i]);
 
