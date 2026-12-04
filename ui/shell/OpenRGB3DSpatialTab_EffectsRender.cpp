@@ -19,6 +19,7 @@
 #include "ZoneManager3D.h"
 #include "SpatialTabLedHelpers.h"
 #include "DeviceLedSender.h"
+#include "SpatialOffscreenGlPool.h"
 #include "PluginUiUtils.h"
 #include "Game/RoomSampleConfigPublisher.h"
 #include "ui_OpenRGB3DSpatialTab.h"
@@ -813,6 +814,9 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
 
 void OpenRGB3DSpatialTab::RenderEffectStack()
 {
+    /* Every GPU job this frame shares one switch into the pool's GL context (none if no layer
+       uses the GPU). */
+    SpatialOffscreenGlPool::FrameScope gl_frame;
     MinecraftGame::ClearRenderSampleIndexContext();
     SyncReactiveInputSession();
 

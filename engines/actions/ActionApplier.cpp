@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -39,6 +40,8 @@ std::int64_t SteadyNowMs()
    Begin/EndCompositeFrame all packs share one frame (cleared once, flushed once). */
 unsigned int g_frame_id = 0;
 bool g_composite_active = false;
+/* One GL context switch for every pack of a composite frame (see FrameScope). */
+std::optional<SpatialOffscreenGlPool::FrameScope> g_composite_gl;
 bool g_composite_force_hw = false;
 std::unordered_set<RGBControllerInterface*> g_composite_touched;
 int g_trail_clock_ms = 0;
@@ -92,6 +95,10 @@ int MeasureTickMs(std::int64_t* last_tick_ms)
 
 void BeginCompositeFrame()
 {
+    if(!g_composite_gl)
+    {
+        g_composite_gl.emplace();
+    }
     ++g_frame_id;
     g_composite_active = true;
     g_composite_force_hw = false;
@@ -110,6 +117,7 @@ void EndCompositeFrame(bool force_hw_update)
     RunPostPaintHook(g_composite_touched);
     FlushControllers(g_composite_touched, force_hw_update || g_composite_force_hw);
     g_composite_touched.clear();
+    g_composite_gl.reset();
 }
 
 namespace applier_detail
@@ -465,6 +473,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
     {
         return stats;
     }
+    SpatialOffscreenGlPool::FrameScope gl_frame; /* one GL context switch for this pack */
     std::unordered_set<RGBControllerInterface*> touched;
     OverlayLattice overlay_lattice;
     const bool use_transforms = transforms && !transforms->empty();

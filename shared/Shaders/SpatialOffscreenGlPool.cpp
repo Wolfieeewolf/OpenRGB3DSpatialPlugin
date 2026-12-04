@@ -26,6 +26,13 @@ bool g_logged_gl = false;
 QString g_warm_error;
 std::atomic<bool> g_host_ready{false};
 
+/* FrameScope state (window thread). */
+int g_frame_depth = 0;
+bool g_frame_switched = false;          /* a Session switched in during this frame */
+QOpenGLContext* g_frame_prev_context = nullptr;
+QSurface* g_frame_prev_surface = nullptr;
+bool g_frame_prev_was_host = false;
+
 SpatialOffscreenGlPool::HostMakeCurrentFn g_host_make_current = nullptr;
 void* g_host_user = nullptr;
 QOpenGLContext* g_host_context = nullptr;
@@ -270,6 +277,12 @@ SpatialOffscreenGlPool::Session::Session()
 {
     g_pool_mutex.lock();
     previous_context_ = QOpenGLContext::currentContext();
+    if(g_context && previous_context_ == g_context.get() && g_context->isValid())
+    {
+        nested_ = true;
+        ok_ = true;
+        return;
+    }
     previous_surface_ = previous_context_ ? previous_context_->surface() : nullptr;
     previous_was_host_ =
         (g_host_context != nullptr && previous_context_ == g_host_context);
@@ -281,14 +294,52 @@ SpatialOffscreenGlPool::Session::Session()
         return;
     }
     ok_ = g_context && g_context->makeCurrent(g_surface.get());
+    if(ok_ && g_frame_depth > 0 && !g_frame_switched)
+    {
+        /* First GPU job of the frame: the frame keeps the context and the lock. */
+        g_frame_switched = true;
+        g_frame_prev_context = previous_context_;
+        g_frame_prev_surface = previous_surface_;
+        g_frame_prev_was_host = previous_was_host_;
+        held_by_frame_ = true;
+    }
 }
 
 SpatialOffscreenGlPool::Session::~Session()
 {
+    if(nested_)
+    {
+        g_pool_mutex.unlock();
+        return;
+    }
+    if(held_by_frame_)
+    {
+        return; /* FrameScope releases the context and this lock */
+    }
     if(ok_ && g_context)
     {
         g_context->doneCurrent();
     }
     restoreAfterOffscreen(previous_context_, previous_surface_, previous_was_host_);
     g_pool_mutex.unlock();
+}
+
+SpatialOffscreenGlPool::FrameScope::FrameScope()
+{
+    ++g_frame_depth;
+}
+
+SpatialOffscreenGlPool::FrameScope::~FrameScope()
+{
+    if(--g_frame_depth > 0 || !g_frame_switched)
+    {
+        return;
+    }
+    g_frame_switched = false;
+    if(g_context && QOpenGLContext::currentContext() == g_context.get())
+    {
+        g_context->doneCurrent();
+    }
+    restoreAfterOffscreen(g_frame_prev_context, g_frame_prev_surface, g_frame_prev_was_host);
+    g_pool_mutex.unlock(); /* taken by the Session that switched in */
 }

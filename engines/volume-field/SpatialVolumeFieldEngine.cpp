@@ -347,6 +347,13 @@ bool SpatialVolumeFieldEngine::ensureProgramReady()
         return false;
     }
 
+    /* Already compiled and uploaded: nothing to do, so no GL context switch either. */
+    if(!body_dirty_ && program_ && point_program_ && !media_dirty_ && media_tex_id_ != 0)
+    {
+        available_.store(true);
+        return true;
+    }
+
     SpatialOffscreenGlPool::Session gl;
     if(!gl)
     {
