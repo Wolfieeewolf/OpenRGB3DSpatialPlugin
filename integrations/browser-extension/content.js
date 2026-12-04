@@ -337,6 +337,9 @@
   let knownVideos = [];
   let lastWalk = 0;
   let idleUntil = 0;
+  let walkWanted = true; /* a video started somewhere: look for new players (ads use their own) */
+  let lastMetaText = "";
+  let lastMetaAt = 0;
   const watched = new WeakSet();
 
   const tick = (force) => {
@@ -361,9 +364,11 @@
     const now = Date.now();
     if (!force && now < idleUntil) return;
 
-    /* The full walk (into shadow roots) is costly on big pages: every 2 s, or when the main
-       video went away; otherwise the videos already found. */
-    if (now - lastWalk > 2000 || !knownVideos.some((x) => x.isConnected)) {
+    /* The full walk (into shadow roots) is costly on big pages. Videos (ad players too) start
+       with a "play" event, which asks for a walk; otherwise walk when no video is known, and
+       every 5 s as a safety net. */
+    if (walkWanted || now - lastWalk > 5000 || !knownVideos.some((x) => x.isConnected)) {
+      walkWanted = false;
       lastWalk = now;
       knownVideos = allVideos();
     }
@@ -381,7 +386,8 @@
         hadVideo = false;
         post({ type: "movie-sync-gone" });
       }
-      idleUntil = now + 2000; /* nothing here: look again in 2 s */
+      /* Nothing here: look again in 2 s (5 s in a hidden tab). A video starting wakes it. */
+      idleUntil = now + (document.hidden ? 5000 : 2000);
       return;
     }
     hadVideo = true;
@@ -429,7 +435,7 @@
       primeTitleId: isPrime ? primeId : "",
       crunchyId: onHost("crunchyroll.com") ? crunchyPlayerId() : "",
       artwork: artwork.url,
-      meta: titleMeta(titleKey, nf),
+      meta: null,
       positionMs,
       durationMs,
       paused,
@@ -443,6 +449,17 @@
     if (force || key !== lastKey || now - lastSent >= (paused ? 1000 : 250)) {
       lastKey = key;
       lastSent = now;
+      /* Title details only when they change (and every 5 s): the background keeps the last
+         ones per player, so each report stays complete for OpenRGB. */
+      const meta = titleMeta(titleKey, nf);
+      const metaText = meta ? JSON.stringify(meta) : "";
+      if (metaText !== lastMetaText || now - lastMetaAt > 5000) {
+        lastMetaText = metaText;
+        lastMetaAt = now;
+        msg.meta = meta;
+      } else {
+        delete msg.meta;
+      }
       post(msg);
     }
   };
@@ -450,5 +467,12 @@
   const timer = setInterval(() => tick(false), 250);
   window.addEventListener("pagehide", () => post({ type: "movie-sync-gone" }));
   /* A video starting anywhere wakes the 2 s idle wait at once. */
-  document.addEventListener("play", () => tick(true), true);
+  document.addEventListener(
+    "play",
+    () => {
+      walkWanted = true;
+      tick(true);
+    },
+    true
+  );
 })();

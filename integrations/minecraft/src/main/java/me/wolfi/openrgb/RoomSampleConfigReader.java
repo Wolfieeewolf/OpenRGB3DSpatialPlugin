@@ -6,7 +6,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 
 /** Reads plugin-published room grid config (Game/RoomSampleFrameProtocol.h). */
@@ -85,7 +87,17 @@ final class RoomSampleConfigReader
     synchronized Config readLatest() throws IOException
     {
         ensurePath();
-        if(!Files.isRegularFile(configPath))
+        /* Called every client tick: one attribute read instead of three file-system calls. */
+        BasicFileAttributes attrs = null;
+        try
+        {
+            attrs = Files.readAttributes(configPath, BasicFileAttributes.class);
+        }
+        catch(NoSuchFileException e)
+        {
+            attrs = null;
+        }
+        if(attrs == null || !attrs.isRegularFile())
         {
             cached = null;
             cachedSequence = Integer.MIN_VALUE;
@@ -94,8 +106,8 @@ final class RoomSampleConfigReader
             return null;
         }
 
-        final long size = Files.size(configPath);
-        final long mtime = Files.getLastModifiedTime(configPath).toMillis();
+        final long size = attrs.size();
+        final long mtime = attrs.lastModifiedTime().toMillis();
         if(cached != null && size == cachedSize && mtime == cachedMtime)
         {
             return cached;

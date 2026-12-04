@@ -138,6 +138,14 @@ final class SixViewCapture
         extra view changes (camera, window size, render state) is set again by the real frame. */
     static void beforeFrame(GameRenderer renderer)
     {
+        if(!enabled && !active && target != null)
+        {
+            /* Switched off: give back the picture target (up to 2048 square with depth), the
+               shrink chain and the read-back buffers instead of holding them until a size change. */
+            release();
+            builtSize = 0;
+            builtRead = 0;
+        }
         if(!enabled || failed || active || renderer.mainCamera().isPanoramicMode())
         {
             return; /* off, or this is our own pass (or the game's panorama screenshot) calling update() */

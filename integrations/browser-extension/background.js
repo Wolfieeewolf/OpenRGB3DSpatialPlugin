@@ -257,10 +257,14 @@ api.runtime.onMessage.addListener((msg, sender) => {
     ad: !!msg.ad,
     artwork_url: artUrl(msg.artwork) || artUrl(pageArt.get(tabId)) || "",
   };
-  /* Title details (built and checked by content.js); kept small. */
+  /* Title details (built and checked by content.js); kept small. Sent only when they change:
+     reports without them carry this player's last ones for the same title. */
   if (msg.meta && typeof msg.meta === "object") {
     const text = JSON.stringify(msg.meta);
     if (text.length < 16000) state.meta = msg.meta;
+  } else if (!("meta" in msg)) {
+    const prev = players.get(key);
+    if (prev && prev.state && prev.state.meta && prev.state.id === state.id) state.meta = prev.state.meta;
   }
   players.set(key, { tabId, state, at: Date.now(), audible: !!(sender.tab && sender.tab.audible), muted: !!msg.muted });
   reselect();

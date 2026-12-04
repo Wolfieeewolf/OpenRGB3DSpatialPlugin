@@ -177,7 +177,10 @@ public class OpenRGBSenderMod implements ClientModInitializer
                 LOGGER.warn("Room Ambilight config read failed: {}", e.toString());
             }
         }
-        logRoomConfigState(roomCfg);
+        if(cfg.enabled && cfg.sendRoomSampleFrames && client.player != null)
+        {
+            logRoomConfigState(roomCfg); /* no "waiting" lines while you have it switched off */
+        }
         final boolean on = roomCfg != null && roomCfg.isEnabled() && roomCfg.isCubemap() && roomCfg.hasImportantCells()
                 && roomCfg.sixView();
         SixViewCapture.enabled = on;
@@ -319,11 +322,8 @@ public class OpenRGBSenderMod implements ClientModInitializer
      * drawn a few frames apart can leave a hair-thin gap at their joins: the nearest face is clamped
      * across it, never black.
      */
-    private void ledColour(float yawDeg, byte[] rgba, int i)
+    private void ledColour(double fx, double fz, byte[] rgba, int i)
     {
-        final double yaw = Math.toRadians(yawDeg);
-        final double fx = -Math.sin(yaw);
-        final double fz = Math.cos(yaw);
         /* right = forward x up */
         final double rx = -fz;
         final double rz = fx;
@@ -397,10 +397,13 @@ public class OpenRGBSenderMod implements ClientModInitializer
         {
             return;
         }
-        final float yaw = client.player.getYRot();
+        /* The player's facing, once per publish (it was worked out again for every LED). */
+        final double yaw = Math.toRadians(client.player.getYRot());
+        final double fx = -Math.sin(yaw);
+        final double fz = Math.cos(yaw);
         for(int i = 0; i < n; i++)
         {
-            ledColour(yaw, rgba, i);
+            ledColour(fx, fz, rgba, i);
         }
         roomLastPublishNs = now;
         final long ms = System.currentTimeMillis();
@@ -474,15 +477,31 @@ public class OpenRGBSenderMod implements ClientModInitializer
         lastHealth = health;
     }
 
+    /* Sent on the render thread for every new frame: one reused buffer and packet instead of a
+       formatted string, a byte array and a packet each time. Called under sharedUdpLock. */
+    private static final StringBuilder notifyText = new StringBuilder(192);
+    private static byte[] notifyBytes = new byte[256];
+    private static final DatagramPacket notifyPacket = new DatagramPacket(new byte[1], 1);
+
     private static void sendRoomSampleShmNotify(DatagramSocket socket, InetAddress address, int frameId, long timestampMs, int configId) throws Exception
     {
-        final String json = String.format(Locale.US,
-                "{\"version\":1,\"type\":\"room_sample_shm_notify\",\"timestamp_ms\":%d,\"source\":\"minecraft-fabric\","
-                        + "\"room_sample_frame_id\":%d,\"room_sample_config_id\":%d}",
-                timestampMs,
-                frameId,
-                configId);
-        sendJson(socket, address, json);
+        notifyText.setLength(0);
+        notifyText.append("{\"version\":1,\"type\":\"room_sample_shm_notify\",\"timestamp_ms\":").append(timestampMs)
+                .append(",\"source\":\"minecraft-fabric\",\"room_sample_frame_id\":").append(frameId)
+                .append(",\"room_sample_config_id\":").append(configId).append('}');
+        final int len = notifyText.length(); /* ASCII only: one byte per char */
+        if(notifyBytes.length < len)
+        {
+            notifyBytes = new byte[len * 2];
+        }
+        for(int i = 0; i < len; i++)
+        {
+            notifyBytes[i] = (byte)notifyText.charAt(i);
+        }
+        notifyPacket.setData(notifyBytes, 0, len);
+        notifyPacket.setAddress(address);
+        notifyPacket.setPort(OpenRGBSenderConfig.get().port);
+        socket.send(notifyPacket);
     }
 
     private static void sendJson(DatagramSocket socket, InetAddress address, String json) throws Exception

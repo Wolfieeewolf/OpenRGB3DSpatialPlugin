@@ -36,8 +36,10 @@ final class RoomSampleFrameShmWriter
     private int sequence = 0;
     private volatile PublishListener publishListener;
 
-    private final byte[] shmScratch = new byte[SHM_TOTAL_BYTES];
-    private final ByteBuffer shmScratchBuf = ByteBuffer.wrap(shmScratch).order(ByteOrder.LITTLE_ENDIAN);
+    /* Staging for one frame, sized to what frames use (it was a fixed 8 MB array held for the
+       whole session; a frame is 64 + 8 bytes per LED). Grows only if the LED count does. */
+    private byte[] shmScratch = new byte[0];
+    private ByteBuffer shmScratchBuf = ByteBuffer.wrap(shmScratch).order(ByteOrder.LITTLE_ENDIAN);
 
     void setPublishListener(PublishListener listener)
     {
@@ -108,6 +110,11 @@ final class RoomSampleFrameShmWriter
 
             mapped.putInt(OFF_SEQUENCE, oddSeq);
 
+            if(shmScratch.length < HEADER_BYTES + storedSize)
+            {
+                shmScratch = new byte[HEADER_BYTES + storedSize];
+                shmScratchBuf = ByteBuffer.wrap(shmScratch).order(ByteOrder.LITTLE_ENDIAN);
+            }
             final ByteBuffer buffer = shmScratchBuf;
             buffer.clear();
             buffer.putInt(FRAME_MAGIC);
