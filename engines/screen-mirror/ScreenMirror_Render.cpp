@@ -297,7 +297,8 @@ void ScreenMirror::RefreshFrameCacheForRenderSequence(const GridContext3D& grid)
     {
         capture_mgr.Initialize();
     }
-    capture_mgr.SetTargetFPS(240);
+    /* Capture as often as the effect updates (its FPS setting, at least 60), not a fixed 240. */
+    capture_mgr.SetTargetFPS((int)std::max(60u, GetTargetFPS()));
     int cap_w = 320;
     int cap_h = 180;
     ScreenMirrorQualityToSize(ScreenMirrorClampQuality(capture_quality), cap_w, cap_h);

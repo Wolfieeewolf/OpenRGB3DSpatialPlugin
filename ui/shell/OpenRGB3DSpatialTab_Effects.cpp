@@ -519,6 +519,18 @@ void OpenRGB3DSpatialTab::stackEffectBlendChanged(int)
 
 void OpenRGB3DSpatialTab::UpdateEffectStackList()
 {
+    /* Game listeners run only while a game (Minecraft) layer is in the stack. */
+    bool wants_game = false;
+    for(const std::unique_ptr<EffectInstance3D>& inst : effect_stack)
+    {
+        if(inst && inst->effect_class_name.rfind("Minecraft", 0) == 0)
+        {
+            wants_game = true;
+            break;
+        }
+    }
+    GameTelemetryBridge::SetWanted(wants_game);
+
     if(!effectStackList()) return;
     int current_row = effectStackList()->currentRow();
 
@@ -1283,13 +1295,15 @@ void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
         for(size_t si = 0; si < effect_stack.size(); si++)
         {
             const std::unique_ptr<EffectInstance3D>& inst = effect_stack[si];
+            /* Screen Mirror: at least 60 updates a second (its own FPS setting can ask for more).
+               It used to force 240, running every layer, the overlay and the 3D view every 4 ms
+               although captures and LED hardware rarely pass 60. */
             if(inst && inst->enabled && inst->effect_class_name == "ScreenMirror")
             {
-                if(target_fps < 240u)
+                if(target_fps < 60u)
                 {
-                    target_fps = 240u;
+                    target_fps = 60u;
                 }
-                break;
             }
             /* Room Ambilight: LEDs follow the six game pictures (one per game frame), so run at
                least 60 updates a second. */
@@ -1309,9 +1323,9 @@ void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
         {
             target_fps = 30;
         }
-        if(dynamic_cast<ScreenMirror*>(current_effect_ui) && target_fps < 240u)
+        if(dynamic_cast<ScreenMirror*>(current_effect_ui) && target_fps < 60u)
         {
-            target_fps = 240u;
+            target_fps = 60u;
         }
     }
 

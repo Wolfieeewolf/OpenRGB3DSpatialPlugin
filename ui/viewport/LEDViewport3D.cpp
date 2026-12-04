@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QNativeGestureEvent>
 #include <QTimer>
+#include <QDateTime>
 #include <QSurfaceFormat>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -424,7 +425,27 @@ void LEDViewport3D::UpdateColors()
     {
         return;
     }
-    update();
+    /* About 30 redraws a second is plenty to watch effects by. Each redraw shares the window
+       thread with the effect loop (and waits on a GPU a game keeps busy), so drawing at the
+       full effect rate took time away from the LEDs. */
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 since = now - colors_redraw_last_ms_;
+    if(since >= kColorsRedrawGapMs || since < 0)
+    {
+        colors_redraw_last_ms_ = now;
+        update();
+        return;
+    }
+    if(colors_redraw_pending_)
+    {
+        return;
+    }
+    colors_redraw_pending_ = true;
+    QTimer::singleShot((int)(kColorsRedrawGapMs - since), this, [this]() {
+        colors_redraw_pending_ = false;
+        colors_redraw_last_ms_ = QDateTime::currentMSecsSinceEpoch();
+        update();
+    });
 }
 
 bool LEDViewport3D::FocusSelectionInView()

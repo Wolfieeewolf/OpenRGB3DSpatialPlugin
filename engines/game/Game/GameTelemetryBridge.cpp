@@ -144,6 +144,8 @@ GameTelemetryBridge::Stats GameTelemetryBridge::stats;
 GameTelemetryBridge::TelemetrySnapshot GameTelemetryBridge::telemetry;
 
 static RoomSampleFrameShmReader g_room_sample_shm_reader;
+static GameTelemetryBridge* g_bridge_instance = nullptr;
+static bool g_bridge_wanted = false;
 static std::atomic<std::uint64_t> g_room_frames{0};
 static std::atomic<std::uint64_t> g_led_frames{0};
 static std::atomic<long long> g_room_delay_ms{-1};
@@ -194,8 +196,12 @@ GameTelemetryBridge::~GameTelemetryBridge()
 bool GameTelemetryBridge::Register(OpenRGBPluginAPIInterface* rm)
 {
     (void)rm;
-    StartUdpListener();
-    g_room_sample_shm_reader.Start();
+    g_bridge_instance = this;
+    if(g_bridge_wanted)
+    {
+        StartUdpListener();
+        g_room_sample_shm_reader.Start();
+    }
     return true;
 }
 
@@ -204,6 +210,33 @@ void GameTelemetryBridge::Unregister(OpenRGBPluginAPIInterface* rm)
     (void)rm;
     g_room_sample_shm_reader.Stop();
     StopUdpListener();
+    if(g_bridge_instance == this)
+    {
+        g_bridge_instance = nullptr;
+    }
+}
+
+void GameTelemetryBridge::SetWanted(bool wanted)
+{
+    if(wanted == g_bridge_wanted)
+    {
+        return;
+    }
+    g_bridge_wanted = wanted;
+    if(!g_bridge_instance)
+    {
+        return;
+    }
+    if(wanted)
+    {
+        g_bridge_instance->StartUdpListener();
+        g_room_sample_shm_reader.Start();
+    }
+    else
+    {
+        g_room_sample_shm_reader.Stop();
+        g_bridge_instance->StopUdpListener();
+    }
 }
 
 void GameTelemetryBridge::StartUdpListener()

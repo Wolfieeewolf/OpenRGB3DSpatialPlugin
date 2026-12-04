@@ -208,6 +208,7 @@ void SystemMediaReader::Run()
     {
     }
     GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
+    bool playing_now = false;
     while(!stop_)
     {
         try
@@ -358,14 +359,19 @@ void SystemMediaReader::Run()
             std::lock_guard<std::mutex> lock(mutex_);
             latest_ = st;
             has_ = ok;
+            playing_now = ok && !st.paused;
         }
         catch(...)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             has_ = false;
             manager = nullptr;
+            playing_now = false;
         }
-        for(int i = 0; i < 5 && !stop_; ++i)
+        /* 4 checks a second while something plays (cue timing), once a second otherwise:
+           each check is a set of blocking cross-process calls. 50 ms steps keep Stop() quick. */
+        const int wait_steps = playing_now ? 5 : 20;
+        for(int i = 0; i < wait_steps && !stop_; ++i)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
@@ -468,12 +474,16 @@ void SystemMediaReader::Run()
                 }
             }
         }
+        const bool playing_now = best_score >= 0 && !best.paused;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             latest_ = best;
             has_ = best_score >= 0;
         }
-        for(int i = 0; i < 5 && !stop_; ++i)
+        /* 4 checks a second while something plays (cue timing), once a second otherwise:
+           each check is a set of blocking cross-process calls. 50 ms steps keep Stop() quick. */
+        const int wait_steps = playing_now ? 5 : 20;
+        for(int i = 0; i < wait_steps && !stop_; ++i)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }

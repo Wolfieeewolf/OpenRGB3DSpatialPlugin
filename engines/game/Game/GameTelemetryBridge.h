@@ -93,6 +93,11 @@ public:
     bool Register(OpenRGBPluginAPIInterface* rm);
     void Unregister(OpenRGBPluginAPIInterface* rm);
 
+    /** Listen to the game (UDP vitals + the shared-memory frame reader) only while a game effect
+     *  is in the stack: they used to run from plugin load, polling forever without a game.
+     *  Window thread; stopping joins the listener (up to ~250 ms). */
+    static void SetWanted(bool wanted);
+
     static void GetStats(unsigned int& packets_total,
                          unsigned int& packets_valid,
                          unsigned int& packets_error,
