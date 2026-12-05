@@ -265,6 +265,17 @@ void PluginCardSection::TidyPanel(QWidget* root)
             tile->addHelp(label->text());
             label->setProperty("pluginHelpMoved", true);
             label->hide();
+            /* A holder that only carried the text (e.g. EffectInfoLabel) would stay as an empty gap. */
+            bool holder_empty = parent != tile;
+            for(int i = 0; holder_empty && i < parent->layout()->count(); ++i)
+            {
+                QWidget* w = parent->layout()->itemAt(i)->widget();
+                holder_empty = !w || w == label || w->isHidden();
+            }
+            if(holder_empty && qobject_cast<QGroupBox*>(parent) == nullptr)
+            {
+                parent->hide();
+            }
         }
     }
 }

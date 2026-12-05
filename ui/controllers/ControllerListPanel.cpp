@@ -81,6 +81,8 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
     }
 
     PluginUiApplyMutedSecondaryLabel(ui->helpLabel->label());
+    /* Spare height goes under the list, never above it. */
+    ui->verticalLayout->addStretch(1);
 
     QWidget* holder = ui->cardListHolder;
     QBoxLayout* holder_lay = qobject_cast<QBoxLayout*>(holder->layout());
