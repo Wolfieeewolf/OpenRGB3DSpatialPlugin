@@ -11,6 +11,9 @@
 
 static constexpr int kIconPx = 16;
 static constexpr int kGap = 6;
+static constexpr int kGroupHeader = 24;  /* zone card heading */
+static constexpr int kGroupPad = 4;      /* card edge to layer row */
+static constexpr int kGroupGap = 6;      /* space between zone cards */
 
 EffectLayerDelegate::EffectLayerDelegate(QObject* parent)
     : QStyledItemDelegate(parent)
@@ -55,6 +58,20 @@ EffectLayerDelegate::Parts EffectLayerDelegate::Layout(const QRect& rect, const 
     return parts;
 }
 
+QRect EffectLayerDelegate::RowRect(const QRect& item, const QModelIndex& index)
+{
+    QRect r = item.adjusted(kGroupPad, 0, -kGroupPad, 0);
+    if(index.data(RoleGroupFirst).toBool())
+    {
+        r.setTop(r.top() + kGroupHeader);
+    }
+    if(index.data(RoleGroupLast).toBool())
+    {
+        r.setBottom(r.bottom() - kGroupGap - kGroupPad);
+    }
+    return r;
+}
+
 QPixmap EffectLayerDelegate::Icon(int icon, const QPalette& palette, bool muted) const
 {
     const QColor colour = muted ? PluginTheme::MutedText(palette) : palette.color(QPalette::WindowText);
@@ -84,7 +101,45 @@ void EffectLayerDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     const QString blend = index.data(RoleBlend).toString();
     const QString category = index.data(RoleCategory).toString();
 
-    const QRectF frame = QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5);
+    /* The zone card: each row paints its slice; the first adds the heading, the last the bottom edge. */
+    const bool first = index.data(RoleGroupFirst).toBool();
+    const bool last = index.data(RoleGroupLast).toBool();
+    {
+        QRect card = option.rect;
+        if(last)
+        {
+            card.setBottom(card.bottom() - kGroupGap);
+        }
+        QRectF shape = QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5);
+        if(!first)
+        {
+            shape.setTop(shape.top() - 2 * PluginTheme::kTileRadius);
+        }
+        if(!last)
+        {
+            shape.setBottom(shape.bottom() + 2 * PluginTheme::kTileRadius);
+        }
+        painter->save();
+        painter->setClipRect(card);
+        painter->setPen(QPen(PluginTheme::Line(pal, 40, 55), 1.0));
+        painter->setBrush(PluginTheme::TileFill(pal));
+        painter->drawRoundedRect(shape, PluginTheme::kTileRadius, PluginTheme::kTileRadius);
+        painter->restore();
+        if(first)
+        {
+            QFont heading = SmallFont(option.font);
+            heading.setBold(true);
+            painter->setFont(heading);
+            painter->setPen(PluginTheme::MutedText(pal));
+            const QRect text = QRect(card.left() + 10, card.top(), card.width() - 20, kGroupHeader);
+            painter->drawText(text, Qt::AlignVCenter | Qt::AlignLeft,
+                              QFontMetrics(heading).elidedText(index.data(RoleGroup).toString(), Qt::ElideRight,
+                                                               text.width()));
+        }
+    }
+
+    const QRect row = RowRect(option.rect, index);
+    const QRectF frame = QRectF(row).adjusted(1.5, 1.5, -1.5, -1.5);
     QColor base = pal.color(QPalette::Base);
     if(selected)
     {
@@ -100,7 +155,7 @@ void EffectLayerDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     PluginTheme::PaintCardFrame(*painter, frame, pal.color(QPalette::Base), selected, false, pal, 6.0);
 
     const QFont small = SmallFont(option.font);
-    const Parts parts = Layout(option.rect, QFontMetrics(small), blend);
+    const Parts parts = Layout(row, QFontMetrics(small), blend);
 
     painter->drawPixmap(parts.grip.topLeft() - QPoint(3, 0), Icon((int)PluginTheme::Icon::Grip, pal, true));
     painter->drawPixmap(parts.icon.topLeft(),
@@ -140,10 +195,18 @@ void EffectLayerDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     painter->restore();
 }
 
-QSize EffectLayerDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& /*index*/) const
+QSize EffectLayerDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-    return QSize(option.rect.width() > 0 ? option.rect.width() : PluginTheme::kLayerColumnWidth,
-                 PluginTheme::kLayerRowHeight + 4);
+    int height = PluginTheme::kLayerRowHeight + 4;
+    if(index.data(RoleGroupFirst).toBool())
+    {
+        height += kGroupHeader;
+    }
+    if(index.data(RoleGroupLast).toBool())
+    {
+        height += kGroupGap + kGroupPad;
+    }
+    return QSize(option.rect.width() > 0 ? option.rect.width() : PluginTheme::kLayerColumnWidth, height);
 }
 
 bool EffectLayerDelegate::editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
@@ -154,7 +217,8 @@ bool EffectLayerDelegate::editorEvent(QEvent* event, QAbstractItemModel* model, 
         QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
         if(mouse->button() == Qt::LeftButton)
         {
-            const Parts parts = Layout(option.rect, QFontMetrics(SmallFont(option.font)), index.data(RoleBlend).toString());
+            const Parts parts = Layout(RowRect(option.rect, index), QFontMetrics(SmallFont(option.font)),
+                                       index.data(RoleBlend).toString());
             const QPoint pos = mouse->position().toPoint();
             if(parts.eye.contains(pos))
             {

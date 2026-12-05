@@ -393,7 +393,10 @@ void OpenRGB3DSpatialTab::RefreshLayerCard()
     const EffectRegistration3D reg = EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name);
     const QString category = QString::fromStdString(reg.category);
     layer_card_->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(category), palette(), 20));
-    layer_card_->setTitle(QString::fromStdString(instance->GetLayerName()));
+    layer_card_->setTitle(instance->zone_index == -1
+                              ? QString::fromStdString(instance->GetEffectTypeName())
+                              : tr("%1 (%2)").arg(QString::fromStdString(instance->GetEffectTypeName()),
+                                                  ZoneTargetLabel(instance->zone_index)));
     const QString source = reg.game_label.empty() ? category : QString::fromStdString(reg.game_label);
     layer_card_->setSubtitle(source);
 
@@ -498,6 +501,20 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     QAction* blend = menu.addAction(tr("Blend…"));
     QAction* gizmo = menu.addAction(instance->volume_tools_unlocked ? tr("Light the whole room")
                                                                     : tr("Light a box in the room"));
+    /* Same targets as the card's Zone box. */
+    QMenu* zone_menu = menu.addMenu(tr("Zone"));
+    {
+        QComboBox targets;
+        PopulateZoneTargetCombo(&targets, instance->zone_index);
+        for(int i = 0; i < targets.count(); ++i)
+        {
+            const int value = targets.itemData(i).toInt();
+            QAction* act = zone_menu->addAction(ZoneTargetLabel(value));
+            act->setData(value);
+            act->setCheckable(true);
+            act->setChecked(value == instance->zone_index);
+        }
+    }
     menu.addSeparator();
     QAction* remove = menu.addAction(tr("Remove layer"));
     const QPoint global_pos = list->viewport()->mapToGlobal(pos);
@@ -521,6 +538,18 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     {
         removeEffectFromStackClicked();
     }
+    else if(chosen && chosen->parent() == zone_menu && chosen->data().toInt() != instance->zone_index)
+    {
+        instance->zone_index = chosen->data().toInt();
+        UpdateEffectStackList();
+        {
+            QSignalBlocker blocker(list);
+            list->setCurrentRow(row);
+        }
+        last_stack_selection_index = -1;
+        effectStackSelectionChanged(row);
+        SetLayoutDirty();
+    }
 }
 
 void OpenRGB3DSpatialTab::effectStackRowsMoved(int from, int to)
@@ -532,6 +561,16 @@ void OpenRGB3DSpatialTab::effectStackRowsMoved(int from, int to)
     std::unique_ptr<EffectInstance3D> moved = std::move(effect_stack[(size_t)from]);
     effect_stack.erase(effect_stack.begin() + from);
     effect_stack.insert(effect_stack.begin() + to, std::move(moved));
+
+    /* Dropped inside another zone's card (that zone above and below it): the layer joins that zone. */
+    if(to > 0 && to + 1 < (int)effect_stack.size())
+    {
+        const int above = effect_stack[(size_t)to - 1]->zone_index;
+        if(above == effect_stack[(size_t)to + 1]->zone_index && above != effect_stack[(size_t)to]->zone_index)
+        {
+            effect_stack[(size_t)to]->zone_index = above;
+        }
+    }
 
     /* Rebuild after the view has finished its own move. */
     QTimer::singleShot(0, this, [this, to]()
@@ -949,7 +988,10 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     for(unsigned int i = 0; i < effect_stack.size(); i++)
     {
         EffectInstance3D* instance = effect_stack[i].get();
-        const QString display_name = QString::fromStdString(instance->GetLayerName());
+        /* The zone is the card heading, so the row shows just the effect. */
+        const QString display_name = QString::fromStdString(instance->GetEffectTypeName());
+        const bool group_first = i == 0 || effect_stack[i - 1]->zone_index != instance->zone_index;
+        const bool group_last = i + 1 == effect_stack.size() || effect_stack[i + 1]->zone_index != instance->zone_index;
         const QString blend_name = BlendModeName(instance->blend_mode);
         const QString category = QString::fromStdString(
             EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name).category);
@@ -959,9 +1001,13 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
         item->setData(EffectLayerDelegate::RoleBlend, blend_name);
         item->setData(EffectLayerDelegate::RoleCategory, category);
         item->setData(EffectLayerDelegate::RoleRunning, effect_running);
+        item->setData(EffectLayerDelegate::RoleGroup, ZoneTargetLabel(instance->zone_index));
+        item->setData(EffectLayerDelegate::RoleGroupFirst, group_first);
+        item->setData(EffectLayerDelegate::RoleGroupLast, group_last);
         item->setToolTip(tr("%1\n%2 · blend: %3 · %4\n"
-                            "Drag to reorder. Click the eye to turn it on or off; right-click for more.")
-                             .arg(display_name,
+                            "Drag to reorder, or into another zone's card to move it there. "
+                            "Click the eye to turn it on or off; right-click for more.")
+                             .arg(display_name + QStringLiteral(" · ") + ZoneTargetLabel(instance->zone_index),
                                   instance->enabled ? tr("On") : tr("Off"),
                                   blend_name,
                                   instance->volume_tools_unlocked ? tr("placed in the room") : tr("fills the room")));

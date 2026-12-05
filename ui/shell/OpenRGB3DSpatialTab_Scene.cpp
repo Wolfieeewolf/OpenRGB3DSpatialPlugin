@@ -303,28 +303,9 @@ void OpenRGB3DSpatialTab::PopulateZoneTargetCombo(QComboBox* combo, int saved_va
     for(unsigned int i = 0; i < controller_transforms.size(); i++)
     {
         ControllerTransform* transform = controller_transforms[i].get();
-        QString base_name;
-        QString prefix = "[Controller] ";
-
-        if(transform)
-        {
-            if(transform->controller)
-            {
-                base_name = ControllerDisplay::FormatRgbControllerTitle(transform->controller);
-            }
-            if(transform->virtual_controller && base_name.isEmpty())
-            {
-                prefix = "[Virtual] ";
-                base_name = QString::fromStdString(transform->virtual_controller->GetName());
-            }
-        }
-
-        if(base_name.isEmpty())
-        {
-            base_name = QString("Controller %1").arg((int)i);
-        }
-
-        combo->addItem(prefix + base_name, QVariant(-(int)(i + 1000)));
+        const bool is_virtual = transform && !transform->controller && transform->virtual_controller;
+        const int value = -(int)(i + 1000);
+        combo->addItem((is_virtual ? "[Virtual] " : "[Controller] ") + ZoneTargetLabel(value), QVariant(value));
     }
 
     int restore_index = combo->findData(saved_value);
@@ -340,6 +321,34 @@ void OpenRGB3DSpatialTab::PopulateZoneTargetCombo(QComboBox* combo, int saved_va
 
     combo->setCurrentIndex(restore_index);
     combo->blockSignals(restore_signals);
+}
+
+QString OpenRGB3DSpatialTab::ZoneTargetLabel(int value) const
+{
+    if(value == -1)
+    {
+        return tr("All controllers");
+    }
+    if(value >= 0)
+    {
+        Zone3D* zone = zone_manager ? zone_manager->GetZone(value) : nullptr;
+        return zone ? QString::fromStdString(zone->GetName()) : tr("Zone %1").arg(value);
+    }
+    const int i = -value - 1000;
+    QString base_name;
+    if(i >= 0 && i < (int)controller_transforms.size())
+    {
+        ControllerTransform* transform = controller_transforms[(size_t)i].get();
+        if(transform && transform->controller)
+        {
+            base_name = ControllerDisplay::FormatRgbControllerTitle(transform->controller);
+        }
+        if(transform && transform->virtual_controller && base_name.isEmpty())
+        {
+            base_name = QString::fromStdString(transform->virtual_controller->GetName());
+        }
+    }
+    return base_name.isEmpty() ? tr("Controller %1").arg(i) : base_name;
 }
 
 int OpenRGB3DSpatialTab::ResolveZoneTargetSelection(const QComboBox* combo) const

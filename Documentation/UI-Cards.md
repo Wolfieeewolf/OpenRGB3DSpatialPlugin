@@ -46,7 +46,7 @@ rest of the plugin gets the same look through shared helpers:
 | Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, an (i) when it has help text (hover to read; a muted paragraph at the top of a tile is moved there), a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
 | Inline editor | `ui/widgets/PluginInlineEditor.h` | A tile that shows one edit form under a list instead of a pop-up. Opening another form cancels the open one. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
-| Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
+| Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. Layers in a row that target the same zone share a small card headed with the zone's name ("All controllers", the zone, or the controller). |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
 
 ## Sizes
@@ -75,7 +75,9 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
 - **Left: the layer stack.** Play, stop, the stack's name and a Presets menu sit on top. Below are
   the layer rows, then "Add layer" (+) and "Remove layer" (−, same as Delete). "Add layer" opens the effect library as a searchable picker (category
   filter, game filter, tiles). Drag rows to reorder; right-click a row for on/off, blend, gizmo lock
-  and remove.
+  and remove. Layers are grouped in zone cards in stack order (the stack order still decides which
+  layer wins where zones overlap); a zone used again further down gets its own card there. Drop a
+  layer inside another zone's card to move it to that zone, or use Zone in its right-click menu.
 - **Middle: the 3D grid.**
 - **Right: the selected layer's card.** The header shows the effect (plus the zone when it isn't all
   of them), where it comes from (category or game) and a status chip, then the quick sliders

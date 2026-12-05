@@ -343,6 +343,8 @@ private:
     void UpdateZonesList();
     void UpdateEffectZoneCombo();
     void PopulateZoneTargetCombo(QComboBox* combo, int saved_value);
+    /** A layer target's plain name: "All controllers", the zone's name, or the controller's. */
+    QString ZoneTargetLabel(int value) const;
     void RefreshHiddenControllerStates();
     int ResolveZoneTargetSelection(const QComboBox* combo) const;
     void UpdateEffectCombo();
