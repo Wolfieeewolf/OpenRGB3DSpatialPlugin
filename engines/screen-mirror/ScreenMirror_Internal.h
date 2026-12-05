@@ -10,6 +10,7 @@
 
 #include <QCheckBox>
 #include <QGroupBox>
+#include "PluginCardSection.h"
 #include <QString>
 #include <QWidget>
 
@@ -98,11 +99,9 @@ inline void SyncCalibrationChrome(QCheckBox* check)
         : QStringLiteral("Show calibration pattern"));
     for(QWidget* w = check->parentWidget(); w; w = w->parentWidget())
     {
-        if(QGroupBox* box = qobject_cast<QGroupBox*>(w))
+        if(PluginCardSection* section = qobject_cast<PluginCardSection*>(w))
         {
-            box->setTitle(on
-                ? QStringLiteral("Preview & Calibration — ACTIVE")
-                : QStringLiteral("Preview & Calibration"));
+            section->setSummary(on ? QStringLiteral("Calibrating") : QString());
             break;
         }
     }

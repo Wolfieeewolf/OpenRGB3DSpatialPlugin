@@ -245,7 +245,9 @@ EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     ui->captionLabel->setMinimumWidth(0);
     ui->captionLabel->setMaximumWidth(0);
     slider_->setRange(0, kSliderSteps);
-    slider_->setFixedHeight(14);
+    spin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    spin_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    spin_->setMinimumWidth(48);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     wireSpinSliderLink();
 }

@@ -73,7 +73,19 @@ struct EffectInstance3D
     std::string GetDisplayName() const
     {
         std::string zone_name = (zone_index == -1) ? "All" : "Zone " + std::to_string(zone_index);
+        return GetEffectTypeName() + " - " + zone_name + " - " + BlendModeToString(blend_mode);
+    }
 
+    /** Short name for the layer row and card: the effect, plus the zone when it isn't all of them
+        (the blend has its own badge). */
+    std::string GetLayerName() const
+    {
+        return zone_index == -1 ? GetEffectTypeName()
+                                : GetEffectTypeName() + " (zone " + std::to_string(zone_index) + ")";
+    }
+
+    std::string GetEffectTypeName() const
+    {
         std::string effect_type;
         if(effect)
         {
@@ -93,7 +105,7 @@ struct EffectInstance3D
             effect_type = "None";
         }
 
-        return effect_type + " - " + zone_name + " - " + BlendModeToString(blend_mode);
+        return effect_type;
     }
 
     nlohmann::json ToJson() const;

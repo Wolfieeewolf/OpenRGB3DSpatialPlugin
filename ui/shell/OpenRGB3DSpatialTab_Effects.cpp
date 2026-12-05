@@ -364,7 +364,7 @@ void OpenRGB3DSpatialTab::RefreshLayerCard()
     const EffectRegistration3D reg = EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name);
     const QString category = QString::fromStdString(reg.category);
     layer_card_->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(category), palette(), 20));
-    layer_card_->setTitle(QString::fromStdString(instance->GetDisplayName()));
+    layer_card_->setTitle(QString::fromStdString(instance->GetLayerName()));
     const QString source = reg.game_label.empty() ? category : QString::fromStdString(reg.game_label);
     layer_card_->setSubtitle(source);
 
@@ -963,7 +963,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     for(unsigned int i = 0; i < effect_stack.size(); i++)
     {
         EffectInstance3D* instance = effect_stack[i].get();
-        const QString display_name = QString::fromStdString(instance->GetDisplayName());
+        const QString display_name = QString::fromStdString(instance->GetLayerName());
         const QString blend_name = BlendModeName(instance->blend_mode);
         const QString category = QString::fromStdString(
             EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name).category);
@@ -1314,6 +1314,9 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
             &OpenRGB3DSpatialTab::stackEffectBlendChanged);
 
     effectControlsLayout()->addWidget(stack_blend_container);
+    /* The blend is set from the layer row's badge (and its right-click menu); this combo only feeds
+       that menu, so the row stays out of the card. */
+    stack_blend_container->hide();
 
     effectControlsWidget()->updateGeometry();
     effectControlsWidget()->update();

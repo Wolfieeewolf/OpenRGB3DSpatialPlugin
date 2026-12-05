@@ -32,9 +32,9 @@
     </widget>
    </item>
    <item>
-    <layout class="QVBoxLayout" name="controlColumn">
+    <layout class="QHBoxLayout" name="controlColumn">
      <property name="spacing">
-      <number>0</number>
+      <number>8</number>
      </property>
      <property name="leftMargin">
       <number>0</number>
@@ -49,6 +49,16 @@
       <number>0</number>
      </property>
      <item>
+      <widget class="QSlider" name="valueSlider">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="toolTip">
+        <string>Drag for coarse adjustments. Use the number box for fine tuning.</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QDoubleSpinBox" name="valueSpin">
        <property name="keyboardTracking">
         <bool>false</bool>
@@ -57,29 +67,13 @@
         <number>1</number>
        </property>
        <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-         <horstretch>1</horstretch>
+        <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+         <horstretch>0</horstretch>
          <verstretch>0</verstretch>
         </sizepolicy>
        </property>
        <property name="toolTip">
-        <string>Type or step for fine tuning. Use the slider below for larger jumps.</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QSlider" name="valueSlider">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="maximumSize">
-        <size>
-         <width>16777215</width>
-         <height>14</height>
-        </size>
-       </property>
-       <property name="toolTip">
-        <string>Drag for coarse adjustments. Use the spin box above for fine tuning.</string>
+        <string>Type or step for fine tuning. Use the slider for larger jumps.</string>
        </property>
       </widget>
      </item>

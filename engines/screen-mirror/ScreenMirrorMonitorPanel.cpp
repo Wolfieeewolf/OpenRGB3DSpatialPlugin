@@ -10,6 +10,7 @@
 #include "EffectSliderPromote.h"
 #include "EffectUiRows.h"
 #include "PluginUiUtils.h"
+#include "PluginCardSection.h"
 #include "ScreenMirror_Internal.h"
 #include "ui_ScreenMirrorMonitorSettings.h"
 
@@ -26,6 +27,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 #include <cmath>
 
 static void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_out)
@@ -114,7 +117,9 @@ ScreenMirrorMonitorPanel::ScreenMirrorMonitorPanel(QWidget* parent)
     ui->captureCaption->setText(DisplayPlaneCaptureUi::Caption());
     ui->captureCombo->setToolTip(DisplayPlaneCaptureUi::ComboToolTip());
     ui->captureRefreshButton->setToolTip(DisplayPlaneCaptureUi::RefreshToolTip());
-    ApplyRightAlignedCaption(ui->captureCaption, 120);
+    ApplyRightAlignedCaption(ui->captureCaption, ui->captureCaption->sizeHint().width());
+    ui->captureCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    ui->captureCombo->setMinimumContentsLength(8);
     AlignFormCaptions(ui->reachForm);
     AlignFormCaptions(ui->brightnessForm);
     AlignFormCaptions(ui->blackBarsForm);
@@ -424,42 +429,38 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         return;
     }
 
-    QGroupBox* extras_box = new QGroupBox(QStringLiteral("Color & falloff extras"), this);
+    QGroupBox* extras_box = new QGroupBox(this);
     QFormLayout* extras_form = new QFormLayout(extras_box);
-    extras_form->setContentsMargins(8, 12, 8, 8);
+    AlignFormCaptions(extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->reachGroup->layout()), ui->falloffCurveRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->brightnessThresholdRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->whiteRolloffRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->vibranceRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->ledTrimHost, extras_form);
+    /* Smoothing joins the display's brightness: one "Picture" section instead of two one-row boxes. */
+    MoveFormRowTo(ui->blendForm, ui->smoothingRow, ui->brightnessForm);
+    ui->blendGroup->hide();
+    ui->brightnessCaption->setText(QStringLiteral("Display brightness:"));
 
-    EffectCollapsibleSection* advanced = EffectUiRows::AppendCollapsibleSection(
-        root,
-        QStringLiteral("Advanced"),
-        QStringLiteral("Black bars, capture zones, and extra color/falloff."),
-        false);
-    if(!advanced)
+    /* Every box becomes a folding card section, in the order people reach for them. */
+    std::vector<std::pair<QGroupBox*, QString>> order = {
+        {ui->reachGroup,      QStringLiteral("Reach")},
+        {ui->brightnessGroup, QStringLiteral("Picture")},
+        {zones_widget->getWaveGroup(), QStringLiteral("Wave")},
+        {ui->blackBarsGroup,  QStringLiteral("Black bars")},
+        {zones_widget->getZonesGroup(), QStringLiteral("Capture zones")},
+        {extras_box,          QStringLiteral("Colour fine-tuning")},
+        {ui->previewGroup,    QStringLiteral("Preview & calibration")},
+    };
+    for(const auto& [box, title] : order)
     {
-        return;
-    }
-    QVBoxLayout* advanced_body = advanced->bodyLayout();
-    advanced_body->addWidget(extras_box);
-    advanced_body->addWidget(ui->blackBarsGroup);
-    if(QGroupBox* zones = zones_widget->getZonesGroup())
-    {
-        advanced_body->addWidget(zones);
-    }
-    if(QGroupBox* wave = zones_widget->getWaveGroup())
-    {
-        const int advanced_index = root->indexOf(advanced);
-        if(advanced_index >= 0)
+        if(!box)
         {
-            root->insertWidget(advanced_index, wave);
+            continue;
         }
-        else
-        {
-            root->addWidget(wave);
-        }
+        root->removeWidget(box);
+        root->addWidget(box);
+        PluginCardSection::WrapGroupBox(box, title, false);
     }
     root->removeWidget(ui->captureZonesHost);
     ui->captureZonesHost->hide();
