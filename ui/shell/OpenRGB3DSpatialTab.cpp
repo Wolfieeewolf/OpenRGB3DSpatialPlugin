@@ -907,6 +907,9 @@ bool OpenRGB3DSpatialTab::PrepareStackForPlayback()
 void OpenRGB3DSpatialTab::SetControllersToCustomMode(bool& has_valid_controller)
 {
     has_valid_controller = false;
+    /* OpenRGB is removing or rescanning devices: the scene may still hold a device it is about
+       to delete. Don't touch any; switch them once the scene has the new devices. */
+    const bool apply = !DeviceLedSender::IsPaused();
 
     for(unsigned int ctrl_idx = 0; ctrl_idx < controller_transforms.size(); ctrl_idx++)
     {
@@ -931,7 +934,10 @@ void OpenRGB3DSpatialTab::SetControllersToCustomMode(bool& has_valid_controller)
 
             for(std::set<RGBControllerInterface*>::iterator it = controllers_to_set.begin(); it != controllers_to_set.end(); ++it)
             {
-                (*it)->SetCustomMode();
+                if(apply)
+                {
+                    (*it)->SetCustomMode();
+                }
                 has_valid_controller = true;
             }
             continue;
@@ -943,8 +949,25 @@ void OpenRGB3DSpatialTab::SetControllersToCustomMode(bool& has_valid_controller)
             continue;
         }
 
-        controller->SetCustomMode();
+        if(apply)
+        {
+            controller->SetCustomMode();
+        }
         has_valid_controller = true;
+    }
+
+    if(!apply && has_valid_controller)
+    {
+        /* Queued behind the scene rebuild and DeviceLedSender::Resume(). During a full rescan
+           this still runs paused and does nothing; the devices re-attached when detection ends
+           get custom mode from TryAttachMissingLayoutControllers(). */
+        QMetaObject::invokeMethod(this, [this]() {
+            if(effect_running && !DeviceLedSender::IsPaused())
+            {
+                bool has_valid = false;
+                SetControllersToCustomMode(has_valid);
+            }
+        }, Qt::QueuedConnection);
     }
 }
 

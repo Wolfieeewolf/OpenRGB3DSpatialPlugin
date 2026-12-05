@@ -7,6 +7,7 @@
 #include "ControllerDisplayUtils.h"
 #include "CustomControllerDeviceList.h"
 #include "ControllerLayout3D.h"
+#include "DeviceLedSender.h"
 #include "MatrixWiringOrder.h"
 #include "SpatialTabLedHelpers.h"
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
@@ -1019,6 +1020,20 @@ void CustomControllerDialog::fitDeviceLayoutClicked()
     CommitHistoryBaseline();
 }
 
+/* Devices OpenRGB has right now. Identify keeps device pointers while the dialog is open; one
+   unplugged since must not be written to. Empty while OpenRGB is removing or rescanning devices. */
+static std::unordered_set<RGBControllerInterface*> LiveControllers(OpenRGBPluginAPIInterface* resource_manager)
+{
+    std::unordered_set<RGBControllerInterface*> live;
+    if(!resource_manager || DeviceLedSender::IsPaused())
+    {
+        return live;
+    }
+    const std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    live.insert(controllers.begin(), controllers.end());
+    return live;
+}
+
 void CustomControllerDialog::RestoreAllIdentifiedLeds()
 {
     if(identified_leds.empty())
@@ -1026,11 +1041,12 @@ void CustomControllerDialog::RestoreAllIdentifiedLeds()
         return;
     }
 
+    const std::unordered_set<RGBControllerInterface*> live = LiveControllers(resource_manager);
     std::set<RGBControllerInterface*> updated_controllers;
     for(const std::pair<const std::pair<RGBControllerInterface*, unsigned int>, RGBColor>& entry : identified_leds)
     {
         RGBControllerInterface* controller = entry.first.first;
-        if(!controller)
+        if(!controller || live.count(controller) == 0)
         {
             continue;
         }
@@ -1054,10 +1070,11 @@ void CustomControllerDialog::RestoreIdentifyForMappings(const std::vector<GridLE
         return;
     }
 
+    const std::unordered_set<RGBControllerInterface*> live = LiveControllers(resource_manager);
     std::set<RGBControllerInterface*> updated_controllers;
     for(const GridLEDMapping& mapping : mappings)
     {
-        if(!mapping.controller)
+        if(!mapping.controller || live.count(mapping.controller) == 0)
         {
             continue;
         }
@@ -1100,11 +1117,16 @@ void CustomControllerDialog::SetIdentifyForCells(const std::set<std::pair<int, i
         return;
     }
 
+    const std::unordered_set<RGBControllerInterface*> live = LiveControllers(resource_manager);
     std::set<RGBControllerInterface*> updated_controllers;
     std::set<std::pair<RGBControllerInterface*, unsigned int>> seen_leds;
 
     for(const GridLEDMapping& mapping : cell_mappings)
     {
+        if(live.count(mapping.controller) == 0)
+        {
+            continue;
+        }
         unsigned int global_led_idx = 0;
         if(!TryGetDialogGlobalLedIndex(mapping.controller, mapping.zone_idx, mapping.led_idx, &global_led_idx))
         {
