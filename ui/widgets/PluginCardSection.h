@@ -3,6 +3,7 @@
 
 #include <QWidget>
 
+class QGroupBox;
 class QToolButton;
 class QVBoxLayout;
 
@@ -15,6 +16,10 @@ class PluginCardSection : public QWidget
 
 public:
     explicit PluginCardSection(const QString& title, QWidget* parent = nullptr);
+
+    /** Puts an existing titled group box (from a .ui form) inside a section with that title,
+        in the same place in its layout; the box becomes flat and untitled. */
+    static PluginCardSection* WrapGroupBox(QGroupBox* box, const QString& title, bool expanded);
 
     QVBoxLayout* body() const { return body_; }
 

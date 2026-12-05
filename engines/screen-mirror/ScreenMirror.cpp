@@ -11,6 +11,7 @@
 #include "PluginUiUtils.h"
 #include "EffectSliderPromote.h"
 #include "ScreenMirrorMonitorPanel.h"
+#include "PluginCardSection.h"
 #include "ScreenMirror_Internal.h"
 #include "EffectListManager3D.h"
 #include "PlayerEngines.h"
@@ -242,6 +243,9 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     QWidget* capture_panel = new QWidget(shell_ui.capturePanelHost);
     Ui::ScreenMirrorCapturePanel capture_ui;
     capture_ui.setupUi(capture_panel);
+    /* Card sections instead of titled boxes (Documentation/UI-Cards.md). */
+    PluginCardSection::WrapGroupBox(capture_ui.statusGroup, tr("Status"), false);
+    PluginCardSection::WrapGroupBox(capture_ui.captureGroup, tr("Capture"), false);
     capture_ui.statusInfoLabel->setText(DisplayPlaneCaptureUi::ScreenMirrorAssignHint());
     PluginUiApplyItalicSecondaryLabel(capture_ui.statusInfoLabel);
     monitor_status_label = capture_ui.monitorStatusLabel;
@@ -309,6 +313,7 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
         OnParameterChanged();
     });
 
+    PluginCardSection::WrapGroupBox(shell_ui.monitorsGroup, tr("Displays"), true);
     monitors_container = shell_ui.monitorsGroup;
     monitors_layout    = shell_ui.monitorsLayout;
 

@@ -3,6 +3,8 @@
 #include "PluginCardSection.h"
 
 #include <QEnterEvent>
+#include <QGroupBox>
+#include <QLayout>
 #include "PluginTheme.h"
 
 #include <QHBoxLayout>
@@ -168,6 +170,31 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
     body_->setSpacing(4);
     body_host_->hide();
     outer->addWidget(body_host_);
+}
+
+PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString& title, bool expanded)
+{
+    if(!box)
+    {
+        return nullptr;
+    }
+    QWidget* parent = box->parentWidget();
+    PluginCardSection* section = new PluginCardSection(title.isEmpty() ? box->title() : title, parent);
+    section->setHeaderToolTip(box->toolTip());
+    if(parent && parent->layout())
+    {
+        delete parent->layout()->replaceWidget(box, section);
+    }
+    box->setTitle(QString());
+    box->setFlat(true);
+    box->setToolTip(QString());
+    if(QLayout* inner = box->layout())
+    {
+        inner->setContentsMargins(0, 0, 0, 0);
+    }
+    section->body()->addWidget(box);
+    section->setExpanded(expanded);
+    return section;
 }
 
 void PluginCardSection::setFlat(bool flat)

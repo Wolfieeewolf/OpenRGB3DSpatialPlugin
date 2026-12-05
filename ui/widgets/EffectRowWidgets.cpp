@@ -21,7 +21,10 @@ EffectSliderRow::EffectSliderRow(QWidget* parent)
     ui->captionLabel->setVisible(false);
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    ui->valueSpin->setMinimumWidth(0);
+    /* One line: slider, then a compact value box (type for an exact value). */
+    ui->valueSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    ui->valueSpin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    ui->valueSpin->setMinimumWidth(48); /* Fixed policy: width follows the range and suffix */
     ui->valueSlider->setMinimumWidth(0);
     wireSpinSliderLink();
 }
