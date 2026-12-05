@@ -147,11 +147,21 @@ public class OpenRGBConfigScreen extends Screen
         final boolean sending = config.enabled && config.sendRoomSampleFrames && framesPerSecond > 0;
 
         int lx = x;
-        lx = light(g, lx, y, s.linked, "OpenRGB link");
+        lx = light(g, lx, y, s.link == OpenRGBSdkLink.State.CONNECTED, "OpenRGB link");
         lx = light(g, lx + 14, y, s.picturesOn && s.picturesPerSecond > 0, "Game pictures");
         light(g, lx + 14, y, sending, "Sending to LEDs");
         y += 16;
 
+        if(s.link == OpenRGBSdkLink.State.NO_SERVER)
+        {
+            g.text(font, "Can't reach OpenRGB: in OpenRGB, open the SDK Server tab and press Start Server.", x, y, MUTED);
+            return;
+        }
+        if(s.link == OpenRGBSdkLink.State.NO_PLUGIN)
+        {
+            g.text(font, "OpenRGB is running, but the OpenRGB 3D Spatial plugin is not loaded in it.", x, y, MUTED);
+            return;
+        }
         if(!s.linked)
         {
             g.text(font, "Waiting for OpenRGB: add Room Ambilight to the effect stack and start it.", x, y, MUTED);

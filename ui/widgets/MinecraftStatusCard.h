@@ -28,6 +28,7 @@ private:
 
     QLabel* title_ = nullptr;
     QLabel* lights_ = nullptr;
+    QLabel* sdk_hint_ = nullptr; /* how to start OpenRGB's SDK server, while no mod data arrives */
     QProgressBar* health_ = nullptr;
     QProgressBar* hunger_ = nullptr;
     QProgressBar* air_ = nullptr;

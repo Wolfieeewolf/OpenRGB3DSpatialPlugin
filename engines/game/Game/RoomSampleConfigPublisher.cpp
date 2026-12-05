@@ -8,13 +8,13 @@
 
 #include "RoomSampleConfigPublisher.h"
 #include "RoomSampleFrameProtocol.h"
-#include "RoomSampleShmPaths.h"
 #include "Minecraft/MinecraftGameSettings.h"
 #include "SpatialEffect3D.h"
 #include "PluginLog.h"
 #include "DisplayPlaneManager.h"
 #include "DisplayPlane3D.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -24,13 +24,6 @@
 #include <unordered_set>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <cstdio>
-#include <fstream>
-#endif
-
 namespace
 {
 static std::mutex g_mu;
@@ -38,6 +31,10 @@ static bool g_has_publish_room_grid = false;
 static GridContext3D g_publish_room_grid(0, 1, 0, 1, 0, 1, 10.0f);
 static std::vector<float> g_frame_led_xyz;
 static std::uint64_t g_frame_led_revision = 0; /* bumped when the LED positions are replaced */
+/* The config as the mod receives it (ConfigHeader + LED texel indices), under g_mu. */
+static std::vector<unsigned char> g_config_bytes;
+/* Steady-clock ms of the last PublishIfNeeded call: a Room Ambilight layer is running. */
+static std::atomic<unsigned long long> g_last_publish_call_ms{0};
 
 static unsigned long long NowMs()
 {
@@ -122,78 +119,6 @@ static void BuildImportantCubemapTexels(const RoomSampleFrameProtocol::ConfigHea
     std::sort(out.begin(), out.end());
 }
 
-#ifdef _WIN32
-static bool WriteConfigFile(const RoomSampleFrameProtocol::ConfigHeader& hdr,
-                            const std::vector<std::uint32_t>& important_cells)
-{
-    const std::wstring path = RoomSampleShmPaths::ConfigFilePathW();
-    const std::wstring dir = RoomSampleShmPaths::BaseDirW();
-    CreateDirectoryW(dir.c_str(), nullptr);
-
-    HANDLE file = CreateFileW(path.c_str(),
-                              GENERIC_WRITE,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              nullptr,
-                              CREATE_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
-    if(file == INVALID_HANDLE_VALUE)
-    {
-        return false;
-    }
-
-    DWORD written = 0;
-    BOOL ok = WriteFile(file, &hdr, (DWORD)sizeof(hdr), &written, nullptr);
-    if(!ok || written != sizeof(hdr))
-    {
-        CloseHandle(file);
-        return false;
-    }
-
-    if(!important_cells.empty())
-    {
-        const DWORD payload_bytes = (DWORD)(important_cells.size() * sizeof(std::uint32_t));
-        written = 0;
-        ok = WriteFile(file, important_cells.data(), payload_bytes, &written, nullptr);
-        if(!ok || written != payload_bytes)
-        {
-            CloseHandle(file);
-            return false;
-        }
-    }
-
-    CloseHandle(file);
-    return true;
-}
-#else
-/* Written to a temporary file and renamed over the old one, so the mod never reads half a file. */
-static bool WriteConfigFile(const RoomSampleFrameProtocol::ConfigHeader& hdr,
-                            const std::vector<std::uint32_t>& important_cells)
-{
-    if(!RoomSampleShmPaths::EnsureBaseDir())
-    {
-        return false;
-    }
-    const std::string path = RoomSampleShmPaths::ConfigFilePath();
-    const std::string temp = path + ".tmp";
-    {
-        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-        file.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
-        if(!important_cells.empty())
-        {
-            file.write(reinterpret_cast<const char*>(important_cells.data()),
-                       (std::streamsize)(important_cells.size() * sizeof(std::uint32_t)));
-        }
-        if(!file.flush())
-        {
-            std::remove(temp.c_str());
-            return false;
-        }
-    }
-    return std::rename(temp.c_str(), path.c_str()) == 0;
-}
-#endif
-
 static std::uint32_t HashConfig(const RoomSampleFrameProtocol::ConfigHeader& h,
                                 const std::vector<std::uint32_t>& important_cells)
 {
@@ -255,12 +180,10 @@ void PublishIfNeeded(const GridContext3D& grid,
                      float room_to_world_scale)
 {
     static std::uint32_t last_hash = 0;
-    static unsigned long long last_write_ms = 0;
     static std::uint64_t last_input_key = 0;
     static bool have_written = false;
-    static RoomSampleFrameProtocol::ConfigHeader written_hdr{};
-    static std::vector<std::uint32_t> written_cells;
     const unsigned long long now = NowMs();
+    g_last_publish_call_ms.store(now, std::memory_order_relaxed);
 
     GridContext3D publish_grid = grid;
     std::uint64_t led_revision = 0;
@@ -294,9 +217,8 @@ void PublishIfNeeded(const GridContext3D& grid,
     /*-----------------------------------------------------*\
     | This runs every LED frame. When nothing it depends on |
     | changed, skip rebuilding the config (copying every    |
-    | LED and mapping it to the cubemap) and only re-send   |
-    | the last one every 2 s, so a restarted mod still      |
-    | picks it up.                                          |
+    | LED and mapping it to the cubemap). The mod asks for  |
+    | it through OpenRGB's SDK server (GetConfigForMod).    |
     \*-----------------------------------------------------*/
     std::uint64_t input_key = 0;
     {
@@ -321,16 +243,6 @@ void PublishIfNeeded(const GridContext3D& grid,
         mix(in_i, sizeof(in_i));
         if(have_written && k == last_input_key)
         {
-            if(now - last_write_ms >= 2000ULL)
-            {
-                written_hdr.sequence = 1;
-                if(WriteConfigFile(written_hdr, written_cells))
-                {
-                    written_hdr.sequence = 2;
-                    WriteConfigFile(written_hdr, written_cells);
-                    last_write_ms = now;
-                }
-            }
             return;
         }
         input_key = k;
@@ -403,41 +315,32 @@ void PublishIfNeeded(const GridContext3D& grid,
     }
 
     const std::uint32_t hash = HashConfig(hdr, important_cells);
-    const unsigned long long refresh_ms = important_cells.empty() ? 1000ULL : 250ULL;
-    if(hash == last_hash && now - last_write_ms < refresh_ms)
+    if(have_written && hash == last_hash)
     {
-        if(have_written)
-        {
-            last_input_key = input_key; /* new inputs, same config as already written */
-        }
+        last_input_key = input_key; /* new inputs, same config as already published */
         return;
     }
 
-    const bool config_changed = hash != last_hash;
-
-    hdr.config_id = hash;
-    hdr.sequence = 1;
-    if(!WriteConfigFile(hdr, important_cells))
+    /* Never 0: the mod asks with 0 when it has no config yet. */
+    hdr.config_id = hash != 0 ? hash : 1u;
+    std::vector<unsigned char> bytes(sizeof(hdr) + important_cells.size() * sizeof(std::uint32_t));
+    std::memcpy(bytes.data(), &hdr, sizeof(hdr));
+    if(!important_cells.empty())
     {
-        return;
+        std::memcpy(bytes.data() + sizeof(hdr), important_cells.data(), important_cells.size() * sizeof(std::uint32_t));
     }
-    hdr.sequence = 2;
-    WriteConfigFile(hdr, important_cells);
-    written_hdr = hdr;
-    written_cells = important_cells;
     have_written = true;
     last_input_key = input_key;
 
-    std::size_t mapped_texels = 0;
+    const std::size_t mapped_texels = important_cells.size();
     {
-        /* Read from the poll / UDP threads and the status card too. */
+        /* Read from OpenRGB's SDK threads (the mod) and the status card too. */
         std::lock_guard<std::mutex> lock(g_mu);
         g_last_config = hdr;
         g_has_last_config = true;
-        mapped_texels = important_cells.size();
+        g_config_bytes.swap(bytes);
     }
 
-    if(config_changed)
     {
         LOG_INFO("[3DSpatial] room config published (pictures %u px, config id %u, scale %.4f, "
                  "room spans %.1f/%.1f/%.1f, layout LEDs %zu, mapped LED texels %zu)",
@@ -458,7 +361,27 @@ void PublishIfNeeded(const GridContext3D& grid,
     }
 
     last_hash = hash;
-    last_write_ms = now;
+}
+
+std::uint32_t GetConfigForMod(std::uint32_t known_config_id, std::vector<unsigned char>& out)
+{
+    out.clear();
+    /* No Room Ambilight layer has run for 2 s: tell the mod to stop drawing pictures. */
+    if(NowMs() - g_last_publish_call_ms.load(std::memory_order_relaxed) > 2000ULL)
+    {
+        return RoomSampleFrameProtocol::kSdkConfigOff;
+    }
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_has_last_config || g_config_bytes.empty() || (g_last_config.flags & RoomSampleFrameProtocol::kFlagEnabled) == 0)
+    {
+        return RoomSampleFrameProtocol::kSdkConfigOff;
+    }
+    if(known_config_id == g_last_config.config_id)
+    {
+        return RoomSampleFrameProtocol::kSdkConfigUnchanged;
+    }
+    out = g_config_bytes;
+    return RoomSampleFrameProtocol::kSdkConfigFollows;
 }
 
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)

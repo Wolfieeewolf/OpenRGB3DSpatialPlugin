@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 struct GridContext3D;
 
@@ -35,6 +36,10 @@ void PublishIfNeeded(const GridContext3D& grid,
                      float room_to_world_scale);
 
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out);
+
+/** The mod's config request (OpenRGB SDK thread): kSdkConfigOff, kSdkConfigUnchanged, or
+    kSdkConfigFollows with the config bytes (ConfigHeader + LED texel indices) in out. */
+std::uint32_t GetConfigForMod(std::uint32_t known_config_id, std::vector<unsigned char>& out);
 
 }
 

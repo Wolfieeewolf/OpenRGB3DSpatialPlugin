@@ -20,7 +20,13 @@
   photosensitive looks while a marked title plays.
 - **Lights delay** for TVs and Bluetooth audio that lag (or slow LED devices).
 
-### Minecraft (mod 0.11.0, Minecraft 26.3)
+### Minecraft (mod 0.12.0, Minecraft 26.3)
+- **Through OpenRGB's SDK server:** the mod is an OpenRGB SDK client (OpenRGB's own network
+  protocol, port 6742) and OpenRGB hands its packets to the plugin. Replaces the plugin's own
+  UDP port 9876, the shared-memory frame file and the config file. Start the server in
+  OpenRGB's **SDK Server** tab; the status card and the Mod Menu say when it can't be reached.
+  The mod's network work runs on its own threads (the game never waits on it), and it draws no
+  pictures while no Room Ambilight layer runs. Needs mod 0.12.0 with this plugin.
 - **Room Ambilight from six game pictures:** the mod draws one extra small view per frame
   (front, right, back, left, up, down) with the game's own panorama mode, so every LED shows
   what the game really draws in its direction from the player's eyes: mobs, plants,

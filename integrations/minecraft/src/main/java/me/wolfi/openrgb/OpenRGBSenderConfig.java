@@ -23,12 +23,14 @@ public final class OpenRGBSenderConfig
 
     public boolean enabled = true;
     public String host = "127.0.0.1";
-    public int port = 9876;
+    /** OpenRGB's SDK server (OpenRGB's default port). */
+    public int port = 6742;
     /** Minecraft's own scale: 1 block = 1 m (true 1:1 with the room). */
     public float blocksPerMeter = 1.0f;
-    /** 2 = blocksPerMeter defaults to 1:1 (older files had 4, which squashed heights 4x). */
+    /** 2 = blocksPerMeter defaults to 1:1 (older files had 4, which squashed heights 4x).
+        3 = the mod talks to OpenRGB's SDK server (port 6742), not the old UDP port 9876. */
     public int configVersion = 0;
-    /** Room Ambilight: sparse LED cubemap SHM frames (important texels only). */
+    /** Room Ambilight: LED colours from six game pictures, sent through OpenRGB's SDK server. */
     public boolean sendRoomSampleFrames = true;
     /** Client ticks between vitals batches (1 = 20 Hz at 20 tps). Room Ambilight goes out per new game picture. */
     public int telemetryTickDivisor = 1;
@@ -48,7 +50,7 @@ public final class OpenRGBSenderConfig
         Path path = configPath();
         if(!Files.isRegularFile(path))
         {
-            configVersion = 2;
+            configVersion = 3;
             clamp();
             return;
         }
@@ -68,7 +70,12 @@ public final class OpenRGBSenderConfig
                     blocksPerMeter = 1.0f;
                     migrated = true;
                 }
-                configVersion = 2;
+                if(loaded.configVersion < 3 && port == 9876)
+                {
+                    port = 6742; /* the old UDP port: now OpenRGB's SDK server */
+                    migrated = true;
+                }
+                configVersion = 3;
                 sendRoomSampleFrames = loaded.sendRoomSampleFrames;
                 telemetryTickDivisor = loaded.telemetryTickDivisor > 0 ? loaded.telemetryTickDivisor : 1;
             }
@@ -100,7 +107,7 @@ public final class OpenRGBSenderConfig
         {
             LOGGER.warn("Failed to save OpenRGB sender config to {}: {}", path, e.toString());
         }
-        OpenRGBSenderMod.invalidateUdpTarget();
+        OpenRGBSenderMod.linkSettingsChanged();
     }
 
     public void clamp()

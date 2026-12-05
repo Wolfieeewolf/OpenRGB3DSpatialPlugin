@@ -3,7 +3,7 @@
   "id": "openrgb-minecraft-sender",
   "version": "${version}",
   "name": "OpenRGB Minecraft Sender",
-  "description": "Telemetry for OpenRGB 3D Spatial: UDP vitals/damage plus Room Ambilight colours from six game pictures drawn around the player, over shared memory. Configure in-game via Mod Menu when installed.",
+  "description": "Telemetry for OpenRGB 3D Spatial: vitals/damage plus Room Ambilight colours from six game pictures drawn around the player, sent through OpenRGB's SDK server. Configure in-game via Mod Menu when installed.",
   "authors": ["wolfi"],
   "license": "GPL-2.0-or-later",
   "environment": "client",

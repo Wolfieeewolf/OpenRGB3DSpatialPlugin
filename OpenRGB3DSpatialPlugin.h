@@ -8,7 +8,6 @@
 #include <nlohmann/json.hpp>
 #include "OpenRGBPluginInterface.h"
 
-class GameTelemetryBridge;
 class OpenRGB3DSpatialTab;
 class QMenu;
 class QWidget;
@@ -45,7 +44,6 @@ public:
 
 private:
     OpenRGB3DSpatialTab*        ui = nullptr;
-    std::unique_ptr<GameTelemetryBridge> game_telemetry_bridge;
 };
 
 #endif

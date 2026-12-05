@@ -180,8 +180,7 @@ HEADERS += \
     ui/widgets/MinecraftStatusCard.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
-    engines/game/Game/RoomSampleShmPaths.h \
-    engines/game/Game/RoomSampleFrameShmReader.h \
+    engines/game/Game/RoomSampleFrameDecoder.h \
     engines/game/Game/RoomSampleConfigPublisher.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
     shared/SpatialSamplers/SpatialLayerCore.h \
@@ -401,7 +400,7 @@ SOURCES += \
     engines/screen-mirror/ScreenCaptureManager.cpp \
     ui/widgets/MinecraftStatusCard.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
-    engines/game/Game/RoomSampleFrameShmReader.cpp \
+    engines/game/Game/RoomSampleFrameDecoder.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
     shared/SpatialSamplers/RoomSampleMapping.cpp \

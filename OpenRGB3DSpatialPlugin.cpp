@@ -91,11 +91,6 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
         }
     }
 
-    if(!game_telemetry_bridge)
-    {
-        game_telemetry_bridge = std::make_unique<GameTelemetryBridge>();
-    }
-    game_telemetry_bridge->Register(APIPointer);
     RegisterFolderVolumeEffects();
     RegisterPlayerEngines();
 
@@ -116,11 +111,7 @@ QMenu* OpenRGB3DSpatialPlugin::GetTrayMenu()
 void OpenRGB3DSpatialPlugin::Unload()
 {
     DeviceLedSender::Shutdown();
-    if(game_telemetry_bridge)
-    {
-        game_telemetry_bridge->Unregister(APIPointer);
-        game_telemetry_bridge.reset();
-    }
+    GameTelemetryBridge::SetWanted(false); /* drop the game's SDK packets from here on */
 
     if(ui)
     {
@@ -165,9 +156,11 @@ nlohmann::json OpenRGB3DSpatialPlugin::OnProfileSave()
     return result;
 }
 
-unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int /*pkt_id*/, unsigned char* /*pkt_data*/, unsigned int* /*pkt_size*/)
+/* OpenRGB's SDK server: plugin-specific packets from SDK clients (the Minecraft mod). Runs on the
+   server's client threads; the game bridge is thread-safe. */
+unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int pkt_id, unsigned char* pkt_data, unsigned int* pkt_size)
 {
-    return nullptr;
+    return GameTelemetryBridge::HandleSdkCommand(pkt_id, pkt_data, pkt_size);
 }
 
 void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)

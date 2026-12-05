@@ -8,19 +8,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
 
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Sends the player's vitals and damage to OpenRGB (UDP) and Room Ambilight colours (shared memory):
- * every LED direction the plugin publishes takes its colour from the six game pictures drawn around
- * the player ({@link SixViewCapture}). Reads the game only; never changes gameplay.
+ * Sends the player's vitals and damage, and Room Ambilight colours, to the OpenRGB 3D Spatial plugin
+ * through OpenRGB's SDK server ({@link OpenRGBSdkLink}): every LED direction the plugin publishes
+ * takes its colour from the six game pictures drawn around the player ({@link SixViewCapture}).
+ * Reads the game only; never changes gameplay.
  */
 public class OpenRGBSenderMod implements ClientModInitializer
 {
@@ -34,14 +31,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
     private float lastHealth = -1.0f;
     private int clientTickCounter = 0;
 
-    private static DatagramSocket sharedUdpSocket;
-    private static InetAddress sharedUdpAddress;
-    private static String cachedHost = null;
-    private static int cachedPort = -1;
-    private static final Object sharedUdpLock = new Object();
-
-    private final RoomSampleConfigReader roomSampleConfigReader = new RoomSampleConfigReader();
-    private final RoomSampleFrameShmWriter roomSampleFrameShmWriter = new RoomSampleFrameShmWriter();
+    private final OpenRGBSdkLink link = new OpenRGBSdkLink();
     private int lastLoggedRoomConfigId = Integer.MIN_VALUE;
     private long lastWaitingForConfigLogMs = 0L;
 
@@ -64,44 +54,23 @@ public class OpenRGBSenderMod implements ClientModInitializer
         OpenRGBSenderConfig.get();
         ClientTickEvents.END_CLIENT_TICK.register(OpenRGBSenderMod::onClientTick);
         SixViewCapture.onNewFace = this::publishLedColours;
-        roomSampleFrameShmWriter.setPublishListener((frameId, timestampMs, configId) ->
-        {
-            synchronized(sharedUdpLock)
-            {
-                if(sharedUdpSocket == null || sharedUdpSocket.isClosed() || sharedUdpAddress == null)
-                {
-                    return;
-                }
-                try
-                {
-                    sendRoomSampleShmNotify(sharedUdpSocket, sharedUdpAddress, frameId, timestampMs, configId);
-                }
-                catch(Exception e)
-                {
-                    QuietCatch.debug(LOGGER, "room sample shm notify failed", e);
-                }
-            }
-        });
     }
 
-    public static void invalidateUdpTarget()
+    /** Host or port changed: connect to OpenRGB again. */
+    public static void linkSettingsChanged()
     {
-        synchronized(sharedUdpLock)
+        if(instance != null)
         {
-            if(sharedUdpSocket != null)
-            {
-                sharedUdpSocket.close();
-                sharedUdpSocket = null;
-            }
-            sharedUdpAddress = null;
-            cachedHost = null;
-            cachedPort = -1;
+            instance.link.settingsChanged();
         }
     }
 
     /** What Room Ambilight is doing right now (Mod Menu screen; main thread). */
     public static final class LiveStats
     {
+        /** The link to OpenRGB's SDK server. */
+        OpenRGBSdkLink.State link = OpenRGBSdkLink.State.OFF;
+        /** Room Ambilight is running in OpenRGB (a config arrived). */
         public boolean linked;
         public long framesSent;
         public int leds;
@@ -125,6 +94,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
             return s;
         }
         s.framesSent = m.roomFramesSent;
+        s.link = m.link.state();
         final RoomSampleConfigReader.Config cfg = m.roomLastCfg;
         if(cfg != null)
         {
@@ -164,19 +134,10 @@ public class OpenRGBSenderMod implements ClientModInitializer
     private void tickRoomConfig(Minecraft client)
     {
         final OpenRGBSenderConfig cfg = OpenRGBSenderConfig.get();
-        RoomSampleConfigReader.Config roomCfg = null;
-        if(client.player != null && client.level != null && cfg.enabled && cfg.sendRoomSampleFrames)
-        {
-            try
-            {
-                roomCfg = roomSampleConfigReader.readLatest();
-                ensureSharedUdp(cfg);
-            }
-            catch(Exception e)
-            {
-                LOGGER.warn("Room Ambilight config read failed: {}", e.toString());
-            }
-        }
+        final boolean inWorld = client.player != null && client.level != null && cfg.enabled;
+        final boolean roomWanted = inWorld && cfg.sendRoomSampleFrames;
+        link.setWanted(inWorld, roomWanted, cfg.host, cfg.port);
+        final RoomSampleConfigReader.Config roomCfg = roomWanted ? link.config() : null;
         if(cfg.enabled && cfg.sendRoomSampleFrames && client.player != null)
         {
             logRoomConfigState(roomCfg); /* no "waiting" lines while you have it switched off */
@@ -216,43 +177,13 @@ public class OpenRGBSenderMod implements ClientModInitializer
         {
             return;
         }
-        try
-        {
-            DatagramSocket socket = ensureSharedUdp(cfg);
-            InetAddress address = sharedUdpAddress;
-            LocalPlayer player = client.player;
-            sendPlayerPose(socket, address, player, cfg);
-            sendHealthState(socket, address, player);
-            sendDamageEventIfNeeded(socket, address, player);
-        }
-        catch(Exception e)
-        {
-            LOGGER.warn("Telemetry send failed: {}", e.toString());
-        }
+        final LocalPlayer player = client.player;
+        sendPlayerPose(player, cfg);
+        sendHealthState(player);
+        sendDamageEventIfNeeded(player);
     }
 
-    private static DatagramSocket ensureSharedUdp(OpenRGBSenderConfig cfg) throws Exception
-    {
-        synchronized(sharedUdpLock)
-        {
-            if(sharedUdpSocket != null && !sharedUdpSocket.isClosed() &&
-               cfg.host.equals(cachedHost) && cfg.port == cachedPort && sharedUdpAddress != null)
-            {
-                return sharedUdpSocket;
-            }
-            if(sharedUdpSocket != null)
-            {
-                sharedUdpSocket.close();
-            }
-            sharedUdpSocket = new DatagramSocket();
-            sharedUdpAddress = InetAddress.getByName(cfg.host);
-            cachedHost = cfg.host;
-            cachedPort = cfg.port;
-            return sharedUdpSocket;
-        }
-    }
-
-    private void sendPlayerPose(DatagramSocket socket, InetAddress address, LocalPlayer player, OpenRGBSenderConfig cfg) throws Exception
+    private void sendPlayerPose(LocalPlayer player, OpenRGBSenderConfig cfg)
     {
         Vec3 look = player.getViewVector(1.0f);
         String json = String.format(Locale.US,
@@ -261,10 +192,10 @@ public class OpenRGBSenderMod implements ClientModInitializer
                 player.getX(), player.getEyeY(), player.getZ(),
                 look.x, look.y, look.z,
                 cfg.blocksPerMeter);
-        sendJson(socket, address, json);
+        link.sendTelemetry(json);
     }
 
-    private void sendHealthState(DatagramSocket socket, InetAddress address, LocalPlayer player) throws Exception
+    private void sendHealthState(LocalPlayer player)
     {
         final int hunger = player.getFoodData().getFoodLevel();
         final int maxHunger = 20;
@@ -284,7 +215,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
                 hpPerHeart, hearts, heartsMax,
                 hunger, maxHunger, air, maxAir,
                 hasDurability ? "true" : "false", durability, durabilityMax);
-        sendJson(socket, address, json);
+        link.sendTelemetry(json);
     }
 
     /** Player-local direction per LED from its cubemap texel: fixed for a room config. */
@@ -407,17 +338,10 @@ public class OpenRGBSenderMod implements ClientModInitializer
         }
         roomLastPublishNs = now;
         final long ms = System.currentTimeMillis();
-        try
+        if(RoomSampleFramePacker.send(link, (int)(ms & 0x7FFFFFFFL), ms, cfg.configId, cfg.sizeX, cfg.sizeY,
+                RoomSampleCubemap.FACE_COUNT, important, rgba))
         {
-            if(roomSampleFrameShmWriter.publishSparseLedTexels((int)(ms & 0x7FFFFFFFL), ms, cfg.configId, cfg.sizeX,
-                    cfg.sizeY, RoomSampleCubemap.FACE_COUNT, important, rgba))
-            {
-                roomFramesSent++;
-            }
-        }
-        catch(Exception e)
-        {
-            QuietCatch.debug(LOGGER, "LED colour publish failed", e);
+            roomFramesSent++;
         }
     }
 
@@ -429,7 +353,8 @@ public class OpenRGBSenderMod implements ClientModInitializer
             if(now - lastWaitingForConfigLogMs >= 15000L)
             {
                 lastWaitingForConfigLogMs = now;
-                LOGGER.info("Waiting for room config from OpenRGB (select Minecraft effect with Room Ambilight, then join world)");
+                LOGGER.info("Waiting for Room Ambilight from OpenRGB (add it to the effect stack and start it; link: {})",
+                        link.state());
             }
             return;
         }
@@ -443,7 +368,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
         lastLoggedRoomConfigId = cfg.configId;
     }
 
-    private void sendDamageEventIfNeeded(DatagramSocket socket, InetAddress address, LocalPlayer player) throws Exception
+    private void sendDamageEventIfNeeded(LocalPlayer player)
     {
         float health = player.getHealth();
         if(lastHealth >= 0.0f && health < lastHealth)
@@ -472,43 +397,8 @@ public class OpenRGBSenderMod implements ClientModInitializer
                     dx,
                     dy,
                     dz);
-            sendJson(socket, address, json);
+            link.sendTelemetry(json);
         }
         lastHealth = health;
-    }
-
-    /* Sent on the render thread for every new frame: one reused buffer and packet instead of a
-       formatted string, a byte array and a packet each time. Called under sharedUdpLock. */
-    private static final StringBuilder notifyText = new StringBuilder(192);
-    private static byte[] notifyBytes = new byte[256];
-    private static final DatagramPacket notifyPacket = new DatagramPacket(new byte[1], 1);
-
-    private static void sendRoomSampleShmNotify(DatagramSocket socket, InetAddress address, int frameId, long timestampMs, int configId) throws Exception
-    {
-        notifyText.setLength(0);
-        notifyText.append("{\"version\":1,\"type\":\"room_sample_shm_notify\",\"timestamp_ms\":").append(timestampMs)
-                .append(",\"source\":\"minecraft-fabric\",\"room_sample_frame_id\":").append(frameId)
-                .append(",\"room_sample_config_id\":").append(configId).append('}');
-        final int len = notifyText.length(); /* ASCII only: one byte per char */
-        if(notifyBytes.length < len)
-        {
-            notifyBytes = new byte[len * 2];
-        }
-        for(int i = 0; i < len; i++)
-        {
-            notifyBytes[i] = (byte)notifyText.charAt(i);
-        }
-        notifyPacket.setData(notifyBytes, 0, len);
-        notifyPacket.setAddress(address);
-        notifyPacket.setPort(OpenRGBSenderConfig.get().port);
-        socket.send(notifyPacket);
-    }
-
-    private static void sendJson(DatagramSocket socket, InetAddress address, String json) throws Exception
-    {
-        final int port = OpenRGBSenderConfig.get().port;
-        byte[] data = json.getBytes(StandardCharsets.UTF_8);
-        DatagramPacket packet = new DatagramPacket(data, data.length, address, port);
-        socket.send(packet);
     }
 }

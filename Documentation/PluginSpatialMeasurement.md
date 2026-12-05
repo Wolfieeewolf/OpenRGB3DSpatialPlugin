@@ -256,11 +256,11 @@ Effects should use `GridContext3D` bounds and `grid_scale_mm`. Avoid hard-coded 
 
 ## 10. Relation to game / Minecraft doc
 
-[`SpatialMeasurement.md`](SpatialMeasurement.md) describes **PlayerLocal**, **GameWorld**, Room Ambilight SHM (sparse cubemap), and Minecraft block scale — layers **outside** the plugin core. Those bridges must:
+[`SpatialMeasurement.md`](SpatialMeasurement.md) describes **PlayerLocal**, **GameWorld**, Room Ambilight frames (sparse cubemap, through OpenRGB's SDK server), and Minecraft block scale — layers **outside** the plugin core. Those bridges must:
 
 - Read room bounds and effect origin already in **RoomGrid grid units**
 - Read `grid_scale_mm` for mm semantics
 - Apply **one** external scale (`room_to_world_scale`) at the mod boundary
-- Keep the SHM colour path as **sparse LED cubemap texels** (no dense volume grid, no LZ4 dual loader)
+- Keep the Room Ambilight colour path as **sparse LED cubemap texels** (no dense volume grid, no LZ4 dual loader)
 
 If plugin-internal distances disagree (viewport vs effect vs spacing), fix here first — game alignment cannot be stable otherwise.

@@ -20,7 +20,16 @@ constexpr std::uint32_t kFrameMagic = 0x5253414Du;   // 'RSAM'
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uint32_t kConfigHeaderBytes = 128;
 constexpr std::uint32_t kFrameHeaderBytes = 64;
-constexpr std::uint32_t kShmTotalBytes = 8388608u; // 8 MiB — headroom for 512²×6 sparse cubemaps
+
+/** OpenRGB SDK plugin-specific packet ids (NET_PACKET_ID_PLUGINMANAGER_PLUGIN_SPECIFIC, packet
+    device id = this plugin's index in OpenRGB's plugin list). The mod is an OpenRGB SDK client. */
+constexpr std::uint32_t kSdkTelemetryJson = 1; /* UTF-8 JSON event (player_pose, health_state, damage_event); no reply */
+constexpr std::uint32_t kSdkRoomFrame = 2;     /* FrameHeader + sparse LED texels; no reply */
+constexpr std::uint32_t kSdkGetRoomConfig = 3; /* uint32 known config id -> uint32 status [+ config] */
+/** kSdkGetRoomConfig reply status. */
+constexpr std::uint32_t kSdkConfigOff = 0;       /* no Room Ambilight layer running: draw no pictures */
+constexpr std::uint32_t kSdkConfigUnchanged = 1; /* the mod's config id is current */
+constexpr std::uint32_t kSdkConfigFollows = 2;   /* ConfigHeader + important texel indices follow */
 /** Flag bits 0, 3, 5 and 6 are unused (reserved; old LZ4 / sky / flip flags). */
 constexpr std::uint32_t kFlagEnabled = 1u << 1;
 /** Config file has important_cell_count in reserved[0..3] and that many uint32 flat indices after the header. */

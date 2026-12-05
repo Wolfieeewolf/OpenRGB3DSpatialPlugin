@@ -9,7 +9,6 @@
 #include "RoomSampleMapping.h"
 #include "Game/RoomSampleConfigPublisher.h"
 #include "Game/RoomSampleFrameProtocol.h"
-#include "Game/RoomSampleFrameShmReader.h"
 #include "Game/GameTelemetryBridge.h"
 #include "GridSpaceUtils.h"
 #include "GpuRoomGridOverlay.h"
@@ -254,7 +253,6 @@ const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridConte
 
     if(new_frame)
     {
-        RoomSampleFrameShmReader::TryApplyLatest();
         if(!preview_pass)
         {
             state.prepared_sequence = grid.render_sequence;

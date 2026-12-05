@@ -7,7 +7,7 @@
 #endif
 
 #include "GameTelemetryBridge.h"
-#include "RoomSampleFrameShmReader.h"
+#include "RoomSampleFrameDecoder.h"
 #include "RoomSampleConfigPublisher.h"
 #include "RoomSampleFrameProtocol.h"
 #include "PluginLog.h"
@@ -20,24 +20,8 @@
 #include <cstring>
 #include <string>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#pragma comment(lib, "ws2_32.lib")
-typedef int socklen_t;
-#else
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <errno.h>
-#endif
-
 namespace
 {
-static const unsigned short kGameUdpPort = 9876;
-
 static unsigned long long NowMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -123,29 +107,13 @@ static void ApplyHealthStateEvent(GameTelemetryBridge::TelemetrySnapshot& teleme
     telemetry.item_durability_max = (std::max)(1.0f, msg.value("item_durability_max", 1.0f));
 }
 
-
-static void CloseSocketFd(int& fd)
-{
-    if(fd < 0)
-    {
-        return;
-    }
-#ifdef _WIN32
-    closesocket((SOCKET)fd);
-#else
-    close(fd);
-#endif
-    fd = -1;
-}
 }
 
 std::mutex GameTelemetryBridge::stats_mutex;
 GameTelemetryBridge::Stats GameTelemetryBridge::stats;
 GameTelemetryBridge::TelemetrySnapshot GameTelemetryBridge::telemetry;
 
-static RoomSampleFrameShmReader g_room_sample_shm_reader;
-static GameTelemetryBridge* g_bridge_instance = nullptr;
-static bool g_bridge_wanted = false;
+static std::atomic<bool> g_bridge_wanted{false};
 static std::atomic<std::uint64_t> g_room_frames{0};
 static std::atomic<std::uint64_t> g_led_frames{0};
 static std::atomic<long long> g_room_delay_ms{-1};
@@ -182,205 +150,80 @@ GameTelemetryBridge::LiveRates GameTelemetryBridge::GetLiveRates()
     return r;
 }
 
-GameTelemetryBridge::GameTelemetryBridge()
-{
-    udp_running = false;
-    udp_socket_fd = -1;
-}
-
-GameTelemetryBridge::~GameTelemetryBridge()
-{
-    StopUdpListener();
-}
-
-bool GameTelemetryBridge::Register(OpenRGBPluginAPIInterface* rm)
-{
-    (void)rm;
-    g_bridge_instance = this;
-    if(g_bridge_wanted)
-    {
-        StartUdpListener();
-        g_room_sample_shm_reader.Start();
-    }
-    return true;
-}
-
-void GameTelemetryBridge::Unregister(OpenRGBPluginAPIInterface* rm)
-{
-    (void)rm;
-    g_room_sample_shm_reader.Stop();
-    StopUdpListener();
-    if(g_bridge_instance == this)
-    {
-        g_bridge_instance = nullptr;
-    }
-}
 
 void GameTelemetryBridge::SetWanted(bool wanted)
 {
-    if(wanted == g_bridge_wanted)
-    {
-        return;
-    }
-    g_bridge_wanted = wanted;
-    if(!g_bridge_instance)
-    {
-        return;
-    }
-    if(wanted)
-    {
-        g_bridge_instance->StartUdpListener();
-        g_room_sample_shm_reader.Start();
-    }
-    else
-    {
-        g_room_sample_shm_reader.Stop();
-        g_bridge_instance->StopUdpListener();
-    }
+    g_bridge_wanted.store(wanted);
 }
 
-void GameTelemetryBridge::StartUdpListener()
+unsigned char* GameTelemetryBridge::HandleSdkCommand(unsigned int pkt_id, const unsigned char* data, unsigned int* size)
 {
-    if(udp_running)
+    const unsigned int in_size = size ? *size : 0;
+    if(size)
     {
-        return;
+        *size = 0;
     }
-
-#ifdef _WIN32
-    WSADATA wsa_data;
-    if(WSAStartup(MAKEWORD(2, 2), &wsa_data) != 0)
+    const bool wanted = g_bridge_wanted.load();
+    switch(pkt_id)
     {
-        LOG_ERROR("[3DSpatial] game telemetry UDP: WinSock init failed");
-        return;
-    }
-#endif
-
-    int fd = (int)socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if(fd < 0)
-    {
-#ifdef _WIN32
-        LOG_ERROR("[3DSpatial] game telemetry UDP: socket() failed (WSA error %d)", (int)WSAGetLastError());
-        WSACleanup();
-#else
-        LOG_ERROR("[3DSpatial] game telemetry UDP: socket() failed (errno %d)", errno);
-#endif
-        return;
-    }
-
-    int reuse = 1;
-    if(setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&reuse, (socklen_t)sizeof(reuse)) != 0)
-    {
-        LOG_ERROR("[3DSpatial] game telemetry UDP: setsockopt(SO_REUSEADDR) failed");
-    }
-
-    /* Wake regularly so the listener can stop: on Linux, closing a socket does not unblock a
-       recvfrom in another thread, and the join on unload would hang OpenRGB. */
-#ifdef _WIN32
-    const DWORD recv_timeout = 250;
-#else
-    timeval recv_timeout{};
-    recv_timeout.tv_usec = 250 * 1000;
-#endif
-    if(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&recv_timeout, (socklen_t)sizeof(recv_timeout)) != 0)
-    {
-        LOG_ERROR("[3DSpatial] game telemetry UDP: setsockopt(SO_RCVTIMEO) failed");
-    }
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(kGameUdpPort);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-    if(bind(fd,
-            reinterpret_cast<sockaddr*>(&addr),
-            static_cast<socklen_t>(sizeof(addr))) != 0)
-    {
-#ifdef _WIN32
-        LOG_ERROR("[3DSpatial] game telemetry UDP: bind failed on 127.0.0.1:%u (WSA error %d, port busy or blocked?)",
-                  (unsigned int)kGameUdpPort,
-                  (int)WSAGetLastError());
-        WSACleanup();
-#else
-        LOG_ERROR("[3DSpatial] game telemetry UDP: bind failed on 127.0.0.1:%u (errno %d, port busy?)",
-                  (unsigned int)kGameUdpPort,
-                  errno);
-#endif
-        CloseSocketFd(fd);
-        return;
-    }
-
-    udp_socket_fd = fd;
-    udp_running = true;
-    udp_thread = std::thread(&GameTelemetryBridge::UdpListenLoop, this);
-    LOG_INFO("[3DSpatial] game telemetry UDP listening on 127.0.0.1:%u", (unsigned int)kGameUdpPort);
-}
-
-void GameTelemetryBridge::StopUdpListener()
-{
-    if(!udp_running)
-    {
-        return;
-    }
-
-    udp_running = false;
-
-    /* Close after the join (the listener wakes every 250 ms): closing first lets another
-       thread reuse the descriptor. */
-    if(udp_thread.joinable())
-    {
-        udp_thread.join();
-    }
-    CloseSocketFd(udp_socket_fd);
-
-#ifdef _WIN32
-    WSACleanup();
-#endif
-}
-
-void GameTelemetryBridge::UdpListenLoop()
-{
-    std::vector<char> buf(65507);
-    while(udp_running)
-    {
-        if(udp_socket_fd < 0)
+        case RoomSampleFrameProtocol::kSdkTelemetryJson:
         {
-            break;
-        }
-
-        sockaddr_in src_addr;
-        socklen_t src_len = (socklen_t)sizeof(src_addr);
-        int n = static_cast<int>(
-            recvfrom(udp_socket_fd,
-                     buf.data(),
-                     static_cast<int>(buf.size()),
-                     0,
-                     reinterpret_cast<sockaddr*>(&src_addr),
-                     &src_len));
-        if(n <= 0)
-        {
-            if(!udp_running)
+            if(!wanted)
             {
-                break;
+                return nullptr;
             }
-            continue;
+            std::string source;
+            std::string type;
+            const bool valid = ProcessIncomingJson(reinterpret_cast<const char*>(data), in_size, source, type);
+            std::lock_guard<std::mutex> guard(stats_mutex);
+            stats.packets_total++;
+            if(valid)
+            {
+                stats.packets_valid++;
+                stats.last_source = source;
+                stats.last_type = type;
+            }
+            else
+            {
+                stats.packets_error++;
+            }
+            return nullptr;
         }
-
-        std::string source;
-        std::string type;
-        bool valid = ProcessIncomingJson(buf.data(), (size_t)n, source, type);
-
-        std::lock_guard<std::mutex> guard(stats_mutex);
-        stats.packets_total++;
-        if(valid)
+        case RoomSampleFrameProtocol::kSdkRoomFrame:
+            if(wanted)
+            {
+                RoomSampleFrameDecoder::Apply(data, in_size);
+            }
+            return nullptr;
+        case RoomSampleFrameProtocol::kSdkGetRoomConfig:
         {
-            stats.packets_valid++;
-            stats.last_source = source;
-            stats.last_type = type;
+            /* Request: uint32 config id the mod has (0 = none). Reply: uint32 status, then the
+               config (ConfigHeader + LED texel indices) when it changed. */
+            std::uint32_t known_id = 0;
+            if(data && in_size >= sizeof(known_id))
+            {
+                std::memcpy(&known_id, data, sizeof(known_id));
+            }
+            std::vector<unsigned char> config;
+            std::uint32_t status = RoomSampleFrameProtocol::kSdkConfigOff;
+            if(wanted)
+            {
+                status = RoomSampleConfigPublisher::GetConfigForMod(known_id, config);
+            }
+            unsigned char* reply = new unsigned char[sizeof(status) + config.size()];
+            std::memcpy(reply, &status, sizeof(status));
+            if(!config.empty())
+            {
+                std::memcpy(reply + sizeof(status), config.data(), config.size());
+            }
+            if(size)
+            {
+                *size = (unsigned int)(sizeof(status) + config.size());
+            }
+            return reply;
         }
-        else
-        {
-            stats.packets_error++;
-        }
+        default:
+            return nullptr;
     }
 }
 
@@ -406,8 +249,6 @@ bool GameTelemetryBridge::ProcessIncomingJson(const char* data, size_t size, std
                 out_type = msg["type"].get<std::string>();
                 out_source = msg["source"].get<std::string>();
 
-                bool apply_room_sample_shm = false;
-
                 {
                 std::lock_guard<std::mutex> guard(stats_mutex);
                 telemetry.last_source = out_source;
@@ -430,15 +271,6 @@ bool GameTelemetryBridge::ProcessIncomingJson(const char* data, size_t size, std
                 {
                     ApplyHealthStateEvent(telemetry, msg);
                 }
-                else if(out_type == "room_sample_shm_notify")
-                {
-                    apply_room_sample_shm = true;
-                }
-                }
-
-                if(apply_room_sample_shm)
-                {
-                    RoomSampleFrameShmReader::TryApplyLatest();
                 }
                 return true;
             }
@@ -464,9 +296,9 @@ GameTelemetryBridge::TelemetrySnapshot GameTelemetryBridge::GetTelemetrySnapshot
     return telemetry;
 }
 
-void GameTelemetryBridge::ApplyRoomSampleShmFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
-                                                  std::vector<std::uint32_t> flats,
-                                                  std::vector<unsigned char> rgba)
+void GameTelemetryBridge::ApplyRoomSampleFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
+                                               std::vector<std::uint32_t> flats,
+                                               std::vector<unsigned char> rgba)
 {
     RoomSampleFrameProtocol::ConfigHeader cfg{};
     if(!RoomSampleConfigPublisher::GetLastPublishedConfig(cfg))

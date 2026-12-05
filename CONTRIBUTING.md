@@ -20,7 +20,7 @@ Contributions of all sizes are welcome, from bug reports to new effects and code
 | --- | -------------- |
 | [effects-engines.md](Documentation/effects-engines.md) | Adding or porting a look; touching an engine (Volume / Audio / Media / Shader Field / Patterns / Reactive / Ambilight / Game) |
 | [PluginSpatialMeasurement.md](Documentation/PluginSpatialMeasurement.md) | Changing layout math, mm ↔ grid units, reference points, LED placement |
-| [SpatialMeasurement.md](Documentation/SpatialMeasurement.md) | Changing the Minecraft / telemetry bridge (SHM, scale, mod mapping) |
+| [SpatialMeasurement.md](Documentation/SpatialMeasurement.md) | Changing the Minecraft / telemetry bridge (OpenRGB SDK link, scale, mod mapping) |
 | [effect-event-maker.md](Documentation/effect-event-maker.md) | Actions, Triggers, pack format, once / loop playback |
 | [content-library.md](Documentation/content-library.md) | Adding a content folder or changing where files load from |
 | [shader-conversion.md](Documentation/shader-conversion.md) | Porting a Shadertoy / strip / 3D shader |
@@ -148,8 +148,8 @@ These keep the LEDs at full rate while a game loads the GPU; follow them in new 
 
 ### Game integrations
 
-- Telemetry (localhost UDP for pose / vitals / damage) is separate from the RGBController protocol; still validate input, log with `LogManager` and keep it thread-safe.
-- Minecraft Room Ambilight reads a **sparse cubemap over SHM** from the Fabric mod in `integrations/minecraft/` (LED texels only). The mod fills it from six game pictures drawn around the player ([MinecraftSixView.md](Documentation/MinecraftSixView.md)). Treat the bridge as alpha: vanilla-shaped, modpacks largely untested.
+- Game mods reach the plugin through **OpenRGB's SDK server** (plugin-specific packets, `OnSDKCommand`), not a port or file of our own. `OnSDKCommand` runs on OpenRGB's SDK threads: validate input, log with `LogManager` and keep it thread-safe.
+- Minecraft Room Ambilight receives a **sparse cubemap** (LED texels only) from the Fabric mod in `integrations/minecraft/` (LED texels only). The mod fills it from six game pictures drawn around the player ([MinecraftSixView.md](Documentation/MinecraftSixView.md)). Treat the bridge as alpha: vanilla-shaped, modpacks largely untested.
 
 ## Before you open a pull request
 

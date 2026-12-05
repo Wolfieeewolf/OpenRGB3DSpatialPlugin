@@ -2,16 +2,11 @@
 
 package me.wolfi.openrgb;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 
-/** Reads plugin-published room grid config (Game/RoomSampleFrameProtocol.h). */
+/** The plugin's room config (Game/RoomSampleFrameProtocol.h ConfigHeader + LED texel indices). */
 final class RoomSampleConfigReader
 {
     static final int CONFIG_MAGIC = 0x52434647; // RCFG
@@ -70,76 +65,30 @@ final class RoomSampleConfigReader
         }
     }
 
-    private Path configPath;
-    private Config cached;
-    private int cachedSequence = Integer.MIN_VALUE;
-    private long cachedSize = -1L;
-    private long cachedMtime = -1L;
-
-    synchronized void ensurePath() throws IOException
+    private RoomSampleConfigReader()
     {
-        if(configPath == null)
-        {
-            configPath = OpenRGBShmPaths.resolveFile("openrgb_mc_room_config.shm");
-        }
     }
 
-    synchronized Config readLatest() throws IOException
+    /** The plugin's room config as it arrives through OpenRGB's SDK server (ConfigHeader, then the
+        LED texel indices). Null if it is not a valid config. */
+    static Config parse(byte[] bytes, int off, int len)
     {
-        ensurePath();
-        /* Called every client tick: one attribute read instead of three file-system calls. */
-        BasicFileAttributes attrs = null;
-        try
-        {
-            attrs = Files.readAttributes(configPath, BasicFileAttributes.class);
-        }
-        catch(NoSuchFileException e)
-        {
-            attrs = null;
-        }
-        if(attrs == null || !attrs.isRegularFile())
-        {
-            cached = null;
-            cachedSequence = Integer.MIN_VALUE;
-            cachedSize = -1L;
-            cachedMtime = -1L;
-            return null;
-        }
-
-        final long size = attrs.size();
-        final long mtime = attrs.lastModifiedTime().toMillis();
-        if(cached != null && size == cachedSize && mtime == cachedMtime)
-        {
-            return cached;
-        }
-
-        final byte[] bytes = Files.readAllBytes(configPath);
-        if(bytes.length < HEADER_BYTES)
+        if(bytes == null || len < HEADER_BYTES || off < 0 || off + len > bytes.length)
         {
             return null;
         }
-
-        ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        final ByteBuffer buffer = ByteBuffer.wrap(bytes, off, len).slice().order(ByteOrder.LITTLE_ENDIAN);
         final int magic = buffer.getInt();
         final short version = buffer.getShort();
         final short headerBytes = buffer.getShort();
-        final int sequence = buffer.getInt();
-        if(magic != CONFIG_MAGIC || version != VERSION || headerBytes != HEADER_BYTES || (sequence & 1) != 0)
+        buffer.getInt(); /* sequence */
+        if(magic != CONFIG_MAGIC || version != VERSION || headerBytes != HEADER_BYTES)
         {
             return null;
         }
 
-        /* The plugin always writes sequence 2 once a write is complete, and a checkbox does not change
-           the file size: the config id (a hash of everything) tells whether anything changed. */
-        final int configId = buffer.getInt();
-        if(cached != null && sequence == cachedSequence && size == cachedSize && configId == cached.configId)
-        {
-            cachedMtime = mtime;
-            return cached;
-        }
-
         final Config cfg = new Config();
-        cfg.configId = configId;
+        cfg.configId = buffer.getInt();
         cfg.flags = buffer.getInt();
         cfg.sizeX = buffer.getInt();
         cfg.sizeY = buffer.getInt();
@@ -149,21 +98,19 @@ final class RoomSampleConfigReader
         // Heading (Facing: toward a display); then 3 unused floats, target_cells; reserved starts @ 92.
         final float heading = buffer.getFloat();
         cfg.headingDeg = Float.isFinite(heading) ? heading : 0.0f;
-        cfg.options = ByteBuffer.wrap(bytes, OPTIONS_OFFSET, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
-        final int svs = ByteBuffer.wrap(bytes, SIX_VIEW_SIZE_OFFSET, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        cfg.options = buffer.getInt(OPTIONS_OFFSET);
+        final int svs = buffer.getInt(SIX_VIEW_SIZE_OFFSET);
         cfg.sixViewSize = svs <= 0 ? 128 : Math.max(32, Math.min(2048, svs));
-        final int svr = ByteBuffer.wrap(bytes, SIX_VIEW_READ_OFFSET, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        final int svr = buffer.getInt(SIX_VIEW_READ_OFFSET);
         cfg.sixViewRead = svr <= 0 ? 256 : Math.max(16, Math.min(2048, svr));
 
-        if((cfg.flags & FLAG_IMPORTANT_CELLS) != 0 && bytes.length > HEADER_BYTES)
+        if((cfg.flags & FLAG_IMPORTANT_CELLS) != 0 && len > HEADER_BYTES)
         {
-            int importantCount = ByteBuffer.wrap(bytes, IMPORTANT_COUNT_OFFSET, 4)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                    .getInt();
-            final int countFromFile = (bytes.length - HEADER_BYTES) / 4;
-            if(importantCount <= 0 || importantCount > MAX_IMPORTANT_CELLS || importantCount > countFromFile)
+            int importantCount = buffer.getInt(IMPORTANT_COUNT_OFFSET);
+            final int countInData = (len - HEADER_BYTES) / 4;
+            if(importantCount <= 0 || importantCount > MAX_IMPORTANT_CELLS || importantCount > countInData)
             {
-                importantCount = Math.min(MAX_IMPORTANT_CELLS, countFromFile);
+                importantCount = Math.min(MAX_IMPORTANT_CELLS, countInData);
             }
             if(importantCount > 0)
             {
@@ -182,10 +129,6 @@ final class RoomSampleConfigReader
                 cfg.importantFlatIndices = wrote == importantCount ? indices : Arrays.copyOf(indices, wrote);
             }
         }
-        cached = cfg;
-        cachedSequence = sequence;
-        cachedSize = size;
-        cachedMtime = mtime;
         return cfg;
     }
 }

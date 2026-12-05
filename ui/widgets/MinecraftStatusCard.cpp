@@ -101,6 +101,15 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     lights_->setWordWrap(true);
     v->addWidget(lights_);
 
+    sdk_hint_ = new QLabel(tr("The mod connects through OpenRGB's SDK server (port 6742 on this computer). "
+                              "If nothing arrives, open OpenRGB's SDK Server tab and press Start Server, "
+                              "or start OpenRGB with --server."),
+                           card);
+    sdk_hint_->setWordWrap(true);
+    PluginUiApplyMutedSecondaryLabel(sdk_hint_);
+    sdk_hint_->setVisible(false);
+    v->addWidget(sdk_hint_);
+
     v->addWidget(StatRow(card, tr("Health"), QColor(220, 60, 60), &health_, &health_text_));
     v->addWidget(StatRow(card, tr("Hunger"), QColor(220, 150, 60), &hunger_, &hunger_text_));
     air_row_ = StatRow(card, tr("Air"), QColor(80, 160, 230), &air_, &air_text_);
@@ -225,7 +234,8 @@ void MinecraftStatusCard::refresh()
     }
     title_->setText(link == 1 ? tr("Minecraft — in game") : link == 2 ? tr("Minecraft — not sending")
                                                                           : tr("Minecraft — waiting for the mod"));
-    lights_->setText(Dot(telemetry_fresh, tr("Mod link"), tr("Vitals and position over UDP 127.0.0.1:9876")) +
+    sdk_hint_->setVisible(link == 0);
+    lights_->setText(Dot(telemetry_fresh, tr("Mod link"), tr("Vitals and position through OpenRGB's SDK server")) +
                      QStringLiteral("&nbsp;&nbsp;&nbsp;") +
                      Dot(room_fresh, tr("Room Ambilight"), tr("Room Ambilight frames from the mod")) +
                      QStringLiteral("&nbsp;&nbsp;&nbsp;") +

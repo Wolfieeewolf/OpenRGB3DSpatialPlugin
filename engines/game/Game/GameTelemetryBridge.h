@@ -5,8 +5,6 @@
 
 #include <mutex>
 #include <string>
-#include <atomic>
-#include <thread>
 #include <vector>
 #include <cstdint>
 
@@ -14,9 +12,8 @@
 
 #include <memory>
 
-class OpenRGBPluginAPIInterface;
-
-// UDP telemetry pose contract (type "player_pose"):
+// The Minecraft mod reaches the plugin through OpenRGB's SDK server (plugin-specific packets,
+// RoomSampleFrameProtocol::SdkPacket). Telemetry pose contract (JSON type "player_pose"):
 //   x,y,z     — player eye position in the game's native GameWorld space (not feet).
 //   fx,fy,fz  — unit look / forward vector in the same space.
 //   ux,uy,uz  — unit up vector in the same space (omit only if world Y is always up).
@@ -87,16 +84,14 @@ public:
         unsigned long long last_event_ms = 0;
     };
 
-    GameTelemetryBridge();
-    ~GameTelemetryBridge();
-
-    bool Register(OpenRGBPluginAPIInterface* rm);
-    void Unregister(OpenRGBPluginAPIInterface* rm);
-
-    /** Listen to the game (UDP vitals + the shared-memory frame reader) only while a game effect
-     *  is in the stack: they used to run from plugin load, polling forever without a game.
-     *  Window thread; stopping joins the listener (up to ~250 ms). */
+    /** Take the game's data only while a game effect is in the stack (otherwise the mod's
+     *  packets are dropped and it is told Room Ambilight is off, so it draws no pictures). */
     static void SetWanted(bool wanted);
+
+    /** OpenRGB's SDK server hands the mod's plugin-specific packets here (OpenRGB3DSpatialPlugin::
+     *  OnSDKCommand, on the server's client threads). Returns a reply allocated with new[] (OpenRGB
+     *  sends and frees it) or nullptr for no reply; *size is the reply size. */
+    static unsigned char* HandleSdkCommand(unsigned int pkt_id, const unsigned char* data, unsigned int* size);
 
     static void GetStats(unsigned int& packets_total,
                          unsigned int& packets_valid,
@@ -105,16 +100,16 @@ public:
                          std::string& last_type);
     static TelemetrySnapshot GetTelemetrySnapshot();
 
-    static void ApplyRoomSampleShmFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
-                                        std::vector<std::uint32_t> flats,
-                                        std::vector<unsigned char> rgba);
+    static void ApplyRoomSampleFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
+                                     std::vector<std::uint32_t> flats,
+                                     std::vector<unsigned char> rgba);
 
     /** Live counters for the status panel (rates are worked out from two readings). */
     struct LiveRates
     {
         std::uint64_t room_frames = 0;       /* Room Ambilight frames received from the mod */
         std::uint64_t led_frames = 0;        /* times the effect stack pushed colours to the devices */
-        long long room_delay_ms = -1;        /* newest frame: mod wrote it -> plugin read it (-1 = unknown) */
+        long long room_delay_ms = -1;        /* newest frame: mod sent it -> plugin has it (-1 = unknown) */
         unsigned long long room_last_ms = 0; /* steady clock when the newest frame arrived */
         double led_frame_ms = 0.0;           /* average time one effect-stack update takes */
         /* From the mod, in every frame (0 = not reported): */
@@ -128,14 +123,7 @@ public:
     static LiveRates GetLiveRates();
 
 private:
-    void StartUdpListener();
-    void StopUdpListener();
-    void UdpListenLoop();
     static bool ProcessIncomingJson(const char* data, size_t size, std::string& out_source, std::string& out_type);
-
-    std::atomic<bool> udp_running;
-    std::thread udp_thread;
-    int udp_socket_fd;
 
     struct Stats
     {

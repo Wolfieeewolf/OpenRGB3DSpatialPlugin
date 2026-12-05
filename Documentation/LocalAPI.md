@@ -1,13 +1,13 @@
 # Local API (for integrations)
 
-How companion apps talk to the OpenRGB 3D Spatial plugin on the same computer. Everything here
-listens on **127.0.0.1 only**; nothing is reachable from the network.
+How companion apps talk to the OpenRGB 3D Spatial plugin on the same computer. The plugin's
+own listener (Movie Sync) is on **127.0.0.1 only**. Game mods go through OpenRGB's SDK server,
+which OpenRGB runs and configures.
 
 | Channel | Address | Used by | Plugin side |
 |---|---|---|---|
 | Movie Sync Script API (HTTP + JSON) | `127.0.0.1:27180` | VLC cue script, Movie Sync browser extension | `engines/movie-sync/MovieSyncListener.cpp` |
-| Game telemetry (UDP + JSON) | `127.0.0.1:9876` | Minecraft Fabric mod | `engines/game/Game/GameTelemetryBridge.cpp` |
-| Room Ambilight samples (shared memory) | named shared memory | Minecraft Fabric mod | see [SpatialMeasurement.md §5](SpatialMeasurement.md) |
+| Game telemetry and Room Ambilight (OpenRGB SDK, plugin packets) | OpenRGB's SDK server, default `127.0.0.1:6742` | Minecraft Fabric mod | `OnSDKCommand` → `engines/game/Game/GameTelemetryBridge.cpp` |
 
 Change a message here and in its sender in the same commit (they live in this repository for
 that reason: `integrations/browser-extension`, `integrations/minecraft`).
@@ -118,9 +118,25 @@ Cue files for streams and how they are matched: [browser extension README](../in
 
 ---
 
-## 2. Game telemetry — UDP `127.0.0.1:9876`
+## 2. Game link — OpenRGB SDK plugin packets
 
-One JSON object per datagram. Every message has:
+The mod is an OpenRGB SDK client (OpenRGB's `NetworkProtocol.h`): it connects to OpenRGB's SDK
+server (started in OpenRGB's **SDK Server** tab, or with `--server`), sends
+`REQUEST_PROTOCOL_VERSION` and `SET_CLIENT_NAME`, finds this plugin by name
+(`OpenRGB 3D Spatial LED Control`) in `PLUGINMANAGER_GET_PLUGIN_LIST`, then sends
+`PLUGINMANAGER_PLUGIN_SPECIFIC` packets with the plugin's index as the packet device id. OpenRGB
+passes them to the plugin's `OnSDKCommand`. Plugin packet ids (`kSdk*` in
+`engines/game/Game/RoomSampleFrameProtocol.h`):
+
+| Id | Data | Reply |
+|---|---|---|
+| 1 | one telemetry JSON object (below) | none |
+| 2 | one Room Ambilight frame: `FrameHeader` + sparse LED texels | none |
+| 3 | uint32: the config id the mod has (0 = none) | uint32 status: 0 off (draw no pictures), 1 unchanged, 2 followed by the config (`ConfigHeader` + LED texel indices) |
+
+While no game effect is in the stack the plugin drops packets 1 and 2 and answers 3 with "off".
+
+Telemetry JSON. Every message has:
 
 ```json
 { "version": 1, "type": "player_pose", "timestamp_ms": 1795789115857, "source": "minecraft" }
@@ -133,9 +149,8 @@ Messages with another `version`, or missing one of those fields, are ignored.
 | `player_pose` | `x`, `y`, `z` (position), `fx`, `fy`, `fz` (forward), `ux`, `uy`, `uz` (up), optional `blocks_per_m` |
 | `health_state` | `health`, `health_max`, `hp_per_heart`, optional `hearts`, `hearts_max`; `hunger`, `hunger_max`; `air`, `air_max`; `item_durability_valid`, `item_durability`, `item_durability_max` |
 | `damage_event` | `amount`, `dir_x`, `dir_y`, `dir_z` (where the hit came from) |
-| `room_sample_shm_notify` | a new Room Ambilight frame is in shared memory |
 
-Room Ambilight config (plugin → mod, the config file's 128-byte header; layout in
+Room Ambilight config (plugin → mod, the 128-byte `ConfigHeader`; layout in
 `engines/game/Game/RoomSampleFrameProtocol.h`): besides the room box, origin and scale it
 carries `heading_offset_deg` (Facing) and, in the reserved bytes, the LED texel count
 (reserved[0..3]), option bits (reserved[8..11], `kOptSixView` = 2), picture size
@@ -143,7 +158,7 @@ carries `heading_offset_deg` (Facing) and, in the reserved bytes, the LED texel 
 unused. Each LED frame's header carries live stats in reserved[0..11]: game fps, pictures per
 second, ms per picture ×100, picture size (uint16 each) and read-back KB/s (uint32).
 
-Units, coordinate spaces and the Room Ambilight shared-memory layout:
+Units, coordinate spaces and the Room Ambilight frame layout:
 [SpatialMeasurement.md](SpatialMeasurement.md).
 
 ---

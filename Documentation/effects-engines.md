@@ -161,7 +161,7 @@ Content: `movie-sync/effects/`. VLC: sidecars beside the video. Streaming: cue f
 
 ## Game engine
 
-Minecraft under library category **Game**. Bridge mod sources: `integrations/minecraft/` (jar goes in Minecraft’s mods folder). Room Ambilight colours come from six game pictures the mod draws around the player ([MinecraftSixView.md](MinecraftSixView.md)); vitals arrive over UDP ([SpatialMeasurement.md](SpatialMeasurement.md)).
+Minecraft under library category **Game**. Bridge mod sources: `integrations/minecraft/` (jar goes in Minecraft’s mods folder). Room Ambilight colours come from six game pictures the mod draws around the player ([MinecraftSixView.md](MinecraftSixView.md)); vitals and colours arrive through OpenRGB's SDK server ([LocalAPI.md](LocalAPI.md) §2).
 
 **Spatial Anchor:** Minecraft sub-effects use `GetEffectOriginGrid` and follow the stack hub every LED frame.
 
