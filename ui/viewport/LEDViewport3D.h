@@ -125,6 +125,15 @@ public:
         update();
     }
     void ResetCameraToDefault();
+    /** Grid units changed size (grid scale): keep the same view of the room. */
+    void ScaleCameraUnits(float factor)
+    {
+        camera_distance *= factor;
+        camera_target_x *= factor;
+        camera_target_y *= factor;
+        camera_target_z *= factor;
+        update();
+    }
     static void DefaultCamera(float& distance, float& yaw, float& pitch,
                               float& target_x, float& target_y, float& target_z);
     float ledPreviewPointSizeGl() const;

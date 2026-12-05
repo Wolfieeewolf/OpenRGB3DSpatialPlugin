@@ -651,6 +651,7 @@ public:
     {
         effect_volume_world_origin_valid_ = false;
     }
+    Vector3D GetVolumeWorldOrigin() const { return effect_volume_world_origin_; }
     bool HasVolumeWorldOrigin() const
     {
         return effect_volume_tools_unlocked && effect_volume_world_origin_valid_;

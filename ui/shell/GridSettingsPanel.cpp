@@ -31,7 +31,7 @@ GridSettingsPanel::GridSettingsPanel(QWidget* parent)
     StackDoubleSpinOverThinSlider(ui->roomWidthSpin);
     StackDoubleSpinOverThinSlider(ui->roomHeightSpin);
     StackDoubleSpinOverThinSlider(ui->roomDepthSpin);
-    /* Grid scale rescales the whole room: a typed value, never a slider you can brush. */
+    StackDoubleSpinOverThinSlider(ui->gridScaleSpin);
     AlignGridCaptionColumn(ui->settingsLayout, /*caption_col*/ 0, /*min_floor*/ 130);
 }
 
@@ -54,7 +54,6 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->gridScaleSpin->setValue(tab->grid_scale_mm);
     ui->gridScaleSpin->setSuffix(" mm/unit");
     ui->gridScaleSpin->setKeyboardTracking(false);    /* apply when typing is done, not per digit */
-    ui->gridScaleSpin->setFocusPolicy(Qt::StrongFocus); /* the wheel only changes it once clicked into */
     ui->gridScaleSpin->setToolTip(
         "One grid unit = this many mm. Positions × scale = real size "
         "(e.g. scale 10 → 10 mm per unit).");
@@ -286,7 +285,56 @@ void GridSettingsPanel::onGridScaleChanged(double value)
     {
         return;
     }
-    host_tab_->grid_scale_mm = (float)value;
+    /* Positions are kept in grid units. Convert them so nothing moves in the real room: only the
+       grid gets finer or coarser. The room, LED spacing and object sizes are in mm and follow. */
+    const float old_scale = host_tab_->grid_scale_mm;
+    const float new_scale = std::max(0.1f, (float)value);
+    if(old_scale > 0.0f && std::fabs(old_scale - new_scale) > 1e-6f)
+    {
+        const float k = old_scale / new_scale;
+        auto scaled = [k](const Vector3D& p) { return Vector3D{p.x * k, p.y * k, p.z * k}; };
+        for(const std::unique_ptr<ControllerTransform>& t : host_tab_->controller_transforms)
+        {
+            if(t)
+            {
+                t->transform.position = scaled(t->transform.position);
+            }
+        }
+        for(const std::unique_ptr<VirtualReferencePoint3D>& r : host_tab_->reference_points)
+        {
+            if(r)
+            {
+                r->SetPosition(scaled(r->GetPosition()));
+            }
+        }
+        for(const std::unique_ptr<DisplayPlane3D>& d : host_tab_->display_planes)
+        {
+            if(d)
+            {
+                d->GetTransform().position = scaled(d->GetTransform().position);
+            }
+        }
+        for(const std::unique_ptr<SceneProp3D>& s : host_tab_->scene_props_)
+        {
+            if(s)
+            {
+                s->GetTransform().position = scaled(s->GetTransform().position);
+            }
+        }
+        for(const std::unique_ptr<EffectInstance3D>& inst : host_tab_->effect_stack)
+        {
+            if(inst && inst->effect && inst->effect->HasVolumeWorldOrigin())
+            {
+                const Vector3D o = scaled(inst->effect->GetVolumeWorldOrigin());
+                inst->effect->SetVolumeWorldOrigin(o.x, o.y, o.z);
+            }
+        }
+        if(host_tab_->viewport)
+        {
+            host_tab_->viewport->ScaleCameraUnits(k);
+        }
+    }
+    host_tab_->grid_scale_mm = new_scale;
     if(host_tab_->viewport)
     {
         host_tab_->viewport->SetGridScaleMM(host_tab_->grid_scale_mm);
@@ -302,8 +350,13 @@ void GridSettingsPanel::onGridScaleChanged(double value)
     if(host_tab_->viewport)
     {
         host_tab_->viewport->SetControllerTransforms(&host_tab_->controller_transforms);
+        host_tab_->viewport->UpdateGizmoPosition();
         host_tab_->viewport->update();
     }
+    host_tab_->NotifyDisplayPlaneChanged();
+    host_tab_->NotifyScenePropChanged();
+    host_tab_->SyncSpatialLightingSceneForUi();
+    host_tab_->RefreshRoomGridOverlayPreview();
 }
 
 void GridSettingsPanel::onRoomGridOverlayToggled(bool checked)
