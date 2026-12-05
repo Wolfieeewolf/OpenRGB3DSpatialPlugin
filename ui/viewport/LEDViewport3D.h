@@ -355,6 +355,7 @@ private:
     int                                     room_grid_overlay_last_ny;
     int                                     room_grid_overlay_last_nz;
     int                                     room_grid_overlay_last_step;
+    float                                   room_grid_overlay_last_ext_[6] = {}; /* extents the lattice was built for */
     bool                                    room_grid_overlay_use_bounds;
     float                                   room_grid_overlay_min_x, room_grid_overlay_max_x;
     float                                   room_grid_overlay_min_y, room_grid_overlay_max_y;
@@ -365,9 +366,19 @@ private:
         int width = 0;
         int height = 0;
     };
-    std::map<std::string, GLuint>           display_plane_textures;
+    /* Three textures per screen, used in turn (like the overlay textures): a new screen frame
+       never goes into the texture the GPU may still be drawing from. */
+    static constexpr int kDisplayPlaneTexTurns = 3;
+    struct DisplayPlaneTexSet
+    {
+        GLuint tex[kDisplayPlaneTexTurns] = {};
+        int width[kDisplayPlaneTexTurns] = {};
+        int height[kDisplayPlaneTexTurns] = {};
+        int turn = 0;
+    };
+    void deleteDisplayPlaneTexSet(DisplayPlaneTexSet& set);
+    std::map<std::string, DisplayPlaneTexSet> display_plane_textures;
     std::map<std::string, DisplayPlaneTexUploadState> display_plane_tex_upload_state;
-    std::map<std::string, bool>             display_plane_tex_params_set;
     QTimer*                                 screen_preview_refresh_timer;
     std::function<void()>                   screen_preview_tick_cb;
 
@@ -416,10 +427,14 @@ private:
     int   room_grid_overlay_mode_ = 0;
     float real_light_reach_mm_ = 600.0f;
     float room_exposure_ = 1.0f;
-    unsigned int real_light_tex_ = 0;
+    /* Three light textures used in turn (like the overlay textures): a refill never goes into
+       the one the GPU may still be drawing from. */
+    static constexpr int kRealLightTexTurns = 3;
+    unsigned int real_light_tex_[kRealLightTexTurns] = {};
+    int real_light_tex_rows_[kRealLightTexTurns] = {};
+    int real_light_turn_ = 0;
     std::vector<float> real_light_texels_;
-    std::vector<float> real_light_uploaded_; /* what real_light_tex_ holds now */
-    int real_light_tex_rows_ = 0;
+    std::vector<float> real_light_uploaded_; /* what real_light_tex_[real_light_turn_] holds */
     /** Cluster every lit LED into at most a few hundred lights; returns the light count. */
     int buildRealLightTexels(float reach_units);
     /** Real light pass over the room-grid points (room_grid_overlay_batch_ already uploaded). */
@@ -435,7 +450,12 @@ private:
         int h = 0;
         unsigned int internal_format = 0;
     };
+    /* Three textures per slot, used in turn (slot * kOverlayTexTurns + turn): an upload never
+       goes into the texture the GPU may still be drawing from, which made the driver wait for
+       the GPU (tens of ms per redraw while a game keeps it busy). */
+    static constexpr size_t              kOverlayTexTurns = 3;
     std::vector<OverlayTexSlot>          overlay_tex_pool_;
+    size_t                               overlay_tex_turn_ = 0;
     std::vector<GpuRoomGridOverlayLayer> pending_overlay_layers_;
     bool                                 overlay_layers_dirty_ = false;
     GlProgram gl_prog_textured_unlit_;

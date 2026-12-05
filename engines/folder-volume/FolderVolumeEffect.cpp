@@ -915,7 +915,6 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
                 }), audio_pulses.end());
         }
 
-        Vector3D origin = GetEffectOriginGrid(grid);
         float vh_x = 1.0f, vh_y = 1.0f, vh_z = 1.0f;
         GetVolumeHalfExtents(grid, vh_x, vh_y, vh_z);
         const EffectGridAxisHalfExtents extents{vh_x, vh_y, vh_z};

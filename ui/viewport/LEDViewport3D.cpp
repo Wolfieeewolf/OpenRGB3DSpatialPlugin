@@ -134,11 +134,9 @@ LEDViewport3D::~LEDViewport3D()
     if(ensureGlCurrent())
     {
         destroyViewportGlResources();
-        for(std::map<std::string, GLuint>::iterator it = display_plane_textures.begin();
-            it != display_plane_textures.end();
-            ++it)
+        for(std::pair<const std::string, DisplayPlaneTexSet>& entry : display_plane_textures)
         {
-            glDeleteTextures(1, &it->second);
+            deleteDisplayPlaneTexSet(entry.second);
         }
         doneCurrent();
     }
@@ -885,13 +883,16 @@ void LEDViewport3D::destroyViewportGlResources()
     gl_prog_textured_unlit_.Destroy();
     gl_prog_volume_atlas_point_.Destroy();
     gl_prog_real_light_point_.Destroy();
-    if(real_light_tex_ != 0)
+    for(int t = 0; t < kRealLightTexTurns; t++)
     {
-        GLuint id = real_light_tex_;
-        glDeleteTextures(1, &id);
-        real_light_tex_ = 0;
+        if(real_light_tex_[t] != 0)
+        {
+            GLuint id = real_light_tex_[t];
+            glDeleteTextures(1, &id);
+            real_light_tex_[t] = 0;
+        }
+        real_light_tex_rows_[t] = 0;
     }
-    real_light_tex_rows_ = 0;
     real_light_uploaded_.clear();
     viewport_shader_programs_ok_ = false;
 }
@@ -900,8 +901,11 @@ void LEDViewport3D::abandonViewportGlHandles()
 {
     /* Context is going away — drop IDs without glDelete. */
     overlay_tex_pool_.clear();
-    real_light_tex_ = 0;
-    real_light_tex_rows_ = 0;
+    for(int t = 0; t < kRealLightTexTurns; t++)
+    {
+        real_light_tex_[t] = 0;
+        real_light_tex_rows_[t] = 0;
+    }
     real_light_uploaded_.clear();
     gpu_room_grid_overlay_layers_.clear();
     pending_overlay_layers_.clear();
@@ -942,7 +946,6 @@ void LEDViewport3D::abandonViewportGlHandles()
     room_boundary_cached_max_z_ = -1.0f;
     display_plane_textures.clear();
     display_plane_tex_upload_state.clear();
-    display_plane_tex_params_set.clear();
     gl_prog_unlit_color_.Destroy();
     gl_prog_unlit_point_.Destroy();
     gl_prog_textured_unlit_.Destroy();

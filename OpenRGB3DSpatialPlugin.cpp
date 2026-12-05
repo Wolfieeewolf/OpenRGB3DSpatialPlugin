@@ -179,8 +179,11 @@ void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)
 void OpenRGB3DSpatialPlugin::ResourceManagerUpdated(unsigned int update_reason)
 {
     /* OpenRGB's rule: release controllers on DETECTION_STARTED (they may be freed after).
-       The LED sender threads stop here and start again once the scene has the new devices. */
-    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_STARTED)
+       DEVICE_LIST_UPDATED too: when a device is unplugged (or drops off USB) OpenRGB signals it
+       and then deletes that controller at once, with no rescan around it. The LED sender threads
+       stop here (before the delete) and start again once the scene has the new devices. */
+    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_STARTED
+       || update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED)
     {
         DeviceLedSender::Pause();
     }

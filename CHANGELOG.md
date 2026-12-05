@@ -20,7 +20,7 @@
   photosensitive looks while a marked title plays.
 - **Lights delay** for TVs and Bluetooth audio that lag (or slow LED devices).
 
-### Minecraft (mod 0.12.0, Minecraft 26.3)
+### Minecraft (mod 0.12.1, Minecraft 26.3)
 - **Through OpenRGB's SDK server:** the mod is an OpenRGB SDK client (OpenRGB's own network
   protocol, port 6742) and OpenRGB hands its packets to the plugin. Replaces the plugin's own
   UDP port 9876, the shared-memory frame file and the config file. Start the server in
@@ -45,6 +45,9 @@ minimised and 40 or more with it open.
   device busy with a hardware write no longer holds up the effect loop or the other devices.
   Only changed LEDs are sent, everything again once a second. Effects, Actions, Triggers and
   Movie Sync all send this way.
+- **3D view room grid overlay:** the point lattice (up to 70k points) is rebuilt only when the
+  room bounds change, not on every effect frame; that rebuild held the LEDs at 12-15 a second
+  with the 3D view open.
 - **GPU read-backs never wait:** Volume and Shader Field LED colours come back through fenced
   buffers; while the GPU is busy the LEDs keep the newest finished result for a frame or two.
   The Volume colour finish runs on the GPU right after the colour pass (one read-back, not
@@ -67,6 +70,12 @@ minimised and 40 or more with it open.
   regular devices), with sensible defaults per device type.
 
 ### Fixes
+- OpenRGB could crash when a device dropped off USB or was unplugged while effects ran (seen with
+  a Logitech G560): OpenRGB deletes that device straight away, and the plugin's LED sender still
+  used it. The plugin now lets go of every device as soon as OpenRGB reports the list changed.
+- Minecraft mod 0.12.1: with Room Ambilight on, the world could stay lit like night under a day
+  sky (e.g. after sleeping). The mod's extra view used up the game's lightmap refresh; it no longer
+  does, so the game looks exactly as without the mod.
 - Plugging in or removing a device while effects run could crash OpenRGB: nothing touches a
   device from the start of OpenRGB's rescan until the new list is in place.
 - Action field, particle and ribbon clips could show another device's (or lane's) colours.

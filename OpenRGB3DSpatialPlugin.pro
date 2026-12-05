@@ -181,6 +181,7 @@ HEADERS += \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
     engines/game/Game/RoomSampleFrameDecoder.h \
+    shared/utils/TempTimingProbe.h \
     engines/game/Game/RoomSampleConfigPublisher.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
     shared/SpatialSamplers/SpatialLayerCore.h \
@@ -401,6 +402,7 @@ SOURCES += \
     ui/widgets/MinecraftStatusCard.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/RoomSampleFrameDecoder.cpp \
+    shared/utils/TempTimingProbe.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
     shared/SpatialSamplers/RoomSampleMapping.cpp \

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include <set>
 #include <cmath>
 #include <algorithm>
@@ -146,6 +147,9 @@ int RoomGridOverlaySampleCellIndex(int sample_index, int sample_count, int cell_
 }
 } // namespace
 
+/* Called on every effect frame. The lattice keeps the extents it was built for and is rebuilt
+   only when they differ (DrawRoomGridOverlay): invalidating it here rebuilt and re-uploaded up to
+   70k points on every redraw, ~45 ms per frame while a game kept the GPU busy. */
 void LEDViewport3D::SetRoomGridOverlayBounds(float min_x, float max_x, float min_y, float max_y, float min_z, float max_z)
 {
     room_grid_overlay_use_bounds = true;
@@ -155,19 +159,11 @@ void LEDViewport3D::SetRoomGridOverlayBounds(float min_x, float max_x, float min
     room_grid_overlay_max_y = max_y;
     room_grid_overlay_min_z = min_z;
     room_grid_overlay_max_z = max_z;
-    room_grid_overlay_last_nx = -1;
-    room_grid_overlay_last_ny = -1;
-    room_grid_overlay_last_nz = -1;
-    room_grid_overlay_last_step = -1;
 }
 
 void LEDViewport3D::ClearRoomGridOverlayBounds()
 {
     room_grid_overlay_use_bounds = false;
-    room_grid_overlay_last_nx = -1;
-    room_grid_overlay_last_ny = -1;
-    room_grid_overlay_last_nz = -1;
-    room_grid_overlay_last_step = -1;
 }
 
 void LEDViewport3D::SetRoomGridStep(int step)
@@ -305,18 +301,21 @@ void LEDViewport3D::releaseOwnedOverlayAtlasTextures()
     overlay_tex_pool_.clear();
 }
 
-/* Our own overlay textures are kept and refilled in place (glTexSubImage2D when the size and
-   format match). Creating and deleting them on every effect frame made the driver allocate,
-   and wait on textures the GPU was still reading, while a game kept the GPU busy. */
+/* Our own overlay textures are kept and refilled (glTexSubImage2D when the size and format
+   match), three per slot in turn so a refill never targets a texture the GPU may still read.
+   Creating and deleting them on every effect frame made the driver allocate, and refilling the
+   one in use made it wait for the GPU, while a game kept the GPU busy. */
 unsigned int LEDViewport3D::fillOverlayTexture(size_t& slot_index, int w, int h, unsigned int internal_format,
                                                unsigned int format, unsigned int type, const void* data,
                                                int filter, int unpack_alignment)
 {
-    if(slot_index >= overlay_tex_pool_.size())
+    const size_t pool_index = slot_index * kOverlayTexTurns + overlay_tex_turn_;
+    slot_index++;
+    if(pool_index >= overlay_tex_pool_.size())
     {
-        overlay_tex_pool_.resize(slot_index + 1u);
+        overlay_tex_pool_.resize((slot_index) * kOverlayTexTurns);
     }
-    OverlayTexSlot& slot = overlay_tex_pool_[slot_index++];
+    OverlayTexSlot& slot = overlay_tex_pool_[pool_index];
     if(slot.id == 0)
     {
         GLuint id = 0;
@@ -385,6 +384,7 @@ void LEDViewport3D::applyPendingOverlayLayers()
     std::vector<GpuRoomGridOverlayLayer> layers = std::move(pending_overlay_layers_);
     pending_overlay_layers_.clear();
     size_t slot_index = 0;
+    overlay_tex_turn_ = (overlay_tex_turn_ + 1) % kOverlayTexTurns; /* next set of textures */
 
     /* Prefer same-frame pool_src_tex (durable SpatialOverlayHandoff). Borrow the share-group
        name as atlas_tex — do not blit or own it. atlas_rgba only when the pool was cold. */
@@ -515,7 +515,10 @@ void LEDViewport3D::DrawRoomGridOverlay()
     {
         return;
     }
-    applyPendingOverlayLayers();
+    {
+        TempTiming::PartScope probe(11); /* TEMP-PROFILE: overlay uploads */
+        applyPendingOverlayLayers();
+    }
 
     const bool have_effect_layers = !gpu_room_grid_overlay_layers_.empty()
                                     && gl_prog_volume_atlas_point_.IsValid();
@@ -536,11 +539,15 @@ void LEDViewport3D::DrawRoomGridOverlay()
         return;
     }
 
+    float ext[6] = {};
+    getRoomGridOverlayExtents(ext[0], ext[1], ext[2], ext[3], ext[4], ext[5]);
     const bool layout_changed = room_grid_overlay_positions.size() != (3u * count) ||
                                 room_grid_overlay_last_nx != nx || room_grid_overlay_last_ny != ny ||
-                                room_grid_overlay_last_nz != nz || room_grid_overlay_last_step != room_grid_step;
+                                room_grid_overlay_last_nz != nz || room_grid_overlay_last_step != room_grid_step ||
+                                std::memcmp(ext, room_grid_overlay_last_ext_, sizeof(ext)) != 0;
     if(layout_changed)
     {
+        std::memcpy(room_grid_overlay_last_ext_, ext, sizeof(ext));
         room_grid_overlay_last_nx = nx;
         room_grid_overlay_last_ny = ny;
         room_grid_overlay_last_nz = nz;
@@ -770,7 +777,10 @@ void LEDViewport3D::DrawRoomGridOverlay()
         }
     }
 
-    room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
+    {
+        TempTiming::PartScope probe(12); /* TEMP-PROFILE: overlay point draw */
+        room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
+    }
     gl_prog_volume_atlas_point_.Unbind();
     for(int i = 0; i < GpuRoomGridOverlayLayer::kMaxLayers; ++i)
     {
@@ -845,11 +855,11 @@ void LEDViewport3D::DrawDisplayPlanes()
 
             if(!source_id.empty())
             {
-                std::map<std::string, GLuint>::iterator texture_it = display_plane_textures.find(source_id);
+                std::map<std::string, DisplayPlaneTexSet>::iterator texture_it = display_plane_textures.find(source_id);
                 if(texture_it != display_plane_textures.end())
                 {
-                    texture_id = texture_it->second;
-                    has_texture = true;
+                    texture_id = texture_it->second.tex[texture_it->second.turn];
+                    has_texture = texture_id != 0;
                 }
             }
 
@@ -934,23 +944,26 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
             continue;
         }
 
-        GLuint texture_id = 0;
-        std::map<std::string, GLuint>::iterator texture_it = display_plane_textures.find(source_id);
-        const bool created_texture = (texture_it == display_plane_textures.end());
+        /* Fill the next texture in turn, never the one the last redraw drew from. */
+        DisplayPlaneTexSet& set = display_plane_textures[source_id];
+        set.turn = (set.turn + 1) % kDisplayPlaneTexTurns;
+        GLuint& texture_id = set.tex[set.turn];
+        const bool created_texture = (texture_id == 0);
         if(created_texture)
         {
             glGenTextures(1, &texture_id);
-            display_plane_textures[source_id] = texture_id;
-        }
-        else
-        {
-            texture_id = texture_it->second;
         }
 
         glBindTexture(GL_TEXTURE_2D, texture_id);
+        if(created_texture)
+        {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        const bool same_size = (up.width == frame->width && up.height == frame->height && !created_texture);
-        if(same_size)
+        if(!created_texture && set.width[set.turn] == frame->width && set.height[set.turn] == frame->height)
         {
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, frame->width, frame->height,
                             GL_RGBA, GL_UNSIGNED_BYTE, frame->data.data());
@@ -959,14 +972,8 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
         {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, frame->width, frame->height,
                          0, GL_RGBA, GL_UNSIGNED_BYTE, frame->data.data());
-        }
-        if(created_texture || !display_plane_tex_params_set[source_id])
-        {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            display_plane_tex_params_set[source_id] = true;
+            set.width[set.turn] = frame->width;
+            set.height[set.turn] = frame->height;
         }
         glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -977,36 +984,42 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
 
     /* A deleted plane, or one switched to another screen, left its full-size texture behind
        until preview was turned off entirely. */
-    for(std::map<std::string, GLuint>::iterator it = display_plane_textures.begin(); it != display_plane_textures.end();)
+    for(std::map<std::string, DisplayPlaneTexSet>::iterator it = display_plane_textures.begin();
+        it != display_plane_textures.end();)
     {
         if(shown_sources.count(it->first))
         {
             ++it;
             continue;
         }
-        if(it->second != 0)
-        {
-            glDeleteTextures(1, &it->second);
-        }
+        deleteDisplayPlaneTexSet(it->second);
         display_plane_tex_upload_state.erase(it->first);
-        display_plane_tex_params_set.erase(it->first);
         it = display_plane_textures.erase(it);
+    }
+}
+
+void LEDViewport3D::deleteDisplayPlaneTexSet(DisplayPlaneTexSet& set)
+{
+    for(int t = 0; t < kDisplayPlaneTexTurns; t++)
+    {
+        if(set.tex[t] != 0)
+        {
+            glDeleteTextures(1, &set.tex[t]);
+            set.tex[t] = 0;
+        }
+        set.width[t] = 0;
+        set.height[t] = 0;
     }
 }
 
 void LEDViewport3D::ClearDisplayPlaneTextures()
 {
-    for(std::map<std::string, GLuint>::iterator it = display_plane_textures.begin();
-        it != display_plane_textures.end(); ++it)
+    for(std::pair<const std::string, DisplayPlaneTexSet>& entry : display_plane_textures)
     {
-        if(it->second != 0)
-        {
-            glDeleteTextures(1, &(it->second));
-        }
+        deleteDisplayPlaneTexSet(entry.second);
     }
     display_plane_textures.clear();
     display_plane_tex_upload_state.clear();
-    display_plane_tex_params_set.clear();
 }
 
 

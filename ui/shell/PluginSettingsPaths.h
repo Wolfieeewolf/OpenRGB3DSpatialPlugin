@@ -12,15 +12,15 @@
  *     controllers/<category>/<brand>/      (presets-style; scanned recursively)
  *     effects/volume|audio|media|shader-field|patterns/
  *     action-editor/
- *       toolbox/<section>/*.fx
+ *       toolbox/<section>/<name>.fx
  *       gradients.json | colors.json | curves.json   (create-on-save)
  *     triggers/
- *       effects/*.action.json                        (root packs)
- *       effects/<category>/*.action.json             (optional folders; Actions Category filter)
+ *       effects/<name>.action.json                   (root packs)
+ *       effects/<category>/<name>.action.json        (optional folders; Actions Category filter)
  *       triggers.json                                (create-on-save)
  *     movie-sync/
  *       catalog.json
- *       effects/<category>/*.action.json
+ *       effects/<category>/<name>.action.json
  *       vlc/
  *     meshes/                                        (plugin-only scene props)
  *     *.stack.json                                   (plugin-only effect-stack presets)

@@ -4,7 +4,8 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "ClientPlayNetworkHandlerMixin",
-    "GameRendererSixViewMixin"
+    "GameRendererSixViewMixin",
+    "LightmapExtractorSixViewMixin"
   ],
   "injectors": {
     "defaultRequire": 1

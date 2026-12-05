@@ -9,6 +9,7 @@
    gets in every direction, so housings shape it and blockers cast shadows. The GPU lights each
    grid point only where the ray towards it got that far. */
 
+#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include "DeviceLedSender.h"
 #include "LEDViewport3D.h"
 #include "viewport/MeshBatch.h"
@@ -128,43 +129,50 @@ void LEDViewport3D::drawRealLightOverlay()
         return;
     }
     const float reach = std::max(0.05f, MMToGridUnits(real_light_reach_mm_, grid_scale_mm));
-    const int lights = buildRealLightTexels(reach);
+    int lights = 0;
+    {
+        TempTiming::PartScope probe(13); /* TEMP-PROFILE: build lights (CPU) */
+        lights = buildRealLightTexels(reach);
+    }
+    TempTiming::PartScope probe_upload(14); /* TEMP-PROFILE: light texture upload */
 
-    bool fresh_tex = false;
-    if(real_light_tex_ == 0)
+    /* Same lights and colours as last redraw: the current texture already holds them.
+       Otherwise fill the next texture in turn (never the one the last redraw drew from), and
+       only allocate when the number of lights changed. */
+    static const std::vector<float> none((size_t)kTexelsPerLight * 4u, 0.0f);
+    const std::vector<float>& src = lights > 0 ? real_light_texels_ : none;
+    const int rows = std::max(1, lights);
+    const bool changed = real_light_tex_[real_light_turn_] == 0 || rows != real_light_tex_rows_[real_light_turn_]
+                         || src != real_light_uploaded_;
+    if(changed)
+    {
+        real_light_turn_ = (real_light_turn_ + 1) % kRealLightTexTurns;
+    }
+    glActiveTexture(GL_TEXTURE0);
+    if(real_light_tex_[real_light_turn_] == 0)
     {
         GLuint id = 0;
         glGenTextures(1, &id);
-        real_light_tex_ = id;
-        real_light_tex_rows_ = 0;
-        real_light_uploaded_.clear();
-        fresh_tex = true;
-    }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, real_light_tex_);
-    if(fresh_tex)
-    {
+        real_light_tex_[real_light_turn_] = id;
+        real_light_tex_rows_[real_light_turn_] = 0;
+        glBindTexture(GL_TEXTURE_2D, id);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
-    /* Same lights and colours as last redraw: the texture already holds them. Otherwise refill
-       it in place, and only allocate when the number of lights changed. */
-    static const std::vector<float> none((size_t)kTexelsPerLight * 4u, 0.0f);
-    const std::vector<float>& src = lights > 0 ? real_light_texels_ : none;
-    const int rows = std::max(1, lights);
-    if(rows != real_light_tex_rows_ || src != real_light_uploaded_)
+    glBindTexture(GL_TEXTURE_2D, real_light_tex_[real_light_turn_]);
+    if(changed)
     {
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        if(rows == real_light_tex_rows_)
+        if(rows == real_light_tex_rows_[real_light_turn_])
         {
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTexelsPerLight, rows, GL_RGBA, GL_FLOAT, src.data());
         }
         else
         {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kTexelsPerLight, rows, 0, GL_RGBA, GL_FLOAT, src.data());
-            real_light_tex_rows_ = rows;
+            real_light_tex_rows_[real_light_turn_] = rows;
         }
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         real_light_uploaded_ = src;
@@ -192,6 +200,9 @@ void LEDViewport3D::drawRealLightOverlay()
     gl_prog_real_light_point_.SetUniform1f("u_reach", reach);
     gl_prog_real_light_point_.SetUniform1f("u_exposure", 1.4f * std::max(0.05f, room_grid_brightness) * room_exposure_);
     gl_prog_real_light_point_.SetUniform1f("u_floor", 0.02f);
+    TempTiming::PaintPart(14, TempTiming::NowMs() - probe_upload.t0); /* TEMP-PROFILE */
+    probe_upload.t0 = TempTiming::NowMs(); /* TEMP-PROFILE: now counts as draw below */
+    probe_upload.part = 15;
     room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
     gl_prog_real_light_point_.Unbind();
 
