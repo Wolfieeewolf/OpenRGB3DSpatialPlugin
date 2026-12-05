@@ -9,7 +9,6 @@
    gets in every direction, so housings shape it and blockers cast shadows. The GPU lights each
    grid point only where the ray towards it got that far. */
 
-#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include "DeviceLedSender.h"
 #include "LEDViewport3D.h"
 #include "viewport/MeshBatch.h"
@@ -129,12 +128,7 @@ void LEDViewport3D::drawRealLightOverlay()
         return;
     }
     const float reach = std::max(0.05f, MMToGridUnits(real_light_reach_mm_, grid_scale_mm));
-    int lights = 0;
-    {
-        TempTiming::PartScope probe(13); /* TEMP-PROFILE: build lights (CPU) */
-        lights = buildRealLightTexels(reach);
-    }
-    TempTiming::PartScope probe_upload(14); /* TEMP-PROFILE: light texture upload */
+    const int lights = buildRealLightTexels(reach);
 
     /* Same lights and colours as last redraw: the current texture already holds them.
        Otherwise fill the next texture in turn (never the one the last redraw drew from), and
@@ -200,9 +194,6 @@ void LEDViewport3D::drawRealLightOverlay()
     gl_prog_real_light_point_.SetUniform1f("u_reach", reach);
     gl_prog_real_light_point_.SetUniform1f("u_exposure", 1.4f * std::max(0.05f, room_grid_brightness) * room_exposure_);
     gl_prog_real_light_point_.SetUniform1f("u_floor", 0.02f);
-    TempTiming::PaintPart(14, TempTiming::NowMs() - probe_upload.t0); /* TEMP-PROFILE */
-    probe_upload.t0 = TempTiming::NowMs(); /* TEMP-PROFILE: now counts as draw below */
-    probe_upload.part = 15;
     room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
     gl_prog_real_light_point_.Unbind();
 

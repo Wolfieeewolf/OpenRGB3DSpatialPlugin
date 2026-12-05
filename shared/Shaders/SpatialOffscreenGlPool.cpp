@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include "SpatialOffscreenGlPool.h"
 
 #include "FieldFullscreenQuad410.h"
@@ -274,8 +273,6 @@ bool SpatialOffscreenGlPool::warmUp(QString* error)
     return warmUpUnlocked(error);
 }
 
-static double g_probe_frame_switch_at = 0.0; /* TEMP-PROFILE */
-
 SpatialOffscreenGlPool::Session::Session()
 {
     g_pool_mutex.lock();
@@ -296,12 +293,9 @@ SpatialOffscreenGlPool::Session::Session()
         ok_ = false;
         return;
     }
-    const double probe_t0 = TempTiming::NowMs(); /* TEMP-PROFILE */
     ok_ = g_context && g_context->makeCurrent(g_surface.get());
     if(ok_ && g_frame_depth > 0 && !g_frame_switched)
     {
-        g_probe_frame_switch_at = probe_t0; /* TEMP-PROFILE */
-        TempTiming::SwitchIn(TempTiming::NowMs() - probe_t0); /* TEMP-PROFILE */
         /* First GPU job of the frame: the frame keeps the context and the lock. */
         g_frame_switched = true;
         g_frame_prev_context = previous_context_;
@@ -342,14 +336,10 @@ SpatialOffscreenGlPool::FrameScope::~FrameScope()
         return;
     }
     g_frame_switched = false;
-    const double probe_t0 = TempTiming::NowMs(); /* TEMP-PROFILE */
     if(g_context && QOpenGLContext::currentContext() == g_context.get())
     {
         g_context->doneCurrent();
     }
     restoreAfterOffscreen(g_frame_prev_context, g_frame_prev_surface, g_frame_prev_was_host);
-    const double probe_t1 = TempTiming::NowMs(); /* TEMP-PROFILE */
-    TempTiming::SwitchOut(probe_t1 - probe_t0);
-    TempTiming::GpuSpan(probe_t1 - g_probe_frame_switch_at);
     g_pool_mutex.unlock(); /* taken by the Session that switched in */
 }

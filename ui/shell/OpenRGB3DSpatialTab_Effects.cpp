@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include "OpenRGB3DSpatialTab.h"
 #include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
@@ -1370,8 +1369,6 @@ void OpenRGB3DSpatialTab::effectTimerTimeout()
     frame_timer.start();
     RenderEffectStack();
     GameTelemetryBridge::NoteLedFrameOutput((double)frame_timer.nsecsElapsed() / 1.0e6);
-    TempTiming::TickGap((double)ms);                                /* TEMP-PROFILE */
-    TempTiming::Render((double)frame_timer.nsecsElapsed() / 1.0e6); /* TEMP-PROFILE */
 }
 
 bool OpenRGB3DSpatialTab::RebuildEffectStackFromJson(const nlohmann::json& effects_array)

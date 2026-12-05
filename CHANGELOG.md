@@ -87,3 +87,8 @@ minimised and 40 or more with it open.
 - Blockers on custom controllers (rays now stop inside the box and count the device's own
   housing).
 - Linux install script: checks for cmake and gives per-distro package hints.
+- First run: the plugin no longer fails to load when OpenRGB has no settings saved for it yet.
+- Building: Assimp is built when qmake runs (a parallel make could compile mesh import
+  before its headers existed), with the compiler of the qmake spec. On Arch / CachyOS the
+  CMake 4 compatibility setting now applies and Assimp's own warnings stay quiet; Assimp and
+  OpenRGB submodules updated.

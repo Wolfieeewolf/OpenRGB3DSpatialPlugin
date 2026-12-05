@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include <QPainter>
 #include <QFont>
 #include <QFontMetrics>
@@ -80,11 +79,6 @@ const char* GizmoModeLabel(GizmoMode mode)
 
 void LEDViewport3D::paintGL()
 {
-    struct ProbePaint /* TEMP-PROFILE */
-    {
-        double t0 = TempTiming::NowMs();
-        ~ProbePaint() { TempTiming::Paint(TempTiming::NowMs() - t0); }
-    } probe_paint;
     /* Field-engine Sessions bind their own FBOs on the shared 4.1 Core pool.
        Rebind the widget FBO and viewport every paint so atlas work cannot leave
        draws targeting the wrong framebuffer. */
@@ -118,17 +112,10 @@ void LEDViewport3D::paintGL()
     {
         return;
     }
-    TempTiming::PaintPart(0, TempTiming::NowMs() - probe_paint.t0); /* TEMP-PROFILE */
 
     paintGlScene();
-    {
-        TempTiming::PartScope probe(9); /* TEMP-PROFILE */
-        paintViewportText2D();
-    }
-    {
-        TempTiming::PartScope probe(10); /* TEMP-PROFILE */
-        sealOpaqueAlpha();
-    }
+    paintViewportText2D();
+    sealOpaqueAlpha();
 }
 
 void LEDViewport3D::sealOpaqueAlpha()
@@ -157,8 +144,6 @@ void LEDViewport3D::paintGlScene()
     const ViewportFrame frame = BuildViewportFrame();
     syncPickMatricesFromFrame(frame);
 
-    { /* TEMP-PROFILE: sections */
-    TempTiming::PartScope probe(1);
     DrawRoomFloor();
     DrawRoomWalls();
     DrawGrid();
@@ -168,23 +153,18 @@ void LEDViewport3D::paintGlScene()
     {
         DrawRoomViewportSelection();
     }
-    }
-    { TempTiming::PartScope probe(2); DrawDisplayPlanes(); }
-    { TempTiming::PartScope probe(3); DrawSceneProps(); }
+
+    DrawDisplayPlanes();
+    DrawSceneProps();
     if(show_room_grid_overlay)
     {
-        TempTiming::PartScope probe(4);
         DrawRoomGridOverlay();
     }
-    { TempTiming::PartScope probe(5); DrawControllers(); }
-    {
-        TempTiming::PartScope probe(6);
-        DrawLightBlockerLayers();
-        DrawUserFigure();
-        DrawReferencePoints();
-    }
-    { TempTiming::PartScope probe(7); DrawEffectVolume(); }
-    TempTiming::PartScope probe_gizmo(8); /* TEMP-PROFILE */
+    DrawControllers();
+    DrawLightBlockerLayers();
+    DrawUserFigure();
+    DrawReferencePoints();
+    DrawEffectVolume();
 
     const bool has_controller_selected = (selected_controller_idx >= 0 && controller_transforms &&
                                           selected_controller_idx < (int)controller_transforms->size());

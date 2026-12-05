@@ -181,7 +181,6 @@ HEADERS += \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
     engines/game/Game/RoomSampleFrameDecoder.h \
-    shared/utils/TempTimingProbe.h \
     engines/game/Game/RoomSampleConfigPublisher.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
     shared/SpatialSamplers/SpatialLayerCore.h \
@@ -402,7 +401,6 @@ SOURCES += \
     ui/widgets/MinecraftStatusCard.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/RoomSampleFrameDecoder.cpp \
-    shared/utils/TempTimingProbe.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
     shared/SpatialSamplers/RoomSampleMapping.cpp \
@@ -638,33 +636,20 @@ equals(ASSIMP_AUTO_BUILD, 1) {
     } else {
         ASSIMP_LIB_FILE = $$ASSIMP_LIBDIR/libassimp.a
         ensure_assimp.target = $$ASSIMP_LIB_FILE
-        # Force plain compilers: make may export CC='@echo compiling $< && gcc'
-        # with $< = Assimp CMakeLists.txt (breaks nested cmake under rpm %make_build).
-        # macOS: use clang (gcc is a shim and breaks Assimp on some runners).
-        macx {
-            ensure_assimp.commands = \
-                CC=clang CXX=clang++ \
-                ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) \
-                ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) \
-                $$shell_quote($$PWD/scripts/build-assimp.sh)
-        } else {
-            ensure_assimp.commands = \
-                CC=gcc CXX=g++ \
-                ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) \
-                ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) \
-                $$shell_quote($$PWD/scripts/build-assimp.sh)
-        }
+        # Pass the qmake spec's plain compilers (gcc on linux-g++, clang on linux-clang and
+        # macOS): make may export CC='@echo compiling $< && gcc' with $< = Assimp CMakeLists.txt
+        # (breaks nested cmake under rpm %make_build), and gcc is a shim on macOS runners.
+        ASSIMP_ENV = CC=$$shell_quote($$QMAKE_CC) CXX=$$shell_quote($$QMAKE_CXX) \
+                     ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) \
+                     ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR)
+        ensure_assimp.commands = $$ASSIMP_ENV $$shell_quote($$PWD/scripts/build-assimp.sh)
         ensure_assimp.depends = $$PWD/dependencies/assimp/CMakeLists.txt
         QMAKE_EXTRA_TARGETS += ensure_assimp
         PRE_TARGETDEPS += $$ASSIMP_LIB_FILE
         # PRE_TARGETDEPS only waits before link; MeshImport needs headers at compile time.
         # Build Assimp during qmake when missing so parallel make cannot race.
         !exists($$ASSIMP_LIB_FILE) {
-            macx {
-                system(CC=clang CXX=clang++ ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) $$shell_quote($$PWD/scripts/build-assimp.sh))
-            } else {
-                system(CC=gcc CXX=g++ ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) $$shell_quote($$PWD/scripts/build-assimp.sh))
-            }
+            system($$ASSIMP_ENV $$shell_quote($$PWD/scripts/build-assimp.sh))
         }
     }
     !exists($$ASSIMP_LIB_FILE) {

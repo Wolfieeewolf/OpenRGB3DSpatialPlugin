@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "TempTimingProbe.h" /* TEMP-PROFILE */
 #include <set>
 #include <cmath>
 #include <algorithm>
@@ -515,10 +514,7 @@ void LEDViewport3D::DrawRoomGridOverlay()
     {
         return;
     }
-    {
-        TempTiming::PartScope probe(11); /* TEMP-PROFILE: overlay uploads */
-        applyPendingOverlayLayers();
-    }
+    applyPendingOverlayLayers();
 
     const bool have_effect_layers = !gpu_room_grid_overlay_layers_.empty()
                                     && gl_prog_volume_atlas_point_.IsValid();
@@ -777,10 +773,7 @@ void LEDViewport3D::DrawRoomGridOverlay()
         }
     }
 
-    {
-        TempTiming::PartScope probe(12); /* TEMP-PROFILE: overlay point draw */
-        room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
-    }
+    room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
     gl_prog_volume_atlas_point_.Unbind();
     for(int i = 0; i < GpuRoomGridOverlayLayer::kMaxLayers; ++i)
     {
