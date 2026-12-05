@@ -44,6 +44,15 @@ enum class Icon
     EyeOff,
     Grip,
     Menu,
+    /* 3D view tools */
+    Move,
+    Rotate,
+    Scale,
+    Skew,
+    FreeMove,
+    Frame,
+    Home,
+    Keyboard,
     /* Effect types (layer rows, library tiles) */
     Volume,
     Audio,

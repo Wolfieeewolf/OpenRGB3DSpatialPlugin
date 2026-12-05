@@ -2,6 +2,7 @@
 
 #include "GridSettingsPanel.h"
 #include "OpenRGB3DSpatialTab.h"
+#include "ViewportOverlay.h"
 #include "PluginUiUtils.h"
 #include "ControllerLayout3D.h"
 #include "EffectSliderPromote.h"
@@ -92,11 +93,9 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
 
     ui->roomGuideLabelsCheckbox->setToolTip(
         "Wall, floor, ceiling, and origin hints in the 3D view. Gizmo rotate text while dragging is always shown.");
-    ui->frameSelectionButton->setToolTip(
-        "Re-center the orbit on the current selection, set zoom from its size, and use the default "
-        "3/4 view angle (45° yaw, 30° pitch). Right-drag still orbits afterward.");
-    ui->resetCameraButton->setToolTip(
-        QStringLiteral("Restore default orbit distance, angle, and target (0,0,0). Shortcut: Home."));
+    ui->showToolStripCheckbox->setToolTip(tr("Move, turn, size, skew, free move and grid snap buttons at the top left of the 3D view."));
+    ui->showViewButtonsCheckbox->setToolTip(tr("Frame selection, reset view and the keys card at the top right of the 3D view."));
+    ui->showMouseHintCheckbox->setToolTip(tr("One line about orbit, pan and zoom at the bottom of the 3D view."));
 
     ui->overlayBrightSlider->setRange(0, 100);
     ui->overlayPointSlider->setRange(1, 12);
@@ -182,10 +181,25 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     {
         nlohmann::json settings = tab->GetPluginSettings();
         bool room_guide_labels = true;
+        bool show_tools = true;
+        bool show_view_buttons = true;
+        bool show_hint = true;
         if(settings.contains("Viewport"))
         {
             const nlohmann::json& vp = settings["Viewport"];
             room_guide_labels = vp.value("ShowRoomGuideLabels", true);
+            show_tools = vp.value("ShowToolStrip", true);
+            show_view_buttons = vp.value("ShowViewButtons", true);
+            show_hint = vp.value("ShowMouseHint", true);
+        }
+        ui->showToolStripCheckbox->setChecked(show_tools);
+        ui->showViewButtonsCheckbox->setChecked(show_view_buttons);
+        ui->showMouseHintCheckbox->setChecked(show_hint);
+        if(ViewportOverlay* overlay = tab->viewport_overlay_)
+        {
+            overlay->setToolStripVisible(show_tools);
+            overlay->setViewButtonsVisible(show_view_buttons);
+            overlay->setHintVisible(show_hint);
         }
         if(tab->viewport)
         {
@@ -241,8 +255,23 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     }
 
     connect(ui->roomGuideLabelsCheckbox, &QCheckBox::toggled, tab, &OpenRGB3DSpatialTab::roomGuideLabelsToggled);
-    connect(ui->frameSelectionButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::frameSelectionInView);
-    connect(ui->resetCameraButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::resetViewportCamera);
+    auto overlay_switch = [tab](QCheckBox* box, void (ViewportOverlay::*set)(bool)) {
+        connect(box, &QCheckBox::toggled, tab, [tab, set](bool on) {
+            if(tab->viewport_overlay_)
+            {
+                (tab->viewport_overlay_->*set)(on);
+            }
+            tab->SavePluginUiSettings();
+        });
+    };
+    overlay_switch(ui->showToolStripCheckbox, &ViewportOverlay::setToolStripVisible);
+    overlay_switch(ui->showViewButtonsCheckbox, &ViewportOverlay::setViewButtonsVisible);
+    overlay_switch(ui->showMouseHintCheckbox, &ViewportOverlay::setHintVisible);
+    if(tab->viewport)
+    {
+        /* Q and the tool strip's magnet turn snap on or off too. */
+        connect(tab->viewport, &LEDViewport3D::GridSnapChanged, ui->gridSnapCheckbox, &QCheckBox::setChecked);
+    }
     connect(ui->roomGridOverlayCheckbox, &QCheckBox::toggled, this, &GridSettingsPanel::onRoomGridOverlayToggled);
     if(overlay_bright_slider_)
     {

@@ -510,6 +510,7 @@ void LEDViewport3D::toggleGridSnapFromKeyboard()
 {
     grid_snap_enabled = !grid_snap_enabled;
     gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
+    emit GridSnapChanged(grid_snap_enabled);
     update();
 }
 

@@ -43,6 +43,7 @@ class QWidget;
 class LEDViewport3D : public QOpenGLWidget, protected QOpenGLFunctions_4_1_Core
 {
     Q_OBJECT
+    friend class ViewportOverlay;   /* its Frame / Reset view / Snap buttons run the same key actions */
 
 public:
     explicit LEDViewport3D(QWidget *parent = nullptr);
@@ -194,6 +195,8 @@ signals:
     /** Emitted when the effect-volume gizmo finishes a drag (stack index). */
     void EffectVolumeChanged(int stack_index);
     void GizmoModeChanged(int mode);
+    /** Grid snap turned on or off (Q, the tool strip, or Grid Settings). */
+    void GridSnapChanged(bool enabled);
     /** Offscreen volume pool can share this context — idle overlay bake may retry. */
     void HostGlContextReady();
     /** Tab/viewport unfreeze: re-bake overlay that was skipped while paints were gated. */

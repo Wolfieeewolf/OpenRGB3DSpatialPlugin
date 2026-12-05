@@ -410,7 +410,7 @@ void LEDViewport3D::paintViewportText2D()
                                 selected_display_plane_idx < (int)display_planes->size());
     const bool need_rotate_readout =
         has_selection && gizmo.GetMode() == GIZMO_MODE_ROTATE && gizmo.IsDragging();
-    const bool need_gizmo_toast = gizmo_mode_feedback_timer_.isActive();
+    const bool need_gizmo_toast = gizmo_mode_feedback_timer_.isActive() && !property("pluginToolStrip").toBool();
     if(!show_room_guide_labels_ && !need_rotate_readout && !need_gizmo_toast)
     {
         return;

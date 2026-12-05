@@ -109,11 +109,7 @@ LEDViewport3D::LEDViewport3D(QWidget *parent)
     setUpdateBehavior(QOpenGLWidget::NoPartialUpdate);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
-    setToolTip(QStringLiteral(
-        "Left: select / gizmo · Middle-drag or Shift+right-drag: pan · Right-drag: orbit · Wheel: zoom\n"
-        "W move · E rotate · R scale · Y skew · T freeroam · Q toggle grid snap\n"
-        "Delete / Backspace: remove controller from view · F: frame selection · Home: reset camera\n"
-        "Right-click (no drag) on a selection: context menu"));
+    /* Keys and mouse are listed on the view's keys card (ViewportOverlay). */
 
     gizmo_mode_feedback_timer_.setSingleShot(true);
     connect(&gizmo_mode_feedback_timer_, &QTimer::timeout, this, [this]()
@@ -596,7 +592,13 @@ void LEDViewport3D::SetRotateSnapEnabled(bool enabled)
 
 void LEDViewport3D::SetGridSnapEnabled(bool enabled)
 {
+    if(grid_snap_enabled == enabled)
+    {
+        return;
+    }
     grid_snap_enabled = enabled;
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
+    emit GridSnapChanged(enabled);
 }
 
 void LEDViewport3D::SetRoomDimensions(float width, float depth, float height, bool use_manual)

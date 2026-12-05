@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPolygonF>
 #include <QPen>
 #include <QPixmap>
 #include <QScreen>
@@ -213,6 +214,82 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
             break;
         case Icon::Menu:
             arrow_head(QPointF(12, 15), QPointF(7, 10), QPointF(17, 10));
+            break;
+        case Icon::Move:
+            /* Four-way arrows. */
+            p.drawLine(QPointF(12, 4), QPointF(12, 20));
+            p.drawLine(QPointF(4, 12), QPointF(20, 12));
+            arrow_head(QPointF(12, 3), QPointF(9.5, 6), QPointF(14.5, 6));
+            arrow_head(QPointF(12, 21), QPointF(9.5, 18), QPointF(14.5, 18));
+            arrow_head(QPointF(3, 12), QPointF(6, 9.5), QPointF(6, 14.5));
+            arrow_head(QPointF(21, 12), QPointF(18, 9.5), QPointF(18, 14.5));
+            break;
+        case Icon::Rotate:
+        {
+            /* Three-quarter circle with an arrow head. */
+            QPainterPath path;
+            path.arcMoveTo(QRectF(5, 5, 14, 14), 90);
+            path.arcTo(QRectF(5, 5, 14, 14), 90, 270);
+            p.drawPath(path);
+            arrow_head(QPointF(19.5, 12), QPointF(16.5, 9), QPointF(21.5, 8.5));
+            break;
+        }
+        case Icon::Scale:
+            /* Diagonal double arrow inside corner marks. */
+            p.drawLine(QPointF(6, 18), QPointF(18, 6));
+            arrow_head(QPointF(19, 5), QPointF(13.5, 6), QPointF(18, 10.5));
+            arrow_head(QPointF(5, 19), QPointF(6, 13.5), QPointF(10.5, 18));
+            break;
+        case Icon::Skew:
+        {
+            QPainterPath path;
+            path.moveTo(8, 6);
+            path.lineTo(20, 6);
+            path.lineTo(16, 18);
+            path.lineTo(4, 18);
+            path.closeSubpath();
+            p.drawPath(path);
+            break;
+        }
+        case Icon::FreeMove:
+            /* Crosshair: move on the view plane. */
+            p.drawEllipse(QPointF(12, 12), 6.5, 6.5);
+            p.drawLine(QPointF(12, 3), QPointF(12, 8));
+            p.drawLine(QPointF(12, 16), QPointF(12, 21));
+            p.drawLine(QPointF(3, 12), QPointF(8, 12));
+            p.drawLine(QPointF(16, 12), QPointF(21, 12));
+            break;
+        case Icon::Frame:
+            /* Four corners around a dot. */
+            p.drawPolyline(QPolygonF({QPointF(4, 9), QPointF(4, 4), QPointF(9, 4)}));
+            p.drawPolyline(QPolygonF({QPointF(15, 4), QPointF(20, 4), QPointF(20, 9)}));
+            p.drawPolyline(QPolygonF({QPointF(20, 15), QPointF(20, 20), QPointF(15, 20)}));
+            p.drawPolyline(QPolygonF({QPointF(9, 20), QPointF(4, 20), QPointF(4, 15)}));
+            p.setBrush(color);
+            p.drawEllipse(QPointF(12, 12), 2.0, 2.0);
+            break;
+        case Icon::Home:
+        {
+            QPainterPath path;
+            path.moveTo(4, 11.5);
+            path.lineTo(12, 4.5);
+            path.lineTo(20, 11.5);
+            p.drawPath(path);
+            p.drawPolyline(QPolygonF({QPointF(6.5, 10), QPointF(6.5, 19.5), QPointF(17.5, 19.5), QPointF(17.5, 10)}));
+            p.drawRect(QRectF(10.5, 14, 3, 5.5));
+            break;
+        }
+        case Icon::Keyboard:
+            p.drawRoundedRect(QRectF(3, 6.5, 18, 11), 2, 2);
+            p.setBrush(color);
+            for(int row = 0; row < 2; ++row)
+            {
+                for(int col = 0; col < 5; ++col)
+                {
+                    p.drawRect(QRectF(5.5 + col * 2.9, 8.8 + row * 2.8, 1.2, 1.2));
+                }
+            }
+            p.drawRect(QRectF(8, 14.4, 8, 1.2));
             break;
         case Icon::Volume:
         {

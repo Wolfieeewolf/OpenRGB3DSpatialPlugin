@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "ViewportOverlay.h"
 #include "DeviceLedSender.h"
 #include "AudioInputPanel.h"
 #include "ReactiveInputManager.h"
@@ -587,6 +588,10 @@ void OpenRGB3DSpatialTab::InitLedViewport()
     viewport->SetSceneProps(&scene_props_);
     viewport->SetGridScaleMM(grid_scale_mm);
     viewport->SetRoomDimensions(manual_room_width, manual_room_depth, manual_room_height, true);
+    if(!viewport_overlay_)
+    {
+        viewport_overlay_ = new ViewportOverlay(viewport);
+    }
     viewport->SetScreenPreviewTickCallback({});
     viewport->ResetCameraToDefault();
 
@@ -869,8 +874,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     // Equal stretch so Available Controllers is not squeezed under Controllers in Scene.
     ui->setupContentLayout->setStretch(0, 1);
     ui->setupContentLayout->setStretch(1, 1);
-    ui->middlePanelLayout->setStretch(0, 0);
-    ui->middlePanelLayout->setStretch(1, 1);
+    ui->middlePanelLayout->setStretch(0, 1);   /* the 3D view takes the column */
 
     const nlohmann::json startup_settings = GetPluginSettings();
     if(ReactiveInputManager* reactive_input = ReactiveInputManager::instance())
@@ -1677,22 +1681,6 @@ void OpenRGB3DSpatialTab::roomGuideLabelsToggled(bool enabled)
         viewport->SetShowRoomGuideLabels(enabled);
     }
     SavePluginUiSettings();
-}
-
-void OpenRGB3DSpatialTab::frameSelectionInView()
-{
-    if(viewport)
-    {
-        viewport->FocusSelectionInView();
-    }
-}
-
-void OpenRGB3DSpatialTab::resetViewportCamera()
-{
-    if(viewport)
-    {
-        viewport->ResetCameraToDefault();
-    }
 }
 
 void OpenRGB3DSpatialTab::UpdateSelectionInfo()

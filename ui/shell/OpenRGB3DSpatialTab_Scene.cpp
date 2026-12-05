@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "ViewportOverlay.h"
 #include "ControllerDisplayUtils.h"
 #include "GridSpaceUtils.h"
 #include "PluginUiUtils.h"
@@ -855,6 +856,12 @@ void OpenRGB3DSpatialTab::MergePluginUiIntoSettings(nlohmann::json& settings) co
         settings["RoomGrid"]["RoomExposure"] = viewport->GetRoomExposure();
 
         settings["Viewport"]["ShowRoomGuideLabels"] = viewport->GetShowRoomGuideLabels();
+        if(viewport_overlay_)
+        {
+            settings["Viewport"]["ShowToolStrip"] = viewport_overlay_->toolStripVisible();
+            settings["Viewport"]["ShowViewButtons"] = viewport_overlay_->viewButtonsVisible();
+            settings["Viewport"]["ShowMouseHint"] = viewport_overlay_->hintVisible();
+        }
     }
 
     settings["LEDSpacing"]["X"] = default_led_spacing_x_;

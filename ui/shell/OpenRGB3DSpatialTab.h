@@ -67,6 +67,7 @@ struct ApplySpatialContext;
 class SpatialControllerCardList;
 class SpatialControllerCardWidget;
 class GridSettingsPanel;
+class ViewportOverlay;
 class SceneTransformPanel;
 class SceneObjectEditHostPanel;
 class ObjectCreatorTabPanel;
@@ -210,8 +211,6 @@ private slots:
     void gridSnapToggled(bool enabled);
     void rotateSnapToggled(bool enabled);
     void roomGuideLabelsToggled(bool enabled);
-    void frameSelectionInView();
-    void resetViewportCamera();
     void effectChanged(int index);
     void effectOriginChanged(int index);
     void effectBoundsChanged(int index);
@@ -544,6 +543,7 @@ private:
     OpenRGBPluginAPIInterface*   resource_manager;
 
     LEDViewport3D*              viewport = nullptr;
+    ViewportOverlay*            viewport_overlay_ = nullptr;   /* tool strip, view buttons, keys card */
 
     std::vector<std::unique_ptr<ControllerTransform>> controller_transforms;
 

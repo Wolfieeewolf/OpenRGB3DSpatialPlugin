@@ -269,6 +269,7 @@ HEADERS += \
     ui/controllers/ControllerDisplayUtils.h \
     ui/shell/TooltipProxy.h \
     ui/viewport/LEDViewport3D.h \
+    ui/viewport/ViewportOverlay.h \
     ui/viewport/LEDViewport3D_Internal.h \
     ui/controllers/ZoneControllerPickerDialog.h \
     ui/controllers/CustomControllerTypes.h \
@@ -500,6 +501,7 @@ SOURCES += \
     ui/shell/OpenRGB3DSpatialTab_EffectsRender.cpp \
     ui/shell/OpenRGB3DSpatialTab_RoomRelay.cpp \
     ui/viewport/LEDViewport3D.cpp \
+    ui/viewport/ViewportOverlay.cpp \
     ui/viewport/LEDViewport3D_Input.cpp \
     ui/viewport/LEDViewport3D_Camera.cpp \
     ui/viewport/LEDViewport3D_Draw.cpp \
