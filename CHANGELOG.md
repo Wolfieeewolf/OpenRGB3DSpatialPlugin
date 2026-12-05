@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (5 December 2026)
 
 ### Movie Sync with streaming services
 - **Netflix, Prime Video, Crunchyroll, Disney+, Stan, Binge, YouTube, Paramount+, Max and
