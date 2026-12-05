@@ -30,6 +30,13 @@ if ! command -v cmake >/dev/null 2>&1; then
 fi
 
 "$QM" -v
+
+# Build Assimp before parallel make. MeshImport.cpp needs installed headers at
+# compile time; PRE_TARGETDEPS only waits for the final link.
+ASSIMP_BUILD_DIR="$ROOT/_deps/assimp-build" \
+ASSIMP_INSTALL_DIR="$ROOT/_deps/assimp-install" \
+  "$ROOT/scripts/build-assimp.sh"
+
 "$QM" OpenRGB3DSpatialPlugin.pro PREFIX=/usr CONFIG+=release
 make -j"$(nproc)"
 

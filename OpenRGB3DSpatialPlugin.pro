@@ -630,6 +630,11 @@ equals(ASSIMP_AUTO_BUILD, 1) {
         ensure_assimp.depends = $$PWD/dependencies/assimp/CMakeLists.txt
         QMAKE_EXTRA_TARGETS += ensure_assimp
         PRE_TARGETDEPS += $$ASSIMP_LIB_FILE
+        # PRE_TARGETDEPS only waits before link; MeshImport needs headers at compile time.
+        # Build Assimp during qmake when missing so parallel make cannot race.
+        !exists($$ASSIMP_LIB_FILE) {
+            system(powershell -NoProfile -ExecutionPolicy Bypass -File $$shell_quote($$shell_path($$PWD/scripts/build-assimp.ps1)) -BuildDir $$shell_quote($$shell_path($$ASSIMP_BUILD_DIR)) -InstallDir $$shell_quote($$shell_path($$ASSIMP_DIR)) -Config $$ASSIMP_CONFIG)
+        }
     } else {
         ASSIMP_LIB_FILE = $$ASSIMP_LIBDIR/libassimp.a
         ensure_assimp.target = $$ASSIMP_LIB_FILE
@@ -652,6 +657,18 @@ equals(ASSIMP_AUTO_BUILD, 1) {
         ensure_assimp.depends = $$PWD/dependencies/assimp/CMakeLists.txt
         QMAKE_EXTRA_TARGETS += ensure_assimp
         PRE_TARGETDEPS += $$ASSIMP_LIB_FILE
+        # PRE_TARGETDEPS only waits before link; MeshImport needs headers at compile time.
+        # Build Assimp during qmake when missing so parallel make cannot race.
+        !exists($$ASSIMP_LIB_FILE) {
+            macx {
+                system(CC=clang CXX=clang++ ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) $$shell_quote($$PWD/scripts/build-assimp.sh))
+            } else {
+                system(CC=gcc CXX=g++ ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) $$shell_quote($$PWD/scripts/build-assimp.sh))
+            }
+        }
+    }
+    !exists($$ASSIMP_LIB_FILE) {
+        error("Assimp auto-build failed — expected $$ASSIMP_LIB_FILE")
     }
 }
 
