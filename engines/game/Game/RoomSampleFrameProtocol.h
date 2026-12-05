@@ -26,6 +26,7 @@ constexpr std::uint32_t kFrameHeaderBytes = 64;
 constexpr std::uint32_t kSdkTelemetryJson = 1; /* UTF-8 JSON event (player_pose, health_state, damage_event); no reply */
 constexpr std::uint32_t kSdkRoomFrame = 2;     /* FrameHeader + sparse LED texels; no reply */
 constexpr std::uint32_t kSdkGetRoomConfig = 3; /* uint32 known config id -> uint32 status [+ config] */
+/* 10: Movie Sync request (MovieSync::kSdkRequest in MovieSyncListener.h) */
 /** kSdkGetRoomConfig reply status. */
 constexpr std::uint32_t kSdkConfigOff = 0;       /* no Room Ambilight layer running: draw no pictures */
 constexpr std::uint32_t kSdkConfigUnchanged = 1; /* the mod's config id is current */

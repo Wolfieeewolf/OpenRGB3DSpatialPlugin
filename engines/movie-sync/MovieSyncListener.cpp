@@ -7,8 +7,39 @@
 #include <QTcpSocket>
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+#include <cstring>
+#include <future>
+#include <memory>
+#include <mutex>
+
 namespace MovieSync
 {
+
+namespace
+{
+constexpr int kMaxHeaderBytes = 8 * 1024;
+constexpr int kMaxBodyBytes = 64 * 1024;
+
+/* The started listener, which answers kSdkRequest packets. */
+std::mutex g_started_mutex;
+ScriptListener* g_started = nullptr;
+
+const char* statusText(int code)
+{
+    switch(code)
+    {
+        case 200:
+            return "OK";
+        case 400:
+            return "Bad Request";
+        case 404:
+            return "Not Found";
+        default:
+            return "Error";
+    }
+}
+} // namespace
 
 ScriptListener::ScriptListener(QObject* parent)
     : QObject(parent)
@@ -36,11 +67,20 @@ bool ScriptListener::Start(quint16 port, QString* error)
     }
     port_ = server_->serverPort();
     connect(server_, &QTcpServer::newConnection, this, &ScriptListener::onNewConnection);
+    std::lock_guard<std::mutex> lock(g_started_mutex);
+    g_started = this;
     return true;
 }
 
 void ScriptListener::Stop()
 {
+    {
+        std::lock_guard<std::mutex> lock(g_started_mutex);
+        if(g_started == this)
+        {
+            g_started = nullptr;
+        }
+    }
     if(server_)
     {
         server_->close();
@@ -71,8 +111,6 @@ void ScriptListener::onReadyRead()
     {
         return;
     }
-    constexpr int kMaxHeaderBytes = 8 * 1024;
-    constexpr int kMaxBodyBytes = 64 * 1024;
     const QByteArray raw = socket->property("buf").toByteArray() + socket->readAll();
     if(raw.size() > kMaxHeaderBytes + kMaxBodyBytes)
     {
@@ -209,21 +247,25 @@ void ScriptListener::handleRequest(QTcpSocket* socket, const QByteArray& raw)
         }
     }
 
+    const int hdr_end = raw.indexOf("\r\n\r\n");
+    const QByteArray body = hdr_end >= 0 ? raw.mid(hdr_end + 4) : QByteArray();
+    const Answer answer = route(method, path, body);
+    reply(answer.code, statusText(answer.code), answer.body);
+}
+
+ScriptListener::Answer ScriptListener::route(const QByteArray& method, const QByteArray& path, const QByteArray& body)
+{
     if(method == "GET" && path == "/v1/health")
     {
-        reply(200, "OK", "{\"ok\":true,\"service\":\"openrgb3d.movie_sync\"}");
-        return;
+        return {200, "{\"ok\":true,\"service\":\"openrgb3d.movie_sync\"}"};
     }
     if(method == "GET" && path == "/v1/catalog")
     {
         const std::string json = catalog_json_ ? catalog_json_() : "{\"effects\":[]}";
-        reply(200, "OK", QByteArray::fromStdString(json));
-        return;
+        return {200, QByteArray::fromStdString(json)};
     }
     if(method == "POST" && path.startsWith("/v1/effect"))
     {
-        const int hdr_end = raw.indexOf("\r\n\r\n");
-        const QByteArray body = hdr_end >= 0 ? raw.mid(hdr_end + 4) : QByteArray();
         try
         {
             const nlohmann::json j = nlohmann::json::parse(body.size() ? body.constData() : "{}");
@@ -236,36 +278,96 @@ void ScriptListener::handleRequest(QTcpSocket* socket, const QByteArray& raw)
             }
             if(effect_id.empty())
             {
-                reply(400, "Bad Request", "{\"ok\":false,\"error\":\"effect_id required\"}");
-                return;
+                return {400, "{\"ok\":false,\"error\":\"effect_id required\"}"};
             }
             if(on_effect_)
             {
                 on_effect_(effect_id, edge, active);
             }
             // Handler reports failures via status UI; always ack receipt so VLC keeps polling.
-            nlohmann::json ok = {{"ok", true}, {"effect_id", effect_id}};
-            reply(200, "OK", QByteArray::fromStdString(ok.dump()));
-            return;
+            const nlohmann::json ok = {{"ok", true}, {"effect_id", effect_id}};
+            return {200, QByteArray::fromStdString(ok.dump())};
         }
         catch(...)
         {
-            reply(400, "Bad Request", "{\"ok\":false,\"error\":\"invalid json\"}");
-            return;
+            return {400, "{\"ok\":false,\"error\":\"invalid json\"}"};
         }
     }
     if(method == "POST" && path.startsWith("/v1/stream"))
     {
-        const int hdr_end = raw.indexOf("\r\n\r\n");
-        const QByteArray body = hdr_end >= 0 ? raw.mid(hdr_end + 4) : QByteArray();
         if(on_stream_)
         {
             on_stream_(body.toStdString());
         }
-        reply(200, "OK", "{\"ok\":true}");
-        return;
+        return {200, "{\"ok\":true}"};
     }
-    reply(404, "Not Found", "{\"ok\":false,\"error\":\"not found\"}");
+    return {404, "{\"ok\":false,\"error\":\"not found\"}"};
+}
+
+unsigned char* ScriptListener::HandleSdkRequest(const unsigned char* data, unsigned int* size)
+{
+    const unsigned int in_size = (data && size) ? *size : 0;
+    Answer answer{503, "{\"ok\":false,\"error\":\"Movie Sync is not running (add Movie Sync to the effect stack and turn on Script API)\"}"};
+    if(in_size > kMaxHeaderBytes + kMaxBodyBytes)
+    {
+        answer = {413, "{\"ok\":false,\"error\":\"request too large\"}"};
+    }
+    else
+    {
+        const QByteArray in(reinterpret_cast<const char*>(data), (int)in_size);
+        const int nl = in.indexOf('\n');
+        const QList<QByteArray> parts = (nl >= 0 ? in.left(nl) : in).trimmed().split(' ');
+        const QByteArray method = parts.value(0);
+        const QByteArray path = parts.value(1);
+        const QByteArray body = nl >= 0 ? in.mid(nl + 1) : QByteArray();
+
+        /* Run on the listener's thread like an HTTP request; if the listener goes away first,
+           Qt drops the call and the broken promise reads as "not running". */
+        auto promise = std::make_shared<std::promise<Answer>>();
+        std::future<Answer> result = promise->get_future();
+        bool posted = false;
+        {
+            std::lock_guard<std::mutex> lock(g_started_mutex);
+            if(g_started)
+            {
+                ScriptListener* listener = g_started;
+                posted = QMetaObject::invokeMethod(listener, [listener, promise, method, path, body]() {
+                    promise->set_value(listener->route(method, path, body));
+                }, Qt::QueuedConnection);
+            }
+        }
+        if(posted)
+        {
+            if(result.wait_for(std::chrono::seconds(1)) == std::future_status::ready)
+            {
+                try
+                {
+                    answer = result.get();
+                }
+                catch(...)
+                {
+                }
+            }
+            else
+            {
+                answer = {504, "{\"ok\":false,\"error\":\"Movie Sync did not answer in time\"}"};
+            }
+        }
+    }
+
+    const std::uint32_t status = (std::uint32_t)answer.code;
+    const unsigned int out_size = (unsigned int)(sizeof(status) + answer.body.size());
+    unsigned char* reply = new unsigned char[out_size];
+    std::memcpy(reply, &status, sizeof(status));
+    if(!answer.body.isEmpty())
+    {
+        std::memcpy(reply + sizeof(status), answer.body.constData(), answer.body.size());
+    }
+    if(size)
+    {
+        *size = out_size;
+    }
+    return reply;
 }
 
 } // namespace MovieSync

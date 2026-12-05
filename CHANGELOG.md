@@ -19,6 +19,10 @@
 - **Photosensitive titles** are noted; an optional setting (off by default) blocks
   photosensitive looks while a marked title plays.
 - **Lights delay** for TVs and Bluetooth audio that lag (or slow LED devices).
+- **VLC through OpenRGB's SDK server:** the VLC scripts (presets repo) reach Movie Sync through
+  OpenRGB's SDK server (port 6742) instead of port 27180, like the Minecraft mod, and VLC's
+  messages and the author window say when the SDK server isn't started, the plugin isn't
+  loaded or Movie Sync isn't running. The browser extension stays on HTTP 27180.
 
 ### Minecraft (mod 0.12.1, Minecraft 26.3)
 - **Through OpenRGB's SDK server:** the mod is an OpenRGB SDK client (OpenRGB's own network

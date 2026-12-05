@@ -1,12 +1,13 @@
 # Local API (for integrations)
 
 How companion apps talk to the OpenRGB 3D Spatial plugin on the same computer. The plugin's
-own listener (Movie Sync) is on **127.0.0.1 only**. Game mods go through OpenRGB's SDK server,
-which OpenRGB runs and configures.
+own listener (Movie Sync) is on **127.0.0.1 only**. Game mods and the VLC scripts go through
+OpenRGB's SDK server, which OpenRGB runs and configures.
 
 | Channel | Address | Used by | Plugin side |
 |---|---|---|---|
-| Movie Sync Script API (HTTP + JSON) | `127.0.0.1:27180` | VLC cue script, Movie Sync browser extension | `engines/movie-sync/MovieSyncListener.cpp` |
+| Movie Sync Script API (HTTP + JSON) | `127.0.0.1:27180` | Movie Sync browser extension | `engines/movie-sync/MovieSyncListener.cpp` |
+| Movie Sync Script API (OpenRGB SDK, plugin packet 10) | OpenRGB's SDK server, default `127.0.0.1:6742` | VLC scripts (presets repo, `movie-sync/vlc/openrgb_sdk.lua`) | `OnSDKCommand` → `MovieSync::ScriptListener::HandleSdkRequest` |
 | Game telemetry and Room Ambilight (OpenRGB SDK, plugin packets) | OpenRGB's SDK server, default `127.0.0.1:6742` | Minecraft Fabric mod | `OnSDKCommand` → `engines/game/Game/GameTelemetryBridge.cpp` |
 
 Change a message here and in its sender in the same commit (they live in this repository for
@@ -125,16 +126,26 @@ server (started in OpenRGB's **SDK Server** tab, or with `--server`), sends
 `REQUEST_PROTOCOL_VERSION` and `SET_CLIENT_NAME`, finds this plugin by name
 (`OpenRGB 3D Spatial LED Control`) in `PLUGINMANAGER_GET_PLUGIN_LIST`, then sends
 `PLUGINMANAGER_PLUGIN_SPECIFIC` packets with the plugin's index as the packet device id. OpenRGB
-passes them to the plugin's `OnSDKCommand`. Plugin packet ids (`kSdk*` in
-`engines/game/Game/RoomSampleFrameProtocol.h`):
+passes them to the plugin's `OnSDKCommand`. OpenRGB sends a reply (packet id
+`PLUGINMANAGER_PLUGIN_SPECIFIC`, data: the uint32 plugin packet id, then the reply) only when
+the plugin returns one. Plugin packet ids (`kSdk*` in
+`engines/game/Game/RoomSampleFrameProtocol.h`, and `MovieSync::kSdkRequest`):
 
 | Id | Data | Reply |
 |---|---|---|
 | 1 | one telemetry JSON object (below) | none |
 | 2 | one Room Ambilight frame: `FrameHeader` + sparse LED texels | none |
 | 3 | uint32: the config id the mod has (0 = none) | uint32 status: 0 off (draw no pictures), 1 unchanged, 2 followed by the config (`ConfigHeader` + LED texel indices) |
+| 10 | Movie Sync request: `METHOD /path`, a newline, then the JSON body (if any) | always: uint32 HTTP-style status, then the JSON answer |
 
 While no game effect is in the stack the plugin drops packets 1 and 2 and answers 3 with "off".
+
+Packet 10 carries the same requests and answers as the HTTP Script API (§1), without the
+web-page checks (only local SDK clients reach it). It is answered while a Movie Sync effect
+runs with Script API on; otherwise **503** with an `error` saying so (**504** if Movie Sync
+does not answer within a second). A plugin older than this answers nothing: the VLC module
+sends `REQUEST_PROTOCOL_VERSION` right after it, and if that answer comes first it reports
+the plugin as too old.
 
 Telemetry JSON. Every message has:
 

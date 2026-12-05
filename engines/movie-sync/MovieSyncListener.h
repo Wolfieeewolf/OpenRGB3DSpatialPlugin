@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QByteArray>
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -12,7 +13,12 @@ class QTcpSocket;
 namespace MovieSync
 {
 
-/** Loopback HTTP listener: GET /v1/health, GET /v1/catalog, POST /v1/effect. */
+/** Plugin packet over OpenRGB's SDK server: "METHOD /path\n" + JSON body in, uint32 status +
+    JSON out (the same requests and answers as the HTTP Script API). Used by the VLC scripts. */
+constexpr std::uint32_t kSdkRequest = 10;
+
+/** Loopback HTTP listener: GET /v1/health, GET /v1/catalog, POST /v1/effect, POST /v1/stream.
+    The started listener also answers kSdkRequest packets. */
 class ScriptListener : public QObject
 {
     Q_OBJECT
@@ -36,6 +42,10 @@ public:
     void SetEffectHandler(EffectHandler fn) { on_effect_ = std::move(fn); }
     void SetCatalogJson(CatalogJsonFn fn) { catalog_json_ = std::move(fn); }
 
+    /** A kSdkRequest packet (called on OpenRGB's SDK thread): runs the request on the started
+        listener's thread and returns the reply (new[]; *size set), never null. */
+    static unsigned char* HandleSdkRequest(const unsigned char* data, unsigned int* size);
+
 private slots:
     void onNewConnection();
     void onReadyRead();
@@ -44,6 +54,14 @@ private:
     static QByteArray httpResponse(int code, const char* status, const QByteArray& body,
                                    const char* content_type = "application/json");
     void handleRequest(QTcpSocket* socket, const QByteArray& raw);
+
+    struct Answer
+    {
+        int code;
+        QByteArray body;
+    };
+    /** The API itself, shared by HTTP and the SDK packet. */
+    Answer route(const QByteArray& method, const QByteArray& path, const QByteArray& body);
 
     QTcpServer* server_ = nullptr;
     quint16 port_ = 27180;

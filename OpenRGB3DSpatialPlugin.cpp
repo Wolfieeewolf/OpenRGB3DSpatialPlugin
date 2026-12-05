@@ -5,6 +5,7 @@
 #include "FolderVolumeEffect.h"
 #include "PlayerEngines.h"
 #include "Game/GameTelemetryBridge.h"
+#include "MovieSyncListener.h"
 #include "ResourceManagerCallback.h"
 #include "ProfileManager.h"
 #include "LogManager.h"
@@ -160,6 +161,10 @@ nlohmann::json OpenRGB3DSpatialPlugin::OnProfileSave()
    server's client threads; the game bridge is thread-safe. */
 unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int pkt_id, unsigned char* pkt_data, unsigned int* pkt_size)
 {
+    if(pkt_id == MovieSync::kSdkRequest)
+    {
+        return MovieSync::ScriptListener::HandleSdkRequest(pkt_data, pkt_size);
+    }
     return GameTelemetryBridge::HandleSdkCommand(pkt_id, pkt_data, pkt_size);
 }
 
