@@ -31,7 +31,7 @@ GridSettingsPanel::GridSettingsPanel(QWidget* parent)
     StackDoubleSpinOverThinSlider(ui->roomWidthSpin);
     StackDoubleSpinOverThinSlider(ui->roomHeightSpin);
     StackDoubleSpinOverThinSlider(ui->roomDepthSpin);
-    StackDoubleSpinOverThinSlider(ui->gridScaleSpin);
+    /* Grid scale rescales the whole room: a typed value, never a slider you can brush. */
     AlignGridCaptionColumn(ui->settingsLayout, /*caption_col*/ 0, /*min_floor*/ 130);
 }
 
@@ -53,6 +53,8 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->gridScaleSpin->setSingleStep(1.0);
     ui->gridScaleSpin->setValue(tab->grid_scale_mm);
     ui->gridScaleSpin->setSuffix(" mm/unit");
+    ui->gridScaleSpin->setKeyboardTracking(false);    /* apply when typing is done, not per digit */
+    ui->gridScaleSpin->setFocusPolicy(Qt::StrongFocus); /* the wheel only changes it once clicked into */
     ui->gridScaleSpin->setToolTip(
         "One grid unit = this many mm. Positions × scale = real size "
         "(e.g. scale 10 → 10 mm per unit).");
