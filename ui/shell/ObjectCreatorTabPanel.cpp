@@ -8,6 +8,7 @@
 #include "EffectInfoLabel.h"
 #include "TriggersPanel.h"
 #include "OpenRGB3DSpatialTab.h"
+#include "PluginCardSection.h"
 #include "PluginInlineEditor.h"
 #include "PluginUiUtils.h"
 #include "ZonesPanel.h"
@@ -23,12 +24,63 @@
 #include <QVBoxLayout>
 #include <Qt>
 
+namespace
+{
+/* Puts a page's list, help and buttons into one tile named after the page (Documentation/UI-Cards.md).
+   The page's trailing spacer goes; a stretch below the tile replaces it. */
+void TilePage(QWidget* page, const QString& title)
+{
+    QBoxLayout* layout = page ? qobject_cast<QBoxLayout*>(page->layout()) : nullptr;
+    if(!layout)
+    {
+        return;
+    }
+    PluginCardSection* tile = new PluginCardSection(title, page);
+    while(layout->count() > 0)
+    {
+        const int stretch = layout->stretch(0);
+        QLayoutItem* item = layout->takeAt(0);
+        if(item->spacerItem())
+        {
+            delete item;
+        }
+        else if(QWidget* w = item->widget())
+        {
+            tile->body()->addWidget(w, stretch);
+            delete item;
+        }
+        else if(QLayout* sub = item->layout())
+        {
+            sub->setParent(nullptr);
+            tile->body()->addLayout(sub, stretch);
+        }
+    }
+    layout->addWidget(tile);
+    layout->addStretch(1);
+}
+}
+
 ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::ObjectCreatorTabPanel)
 {
     ui->setupUi(this);
     buildScenePropsPage();
+    TilePage(ui->customPage, tr("Controller layouts"));
+    TilePage(ui->referencePage, tr("Reference points"));
+    TilePage(ui->displayPage, tr("Display planes"));
+    TilePage(scene_props_page_, tr("Scene props"));
+    TilePage(ui->zonePage, tr("Zones"));
+    TilePage(ui->actionsPage, tr("Actions"));
+    TilePage(ui->triggersPage, tr("Triggers"));
+    for(QWidget* panel : {static_cast<QWidget*>(ui->zonesPanel), static_cast<QWidget*>(ui->actionsPanel),
+                          static_cast<QWidget*>(ui->triggersPanel)})
+    {
+        if(panel && panel->layout())
+        {
+            panel->layout()->setContentsMargins(0, 0, 0, 0);
+        }
+    }
     inline_editor_ = new PluginInlineEditor(this);
     ui->mainLayout->insertWidget(ui->mainLayout->indexOf(ui->contentStack) + 1, inline_editor_);
     ui->contentStack->setCurrentWidget(ui->emptyPage);
@@ -46,9 +98,6 @@ void ObjectCreatorTabPanel::applyVisualStyles()
     bold.setBold(true);
     ui->objectTypeLabel->setFont(bold);
 
-    ui->customListLabel->setFont(bold);
-    ui->refListLabel->setFont(bold);
-    ui->displayListLabel->setFont(bold);
 
     ui->emptyHelpLabel->setText(QStringLiteral(
         "Choose Custom Controller, Reference Point, Display Plane, Zone, Actions, Triggers, or Scene Prop above."));
@@ -310,12 +359,6 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
     QVBoxLayout* layout = new QVBoxLayout(scene_props_page_);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
-
-    QLabel* title = new QLabel(tr("Scene Props:"), scene_props_page_);
-    QFont bold = title->font();
-    bold.setBold(true);
-    title->setFont(bold);
-    layout->addWidget(title);
 
     EffectInfoLabel* subtitle = new EffectInfoLabel(scene_props_page_);
     subtitle->setText(tr(

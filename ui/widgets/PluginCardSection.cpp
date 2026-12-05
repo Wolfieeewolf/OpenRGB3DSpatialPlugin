@@ -243,8 +243,21 @@ void PluginCardSection::TidyPanel(QWidget* root)
         {
             continue;
         }
-        QWidget* parent = label->parentWidget();
-        if(!parent || !parent->layout() || parent->layout()->indexOf(label) != 0)
+        /* Italic muted text is a state message ("No ... yet"), not help: it stays. */
+        if(label->font().italic())
+        {
+            continue;
+        }
+        /* A holder that only carries this text (e.g. EffectInfoLabel) moves with it. */
+        QWidget* slot = label;
+        QWidget* holder = label->parentWidget();
+        if(holder && holder->layout() && holder->layout()->count() == 1 && qobject_cast<QGroupBox*>(holder) == nullptr
+           && qobject_cast<PluginCardSection*>(holder) == nullptr)
+        {
+            slot = holder;
+        }
+        QWidget* parent = slot->parentWidget();
+        if(!parent || !parent->layout() || parent->layout()->indexOf(slot) != 0)
         {
             continue;
         }
@@ -264,18 +277,7 @@ void PluginCardSection::TidyPanel(QWidget* root)
         {
             tile->addHelp(label->text());
             label->setProperty("pluginHelpMoved", true);
-            label->hide();
-            /* A holder that only carried the text (e.g. EffectInfoLabel) would stay as an empty gap. */
-            bool holder_empty = parent != tile;
-            for(int i = 0; holder_empty && i < parent->layout()->count(); ++i)
-            {
-                QWidget* w = parent->layout()->itemAt(i)->widget();
-                holder_empty = !w || w == label || w->isHidden();
-            }
-            if(holder_empty && qobject_cast<QGroupBox*>(parent) == nullptr)
-            {
-                parent->hide();
-            }
+            slot->hide();
         }
     }
 }

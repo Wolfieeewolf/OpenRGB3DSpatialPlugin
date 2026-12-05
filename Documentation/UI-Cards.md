@@ -7,12 +7,20 @@ rest of the plugin gets the same look through shared helpers:
   into a tile (checkable boxes, and any with the `pluginNoTile` property, stay as they are). Hiding
   the box hides its tile.
 - `PluginCardSection::TidyPanel` puts captions on the left without a colon and moves a muted help
-  paragraph at the top of a tile into its (i).
+  paragraph at the top of a tile into its (i), together with a holder that only carried it
+  (`EffectInfoLabel`). Italic muted text is a state message ("No ... yet") and stays.
 - `PluginTabWidgetAccess::Adopt` gives a `QTabWidget` from a .ui form the flat tabs.
 - `PluginCardSection::ApplyCardStyleOnShow` runs all three on a dialog when it first opens
   (Custom controller, Scene prop, Action editor). `OpenRGB3DSpatialTab::ApplyCardStyle` runs them on
   the Run / Setup columns and the Setup tabs, and again each second on the Setup tabs so editors
   that appear later are covered.
+- Object Creator pages each sit in one tile named after the page (Controller layouts, Reference
+  points, Display planes, Scene props, Zones, Actions, Triggers).
+- Small create / edit forms open in place, not as pop-ups: `PluginInlineEditor` is a tile under the
+  list that hosts an existing `QDialog` form as it is (its OK / Cancel become the tile's buttons, Esc
+  cancels). Reference points, display planes and scene props use it through
+  `OpenRGB3DSpatialTab::OpenObjectEditor`. Large editors (Custom controller, Action editor) stay
+  dialogs; their controls sit in a right-hand column of tiles beside the canvas.
 
 ## Rules
 
@@ -36,6 +44,7 @@ rest of the plugin gets the same look through shared helpers:
 | Tabs | `ui/widgets/PluginTabBar` | Flat text tabs: the chosen one bold with an accent line under it. |
 | Segmented choice | `ui/widgets/PluginSegmented` | Joined buttons in one outline; the chosen one tinted with the accent. |
 | Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, an (i) when it has help text (hover to read; a muted paragraph at the top of a tile is moved there), a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
+| Inline editor | `ui/widgets/PluginInlineEditor.h` | A tile that shows one edit form under a list instead of a pop-up. Opening another form cancels the open one. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
@@ -64,7 +73,7 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
 ## Effects tab layout
 
 - **Left: the layer stack.** Play, stop, the stack's name and a Presets menu sit on top. Below are
-  the layer rows, then "Add layer", which opens the effect library as a searchable picker (category
+  the layer rows, then "Add layer" (+) and "Remove layer" (−, same as Delete). "Add layer" opens the effect library as a searchable picker (category
   filter, game filter, tiles). Drag rows to reorder; right-click a row for on/off, blend, gizmo lock
   and remove.
 - **Middle: the 3D grid.**
