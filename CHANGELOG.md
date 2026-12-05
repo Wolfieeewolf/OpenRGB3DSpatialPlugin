@@ -23,6 +23,9 @@
   OpenRGB's SDK server (port 6742) instead of port 27180, like the Minecraft mod, and VLC's
   messages and the author window say when the SDK server isn't started, the plugin isn't
   loaded or Movie Sync isn't running. The browser extension stays on HTTP 27180.
+- **Several Movie Sync effects at once:** they share the Script API port instead of the second
+  one failing with "API failed", and every cue, stream report and VLC request reaches all of
+  them.
 
 ### Minecraft (mod 0.12.1, Minecraft 26.3)
 - **Through OpenRGB's SDK server:** the mod is an OpenRGB SDK client (OpenRGB's own network

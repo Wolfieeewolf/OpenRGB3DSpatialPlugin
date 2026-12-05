@@ -4,16 +4,19 @@
 
 #include "PluginLog.h"
 
+#include <QCoreApplication>
 #include <QHostAddress>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <future>
+#include <map>
 #include <memory>
-#include <mutex>
+#include <set>
 
 namespace MovieSync
 {
@@ -21,9 +24,23 @@ namespace MovieSync
 static constexpr int kMaxHeaderBytes = 8 * 1024;
 static constexpr int kMaxBodyBytes = 64 * 1024;
 
-/* The started listener, which answers kSdkRequest packets. */
-static std::mutex g_started_mutex;
-static ScriptListener* g_started = nullptr;
+static const char* const kNotRunning =
+    "{\"ok\":false,\"error\":\"Movie Sync is not running (add Movie Sync to the effect stack and turn on Script API)\"}";
+
+/* One loopback server per port, shared by every Movie Sync effect listening on it. Both maps are
+   used on the main thread only (SDK packets are handed over to it). */
+struct SharedServer
+{
+    QTcpServer* server = nullptr;
+    std::vector<ScriptListener*> listeners;
+};
+static std::map<quint16, SharedServer> g_servers;
+static std::vector<ScriptListener*> g_started;
+
+static bool IsStarted(const ScriptListener* listener)
+{
+    return std::find(g_started.begin(), g_started.end(), listener) != g_started.end();
+}
 
 static const char* statusText(int code)
 {
@@ -53,63 +70,69 @@ ScriptListener::~ScriptListener()
 bool ScriptListener::Start(quint16 port, QString* error)
 {
     Stop();
-    server_ = new QTcpServer(this);
-    if(!server_->listen(QHostAddress::LocalHost, port))
+    std::map<quint16, SharedServer>::iterator it = g_servers.find(port);
+    if(it == g_servers.end())
     {
-        if(error)
+        QTcpServer* server = new QTcpServer();
+        if(!server->listen(QHostAddress::LocalHost, port))
         {
-            *error = server_->errorString();
+            if(error)
+            {
+                *error = server->errorString();
+            }
+            delete server;
+            return false;
         }
-        delete server_;
-        server_ = nullptr;
-        return false;
+        const quint16 bound = server->serverPort();
+        /* Sockets are the server's children: they go when the last listener on the port stops. */
+        connect(server, &QTcpServer::newConnection, server, [server, bound]() {
+            while(server->hasPendingConnections())
+            {
+                QTcpSocket* socket = server->nextPendingConnection();
+                connect(socket, &QTcpSocket::readyRead, socket, [socket, bound]() { readSocket(socket, bound); });
+                connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+            }
+        });
+        it = g_servers.emplace(bound, SharedServer{server, {}}).first;
     }
-    port_ = server_->serverPort();
-    connect(server_, &QTcpServer::newConnection, this, &ScriptListener::onNewConnection);
-    std::lock_guard<std::mutex> lock(g_started_mutex);
-    g_started = this;
+    it->second.listeners.push_back(this);
+    g_started.push_back(this);
+    port_ = it->first;
+    listening_ = true;
     return true;
 }
 
 void ScriptListener::Stop()
 {
+    if(!listening_)
     {
-        std::lock_guard<std::mutex> lock(g_started_mutex);
-        if(g_started == this)
-        {
-            g_started = nullptr;
-        }
+        return;
     }
-    if(server_)
+    listening_ = false;
+    g_started.erase(std::remove(g_started.begin(), g_started.end(), this), g_started.end());
+    std::map<quint16, SharedServer>::iterator it = g_servers.find(port_);
+    if(it == g_servers.end())
     {
-        server_->close();
-        server_->deleteLater();
-        server_ = nullptr;
+        return;
+    }
+    std::vector<ScriptListener*>& listeners = it->second.listeners;
+    listeners.erase(std::remove(listeners.begin(), listeners.end(), this), listeners.end());
+    if(listeners.empty())
+    {
+        /* Later, not now: Stop() may run inside one of this server's socket handlers. */
+        it->second.server->close();
+        it->second.server->deleteLater();
+        g_servers.erase(it);
     }
 }
 
 bool ScriptListener::isListening() const
 {
-    return server_ && server_->isListening();
+    return listening_;
 }
 
-void ScriptListener::onNewConnection()
+void ScriptListener::readSocket(QTcpSocket* socket, quint16 port)
 {
-    while(server_ && server_->hasPendingConnections())
-    {
-        QTcpSocket* socket = server_->nextPendingConnection();
-        connect(socket, &QTcpSocket::readyRead, this, &ScriptListener::onReadyRead);
-        connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
-    }
-}
-
-void ScriptListener::onReadyRead()
-{
-    QTcpSocket* socket = qobject_cast<QTcpSocket*>(sender());
-    if(!socket)
-    {
-        return;
-    }
     const QByteArray raw = socket->property("buf").toByteArray() + socket->readAll();
     if(raw.size() > kMaxHeaderBytes + kMaxBodyBytes)
     {
@@ -167,7 +190,7 @@ void ScriptListener::onReadyRead()
         return;
     }
     socket->setProperty("buf", QByteArray());
-    handleRequest(socket, raw.left(hdr_end + 4 + content_length));
+    handleRequest(socket, port, raw.left(hdr_end + 4 + content_length));
 }
 
 QByteArray ScriptListener::httpResponse(int code, const char* status, const QByteArray& body, const char* content_type)
@@ -186,7 +209,7 @@ QByteArray ScriptListener::httpResponse(int code, const char* status, const QByt
     return out;
 }
 
-void ScriptListener::handleRequest(QTcpSocket* socket, const QByteArray& raw)
+void ScriptListener::handleRequest(QTcpSocket* socket, quint16 port, const QByteArray& raw)
 {
     const int line_end = raw.indexOf("\r\n");
     const QByteArray request_line = line_end > 0 ? raw.left(line_end) : raw;
@@ -248,20 +271,50 @@ void ScriptListener::handleRequest(QTcpSocket* socket, const QByteArray& raw)
 
     const int hdr_end = raw.indexOf("\r\n\r\n");
     const QByteArray body = hdr_end >= 0 ? raw.mid(hdr_end + 4) : QByteArray();
-    const Answer answer = route(method, path, body);
+    const std::map<quint16, SharedServer>::const_iterator shared = g_servers.find(port);
+    const Answer answer = route(shared != g_servers.end() ? shared->second.listeners : std::vector<ScriptListener*>(),
+                                method, path, body);
     reply(answer.code, statusText(answer.code), answer.body);
 }
 
-ScriptListener::Answer ScriptListener::route(const QByteArray& method, const QByteArray& path, const QByteArray& body)
+ScriptListener::Answer ScriptListener::route(const std::vector<ScriptListener*>& to, const QByteArray& method,
+                                             const QByteArray& path, const QByteArray& body)
 {
+    /* A copy: a handler may stop an effect (and change the lists) while we go through them. */
+    const std::vector<ScriptListener*> targets = to;
+    if(targets.empty())
+    {
+        return {503, kNotRunning};
+    }
     if(method == "GET" && path == "/v1/health")
     {
         return {200, "{\"ok\":true,\"service\":\"openrgb3d.movie_sync\"}"};
     }
     if(method == "GET" && path == "/v1/catalog")
     {
-        const std::string json = catalog_json_ ? catalog_json_() : "{\"effects\":[]}";
-        return {200, QByteArray::fromStdString(json)};
+        /* Every running Movie Sync effect's looks, each id once. */
+        nlohmann::json merged = {{"effects", nlohmann::json::array()}};
+        std::set<std::string> ids;
+        for(ScriptListener* listener : targets)
+        {
+            if(!IsStarted(listener) || !listener->catalog_json_)
+            {
+                continue;
+            }
+            const nlohmann::json j = nlohmann::json::parse(listener->catalog_json_(), nullptr, false);
+            if(j.is_discarded() || !j.contains("effects") || !j["effects"].is_array())
+            {
+                continue;
+            }
+            for(const nlohmann::json& e : j["effects"])
+            {
+                if(e.is_object() && ids.insert(e.value("id", std::string())).second)
+                {
+                    merged["effects"].push_back(e);
+                }
+            }
+        }
+        return {200, QByteArray::fromStdString(merged.dump())};
     }
     if(method == "POST" && path.startsWith("/v1/effect"))
     {
@@ -279,9 +332,12 @@ ScriptListener::Answer ScriptListener::route(const QByteArray& method, const QBy
             {
                 return {400, "{\"ok\":false,\"error\":\"effect_id required\"}"};
             }
-            if(on_effect_)
+            for(ScriptListener* listener : targets)
             {
-                on_effect_(effect_id, edge, active);
+                if(IsStarted(listener) && listener->on_effect_)
+                {
+                    listener->on_effect_(effect_id, edge, active);
+                }
             }
             // Handler reports failures via status UI; always ack receipt so VLC keeps polling.
             const nlohmann::json ok = {{"ok", true}, {"effect_id", effect_id}};
@@ -300,9 +356,13 @@ ScriptListener::Answer ScriptListener::route(const QByteArray& method, const QBy
     }
     if(method == "POST" && path.startsWith("/v1/stream"))
     {
-        if(on_stream_)
+        const std::string report = body.toStdString();
+        for(ScriptListener* listener : targets)
         {
-            on_stream_(body.toStdString());
+            if(IsStarted(listener) && listener->on_stream_)
+            {
+                listener->on_stream_(report);
+            }
         }
         return {200, "{\"ok\":true}"};
     }
@@ -312,7 +372,7 @@ ScriptListener::Answer ScriptListener::route(const QByteArray& method, const QBy
 unsigned char* ScriptListener::HandleSdkRequest(const unsigned char* data, unsigned int* size)
 {
     const unsigned int in_size = (data && size) ? *size : 0;
-    Answer answer{503, "{\"ok\":false,\"error\":\"Movie Sync is not running (add Movie Sync to the effect stack and turn on Script API)\"}"};
+    Answer answer{503, kNotRunning};
     if(in_size > kMaxHeaderBytes + kMaxBodyBytes)
     {
         answer = {413, "{\"ok\":false,\"error\":\"request too large\"}"};
@@ -326,21 +386,15 @@ unsigned char* ScriptListener::HandleSdkRequest(const unsigned char* data, unsig
         const QByteArray path = parts.value(1);
         const QByteArray body = nl >= 0 ? in.mid(nl + 1) : QByteArray();
 
-        /* Run on the listener's thread like an HTTP request; if the listener goes away first,
-           Qt drops the call and the broken promise reads as "not running". */
-        std::shared_ptr<std::promise<MovieSync::ScriptListener::Answer>> promise = std::make_shared<std::promise<Answer>>();
+        /* Run on the main thread like an HTTP request, for every started Movie Sync effect. If
+           the application goes away first, Qt drops the call and the broken promise reads as
+           "not running". */
+        std::shared_ptr<std::promise<Answer>> promise = std::make_shared<std::promise<Answer>>();
         std::future<Answer> result = promise->get_future();
-        bool posted = false;
-        {
-            std::lock_guard<std::mutex> lock(g_started_mutex);
-            if(g_started)
-            {
-                ScriptListener* listener = g_started;
-                posted = QMetaObject::invokeMethod(listener, [listener, promise, method, path, body]() {
-                    promise->set_value(listener->route(method, path, body));
-                }, Qt::QueuedConnection);
-            }
-        }
+        QCoreApplication* app = QCoreApplication::instance();
+        const bool posted = app && QMetaObject::invokeMethod(app, [promise, method, path, body]() {
+            promise->set_value(route(g_started, method, path, body));
+        }, Qt::QueuedConnection);
         if(posted)
         {
             if(result.wait_for(std::chrono::seconds(1)) == std::future_status::ready)

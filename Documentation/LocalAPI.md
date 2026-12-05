@@ -20,6 +20,10 @@ that reason: `integrations/browser-extension`, `integrations/minecraft`).
 Runs while a **Movie Sync** effect is in the stack with **Enable Script API** on (port saved as
 `movie_sync_port`, default 27180). One request per connection; answers are JSON.
 
+Several Movie Sync effects can run at once. Those on the same port share it, and every request
+reaches all of them: each plays the cues and follows the stream. SDK packets (VLC) reach every
+running Movie Sync effect, whatever its port.
+
 ### Who may call it
 
 Web pages must not be able to drive the lights, so a request is refused when:
@@ -41,7 +45,8 @@ Limits: headers 8 KB, body 64 KB.
 
 ### `GET /v1/catalog`
 
-The looks a cue can name (from `movie-sync/` in the plugin's settings folder):
+The looks a cue can name (from `movie-sync/` in the plugin's settings folder). With several
+Movie Sync effects running, every effect's looks are listed, each `id` once:
 
 ```json
 { "effects": [ { "id": "explosion", "name": "Explosion", "category": "fire",

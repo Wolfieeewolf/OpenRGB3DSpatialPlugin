@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 class QTcpServer;
 class QTcpSocket;
@@ -18,7 +19,9 @@ namespace MovieSync
 constexpr std::uint32_t kSdkRequest = 10;
 
 /** Loopback HTTP listener: GET /v1/health, GET /v1/catalog, POST /v1/effect, POST /v1/stream.
-    The started listener also answers kSdkRequest packets. */
+    Every Movie Sync effect has one; effects on the same port share one server, and each request
+    reaches all of them (the catalog lists every effect's looks once). kSdkRequest packets reach
+    every started listener, whatever its port. Main (GUI) thread only. */
 class ScriptListener : public QObject
 {
     Q_OBJECT
@@ -46,24 +49,22 @@ public:
         listener's thread and returns the reply (new[]; *size set), never null. */
     static unsigned char* HandleSdkRequest(const unsigned char* data, unsigned int* size);
 
-private slots:
-    void onNewConnection();
-    void onReadyRead();
-
 private:
     static QByteArray httpResponse(int code, const char* status, const QByteArray& body,
                                    const char* content_type = "application/json");
-    void handleRequest(QTcpSocket* socket, const QByteArray& raw);
+    static void readSocket(QTcpSocket* socket, quint16 port);
+    static void handleRequest(QTcpSocket* socket, quint16 port, const QByteArray& raw);
 
     struct Answer
     {
         int code;
         QByteArray body;
     };
-    /** The API itself, shared by HTTP and the SDK packet. */
-    Answer route(const QByteArray& method, const QByteArray& path, const QByteArray& body);
+    /** The API itself, shared by HTTP and the SDK packet: answered for every listener in `to`. */
+    static Answer route(const std::vector<ScriptListener*>& to, const QByteArray& method,
+                        const QByteArray& path, const QByteArray& body);
 
-    QTcpServer* server_ = nullptr;
+    bool listening_ = false;
     quint16 port_ = 27180;
     EffectHandler on_effect_;
     CatalogJsonFn catalog_json_;
