@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "PluginTheme.h"
+#include <QEvent>
+#include <QApplication>
+#include <QAbstractSpinBox>
 
 #include <QAbstractButton>
 #include <QGuiApplication>
@@ -345,6 +348,67 @@ static QPixmap RenderIcon(Icon icon, const QColor& color, int size)
 bool IsDark(const QPalette& palette)
 {
     return palette.color(QPalette::Window).lightness() < 128;
+}
+
+QColor CardFill(const QPalette& palette)
+{
+    const QColor base = palette.color(QPalette::Base);
+    return IsDark(palette) ? base.darker(118) : base;
+}
+
+QColor TileFill(const QPalette& palette)
+{
+    return IsDark(palette) ? CardFill(palette).darker(128) : palette.color(QPalette::Window).lighter(103);
+}
+
+namespace
+{
+/* Skips the spin box's own frame painting unless it is hovered or being typed into; the text
+   (its line edit) still draws. */
+class PlainValueFilter : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        QAbstractSpinBox* spin = qobject_cast<QAbstractSpinBox*>(watched);
+        if(!spin)
+        {
+            return false;
+        }
+        switch(event->type())
+        {
+        case QEvent::Paint:
+            return !spin->hasFocus() && !spin->underMouse();
+        case QEvent::Enter:
+        case QEvent::Leave:
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+            spin->update();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+}
+
+void MakePlainValueBox(QAbstractSpinBox* spin)
+{
+    if(!spin)
+    {
+        return;
+    }
+    static PlainValueFilter* filter = new PlainValueFilter(qApp);
+    spin->installEventFilter(filter);
+    spin->setAttribute(Qt::WA_Hover, true);
+    spin->setFrame(false);
+    QFont f = spin->font();
+    f.setBold(true);
+    spin->setFont(f);
 }
 
 QColor WithAlpha(QColor color, int alpha)

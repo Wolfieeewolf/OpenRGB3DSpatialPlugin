@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include <QGridLayout>
 #include <QFormLayout>
 #include <QTabBar>
 #include "PluginCardSection.h"
@@ -1208,6 +1209,18 @@ void TidyCardContent(QWidget* root)
             if(QLayoutItem* item = form->itemAt(row, QFormLayout::LabelRole))
             {
                 TidyCaption(qobject_cast<QLabel*>(item->widget()));
+            }
+        }
+    }
+    for(QGridLayout* grid : root->findChildren<QGridLayout*>())
+    {
+        for(int i = 0; i < grid->count(); ++i)
+        {
+            int row = 0, col = 0, rs = 0, cs = 0;
+            grid->getItemPosition(i, &row, &col, &rs, &cs);
+            if(col == 0 && cs == 1 && grid->itemAt(i))
+            {
+                TidyCaption(qobject_cast<QLabel*>(grid->itemAt(i)->widget()));
             }
         }
     }

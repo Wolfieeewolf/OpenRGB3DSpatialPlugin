@@ -62,7 +62,7 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QPalette& pal = palette();
-        const qreal r = 5.0;
+        const qreal r = 6.0;
         const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         const bool round_left = position_ == Only || position_ == First;
         const bool round_right = position_ == Only || position_ == Last;
@@ -96,20 +96,24 @@ protected:
         QColor fill = Qt::transparent;
         if(isChecked())
         {
-            fill = PluginTheme::WithAlpha(PluginTheme::Accent(pal), 70);
+            fill = PluginTheme::WithAlpha(PluginTheme::Accent(pal), 38);
         }
         else if(underMouse())
         {
             fill = PluginTheme::Line(pal, 14, 18);
         }
-        painter.setPen(QPen(isChecked() ? PluginTheme::Accent(pal) : PluginTheme::Line(pal, 60, 70), 1.0));
+        painter.setPen(QPen(isChecked() ? PluginTheme::WithAlpha(PluginTheme::Accent(pal), 150)
+                                        : PluginTheme::Line(pal, 50, 60), 1.0));
         painter.setBrush(fill);
         painter.drawPath(path);
 
         QFont f = font();
         f.setBold(isChecked());
         painter.setFont(f);
-        painter.setPen(isChecked() || underMouse() ? pal.color(QPalette::WindowText) : PluginTheme::MutedText(pal));
+        const QColor accent_text = PluginTheme::IsDark(pal) ? PluginTheme::Accent(pal).lighter(135)
+                                                            : PluginTheme::Accent(pal).darker(135);
+        painter.setPen(isChecked() ? accent_text
+                       : underMouse() ? pal.color(QPalette::WindowText) : PluginTheme::MutedText(pal));
         painter.drawText(rect(), Qt::AlignCenter, text());
 
         if(hasFocus())

@@ -15,7 +15,7 @@
 namespace
 {
 constexpr int kTileInset = 10;   /* left / right padding inside a tile */
-constexpr qreal kTileRadius = 6.0;
+constexpr qreal kTileRadius = PluginTheme::kTileRadius;
 constexpr int kTileGap = 6;      /* space under a tile, so tiles never touch */
 }
 
@@ -226,8 +226,8 @@ void PluginCardSection::paintEvent(QPaintEvent* /*event*/)
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QPalette& pal = palette();
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5 - kTileGap);
-    painter.setPen(QPen(PluginTheme::Line(pal, 38, 46), 1.0));
-    painter.setBrush(PluginTheme::Line(pal, 8, 10));
+    painter.setPen(QPen(PluginTheme::Line(pal, 30, 34), 1.0));
+    painter.setBrush(PluginTheme::TileFill(pal));
     painter.drawRoundedRect(r, kTileRadius, kTileRadius);
 }
 

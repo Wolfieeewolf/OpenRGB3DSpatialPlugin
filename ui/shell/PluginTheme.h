@@ -16,6 +16,8 @@ class QPainter;
 class QToolButton;
 class QWidget;
 
+class QAbstractSpinBox;
+
 namespace PluginTheme
 {
 
@@ -53,7 +55,8 @@ enum class Icon
 };
 
 /* Card layout sizes (Documentation/UI-Cards.md): one set, so every tab is equally compact. */
-constexpr int kCardRadius = 8;
+constexpr int kCardRadius = 10;
+constexpr int kTileRadius = 8;
 constexpr int kCardPadding = 10;
 constexpr int kSectionHeaderHeight = 28;
 constexpr int kLayerRowHeight = 32;
@@ -69,6 +72,12 @@ enum class Status
 };
 
 bool IsDark(const QPalette& palette);
+/** Card background: the theme's Base, a step deeper in dark themes. */
+QColor CardFill(const QPalette& palette);
+/** Tile background inside a card: a step deeper than the card. */
+QColor TileFill(const QPalette& palette);
+/** A spin box that reads as a plain bold value: its box only shows on hover or while typing. */
+void MakePlainValueBox(QAbstractSpinBox* spin);
 
 /** Colour for a status chip or dot. Active and Off come from the palette; Warning and Error are a
     fixed amber and red (the same meaning in every theme), lightened on dark themes. */

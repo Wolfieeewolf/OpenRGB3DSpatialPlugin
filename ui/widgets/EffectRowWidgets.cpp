@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "PluginTheme.h"
 #include "EffectSliderRow.h"
 #include "ui_EffectSliderRow.h"
 
@@ -26,10 +27,15 @@ EffectSliderRow::EffectSliderRow(QWidget* parent)
     ui->valueSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     ui->valueSpin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     ui->valueSpin->setMinimumWidth(48); /* Fixed policy: width follows the range and suffix */
-    ui->valueSpin->setFrame(false);     /* reads as a plain value; still click-to-type */
+    PluginTheme::MakePlainValueBox(ui->valueSpin);   /* plain bold value; box on hover / typing */
     ui->valueLabel->setVisible(false);
     ui->valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     ui->valueLabel->setMinimumWidth(48);
+    {
+        QFont f = ui->valueLabel->font();
+        f.setBold(true);
+        ui->valueLabel->setFont(f);
+    }
     ui->valueSlider->setMinimumWidth(0);
     wireSpinSliderLink();
 }
@@ -269,7 +275,7 @@ EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     spin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     spin_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     spin_->setMinimumWidth(48);
-    spin_->setFrame(false);
+    PluginTheme::MakePlainValueBox(spin_);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     wireSpinSliderLink();
 }

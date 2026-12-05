@@ -2,6 +2,7 @@
 
 #include "EffectPlacementSection.h"
 #include "PluginSegmented.h"
+#include "PluginTheme.h"
 
 #include <QButtonGroup>
 #include <QDoubleSpinBox>
@@ -28,7 +29,7 @@ QDoubleSpinBox* MakeSpin(QWidget* parent, double min, double max, const QString&
     spin->setKeyboardTracking(false);
     spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    spin->setFrame(false);
+    PluginTheme::MakePlainValueBox(spin);
     spin->setToolTip(tip);
     spin->setAccessibleName(tip);
     spin->setFixedWidth(64);

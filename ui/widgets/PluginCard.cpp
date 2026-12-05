@@ -103,7 +103,7 @@ void PluginCard::paintEvent(QPaintEvent* /*event*/)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    const QColor base = palette().color(QPalette::Base);
+    const QColor base = PluginTheme::CardFill(palette());
     painter.setPen(Qt::NoPen);
     painter.setBrush(base);
     painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
