@@ -655,7 +655,15 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
     }
 
     cached_floor_grid_interleaved_.clear();
-    const int line_count = ((int)max_x + 1) + ((int)max_z + 1);
+    /* One line per Grid spacing; never more than a few hundred each way. */
+    float step = GridStepUnits();
+    while(max_x / step > 400.0f || max_z / step > 400.0f)
+    {
+        step *= 2.0f;
+    }
+    const int count_x = (int)std::floor(max_x / step + 1e-4f);
+    const int count_z = (int)std::floor(max_z / step + 1e-4f);
+    const int line_count = (count_x + 1) + (count_z + 1);
     cached_floor_grid_interleaved_.reserve((size_t)line_count * 2 * 6);
 
     auto push_line = [&](float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b) {
@@ -673,7 +681,7 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
         cached_floor_grid_interleaved_.push_back(b);
     };
 
-    for(int i = 0; i <= (int)max_x; i++)
+    for(int i = 0; i <= count_x; i++)
     {
         float r = 0.16f;
         float g = 0.22f;
@@ -690,10 +698,10 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
             g = 0.32f;
             b = 0.30f;
         }
-        push_line((float)i, 0.0f, 0.0f, (float)i, 0.0f, max_z, r, g, b);
+        push_line(i * step, 0.0f, 0.0f, i * step, 0.0f, max_z, r, g, b);
     }
 
-    for(int i = 0; i <= (int)max_z; i++)
+    for(int i = 0; i <= count_z; i++)
     {
         float r = 0.16f;
         float g = 0.22f;
@@ -710,7 +718,7 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
             g = 0.32f;
             b = 0.30f;
         }
-        push_line(0.0f, 0.0f, (float)i, max_x, 0.0f, (float)i, r, g, b);
+        push_line(0.0f, 0.0f, i * step, max_x, 0.0f, i * step, r, g, b);
     }
 
     if(!cached_floor_grid_interleaved_.empty())

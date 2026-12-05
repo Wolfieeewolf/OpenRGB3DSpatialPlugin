@@ -63,7 +63,7 @@
       <item row="3" column="0">
        <widget class="QLabel" name="gridScaleCaption">
         <property name="text">
-         <string>Grid scale:</string>
+         <string>Grid spacing:</string>
         </property>
        </widget>
       </item>
@@ -97,7 +97,7 @@
       <item row="7" column="0" colspan="3">
        <widget class="EffectInfoLabel" name="roomHelpLabel" native="true">
         <property name="text">
-         <string>Physical room box in mm. Origin is front-left-floor. Grid scale is mm per grid unit (positions × scale = real size). New devices start with simple default LED spacing; refine per object in Scene Object if needed.</string>
+         <string>Physical room box in mm. Origin is front-left-floor. Grid spacing sets the floor grid lines and how far snap moves; nothing in the room changes size. New devices start with simple default LED spacing; refine per object in Scene Object if needed.</string>
         </property>
        </widget>
       </item>

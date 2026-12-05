@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include <cmath>
 #include "SceneProp3D.h"
 #include "ControllerDisplayUtils.h"
 #include "SpatialTabLedHelpers.h"
@@ -216,6 +217,69 @@ static RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPlugi
     return nullptr;
 }
 
+void OpenRGB3DSpatialTab::ConvertWorldUnits(float new_unit_mm)
+{
+    const float old_scale = grid_scale_mm;
+    const float new_scale = std::max(0.1f, new_unit_mm);
+    /* Positions are kept in world units; the room, LED spacing and object sizes are in mm.
+       Scale every position (and the camera) by old/new so nothing moves in the real room. */
+    if(old_scale > 0.0f && std::fabs(old_scale - new_scale) > 1e-6f)
+    {
+        const float k = old_scale / new_scale;
+        auto scaled = [k](const Vector3D& p) { return Vector3D{p.x * k, p.y * k, p.z * k}; };
+        for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
+        {
+            if(t)
+            {
+                t->transform.position = scaled(t->transform.position);
+            }
+        }
+        for(const std::unique_ptr<VirtualReferencePoint3D>& r : reference_points)
+        {
+            if(r)
+            {
+                r->SetPosition(scaled(r->GetPosition()));
+            }
+        }
+        for(const std::unique_ptr<DisplayPlane3D>& d : display_planes)
+        {
+            if(d)
+            {
+                d->GetTransform().position = scaled(d->GetTransform().position);
+            }
+        }
+        for(const std::unique_ptr<SceneProp3D>& s : scene_props_)
+        {
+            if(s)
+            {
+                s->GetTransform().position = scaled(s->GetTransform().position);
+            }
+        }
+        for(const std::unique_ptr<EffectInstance3D>& inst : effect_stack)
+        {
+            if(inst && inst->effect && inst->effect->HasVolumeWorldOrigin())
+            {
+                const Vector3D o = scaled(inst->effect->GetVolumeWorldOrigin());
+                inst->effect->SetVolumeWorldOrigin(o.x, o.y, o.z);
+            }
+        }
+        if(viewport)
+        {
+            viewport->ScaleCameraUnits(k);
+        }
+    }
+    grid_scale_mm = new_scale;
+    if(viewport)
+    {
+        viewport->SetGridScaleMM(grid_scale_mm);
+    }
+    for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
+    {
+        RegenerateLEDPositions(t.get());
+        ControllerLayout3D::UpdateWorldPositions(t.get());
+    }
+}
+
 nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
 {
     nlohmann::json layout_json;
@@ -229,6 +293,7 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["grid"]["snap_enabled"] = (viewport && viewport->IsGridSnapEnabled());
     layout_json["grid"]["rotate_snap_enabled"] = (viewport && viewport->IsRotateSnapEnabled());
     layout_json["grid"]["scale_mm"] = grid_scale_mm;
+    layout_json["grid"]["line_spacing_mm"] = grid_line_mm;
 
     layout_json["room"]["width"] = manual_room_width;
     layout_json["room"]["depth"] = manual_room_depth;
@@ -383,10 +448,17 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     {
         throw std::runtime_error("layout grid.scale_mm must be greater than zero");
     }
+    /* Older layouts used scale_mm as the grid spacing too. */
+    grid_line_mm = grid_json.value("line_spacing_mm", grid_scale_mm);
+    if(viewport)
+    {
+        viewport->SetGridScaleMM(grid_scale_mm);
+        viewport->SetGridLineSpacingMM(grid_line_mm);
+    }
     if(gridScaleSpin())
     {
         gridScaleSpin()->blockSignals(true);
-        gridScaleSpin()->setValue(grid_scale_mm);
+        gridScaleSpin()->setValue(grid_line_mm);
         gridScaleSpin()->blockSignals(false);
     }
 
@@ -616,11 +688,29 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     RebindCustomControllerDeviceMappings();
     SyncSpatialLightingSceneForUi();
     RefreshMappedLightsAnchor();
+    /* Positions saved in another world unit are converted once to the fixed one, so markers,
+       the gizmo and the LED dots keep their usual size. */
+    const bool converted = std::fabs(grid_scale_mm - kWorldUnitMm) > 1e-4f;
+    if(converted)
+    {
+        ConvertWorldUnits(kWorldUnitMm);
+        if(viewport)
+        {
+            viewport->SetControllerTransforms(&controller_transforms);
+        }
+        NotifyDisplayPlaneChanged();
+        NotifyScenePropChanged();
+        SyncSpatialLightingSceneForUi();
+    }
     if(viewport)
     {
         viewport->ResetCameraToDefault();
     }
     ClearLayoutDirty();
+    if(converted)
+    {
+        SetLayoutDirty();   /* save in the fixed unit next time */
+    }
 }
 
 bool OpenRGB3DSpatialTab::LayoutControllerEntryIsInScene(const nlohmann::json& controller_json) const

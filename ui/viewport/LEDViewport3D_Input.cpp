@@ -86,7 +86,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
             {
                 gizmo.SetTarget(&effect_volume_);
             }
-            gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+            gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
             syncGizmoScreenScale();
             if(gizmo.HandleMousePress(event, gl_win_x, gl_win_y, modelview, projection, viewport))
             {
@@ -119,7 +119,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
                     {
                         ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
                         gizmo.SetTarget(ctrl);
-                        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+                        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
                         UpdateGizmoPosition();
                     }
                     else
@@ -134,7 +134,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
                     {
                         ControllerTransform* ctrl = (*controller_transforms)[picked_controller].get();
                         gizmo.SetTarget(ctrl);
-                        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+                        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
                         UpdateGizmoPosition();
                     }
                 }
@@ -251,7 +251,7 @@ void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
     int gl_win_y = 0;
     MapQtMouseToGlWindow(this, event, reinterpret_cast<const GLint*>(viewport), gl_win_x, gl_win_y);
 
-    gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
     syncGizmoScreenScale();
 
     const bool left_held = (event->buttons() & Qt::LeftButton) != 0;
@@ -509,7 +509,7 @@ void LEDViewport3D::applyGizmoFreeroamMode()
 void LEDViewport3D::toggleGridSnapFromKeyboard()
 {
     grid_snap_enabled = !grid_snap_enabled;
-    gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
     update();
 }
 

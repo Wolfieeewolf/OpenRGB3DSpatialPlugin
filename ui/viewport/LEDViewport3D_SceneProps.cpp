@@ -151,7 +151,7 @@ void LEDViewport3D::SelectSceneProp(int index)
         selected_display_plane_idx = -1;
         selected_scene_prop_idx_ = index;
         gizmo.SetTarget((*scene_props_)[(size_t)index].get());
-        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
         UpdateGizmoPosition();
     }
     else

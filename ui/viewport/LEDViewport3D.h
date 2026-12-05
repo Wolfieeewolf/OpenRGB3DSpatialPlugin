@@ -125,6 +125,10 @@ public:
         update();
     }
     void ResetCameraToDefault();
+    /** Floor grid line spacing and move-snap step, in mm (Grid spacing). Only the grid changes. */
+    void SetGridLineSpacingMM(float mm);
+    /** Grid line spacing in grid units. */
+    float GridStepUnits() const;
     /** Grid units changed size (grid scale): keep the same view of the room. */
     void ScaleCameraUnits(float factor)
     {
@@ -340,6 +344,7 @@ private:
     bool    grid_snap_enabled;
     bool    rotate_snap_enabled_ = false;
     float   grid_scale_mm;
+    float   grid_line_mm_ = 10.0f;   /* floor grid line spacing and snap step, in mm */
 
     float   room_width;
     float   room_depth;
