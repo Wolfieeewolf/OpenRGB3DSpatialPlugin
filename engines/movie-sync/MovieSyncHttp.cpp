@@ -69,7 +69,7 @@ void HttpJob::Cancel()
 bool DecodeImageNative(const std::vector<std::uint8_t>& bytes, int max_side, int* width, int* height,
                        std::vector<std::uint8_t>* bgra)
 {
-    if(bytes.empty() || bytes.size() > 0x7fffffff)
+    if(bytes.empty() || bytes.size() > 0x7FFFFFFF)
     {
         return false;
     }
