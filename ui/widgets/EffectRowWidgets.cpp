@@ -261,6 +261,19 @@ void EffectSliderRow::setEnabled(bool enabled)
 
 #include <cmath>
 
+namespace
+{
+/* The value at the end of a one-line row: plain bold number, no arrows, sized to its text. */
+void StyleValueSpin(QDoubleSpinBox* spin)
+{
+    spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    spin->setMinimumWidth(48);
+    spin->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    PluginTheme::MakePlainValueBox(spin);
+}
+}
+
 EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectDoubleSliderRow)
@@ -272,10 +285,7 @@ EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     ui->captionLabel->setMinimumWidth(0);
     ui->captionLabel->setMaximumWidth(0);
     slider_->setRange(0, kSliderSteps);
-    spin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    spin_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    spin_->setMinimumWidth(48);
-    PluginTheme::MakePlainValueBox(spin_);
+    StyleValueSpin(spin_);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     wireSpinSliderLink();
 }
@@ -476,7 +486,8 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
         return;
     }
 
-    QVBoxLayout* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
+    /* One line: slider, then the value. */
+    QBoxLayout* col = qobject_cast<QBoxLayout*>(ui->controlColumn);
     if(!col)
     {
         return;
@@ -494,10 +505,10 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
 
     spin_ = spin;
     spin_->setParent(this);
-    spin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     spin_->setKeyboardTracking(false);
+    StyleValueSpin(spin_);
     spin_->show();
-    col->insertWidget(0, spin_);
+    col->addWidget(spin_);
 
     if(slider_)
     {
@@ -516,7 +527,8 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
         return;
     }
 
-    QVBoxLayout* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
+    /* One line: slider, then the value. */
+    QBoxLayout* col = qobject_cast<QBoxLayout*>(ui->controlColumn);
     if(!col)
     {
         return;
@@ -543,9 +555,9 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
     slider_ = slider;
     spin_->setParent(this);
     slider_->setParent(this);
-    spin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     slider_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     spin_->setKeyboardTracking(false);
+    StyleValueSpin(spin_);
     slider_->setFixedHeight(14);
     slider_->setMinimumWidth(48);
 
@@ -553,8 +565,8 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
     {
         col->takeAt(0);
     }
+    col->addWidget(slider_, 1);
     col->addWidget(spin_);
-    col->addWidget(slider_);
 
     applySliderChrome(spin_->toolTip().isEmpty() ? slider_->toolTip() : spin_->toolTip());
     if(link_spin_slider)
