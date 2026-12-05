@@ -21,7 +21,7 @@
    <item>
     <widget class="QGroupBox" name="spacingGroup">
      <property name="title">
-      <string>LED spacing (mm)</string>
+      <string>Distance between LEDs (mm)</string>
      </property>
      <layout class="QGridLayout" name="spacingLayout">
       <property name="spacing">

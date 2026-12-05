@@ -171,7 +171,7 @@
      <item>
       <widget class="QLabel" name="sizeCaption">
        <property name="text">
-        <string>Size:</string>
+        <string>Pattern size:</string>
        </property>
       </widget>
      </item>
@@ -187,7 +187,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Pattern feature size (ring width, zoom, blob radius). 100 = 100% default size. Scale (occupancy) is a separate slider.</string>
+        <string>How big the pattern's details are (ring width, zoom, blob radius). 100 = the effect's default. Where the layer lights is set in Placement.</string>
        </property>
       </widget>
      </item>

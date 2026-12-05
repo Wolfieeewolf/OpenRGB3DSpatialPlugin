@@ -1375,7 +1375,9 @@ void SpatialEffect3D::SetControlGroupVisibility(QSlider* slider, QLabel* value_l
         {
             for(QLabel* label : host->findChildren<QLabel*>())
             {
-                if(label && label->text() == label_text && label->parentWidget() == host)
+                /* TidyPanel drops the caption's colon, so match with or without it. */
+                if(label && label->parentWidget() == host
+                   && (label->text() == label_text || label->text() + QLatin1Char(':') == label_text))
                 {
                     label->setVisible(visible);
                     break;
@@ -1421,7 +1423,7 @@ void SpatialEffect3D::ApplyControlVisibility()
     SetControlGroupVisibility(brightness_slider, brightness_label, "Brightness:", info.show_brightness_control);
     SetControlGroupVisibility(frequency_slider, frequency_label, "Frequency:", info.show_frequency_control);
     SetControlGroupVisibility(detail_slider, detail_label, "Detail:", info.show_detail_control);
-    SetControlGroupVisibility(size_slider, size_label, "Size:", info.show_size_control);
+    SetControlGroupVisibility(size_slider, size_label, "Pattern size:", info.show_size_control);
     /* Coverage is the Placement box now (Documentation/UI-Cards.md); the slider stays hidden
        so its saved value still loads. */
     SetControlGroupVisibility(scale_slider, scale_label, "Scale:", false);
