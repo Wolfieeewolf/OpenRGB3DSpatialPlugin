@@ -4,8 +4,8 @@
 #include "SpatialControllerCardList.h"
 #include "OpenRGB3DSpatialTab.h"
 #include "RGBController/RGBController.h"
-#include "OpenRGBPluginsFont.h"
 #include "PluginClickableLabel.h"
+#include "PluginTheme.h"
 #include "PluginUiUtils.h"
 #include "ui_SpatialControllerCardWidget.h"
 #include "ui_SpatialControllerCardList.h"
@@ -50,6 +50,25 @@ SpatialControllerCardWidget::SpatialControllerCardWidget(Mode mode,
     ui->setupUi(this);
     title_text_    = title;
     subtitle_text_ = subtitle;
+    /* "[Custom] Desk" reads as "Desk" with "Custom controller" in the line under it. */
+    if(title_text_.startsWith(QLatin1Char('[')))
+    {
+        const int close = title_text_.indexOf(QStringLiteral("] "));
+        if(close > 1)
+        {
+            QString tag = title_text_.mid(1, close - 1);
+            if(tag == QLatin1String("Custom"))
+            {
+                tag = tr("Custom controller");
+            }
+            else if(tag == QLatin1String("Ref Point"))
+            {
+                tag = tr("Reference point");
+            }
+            title_text_    = title_text_.mid(close + 2);
+            subtitle_text_ = subtitle_text_.isEmpty() ? tag : tag + QStringLiteral(" · ") + subtitle_text_;
+        }
+    }
 
     applyColumnStretches();
 
@@ -59,6 +78,9 @@ SpatialControllerCardWidget::SpatialControllerCardWidget(Mode mode,
     // +/− action button is not clipped when the list is narrow or a scrollbar appears.
     ui->nameLabel->setMinimumWidth(0);
     ui->nameLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    QFont name_font = ui->nameLabel->font();
+    name_font.setBold(true);
+    ui->nameLabel->setFont(name_font);
     connect(ui->nameLabel, &PluginClickableLabel::clicked, this, &SpatialControllerCardWidget::nameClicked);
 
     if(ui->subtitleLabel)
@@ -68,18 +90,21 @@ SpatialControllerCardWidget::SpatialControllerCardWidget(Mode mode,
         PluginUiApplyMutedSecondaryLabel(ui->subtitleLabel);
     }
 
-    ui->actionButton->setFont(OpenRGBPluginsFont::GetFont());
-    ui->actionButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    ui->actionButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    ui->actionButton->setAutoRaise(true);
     ui->actionButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    ui->actionButton->setFixedSize(30, 28);
+    ui->actionButton->setFixedSize(28, 28);
+    ui->actionButton->setIconSize(QSize(16, 16));
     ui->actionButton->setToolTip(mode_ == Mode::Available ? tr("Add to 3D scene") : tr("Remove from 3D scene"));
     connect(ui->actionButton, &QToolButton::clicked, this, &SpatialControllerCardWidget::actionClicked);
 
     ui->editButton->setVisible(mode_ == Mode::InScene);
-    ui->editButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    ui->editButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    ui->editButton->setAutoRaise(true);
     ui->editButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    ui->editButton->setFixedHeight(28);
-    ui->editButton->setToolTip(tr("Edit position, rotation, and spacing in the settings panel"));
+    ui->editButton->setFixedSize(28, 28);
+    ui->editButton->setIconSize(QSize(16, 16));
+    ui->editButton->setToolTip(tr("Edit position, rotation and LED gap"));
     connect(ui->editButton, &QToolButton::clicked, this, &SpatialControllerCardWidget::editClicked);
 
     ui->granularityCombo->addItem(tr("Device"));
@@ -144,6 +169,7 @@ void SpatialControllerCardWidget::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     PluginUiApplyControllerCardChrome(ui->cardFrame, row_selected_);
+    updateActionIcon();   /* icons follow the current theme */
 }
 
 void SpatialControllerCardWidget::applyColumnStretches()
@@ -156,10 +182,10 @@ void SpatialControllerCardWidget::applyColumnStretches()
 
     // Only the name column absorbs leftover width; Edit / +/− stay at fixed size.
     ui->innerLayout->setColumnStretch(0, 1);
-    ui->innerLayout->setColumnMinimumWidth(kActionColumn, 30);
+    ui->innerLayout->setColumnMinimumWidth(kActionColumn, 28);
     if(mode_ == Mode::InScene)
     {
-        ui->innerLayout->setColumnMinimumWidth(kLastContentColumn, 44);
+        ui->innerLayout->setColumnMinimumWidth(kLastContentColumn, 28);
     }
 }
 
@@ -331,14 +357,11 @@ void SpatialControllerCardWidget::rebuildItemCombo()
 
 void SpatialControllerCardWidget::updateActionIcon()
 {
-    if(mode_ == Mode::Available)
-    {
-        ui->actionButton->setText(OpenRGBPluginsFont::icon(OpenRGBPluginsFont::math_plus));
-    }
-    else
-    {
-        ui->actionButton->setText(OpenRGBPluginsFont::icon(OpenRGBPluginsFont::math_minus));
-    }
+    const QPalette& pal = palette();
+    ui->actionButton->setIcon(PluginTheme::MakeIcon(mode_ == Mode::Available ? PluginTheme::Icon::Add
+                                                                             : PluginTheme::Icon::Remove,
+                                                    pal, 16));
+    ui->editButton->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Edit, pal, 16));
 }
 
 void SpatialControllerCardWidget::updateActionEnabled()

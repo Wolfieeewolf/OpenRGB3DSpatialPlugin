@@ -70,7 +70,7 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
     {
         setTitle(QStringLiteral("Controllers in 3D Scene"));
         ui->helpLabel->setText(QStringLiteral(
-            "Press − to remove from the scene. Edit opens position, rotation, and spacing for the selected object."));
+            "Press − to remove from the scene. The pencil opens position, rotation and LED gap for that object."));
         ui->cardListHolder->setMinimumHeight(120);
         ui->cardListHolder->setMaximumHeight(280);
         ui->bottomRowHost->setVisible(false);

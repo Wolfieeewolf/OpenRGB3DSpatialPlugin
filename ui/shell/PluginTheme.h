@@ -53,6 +53,7 @@ enum class Icon
     Frame,
     Home,
     Keyboard,
+    Edit,
     /* Effect types (layer rows, library tiles) */
     Volume,
     Audio,

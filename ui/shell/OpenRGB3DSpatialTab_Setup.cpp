@@ -102,7 +102,11 @@ void OpenRGB3DSpatialTab::UpdateAvailableControllersList()
         {
             const QString title = ControllerDisplay::FormatRgbControllerTitle(controllers[i]);
             const QString subtitle =
-                QString("[%1 zones, %2 LEDs available]").arg(unassigned_zones).arg(unassigned_leds);
+                QString("%1 %2 · %3 %4 free")
+                    .arg(unassigned_zones)
+                    .arg(unassigned_zones == 1 ? QStringLiteral("zone") : QStringLiteral("zones"))
+                    .arg(unassigned_leds)
+                    .arg(unassigned_leds == 1 ? QStringLiteral("LED") : QStringLiteral("LEDs"));
             available_controllers_.append(title, qMakePair(static_cast<int>(i), -1), subtitle);
         }
     }
@@ -129,7 +133,7 @@ void OpenRGB3DSpatialTab::UpdateAvailableControllersList()
 
         const QString title = QString("[Custom] ") + QString::fromStdString(virtual_ctrl->GetName());
         const QString subtitle =
-            undetected ? QStringLiteral("[devices not detected]") : QString();
+            undetected ? QStringLiteral("Devices not detected") : QString();
         available_controllers_.append(title, qMakePair(-1, static_cast<int>(i)), subtitle);
     }
 

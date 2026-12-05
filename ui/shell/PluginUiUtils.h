@@ -4,6 +4,9 @@
 #define PLUGIN_UI_UTILS_H
 
 #include "EffectCollapsibleSection.h"
+#include "PluginTheme.h"
+#include <QEvent>
+#include <QPainter>
 
 #include <QAbstractScrollArea>
 #include <QAction>
@@ -120,84 +123,59 @@ inline QString PluginUiColorCss(const QColor& c)
 }
 
 /** Visual Map–like controller card: raised panel fill, subtle border, raised toolbuttons. */
+/* Paints a card frame from the host palette (PluginTheme); see PluginUiApplyControllerCardChrome. */
+class PluginUiCardChromePainter : public QObject
+{
+public:
+    static PluginUiCardChromePainter* instance()
+    {
+        static PluginUiCardChromePainter* painter = new PluginUiCardChromePainter();
+        return painter;
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if(event->type() == QEvent::Paint)
+        {
+            QWidget* w = static_cast<QWidget*>(watched);
+            QPainter p(w);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            const QPalette& pal = w->palette();
+            const bool selected = w->property("pluginCardSelected").toBool();
+            const QRectF r = QRectF(w->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+            p.setPen(QPen(selected ? PluginTheme::Accent(pal) : PluginTheme::Line(pal, 50, 70), 1.0));
+            p.setBrush(PluginTheme::CardFill(pal));
+            p.drawRoundedRect(r, PluginTheme::kTileRadius, PluginTheme::kTileRadius);
+            if(selected)
+            {
+                p.setPen(Qt::NoPen);
+                p.setBrush(PluginTheme::WithAlpha(PluginTheme::Accent(pal), 40));
+                p.drawRoundedRect(r, PluginTheme::kTileRadius, PluginTheme::kTileRadius);
+            }
+        }
+        return false;
+    }
+};
+
+/* A controller card frame: rounded card painted from the host palette, accent edge when selected.
+   No style sheet, so labels and buttons inside keep the OpenRGB theme. */
 inline void PluginUiApplyControllerCardChrome(QFrame* frame, bool selected = false)
 {
     if(!frame)
     {
         return;
     }
-
     frame->setFrameShape(QFrame::NoFrame);
     frame->setFrameShadow(QFrame::Plain);
     frame->setAutoFillBackground(false);
-
-    // Prefer the host window palette so cards match once parented into OpenRGB.
-    const QWidget* palette_source = frame->window() ? frame->window() : frame;
-    const QPalette pal            = palette_source->palette();
-    const QColor window           = pal.color(QPalette::Window);
-    const QColor base             = pal.color(QPalette::Base);
-    QColor card_bg                = pal.color(QPalette::Button);
-
-    // Some host themes make Button identical to Window/Base; lift AlternateBase instead.
-    if(!card_bg.isValid() || card_bg == window || card_bg == base)
+    if(!frame->property("pluginCardChrome").toBool())
     {
-        card_bg = PluginUiBlendColors(base, pal.color(QPalette::AlternateBase), 0.65f);
+        frame->setProperty("pluginCardChrome", true);
+        frame->installEventFilter(PluginUiCardChromePainter::instance());
     }
-    if(selected)
-    {
-        card_bg = PluginUiBlendColors(card_bg, pal.color(QPalette::Highlight), 0.35f);
-    }
-
-    QColor border = pal.color(QPalette::Dark);
-    if(!border.isValid() || border == card_bg)
-    {
-        border = PluginUiBlendColors(card_bg, QColor(0, 0, 0), 0.35f);
-    }
-
-    QColor btn_bg = pal.color(QPalette::Light);
-    if(!btn_bg.isValid() || btn_bg == card_bg || btn_bg == window)
-    {
-        btn_bg = PluginUiBlendColors(card_bg, QColor(255, 255, 255), 0.14f);
-    }
-    QColor btn_border = pal.color(QPalette::Mid);
-    if(!btn_border.isValid() || btn_border == btn_bg)
-    {
-        btn_border = PluginUiBlendColors(btn_bg, QColor(0, 0, 0), 0.28f);
-    }
-    const QColor btn_hover   = PluginUiBlendColors(btn_bg, QColor(255, 255, 255), 0.10f);
-    const QColor btn_pressed = PluginUiBlendColors(btn_bg, pal.color(QPalette::Highlight), 0.22f);
-
-    // Stylesheet is set on the card frame itself (no shared objectName) so Available,
-    // In-Scene, and room-output cards all get the same chrome reliably.
-    frame->setStyleSheet(QStringLiteral(
-        "QFrame {"
-        "  background-color: %1;"
-        "  border: 1px solid %2;"
-        "  border-radius: 5px;"
-        "}"
-        "QToolButton {"
-        "  background-color: %3;"
-        "  border: 1px solid %4;"
-        "  border-radius: 4px;"
-        "  padding: 2px 4px;"
-        "}"
-        "QToolButton:hover {"
-        "  background-color: %5;"
-        "}"
-        "QToolButton:pressed,"
-        "QToolButton:checked {"
-        "  background-color: %6;"
-        "}"
-        "QToolButton:disabled {"
-        "  background-color: %1;"
-        "  border-color: %2;"
-        "}")
-                             .arg(PluginUiColorCss(card_bg),
-                                  PluginUiColorCss(border),
-                                  PluginUiColorCss(btn_bg),
-                                  PluginUiColorCss(btn_border),
-                                  PluginUiColorCss(btn_hover),
-                                  PluginUiColorCss(btn_pressed)));
+    frame->setProperty("pluginCardSelected", selected);
+    frame->update();
 }
 
 inline QColor PluginUiReadableTextOn(const QColor& background, const QWidget* w)

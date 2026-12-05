@@ -188,6 +188,20 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
         case Icon::Remove:
             p.drawLine(QPointF(5, 12), QPointF(19, 12));
             break;
+        case Icon::Edit:
+        {
+            /* Pencil */
+            QPainterPath path;
+            path.moveTo(4.5, 19.5);
+            path.lineTo(5.5, 15);
+            path.lineTo(15.5, 5);
+            path.lineTo(19, 8.5);
+            path.lineTo(9, 18.5);
+            path.closeSubpath();
+            p.drawPath(path);
+            p.drawLine(QPointF(13.5, 7), QPointF(17, 10.5));
+            break;
+        }
         case Icon::Eye:
         case Icon::EyeOff:
         {
