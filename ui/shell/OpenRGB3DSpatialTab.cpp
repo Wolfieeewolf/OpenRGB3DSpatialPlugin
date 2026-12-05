@@ -1896,7 +1896,14 @@ void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
 nlohmann::json OpenRGB3DSpatialTab::GetPluginSettings() const
 {
     if(!resource_manager) return nlohmann::json::object();
-    return resource_manager->GetSettings("3DSpatialPlugin");
+    /* OpenRGB returns JSON null when the key is absent. nlohmann::value()/operator[]
+       throw on null, which aborts plugin Load() on first run. */
+    nlohmann::json settings = resource_manager->GetSettings("3DSpatialPlugin");
+    if(!settings.is_object())
+    {
+        return nlohmann::json::object();
+    }
+    return settings;
 }
 
 void OpenRGB3DSpatialTab::OnProfileAboutToLoad()
