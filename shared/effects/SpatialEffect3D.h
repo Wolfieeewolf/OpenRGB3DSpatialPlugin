@@ -500,6 +500,15 @@ public:
     virtual void SetUseCustomReference(bool use_custom);
 
     QPushButton* GetStartButton() { return start_effect_button; }
+
+    /** Moves Brightness (and Speed, when the effect uses it) out of "Motion and pattern" into a
+        new widget for the top of the layer card. Hides that section if nothing else is left in it.
+        Returns nullptr when the effect has no shared controls. */
+    QWidget* TakeQuickControls(QWidget* parent);
+
+    /** Short state for the layer card's chip ("Mod linked", "Capturing"). level: 0 off, 1 active,
+        2 warning, 3 error (PluginTheme::Status). Empty text: the card shows Running / Stopped. */
+    virtual QString CardStatusText(int& level) const { level = 0; return QString(); }
     QPushButton* GetStopButton() { return stop_effect_button; }
 
     QWidget* GetCustomSettingsHost() const { return custom_effect_settings_host; }
@@ -834,6 +843,7 @@ protected:
     QWidget*            colors_patterns_section = nullptr;
     QWidget*            band_modulation_section = nullptr;
     QWidget*            effect_specific_section = nullptr;
+    QWidget*            motion_section = nullptr;
     QWidget*            effect_advanced_section = nullptr;
     class EffectRoomOutputPanel* room_output_panel_ = nullptr;
 

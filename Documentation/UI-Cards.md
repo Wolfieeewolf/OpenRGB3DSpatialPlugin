@@ -22,7 +22,7 @@ Effects tab; panels that haven't moved over yet still use the older layout.
 | Piece | File | What it is |
 |---|---|---|
 | Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
-| Folding section | `ui/widgets/PluginCardSection` | A section inside a card. Its header shows a chevron, the title, a summary of the current settings (so it rarely needs opening), a dot when anything differs from the default, and Reset. Starts folded. |
+| Folding section | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A section inside a card. Its header shows a chevron, the title, a summary of the current settings (so it rarely needs opening), a dot when anything differs from the default, and Reset. Starts folded. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
@@ -55,8 +55,11 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
   filter, game filter, tiles). Drag rows to reorder; right-click a row for on/off, blend, gizmo lock
   and remove.
 - **Middle: the 3D grid.**
-- **Right: the selected layer's card.** The header shows the effect and its status, then 2–4 quick
-  sliders (Brightness always), then the folded sections.
+- **Right: the selected layer's card.** The header shows the effect, where it comes from (category or
+  game), its blend and a status chip, then the quick sliders (Brightness, plus Speed when the effect
+  uses it), then the folded sections. An engine can report its own state for the chip
+  (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
+  Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
 - **Placement section:** the volume gizmo's values in room units (position, size, rotation), plus
   shape, zone, anchor, "Fill room" and "Fit to zone". It replaces the old Effect global settings
   panel, Advanced → Geometry and the Scale slider.

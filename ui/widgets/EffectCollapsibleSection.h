@@ -3,16 +3,11 @@
 #ifndef EFFECTCOLLAPSIBLESECTION_H
 #define EFFECTCOLLAPSIBLESECTION_H
 
-#include <QWidget>
+#include "PluginCardSection.h"
 
-class QShowEvent;
-class QVBoxLayout;
-
-namespace Ui {
-class EffectCollapsibleSection;
-}
-
-class EffectCollapsibleSection : public QWidget
+/** The older name for a folding card section; kept so existing panels need no changes.
+    Unlike PluginCardSection it starts open, as it always did. */
+class EffectCollapsibleSection : public PluginCardSection
 {
     Q_OBJECT
 
@@ -20,27 +15,8 @@ public:
     explicit EffectCollapsibleSection(const QString& title,
                                       const QString& tooltip = QString(),
                                       QWidget* parent = nullptr);
-    ~EffectCollapsibleSection() override;
 
-    QVBoxLayout* bodyLayout() const;
-
-    void setTitle(const QString& title);
-    void setExpanded(bool expanded);
-    bool isExpanded() const;
-
-signals:
-    void expandedChanged(bool expanded);
-
-protected:
-    void showEvent(QShowEvent* event) override;
-    void resizeEvent(QResizeEvent* event) override;
-
-private:
-    void refreshToggleText();
-    void applyHeaderChrome();
-
-    Ui::EffectCollapsibleSection* ui = nullptr;
-    QString                       title_;
+    QVBoxLayout* bodyLayout() const { return body(); }
 };
 
 #endif

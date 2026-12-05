@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
+#include "EffectSliderRow.h"
+#include <QFormLayout>
 #include "SpatialShaderCatalog.h"
 
 #include "EffectMotionPanel.h"
 #include "EffectOutputPanel.h"
 #include "EffectGeometryPanel.h"
 #include "EffectSurfacesPanel.h"
-#include "EffectLayerBanner.h"
 #include "EffectColorPanel.h"
 #include "EffectCustomHost.h"
 #include "EffectControlsRoot.h"
@@ -213,13 +214,8 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     effect_controls_group = controls_root;
     QVBoxLayout* main_layout = controls_root->mainLayout();
 
-    EffectLayerBanner* layer_banner = new EffectLayerBanner(include_start_stop);
-    main_layout->addWidget(PluginUiWrapInSettingsPanel(layer_banner));
-    if(include_start_stop)
-    {
-        start_effect_button = layer_banner->startEffectButton();
-        stop_effect_button  = layer_banner->stopEffectButton();
-    }
+    /* Play and Stop live on the layer stack; the layer card shows the name. */
+    (void)include_start_stop;
 
     EffectMotionPanel* motion_pattern_group = new EffectMotionPanel(effect_speed,
                                                        effect_brightness,
@@ -263,7 +259,8 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
 
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Motion and pattern"),
                    QStringLiteral("How fast and how large the pattern moves; use the Effect Stack for zone and global/local bounds."),
-                   motion_pattern_group);
+                   motion_pattern_group,
+                   &motion_section);
 
     custom_effect_settings_host = new EffectCustomHost();
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Effect-specific settings"),
@@ -392,6 +389,55 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     EnsureStripColormapPanel();
 
     AddWidgetToParent(effect_controls_group, parent);
+}
+
+QWidget* SpatialEffect3D::TakeQuickControls(QWidget* parent)
+{
+    if(!motion_section || !brightness_slider)
+    {
+        return nullptr;
+    }
+    const EffectInfo3D info = GetEffectInfo();
+    QWidget* quick = new QWidget(parent);
+    QFormLayout* form = new QFormLayout(quick);
+    form->setContentsMargins(0, 0, 0, 0);
+    form->setSpacing(4);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+
+    const auto move_row = [form](QSlider* slider, const QString& caption_text)
+    {
+        if(!slider)
+        {
+            return;
+        }
+        QWidget* row = qobject_cast<EffectSliderRow*>(slider->parentWidget()) ? slider->parentWidget() : slider;
+        QLabel* caption = nullptr;
+        if(QWidget* host = row->parentWidget())
+        {
+            for(QLabel* label : host->findChildren<QLabel*>(Qt::FindDirectChildrenOnly))
+            {
+                if(label->text() == caption_text)
+                {
+                    caption = label;
+                    break;
+                }
+            }
+        }
+        /* SetControlGroupVisibility finds the caption by this text beside the row. */
+        form->addRow(caption ? caption : new QLabel(caption_text), row);
+    };
+    move_row(brightness_slider, QStringLiteral("Brightness:"));
+    if(info.show_speed_control)
+    {
+        move_row(speed_slider, QStringLiteral("Speed:"));
+    }
+
+    const bool motion_left = info.show_frequency_control
+        || info.show_detail_control || info.show_size_control || info.show_scale_control || info.show_fps_control
+        || info.show_thickness_control || info.show_edge_fade_control || info.show_count_control
+        || info.show_path_axis_control || info.show_plane_control;
+    motion_section->setVisible(motion_left);
+    return quick;
 }
 
 void SpatialEffect3D::MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout)

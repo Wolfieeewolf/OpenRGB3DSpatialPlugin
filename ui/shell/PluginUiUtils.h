@@ -468,8 +468,7 @@ inline void PluginUiAddSectionBlock(QVBoxLayout* main_layout,
     section->setExpanded(start_expanded);
     section->setMinimumWidth(0);
     section->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-    QFrame* framed = PluginUiWrapInSettingsPanel(body);
-    section->bodyLayout()->addWidget(framed);
+    section->bodyLayout()->addWidget(body);
     main_layout->addWidget(section);
     if(out_entire_section)
     {

@@ -4,7 +4,6 @@
 #include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
 #include "EffectStackBlendRow.h"
-#include "EffectTransportRow.h"
 #include "EffectListManager3D.h"
 #include "ZoneGrid3D.h"
 #include "ScreenMirror.h"
@@ -19,6 +18,8 @@
 #include "ControllerLayout3D.h"
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "EffectLayerDelegate.h"
+#include "PluginCard.h"
+#include "PluginTheme.h"
 #include "EffectStackPanel.h"
 #include <QAbstractItemView>
 #include <QAction>
@@ -208,15 +209,60 @@ void OpenRGB3DSpatialTab::effectStackItemDoubleClicked(QListWidgetItem*)
 
 QString OpenRGB3DSpatialTab::BlendModeName(BlendMode mode) const
 {
-    if(stack_effect_blend_combo)
+    /* Same names as EffectStackBlendRow; that combo only exists while a layer is selected. */
+    switch(mode)
     {
-        const int idx = stack_effect_blend_combo->findData((int)mode);
-        if(idx >= 0)
-        {
-            return stack_effect_blend_combo->itemText(idx);
-        }
+        case BlendMode::NO_BLEND: return tr("No Blend");
+        case BlendMode::REPLACE:  return tr("Replace");
+        case BlendMode::ADD:      return tr("Add");
+        case BlendMode::MULTIPLY: return tr("Multiply");
+        case BlendMode::SCREEN:   return tr("Screen");
+        case BlendMode::MAX:      return tr("Max");
+        case BlendMode::MIN:      return tr("Min");
     }
     return QString();
+}
+
+void OpenRGB3DSpatialTab::RefreshLayerCard()
+{
+    if(!layer_card_)
+    {
+        return;
+    }
+    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
+    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row])
+    {
+        layer_card_->hide();
+        return;
+    }
+    EffectInstance3D* instance = effect_stack[(size_t)row].get();
+    const EffectRegistration3D reg = EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name);
+    const QString category = QString::fromStdString(reg.category);
+    layer_card_->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(category), palette(), 20));
+    layer_card_->setTitle(QString::fromStdString(instance->GetDisplayName()));
+    const QString source = reg.game_label.empty() ? category : QString::fromStdString(reg.game_label);
+    layer_card_->setSubtitle(tr("%1 · blend: %2").arg(source, BlendModeName(instance->blend_mode)));
+
+    int level = 0;
+    QString text;
+    if(!instance->enabled)
+    {
+        text = tr("Layer off");
+    }
+    else
+    {
+        if(current_effect_ui)
+        {
+            text = current_effect_ui->CardStatusText(level);
+        }
+        if(text.isEmpty())
+        {
+            text = effect_running ? tr("Running") : tr("Stopped");
+            level = effect_running ? 1 : 0;
+        }
+    }
+    layer_card_->setStatus(text, (PluginTheme::Status)std::clamp(level, 0, 3));
+    layer_card_->show();
 }
 
 void OpenRGB3DSpatialTab::effectStackEyeClicked(int row)
@@ -818,6 +864,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     effectStackList()->blockSignals(restore_signals);
 
     UpdateEffectCombo();
+    RefreshLayerCard();
 }
 
 void OpenRGB3DSpatialTab::UpdateStackEffectZoneCombo()
@@ -861,6 +908,7 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
     }
     stack_effect_blend_combo = nullptr;
     stack_blend_container = nullptr;
+    delete layer_quick_controls_.data();
 
     if(!instance)
     {
@@ -869,6 +917,7 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
             effectControlsWidget()->setVisible(false);
         }
         SyncStackRoomOutputPanel();
+        RefreshLayerCard();
         return;
     }
 
@@ -938,6 +987,15 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
     {
         effectControlsWidget()->setVisible(true);
     }
+    if(layer_card_ && current_effect_ui)
+    {
+        if(QWidget* quick = current_effect_ui->TakeQuickControls(layer_card_))
+        {
+            layer_quick_controls_ = quick;
+            layer_card_->body()->insertWidget(0, quick);
+        }
+    }
+    RefreshLayerCard();
 }
 
 void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instance)
@@ -953,18 +1011,6 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
     }
 
     const SpatialEffectSettingsLayout settings_layout = settingsLayoutForClass(instance->effect_class_name);
-    const bool use_direct_transport = (settings_layout != SpatialEffectSettingsLayout::FullWithTransport);
-
-    QPushButton* direct_start = nullptr;
-    QPushButton* direct_stop  = nullptr;
-    if(use_direct_transport)
-    {
-        EffectTransportRow* transport_row = new EffectTransportRow(effectControlsWidget());
-        direct_start = transport_row->startEffectButton();
-        direct_stop = transport_row->stopEffectButton();
-        effectControlsLayout()->addWidget(transport_row);
-    }
-
     EffectSettingsUiMount mount = createEffectSettingsUi(effectControlsWidget(),
                                                        effectControlsLayout(),
                                                        instance->effect_class_name,
@@ -1068,8 +1114,8 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
         ApplyStackOriginComboToEffect(instance->effect.get());
     }
 
-    QPushButton* ui_start = use_direct_transport ? direct_start : ui_effect->GetStartButton();
-    QPushButton* ui_stop  = use_direct_transport ? direct_stop  : ui_effect->GetStopButton();
+    QPushButton* ui_start = ui_effect->GetStartButton();
+    QPushButton* ui_stop  = ui_effect->GetStopButton();
 
     if(ui_start)
     {

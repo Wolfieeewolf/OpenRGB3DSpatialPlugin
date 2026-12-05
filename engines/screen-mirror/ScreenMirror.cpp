@@ -111,6 +111,17 @@ EffectInfo3D ScreenMirror::GetEffectInfo() const
     return info;
 }
 
+QString ScreenMirror::CardStatusText(int& level) const
+{
+    if(ScreenCaptureManager::Instance().IsCaptureSessionActive())
+    {
+        level = 1;
+        return tr("Capturing");
+    }
+    level = 0;
+    return tr("Not capturing");
+}
+
 void ScreenMirror::SetupCustomUI(QWidget* parent)
 {
     capture_quality_combo = nullptr;

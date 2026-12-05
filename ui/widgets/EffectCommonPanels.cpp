@@ -21,40 +21,6 @@ QVBoxLayout* EffectControlsRoot::mainLayout() const
 {
     return main_layout_;
 }
-#include "EffectLayerBanner.h"
-
-#include "ui_EffectLayerBanner.h"
-
-#include <QFont>
-#include <QPushButton>
-
-EffectLayerBanner::EffectLayerBanner(bool include_start_stop, QWidget* parent)
-    : QWidget(parent)
-    , ui(new Ui::EffectLayerBanner)
-{
-    ui->setupUi(this);
-
-    QFont hf = ui->layerHeadingLabel->font();
-    hf.setBold(true);
-    ui->layerHeadingLabel->setFont(hf);
-
-    ui->transportContainer->setVisible(include_start_stop);
-}
-
-EffectLayerBanner::~EffectLayerBanner()
-{
-    delete ui;
-}
-
-QPushButton* EffectLayerBanner::startEffectButton() const
-{
-    return ui->startEffectButton;
-}
-
-QPushButton* EffectLayerBanner::stopEffectButton() const
-{
-    return ui->stopEffectButton;
-}
 #include "EffectSurfacesPanel.h"
 
 #include "SpatialEffect3D.h"

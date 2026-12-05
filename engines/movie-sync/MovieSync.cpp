@@ -1376,7 +1376,9 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     now_time_ = new QLabel(card);
     card_info->addWidget(now_time_);
     now_next_ = new QLabel(card);
-    now_next_->setStyleSheet(QStringLiteral("color:#ffaa46;"));
+    QFont next_font = now_next_->font();
+    next_font.setBold(true);
+    now_next_->setFont(next_font);
     card_info->addWidget(now_next_);
     card_info->addStretch(1);
     timeline_ = new MovieSyncTimeline(card);
@@ -1387,9 +1389,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     PluginUiApplyMutedSecondaryLabel(now_cuefile_);
     card_layout->addWidget(now_cuefile_);
     layout->addWidget(card);
-    PluginUiApplyControllerCardChrome(card);
-    /* The card's frame style must not draw a box around every label in it (QLabel is a QFrame). */
-    card->setStyleSheet(card->styleSheet() + QStringLiteral(" QLabel { border: none; background: transparent; }"));
+    card->setFrameShape(QFrame::StyledPanel);
 
     connections_label_ = new QLabel(panel);
     connections_label_->setTextFormat(Qt::RichText);
@@ -1917,6 +1917,22 @@ void MovieSyncEffect::refreshEffectList()
     effect_list_->setCurrentRow(restore);
     onEffectSelectionChanged();
     refreshMarkerCombos();
+}
+
+QString MovieSyncEffect::CardStatusText(int& level) const
+{
+    if(!stream_match_key_.empty())
+    {
+        level = 1;
+        return tr("Playing");
+    }
+    if(listener_ && listener_->isListening())
+    {
+        level = 0;
+        return tr("Waiting for a player");
+    }
+    level = 2;
+    return tr("Script API off");
 }
 
 void MovieSyncEffect::setStatus(const QString& text)

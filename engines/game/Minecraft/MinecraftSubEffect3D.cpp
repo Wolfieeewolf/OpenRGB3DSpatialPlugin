@@ -5,6 +5,9 @@
 #include "Game/GameTelemetryBridge.h"
 #include "GpuRoomGridOverlay.h"
 
+#include <algorithm>
+#include <chrono>
+
 MinecraftSubEffect3D::MinecraftSubEffect3D(std::uint32_t channels, const char* effect_title, QWidget* parent)
     : SpatialEffect3D(parent),
       channels_(channels),
@@ -46,6 +49,26 @@ void MinecraftSubEffect3D::ApplyControlVisibility()
 {
     SpatialEffect3D::ApplyControlVisibility();
     MinecraftGame::ApplyFabricGameEffectChrome(this);
+}
+
+QString MinecraftSubEffect3D::CardStatusText(int& level) const
+{
+    const unsigned long long now_ms = (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const unsigned long long last_ms = std::max(GameTelemetryBridge::GetTelemetrySnapshot().last_event_ms,
+                                                GameTelemetryBridge::GetLiveRates().room_last_ms);
+    if(last_ms == 0)
+    {
+        level = 2;
+        return tr("Waiting for the mod");
+    }
+    if(now_ms > last_ms && now_ms - last_ms > 5000)
+    {
+        level = 2;
+        return tr("Mod quiet");
+    }
+    level = 1;
+    return tr("Mod linked");
 }
 
 void MinecraftSubEffect3D::SetupCustomUI(QWidget* parent)

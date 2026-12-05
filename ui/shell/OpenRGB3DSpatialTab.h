@@ -34,6 +34,7 @@
 #include "filesystem.h"
 
 class QDialog;
+class PluginCard;
 class QHideEvent;
 class QShowEvent;
 class QStackedWidget;
@@ -365,6 +366,8 @@ private:
 
     void UpdateEffectStackList();
     QString BlendModeName(BlendMode mode) const;
+    /** Header of the selected layer's card: icon, name, source, blend and status chip. */
+    void RefreshLayerCard();
     void UpdateStackEffectZoneCombo();
     void LoadStackEffectControls(EffectInstance3D* instance);
     void DisplayEffectInstanceDetails(EffectInstance3D* instance);
@@ -575,6 +578,8 @@ private:
 
     int                         last_stack_selection_index = -1;
     QDialog*                    library_picker_ = nullptr;
+    PluginCard*                 layer_card_ = nullptr;
+    QPointer<QWidget>           layer_quick_controls_;
     QComboBox*                  stack_effect_blend_combo = nullptr;
     QWidget*                    stack_blend_container = nullptr;
 

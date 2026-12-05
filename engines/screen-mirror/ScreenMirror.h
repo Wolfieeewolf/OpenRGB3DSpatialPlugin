@@ -33,6 +33,7 @@ public:
 
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
+    QString CardStatusText(int& level) const override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
     RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
     /** Overlay: same per-plane mapping / zones / crop / Reach / grade, evaluated in GLSL. */

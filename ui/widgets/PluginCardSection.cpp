@@ -154,6 +154,11 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
     outer->addWidget(body_host_);
 }
 
+void PluginCardSection::setHeaderToolTip(const QString& tip)
+{
+    header_->setToolTip(tip);
+}
+
 void PluginCardSection::setTitle(const QString& title)
 {
     title_ = title;

@@ -27,6 +27,7 @@
 #include "SpatialControllerCardList.h"
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "PluginTheme.h"
+#include "PluginCard.h"
 #include <QCursor>
 #include <QDialog>
 #include <QGuiApplication>
@@ -646,6 +647,39 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     {
         ui->effectControlsHostPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
         ui->effectControlsHostPanel->setMinimumWidth(0);
+    }
+    /* The selected layer's card: header, quick sliders, then its sections
+       (Documentation/UI-Cards.md). The panels below move into its body. */
+    if(ui->detailContentLayout && ui->effectGlobalSettingsPanel)
+    {
+        layer_card_ = new PluginCard(ui->detailContentWidget);
+        layer_card_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
+        layer_card_->setMinimumWidth(0);
+        const int at = std::max(0, ui->detailContentLayout->indexOf(ui->effectGlobalSettingsPanel));
+        ui->detailContentLayout->insertWidget(at, layer_card_);
+        for(QWidget* w : {static_cast<QWidget*>(ui->effectGlobalSettingsPanel),
+                          static_cast<QWidget*>(ui->effectControlsHostPanel),
+                          static_cast<QWidget*>(ui->audioInputPanel)})
+        {
+            if(w)
+            {
+                const bool was_hidden = w->isHidden();
+                ui->detailContentLayout->removeWidget(w);
+                layer_card_->body()->addWidget(w);
+                w->setHidden(was_hidden);
+            }
+        }
+        layer_card_->hide();
+        /* Engine states (mod linked, capturing...) change on their own. */
+        QTimer* card_timer = new QTimer(this);
+        card_timer->setInterval(1000);
+        connect(card_timer, &QTimer::timeout, this, [this]() {
+            if(layer_card_ && layer_card_->isVisible())
+            {
+                RefreshLayerCard();
+            }
+        });
+        card_timer->start();
     }
     if(ui->effectGlobalSettingsPanel)
     {

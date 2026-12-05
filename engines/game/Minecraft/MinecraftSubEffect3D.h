@@ -30,6 +30,7 @@ public:
     bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const override;
     bool RequiresWorldSpaceCoordinates() const override;
     void ApplyControlVisibility() override;
+    QString CardStatusText(int& level) const override;
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
 };

@@ -19,6 +19,7 @@ public:
     QVBoxLayout* body() const { return body_; }
 
     void setTitle(const QString& title);
+    void setHeaderToolTip(const QString& tip);
     /** One line, shown dimmed beside the title; elided when there's no room. */
     void setSummary(const QString& summary);
     /** Shows the changed dot and the Reset button. */

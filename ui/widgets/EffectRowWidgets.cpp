@@ -800,101 +800,12 @@ void EffectSectionHeading::setTitle(const QString& title)
 }
 
 #include "EffectCollapsibleSection.h"
-#include "PluginUiUtils.h"
-#include "ui_EffectCollapsibleSection.h"
-
-#include <QFont>
-#include <QFontMetrics>
-#include <QResizeEvent>
-#include <QShowEvent>
-#include <QToolButton>
-#include <QVBoxLayout>
-#include <algorithm>
 
 EffectCollapsibleSection::EffectCollapsibleSection(const QString& title,
                                                    const QString& tooltip,
                                                    QWidget* parent)
-    : QWidget(parent)
-    , ui(new Ui::EffectCollapsibleSection)
-    , title_(title)
+    : PluginCardSection(title, parent)
 {
-    ui->setupUi(this);
-
-    QFont font = ui->toggleButton->font();
-    font.setBold(true);
-    ui->toggleButton->setFont(font);
-    ui->toggleButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    if(!tooltip.isEmpty())
-    {
-        ui->toggleButton->setToolTip(tooltip);
-    }
-
-    applyHeaderChrome();
-    refreshToggleText();
-    connect(ui->toggleButton, &QToolButton::toggled, this, [this](bool expanded) {
-        ui->bodyWidget->setVisible(expanded);
-        refreshToggleText();
-        emit expandedChanged(expanded);
-    });
-}
-
-void EffectCollapsibleSection::showEvent(QShowEvent* event)
-{
-    QWidget::showEvent(event);
-    applyHeaderChrome();
-    refreshToggleText();
-}
-
-void EffectCollapsibleSection::resizeEvent(QResizeEvent* event)
-{
-    QWidget::resizeEvent(event);
-    refreshToggleText();
-}
-
-void EffectCollapsibleSection::applyHeaderChrome()
-{
-    PluginUiApplyCollapsibleSectionHeader(ui->toggleButton);
-}
-
-EffectCollapsibleSection::~EffectCollapsibleSection()
-{
-    delete ui;
-}
-
-QVBoxLayout* EffectCollapsibleSection::bodyLayout() const
-{
-    return ui->bodyLayout;
-}
-
-void EffectCollapsibleSection::setTitle(const QString& title)
-{
-    title_ = title;
-    refreshToggleText();
-}
-
-void EffectCollapsibleSection::setExpanded(bool expanded)
-{
-    if(ui->toggleButton->isChecked() == expanded)
-    {
-        ui->bodyWidget->setVisible(expanded);
-        refreshToggleText();
-        return;
-    }
-    ui->toggleButton->setChecked(expanded);
-}
-
-bool EffectCollapsibleSection::isExpanded() const
-{
-    return ui->toggleButton->isChecked();
-}
-
-void EffectCollapsibleSection::refreshToggleText()
-{
-    const QChar marker = ui->toggleButton->isChecked() ? QChar(0x25BC) : QChar(0x25B6);
-    const QString full = QStringLiteral("%1  %2").arg(marker).arg(title_);
-    ui->toggleButton->setToolTip(title_);
-    /* Elide so headers never clip mid-word against a narrow side panel. */
-    const int avail = std::max(32, ui->toggleButton->width() - 12);
-    const QFontMetrics fm(ui->toggleButton->font());
-    ui->toggleButton->setText(fm.elidedText(full, Qt::ElideRight, avail));
+    setHeaderToolTip(tooltip);
+    setExpanded(true);
 }

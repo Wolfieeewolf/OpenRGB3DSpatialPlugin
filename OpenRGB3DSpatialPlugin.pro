@@ -318,12 +318,10 @@ HEADERS += \
     ui/widgets/EffectOutputPanel.h \
     ui/widgets/EffectGeometryPanel.h \
     ui/widgets/EffectSurfacesPanel.h \
-    ui/widgets/EffectLayerBanner.h \
     ui/widgets/EffectStackBlendRow.h \
     ui/widgets/EffectColorPanel.h \
     ui/widgets/EffectColorWheelDialog.h \
     ui/widgets/EffectCustomHost.h \
-    ui/widgets/EffectTransportRow.h \
     ui/widgets/EffectSliderRow.h \
     ui/widgets/EffectDoubleSliderRow.h \
     ui/widgets/EffectLabeledComboRow.h \
@@ -543,7 +541,6 @@ SOURCES += \
     ui/widgets/EffectRoomOutputPanel.cpp \
     ui/widgets/RoomOutputDeviceCard.cpp \
     ui/widgets/EffectStackBlendRow.cpp \
-    ui/widgets/EffectTransportRow.cpp \
     ui/widgets/MediaTextureAmbienceBlock.cpp \
     ui/widgets/AudioEqBandColumn.cpp \
     engines/folder-volume/FolderVolumeEffect.cpp \
@@ -710,7 +707,6 @@ FORMS += \
     ui/forms/ZonesPanel.ui \
     ui/forms/EffectGlobalSettingsPanel.ui \
     ui/forms/AudioInputPanel.ui \
-    ui/forms/EffectLayerBanner.ui \
     ui/forms/EffectMotionPanel.ui \
     ui/forms/EffectOutputPanel.ui \
     ui/forms/EffectSurfacesPanel.ui \
@@ -723,7 +719,6 @@ FORMS += \
     ui/forms/DisplayPlaneDialog.ui \
     ui/forms/StratumBandPanel.ui \
     ui/forms/StripKernelColormapPanel.ui \
-    ui/forms/EffectTransportRow.ui \
     ui/forms/AudioEqBandColumn.ui \
     ui/forms/CustomControllerPreviewDialog.ui \
     ui/forms/CaptureZonesWidget.ui \
@@ -738,7 +733,6 @@ FORMS += \
     ui/forms/EffectCheckRow.ui \
     ui/forms/EffectInfoLabel.ui \
     ui/forms/EffectSectionHeading.ui \
-    ui/forms/EffectCollapsibleSection.ui \
     ui/forms/RoomSpatialLightSettingsPanel.ui \
     ui/forms/ScreenMirrorCapturePanel.ui \
     ui/forms/ScreenMirrorMonitorSettings.ui \
