@@ -120,7 +120,10 @@ void LEDViewport3D::DrawLightBlockerLayers()
 
 void LEDViewport3D::DrawUserFigure()
 {
-    if(!reference_points) return;
+    if(!reference_points)
+    {
+        return;
+    }
 
     for(size_t idx = 0; idx < reference_points->size(); idx++)
     {
@@ -181,7 +184,10 @@ void LEDViewport3D::DrawUserFigure()
 
 void LEDViewport3D::DrawReferencePoints()
 {
-    if(!reference_points) return;
+    if(!reference_points)
+    {
+        return;
+    }
 
     const float sphere_radius = 0.3f;
     const int segments = 16;

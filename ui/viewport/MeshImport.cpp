@@ -231,15 +231,33 @@ void AabbExtents(const TriangleMesh& mesh, float* out_sx, float* out_sy, float* 
     const float sx = std::max(mesh.aabb_max[0] - mesh.aabb_min[0], kEps);
     const float sy = std::max(mesh.aabb_max[1] - mesh.aabb_min[1], kEps);
     const float sz = std::max(mesh.aabb_max[2] - mesh.aabb_min[2], kEps);
-    if(out_sx) *out_sx = sx;
-    if(out_sy) *out_sy = sy;
-    if(out_sz) *out_sz = sz;
+    if(out_sx)
+    {
+        *out_sx = sx;
+    }
+    if(out_sy)
+    {
+        *out_sy = sy;
+    }
+    if(out_sz)
+    {
+        *out_sz = sz;
+    }
 }
 
 void AabbCenter(const TriangleMesh& mesh, float* out_cx, float* out_cy, float* out_cz)
 {
-    if(out_cx) *out_cx = 0.5f * (mesh.aabb_min[0] + mesh.aabb_max[0]);
-    if(out_cy) *out_cy = 0.5f * (mesh.aabb_min[1] + mesh.aabb_max[1]);
-    if(out_cz) *out_cz = 0.5f * (mesh.aabb_min[2] + mesh.aabb_max[2]);
+    if(out_cx)
+    {
+        *out_cx = 0.5f * (mesh.aabb_min[0] + mesh.aabb_max[0]);
+    }
+    if(out_cy)
+    {
+        *out_cy = 0.5f * (mesh.aabb_min[1] + mesh.aabb_max[1]);
+    }
+    if(out_cz)
+    {
+        *out_cz = 0.5f * (mesh.aabb_min[2] + mesh.aabb_max[2]);
+    }
 }
 } // namespace MeshImport

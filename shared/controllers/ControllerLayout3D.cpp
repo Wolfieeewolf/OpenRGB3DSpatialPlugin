@@ -197,7 +197,10 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBContr
                                                                        bool use_openrgb_matrix_maps)
 {
     std::vector<LEDPosition3D> positions;
-    if(!controller) return positions;
+    if(!controller)
+    {
+        return positions;
+    }
 
     unsigned int fallback_global_idx = 0;
     float zone_stack_y = 0.0f;
@@ -356,12 +359,30 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBContr
 
         for(unsigned int i = 1; i < positions.size(); i++)
         {
-            if(positions[i].local_position.x < min_x) min_x = positions[i].local_position.x;
-            if(positions[i].local_position.x > max_x) max_x = positions[i].local_position.x;
-            if(positions[i].local_position.y < min_y) min_y = positions[i].local_position.y;
-            if(positions[i].local_position.y > max_y) max_y = positions[i].local_position.y;
-            if(positions[i].local_position.z < min_z) min_z = positions[i].local_position.z;
-            if(positions[i].local_position.z > max_z) max_z = positions[i].local_position.z;
+            if(positions[i].local_position.x < min_x)
+            {
+                min_x = positions[i].local_position.x;
+            }
+            if(positions[i].local_position.x > max_x)
+            {
+                max_x = positions[i].local_position.x;
+            }
+            if(positions[i].local_position.y < min_y)
+            {
+                min_y = positions[i].local_position.y;
+            }
+            if(positions[i].local_position.y > max_y)
+            {
+                max_y = positions[i].local_position.y;
+            }
+            if(positions[i].local_position.z < min_z)
+            {
+                min_z = positions[i].local_position.z;
+            }
+            if(positions[i].local_position.z > max_z)
+            {
+                max_z = positions[i].local_position.z;
+            }
         }
 
         const float center_x = (min_x + max_x) / 2.0f;
@@ -431,13 +452,31 @@ void ControllerLayout3D::CalculateControllerLocalBounds(const ControllerTransfor
     {
         const Vector3D& pos = ctrl->led_positions[i].local_position;
 
-        if(pos.x < min_bounds.x) min_bounds.x = pos.x;
-        if(pos.y < min_bounds.y) min_bounds.y = pos.y;
-        if(pos.z < min_bounds.z) min_bounds.z = pos.z;
+        if(pos.x < min_bounds.x)
+        {
+            min_bounds.x = pos.x;
+        }
+        if(pos.y < min_bounds.y)
+        {
+            min_bounds.y = pos.y;
+        }
+        if(pos.z < min_bounds.z)
+        {
+            min_bounds.z = pos.z;
+        }
 
-        if(pos.x > max_bounds.x) max_bounds.x = pos.x;
-        if(pos.y > max_bounds.y) max_bounds.y = pos.y;
-        if(pos.z > max_bounds.z) max_bounds.z = pos.z;
+        if(pos.x > max_bounds.x)
+        {
+            max_bounds.x = pos.x;
+        }
+        if(pos.y > max_bounds.y)
+        {
+            max_bounds.y = pos.y;
+        }
+        if(pos.z > max_bounds.z)
+        {
+            max_bounds.z = pos.z;
+        }
     }
 
     const float min_dimension = 0.2f;
@@ -796,12 +835,30 @@ Vector3D ControllerLayout3D::GetLedLocalCenter(const ControllerTransform* ctrl_t
     for(unsigned int i = 1; i < ctrl_transform->led_positions.size(); i++)
     {
         const Vector3D& p = ctrl_transform->led_positions[i].local_position;
-        if(p.x < local_min.x) local_min.x = p.x;
-        if(p.y < local_min.y) local_min.y = p.y;
-        if(p.z < local_min.z) local_min.z = p.z;
-        if(p.x > local_max.x) local_max.x = p.x;
-        if(p.y > local_max.y) local_max.y = p.y;
-        if(p.z > local_max.z) local_max.z = p.z;
+        if(p.x < local_min.x)
+        {
+            local_min.x = p.x;
+        }
+        if(p.y < local_min.y)
+        {
+            local_min.y = p.y;
+        }
+        if(p.z < local_min.z)
+        {
+            local_min.z = p.z;
+        }
+        if(p.x > local_max.x)
+        {
+            local_max.x = p.x;
+        }
+        if(p.y > local_max.y)
+        {
+            local_max.y = p.y;
+        }
+        if(p.z > local_max.z)
+        {
+            local_max.z = p.z;
+        }
     }
     return {
         (local_min.x + local_max.x) * 0.5f,

@@ -902,10 +902,22 @@ bool ActionTimelineWidget::motionKeyAt(int x, int y, int* out_row, int* out_trac
             const double cx = r.left() + std::clamp((double)pb.clip->motion[(size_t)k].at, 0.0, 1.0) * (r.width() - 1);
             if(std::fabs(x - cx) <= s + 3.0 && std::fabs(y - cy) <= s + 3.0)
             {
-                if(out_row) *out_row = row;
-                if(out_track) *out_track = pb.track;
-                if(out_clip) *out_clip = pb.clip_index;
-                if(out_key) *out_key = k;
+                if(out_row)
+                {
+                    *out_row = row;
+                }
+                if(out_track)
+                {
+                    *out_track = pb.track;
+                }
+                if(out_clip)
+                {
+                    *out_clip = pb.clip_index;
+                }
+                if(out_key)
+                {
+                    *out_key = k;
+                }
                 return true;
             }
         }
@@ -1157,9 +1169,18 @@ bool ActionTimelineWidget::hitTestClip(int x, int y, int* out_row, int* out_trac
         {
             continue;
         }
-        if(out_row) *out_row = row;
-        if(out_track) *out_track = pb.track;
-        if(out_clip) *out_clip = pb.clip_index;
+        if(out_row)
+        {
+            *out_row = row;
+        }
+        if(out_track)
+        {
+            *out_track = pb.track;
+        }
+        if(out_clip)
+        {
+            *out_clip = pb.clip_index;
+        }
         if(out_hit)
         {
             const int edge_x = std::min(edge_hit_px_, std::max(3, br.width() / 3));

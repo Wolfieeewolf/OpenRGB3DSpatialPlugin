@@ -132,9 +132,18 @@ inline EffectGridAxisHalfExtents MakeEffectGridOriginLocalHalfExtents(const Grid
     float hw = std::max(std::fabs(origin.x - grid.min_x), std::fabs(origin.x - grid.max_x)) * s;
     float hh = std::max(std::fabs(origin.y - grid.min_y), std::fabs(origin.y - grid.max_y)) * s;
     float hd = std::max(std::fabs(origin.z - grid.min_z), std::fabs(origin.z - grid.max_z)) * s;
-    if(hw < 1e-6f) hw = 1.0f;
-    if(hh < 1e-6f) hh = 1.0f;
-    if(hd < 1e-6f) hd = 1.0f;
+    if(hw < 1e-6f)
+    {
+        hw = 1.0f;
+    }
+    if(hh < 1e-6f)
+    {
+        hh = 1.0f;
+    }
+    if(hd < 1e-6f)
+    {
+        hd = 1.0f;
+    }
     return {hw, hh, hd};
 }
 

@@ -80,7 +80,10 @@ float SpatialEffect3D::ComputeStratumMotion01(const float layer_weights[3],
 RGBColor SpatialEffect3D::GetRainbowColor(float hue) const
 {
     hue = std::fmod(hue, 360.0f);
-    if(hue < 0) hue += 360.0f;
+    if(hue < 0)
+    {
+        hue += 360.0f;
+    }
 
     float c = 1.0f;
     float x = c * (1.0f - std::fabs(std::fmod(hue / 60.0f, 2.0f) - 1.0f));
@@ -181,7 +184,9 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     {
         float hue01 = 0.0f;
         if(AudioInputManager* audio = AudioInputManager::instance())
+        {
             hue01 = audio->getDominantNoteHue01();
+        }
         return GetRainbowColor(std::clamp(hue01, 0.0f, 1.0f) * 360.0f);
     }
 
@@ -211,7 +216,9 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     if(!p.grid || !p.band_scalars)
     {
         if(GetRainbowMode() || colors.size() <= 2)
+        {
             return GetRainbowColor(gradient_pos * 360.0f);
+        }
         return GetPerBeatPulseColor(slot);
     }
 
@@ -635,14 +642,29 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
     float intensity_mul = std::pow(intensity_normalized, 0.7f) * 1.7f;
     float brightness_mul = effect_brightness / 100.0f;
     float factor = intensity_mul * brightness_mul;
-    if(factor <= 0.0f) return 0x00000000;
+    if(factor <= 0.0f)
+    {
+        return 0x00000000;
+    }
 
     unsigned char r = color & 0xFF;
     unsigned char g = (color >> 8) & 0xFF;
     unsigned char b = (color >> 16) & 0xFF;
-    int rr = (int)(r * factor); if(rr > 255) rr = 255;
-    int gg = (int)(g * factor); if(gg > 255) gg = 255;
-    int bb = (int)(b * factor); if(bb > 255) bb = 255;
+    int rr = (int)(r * factor);
+    if(rr > 255)
+    {
+        rr = 255;
+    }
+    int gg = (int)(g * factor);
+    if(gg > 255)
+    {
+        gg = 255;
+    }
+    int bb = (int)(b * factor);
+    if(bb > 255)
+    {
+        bb = 255;
+    }
 
     if(effect_sharpness != 0)
     {
@@ -663,9 +685,18 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
             rr = (int)(rf + 0.5f);
             gg = (int)(gf + 0.5f);
             bb = (int)(bf + 0.5f);
-            if(rr > 255) rr = 255;
-            if(gg > 255) gg = 255;
-            if(bb > 255) bb = 255;
+            if(rr > 255)
+            {
+                rr = 255;
+            }
+            if(gg > 255)
+            {
+                gg = 255;
+            }
+            if(bb > 255)
+            {
+                bb = 255;
+            }
         }
     }
 
@@ -729,9 +760,18 @@ bool SpatialEffect3D::SampleVolumeLocalUv01(float world_x, float world_y, float 
     {
         return false;
     }
-    if(u) *u = std::clamp(uu, 0.0f, 1.0f);
-    if(v) *v = std::clamp(vv, 0.0f, 1.0f);
-    if(w) *w = std::clamp(ww, 0.0f, 1.0f);
+    if(u)
+    {
+        *u = std::clamp(uu, 0.0f, 1.0f);
+    }
+    if(v)
+    {
+        *v = std::clamp(vv, 0.0f, 1.0f);
+    }
+    if(w)
+    {
+        *w = std::clamp(ww, 0.0f, 1.0f);
+    }
     return VolumeNormalizedDistance(local.x, local.y, local.z, grid) <= 1.0f;
 }
 
@@ -791,7 +831,9 @@ bool SpatialEffect3D::IsWithinEffectBoundary(float rel_x, float rel_y, float rel
 bool SpatialEffect3D::IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const
 {
     if((effect_surface_mask & SURF_ALL) == SURF_ALL)
+    {
         return true;
+    }
     float d_floor = y - grid.min_y;
     float d_ceil = grid.max_y - y;
     float d_wxm = x - grid.min_x;

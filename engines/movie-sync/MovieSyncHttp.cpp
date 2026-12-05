@@ -84,18 +84,30 @@ bool DecodeImageNative(const std::vector<std::uint8_t>& bytes, int max_side, int
     do
     {
         if(FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
+        {
             break;
+        }
         if(FAILED(factory->CreateStream(&stream)))
+        {
             break;
+        }
         if(FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()), (DWORD)bytes.size())))
+        {
             break;
+        }
         if(FAILED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder)))
+        {
             break;
+        }
         if(FAILED(decoder->GetFrame(0, &frame)))
+        {
             break;
+        }
         UINT w = 0, h = 0;
         if(FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0)
+        {
             break;
+        }
         IWICBitmapSource* source = frame;
         if(max_side > 0 && (w > (UINT)max_side || h > (UINT)max_side))
         {
@@ -103,29 +115,53 @@ bool DecodeImageNative(const std::vector<std::uint8_t>& bytes, int max_side, int
             const UINT sw = (UINT)(w * k) > 0 ? (UINT)(w * k) : 1;
             const UINT sh = (UINT)(h * k) > 0 ? (UINT)(h * k) : 1;
             if(FAILED(factory->CreateBitmapScaler(&scaler))
-               || FAILED(scaler->Initialize(frame, sw, sh, WICBitmapInterpolationModeFant)))
+                || FAILED(scaler->Initialize(frame, sw, sh, WICBitmapInterpolationModeFant)))
+            {
                 break;
+            }
             source = scaler;
             w = sw;
             h = sh;
         }
         if(FAILED(factory->CreateFormatConverter(&converter))
-           || FAILED(converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
-                                           WICBitmapPaletteTypeCustom)))
+            || FAILED(converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
+                WICBitmapPaletteTypeCustom)))
+        {
             break;
+        }
         bgra->resize((std::size_t)w * h * 4);
         if(FAILED(converter->CopyPixels(nullptr, w * 4, (UINT)bgra->size(), bgra->data())))
+        {
             break;
+        }
         *width = (int)w;
         *height = (int)h;
         ok = true;
     } while(false);
-    if(converter) converter->Release();
-    if(scaler) scaler->Release();
-    if(frame) frame->Release();
-    if(decoder) decoder->Release();
-    if(stream) stream->Release();
-    if(factory) factory->Release();
+    if(converter)
+    {
+        converter->Release();
+    }
+    if(scaler)
+    {
+        scaler->Release();
+    }
+    if(frame)
+    {
+        frame->Release();
+    }
+    if(decoder)
+    {
+        decoder->Release();
+    }
+    if(stream)
+    {
+        stream->Release();
+    }
+    if(factory)
+    {
+        factory->Release();
+    }
     if(SUCCEEDED(init))
     {
         CoUninitialize();

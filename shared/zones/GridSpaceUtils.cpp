@@ -55,12 +55,30 @@ namespace
                 }
                 else
                 {
-                    if(pos.x < bounds.min_x) bounds.min_x = pos.x;
-                    if(pos.x > bounds.max_x) bounds.max_x = pos.x;
-                    if(pos.y < bounds.min_y) bounds.min_y = pos.y;
-                    if(pos.y > bounds.max_y) bounds.max_y = pos.y;
-                    if(pos.z < bounds.min_z) bounds.min_z = pos.z;
-                    if(pos.z > bounds.max_z) bounds.max_z = pos.z;
+                    if(pos.x < bounds.min_x)
+                    {
+                        bounds.min_x = pos.x;
+                    }
+                    if(pos.x > bounds.max_x)
+                    {
+                        bounds.max_x = pos.x;
+                    }
+                    if(pos.y < bounds.min_y)
+                    {
+                        bounds.min_y = pos.y;
+                    }
+                    if(pos.y > bounds.max_y)
+                    {
+                        bounds.max_y = pos.y;
+                    }
+                    if(pos.z < bounds.min_z)
+                    {
+                        bounds.min_z = pos.z;
+                    }
+                    if(pos.z > bounds.max_z)
+                    {
+                        bounds.max_z = pos.z;
+                    }
                 }
             }
         }

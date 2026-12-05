@@ -63,7 +63,9 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
     dialog.SetLayoutGridScaleMm(grid_scale_mm);
 
     if(dialog.exec() != QDialog::Accepted)
+    {
         return;
+    }
 
     QString controller_name = dialog.GetControllerName();
     std::string name_str = controller_name.toStdString();
@@ -93,7 +95,9 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
         for(size_t ti = 0; ti < controller_transforms.size(); ti++)
         {
             if(controller_transforms[ti] && controller_transforms[ti]->virtual_controller == to_remove)
+            {
                 transform_indices_to_remove.push_back(static_cast<int>(ti));
+            }
         }
         std::vector<int> row_for_transform(controller_transforms.size(), -1);
         int transform_count = 0;
@@ -108,11 +112,15 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
         for(int ti : transform_indices_to_remove)
         {
             if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
+            {
                 rows_to_remove.push_back(row_for_transform[ti]);
+            }
         }
         std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
         for(int row : rows_to_remove)
+        {
             scene_controllers_.removeAt(row);
+        }
         std::sort(transform_indices_to_remove.begin(), transform_indices_to_remove.end(), std::greater<int>());
         for(int ti : transform_indices_to_remove)
         {
@@ -130,7 +138,9 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
             virtual_controller_json_files.erase(virtual_controller_json_files.begin() + existing_index);
         }
         if(customControllersList() && existing_index < customControllersList()->count())
+        {
             delete customControllersList()->takeItem(existing_index);
+        }
         UpdateAvailableControllersList();
         UpdateAvailableItemCombo();
         RefreshHiddenControllerStates();
@@ -485,7 +495,9 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
             for(size_t ti = 0; ti < controller_transforms.size(); ti++)
             {
                 if(controller_transforms[ti] && controller_transforms[ti]->virtual_controller == to_remove)
+                {
                     transform_indices_to_remove.push_back(static_cast<int>(ti));
+                }
             }
             std::vector<int> row_for_transform(controller_transforms.size(), -1);
             int transform_count = 0;
@@ -500,11 +512,15 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
             for(int ti : transform_indices_to_remove)
             {
                 if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
+                {
                     rows_to_remove.push_back(row_for_transform[ti]);
+                }
             }
             std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
             for(int row : rows_to_remove)
+            {
                 scene_controllers_.removeAt(row);
+            }
             std::sort(transform_indices_to_remove.begin(), transform_indices_to_remove.end(), std::greater<int>());
             for(int ti : transform_indices_to_remove)
             {
@@ -522,9 +538,13 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
                 virtual_controller_json_files.erase(virtual_controller_json_files.begin() + other_index);
             }
             if(customControllersList() && other_index < customControllersList()->count())
+            {
                 delete customControllersList()->takeItem(other_index);
+            }
             if(other_index < list_row)
+            {
                 list_row--;
+            }
             UpdateAvailableControllersList();
             UpdateAvailableItemCombo();
             RefreshHiddenControllerStates();
@@ -588,7 +608,10 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
 
 void OpenRGB3DSpatialTab::deleteCustomControllerClicked()
 {
-    if(!customControllersList()) return;
+    if(!customControllersList())
+    {
+        return;
+    }
     int list_row = customControllersList()->currentRow();
     if(list_row < 0)
     {
@@ -620,7 +643,9 @@ void OpenRGB3DSpatialTab::deleteCustomControllerClicked()
                 .arg(QString::fromStdString(name)),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if(reply != QMessageBox::Yes)
+        {
             return;
+        }
 
         std::vector<int> row_for_transform(controller_transforms.size(), -1);
         int transform_count = 0;
@@ -635,7 +660,9 @@ void OpenRGB3DSpatialTab::deleteCustomControllerClicked()
         for(int ti : transform_indices_to_remove)
         {
             if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
+            {
                 rows_to_remove.push_back(row_for_transform[ti]);
+            }
         }
         std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
         for(int row : rows_to_remove)
@@ -664,7 +691,9 @@ void OpenRGB3DSpatialTab::deleteCustomControllerClicked()
             QString("Delete custom controller '%1' from library?").arg(QString::fromStdString(name)),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if(reply != QMessageBox::Yes)
+        {
             return;
+        }
     }
 
     if(list_row < (int)virtual_controller_json_files.size())

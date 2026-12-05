@@ -198,7 +198,9 @@ bool LEDViewport3D::AnyDisplayPlaneWantsScreenPreview() const
 void LEDViewport3D::SetShowScreenPreview(bool show)
 {
     if(show_screen_preview == show)
+    {
         return;
+    }
     show_screen_preview = show;
     SyncScreenPreviewTimer();
     update();
@@ -997,8 +999,14 @@ int LEDViewport3D::viewportFramebufferHeight(int logical_h) const
 
 void LEDViewport3D::resizeGL(int w, int h)
 {
-    if(h == 0) h = 1;
-    if(w == 0) w = 1;
+    if(h == 0)
+    {
+        h = 1;
+    }
+    if(w == 0)
+    {
+        w = 1;
+    }
 
     const int fb_w = viewportFramebufferWidth(w);
     const int fb_h = viewportFramebufferHeight(h);
@@ -1088,12 +1096,16 @@ Vector3D LEDViewport3D::TransformLocalToWorld(const Vector3D& local_pos, const T
 void LEDViewport3D::AddControllerToSelection(int index)
 {
     if(index < 0 || !controller_transforms || index >= (int)controller_transforms->size())
+    {
         return;
+    }
 
     for(unsigned int i = 0; i < selected_controller_indices.size(); i++)
     {
         if(selected_controller_indices[i] == index)
+        {
             return;
+        }
     }
 
     selected_controller_indices.push_back(index);

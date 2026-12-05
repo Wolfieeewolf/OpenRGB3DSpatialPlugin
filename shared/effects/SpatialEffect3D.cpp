@@ -1030,7 +1030,10 @@ void SpatialEffect3D::CreateColorButton(RGBColor color)
     color_buttons.push_back(color_button);
 
     int insert_pos = color_buttons_layout->count() - 3;
-    if(insert_pos < 0) insert_pos = 0;
+    if(insert_pos < 0)
+    {
+        insert_pos = 0;
+    }
     color_buttons_layout->insertWidget(insert_pos, color_button);
 }
 
@@ -1255,10 +1258,16 @@ void SpatialEffect3D::OnRemoveColorClicked()
 void SpatialEffect3D::OnColorButtonClicked()
 {
     QPushButton* clicked_button = qobject_cast<QPushButton*>(sender());
-    if(!clicked_button) return;
+    if(!clicked_button)
+    {
+        return;
+    }
 
     std::vector<QPushButton*>::iterator it = std::find(color_buttons.begin(), color_buttons.end(), clicked_button);
-    if(it == color_buttons.end()) return;
+    if(it == color_buttons.end())
+    {
+        return;
+    }
 
     EditColorStopAt((int)std::distance(color_buttons.begin(), it));
 }
@@ -1551,12 +1560,30 @@ void SpatialEffect3D::OnParameterChanged()
     {
         effect_edge_profile = std::clamp(edge_profile_combo->currentIndex(), 0, 4);
     }
-    if(offset_x_slider) effect_offset_x = offset_x_slider->value();
-    if(offset_y_slider) effect_offset_y = offset_y_slider->value();
-    if(offset_z_slider) effect_offset_z = offset_z_slider->value();
-    if(offset_x_label) offset_x_label->setText(QString::number(effect_offset_x) + "%");
-    if(offset_y_label) offset_y_label->setText(QString::number(effect_offset_y) + "%");
-    if(offset_z_label) offset_z_label->setText(QString::number(effect_offset_z) + "%");
+    if(offset_x_slider)
+    {
+        effect_offset_x = offset_x_slider->value();
+    }
+    if(offset_y_slider)
+    {
+        effect_offset_y = offset_y_slider->value();
+    }
+    if(offset_z_slider)
+    {
+        effect_offset_z = offset_z_slider->value();
+    }
+    if(offset_x_label)
+    {
+        offset_x_label->setText(QString::number(effect_offset_x) + "%");
+    }
+    if(offset_y_label)
+    {
+        offset_y_label->setText(QString::number(effect_offset_y) + "%");
+    }
+    if(offset_z_label)
+    {
+        offset_z_label->setText(QString::number(effect_offset_z) + "%");
+    }
     emit ParametersChanged();
 }
 
@@ -1682,7 +1709,9 @@ void SpatialEffect3D::OnAxisScaleRotationResetClicked()
 void SpatialEffect3D::PrepareStripColormapAssist(std::uint64_t render_sequence, float time_sec)
 {
     if(!UseEffectStripColormap())
+    {
         return;
+    }
 
     if(!strip_cmap_body_ready_)
     {
@@ -1738,7 +1767,9 @@ float SpatialEffect3D::SampleEffectStripColormap01(float kernel_rep,
                                                    const Vector3D& rot) const
 {
     if(!UseEffectStripColormap())
+    {
         return 0.0f;
+    }
 
     const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
     const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);

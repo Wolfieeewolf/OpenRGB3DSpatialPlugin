@@ -71,31 +71,64 @@ struct DeferEffectPanelMapping
             panel->setAttribute(Qt::WA_DontShowOnScreen, true);
             applied_dont_show_on_screen = true;
         }
-        if(scroll) scroll->setUpdatesEnabled(false);
-        if(viewport) viewport->setUpdatesEnabled(false);
-        if(content) content->setUpdatesEnabled(false);
-        if(panel) panel->setUpdatesEnabled(false);
+        if(scroll)
+        {
+            scroll->setUpdatesEnabled(false);
+        }
+        if(viewport)
+        {
+            viewport->setUpdatesEnabled(false);
+        }
+        if(content)
+        {
+            content->setUpdatesEnabled(false);
+        }
+        if(panel)
+        {
+            panel->setUpdatesEnabled(false);
+        }
     }
 
     ~DeferEffectPanelMapping()
     {
-        if(panel) panel->setUpdatesEnabled(true);
-        if(content) content->setUpdatesEnabled(true);
-        if(viewport) viewport->setUpdatesEnabled(true);
-        if(scroll) scroll->setUpdatesEnabled(true);
+        if(panel)
+        {
+            panel->setUpdatesEnabled(true);
+        }
+        if(content)
+        {
+            content->setUpdatesEnabled(true);
+        }
+        if(viewport)
+        {
+            viewport->setUpdatesEnabled(true);
+        }
+        if(scroll)
+        {
+            scroll->setUpdatesEnabled(true);
+        }
         if(applied_dont_show_on_screen && panel)
         {
             panel->setAttribute(Qt::WA_DontShowOnScreen, false);
         }
-        if(panel) panel->update();
-        if(scroll) scroll->update();
+        if(panel)
+        {
+            panel->update();
+        }
+        if(scroll)
+        {
+            scroll->update();
+        }
     }
 };
 }
 
 void OpenRGB3DSpatialTab::removeEffectFromStackClicked()
 {
-    if(!effectStackList()) return;
+    if(!effectStackList())
+    {
+        return;
+    }
     int current_row = effectStackList()->currentRow();
 
     if(current_row < 0 || current_row >= (int)effect_stack.size())
@@ -114,8 +147,14 @@ void OpenRGB3DSpatialTab::removeEffectFromStackClicked()
     {
         /* The user emptied the stack: do not bring hidden layers back on save. */
         unavailable_stack_layers_.clear();
-        if(effect_running) stopEffectClicked();
-        if(effectConfigGroup()) effectConfigGroup()->setVisible(false);
+        if(effect_running)
+        {
+            stopEffectClicked();
+        }
+        if(effectConfigGroup())
+        {
+            effectConfigGroup()->setVisible(false);
+        }
     }
 
     UpdateEffectStackList();
@@ -146,7 +185,10 @@ void OpenRGB3DSpatialTab::removeEffectFromStackClicked()
 
 void OpenRGB3DSpatialTab::effectStackItemDoubleClicked(QListWidgetItem*)
 {
-    if(!effectStackList()) return;
+    if(!effectStackList())
+    {
+        return;
+    }
     int current_row = effectStackList()->currentRow();
 
     if(current_row < 0 || current_row >= (int)effect_stack.size())
@@ -164,15 +206,33 @@ void OpenRGB3DSpatialTab::effectStackItemDoubleClicked(QListWidgetItem*)
 
 void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
 {
-    if(!effectStackList()) return;
+    if(!effectStackList())
+    {
+        return;
+    }
     if(index < 0 || index >= (int)effect_stack.size())
     {
         last_stack_selection_index = -1;
-        if(effectConfigGroup()) effectConfigGroup()->setVisible(false);
-        if(stackEffectTypeCombo()) stackEffectTypeCombo()->setEnabled(false);
-        if(stackEffectZoneCombo()) stackEffectZoneCombo()->setEnabled(false);
-        if(stack_effect_blend_combo) stack_effect_blend_combo->setEnabled(false);
-        if(effectZoneCombo()) effectZoneCombo()->setEnabled(false);
+        if(effectConfigGroup())
+        {
+            effectConfigGroup()->setVisible(false);
+        }
+        if(stackEffectTypeCombo())
+        {
+            stackEffectTypeCombo()->setEnabled(false);
+        }
+        if(stackEffectZoneCombo())
+        {
+            stackEffectZoneCombo()->setEnabled(false);
+        }
+        if(stack_effect_blend_combo)
+        {
+            stack_effect_blend_combo->setEnabled(false);
+        }
+        if(effectZoneCombo())
+        {
+            effectZoneCombo()->setEnabled(false);
+        }
         LoadStackEffectControls(nullptr);
 
         if(effectCombo())
@@ -210,14 +270,32 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
         return;
     }
 
-    if(effectConfigGroup()) effectConfigGroup()->setVisible(true);
-    if(stackEffectTypeCombo()) stackEffectTypeCombo()->setEnabled(true);
-    if(stackEffectZoneCombo()) stackEffectZoneCombo()->setEnabled(true);
-    if(stack_effect_blend_combo) stack_effect_blend_combo->setEnabled(true);
-    if(effectZoneCombo()) effectZoneCombo()->setEnabled(true);
+    if(effectConfigGroup())
+    {
+        effectConfigGroup()->setVisible(true);
+    }
+    if(stackEffectTypeCombo())
+    {
+        stackEffectTypeCombo()->setEnabled(true);
+    }
+    if(stackEffectZoneCombo())
+    {
+        stackEffectZoneCombo()->setEnabled(true);
+    }
+    if(stack_effect_blend_combo)
+    {
+        stack_effect_blend_combo->setEnabled(true);
+    }
+    if(effectZoneCombo())
+    {
+        effectZoneCombo()->setEnabled(true);
+    }
 
     EffectInstance3D* instance = effect_stack[index].get();
-    if(!instance) return;
+    if(!instance)
+    {
+        return;
+    }
     last_stack_selection_index = index;
 
     QSignalBlocker type_blocker(stackEffectTypeCombo() ? stackEffectTypeCombo() : nullptr);
@@ -231,9 +309,13 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
             QString class_name = QString::fromStdString(instance->effect_class_name);
             int type_index = stackEffectTypeCombo()->findData(class_name);
             if(type_index >= 0)
+            {
                 stackEffectTypeCombo()->setCurrentIndex(type_index);
+            }
             else
+            {
                 stackEffectTypeCombo()->setCurrentIndex(0);
+            }
         }
         else
         {
@@ -246,9 +328,13 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
     {
         int zone_index = stackEffectZoneCombo()->findData(instance->zone_index);
         if(zone_index >= 0)
+        {
             stackEffectZoneCombo()->setCurrentIndex(zone_index);
+        }
         else
+        {
             stackEffectZoneCombo()->setCurrentIndex(0);
+        }
     }
 
     if(stack_effect_blend_combo)
@@ -453,10 +539,15 @@ void OpenRGB3DSpatialTab::viewportEffectVolumeChanged(int stack_index)
 
 void OpenRGB3DSpatialTab::stackEffectTypeChanged(int)
 {
-    if(!effectStackList() || !stackEffectTypeCombo()) return;
+    if(!effectStackList() || !stackEffectTypeCombo())
+    {
+        return;
+    }
     int current_row = effectStackList()->currentRow();
     if(current_row < 0 || current_row >= (int)effect_stack.size())
+    {
         return;
+    }
 
     EffectInstance3D* instance = effect_stack[current_row].get();
     QString class_name = stackEffectTypeCombo()->currentData().toString();
@@ -489,10 +580,15 @@ void OpenRGB3DSpatialTab::stackEffectTypeChanged(int)
 
 void OpenRGB3DSpatialTab::stackEffectZoneChanged(int)
 {
-    if(!effectStackList() || !stackEffectZoneCombo()) return;
+    if(!effectStackList() || !stackEffectZoneCombo())
+    {
+        return;
+    }
     int current_row = effectStackList()->currentRow();
     if(current_row < 0 || current_row >= (int)effect_stack.size())
+    {
         return;
+    }
 
     EffectInstance3D* instance = effect_stack[current_row].get();
     instance->zone_index = stackEffectZoneCombo()->currentData().toInt();
@@ -503,7 +599,10 @@ void OpenRGB3DSpatialTab::stackEffectZoneChanged(int)
 
 void OpenRGB3DSpatialTab::stackEffectBlendChanged(int)
 {
-    if(!stack_effect_blend_combo || !effectStackList()) return;
+    if(!stack_effect_blend_combo || !effectStackList())
+    {
+        return;
+    }
     int current_row = effectStackList()->currentRow();
     if(current_row < 0 || current_row >= (int)effect_stack.size())
     {
@@ -531,7 +630,10 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     }
     GameTelemetryBridge::SetWanted(wants_game);
 
-    if(!effectStackList()) return;
+    if(!effectStackList())
+    {
+        return;
+    }
     int current_row = effectStackList()->currentRow();
 
     bool restore_signals = effectStackList()->blockSignals(true);
@@ -813,14 +915,20 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
     {
         QSignalBlocker b(effectBoundsCombo());
         int idx = effectBoundsCombo()->findData(QVariant(ui_effect->GetEffectBoundsMode()));
-        if(idx >= 0) effectBoundsCombo()->setCurrentIndex(idx);
+        if(idx >= 0)
+        {
+            effectBoundsCombo()->setCurrentIndex(idx);
+        }
     }
 
     if(effectVolumeShapeCombo())
     {
         QSignalBlocker b(effectVolumeShapeCombo());
         int idx = effectVolumeShapeCombo()->findData(QVariant(ui_effect->GetVolumeShape()));
-        if(idx >= 0) effectVolumeShapeCombo()->setCurrentIndex(idx);
+        if(idx >= 0)
+        {
+            effectVolumeShapeCombo()->setCurrentIndex(idx);
+        }
     }
 
     if(effectOriginCombo() && instance->effect_class_name == "MovieSync")
@@ -1179,8 +1287,14 @@ bool OpenRGB3DSpatialTab::StartEffectPlayback(bool interactive)
 
         SyncEffectPlaybackTimer();
 
-        if(start_effect_button) start_effect_button->setEnabled(false);
-        if(stop_effect_button) stop_effect_button->setEnabled(true);
+        if(start_effect_button)
+        {
+            start_effect_button->setEnabled(false);
+        }
+        if(stop_effect_button)
+        {
+            stop_effect_button->setEnabled(true);
+        }
         UpdateStartStopAllButtons();
         SyncScreenCaptureSession();
         SyncReactiveInputSession();
@@ -1212,8 +1326,14 @@ bool OpenRGB3DSpatialTab::StartEffectPlayback(bool interactive)
 
     SyncEffectPlaybackTimer();
 
-    if(start_effect_button) start_effect_button->setEnabled(false);
-    if(stop_effect_button) stop_effect_button->setEnabled(true);
+    if(start_effect_button)
+    {
+        start_effect_button->setEnabled(false);
+    }
+    if(stop_effect_button)
+    {
+        stop_effect_button->setEnabled(true);
+    }
     SyncScreenCaptureSession();
     SyncReactiveInputSession();
     return true;
@@ -1234,8 +1354,14 @@ void OpenRGB3DSpatialTab::stopEffectClicked()
     {
         effect_timer->stop();
     }
-    if(start_effect_button) start_effect_button->setEnabled(true);
-    if(stop_effect_button) stop_effect_button->setEnabled(false);
+    if(start_effect_button)
+    {
+        start_effect_button->setEnabled(true);
+    }
+    if(stop_effect_button)
+    {
+        stop_effect_button->setEnabled(false);
+    }
     UpdateStartStopAllButtons();
     /* Black LEDs, then re-publish overlay handoffs for the viewport to borrow.
        Do not skip the overlay bake — Stop used to leave dead pool FBO tex ids. */
@@ -1263,9 +1389,13 @@ void OpenRGB3DSpatialTab::stopAllEffectsClicked()
 void OpenRGB3DSpatialTab::UpdateStartStopAllButtons()
 {
     if(startAllEffectsButton())
+    {
         startAllEffectsButton()->setEnabled(!effect_running);
+    }
     if(stopAllEffectsButton())
+    {
         stopAllEffectsButton()->setEnabled(effect_running);
+    }
 }
 
 void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
@@ -1673,7 +1803,10 @@ void OpenRGB3DSpatialTab::saveStackPresetClicked()
 
 void OpenRGB3DSpatialTab::loadStackPresetClicked()
 {
-    if(!stackPresetsList()) return;
+    if(!stackPresetsList())
+    {
+        return;
+    }
     int current_row = stackPresetsList()->currentRow();
 
     if(current_row < 0 || current_row >= (int)stack_presets.size())
@@ -1684,12 +1817,18 @@ void OpenRGB3DSpatialTab::loadStackPresetClicked()
     }
 
     StackPreset3D* preset = stack_presets[current_row].get();
-    if(!preset) return;
+    if(!preset)
+    {
+        return;
+    }
 
     nlohmann::json effects_array = nlohmann::json::array();
     for(unsigned int i = 0; i < preset->effect_instances.size(); i++)
     {
-        if(!preset->effect_instances[i]) continue;
+        if(!preset->effect_instances[i])
+        {
+            continue;
+        }
         effects_array.push_back(preset->effect_instances[i]->ToJson());
     }
 
@@ -1705,7 +1844,10 @@ void OpenRGB3DSpatialTab::loadStackPresetClicked()
 
 void OpenRGB3DSpatialTab::deleteStackPresetClicked()
 {
-    if(!stackPresetsList()) return;
+    if(!stackPresetsList())
+    {
+        return;
+    }
     int current_row = stackPresetsList()->currentRow();
 
     if(current_row < 0 || current_row >= (int)stack_presets.size())

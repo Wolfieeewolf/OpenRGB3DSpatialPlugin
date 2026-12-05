@@ -295,29 +295,53 @@ inline void AudioReactiveSaveToJson(nlohmann::json& j, const AudioReactiveSettin
 inline void AudioReactiveLoadFromJson(AudioReactiveSettings3D& cfg, const nlohmann::json& settings)
 {
     if(settings.contains("low_hz"))
+    {
         cfg.low_hz = settings["low_hz"].get<int>();
+    }
     if(settings.contains("high_hz"))
+    {
         cfg.high_hz = settings["high_hz"].get<int>();
+    }
     if(settings.contains("audio_smoothing"))
+    {
         cfg.smoothing = settings["audio_smoothing"].get<float>();
+    }
     if(settings.contains("falloff"))
+    {
         cfg.falloff = settings["falloff"].get<float>();
+    }
     if(settings.contains("peak_boost"))
+    {
         cfg.peak_boost = settings["peak_boost"].get<float>();
+    }
     if(settings.contains("drive_mode"))
+    {
         cfg.drive_mode = settings["drive_mode"].get<int>();
+    }
     if(settings.contains("sustain_reject"))
+    {
         cfg.sustain_reject = settings["sustain_reject"].get<float>();
+    }
     if(settings.contains("register_role"))
+    {
         cfg.register_role = settings["register_role"].get<int>();
+    }
     if(settings.contains("pulse_color_mode"))
+    {
         cfg.pulse_color_mode = settings["pulse_color_mode"].get<int>();
+    }
     if(settings.contains("beat_wave_mode"))
+    {
         cfg.beat_wave_mode = settings["beat_wave_mode"].get<int>();
+    }
     if(settings.contains("wave_spread"))
+    {
         cfg.wave_spread = settings["wave_spread"].get<float>();
+    }
     if(settings.contains("wave_decay"))
+    {
         cfg.wave_decay = settings["wave_decay"].get<float>();
+    }
     NormalizeAudioReactiveSettings(cfg);
 }
 
@@ -351,7 +375,9 @@ inline float AudioEffectDisplayBrightness(float energy)
 {
     energy = std::clamp(energy, 0.0f, 1.0f);
     if(energy < 0.04f)
+    {
         return 0.0f;
+    }
     const float lifted = std::pow(energy, 0.88f);
     return std::clamp(0.08f + 0.92f * lifted, 0.0f, 1.15f);
 }
@@ -472,7 +498,9 @@ inline float ApplyAudioVisualIntensity(float value, const AudioReactiveSettings3
     const AudioRegisterRole role = static_cast<AudioRegisterRole>(cfg.register_role);
     float shaped = ApplyAudioIntensity(value, cfg);
     if(role == AudioRegisterRole::Low)
+    {
         return std::clamp(std::sqrt(shaped), 0.0f, 1.0f);
+    }
     return std::clamp(shaped, 0.0f, 1.0f);
 }
 

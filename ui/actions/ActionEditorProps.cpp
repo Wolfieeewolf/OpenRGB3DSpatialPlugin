@@ -1685,12 +1685,30 @@ void ActionEditorDialog::showMotionAtPlayhead()
     const Action::MotionKey k = Action::SampleClipMotion(*b, Action::ClipFractionAt(*b, timeline_->playheadMs()));
     const bool was = suppress_ui_;
     suppress_ui_ = true;
-    if(origin_offset_x_spin_) origin_offset_x_spin_->setValue((int)std::lround(k.offset_x));
-    if(origin_offset_y_spin_) origin_offset_y_spin_->setValue((int)std::lround(k.offset_y));
-    if(origin_offset_z_spin_) origin_offset_z_spin_->setValue((int)std::lround(k.offset_z));
-    if(effect_size_spin_) effect_size_spin_->setValue((int)std::lround(k.size * 100.0f));
-    if(axis_yaw_spin_) axis_yaw_spin_->setValue(k.yaw_deg);
-    if(axis_pitch_spin_) axis_pitch_spin_->setValue(k.pitch_deg);
+    if(origin_offset_x_spin_)
+    {
+        origin_offset_x_spin_->setValue((int)std::lround(k.offset_x));
+    }
+    if(origin_offset_y_spin_)
+    {
+        origin_offset_y_spin_->setValue((int)std::lround(k.offset_y));
+    }
+    if(origin_offset_z_spin_)
+    {
+        origin_offset_z_spin_->setValue((int)std::lround(k.offset_z));
+    }
+    if(effect_size_spin_)
+    {
+        effect_size_spin_->setValue((int)std::lround(k.size * 100.0f));
+    }
+    if(axis_yaw_spin_)
+    {
+        axis_yaw_spin_->setValue(k.yaw_deg);
+    }
+    if(axis_pitch_spin_)
+    {
+        axis_pitch_spin_->setValue(k.pitch_deg);
+    }
     suppress_ui_ = was;
 }
 

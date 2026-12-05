@@ -302,7 +302,10 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["reference_points"] = nlohmann::json::array();
     for(size_t i = 0; i < reference_points.size(); i++)
     {
-        if(!reference_points[i]) continue;
+        if(!reference_points[i])
+        {
+            continue;
+        }
 
         layout_json["reference_points"].push_back(reference_points[i]->ToJson());
     }
@@ -310,14 +313,20 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["display_planes"] = nlohmann::json::array();
     for(size_t i = 0; i < display_planes.size(); i++)
     {
-        if(!display_planes[i]) continue;
+        if(!display_planes[i])
+        {
+            continue;
+        }
         layout_json["display_planes"].push_back(display_planes[i]->ToJson());
     }
 
     layout_json["scene_props"] = nlohmann::json::array();
     for(size_t i = 0; i < scene_props_.size(); i++)
     {
-        if(!scene_props_[i]) continue;
+        if(!scene_props_[i])
+        {
+            continue;
+        }
         layout_json["scene_props"].push_back(scene_props_[i]->ToJson());
     }
 
@@ -537,7 +546,10 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     for(size_t i = 0; i < display_planes.size(); i++)
     {
         DisplayPlane3D* plane = display_planes[i].get();
-        if(!plane || !plane->IsVisible()) continue;
+        if(!plane || !plane->IsVisible())
+        {
+            continue;
+        }
 
         scene_controllers_.append(QString("[Display] ") + QString::fromStdString(plane->GetName()),
                                   qMakePair(-3, plane->GetId()));
@@ -552,7 +564,10 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     for(size_t i = 0; i < scene_props_.size(); i++)
     {
         SceneProp3D* prop = scene_props_[i].get();
-        if(!prop || !prop->IsVisible()) continue;
+        if(!prop || !prop->IsVisible())
+        {
+            continue;
+        }
 
         scene_controllers_.append(QString("[Prop] ") + QString::fromStdString(prop->GetName()),
                                   qMakePair(-4, prop->GetId()));
@@ -570,9 +585,15 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
 
     for(size_t i = 0; i < reference_points.size(); i++)
     {
-        if(ref_added[i] || IsDeviceLinkedReferencePoint(static_cast<int>(i))) continue;
+        if(ref_added[i] || IsDeviceLinkedReferencePoint(static_cast<int>(i)))
+        {
+            continue;
+        }
         VirtualReferencePoint3D* ref_pt = reference_points[i].get();
-        if(!ref_pt || !ref_pt->IsVisible()) continue;
+        if(!ref_pt || !ref_pt->IsVisible())
+        {
+            continue;
+        }
 
         scene_controllers_.append(QString("[Ref Point] ") + QString::fromStdString(ref_pt->GetName()),
                                   qMakePair(-2, static_cast<int>(i)));
@@ -798,7 +819,9 @@ bool OpenRGB3DSpatialTab::AppendLayoutControllerEntry(
                 (static_cast<std::uint64_t>(zone_idx) << 32) | static_cast<std::uint64_t>(led_idx);
             const auto it = position_by_zone_led.find(key);
             if(it != position_by_zone_led.end())
+            {
                 ctrl_transform->led_positions.push_back(all_positions[it->second]);
+            }
         }
 
         if(!ctrl_transform->led_positions.empty())
@@ -1022,7 +1045,10 @@ void OpenRGB3DSpatialTab::TryAttachMissingLayoutControllers()
 
 void OpenRGB3DSpatialTab::RegenerateLEDPositions(ControllerTransform* transform)
 {
-    if(!transform) return;
+    if(!transform)
+    {
+        return;
+    }
 
     if(transform->virtual_controller)
     {

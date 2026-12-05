@@ -15,7 +15,9 @@ inline RGBColor ResolveStripKernelFinalColor(int kernel_id, float palette01, flo
 {
     float p = std::fmod(palette01, 1.0f);
     if(p < 0.0f)
+    {
         p += 1.0f;
+    }
     kernel_id = SpatialPatternKernelClamp(kernel_id);
     return SampleKernelPatternPalette(kernel_id, p, time_sec);
 }
@@ -54,7 +56,9 @@ inline float StripColormapComputeS01(int unfold_mode,
     {
         s01 = std::fmod(phase_eff + time_eff * 0.12f, 1.0f);
         if(s01 < 0.0f)
+        {
             s01 += 1.0f;
+        }
         s01 = std::clamp(s01, 0.0f, 1.0f);
     }
     else if(mode == StripPatternSurface::UnfoldMode::StaticRoomPlane)
@@ -128,7 +132,9 @@ inline void StripColormapLoadCanonical(const nlohmann::json& settings,
                                        int& color_from)
 {
     if(settings.contains("strip_cmap_on") && settings["strip_cmap_on"].is_boolean())
+    {
         on = settings["strip_cmap_on"].get<bool>();
+    }
     if(settings.contains("strip_cmap_kernel"))
     {
         const auto& k = settings["strip_cmap_kernel"];
@@ -142,13 +148,21 @@ inline void StripColormapLoadCanonical(const nlohmann::json& settings,
         }
     }
     if(settings.contains("strip_cmap_rep") && settings["strip_cmap_rep"].is_number())
+    {
         rep = std::max(1.0f, std::min(40.0f, settings["strip_cmap_rep"].get<float>()));
+    }
     if(settings.contains("strip_cmap_unfold") && settings["strip_cmap_unfold"].is_number_integer())
+    {
         unfold = std::clamp(settings["strip_cmap_unfold"].get<int>(), 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1);
+    }
     if(settings.contains("strip_cmap_dir") && settings["strip_cmap_dir"].is_number())
+    {
         dir = std::fmod(settings["strip_cmap_dir"].get<float>() + 360.0f, 360.0f);
+    }
     if(settings.contains("strip_cmap_color_from") && settings["strip_cmap_color_from"].is_number_integer())
+    {
         color_from = std::clamp(settings["strip_cmap_color_from"].get<int>(), 0, 1);
+    }
 }
 
 #endif

@@ -9,7 +9,9 @@ inline RGBColor EffectHsv01ToBgr(float h, float s, float v)
 {
     h = std::fmod(h, 1.0f);
     if(h < 0.0f)
+    {
         h += 1.0f;
+    }
     s = std::clamp(s, 0.0f, 1.0f);
     v = std::clamp(v, 0.0f, 1.0f);
 

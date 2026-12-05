@@ -213,7 +213,10 @@ inline QColor PluginUiReadableTextOn(const QColor& background, const QWidget* w)
 
 inline void PluginUiApplyMutedSecondaryLabel(QWidget* w)
 {
-    if(!w) return;
+    if(!w)
+    {
+        return;
+    }
     const QPalette src  = w->palette();
     QColor fg           = src.color(QPalette::Disabled, QPalette::WindowText);
     if(!fg.isValid() || fg == src.color(QPalette::Active, QPalette::WindowText))
@@ -229,7 +232,10 @@ inline void PluginUiApplyMutedSecondaryLabel(QWidget* w)
 
 inline void PluginUiApplyItalicSecondaryLabel(QWidget* w)
 {
-    if(!w) return;
+    if(!w)
+    {
+        return;
+    }
     PluginUiApplyMutedSecondaryLabel(w);
     QFont f = w->font();
     f.setItalic(true);
@@ -238,7 +244,10 @@ inline void PluginUiApplyItalicSecondaryLabel(QWidget* w)
 
 inline void PluginUiApplyBoldLabel(QWidget* w)
 {
-    if(!w) return;
+    if(!w)
+    {
+        return;
+    }
     QFont f = w->font();
     f.setBold(true);
     w->setFont(f);
@@ -316,14 +325,20 @@ inline void PluginUiApplyCollapsibleSectionHeader(QToolButton* btn)
 
 inline void PluginUiApplyPrimaryButton(QPushButton* btn)
 {
-    if(!btn) return;
+    if(!btn)
+    {
+        return;
+    }
     btn->setDefault(true);
     btn->setAutoDefault(true);
 }
 
 inline void PluginUiSetRgbSwatchButton(QPushButton* btn, int r, int g, int b)
 {
-    if(!btn) return;
+    if(!btn)
+    {
+        return;
+    }
     // maximumWidth/Height default to QWIDGETSIZE_MAX — never treat that as a pixel size
     // (pack-editor color buttons used to explode the props column with huge icons).
     auto resolve = [](int max_v, int min_v, int fallback) -> int {

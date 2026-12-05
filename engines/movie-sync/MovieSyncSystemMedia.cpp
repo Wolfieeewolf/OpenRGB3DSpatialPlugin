@@ -79,25 +79,70 @@ std::string Lower(std::string s)
 std::string ServiceFromApp(const std::string& app)
 {
     const std::string a = Lower(app);
-    if(a.find("netflix") != std::string::npos) return "netflix";
-    if(a.find("primevideo") != std::string::npos || a.find("amazonvideo") != std::string::npos) return "prime";
-    if(a.find("crunchyroll") != std::string::npos) return "crunchyroll";
-    if(a.find("disney") != std::string::npos) return "disney";
-    if(a.rfind("stan", 0) == 0 || a.find(".stan") != std::string::npos) return "stan";
-    if(a.find("binge") != std::string::npos) return "binge";
-    if(a.find("youtube") != std::string::npos) return "youtube";
-    if(a.find("appletv") != std::string::npos) return "appletv";
-    if(a.find("vlc") != std::string::npos) return "vlc";
+    if(a.find("netflix") != std::string::npos)
+    {
+        return "netflix";
+    }
+    if(a.find("primevideo") != std::string::npos || a.find("amazonvideo") != std::string::npos)
+    {
+        return "prime";
+    }
+    if(a.find("crunchyroll") != std::string::npos)
+    {
+        return "crunchyroll";
+    }
+    if(a.find("disney") != std::string::npos)
+    {
+        return "disney";
+    }
+    if(a.rfind("stan", 0) == 0 || a.find(".stan") != std::string::npos)
+    {
+        return "stan";
+    }
+    if(a.find("binge") != std::string::npos)
+    {
+        return "binge";
+    }
+    if(a.find("youtube") != std::string::npos)
+    {
+        return "youtube";
+    }
+    if(a.find("appletv") != std::string::npos)
+    {
+        return "appletv";
+    }
+    if(a.find("vlc") != std::string::npos)
+    {
+        return "vlc";
+    }
     /* Browsers (a tab playing without the extension): named, not their raw app IDs. Firefox
        reports a 16-hex-digit ID (a hash of its install folder). */
-    if(a.find("msedge") != std::string::npos) return "app:edge";
-    if(a.find("chrome") != std::string::npos) return "app:chrome";
-    if(a.find("brave") != std::string::npos) return "app:brave";
-    if(a.find("opera") != std::string::npos) return "app:opera";
-    if(a.find("vivaldi") != std::string::npos) return "app:vivaldi";
+    if(a.find("msedge") != std::string::npos)
+    {
+        return "app:edge";
+    }
+    if(a.find("chrome") != std::string::npos)
+    {
+        return "app:chrome";
+    }
+    if(a.find("brave") != std::string::npos)
+    {
+        return "app:brave";
+    }
+    if(a.find("opera") != std::string::npos)
+    {
+        return "app:opera";
+    }
+    if(a.find("vivaldi") != std::string::npos)
+    {
+        return "app:vivaldi";
+    }
     if(a.find("firefox") != std::string::npos
-       || (app.size() == 16 && std::all_of(app.begin(), app.end(), [](unsigned char c) { return std::isxdigit(c); })))
+        || (app.size() == 16 && std::all_of(app.begin(), app.end(), [](unsigned char c)
+                { return std::isxdigit(c); })))
+    {
         return "app:firefox";
+    }
     return "app:" + app;
 }
 #elif defined(__linux__)

@@ -94,7 +94,10 @@ bool RunZoneControllerPicker(QWidget* parent,
 
 void OpenRGB3DSpatialTab::createZoneClicked()
 {
-    if(!zone_manager) return;
+    if(!zone_manager)
+    {
+        return;
+    }
     UpdateDeviceList();
     bool ok;
     QString zone_name = QInputDialog::getText(this, "Create Zone",
@@ -148,7 +151,10 @@ void OpenRGB3DSpatialTab::createZoneClicked()
 void OpenRGB3DSpatialTab::editZoneClicked()
 {
     QListWidget* list = zonesList();
-    if(!list || !zone_manager) return;
+    if(!list || !zone_manager)
+    {
+        return;
+    }
     UpdateDeviceList();
     int selected_idx = list->currentRow();
     if(selected_idx < 0 || selected_idx >= zone_manager->GetZoneCount())
@@ -182,7 +188,10 @@ void OpenRGB3DSpatialTab::editZoneClicked()
 void OpenRGB3DSpatialTab::deleteZoneClicked()
 {
     QListWidget* list = zonesList();
-    if(!list || !zone_manager) return;
+    if(!list || !zone_manager)
+    {
+        return;
+    }
     int selected_idx = list->currentRow();
     if(selected_idx < 0 || selected_idx >= zone_manager->GetZoneCount())
     {
@@ -213,10 +222,19 @@ void OpenRGB3DSpatialTab::deleteZoneClicked()
 
 void OpenRGB3DSpatialTab::zoneSelected(int index)
 {
-    if(!zone_manager) return;
+    if(!zone_manager)
+    {
+        return;
+    }
     bool has_selection = (index >= 0 && index < zone_manager->GetZoneCount());
-    if(QPushButton* edit_btn = editZoneButton()) edit_btn->setEnabled(has_selection);
-    if(QPushButton* delete_btn = deleteZoneButton()) delete_btn->setEnabled(has_selection);
+    if(QPushButton* edit_btn = editZoneButton())
+    {
+        edit_btn->setEnabled(has_selection);
+    }
+    if(QPushButton* delete_btn = deleteZoneButton())
+    {
+        delete_btn->setEnabled(has_selection);
+    }
 }
 
 void OpenRGB3DSpatialTab::UpdateZonesList()
@@ -464,7 +482,10 @@ bool OpenRGB3DSpatialTab::EditReferencePointAtIndex(int ref_index)
 
 void OpenRGB3DSpatialTab::removeRefPointClicked()
 {
-    if(!referencePointsList()) return;
+    if(!referencePointsList())
+    {
+        return;
+    }
     int index = ReferencePointIndexFromListRow(referencePointsList()->currentRow());
     if(index < 0 || index >= (int)reference_points.size())
     {
@@ -473,7 +494,10 @@ void OpenRGB3DSpatialTab::removeRefPointClicked()
 
     for(size_t i = 0; i < display_planes.size(); i++)
     {
-        if(!display_planes[i]) continue;
+        if(!display_planes[i])
+        {
+            continue;
+        }
         int ref_idx = display_planes[i]->GetReferencePointIndex();
         if(ref_idx == index)
         {
@@ -490,7 +514,10 @@ void OpenRGB3DSpatialTab::removeRefPointClicked()
     reference_points.erase(reference_points.begin() + index);
     UpdateReferencePointsList();
     SetLayoutDirty();
-    if(viewport) viewport->update();
+    if(viewport)
+    {
+        viewport->update();
+    }
     UpdateAvailableControllersList();
 }
 
@@ -528,26 +555,71 @@ void OpenRGB3DSpatialTab::refPointSelected(int index, bool from_scene_controller
     }
     current_display_plane_index = -1;
     RefreshDisplayPlaneDetails();
-    if(viewport) viewport->SelectDisplayPlane(-1);
+    if(viewport)
+    {
+        viewport->SelectDisplayPlane(-1);
+    }
 
     bool has_selection = (index >= 0 && index < (int)reference_points.size());
-    if(editReferencePointButton()) editReferencePointButton()->setEnabled(has_selection);
-    if(removeRefPointButton()) removeRefPointButton()->setEnabled(has_selection);
+    if(editReferencePointButton())
+    {
+        editReferencePointButton()->setEnabled(has_selection);
+    }
+    if(removeRefPointButton())
+    {
+        removeRefPointButton()->setEnabled(has_selection);
+    }
 
     if(!has_selection)
     {
-        if(posXSpin()) posXSpin()->setEnabled(false);
-        if(posYSpin()) posYSpin()->setEnabled(false);
-        if(posZSpin()) posZSpin()->setEnabled(false);
-        if(posXSlider()) posXSlider()->setEnabled(false);
-        if(posYSlider()) posYSlider()->setEnabled(false);
-        if(posZSlider()) posZSlider()->setEnabled(false);
-        if(rotXSlider()) rotXSlider()->setEnabled(false);
-        if(rotYSlider()) rotYSlider()->setEnabled(false);
-        if(rotZSlider()) rotZSlider()->setEnabled(false);
-        if(rotXSpin()) rotXSpin()->setEnabled(false);
-        if(rotYSpin()) rotYSpin()->setEnabled(false);
-        if(rotZSpin()) rotZSpin()->setEnabled(false);
+        if(posXSpin())
+        {
+            posXSpin()->setEnabled(false);
+        }
+        if(posYSpin())
+        {
+            posYSpin()->setEnabled(false);
+        }
+        if(posZSpin())
+        {
+            posZSpin()->setEnabled(false);
+        }
+        if(posXSlider())
+        {
+            posXSlider()->setEnabled(false);
+        }
+        if(posYSlider())
+        {
+            posYSlider()->setEnabled(false);
+        }
+        if(posZSlider())
+        {
+            posZSlider()->setEnabled(false);
+        }
+        if(rotXSlider())
+        {
+            rotXSlider()->setEnabled(false);
+        }
+        if(rotYSlider())
+        {
+            rotYSlider()->setEnabled(false);
+        }
+        if(rotZSlider())
+        {
+            rotZSlider()->setEnabled(false);
+        }
+        if(rotXSpin())
+        {
+            rotXSpin()->setEnabled(false);
+        }
+        if(rotYSpin())
+        {
+            rotYSpin()->setEnabled(false);
+        }
+        if(rotZSpin())
+        {
+            rotZSpin()->setEnabled(false);
+        }
         if(viewport)
         {
             viewport->SelectReferencePoint(-1);
@@ -591,12 +663,30 @@ void OpenRGB3DSpatialTab::refPointSelected(int index, bool from_scene_controller
 
         SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
 
-        if(posXSpin()) posXSpin()->setEnabled(true);
-        if(posYSpin()) posYSpin()->setEnabled(true);
-        if(posZSpin()) posZSpin()->setEnabled(true);
-        if(posXSlider()) posXSlider()->setEnabled(true);
-        if(posYSlider()) posYSlider()->setEnabled(true);
-        if(posZSlider()) posZSlider()->setEnabled(true);
+        if(posXSpin())
+        {
+            posXSpin()->setEnabled(true);
+        }
+        if(posYSpin())
+        {
+            posYSpin()->setEnabled(true);
+        }
+        if(posZSpin())
+        {
+            posZSpin()->setEnabled(true);
+        }
+        if(posXSlider())
+        {
+            posXSlider()->setEnabled(true);
+        }
+        if(posYSlider())
+        {
+            posYSlider()->setEnabled(true);
+        }
+        if(posZSlider())
+        {
+            posZSlider()->setEnabled(true);
+        }
         rotXSlider()->setEnabled(true);
         rotYSlider()->setEnabled(true);
         rotZSlider()->setEnabled(true);
@@ -636,10 +726,19 @@ void OpenRGB3DSpatialTab::refPointSelected(int index, bool from_scene_controller
 
 void OpenRGB3DSpatialTab::refPointPositionChanged(int index, float x, float y, float z)
 {
-    if(index < 0 || index >= (int)reference_points.size()) return;
-    if(!posXSlider() || !posXSpin()) return;
+    if(index < 0 || index >= (int)reference_points.size())
+    {
+        return;
+    }
+    if(!posXSlider() || !posXSpin())
+    {
+        return;
+    }
     VirtualReferencePoint3D* ref_point = reference_points[index].get();
-    if(!ref_point) return;
+    if(!ref_point)
+    {
+        return;
+    }
 
     if(IsDeviceLinkedReferencePoint(index))
     {
@@ -662,7 +761,10 @@ void OpenRGB3DSpatialTab::refPointPositionChanged(int index, float x, float y, f
                 break;
             }
         }
-        if(viewport) viewport->update();
+        if(viewport)
+        {
+            viewport->update();
+        }
         return;
     }
 
@@ -687,13 +789,19 @@ void OpenRGB3DSpatialTab::refPointPositionChanged(int index, float x, float y, f
 
 void OpenRGB3DSpatialTab::UpdateReferencePointsList()
 {
-    if(!referencePointsList()) return;
+    if(!referencePointsList())
+    {
+        return;
+    }
     const int selected_ref_index = ReferencePointIndexFromListRow(referencePointsList()->currentRow());
     referencePointsList()->clear();
     for(size_t i = 0; i < reference_points.size(); i++)
     {
         const std::unique_ptr<VirtualReferencePoint3D>& ref_point = reference_points[i];
-        if(!ref_point || IsDeviceLinkedReferencePoint(static_cast<int>(i))) continue;
+        if(!ref_point || IsDeviceLinkedReferencePoint(static_cast<int>(i)))
+        {
+            continue;
+        }
 
         QString item_text = QString::fromStdString(ref_point->GetName());
         QListWidgetItem* item = new QListWidgetItem(item_text);

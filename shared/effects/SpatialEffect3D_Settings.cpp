@@ -466,16 +466,24 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("brightness"))
+    {
         SetBrightness(settings["brightness"].get<unsigned int>());
+    }
 
     if(settings.contains("frequency"))
+    {
         SetFrequency(settings["frequency"].get<unsigned int>());
+    }
 
     if(settings.contains("detail"))
+    {
         SetDetail(settings["detail"].get<unsigned int>());
+    }
 
     if(settings.contains("rainbow_mode"))
+    {
         SetRainbowMode(settings["rainbow_mode"].get<bool>());
+    }
 
     if(settings.contains("color_source") && settings["color_source"].is_number_integer())
     {
@@ -525,59 +533,109 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("effect_bounds_mode"))
+    {
         effect_bounds_mode = std::clamp(settings["effect_bounds_mode"].get<int>(), (int)BOUNDS_MODE_GLOBAL, (int)BOUNDS_MODE_TARGET_ZONE);
+    }
     else
+    {
         effect_bounds_mode = (int)BOUNDS_MODE_GLOBAL;
+    }
 
     if(settings.contains("intensity"))
+    {
         effect_intensity = settings["intensity"].get<unsigned int>();
+    }
     if(settings.contains("sharpness"))
+    {
         effect_sharpness = std::clamp(settings["sharpness"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("smoothing"))
+    {
         effect_smoothing = std::clamp(settings["smoothing"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("sampling_resolution"))
+    {
         effect_sampling_resolution = std::clamp(settings["sampling_resolution"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("edge_profile"))
+    {
         effect_edge_profile = std::clamp(settings["edge_profile"].get<int>(), 0, 4);
+    }
     if(settings.contains("edge_thickness"))
+    {
         effect_edge_thickness = std::clamp(settings["edge_thickness"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("glow_level"))
+    {
         effect_glow_level = std::clamp(settings["glow_level"].get<unsigned int>(), 0u, 100u);
+    }
 
     if(settings.contains("axis_scale_x"))
+    {
         effect_scale_x = std::clamp(settings["axis_scale_x"].get<unsigned int>(), 1u, 400u);
+    }
     if(settings.contains("axis_scale_y"))
+    {
         effect_scale_y = std::clamp(settings["axis_scale_y"].get<unsigned int>(), 1u, 400u);
+    }
     if(settings.contains("axis_scale_z"))
+    {
         effect_scale_z = std::clamp(settings["axis_scale_z"].get<unsigned int>(), 1u, 400u);
-    
+    }
+
     if(settings.contains("rotation_yaw"))
+    {
         effect_rotation_yaw = settings["rotation_yaw"].get<float>();
+    }
     else
+    {
         effect_rotation_yaw = 0.0f;
+    }
     if(settings.contains("rotation_pitch"))
+    {
         effect_rotation_pitch = settings["rotation_pitch"].get<float>();
+    }
     else
+    {
         effect_rotation_pitch = 0.0f;
+    }
     if(settings.contains("rotation_roll"))
+    {
         effect_rotation_roll = settings["rotation_roll"].get<float>();
+    }
     else
+    {
         effect_rotation_roll = 0.0f;
+    }
     if(settings.contains("shear_xy"))
+    {
         effect_shear_xy = std::clamp(settings["shear_xy"].get<float>(), -2.0f, 2.0f);
+    }
     if(settings.contains("shear_xz"))
+    {
         effect_shear_xz = std::clamp(settings["shear_xz"].get<float>(), -2.0f, 2.0f);
+    }
     if(settings.contains("shear_yz"))
+    {
         effect_shear_yz = std::clamp(settings["shear_yz"].get<float>(), -2.0f, 2.0f);
+    }
     if(settings.contains("volume_shape"))
+    {
         effect_volume_shape = std::clamp(settings["volume_shape"].get<int>(),
                                          (int)VOLUME_SHAPE_BOX, (int)VOLUME_SHAPE_TETRA);
+    }
     if(settings.contains("axis_scale_rotation_yaw"))
+    {
         effect_axis_scale_rotation_yaw = std::clamp(settings["axis_scale_rotation_yaw"].get<float>(), -180.0f, 180.0f);
+    }
     if(settings.contains("axis_scale_rotation_pitch"))
+    {
         effect_axis_scale_rotation_pitch = std::clamp(settings["axis_scale_rotation_pitch"].get<float>(), -180.0f, 180.0f);
+    }
     if(settings.contains("axis_scale_rotation_roll"))
+    {
         effect_axis_scale_rotation_roll = std::clamp(settings["axis_scale_rotation_roll"].get<float>(), -180.0f, 180.0f);
+    }
 
     SyncEffectSliderValue(rotation_yaw_slider, (int)effect_rotation_yaw);
     SyncEffectSliderValue(rotation_pitch_slider, (int)effect_rotation_pitch);
@@ -586,13 +644,21 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     SyncEffectSliderValue(axis_scale_rot_pitch_slider, (int)effect_axis_scale_rotation_pitch);
     SyncEffectSliderValue(axis_scale_rot_roll_slider, (int)effect_axis_scale_rotation_roll);
     if(settings.contains("size"))
+    {
         effect_size = std::clamp(settings["size"].get<unsigned int>(), 0u, 200u);
+    }
     if(settings.contains("scale_value"))
+    {
         effect_scale = std::clamp(settings["scale_value"].get<unsigned int>(), 0u, 300u);
+    }
     if(settings.contains("scale_inverted"))
+    {
         scale_inverted = settings["scale_inverted"].get<bool>();
+    }
     if(settings.contains("fps"))
+    {
         effect_fps = std::clamp(settings["fps"].get<unsigned int>(), 1u, 120u);
+    }
 
     if(settings.contains("colors"))
     {
@@ -637,7 +703,9 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("use_custom_ref"))
+    {
         SetUseCustomReference(settings["use_custom_ref"].get<bool>());
+    }
 
     SyncRoomCoordinateModeFromReference();
 
@@ -693,32 +761,56 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("path_axis") && settings["path_axis"].is_number_integer())
+    {
         effect_path_axis = std::clamp(settings["path_axis"].get<int>(), 0, 2);
+    }
     if(settings.contains("band_thickness") && settings["band_thickness"].is_number())
+    {
         effect_band_thickness = (unsigned int)std::clamp((int)std::lround(settings["band_thickness"].get<double>()), 0, 100);
+    }
     if(settings.contains("edge_fade") && settings["edge_fade"].is_number())
+    {
         effect_edge_fade = (unsigned int)std::clamp((int)std::lround(settings["edge_fade"].get<double>()), 0, 100);
+    }
     if(settings.contains("instance_count") && settings["instance_count"].is_number())
+    {
         effect_instance_count = (unsigned int)std::clamp((int)std::lround(settings["instance_count"].get<double>()), 1, 48);
+    }
     if(settings.contains("plane") && settings["plane"].is_number_integer())
+    {
         effect_plane = std::clamp(settings["plane"].get<int>(), 0, 2);
+    }
     if(settings.contains("surface_mask") && settings["surface_mask"].is_number_integer())
+    {
         effect_surface_mask = settings["surface_mask"].get<int>() & SURF_ALL;
+    }
     if(effect_surface_mask == 0)
+    {
         effect_surface_mask = SURF_ALL;
+    }
     if(settings.contains("offset_x") && settings["offset_x"].is_number_integer())
+    {
         effect_offset_x = std::clamp(settings["offset_x"].get<int>(), -100, 100);
+    }
     if(settings.contains("offset_y") && settings["offset_y"].is_number_integer())
+    {
         effect_offset_y = std::clamp(settings["offset_y"].get<int>(), -100, 100);
+    }
     if(settings.contains("offset_z") && settings["offset_z"].is_number_integer())
+    {
         effect_offset_z = std::clamp(settings["offset_z"].get<int>(), -100, 100);
+    }
     if(path_axis_combo)
+    {
         path_axis_combo->setCurrentIndex(effect_path_axis);
+    }
     SyncEffectSliderValue(thickness_slider, (int)effect_band_thickness);
     SyncEffectSliderValue(edge_fade_slider, (int)effect_edge_fade);
     SyncEffectSliderValue(count_slider, (int)effect_instance_count);
     if(plane_combo)
+    {
         plane_combo->setCurrentIndex(effect_plane);
+    }
     SyncEffectSliderValue(offset_x_slider, effect_offset_x);
     SyncEffectSliderValue(offset_y_slider, effect_offset_y);
     SyncEffectSliderValue(offset_z_slider, effect_offset_z);
@@ -747,10 +839,14 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
     SyncEffectSliderValue(edge_thickness_slider, (int)effect_edge_thickness);
     if(edge_thickness_label)
+    {
         edge_thickness_label->setText(QString::number(effect_edge_thickness) + "%");
+    }
     SyncEffectSliderValue(glow_level_slider, (int)effect_glow_level);
     if(glow_level_label)
+    {
         glow_level_label->setText(QString::number(effect_glow_level) + "%");
+    }
 
     SyncEffectSliderValue(size_slider, (int)effect_size);
     SyncEffectSliderValue(scale_slider, (int)effect_scale);

@@ -36,7 +36,13 @@ public:
     void setFFTSize(int n);
     int  getFFTSize() const { return fft_size; }
     int  getBandsCount() const;
-    void setSampleRate(int sr) { if(sr > 0) sample_rate_hz = sr; }
+    void setSampleRate(int sr)
+    {
+        if(sr > 0)
+        {
+            sample_rate_hz = sr;
+        }
+    }
     int  getSampleRate() const { return sample_rate_hz; }
 
     void setAutoLevelEnabled(bool enabled);

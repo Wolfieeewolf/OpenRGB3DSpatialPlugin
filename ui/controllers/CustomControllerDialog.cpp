@@ -554,7 +554,10 @@ void CustomControllerDialog::dimensionChanged()
     if(current_layer >= new_depth)
     {
         current_layer = new_depth - 1;
-        if(layer_tabs) layer_tabs->setCurrentIndex(current_layer);
+        if(layer_tabs)
+        {
+            layer_tabs->setCurrentIndex(current_layer);
+        }
     }
     const int prev_tab_count = layer_tabs->count();
     RebuildLayerTabs();

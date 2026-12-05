@@ -78,12 +78,30 @@ static Vec3 ToVec3(const Vector3D& v)
 
 static void ExpandAabbFromPoint(OccluderAabb& box, Vec3 p)
 {
-    if(p.x < box.min.x) box.min.x = p.x;
-    if(p.y < box.min.y) box.min.y = p.y;
-    if(p.z < box.min.z) box.min.z = p.z;
-    if(p.x > box.max.x) box.max.x = p.x;
-    if(p.y > box.max.y) box.max.y = p.y;
-    if(p.z > box.max.z) box.max.z = p.z;
+    if(p.x < box.min.x)
+    {
+        box.min.x = p.x;
+    }
+    if(p.y < box.min.y)
+    {
+        box.min.y = p.y;
+    }
+    if(p.z < box.min.z)
+    {
+        box.min.z = p.z;
+    }
+    if(p.x > box.max.x)
+    {
+        box.max.x = p.x;
+    }
+    if(p.y > box.max.y)
+    {
+        box.max.y = p.y;
+    }
+    if(p.z > box.max.z)
+    {
+        box.max.z = p.z;
+    }
 }
 
 static bool SegmentHitsAabb(Vec3 origin, Vec3 dir, float t_min, float t_max, const OccluderAabb& box)

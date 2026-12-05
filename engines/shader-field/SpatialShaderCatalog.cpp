@@ -18,7 +18,9 @@ namespace SpatialShaderCatalog
 QString UserShadersFolderPath()
 {
     if(!OpenRGB3DSpatialPlugin::APIPointer)
+    {
         return QString();
+    }
     PluginSettingsPaths::EnsureSpatialShadersFolder(OpenRGB3DSpatialPlugin::APIPointer);
     return QString::fromStdString(
         PluginSettingsPaths::ShaderFieldDir(OpenRGB3DSpatialPlugin::APIPointer).string());
@@ -27,7 +29,9 @@ QString UserShadersFolderPath()
 bool EnsureUserShadersFolder()
 {
     if(!OpenRGB3DSpatialPlugin::APIPointer)
+    {
         return false;
+    }
     PluginSettingsPaths::EnsureSpatialShadersFolder(OpenRGB3DSpatialPlugin::APIPointer);
     return true;
 }

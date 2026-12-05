@@ -28,12 +28,30 @@ void ExpandBoundsForBlockerCell(Vector3D& min_bounds,
                                 float y1,
                                 float z1)
 {
-    if(x0 < min_bounds.x) min_bounds.x = x0;
-    if(y0 < min_bounds.y) min_bounds.y = y0;
-    if(z0 < min_bounds.z) min_bounds.z = z0;
-    if(x1 > max_bounds.x) max_bounds.x = x1;
-    if(y1 > max_bounds.y) max_bounds.y = y1;
-    if(z1 > max_bounds.z) max_bounds.z = z1;
+    if(x0 < min_bounds.x)
+    {
+        min_bounds.x = x0;
+    }
+    if(y0 < min_bounds.y)
+    {
+        min_bounds.y = y0;
+    }
+    if(z0 < min_bounds.z)
+    {
+        min_bounds.z = z0;
+    }
+    if(x1 > max_bounds.x)
+    {
+        max_bounds.x = x1;
+    }
+    if(y1 > max_bounds.y)
+    {
+        max_bounds.y = y1;
+    }
+    if(z1 > max_bounds.z)
+    {
+        max_bounds.z = z1;
+    }
 }
 
 bool TryGetViewportGlobalLedIndex(RGBControllerInterface* controller,
@@ -96,10 +114,22 @@ LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(Controlle
         CalculateControllerBounds(ctrl, cache.min_bounds, cache.max_bounds);
         cache.strip_samples.clear();
         ControllerLayout3D::BuildViewportStripDrawSamples(ctrl, grid_scale_mm, cache.strip_samples);
-        if(!cache.faces)     cache.faces = std::make_unique<MeshBatch>();
-        if(!cache.edges)     cache.edges = std::make_unique<MeshBatch>();
-        if(!cache.indicator) cache.indicator = std::make_unique<MeshBatch>();
-        if(!cache.leds)      cache.leds = std::make_unique<MeshBatch>();
+        if(!cache.faces)
+        {
+            cache.faces = std::make_unique<MeshBatch>();
+        }
+        if(!cache.edges)
+        {
+            cache.edges = std::make_unique<MeshBatch>();
+        }
+        if(!cache.indicator)
+        {
+            cache.indicator = std::make_unique<MeshBatch>();
+        }
+        if(!cache.leds)
+        {
+            cache.leds = std::make_unique<MeshBatch>();
+        }
 
         std::vector<float> indicator;
         AppendControllerIndicatorSphere(indicator,
@@ -150,7 +180,10 @@ LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(Controlle
 
 void LEDViewport3D::DrawControllers()
 {
-    if(!controller_transforms) return;
+    if(!controller_transforms)
+    {
+        return;
+    }
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -185,7 +218,10 @@ void LEDViewport3D::DrawControllers()
     for(size_t i = 0; i < controller_transforms->size(); i++)
     {
         ControllerTransform* ctrl = (*controller_transforms)[i].get();
-        if(!ctrl || ctrl->hidden_by_virtual) continue;
+        if(!ctrl || ctrl->hidden_by_virtual)
+        {
+            continue;
+        }
 
         const int selection_state = ((int)i == selected_controller_idx) ? 2 : (IsControllerSelected((int)i) ? 1 : 0);
         ControllerDrawCache& cache = controllerDrawCache(ctrl, selection_state);
@@ -212,8 +248,14 @@ void LEDViewport3D::DrawControllers()
 
 void LEDViewport3D::DrawLEDs(ControllerTransform* ctrl, const ViewportMat4& model, const ControllerDrawCache& cache)
 {
-    if(!ctrl || ctrl->hidden_by_virtual) return;
-    if(!ctrl->controller && !ctrl->virtual_controller) return;
+    if(!ctrl || ctrl->hidden_by_virtual)
+    {
+        return;
+    }
+    if(!ctrl->controller && !ctrl->virtual_controller)
+    {
+        return;
+    }
 
     const size_t draw_count = populateLedDrawBuffers(ctrl, cache);
     if(draw_count == 0 || !cache.leds)
@@ -300,13 +342,31 @@ void LEDViewport3D::CalculateControllerBounds(const ControllerTransform* ctrl, V
         {
             const Vector3D& pos = ctrl->led_positions[i].local_position;
 
-            if(pos.x < min_bounds.x) min_bounds.x = pos.x;
-            if(pos.y < min_bounds.y) min_bounds.y = pos.y;
-            if(pos.z < min_bounds.z) min_bounds.z = pos.z;
+            if(pos.x < min_bounds.x)
+            {
+                min_bounds.x = pos.x;
+            }
+            if(pos.y < min_bounds.y)
+            {
+                min_bounds.y = pos.y;
+            }
+            if(pos.z < min_bounds.z)
+            {
+                min_bounds.z = pos.z;
+            }
 
-            if(pos.x > max_bounds.x) max_bounds.x = pos.x;
-            if(pos.y > max_bounds.y) max_bounds.y = pos.y;
-            if(pos.z > max_bounds.z) max_bounds.z = pos.z;
+            if(pos.x > max_bounds.x)
+            {
+                max_bounds.x = pos.x;
+            }
+            if(pos.y > max_bounds.y)
+            {
+                max_bounds.y = pos.y;
+            }
+            if(pos.z > max_bounds.z)
+            {
+                max_bounds.z = pos.z;
+            }
         }
     }
 

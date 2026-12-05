@@ -77,25 +77,82 @@ FolderVolumeSpec ReadSpec(const QString& path)
             const QStringList names = val.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             for(const QString& name : names)
             {
-                if(name == QStringLiteral("speed")) spec.show_speed = true;
-                else if(name == QStringLiteral("brightness")) spec.show_brightness = true;
-                else if(name == QStringLiteral("frequency")) spec.show_frequency = true;
-                else if(name == QStringLiteral("detail")) spec.show_detail = true;
-                else if(name == QStringLiteral("size")) spec.show_size = true;
-                else if(name == QStringLiteral("scale")) spec.show_scale = true;
-                else if(name == QStringLiteral("fps")) spec.show_fps = true;
-                else if(name == QStringLiteral("color")) spec.show_color = true;
-                else if(name == QStringLiteral("surface")) spec.show_surface = true;
-                else if(name == QStringLiteral("position")) spec.show_position = true;
-                else if(name == QStringLiteral("axis") || name == QStringLiteral("path")) spec.show_path = true;
-                else if(name == QStringLiteral("thickness")) spec.show_thickness = true;
-                else if(name == QStringLiteral("edge")) spec.show_edge = true;
-                else if(name == QStringLiteral("count")) spec.show_count = true;
-                else if(name == QStringLiteral("plane")) spec.show_plane = true;
-                else if(name == QStringLiteral("strip")) spec.strip_colormap = true;
-                else if(name == QStringLiteral("bands")) spec.height_bands = true;
-                else if(name == QStringLiteral("media")) spec.uses_media = true;
-                else if(name == QStringLiteral("audio")) spec.uses_audio = true;
+                if(name == QStringLiteral("speed"))
+                {
+                    spec.show_speed = true;
+                }
+                else if(name == QStringLiteral("brightness"))
+                {
+                    spec.show_brightness = true;
+                }
+                else if(name == QStringLiteral("frequency"))
+                {
+                    spec.show_frequency = true;
+                }
+                else if(name == QStringLiteral("detail"))
+                {
+                    spec.show_detail = true;
+                }
+                else if(name == QStringLiteral("size"))
+                {
+                    spec.show_size = true;
+                }
+                else if(name == QStringLiteral("scale"))
+                {
+                    spec.show_scale = true;
+                }
+                else if(name == QStringLiteral("fps"))
+                {
+                    spec.show_fps = true;
+                }
+                else if(name == QStringLiteral("color"))
+                {
+                    spec.show_color = true;
+                }
+                else if(name == QStringLiteral("surface"))
+                {
+                    spec.show_surface = true;
+                }
+                else if(name == QStringLiteral("position"))
+                {
+                    spec.show_position = true;
+                }
+                else if(name == QStringLiteral("axis") || name == QStringLiteral("path"))
+                {
+                    spec.show_path = true;
+                }
+                else if(name == QStringLiteral("thickness"))
+                {
+                    spec.show_thickness = true;
+                }
+                else if(name == QStringLiteral("edge"))
+                {
+                    spec.show_edge = true;
+                }
+                else if(name == QStringLiteral("count"))
+                {
+                    spec.show_count = true;
+                }
+                else if(name == QStringLiteral("plane"))
+                {
+                    spec.show_plane = true;
+                }
+                else if(name == QStringLiteral("strip"))
+                {
+                    spec.strip_colormap = true;
+                }
+                else if(name == QStringLiteral("bands"))
+                {
+                    spec.height_bands = true;
+                }
+                else if(name == QStringLiteral("media"))
+                {
+                    spec.uses_media = true;
+                }
+                else if(name == QStringLiteral("audio"))
+                {
+                    spec.uses_audio = true;
+                }
             }
         }
         else if(key == QStringLiteral("pattern_source") && val == QStringLiteral("kernels"))

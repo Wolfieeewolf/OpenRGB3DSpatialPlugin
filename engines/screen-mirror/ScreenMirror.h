@@ -260,8 +260,14 @@ private:
 
         bool operator<(const LEDKey& other) const
         {
-            if(x != other.x) return x < other.x;
-            if(y != other.y) return y < other.y;
+            if(x != other.x)
+            {
+                return x < other.x;
+            }
+            if(y != other.y)
+            {
+                return y < other.y;
+            }
             return z < other.z;
         }
     };

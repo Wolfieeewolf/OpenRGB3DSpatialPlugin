@@ -243,7 +243,10 @@ bool ScreenCaptureManager::StartCapture(const std::string& source_id)
                     sit != sources.end();
                     ++sit)
                 {
-                    if(!available.empty()) available += ", ";
+                    if(!available.empty())
+                    {
+                        available += ", ";
+                    }
                     available += sit->first;
                 }
                 LOG_WARNING("[ScreenCapture] StartCapture rejected unknown source '%s' (available: [%s])",
@@ -396,7 +399,10 @@ void ScreenCaptureManager::EnumerateSourcesPlatform()
     for(int i = 0; i < screens.size(); i++)
     {
         QScreen* screen = screens[i];
-        if(!screen) continue;
+        if(!screen)
+        {
+            continue;
+        }
 
         CaptureSourceInfo info;
         info.id = "screen_" + std::to_string(i);
@@ -454,7 +460,9 @@ void ScreenCaptureManager::StopCapturePlatform(const std::string& /*source_id*/)
 static void SafeDupReleaseFrame(IDXGIOutputDuplication* dup, bool& acquired_flag)
 {
     if(!dup || !acquired_flag)
+    {
         return;
+    }
     __try
     {
         dup->ReleaseFrame();
@@ -673,7 +681,9 @@ struct GpuFrameBlit
               float hdr_scale)
     {
         if(!ctx || !srv || !rtv || !vs || !ps || !cbuf || !samp)
+        {
             return false;
+        }
 
         struct CbParams
         {
@@ -696,7 +706,9 @@ struct GpuFrameBlit
 
         D3D11_MAPPED_SUBRESOURCE mr = {};
         if(FAILED(ctx->Map(cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr)))
+        {
             return false;
+        }
         std::memcpy(mr.pData, &params, sizeof(params));
         ctx->Unmap(cbuf, 0);
 
@@ -725,7 +737,9 @@ struct GpuFrameBlit
     bool CopyToStaging(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging_bgra8) const
     {
         if(!ctx || !rt || !staging_bgra8)
+        {
             return false;
+        }
         ctx->CopyResource(staging_bgra8, rt);
         return true;
     }
@@ -845,7 +859,9 @@ struct DXGICaptureState
 static long long dxgi_rect_area(int w, int h)
 {
     if(w <= 0 || h <= 0)
+    {
         return 0;
+    }
     return (long long)w * (long long)h;
 }
 
@@ -875,7 +891,9 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     IDXGIFactory1* factory = nullptr;
     HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory);
     if(FAILED(hr) || !factory)
+    {
         return false;
+    }
 
     long long best_overlap = -1;
     IDXGIOutput* best_output = nullptr;
@@ -885,18 +903,26 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     {
         IDXGIAdapter* adapter = nullptr;
         if(factory->EnumAdapters(adapter_index, &adapter) == DXGI_ERROR_NOT_FOUND)
+        {
             break;
+        }
         if(!adapter)
+        {
             continue;
+        }
 
         for(UINT output_index = 0; ; output_index++)
         {
             IDXGIOutput* output = nullptr;
             HRESULT e = adapter->EnumOutputs(output_index, &output);
             if(e == DXGI_ERROR_NOT_FOUND)
+            {
                 break;
+            }
             if(FAILED(e) || !output)
+            {
                 continue;
+            }
 
             DXGI_OUTPUT_DESC desc;
             if(FAILED(output->GetDesc(&desc)))
@@ -913,9 +939,13 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
             if(overlap > best_overlap)
             {
                 if(best_output)
+                {
                     best_output->Release();
+                }
                 if(best_adapter)
+                {
                     best_adapter->Release();
+                }
                 adapter->AddRef();
                 best_adapter = adapter;
                 best_output = output;
@@ -935,9 +965,13 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     if(!best_output || !best_adapter || best_overlap <= 0 || (target_area > 0 && best_overlap < target_area / 4))
     {
         if(best_output)
+        {
             best_output->Release();
+        }
         if(best_adapter)
+        {
             best_adapter->Release();
+        }
         return false;
     }
 
@@ -956,7 +990,9 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     if(FAILED(hr) || !device || !context)
     {
         if(best_output)
+        {
             best_output->Release();
+        }
         return false;
     }
 
@@ -1318,9 +1354,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                 // Desktop unchanged — keep last frame; mark healthy so Auto does not
                 // treat a static desktop as a stall and flip to GDI.
                 if(dxgi_state.staging_ready >= 0)
+                {
                     last_frame_produced = frame_start;
+                }
                 else
+                {
                     republish_dxgi_staging();
+                }
             }
             else if(hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_ACCESS_DENIED || hr == DXGI_ERROR_DEVICE_REMOVED)
             {
@@ -1350,9 +1390,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                     SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
                     // Empty present = no pixels changed. Hold last frame; never GDI mid-DXGI.
                     if(dxgi_state.staging_ready >= 0)
+                    {
                         last_frame_produced = frame_start;
+                    }
                     else
+                    {
                         republish_dxgi_staging();
+                    }
                 }
                 else
                 {
@@ -1395,9 +1439,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                             if(need_tonemap)
                             {
                                 if(dxgi_state.wide_gamut_hdr)
+                                {
                                     hdr_scale = is_r10 ? 6.0f : 1.0f;
+                                }
                                 else
+                                {
                                     hdr_scale = is_r10 ? 1.5f : 1.0f;
+                                }
                             }
                             if(dxgi_state.gpu_blit.Init(dxgi_state.device, (UINT)out_w, (UINT)out_h, dxgi_state.format) &&
                                dxgi_state.EnsureStaging((UINT)out_w, (UINT)out_h, DXGI_FORMAT_B8G8R8A8_UNORM) &&
@@ -1424,7 +1472,9 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                         tex = nullptr;
 
                         if(dxgi_state.desktop_frame_acquired)
+                        {
                             SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
+                        }
 
                         if(gpu_ok)
                         {
@@ -1459,7 +1509,9 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                                     {
                                         dxgi_state.context->Unmap(dxgi_state.staging_texture[written], 0);
                                         if(allow_gdi)
+                                        {
                                             drop_to_gdi("staging pitch mismatch");
+                                        }
                                         else
                                         {
                                             dxgi_state.Release();
@@ -1473,7 +1525,9 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                     else
                     {
                         if(dxgi_state.desktop_frame_acquired)
+                        {
                             SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
+                        }
                     }
                 }
             }
@@ -1483,9 +1537,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                             (unsigned long)hr, source_id.c_str());
                 if(resource) { resource->Release(); resource = nullptr; }
                 if(dxgi_state.desktop_frame_acquired)
+                {
                     SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
+                }
                 if(allow_gdi)
+                {
                     drop_to_gdi("AcquireNextFrame failed");
+                }
                 else
                 {
                     dxgi_state.Release();

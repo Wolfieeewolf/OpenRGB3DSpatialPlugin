@@ -327,51 +327,186 @@ struct Parser
 
 int FnId(const std::string& name)
 {
-    if(name == "sin") return FnSin;
-    if(name == "cos") return FnCos;
-    if(name == "abs") return FnAbs;
-    if(name == "min") return FnMin;
-    if(name == "max") return FnMax;
-    if(name == "clamp") return FnClamp;
-    if(name == "floor") return FnFloor;
-    if(name == "sqrt") return FnSqrt;
-    if(name == "atan2") return FnAtan2;
-    if(name == "fmod") return FnFmod;
-    if(name == "fract") return FnFract;
-    if(name == "band") return FnBand;
-    if(name == "shr") return FnShr;
-    if(name == "xor") return FnXor;
-    if(name == "hash") return FnHash;
-    if(name == "hash_phase") return FnHashPhase;
-    if(name == "hash_byte") return FnHashByte;
-    if(name == "hash01") return FnHash01;
-    if(name == "hash01_mix") return FnHash01Mix;
-    if(name == "noise") return FnNoise;
-    if(name == "axis_x") return FnAxisX;
-    if(name == "axis_y") return FnAxisY;
-    if(name == "axis_z") return FnAxisZ;
-    if(name == "sample_axis") return FnSampleAxis;
-    if(name == "field_r") return FnFieldR;
-    if(name == "field_g") return FnFieldG;
-    if(name == "field_b") return FnFieldB;
-    if(name == "field_a") return FnFieldA;
-    if(name == "field_paint") return FnFieldPaint;
-    if(name == "particle_d") return FnParticleD;
-    if(name == "particle_paint") return FnParticlePaint;
-    if(name == "ribbon_d") return FnRibbonD;
-    if(name == "ribbon_paint") return FnRibbonPaint;
-    if(name == "fbm") return FnFbm;
-    if(name == "ridge") return FnRidge;
-    if(name == "glow") return FnGlow;
-    if(name == "gauss") return FnGauss;
-    if(name == "streak") return FnStreak;
-    if(name == "smoothstep") return FnSmoothstep;
-    if(name == "mix") return FnMix;
-    if(name == "exp") return FnExp;
-    if(name == "pow") return FnPow;
-    if(name == "len") return FnLen;
-    if(name == "beat") return FnBeat;
-    if(name == "envelope") return FnEnvelope;
+    if(name == "sin")
+    {
+        return FnSin;
+    }
+    if(name == "cos")
+    {
+        return FnCos;
+    }
+    if(name == "abs")
+    {
+        return FnAbs;
+    }
+    if(name == "min")
+    {
+        return FnMin;
+    }
+    if(name == "max")
+    {
+        return FnMax;
+    }
+    if(name == "clamp")
+    {
+        return FnClamp;
+    }
+    if(name == "floor")
+    {
+        return FnFloor;
+    }
+    if(name == "sqrt")
+    {
+        return FnSqrt;
+    }
+    if(name == "atan2")
+    {
+        return FnAtan2;
+    }
+    if(name == "fmod")
+    {
+        return FnFmod;
+    }
+    if(name == "fract")
+    {
+        return FnFract;
+    }
+    if(name == "band")
+    {
+        return FnBand;
+    }
+    if(name == "shr")
+    {
+        return FnShr;
+    }
+    if(name == "xor")
+    {
+        return FnXor;
+    }
+    if(name == "hash")
+    {
+        return FnHash;
+    }
+    if(name == "hash_phase")
+    {
+        return FnHashPhase;
+    }
+    if(name == "hash_byte")
+    {
+        return FnHashByte;
+    }
+    if(name == "hash01")
+    {
+        return FnHash01;
+    }
+    if(name == "hash01_mix")
+    {
+        return FnHash01Mix;
+    }
+    if(name == "noise")
+    {
+        return FnNoise;
+    }
+    if(name == "axis_x")
+    {
+        return FnAxisX;
+    }
+    if(name == "axis_y")
+    {
+        return FnAxisY;
+    }
+    if(name == "axis_z")
+    {
+        return FnAxisZ;
+    }
+    if(name == "sample_axis")
+    {
+        return FnSampleAxis;
+    }
+    if(name == "field_r")
+    {
+        return FnFieldR;
+    }
+    if(name == "field_g")
+    {
+        return FnFieldG;
+    }
+    if(name == "field_b")
+    {
+        return FnFieldB;
+    }
+    if(name == "field_a")
+    {
+        return FnFieldA;
+    }
+    if(name == "field_paint")
+    {
+        return FnFieldPaint;
+    }
+    if(name == "particle_d")
+    {
+        return FnParticleD;
+    }
+    if(name == "particle_paint")
+    {
+        return FnParticlePaint;
+    }
+    if(name == "ribbon_d")
+    {
+        return FnRibbonD;
+    }
+    if(name == "ribbon_paint")
+    {
+        return FnRibbonPaint;
+    }
+    if(name == "fbm")
+    {
+        return FnFbm;
+    }
+    if(name == "ridge")
+    {
+        return FnRidge;
+    }
+    if(name == "glow")
+    {
+        return FnGlow;
+    }
+    if(name == "gauss")
+    {
+        return FnGauss;
+    }
+    if(name == "streak")
+    {
+        return FnStreak;
+    }
+    if(name == "smoothstep")
+    {
+        return FnSmoothstep;
+    }
+    if(name == "mix")
+    {
+        return FnMix;
+    }
+    if(name == "exp")
+    {
+        return FnExp;
+    }
+    if(name == "pow")
+    {
+        return FnPow;
+    }
+    if(name == "len")
+    {
+        return FnLen;
+    }
+    if(name == "beat")
+    {
+        return FnBeat;
+    }
+    if(name == "envelope")
+    {
+        return FnEnvelope;
+    }
     return -1;
 }
 
@@ -1395,8 +1530,14 @@ struct Machine
                 {
                     AxisUnitVector(*led->clip, &ux, &uy, &uz);
                 }
-                if(fn == FnAxisX) return ux;
-                if(fn == FnAxisY) return uy;
+                if(fn == FnAxisX)
+                {
+                    return ux;
+                }
+                if(fn == FnAxisY)
+                {
+                    return uy;
+                }
                 return uz;
             }
             case FnSampleAxis:
@@ -1525,12 +1666,30 @@ struct Machine
                     const double r = pop();
                     const double l = pop();
                     bool bit = false;
-                    if(ins.a == 0) bit = l <= r;
-                    else if(ins.a == 1) bit = l >= r;
-                    else if(ins.a == 2) bit = l == r;
-                    else if(ins.a == 3) bit = l != r;
-                    else if(ins.a == 4) bit = l < r;
-                    else bit = l > r;
+                    if(ins.a == 0)
+                    {
+                        bit = l <= r;
+                    }
+                    else if(ins.a == 1)
+                    {
+                        bit = l >= r;
+                    }
+                    else if(ins.a == 2)
+                    {
+                        bit = l == r;
+                    }
+                    else if(ins.a == 3)
+                    {
+                        bit = l != r;
+                    }
+                    else if(ins.a == 4)
+                    {
+                        bit = l < r;
+                    }
+                    else
+                    {
+                        bit = l > r;
+                    }
                     push(bit ? 1.0f : 0.0f);
                     ++ip;
                     break;
@@ -1655,14 +1814,38 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
             {
                 val.erase(val.begin());
             }
-            if(key == "name") prog.title = val;
-            else if(key == "description") prog.description = val;
-            else if(key == "section") prog.section = val;
-            else if(key == "space") prog.world = (val == "world");
-            else if(key == "alias") prog.aliases.push_back(val);
-            else if(key == "color") prog.color_ends = (val == "ends");
-            else if(key == "preview") prog.preview_pulse = (val == "pulse");
-            else if(key == "axis") prog.axis_angle = (val == "angle");
+            if(key == "name")
+            {
+                prog.title = val;
+            }
+            else if(key == "description")
+            {
+                prog.description = val;
+            }
+            else if(key == "section")
+            {
+                prog.section = val;
+            }
+            else if(key == "space")
+            {
+                prog.world = (val == "world");
+            }
+            else if(key == "alias")
+            {
+                prog.aliases.push_back(val);
+            }
+            else if(key == "color")
+            {
+                prog.color_ends = (val == "ends");
+            }
+            else if(key == "preview")
+            {
+                prog.preview_pulse = (val == "pulse");
+            }
+            else if(key == "axis")
+            {
+                prog.axis_angle = (val == "angle");
+            }
             else if(key == "shader" || key == "field")
             {
                 prog.field_shader = val;

@@ -128,11 +128,26 @@ inline QStringList SectionOrder(const QList<Entry>& entries)
 inline QString SectionLabel(const QString& section)
 {
     const QString key = section.trimmed().toLower();
-    if(key == QStringLiteral("basic")) return QStringLiteral("Basic");
-    if(key == QStringLiteral("pixel")) return QStringLiteral("Pixel");
-    if(key == QStringLiteral("volume")) return QStringLiteral("Volume");
-    if(key == QStringLiteral("media")) return QStringLiteral("Media");
-    if(section.trimmed().isEmpty()) return QStringLiteral("Effects");
+    if(key == QStringLiteral("basic"))
+    {
+        return QStringLiteral("Basic");
+    }
+    if(key == QStringLiteral("pixel"))
+    {
+        return QStringLiteral("Pixel");
+    }
+    if(key == QStringLiteral("volume"))
+    {
+        return QStringLiteral("Volume");
+    }
+    if(key == QStringLiteral("media"))
+    {
+        return QStringLiteral("Media");
+    }
+    if(section.trimmed().isEmpty())
+    {
+        return QStringLiteral("Effects");
+    }
     return section.trimmed();
 }
 
@@ -303,10 +318,22 @@ inline QRectF IconBox(const QRect& r, float x, float y, float w, float h)
 
 inline QColor IconInk(const QString& name, const QColor& ink)
 {
-    if(name == QStringLiteral("hot")) return ink.lighter(145);
-    if(name == QStringLiteral("dim")) return ink.darker(165);
-    if(name == QStringLiteral("none")) return QColor(0, 0, 0, 0);
-    if(name == QStringLiteral("dark")) return QColor(24, 24, 28);
+    if(name == QStringLiteral("hot"))
+    {
+        return ink.lighter(145);
+    }
+    if(name == QStringLiteral("dim"))
+    {
+        return ink.darker(165);
+    }
+    if(name == QStringLiteral("none"))
+    {
+        return QColor(0, 0, 0, 0);
+    }
+    if(name == QStringLiteral("dark"))
+    {
+        return QColor(24, 24, 28);
+    }
     return ink;
 }
 

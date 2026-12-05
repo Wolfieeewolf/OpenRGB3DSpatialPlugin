@@ -104,9 +104,18 @@ std::unique_ptr<VirtualReferencePoint3D> VirtualReferencePoint3D::FromJson(const
     std::unique_ptr<VirtualReferencePoint3D> ref_point =
         std::make_unique<VirtualReferencePoint3D>(name, type, pos.x, pos.y, pos.z);
 
-    if(j.contains("id")) ref_point->id = j["id"];
-    if(j.contains("visible")) ref_point->visible = j["visible"];
-    if(j.contains("display_color")) ref_point->display_color = j["display_color"];
+    if(j.contains("id"))
+    {
+        ref_point->id = j["id"];
+    }
+    if(j.contains("visible"))
+    {
+        ref_point->visible = j["visible"];
+    }
+    if(j.contains("display_color"))
+    {
+        ref_point->display_color = j["display_color"];
+    }
 
     TransformJson::ReadVec3(j["transform"], "rotation",
                             ref_point->transform.rotation.x,

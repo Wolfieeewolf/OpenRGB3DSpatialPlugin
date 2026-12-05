@@ -1490,7 +1490,10 @@ void OpenRGB3DSpatialTab::resetViewportCamera()
 
 void OpenRGB3DSpatialTab::UpdateSelectionInfo()
 {
-    if(!viewport || !selectionInfoLabel()) return;
+    if(!viewport || !selectionInfoLabel())
+    {
+        return;
+    }
 
     const std::vector<int>& selected = viewport->GetSelectedControllers();
 
@@ -1544,8 +1547,14 @@ void OpenRGB3DSpatialTab::effectChanged(int index)
     if(class_name == QLatin1String("ScreenMirror"))
     {
         /* Ambilight Reach is always each display plane's centre — no Spatial Anchor. */
-        if(originLabel()) originLabel()->setVisible(false);
-        if(effectOriginCombo()) effectOriginCombo()->setVisible(false);
+        if(originLabel())
+        {
+            originLabel()->setVisible(false);
+        }
+        if(effectOriginCombo())
+        {
+            effectOriginCombo()->setVisible(false);
+        }
         if(EffectGlobalSettingsPanel* global_panel = effectGlobalSettingsPanel())
         {
             global_panel->setRoomOutputSectionVisible(false);
@@ -1553,8 +1562,14 @@ void OpenRGB3DSpatialTab::effectChanged(int index)
     }
     else
     {
-        if(originLabel()) originLabel()->setVisible(true);
-        if(effectOriginCombo()) effectOriginCombo()->setVisible(true);
+        if(originLabel())
+        {
+            originLabel()->setVisible(true);
+        }
+        if(effectOriginCombo())
+        {
+            effectOriginCombo()->setVisible(true);
+        }
         SyncStackRoomOutputPanel();
     }
 
@@ -1566,7 +1581,10 @@ void OpenRGB3DSpatialTab::effectChanged(int index)
 
 void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
 {
-    if(!effectOriginCombo()) return;
+    if(!effectOriginCombo())
+    {
+        return;
+    }
 
     QVariant desired_selection = effectOriginCombo()->currentData();
     bool restore_signals = effectOriginCombo()->blockSignals(true);
@@ -1580,7 +1598,10 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
     for(size_t i = 0; i < reference_points.size(); i++)
     {
         VirtualReferencePoint3D* ref_point = reference_points[i].get();
-        if(!ref_point) continue;
+        if(!ref_point)
+        {
+            continue;
+        }
 
         QString name = QString::fromStdString(ref_point->GetName());
         QString type = QString(VirtualReferencePoint3D::GetTypeName(ref_point->GetType()));
@@ -1806,7 +1827,10 @@ void OpenRGB3DSpatialTab::effectBoundsChanged(int index)
         }
     }
 
-    if(viewport) viewport->UpdateColors();
+    if(viewport)
+    {
+        viewport->UpdateColors();
+    }
 }
 
 void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
@@ -1890,12 +1914,18 @@ void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
         }
     }
 
-    if(viewport) viewport->UpdateColors();
+    if(viewport)
+    {
+        viewport->UpdateColors();
+    }
 }
 
 nlohmann::json OpenRGB3DSpatialTab::GetPluginSettings() const
 {
-    if(!resource_manager) return nlohmann::json::object();
+    if(!resource_manager)
+    {
+        return nlohmann::json::object();
+    }
     /* OpenRGB returns JSON null when the key is absent. nlohmann::value()/operator[]
        throw on null, which aborts plugin Load() on first run. */
     nlohmann::json settings = resource_manager->GetSettings("3DSpatialPlugin");
@@ -2004,14 +2034,20 @@ nlohmann::json OpenRGB3DSpatialTab::OnProfileSave()
 
 void OpenRGB3DSpatialTab::SetPluginSettings(const nlohmann::json& settings)
 {
-    if(!resource_manager) return;
+    if(!resource_manager)
+    {
+        return;
+    }
     resource_manager->SetSettings("3DSpatialPlugin", settings);
     resource_manager->SaveSettings();
 }
 
 void OpenRGB3DSpatialTab::PersistRoomGridOverlayToSettings()
 {
-    if(!viewport) return;
+    if(!viewport)
+    {
+        return;
+    }
     try
     {
         nlohmann::json settings = GetPluginSettings();
@@ -2202,7 +2238,10 @@ void OpenRGB3DSpatialTab::ApplyScenePositionAbsoluteMm(int axis, double value_mm
 
 void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
 {
-    if(!viewport) return;
+    if(!viewport)
+    {
+        return;
+    }
 
     const int scene_row = scene_controllers_.currentRow();
     if(scene_row >= 0 && scene_row < scene_controllers_.count() && scene_controllers_.hasUserRole(scene_row))
@@ -2215,9 +2254,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
             {
                 VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
                 Vector3D pos = ref_point->GetPosition();
-                if(axis == 0) pos.x = (float)value;
-                else if(axis == 1) pos.y = (float)value;
-                else pos.z = (float)value;
+                if(axis == 0)
+                {
+                    pos.x = (float)value;
+                }
+                else if(axis == 1)
+                {
+                    pos.y = (float)value;
+                }
+                else
+                {
+                    pos.z = (float)value;
+                }
                 ref_point->SetPosition(pos);
                 viewport->SelectReferencePoint(ref_idx);
                 viewport->UpdateGizmoPosition();
@@ -2236,9 +2284,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
                 if(plane)
                 {
                     Transform3D& t = plane->GetTransform();
-                    if(axis == 0) t.position.x = (float)value;
-                    else if(axis == 1) t.position.y = (float)value;
-                    else t.position.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.position.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.position.y = (float)value;
+                    }
+                    else
+                    {
+                        t.position.z = (float)value;
+                    }
                     current_display_plane_index = plane_index;
                     SyncDisplayPlaneControls(plane);
                     viewport->SelectDisplayPlane(plane_index);
@@ -2258,9 +2315,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
                 if(prop)
                 {
                     Transform3D& t = prop->GetTransform();
-                    if(axis == 0) t.position.x = (float)value;
-                    else if(axis == 1) t.position.y = (float)value;
-                    else t.position.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.position.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.position.y = (float)value;
+                    }
+                    else
+                    {
+                        t.position.z = (float)value;
+                    }
                     current_scene_prop_index_ = prop_index;
                     const int ref_index = prop->GetReferencePointIndex();
                     if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
@@ -2285,9 +2351,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         {
             VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
             Vector3D pos = ref_point->GetPosition();
-            if(axis == 0) pos.x = (float)value;
-            else if(axis == 1) pos.y = (float)value;
-            else pos.z = (float)value;
+            if(axis == 0)
+            {
+                pos.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                pos.y = (float)value;
+            }
+            else
+            {
+                pos.z = (float)value;
+            }
             ref_point->SetPosition(pos);
             viewport->SelectReferencePoint(ref_idx);
             viewport->UpdateGizmoPosition();
@@ -2304,15 +2379,27 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         ControllerTransform* transform = controller_transforms[transform_index].get();
         if(transform)
         {
-            if(axis == 0) transform->transform.position.x = (float)value;
-            else if(axis == 1) transform->transform.position.y = (float)value;
-            else transform->transform.position.z = (float)value;
+            if(axis == 0)
+            {
+                transform->transform.position.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                transform->transform.position.y = (float)value;
+            }
+            else
+            {
+                transform->transform.position.z = (float)value;
+            }
             ControllerLayout3D::MarkWorldPositionsDirty(transform);
             ControllerLayout3D::UpdateWorldPositions(transform);
             SyncControllerLinkedReferencePoint(transform_index);
         }
         viewport->NotifyControllerTransformChanged();
-        if(effect_running) RenderEffectStack();
+        if(effect_running)
+        {
+            RenderEffectStack();
+        }
         SetLayoutDirty();
         emit GridLayoutChanged();
         return;
@@ -2323,9 +2410,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         if(plane)
         {
             Transform3D& t = plane->GetTransform();
-            if(axis == 0) t.position.x = (float)value;
-            else if(axis == 1) t.position.y = (float)value;
-            else t.position.z = (float)value;
+            if(axis == 0)
+            {
+                t.position.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.position.y = (float)value;
+            }
+            else
+            {
+                t.position.z = (float)value;
+            }
             SyncDisplayPlaneControls(plane);
             viewport->SelectDisplayPlane(current_display_plane_index);
             viewport->NotifyDisplayPlaneChanged();
@@ -2340,9 +2436,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         if(prop)
         {
             Transform3D& t = prop->GetTransform();
-            if(axis == 0) t.position.x = (float)value;
-            else if(axis == 1) t.position.y = (float)value;
-            else t.position.z = (float)value;
+            if(axis == 0)
+            {
+                t.position.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.position.y = (float)value;
+            }
+            else
+            {
+                t.position.z = (float)value;
+            }
             const int ref_index = prop->GetReferencePointIndex();
             if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
             {
@@ -2359,7 +2464,10 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
 
 void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
 {
-    if(!viewport) return;
+    if(!viewport)
+    {
+        return;
+    }
 
     const int scene_row = scene_controllers_.currentRow();
     if(scene_row >= 0 && scene_row < scene_controllers_.count() && scene_controllers_.hasUserRole(scene_row))
@@ -2372,9 +2480,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
             {
                 VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
                 Rotation3D rot = ref_point->GetRotation();
-                if(axis == 0) rot.x = (float)value;
-                else if(axis == 1) rot.y = (float)value;
-                else rot.z = (float)value;
+                if(axis == 0)
+                {
+                    rot.x = (float)value;
+                }
+                else if(axis == 1)
+                {
+                    rot.y = (float)value;
+                }
+                else
+                {
+                    rot.z = (float)value;
+                }
                 ref_point->SetRotation(rot);
                 viewport->SelectReferencePoint(ref_idx);
                 viewport->UpdateGizmoPosition();
@@ -2393,9 +2510,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
                 if(plane)
                 {
                     Transform3D& t = plane->GetTransform();
-                    if(axis == 0) t.rotation.x = (float)value;
-                    else if(axis == 1) t.rotation.y = (float)value;
-                    else t.rotation.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.rotation.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.rotation.y = (float)value;
+                    }
+                    else
+                    {
+                        t.rotation.z = (float)value;
+                    }
                     current_display_plane_index = plane_index;
                     SyncDisplayPlaneControls(plane);
                     viewport->SelectDisplayPlane(plane_index);
@@ -2415,9 +2541,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
                 if(prop)
                 {
                     Transform3D& t = prop->GetTransform();
-                    if(axis == 0) t.rotation.x = (float)value;
-                    else if(axis == 1) t.rotation.y = (float)value;
-                    else t.rotation.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.rotation.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.rotation.y = (float)value;
+                    }
+                    else
+                    {
+                        t.rotation.z = (float)value;
+                    }
                     current_scene_prop_index_ = prop_index;
                     const int ref_index = prop->GetReferencePointIndex();
                     if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
@@ -2442,9 +2577,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         {
             VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
             Rotation3D rot = ref_point->GetRotation();
-            if(axis == 0) rot.x = (float)value;
-            else if(axis == 1) rot.y = (float)value;
-            else rot.z = (float)value;
+            if(axis == 0)
+            {
+                rot.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                rot.y = (float)value;
+            }
+            else
+            {
+                rot.z = (float)value;
+            }
             ref_point->SetRotation(rot);
             viewport->SelectReferencePoint(ref_idx);
             viewport->UpdateGizmoPosition();
@@ -2461,15 +2605,27 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         ControllerTransform* transform = controller_transforms[transform_index].get();
         if(transform)
         {
-            if(axis == 0) transform->transform.rotation.x = (float)value;
-            else if(axis == 1) transform->transform.rotation.y = (float)value;
-            else transform->transform.rotation.z = (float)value;
+            if(axis == 0)
+            {
+                transform->transform.rotation.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                transform->transform.rotation.y = (float)value;
+            }
+            else
+            {
+                transform->transform.rotation.z = (float)value;
+            }
             ControllerLayout3D::MarkWorldPositionsDirty(transform);
             ControllerLayout3D::UpdateWorldPositions(transform);
             SyncControllerLinkedReferencePoint(transform_index);
         }
         viewport->NotifyControllerTransformChanged();
-        if(effect_running) RenderEffectStack();
+        if(effect_running)
+        {
+            RenderEffectStack();
+        }
         SetLayoutDirty();
         emit GridLayoutChanged();
         return;
@@ -2480,9 +2636,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         if(plane)
         {
             Transform3D& t = plane->GetTransform();
-            if(axis == 0) t.rotation.x = (float)value;
-            else if(axis == 1) t.rotation.y = (float)value;
-            else t.rotation.z = (float)value;
+            if(axis == 0)
+            {
+                t.rotation.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.rotation.y = (float)value;
+            }
+            else
+            {
+                t.rotation.z = (float)value;
+            }
             SyncDisplayPlaneControls(plane);
             viewport->SelectDisplayPlane(current_display_plane_index);
             viewport->NotifyDisplayPlaneChanged();
@@ -2497,9 +2662,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         if(prop)
         {
             Transform3D& t = prop->GetTransform();
-            if(axis == 0) t.rotation.x = (float)value;
-            else if(axis == 1) t.rotation.y = (float)value;
-            else t.rotation.z = (float)value;
+            if(axis == 0)
+            {
+                t.rotation.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.rotation.y = (float)value;
+            }
+            else
+            {
+                t.rotation.z = (float)value;
+            }
             const int ref_index = prop->GetReferencePointIndex();
             if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
             {

@@ -95,7 +95,10 @@ void OpenRGB3DSpatialTab::UpdateCurrentDisplayPlaneListItemLabel()
         return;
     }
     QListWidgetItem* item = displayPlanesList()->item(current_display_plane_index);
-    if(!item) return;
+    if(!item)
+    {
+        return;
+    }
     item->setText(DisplayPlaneListLabel(*plane));
 }
 
@@ -113,7 +116,10 @@ void OpenRGB3DSpatialTab::UpdateDisplayPlanesList()
     for(size_t i = 0; i < display_planes.size(); i++)
     {
         const DisplayPlane3D* plane = display_planes[i].get();
-        if(!plane) continue;
+        if(!plane)
+        {
+            continue;
+        }
         QListWidgetItem* item = new QListWidgetItem(DisplayPlaneListLabel(*plane), displayPlanesList());
         item->setData(Qt::UserRole, plane->GetId());
     }
@@ -137,7 +143,10 @@ void OpenRGB3DSpatialTab::UpdateDisplayPlanesList()
     if(display_planes.empty())
     {
         current_display_plane_index = -1;
-        if(viewport) viewport->SelectDisplayPlane(-1);
+        if(viewport)
+        {
+            viewport->SelectDisplayPlane(-1);
+        }
         RefreshDisplayPlaneDetails();
         return;
     }
@@ -467,7 +476,10 @@ void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
         {
             for(size_t i = 0; i < display_planes.size(); i++)
             {
-                if(!display_planes[i]) continue;
+                if(!display_planes[i])
+                {
+                    continue;
+                }
                 int plane_ref_idx = display_planes[i]->GetReferencePointIndex();
                 if(plane_ref_idx == ref_point_index)
                 {
@@ -480,7 +492,10 @@ void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
             }
             for(size_t i = 0; i < scene_props_.size(); i++)
             {
-                if(!scene_props_[i]) continue;
+                if(!scene_props_[i])
+                {
+                    continue;
+                }
                 int prop_ref_idx = scene_props_[i]->GetReferencePointIndex();
                 if(prop_ref_idx == ref_point_index)
                 {
@@ -494,7 +509,10 @@ void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
             for(size_t i = 0; i < controller_transforms.size(); i++)
             {
                 ControllerTransform* ct = controller_transforms[i].get();
-                if(!ct) continue;
+                if(!ct)
+                {
+                    continue;
+                }
                 if(ct->linked_reference_point_index == ref_point_index)
                 {
                     ct->linked_reference_point_index = -1;

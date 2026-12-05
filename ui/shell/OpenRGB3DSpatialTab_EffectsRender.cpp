@@ -897,21 +897,34 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         std::unordered_set<RGBControllerInterface*> controllers_managed_by_virtuals;
         for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
         {
-            if(!t || !t->virtual_controller) continue;
+            if(!t || !t->virtual_controller)
+            {
+                continue;
+            }
             for(const GridLEDMapping& m : t->virtual_controller->GetMappings())
             {
-                if(m.controller) controllers_managed_by_virtuals.insert(m.controller);
+                if(m.controller)
+                {
+                    controllers_managed_by_virtuals.insert(m.controller);
+                }
             }
         }
 
         for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
         {
             ControllerTransform* transform = transform_ptr.get();
-            if(!transform) continue;
-            if(transform->hidden_by_virtual) continue;
-            if(transform->controller &&
-               controllers_managed_by_virtuals.find(transform->controller) != controllers_managed_by_virtuals.end())
+            if(!transform)
+            {
                 continue;
+            }
+            if(transform->hidden_by_virtual)
+            {
+                continue;
+            }
+            if(transform->controller && controllers_managed_by_virtuals.find(transform->controller) != controllers_managed_by_virtuals.end())
+            {
+                continue;
+            }
 
             if(transform->virtual_controller && !transform->controller)
             {
@@ -941,7 +954,10 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
             }
 
             RGBControllerInterface* controller = transform->controller;
-            if(!controller || controller->GetZoneCount() == 0 || controller->GetLEDCount() == 0) continue;
+            if(!controller || controller->GetZoneCount() == 0 || controller->GetLEDCount() == 0)
+            {
+                continue;
+            }
 
             for(unsigned int led_pos_idx = 0; led_pos_idx < transform->led_positions.size(); led_pos_idx++)
             {
@@ -949,14 +965,19 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                 led_position.preview_color = black;
                 unsigned int led_global_idx = 0;
                 if(TryGetGlobalLedIndex(controller, led_position.zone_idx, led_position.led_idx, &led_global_idx))
+                {
                     DeviceLedSender::Set(controller, led_global_idx, black);
+                }
             }
             controllers_to_update.insert(controller);
         }
 
         for(RGBControllerInterface* ctrl : controllers_to_update)
         {
-            if(ctrl) DeviceLedSender::Flush(ctrl);
+            if(ctrl)
+            {
+                DeviceLedSender::Flush(ctrl);
+            }
         }
         DeviceLedSender::FlushRemaining();
 
@@ -1460,7 +1481,9 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                                                                       effect_time,
                                                                       stack_grid);
                         if(!effect->IsPointOnActiveSurface(sample_x, sample_y, sample_z, stack_grid))
+                        {
                             effect_color = 0x00000000;
+                        }
                         effect_color = effect->PostProcessColorGrid(effect_color);
                         final_color = BlendColors(final_color, effect_color, slot.blend_mode);
                     }
@@ -1642,7 +1665,9 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                                                                   effect_time,
                                                                   stack_grid);
                     if(!effect->IsPointOnActiveSurface(sample_x, sample_y, sample_z, stack_grid))
+                    {
                         effect_color = 0x00000000;
+                    }
                     effect_color = effect->PostProcessColorGrid(effect_color);
 
                     final_color = BlendColors(final_color, effect_color, slot.blend_mode);

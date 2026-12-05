@@ -137,7 +137,10 @@ void OpenRGB3DSpatialTab::audioStopClicked()
     AudioInputManager::instance()->stop();
     audioStartButton()->setEnabled(true);
     audioStopButton()->setEnabled(false);
-    if(audioLevelBar()) audioLevelBar()->setValue(0);
+    if(audioLevelBar())
+    {
+        audioLevelBar()->setValue(0);
+    }
     if(audioSpectrumLabel())
     {
         audioSpectrumLabel()->setPixmap(QPixmap());

@@ -338,7 +338,9 @@ bool Gizmo3D::HandleMousePress(QMouseEvent* event, int gl_win_x, int gl_win_y,
                                const float* modelview, const float* projection, const int* viewport)
 {
     if(!active || !hasAnyTarget())
+    {
         return false;
+    }
 
     last_mouse_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
     drag_start_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
@@ -447,7 +449,9 @@ bool Gizmo3D::HandleMouseMove(QMouseEvent* event, int gl_win_x, int gl_win_y,
                               const float* modelview, const float* projection, const int* viewport)
 {
     if(!active || !hasAnyTarget())
+    {
         return false;
+    }
 
     if(center_press_pending && !dragging)
     {
@@ -506,7 +510,9 @@ bool Gizmo3D::HandleMouseMove(QMouseEvent* event, int gl_win_x, int gl_win_y,
 bool Gizmo3D::HandleMouseRelease(QMouseEvent*)
 {
     if(!active)
+    {
         return false;
+    }
 
     if(center_press_pending && !dragging)
     {
@@ -595,7 +601,9 @@ bool Gizmo3D::RayBoxIntersect(const Ray3D& ray, const Box3D& box, float& distanc
         if(fabsf(ray.direction[i]) < 1e-6f)
         {
             if(ray.origin[i] < box.min[i] || ray.origin[i] > box.max[i])
+            {
                 return false;
+            }
         }
         else
         {
@@ -608,7 +616,9 @@ bool Gizmo3D::RayBoxIntersect(const Ray3D& ray, const Box3D& box, float& distanc
             tmax = fminf(tmax, t2);
 
             if(tmin > tmax)
+            {
                 return false;
+            }
         }
     }
 
@@ -628,18 +638,26 @@ bool Gizmo3D::RaySphereIntersect(const Ray3D& ray, float sphere_x, float sphere_
 
     float discriminant = b * b - 4.0f * a * c;
     if(discriminant < 0.0f)
+    {
         return false;
+    }
 
     float sqrt_discriminant = sqrtf(discriminant);
     float t1 = (-b - sqrt_discriminant) / (2.0f * a);
     float t2 = (-b + sqrt_discriminant) / (2.0f * a);
 
     if(t1 > 0.0f)
+    {
         distance = t1;
+    }
     else if(t2 > 0.0f)
+    {
         distance = t2;
+    }
     else
+    {
         return false;
+    }
 
     return true;
 }
@@ -664,9 +682,18 @@ GizmoAxis Gizmo3D::PickGizmoAxis(int mouse_x, int mouse_y, const float* modelvie
         for(int axis = 0; axis < 3; axis++)
         {
             float n[3] = { 0.0f, 0.0f, 0.0f };
-            if(axis == 0) n[0] = 1.0f;
-            if(axis == 1) n[1] = 1.0f;
-            if(axis == 2) n[2] = 1.0f;
+            if(axis == 0)
+            {
+                n[0] = 1.0f;
+            }
+            if(axis == 1)
+            {
+                n[1] = 1.0f;
+            }
+            if(axis == 2)
+            {
+                n[2] = 1.0f;
+            }
             float denom = Dot3(n, ray.direction);
             if(fabsf(denom) < 1e-6f)
             {
@@ -684,9 +711,18 @@ GizmoAxis Gizmo3D::PickGizmoAxis(int mouse_x, int mouse_y, const float* modelvie
             float hz = ray.origin[2] + t * ray.direction[2] - gizmo_z;
 
             float radial_sq = 0.0f;
-            if(axis == 0) radial_sq = hy*hy + hz*hz;
-            if(axis == 1) radial_sq = hx*hx + hz*hz;
-            if(axis == 2) radial_sq = hx*hx + hy*hy;
+            if(axis == 0)
+            {
+                radial_sq = hy * hy + hz * hz;
+            }
+            if(axis == 1)
+            {
+                radial_sq = hx * hx + hz * hz;
+            }
+            if(axis == 2)
+            {
+                radial_sq = hx * hx + hy * hy;
+            }
             float radial = sqrtf(radial_sq);
             float ring_err = fabsf(radial - ring_radius);
 
@@ -698,7 +734,9 @@ GizmoAxis Gizmo3D::PickGizmoAxis(int mouse_x, int mouse_y, const float* modelvie
         }
 
         if(closest_axis != GIZMO_AXIS_NONE)
+        {
             return closest_axis;
+        }
     }
 
     if(mode == GIZMO_MODE_FREEROAM)
@@ -754,7 +792,9 @@ GizmoAxis Gizmo3D::PickGizmoAxis(int mouse_x, int mouse_y, const float* modelvie
 void Gizmo3D::UpdateTransform(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport)
 {
     if(!hasAnyTarget())
+    {
         return;
+    }
 
     switch(mode)
     {
@@ -802,8 +842,14 @@ void Gizmo3D::UpdateTransform(int mouse_x, int mouse_y, const float* modelview, 
                         float y = hx*rot_v[0] + hy*rot_v[1] + hz*rot_v[2];
                         float angle_now = atan2f(y, x);
                         float dtheta = angle_now - rot_angle0;
-                        while(dtheta > (float)M_PI) dtheta -= (float)(2.0 * M_PI);
-                        while(dtheta < (float)-M_PI) dtheta += (float)(2.0 * M_PI);
+                        while(dtheta > (float)M_PI)
+                        {
+                            dtheta -= (float)(2.0 * M_PI);
+                        }
+                        while(dtheta < (float)-M_PI)
+                        {
+                            dtheta += (float)(2.0 * M_PI);
+                        }
                         float raw_deg = dtheta * (180.0f / (float)M_PI);
                         float deg = raw_deg;
                         if(rotate_snap_active && rotate_snap_step_degrees > 0.0f)
@@ -819,9 +865,18 @@ void Gizmo3D::UpdateTransform(int mouse_x, int mouse_y, const float* modelview, 
                             rot_snap_remainder_degrees = 0.0f;
                         }
                         float rx=0, ry=0, rz=0;
-                        if(selected_axis == GIZMO_AXIS_X) rx = deg;
-                        if(selected_axis == GIZMO_AXIS_Y) ry = deg;
-                        if(selected_axis == GIZMO_AXIS_Z) rz = deg;
+                        if(selected_axis == GIZMO_AXIS_X)
+                        {
+                            rx = deg;
+                        }
+                        if(selected_axis == GIZMO_AXIS_Y)
+                        {
+                            ry = deg;
+                        }
+                        if(selected_axis == GIZMO_AXIS_Z)
+                        {
+                            rz = deg;
+                        }
                         ApplyRotation(rx, ry, rz);
                         rot_angle0 = angle_now;
                         accumulateRotateDegrees(deg);
@@ -833,9 +888,18 @@ void Gizmo3D::UpdateTransform(int mouse_x, int mouse_y, const float* modelview, 
                         float delta_y = (float)(mouse_y - last_gl_mouse_pos.y()) * inv_dpr;
                         float sensitivity = 0.05f;
                         float rx = 0.0f, ry = 0.0f, rz = 0.0f;
-                        if(selected_axis == GIZMO_AXIS_X) rx = delta_y * sensitivity * 10.0f;
-                        if(selected_axis == GIZMO_AXIS_Y) ry = delta_x * sensitivity * 10.0f;
-                        if(selected_axis == GIZMO_AXIS_Z) rz = delta_x * sensitivity * 10.0f;
+                        if(selected_axis == GIZMO_AXIS_X)
+                        {
+                            rx = delta_y * sensitivity * 10.0f;
+                        }
+                        if(selected_axis == GIZMO_AXIS_Y)
+                        {
+                            ry = delta_x * sensitivity * 10.0f;
+                        }
+                        if(selected_axis == GIZMO_AXIS_Z)
+                        {
+                            rz = delta_x * sensitivity * 10.0f;
+                        }
                         ApplyRotation(rx, ry, rz);
                         const float fallback_deg = (selected_axis == GIZMO_AXIS_X) ? rx :
                                                    (selected_axis == GIZMO_AXIS_Y) ? ry : rz;
@@ -906,7 +970,9 @@ void Gizmo3D::UpdateTransform(int mouse_x, int mouse_y, const float* modelview, 
 float Gizmo3D::SnapToGrid(float value)
 {
     if(!grid_snap_enabled || grid_size <= 0.0f)
+    {
         return value;
+    }
 
     return roundf(value / grid_size) * grid_size;
 }
@@ -1038,7 +1104,10 @@ float Gizmo3D::ClosestAxisParamToRay(const float axis_origin[3], const float axi
     float D = Dot3(a,w0);
     float E = Dot3(d,w0);
     float denom = A*C - B*B;
-    if(fabsf(denom) < 1e-6f) return D;
+    if(fabsf(denom) < 1e-6f)
+    {
+        return D;
+    }
     return (B*E - C*D) / denom;
 }
 
@@ -1051,12 +1120,30 @@ void Gizmo3D::ApplyRotation(float delta_x, float delta_y, float delta_z)
         rot.y += delta_y;
         rot.z += delta_z;
 
-        while(rot.x > 360.0f) rot.x -= 360.0f;
-        while(rot.x < 0.0f) rot.x += 360.0f;
-        while(rot.y > 360.0f) rot.y -= 360.0f;
-        while(rot.y < 0.0f) rot.y += 360.0f;
-        while(rot.z > 360.0f) rot.z -= 360.0f;
-        while(rot.z < 0.0f) rot.z += 360.0f;
+        while(rot.x > 360.0f)
+        {
+            rot.x -= 360.0f;
+        }
+        while(rot.x < 0.0f)
+        {
+            rot.x += 360.0f;
+        }
+        while(rot.y > 360.0f)
+        {
+            rot.y -= 360.0f;
+        }
+        while(rot.y < 0.0f)
+        {
+            rot.y += 360.0f;
+        }
+        while(rot.z > 360.0f)
+        {
+            rot.z -= 360.0f;
+        }
+        while(rot.z < 0.0f)
+        {
+            rot.z += 360.0f;
+        }
 
         target_ref_point->SetRotation(rot);
     }
@@ -1066,13 +1153,30 @@ void Gizmo3D::ApplyRotation(float delta_x, float delta_y, float delta_z)
         target_transform->transform.rotation.y += delta_y;
         target_transform->transform.rotation.z += delta_z;
 
-        while(target_transform->transform.rotation.x > 360.0f) target_transform->transform.rotation.x -= 360.0f;
-        while(target_transform->transform.rotation.x < 0.0f) target_transform->transform.rotation.x += 360.0f;
-        while(target_transform->transform.rotation.y > 360.0f) target_transform->transform.rotation.y -= 360.0f;
-        while(target_transform->transform.rotation.y < 0.0f) target_transform->transform.rotation.y += 360.0f;
-        while(target_transform->transform.rotation.z > 360.0f) target_transform->transform.rotation.z -= 360.0f;
-        while(target_transform->transform.rotation.z < 0.0f) target_transform->transform.rotation.z += 360.0f;
-
+        while(target_transform->transform.rotation.x > 360.0f)
+        {
+            target_transform->transform.rotation.x -= 360.0f;
+        }
+        while(target_transform->transform.rotation.x < 0.0f)
+        {
+            target_transform->transform.rotation.x += 360.0f;
+        }
+        while(target_transform->transform.rotation.y > 360.0f)
+        {
+            target_transform->transform.rotation.y -= 360.0f;
+        }
+        while(target_transform->transform.rotation.y < 0.0f)
+        {
+            target_transform->transform.rotation.y += 360.0f;
+        }
+        while(target_transform->transform.rotation.z > 360.0f)
+        {
+            target_transform->transform.rotation.z -= 360.0f;
+        }
+        while(target_transform->transform.rotation.z < 0.0f)
+        {
+            target_transform->transform.rotation.z += 360.0f;
+        }
     }
     else if(target_display_plane)
     {
@@ -1081,12 +1185,30 @@ void Gizmo3D::ApplyRotation(float delta_x, float delta_y, float delta_z)
         transform.rotation.y += delta_y;
         transform.rotation.z += delta_z;
 
-        while(transform.rotation.x > 360.0f) transform.rotation.x -= 360.0f;
-        while(transform.rotation.x < 0.0f) transform.rotation.x += 360.0f;
-        while(transform.rotation.y > 360.0f) transform.rotation.y -= 360.0f;
-        while(transform.rotation.y < 0.0f) transform.rotation.y += 360.0f;
-        while(transform.rotation.z > 360.0f) transform.rotation.z -= 360.0f;
-        while(transform.rotation.z < 0.0f) transform.rotation.z += 360.0f;
+        while(transform.rotation.x > 360.0f)
+        {
+            transform.rotation.x -= 360.0f;
+        }
+        while(transform.rotation.x < 0.0f)
+        {
+            transform.rotation.x += 360.0f;
+        }
+        while(transform.rotation.y > 360.0f)
+        {
+            transform.rotation.y -= 360.0f;
+        }
+        while(transform.rotation.y < 0.0f)
+        {
+            transform.rotation.y += 360.0f;
+        }
+        while(transform.rotation.z > 360.0f)
+        {
+            transform.rotation.z -= 360.0f;
+        }
+        while(transform.rotation.z < 0.0f)
+        {
+            transform.rotation.z += 360.0f;
+        }
     }
     else if(target_scene_prop)
     {
@@ -1095,12 +1217,30 @@ void Gizmo3D::ApplyRotation(float delta_x, float delta_y, float delta_z)
         transform.rotation.y += delta_y;
         transform.rotation.z += delta_z;
 
-        while(transform.rotation.x > 360.0f) transform.rotation.x -= 360.0f;
-        while(transform.rotation.x < 0.0f) transform.rotation.x += 360.0f;
-        while(transform.rotation.y > 360.0f) transform.rotation.y -= 360.0f;
-        while(transform.rotation.y < 0.0f) transform.rotation.y += 360.0f;
-        while(transform.rotation.z > 360.0f) transform.rotation.z -= 360.0f;
-        while(transform.rotation.z < 0.0f) transform.rotation.z += 360.0f;
+        while(transform.rotation.x > 360.0f)
+        {
+            transform.rotation.x -= 360.0f;
+        }
+        while(transform.rotation.x < 0.0f)
+        {
+            transform.rotation.x += 360.0f;
+        }
+        while(transform.rotation.y > 360.0f)
+        {
+            transform.rotation.y -= 360.0f;
+        }
+        while(transform.rotation.y < 0.0f)
+        {
+            transform.rotation.y += 360.0f;
+        }
+        while(transform.rotation.z > 360.0f)
+        {
+            transform.rotation.z -= 360.0f;
+        }
+        while(transform.rotation.z < 0.0f)
+        {
+            transform.rotation.z += 360.0f;
+        }
     }
     else if(target_effect_volume)
     {
@@ -1109,12 +1249,30 @@ void Gizmo3D::ApplyRotation(float delta_x, float delta_y, float delta_z)
         transform.rotation.y += delta_y;
         transform.rotation.z += delta_z;
 
-        while(transform.rotation.x > 360.0f) transform.rotation.x -= 360.0f;
-        while(transform.rotation.x < 0.0f) transform.rotation.x += 360.0f;
-        while(transform.rotation.y > 360.0f) transform.rotation.y -= 360.0f;
-        while(transform.rotation.y < 0.0f) transform.rotation.y += 360.0f;
-        while(transform.rotation.z > 360.0f) transform.rotation.z -= 360.0f;
-        while(transform.rotation.z < 0.0f) transform.rotation.z += 360.0f;
+        while(transform.rotation.x > 360.0f)
+        {
+            transform.rotation.x -= 360.0f;
+        }
+        while(transform.rotation.x < 0.0f)
+        {
+            transform.rotation.x += 360.0f;
+        }
+        while(transform.rotation.y > 360.0f)
+        {
+            transform.rotation.y -= 360.0f;
+        }
+        while(transform.rotation.y < 0.0f)
+        {
+            transform.rotation.y += 360.0f;
+        }
+        while(transform.rotation.z > 360.0f)
+        {
+            transform.rotation.z -= 360.0f;
+        }
+        while(transform.rotation.z < 0.0f)
+        {
+            transform.rotation.z += 360.0f;
+        }
     }
 }
 

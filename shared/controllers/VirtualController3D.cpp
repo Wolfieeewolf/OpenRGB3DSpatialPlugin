@@ -763,11 +763,17 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
     std::vector<float> row_heights;
     std::vector<float> layer_depths;
     for(const json& value_json : j["column_widths_mm"])
+    {
         column_widths.push_back(value_json.get<float>());
+    }
     for(const json& value_json : j["row_heights_mm"])
+    {
         row_heights.push_back(value_json.get<float>());
+    }
     for(const json& value_json : j["layer_depths_mm"])
+    {
         layer_depths.push_back(value_json.get<float>());
+    }
 
     const std::string name = j["name"].get<std::string>();
     const json&         mappings_json = j["mappings"];
@@ -815,7 +821,9 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
 
     std::vector<std::string> layer_names;
     for(const json& name_json : j["layer_names"])
+    {
         layer_names.push_back(name_json.get<std::string>());
+    }
 
     const int leds_per_cluster = (j["leds_per_cluster"].get<int>() > 1) ? 3 : 1;
 

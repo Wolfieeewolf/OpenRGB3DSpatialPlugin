@@ -70,9 +70,18 @@ void Gather(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
     {
         m.Word((std::uint64_t)(std::int64_t)g.controller_index);
         m.Word((std::uint64_t)g.width | ((std::uint64_t)g.height << 20) | ((std::uint64_t)g.depth << 40));
-        for(float e : g.x_edges) m.F(e);
-        for(float e : g.y_edges) m.F(e);
-        for(float e : g.z_edges) m.F(e);
+        for(float e : g.x_edges)
+        {
+            m.F(e);
+        }
+        for(float e : g.y_edges)
+        {
+            m.F(e);
+        }
+        for(float e : g.z_edges)
+        {
+            m.F(e);
+        }
         for(std::size_t i = 0; i < g.dense_cells.size(); ++i)
         {
             if(g.dense_cells[i])

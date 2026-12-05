@@ -57,7 +57,10 @@ inline bool DefaultMonitorEnabledForPlane(DisplayPlane3D* plane)
     DisplayPlane3D* primary_plane = nullptr;
     for(DisplayPlane3D* p : planes)
     {
-        if(!p) continue;
+        if(!p)
+        {
+            continue;
+        }
         if(CaptureSourceIdIsPrimary(p->GetCaptureSourceId()))
         {
             primary_plane = p;

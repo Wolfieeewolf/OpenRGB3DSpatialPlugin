@@ -521,16 +521,46 @@ public:
         {
             const RAWMOUSE& ms = raw->data.mouse;
             const USHORT f = ms.usButtonFlags;
-            if(f & RI_MOUSE_LEFT_BUTTON_DOWN)   PushEdge(PackId(ReactiveSourceKind::Mouse, 1), true, vid, pid);
-            if(f & RI_MOUSE_LEFT_BUTTON_UP)     PushEdge(PackId(ReactiveSourceKind::Mouse, 1), false, vid, pid);
-            if(f & RI_MOUSE_RIGHT_BUTTON_DOWN)  PushEdge(PackId(ReactiveSourceKind::Mouse, 2), true, vid, pid);
-            if(f & RI_MOUSE_RIGHT_BUTTON_UP)    PushEdge(PackId(ReactiveSourceKind::Mouse, 2), false, vid, pid);
-            if(f & RI_MOUSE_MIDDLE_BUTTON_DOWN) PushEdge(PackId(ReactiveSourceKind::Mouse, 3), true, vid, pid);
-            if(f & RI_MOUSE_MIDDLE_BUTTON_UP)   PushEdge(PackId(ReactiveSourceKind::Mouse, 3), false, vid, pid);
-            if(f & RI_MOUSE_BUTTON_4_DOWN)      PushEdge(PackId(ReactiveSourceKind::Mouse, 4), true, vid, pid);
-            if(f & RI_MOUSE_BUTTON_4_UP)        PushEdge(PackId(ReactiveSourceKind::Mouse, 4), false, vid, pid);
-            if(f & RI_MOUSE_BUTTON_5_DOWN)      PushEdge(PackId(ReactiveSourceKind::Mouse, 5), true, vid, pid);
-            if(f & RI_MOUSE_BUTTON_5_UP)        PushEdge(PackId(ReactiveSourceKind::Mouse, 5), false, vid, pid);
+            if(f & RI_MOUSE_LEFT_BUTTON_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 1), true, vid, pid);
+            }
+            if(f & RI_MOUSE_LEFT_BUTTON_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 1), false, vid, pid);
+            }
+            if(f & RI_MOUSE_RIGHT_BUTTON_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 2), true, vid, pid);
+            }
+            if(f & RI_MOUSE_RIGHT_BUTTON_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 2), false, vid, pid);
+            }
+            if(f & RI_MOUSE_MIDDLE_BUTTON_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 3), true, vid, pid);
+            }
+            if(f & RI_MOUSE_MIDDLE_BUTTON_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 3), false, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_4_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 4), true, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_4_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 4), false, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_5_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 5), true, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_5_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 5), false, vid, pid);
+            }
         }
     }
 

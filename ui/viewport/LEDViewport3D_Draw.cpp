@@ -189,12 +189,27 @@ float LEDViewport3D::selectedObjectGizmoRadius() const
     auto characteristic = [](float a, float b, float c) {
         float med = a;
         float mx = a;
-        if(b > mx) mx = b;
-        if(c > mx) mx = c;
+        if(b > mx)
+        {
+            mx = b;
+        }
+        if(c > mx)
+        {
+            mx = c;
+        }
         float x = a, y = b, z = c;
-        if(x > y) std::swap(x, y);
-        if(y > z) std::swap(y, z);
-        if(x > y) std::swap(x, y);
+        if(x > y)
+        {
+            std::swap(x, y);
+        }
+        if(y > z)
+        {
+            std::swap(y, z);
+        }
+        if(x > y)
+        {
+            std::swap(x, y);
+        }
         med = y;
         return 0.65f * med + 0.35f * mx;
     };

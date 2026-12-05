@@ -116,10 +116,22 @@ inline ProfileLayoutBounds ComputeProfileLayoutBounds(const std::vector<LEDPosit
 
     for(unsigned int i = 1; i < positions.size(); i++)
     {
-        if(positions[i].local_position.x < bounds.min_x) bounds.min_x = positions[i].local_position.x;
-        if(positions[i].local_position.x > bounds.max_x) bounds.max_x = positions[i].local_position.x;
-        if(positions[i].local_position.y < bounds.min_y) bounds.min_y = positions[i].local_position.y;
-        if(positions[i].local_position.y > bounds.max_y) bounds.max_y = positions[i].local_position.y;
+        if(positions[i].local_position.x < bounds.min_x)
+        {
+            bounds.min_x = positions[i].local_position.x;
+        }
+        if(positions[i].local_position.x > bounds.max_x)
+        {
+            bounds.max_x = positions[i].local_position.x;
+        }
+        if(positions[i].local_position.y < bounds.min_y)
+        {
+            bounds.min_y = positions[i].local_position.y;
+        }
+        if(positions[i].local_position.y > bounds.max_y)
+        {
+            bounds.max_y = positions[i].local_position.y;
+        }
     }
 
     return bounds;

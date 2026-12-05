@@ -139,13 +139,22 @@ public:
 
     void AddZone()
     {
-        if(!capture_zones) return;
-        if(capture_zones->size() >= kMaxCaptureZonesPerMonitor) return;
+        if(!capture_zones)
+        {
+            return;
+        }
+        if(capture_zones->size() >= kMaxCaptureZonesPerMonitor)
+        {
+            return;
+        }
         CaptureZone new_zone(0.4f, 0.6f, 0.4f, 0.6f);
         new_zone.name = "Zone " + std::to_string(capture_zones->size() + 1);
         capture_zones->push_back(new_zone);
         selected_zone_index = (int)capture_zones->size() - 1;
-        if(valueChangedCallback) valueChangedCallback();
+        if(valueChangedCallback)
+        {
+            valueChangedCallback();
+        }
         update();
     }
 
@@ -156,7 +165,10 @@ public:
 
     void RemoveSelectedZone()
     {
-        if(!CanRemoveZone()) return;
+        if(!CanRemoveZone())
+        {
+            return;
+        }
         int idx = selected_zone_index;
         if(idx < 0 || idx >= (int)capture_zones->size())
         {
@@ -167,7 +179,10 @@ public:
         {
             selected_zone_index = (int)capture_zones->size() - 1;
         }
-        if(valueChangedCallback) valueChangedCallback();
+        if(valueChangedCallback)
+        {
+            valueChangedCallback();
+        }
         update();
     }
 
@@ -184,7 +199,10 @@ public:
         for(size_t i = 0; i < capture_zones->size(); i++)
         {
             const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled) continue;
+            if(!zone.enabled)
+            {
+                continue;
+            }
             const int zone_left = preview_rect.left() + (int)(preview_rect.width() * zone.u_min);
             const int zone_right = preview_rect.left() + (int)(preview_rect.width() * zone.u_max);
             const int zone_top = preview_rect.top() + (int)(preview_rect.height() * (1.0f - zone.v_max));
@@ -220,7 +238,10 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        if(!capture_zones || !display_plane) return;
+        if(!capture_zones || !display_plane)
+        {
+            return;
+        }
 
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -231,7 +252,9 @@ protected:
         float width_mm = display_plane->GetWidthMM();
         float height_mm = display_plane->GetHeightMM();
         if(height_mm > 0.0f)
+        {
             aspect_ratio = width_mm / height_mm;
+        }
 
         QRect rect = widget_rect;
         float widget_aspect = (float)widget_rect.width() / (float)widget_rect.height();
@@ -335,7 +358,10 @@ protected:
         for(size_t i = 0; i < capture_zones->size(); i++)
         {
             const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled) continue;
+            if(!zone.enabled)
+            {
+                continue;
+            }
 
             bool is_selected = ((int)i == selected_zone_index);
             int zone_left = rect.left() + (int)(rect.width() * zone.u_min);
@@ -368,7 +394,10 @@ protected:
 
     void mousePressEvent(QMouseEvent* event) override
     {
-        if(!capture_zones || !display_plane) return;
+        if(!capture_zones || !display_plane)
+        {
+            return;
+        }
 
         QPoint pos = event->pos();
         const int handle_size = 10;
@@ -376,14 +405,20 @@ protected:
 
         setFocus(Qt::MouseFocusReason);
 
-        if(event->button() != Qt::LeftButton) return;
+        if(event->button() != Qt::LeftButton)
+        {
+            return;
+        }
 
         QRect calc_preview_rect = computePreviewRect();
 
         for(size_t i = 0; i < capture_zones->size(); i++)
         {
             const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled) continue;
+            if(!zone.enabled)
+            {
+                continue;
+            }
             int zone_left = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_min);
             int zone_right = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_max);
             int zone_top = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_max));
@@ -413,7 +448,10 @@ protected:
         for(size_t i = 0; i < capture_zones->size(); i++)
         {
             const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled) continue;
+            if(!zone.enabled)
+            {
+                continue;
+            }
             int zone_left = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_min);
             int zone_right = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_max);
             int zone_top = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_max));
@@ -437,7 +475,10 @@ protected:
 
     void mouseMoveEvent(QMouseEvent* event) override
     {
-        if(!capture_zones || !display_plane) return;
+        if(!capture_zones || !display_plane)
+        {
+            return;
+        }
 
         QPoint pos = event->pos();
         const int handle_size = 10;
@@ -452,7 +493,10 @@ protected:
             for(size_t i = 0; i < capture_zones->size(); i++)
             {
                 const CaptureZone& zone = (*capture_zones)[i];
-                if(!zone.enabled || (int)i != selected_zone_index) continue;
+                if(!zone.enabled || (int)i != selected_zone_index)
+                {
+                    continue;
+                }
                 int zone_left = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_min);
                 int zone_right = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_max);
                 int zone_top = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_max));
@@ -472,7 +516,10 @@ protected:
                         break;
                     }
                 }
-                if(new_hover != None) break;
+                if(new_hover != None)
+                {
+                    break;
+                }
             }
             if(new_hover != drag_handle)
             {
@@ -490,7 +537,9 @@ protected:
 
         CaptureZone& zone = (*capture_zones)[selected_zone_index];
         if(calc_preview_rect.width() <= 0 || calc_preview_rect.height() <= 0)
+        {
             return;
+        }
 
         float normalized_x = (float)(pos.x() - calc_preview_rect.left()) / (float)calc_preview_rect.width();
         float normalized_y = (float)(pos.y() - calc_preview_rect.top()) / (float)calc_preview_rect.height();
@@ -557,16 +606,24 @@ protected:
             if(zone.u_max - zone.u_min < min_size)
             {
                 if(drag_handle == TopLeft || drag_handle == BottomLeft)
+                {
                     zone.u_min = zone.u_max - min_size;
+                }
                 else
+                {
                     zone.u_max = zone.u_min + min_size;
+                }
             }
             if(zone.v_max - zone.v_min < min_size)
             {
                 if(drag_handle == TopLeft || drag_handle == TopRight)
+                {
                     zone.v_max = zone.v_min + min_size;
+                }
                 else
+                {
                     zone.v_min = zone.v_max - min_size;
+                }
             }
             zone.u_min = std::max(0.0f, std::min(1.0f, zone.u_min));
             zone.u_max = std::max(0.0f, std::min(1.0f, zone.u_max));
@@ -574,14 +631,19 @@ protected:
             zone.v_max = std::max(0.0f, std::min(1.0f, zone.v_max));
         }
 
-        if(valueChangedCallback) valueChangedCallback();
+        if(valueChangedCallback)
+        {
+            valueChangedCallback();
+        }
         update();
     }
 
     void mouseReleaseEvent(QMouseEvent*) override
     {
         if(dragging && selected_zone_index >= 0 && selected_zone_index < (int)capture_zones->size())
+        {
             drag_start_zone = (*capture_zones)[selected_zone_index];
+        }
         dragging = false;
         drag_handle = None;
         update();
@@ -631,7 +693,9 @@ private:
             float width_mm = display_plane->GetWidthMM();
             float height_mm = display_plane->GetHeightMM();
             if(height_mm > 0.0f)
+            {
                 aspect_ratio = width_mm / height_mm;
+            }
         }
         float widget_aspect = (float)widget_rect.width() / (float)widget_rect.height();
         if(widget_aspect > aspect_ratio)
@@ -765,13 +829,17 @@ void CaptureZonesWidget::wireSliderConnections()
 void CaptureZonesWidget::SetDisplayPlane(DisplayPlane3D* plane)
 {
     if(preview_widget)
+    {
         preview_widget->SetDisplayPlane(plane);
+    }
 }
 
 void CaptureZonesWidget::SetCaptureZones(std::vector<CaptureZone>* zones)
 {
     if(preview_widget)
+    {
         preview_widget->capture_zones = zones;
+    }
     syncZoneButtonStates();
 }
 

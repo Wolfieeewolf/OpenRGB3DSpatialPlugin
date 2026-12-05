@@ -227,9 +227,18 @@ void LEDViewport3D::GetRoomGridOverlayDimensions(int* out_nx, int* out_ny, int* 
         ny = std::min(ny, cap);
         nz = std::min(nz, cap);
     }
-    if(out_nx) *out_nx = nx;
-    if(out_ny) *out_ny = ny;
-    if(out_nz) *out_nz = nz;
+    if(out_nx)
+    {
+        *out_nx = nx;
+    }
+    if(out_ny)
+    {
+        *out_ny = ny;
+    }
+    if(out_nz)
+    {
+        *out_nz = nz;
+    }
 }
 
 void LEDViewport3D::GetRoomGridOverlaySamplePosition(int ix, int iy, int iz, float& x, float& y, float& z) const
@@ -788,7 +797,10 @@ void LEDViewport3D::DrawRoomGridOverlay()
 
 void LEDViewport3D::DrawDisplayPlanes()
 {
-    if(!display_planes) return;
+    if(!display_planes)
+    {
+        return;
+    }
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -796,16 +808,25 @@ void LEDViewport3D::DrawDisplayPlanes()
     for(size_t plane_index = 0; plane_index < display_planes->size(); plane_index++)
     {
         DisplayPlane3D* plane_ptr = (*display_planes)[plane_index].get();
-        if(!plane_ptr) continue;
+        if(!plane_ptr)
+        {
+            continue;
+        }
 
         const bool wants_cal = PlaneWantsCalibrationPattern(plane_ptr);
         const bool wants_prev = PlaneWantsScreenPreview(plane_ptr);
-        if(!plane_ptr->IsVisible() && !wants_cal && !wants_prev) continue;
+        if(!plane_ptr->IsVisible() && !wants_cal && !wants_prev)
+        {
+            continue;
+        }
 
         float width_units = MMToGridUnits(plane_ptr->GetWidthMM(), grid_scale_mm);
         float height_units = MMToGridUnits(plane_ptr->GetHeightMM(), grid_scale_mm);
 
-        if(width_units <= 0.0f || height_units <= 0.0f) continue;
+        if(width_units <= 0.0f || height_units <= 0.0f)
+        {
+            continue;
+        }
 
         float half_w = width_units * 0.5f;
         float half_h = height_units * 0.5f;
@@ -898,7 +919,10 @@ void LEDViewport3D::DrawDisplayPlanes()
 
 void LEDViewport3D::UpdateDisplayPlaneTextures()
 {
-    if(!display_planes) return;
+    if(!display_planes)
+    {
+        return;
+    }
 
     ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
     if(!capture_mgr.IsCaptureSessionActive())
@@ -909,18 +933,30 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
     if(!capture_mgr.IsInitialized())
     {
         capture_mgr.Initialize();
-        if(!capture_mgr.IsInitialized()) return;
+        if(!capture_mgr.IsInitialized())
+        {
+            return;
+        }
     }
 
     std::set<std::string> shown_sources;
     for(size_t i = 0; i < display_planes->size(); i++)
     {
         DisplayPlane3D* plane = (*display_planes)[i].get();
-        if(!plane) continue;
-        if(!plane->IsVisible() && !PlaneWantsScreenPreview(plane)) continue;
+        if(!plane)
+        {
+            continue;
+        }
+        if(!plane->IsVisible() && !PlaneWantsScreenPreview(plane))
+        {
+            continue;
+        }
 
         std::string source_id = plane->GetCaptureSourceId();
-        if(source_id.empty()) continue;
+        if(source_id.empty())
+        {
+            continue;
+        }
         shown_sources.insert(source_id);
 
         if(!capture_mgr.IsCapturing(source_id))
@@ -929,7 +965,10 @@ void LEDViewport3D::UpdateDisplayPlaneTextures()
         }
 
         std::shared_ptr<CapturedFrame> frame = capture_mgr.GetLatestFrame(source_id);
-        if(!frame || !frame->valid || frame->data.empty()) continue;
+        if(!frame || !frame->valid || frame->data.empty())
+        {
+            continue;
+        }
 
         DisplayPlaneTexUploadState& up = display_plane_tex_upload_state[source_id];
         if(up.frame_id == frame->frame_id && up.width == frame->width && up.height == frame->height)

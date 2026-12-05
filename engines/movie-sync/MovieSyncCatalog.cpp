@@ -75,28 +75,40 @@ bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string
 {
     if(!out)
     {
-        if(error) *error = "null catalog";
+        if(error)
+        {
+            *error = "null catalog";
+        }
         return false;
     }
     out->effects.clear();
     std::ifstream in(catalog_path.string(), std::ios::binary);
     if(!in)
     {
-        if(error) *error = "cannot open catalog";
+        if(error)
+        {
+            *error = "cannot open catalog";
+        }
         return false;
     }
     in.seekg(0, std::ios::end);
     const std::streamoff len = in.tellg();
     if(len < 0 || (std::size_t)len > Action::kMaxPackJsonBytes)
     {
-        if(error) *error = "catalog file too large or unreadable";
+        if(error)
+        {
+            *error = "catalog file too large or unreadable";
+        }
         return false;
     }
     in.seekg(0, std::ios::beg);
     std::string text((std::size_t)len, '\0');
     if(len > 0 && !in.read(&text[0], len))
     {
-        if(error) *error = "cannot read catalog";
+        if(error)
+        {
+            *error = "cannot read catalog";
+        }
         return false;
     }
     nlohmann::json j;
@@ -106,7 +118,10 @@ bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string
     }
     catch(...)
     {
-        if(error) *error = "invalid catalog json";
+        if(error)
+        {
+            *error = "invalid catalog json";
+        }
         return false;
     }
     out->version = j.value("version", 1);
@@ -233,18 +248,27 @@ bool LoadActionForEffect(const Catalog& catalog,
     const CatalogEffect* e = FindEffect(catalog, effect_id);
     if(!e)
     {
-        if(error) *error = "unknown effect_id: " + effect_id;
+        if(error)
+        {
+            *error = "unknown effect_id: " + effect_id;
+        }
         return false;
     }
     if(!ActionRelSafe(e->action_rel))
     {
-        if(error) *error = "unsafe action path for effect_id: " + effect_id;
+        if(error)
+        {
+            *error = "unsafe action path for effect_id: " + effect_id;
+        }
         return false;
     }
     const filesystem::path path = movie_effects_dir / e->action_rel;
     if(!PathStaysUnderRoot(movie_effects_dir, path))
     {
-        if(error) *error = "action path escapes movie-sync effects dir";
+        if(error)
+        {
+            *error = "action path escapes movie-sync effects dir";
+        }
         return false;
     }
     return Action::LoadFromFile(path, out, error);

@@ -34,7 +34,10 @@ void AudioInputManager::setDeviceByIndex(int index)
     bool was_running = false;
     {
         QMutexLocker lock(&mutex);
-        if(index < 0) return;
+        if(index < 0)
+        {
+            return;
+        }
         selected_index = index;
         was_running = running;
     }
@@ -47,8 +50,14 @@ void AudioInputManager::setDeviceByIndex(int index)
 
 void AudioInputManager::setGain(float g)
 {
-    if(g < 0.05f) g = 0.05f;
-    if(g > 100.0f) g = 100.0f;
+    if(g < 0.05f)
+    {
+        g = 0.05f;
+    }
+    if(g > 100.0f)
+    {
+        g = 100.0f;
+    }
     gain = g;
 }
 
@@ -77,8 +86,14 @@ void AudioInputManager::resetAutoLevel()
 
 void AudioInputManager::setSmoothing(float s)
 {
-    if(s < 0.0f) s = 0.0f;
-    if(s > 0.99f) s = 0.99f;
+    if(s < 0.0f)
+    {
+        s = 0.0f;
+    }
+    if(s > 0.99f)
+    {
+        s = 0.99f;
+    }
     ema_smoothing = s;
 }
 
@@ -243,7 +258,10 @@ void AudioInputManager::processBuffer(const char* data, int bytes)
 
     int16_t const* samples = reinterpret_cast<const int16_t*>(data);
     int count = bytes / (int)sizeof(int16_t);
-    if(count <= 0) return;
+    if(count <= 0)
+    {
+        return;
+    }
 
     double sum = 0.0;
     for(int i = 0; i < count; i++)
@@ -314,19 +332,31 @@ void AudioInputManager::processBuffer(const char* data, int bytes)
         val = adjusted;
     }
 
-    if(val > 1.0) val = 1.0;
+    if(val > 1.0)
+    {
+        val = 1.0;
+    }
 
     float prev = current_level.load();
     float out = (float)(ema_smoothing * prev + (1.0 - ema_smoothing) * val);
-    if(out < 0.0f) out = 0.0f;
-    if(out > 1.0f) out = 1.0f;
+    if(out < 0.0f)
+    {
+        out = 0.0f;
+    }
+    if(out > 1.0f)
+    {
+        out = 1.0f;
+    }
     current_level.store(out);
 
     if((int)sample_buffer.size() >= fft_size)
     {
         computeSpectrum();
         int keep = fft_size / 2;
-        if(keep < 1) keep = 1;
+        if(keep < 1)
+        {
+            keep = 1;
+        }
         if((int)sample_buffer.size() > keep)
         {
             sample_buffer.erase(sample_buffer.begin(), sample_buffer.end() - keep);
@@ -341,13 +371,19 @@ void AudioInputManager::onLevelTick()
 
 void AudioInputManager::FeedPCM16(const int16_t* samples, int count)
 {
-    if(!samples || count <= 0) return;
+    if(!samples || count <= 0)
+    {
+        return;
+    }
     processBuffer(reinterpret_cast<const char*>(samples), count * (int)sizeof(int16_t));
 }
 
 void AudioInputManager::ensureWindow()
 {
-    if((int)window.size() == fft_size) return;
+    if((int)window.size() == fft_size)
+    {
+        return;
+    }
     window.resize(fft_size);
     for(int i = 0; i < fft_size; i++)
     {
@@ -362,9 +398,15 @@ static void fft_cooley_tukey(std::vector<std::complex<float>>& a)
     for(size_t i = 1; i < n; i++)
     {
         size_t bit = n >> 1;
-        for(; j & bit; bit >>= 1) j ^= bit;
+        for(; j & bit; bit >>= 1)
+        {
+            j ^= bit;
+        }
         j ^= bit;
-        if(i < j) std::swap(a[i], a[j]);
+        if(i < j)
+        {
+            std::swap(a[i], a[j]);
+        }
     }
     for(size_t len = 2; len <= n; len <<= 1)
     {
@@ -388,7 +430,10 @@ static void fft_cooley_tukey(std::vector<std::complex<float>>& a)
 void AudioInputManager::computeSpectrum()
 {
     ensureWindow();
-    if((int)sample_buffer.size() < fft_size) return;
+    if((int)sample_buffer.size() < fft_size)
+    {
+        return;
+    }
     std::vector<std::complex<float>> buf(fft_size);
     int start = (int)sample_buffer.size() - fft_size;
     for(int i = 0; i < fft_size; i++)
@@ -429,9 +474,18 @@ void AudioInputManager::computeSpectrum()
         float fb1 = f_min * std::pow(ratio, t1);
         int i0 = (int)std::floor(fb0 * n2 / f_max);
         int i1 = (int)std::ceil (fb1 * n2 / f_max);
-        if(i0 < 1) i0 = 1;
-        if(i1 <= i0) i1 = i0 + 1;
-        if(i1 >= n2) i1 = n2 - 1;
+        if(i0 < 1)
+        {
+            i0 = 1;
+        }
+        if(i1 <= i0)
+        {
+            i1 = i0 + 1;
+        }
+        if(i1 >= n2)
+        {
+            i1 = n2 - 1;
+        }
         float accum = 0.0f; int cnt = 0;
         for(int i = i0; i < i1; i++) { accum += mags[i]; cnt++; }
         float v = (cnt > 0) ? (accum / cnt) : 0.0f;
@@ -452,7 +506,10 @@ void AudioInputManager::computeSpectrum()
         float decay = (band_index < bands_count / 4) ? bass_peak_decay : band_peak_decay;
         float peak = band_peak_smoothed[band_index];
         peak = std::max(v, peak * decay);
-        if(peak < 1e-6f) peak = 1e-6f;
+        if(peak < 1e-6f)
+        {
+            peak = 1e-6f;
+        }
         band_peak_smoothed[band_index] = peak;
         float peak_norm = std::min(1.0f, v / peak);
 
@@ -483,7 +540,10 @@ void AudioInputManager::computeSpectrum()
 
             float act_peak = band_peak_activity[band_index];
             act_peak = std::max(above, act_peak * activity_peak_decay);
-            if(act_peak < 1e-5f) act_peak = 1e-5f;
+            if(act_peak < 1e-5f)
+            {
+                act_peak = 1e-5f;
+            }
             band_peak_activity[band_index] = act_peak;
 
             activity_norm = std::min(1.0f, above / act_peak);
@@ -495,11 +555,26 @@ void AudioInputManager::computeSpectrum()
 
     {
         QMutexLocker bl(&bands_mutex);
-        if((int)bands16.size() != bands_count) bands16.assign(bands_count, 0.0f);
-        if((int)prev_band_frame.size() != bands_count) prev_band_frame.assign(bands_count, 0.0f);
-        if((int)band_slow.size() != bands_count) band_slow.assign(bands_count, 0.0f);
-        if((int)band_flux.size() != bands_count) band_flux.assign(bands_count, 0.0f);
-        if((int)band_transient.size() != bands_count) band_transient.assign(bands_count, 0.0f);
+        if((int)bands16.size() != bands_count)
+        {
+            bands16.assign(bands_count, 0.0f);
+        }
+        if((int)prev_band_frame.size() != bands_count)
+        {
+            prev_band_frame.assign(bands_count, 0.0f);
+        }
+        if((int)band_slow.size() != bands_count)
+        {
+            band_slow.assign(bands_count, 0.0f);
+        }
+        if((int)band_flux.size() != bands_count)
+        {
+            band_flux.assign(bands_count, 0.0f);
+        }
+        if((int)band_transient.size() != bands_count)
+        {
+            band_transient.assign(bands_count, 0.0f);
+        }
         const float slow_alpha = 0.04f + 0.03f * (1.0f - clarity);
         for(int b = 0; b < bands_count; b++)
         {
@@ -516,12 +591,18 @@ void AudioInputManager::computeSpectrum()
 
         updateVisualizerBuckets(mags, f_min, f_max);
 
-        if(prev_mags.size() != mags.size()) prev_mags.assign(mags.size(), 0.0f);
+        if(prev_mags.size() != mags.size())
+        {
+            prev_mags.assign(mags.size(), 0.0f);
+        }
         double flux = 0.0;
         for(size_t mag_index = 0; mag_index < mags.size(); mag_index++)
         {
             double diff = mags[mag_index] - prev_mags[mag_index];
-            if(diff > 0) flux += diff;
+            if(diff > 0)
+            {
+                flux += diff;
+            }
         }
         prev_mags = mags;
         const double nf = std::log10(1.0 + 9.0 * flux);
@@ -534,32 +615,51 @@ void AudioInputManager::computeSpectrum()
         /* Pitch-class fold + ColorChord-lite peak notes.
            Vocal-range weight (~200–4000 Hz) so melody/voice win over kick bleed. */
         if((int)chroma12.size() != kChromaBins)
+        {
             chroma12.assign(kChromaBins, 0.0f);
+        }
         float chroma_acc[kChromaBins] = {};
         const int n2 = (int)mags.size();
-        auto vocal_chroma_weight = [](float hz) -> float {
+        auto vocal_chroma_weight = [](float hz) -> float
+        {
             if(hz < 80.0f)
+            {
                 return 0.04f;
+            }
             if(hz < 200.0f)
+            {
                 return 0.20f + 0.55f * ((hz - 80.0f) / 120.0f);
+            }
             if(hz <= 800.0f)
+            {
                 return 0.85f + 0.15f * ((hz - 200.0f) / 600.0f);
+            }
             if(hz <= 2500.0f)
+            {
                 return 1.0f;
+            }
             if(hz <= 4000.0f)
+            {
                 return 1.0f - 0.30f * ((hz - 2500.0f) / 1500.0f);
+            }
             if(hz <= 5000.0f)
+            {
                 return 0.55f * (1.0f - (hz - 4000.0f) / 1000.0f);
+            }
             return 0.0f;
         };
         for(int i = 1; i < n2; ++i)
         {
             const float hz = (float)i * f_max / (float)n2;
             if(hz < 55.0f || hz > 5000.0f)
+            {
                 continue;
+            }
             const float vocal_w = vocal_chroma_weight(hz);
             if(vocal_w < 1e-4f)
+            {
                 continue;
+            }
             const float midi = 69.0f + 12.0f * std::log2(std::max(1.0f, hz / 440.0f));
             int pc = (int)std::floor(midi);
             pc = ((pc % 12) + 12) % 12;
@@ -581,7 +681,9 @@ void AudioInputManager::computeSpectrum()
 
         float peak = 1e-6f;
         for(int c = 0; c < kChromaBins; ++c)
+        {
             peak = std::max(peak, filtered[c]);
+        }
         chroma_peak = 0.85f * chroma_peak + 0.15f * peak;
         const float norm = std::max(chroma_peak, 1e-5f);
         constexpr float kChromaEma = 0.55f;
@@ -608,9 +710,13 @@ void AudioInputManager::computeSpectrum()
             const float cur = hist[c];
             const float next = hist[(c + 1) % kChromaBins];
             if(prev >= cur || next > cur)
+            {
                 continue;
+            }
             if(cur < peak_amp_floor)
+            {
                 continue;
+            }
             const float totaldiff = (cur - prev) + (cur - next);
             float offset = 0.0f;
             if(totaldiff > 1e-6f)
@@ -639,10 +745,14 @@ void AudioInputManager::computeSpectrum()
             for(int s = 0; s < note_peak_count; ++s)
             {
                 if(used[s] || note_peaks[s].amp < 1e-4f)
+                {
                     continue;
+                }
                 float d = std::fabs(raw_peaks[p].mean - note_peaks[s].mean);
                 if(d > 6.0f)
+                {
                     d = 12.0f - d;
+                }
                 if(d < best_d)
                 {
                     best_d = d;
@@ -657,14 +767,22 @@ void AudioInputManager::computeSpectrum()
                 float mean = note_peaks[best].mean;
                 float delta = raw_peaks[p].mean - mean;
                 if(delta > 6.0f)
+                {
                     delta -= 12.0f;
+                }
                 if(delta < -6.0f)
+                {
                     delta += 12.0f;
+                }
                 mean = mean + attach_freq * delta;
                 if(mean < 0.0f)
+                {
                     mean += 12.0f;
+                }
                 if(mean >= 12.0f)
+                {
                     mean -= 12.0f;
+                }
                 out.mean = mean;
                 out.amp = attach_amp * note_peaks[best].amp
                           + (1.0f - attach_amp) * raw_peaks[p].amp;
@@ -673,9 +791,13 @@ void AudioInputManager::computeSpectrum()
             {
                 out.mean = raw_peaks[p].mean;
                 if(out.mean < 0.0f)
+                {
                     out.mean += 12.0f;
+                }
                 if(out.mean >= 12.0f)
+                {
                     out.mean -= 12.0f;
+                }
                 out.amp = raw_peaks[p].amp;
             }
             else
@@ -689,11 +811,15 @@ void AudioInputManager::computeSpectrum()
         for(int s = 0; s < note_peak_count && next_count < kMaxNotePeaks; ++s)
         {
             if(used[s])
+            {
                 continue;
+            }
             NotePeak decayed = note_peaks[s];
             decayed.amp *= 0.72f;
             if(decayed.amp < 0.04f)
+            {
                 continue;
+            }
             next_slots[next_count++] = decayed;
         }
 
@@ -703,7 +829,9 @@ void AudioInputManager::computeSpectrum()
             for(int j = i + 1; j < next_count; ++j)
             {
                 if(next_slots[j].amp > next_slots[i].amp)
+                {
                     std::swap(next_slots[i], next_slots[j]);
+                }
             }
         }
         note_peak_count = std::min(next_count, kMaxNotePeaks);
@@ -721,22 +849,32 @@ void AudioInputManager::computeSpectrum()
             }
         }
         for(int i = note_peak_count; i < kMaxNotePeaks; ++i)
+        {
             note_peaks[i] = {};
+        }
         note_drive = 0.70f * note_drive + 0.30f * std::clamp(drive, 0.0f, 1.0f);
         if(best_amp > 0.04f)
         {
             float hue = best_mean / 12.0f;
             float dh = hue - dominant_note_hue01;
             if(dh > 0.5f)
+            {
                 dh -= 1.0f;
+            }
             if(dh < -0.5f)
+            {
                 dh += 1.0f;
+            }
             /* Snappier ColorChord hue so notes actually move the palette. */
             dominant_note_hue01 = dominant_note_hue01 + 0.55f * dh;
             if(dominant_note_hue01 < 0.0f)
+            {
                 dominant_note_hue01 += 1.0f;
+            }
             if(dominant_note_hue01 >= 1.0f)
+            {
                 dominant_note_hue01 -= 1.0f;
+            }
         }
         else if(note_drive < 0.08f)
         {
@@ -766,7 +904,9 @@ std::vector<AudioInputManager::NotePeak> AudioInputManager::getActiveNotes() con
     for(int i = 0; i < note_peak_count; ++i)
     {
         if(note_peaks[i].amp >= 0.04f)
+        {
             out.push_back(note_peaks[i]);
+        }
     }
     return out;
 }
@@ -792,7 +932,9 @@ float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
                               float high_hz)
 {
     if((int)chroma12.size() != AudioInputManager::kChromaBins)
+    {
         return 0.0f;
+    }
     float lo = std::min(low_hz, high_hz);
     float hi = std::max(low_hz, high_hz);
     float best = 0.0f;
@@ -803,7 +945,9 @@ float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
             const int midi = 12 * oct + c;
             const float hz = 440.0f * std::pow(2.0f, ((float)midi - 69.0f) / 12.0f);
             if(hz >= lo && hz <= hi)
+            {
                 best = std::max(best, chroma12[(size_t)c]);
+            }
         }
     }
     if(peaks && peak_count > 0)
@@ -816,7 +960,9 @@ float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
                 const float midi = 12.0f * (float)oct + mean;
                 const float hz = 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f);
                 if(hz >= lo && hz <= hi)
+                {
                     best = std::max(best, peaks[i].amp);
+                }
             }
         }
     }
@@ -826,7 +972,9 @@ float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
 float BlendBandWithNote(float band, float note)
 {
     if(note <= 1e-4f)
+    {
         return band;
+    }
     return std::min(1.0f, 0.72f * band + 0.28f * note);
 }
 
@@ -846,7 +994,10 @@ void BandIndexRangeForHz(int bands_count,
     }
     float fs = (float)sample_rate_hz;
     int fft_size_local = fft_bins;
-    if(fft_size_local < 512) fft_size_local = 512;
+    if(fft_size_local < 512)
+    {
+        fft_size_local = 512;
+    }
     float bin_min = fs / (float)fft_size_local;
     if(bin_min < 1.0f)
     {
@@ -864,8 +1015,14 @@ void BandIndexRangeForHz(int bands_count,
         high_hz = low_hz + 1.0f;
     }
     float clamped_low = low_hz;
-    if(clamped_low < f_min) clamped_low = f_min;
-    if(clamped_low > f_max) clamped_low = f_max;
+    if(clamped_low < f_min)
+    {
+        clamped_low = f_min;
+    }
+    if(clamped_low > f_max)
+    {
+        clamped_low = f_max;
+    }
     float log_ratio = std::log(f_max / f_min);
     float low_norm = 0.0f;
     if(std::abs(log_ratio) > 1e-6f)
@@ -873,22 +1030,46 @@ void BandIndexRangeForHz(int bands_count,
         low_norm = std::log(clamped_low / f_min) / log_ratio;
     }
     i0 = (int)std::floor(low_norm * bands_count);
-    if(i0 < 0) i0 = 0;
-    if(i0 > bands_count - 1) i0 = bands_count - 1;
+    if(i0 < 0)
+    {
+        i0 = 0;
+    }
+    if(i0 > bands_count - 1)
+    {
+        i0 = bands_count - 1;
+    }
 
     float clamped_high = high_hz;
-    if(clamped_high < f_min) clamped_high = f_min;
-    if(clamped_high > f_max) clamped_high = f_max;
+    if(clamped_high < f_min)
+    {
+        clamped_high = f_min;
+    }
+    if(clamped_high > f_max)
+    {
+        clamped_high = f_max;
+    }
     float high_norm = 0.0f;
     if(std::abs(log_ratio) > 1e-6f)
     {
         high_norm = std::log(clamped_high / f_min) / log_ratio;
     }
     i1 = (int)std::floor(high_norm * bands_count);
-    if(i1 < 0) i1 = 0;
-    if(i1 > bands_count - 1) i1 = bands_count - 1;
-    if(i1 < i0) std::swap(i0, i1);
-    if(i1 == i0) i1 = std::min(i0 + 1, bands_count - 1);
+    if(i1 < 0)
+    {
+        i1 = 0;
+    }
+    if(i1 > bands_count - 1)
+    {
+        i1 = bands_count - 1;
+    }
+    if(i1 < i0)
+    {
+        std::swap(i0, i1);
+    }
+    if(i1 == i0)
+    {
+        i1 = std::min(i0 + 1, bands_count - 1);
+    }
 }
 
 float EffectiveIsolation()
@@ -1087,8 +1268,14 @@ AudioInputManager::SpectrumSnapshot AudioInputManager::getSpectrumSnapshot(int t
         {
             float pos = (i + 0.5f) / (float)target_bins;
             int idx = (int)std::floor(pos * src_count);
-            if(idx < 0) idx = 0;
-            if(idx >= src_count) idx = src_count - 1;
+            if(idx < 0)
+            {
+                idx = 0;
+            }
+            if(idx >= src_count)
+            {
+                idx = src_count - 1;
+            }
             dst[i] = src[idx];
         }
     };
@@ -1151,10 +1338,22 @@ void AudioInputManager::updateVisualizerBuckets(const std::vector<float>& mags, 
         }
         int start_idx = (int)std::floor(start_hz / bin_hz);
         int end_idx = (int)std::ceil(end_hz / bin_hz);
-        if(start_idx < 1) start_idx = 1;
-        if(end_idx <= start_idx) end_idx = start_idx + 1;
-        if(end_idx > fft_bins) end_idx = fft_bins;
-        if(start_idx >= end_idx) start_idx = std::max(1, end_idx - 1);
+        if(start_idx < 1)
+        {
+            start_idx = 1;
+        }
+        if(end_idx <= start_idx)
+        {
+            end_idx = start_idx + 1;
+        }
+        if(end_idx > fft_bins)
+        {
+            end_idx = fft_bins;
+        }
+        if(start_idx >= end_idx)
+        {
+            start_idx = std::max(1, end_idx - 1);
+        }
 
         float accum = 0.0f;
         int count = 0;

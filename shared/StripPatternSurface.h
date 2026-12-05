@@ -53,12 +53,18 @@ inline float StripCoord01(float lx, float ly, float lz, UnfoldMode mode, float d
     {
         float ang = std::atan2(lz, lx);
         if(ang < 0.0f)
+        {
             ang += 2.0f * Pi();
+        }
         s = ang / (2.0f * Pi());
         if(s >= 1.0f)
+        {
             s -= 1.0f;
+        }
         if(s < 0.0f)
+        {
             s += 1.0f;
+        }
         return s;
     }
     case UnfoldMode::DiagonalXYZ:

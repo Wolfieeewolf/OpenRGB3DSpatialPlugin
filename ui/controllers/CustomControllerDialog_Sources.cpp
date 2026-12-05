@@ -1436,7 +1436,9 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
             }
             unsigned int global_led_idx = 0;
             if(!TryGetDialogGlobalLedIndex(controller, mappings[i].zone_idx, mappings[i].led_idx, &global_led_idx))
+            {
                 continue;
+            }
             if(global_led_idx == (unsigned int)item_idx)
             {
                 return true;
@@ -1510,7 +1512,10 @@ void CustomControllerDialog::LoadExistingController(const std::string& name,
 
 QColor CustomControllerDialog::GetItemColor(RGBControllerInterface* controller, int granularity, int item_idx) const
 {
-    if(!controller) return QColor(128, 128, 128);
+    if(!controller)
+    {
+        return QColor(128, 128, 128);
+    }
 
     if(granularity == 0)
     {
@@ -1535,11 +1540,17 @@ QColor CustomControllerDialog::GetItemColor(RGBControllerInterface* controller, 
 
 QColor CustomControllerDialog::GetAverageZoneColor(RGBControllerInterface* controller, unsigned int zone_idx) const
 {
-    if(zone_idx >= controller->GetZoneCount()) return QColor(128, 128, 128);
+    if(zone_idx >= controller->GetZoneCount())
+    {
+        return QColor(128, 128, 128);
+    }
 
     const unsigned int zone_start = controller->GetZoneStartIndex(zone_idx);
     const unsigned int zone_leds = controller->GetZoneLEDsCount(zone_idx);
-    if(zone_leds == 0) return QColor(128, 128, 128);
+    if(zone_leds == 0)
+    {
+        return QColor(128, 128, 128);
+    }
 
     unsigned int total_r = 0, total_g = 0, total_b = 0;
     unsigned int led_count = 0;
@@ -1553,14 +1564,20 @@ QColor CustomControllerDialog::GetAverageZoneColor(RGBControllerInterface* contr
         led_count++;
     }
 
-    if(led_count == 0) return QColor(128, 128, 128);
+    if(led_count == 0)
+    {
+        return QColor(128, 128, 128);
+    }
 
     return QColor(static_cast<int>(total_r / led_count), static_cast<int>(total_g / led_count), static_cast<int>(total_b / led_count));
 }
 
 QColor CustomControllerDialog::GetAverageDeviceColor(RGBControllerInterface* controller) const
 {
-    if(!controller || controller->GetLEDCount() == 0) return QColor(128, 128, 128);
+    if(!controller || controller->GetLEDCount() == 0)
+    {
+        return QColor(128, 128, 128);
+    }
 
     unsigned long long total_r = 0, total_g = 0, total_b = 0;
 
@@ -1583,15 +1600,21 @@ QColor CustomControllerDialog::GetAverageDeviceColor(RGBControllerInterface* con
 QColor CustomControllerDialog::GetMappingColor(const GridLEDMapping& mapping) const
 {
     if(!mapping.controller)
+    {
         return QColor(128, 128, 128);
+    }
 
     if(mapping.zone_idx >= mapping.controller->GetZoneCount())
+    {
         return QColor(128, 128, 128);
+    }
 
     const unsigned int global_led_idx = mapping.controller->GetZoneStartIndex(mapping.zone_idx) + mapping.led_idx;
 
     if(global_led_idx >= mapping.controller->GetLEDCount())
+    {
         return QColor(128, 128, 128);
+    }
 
     return RGBToQColor(mapping.controller->GetColor(global_led_idx));
 }

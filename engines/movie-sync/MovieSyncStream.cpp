@@ -44,7 +44,10 @@ bool LoadStreamCueFile(const filesystem::path& path, StreamCueFile* out, std::st
         std::ifstream in(path);
         if(!in)
         {
-            if(error) *error = "cannot open";
+            if(error)
+            {
+                *error = "cannot open";
+            }
             return false;
         }
         const nlohmann::json j = nlohmann::json::parse(in);
@@ -96,7 +99,10 @@ bool LoadStreamCueFile(const filesystem::path& path, StreamCueFile* out, std::st
     }
     catch(const std::exception& e)
     {
-        if(error) *error = e.what();
+        if(error)
+        {
+            *error = e.what();
+        }
         return false;
     }
 }
@@ -167,7 +173,10 @@ const StreamCueFile* StreamCueLibrary::Match(const StreamState& state, std::stri
                 if(m.service == service && m.id == state.id
                    && (f.duration_ms <= 0 || dur_ms <= 0 || std::llabs(f.duration_ms - dur_ms) <= f.duration_tolerance_ms))
                 {
-                    if(how) *how = "by " + service + " ID";
+                    if(how)
+                    {
+                        *how = "by " + service + " ID";
+                    }
                     return &f;
                 }
             }
@@ -208,7 +217,10 @@ const StreamCueFile* StreamCueLibrary::Match(const StreamState& state, std::stri
                     if(m.service == service && m.id.size() >= want_base.size() && base(m.id) == want_base
                        && f.duration_ms > 0 && std::llabs(f.duration_ms - dur_ms) <= f.duration_tolerance_ms)
                     {
-                        if(how) *how = "by crunchyroll ID (other language)";
+                        if(how)
+                        {
+                            *how = "by crunchyroll ID (other language)";
+                        }
                         return &f;
                     }
                 }

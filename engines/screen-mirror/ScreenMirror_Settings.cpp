@@ -201,24 +201,63 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
                 msettings.enabled = loaded_plane ? DefaultMonitorEnabledForPlane(loaded_plane) : false;
             }
 
-            if(mon.contains("scale")) msettings.scale = mon["scale"].get<float>();
-            else msettings.scale = default_scale;
-            if(mon.contains("scale_inverted")) msettings.scale_inverted = mon["scale_inverted"].get<bool>();
-            else msettings.scale_inverted = default_scale_inverted;
+            if(mon.contains("scale"))
+            {
+                msettings.scale = mon["scale"].get<float>();
+            }
+            else
+            {
+                msettings.scale = default_scale;
+            }
+            if(mon.contains("scale_inverted"))
+            {
+                msettings.scale_inverted = mon["scale_inverted"].get<bool>();
+            }
+            else
+            {
+                msettings.scale_inverted = default_scale_inverted;
+            }
 
-            if(mon.contains("smoothing_time_ms")) msettings.smoothing_time_ms = mon["smoothing_time_ms"].get<float>();
-            else msettings.smoothing_time_ms = default_smoothing_time_ms;
-            if(mon.contains("brightness_multiplier")) msettings.brightness_multiplier = mon["brightness_multiplier"].get<float>();
-            else msettings.brightness_multiplier = default_brightness_multiplier;
+            if(mon.contains("smoothing_time_ms"))
+            {
+                msettings.smoothing_time_ms = mon["smoothing_time_ms"].get<float>();
+            }
+            else
+            {
+                msettings.smoothing_time_ms = default_smoothing_time_ms;
+            }
+            if(mon.contains("brightness_multiplier"))
+            {
+                msettings.brightness_multiplier = mon["brightness_multiplier"].get<float>();
+            }
+            else
+            {
+                msettings.brightness_multiplier = default_brightness_multiplier;
+            }
             if(mon.contains("brightness_threshold"))
             {
                 msettings.brightness_threshold = mon["brightness_threshold"].get<float>();
             }
-            else msettings.brightness_threshold = default_brightness_threshold;
-            if(mon.contains("white_rolloff")) msettings.white_rolloff = mon["white_rolloff"].get<float>();
-            else msettings.white_rolloff = 0.0f;
-            if(mon.contains("vibrance")) msettings.vibrance = mon["vibrance"].get<float>();
-            else msettings.vibrance = 1.0f;
+            else
+            {
+                msettings.brightness_threshold = default_brightness_threshold;
+            }
+            if(mon.contains("white_rolloff"))
+            {
+                msettings.white_rolloff = mon["white_rolloff"].get<float>();
+            }
+            else
+            {
+                msettings.white_rolloff = 0.0f;
+            }
+            if(mon.contains("vibrance"))
+            {
+                msettings.vibrance = mon["vibrance"].get<float>();
+            }
+            else
+            {
+                msettings.vibrance = 1.0f;
+            }
             if(mon.contains("led_output_gain_r"))
             {
                 msettings.led_output_gain_r = mon["led_output_gain_r"].get<float>();
@@ -250,26 +289,56 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
             msettings.black_bar_link_vertical = mon.value("black_bar_link_vertical", true);
             msettings.black_bar_link_horizontal = mon.value("black_bar_link_horizontal", true);
 
-            if(mon.contains("edge_softness")) msettings.edge_softness = mon["edge_softness"].get<float>();
-            else msettings.edge_softness = 25.0f;
+            if(mon.contains("edge_softness"))
+            {
+                msettings.edge_softness = mon["edge_softness"].get<float>();
+            }
+            else
+            {
+                msettings.edge_softness = 25.0f;
+            }
             if(mon.contains("propagation_speed_mm_per_ms"))
             {
                 msettings.propagation_speed_mm_per_ms = mon["propagation_speed_mm_per_ms"].get<float>();
             }
-            else msettings.propagation_speed_mm_per_ms = default_propagation_speed_mm_per_ms;
-            if(mon.contains("wave_decay_ms")) msettings.wave_decay_ms = mon["wave_decay_ms"].get<float>();
-            else msettings.wave_decay_ms = default_wave_decay_ms;
-            if(mon.contains("wave_time_to_edge_sec")) msettings.wave_time_to_edge_sec = mon["wave_time_to_edge_sec"].get<float>();
-            else msettings.wave_time_to_edge_sec = default_wave_time_to_edge_sec;
-            if(mon.contains("falloff_curve_exponent")) msettings.falloff_curve_exponent = mon["falloff_curve_exponent"].get<float>();
-            else msettings.falloff_curve_exponent = default_falloff_curve_exponent;
+            else
+            {
+                msettings.propagation_speed_mm_per_ms = default_propagation_speed_mm_per_ms;
+            }
+            if(mon.contains("wave_decay_ms"))
+            {
+                msettings.wave_decay_ms = mon["wave_decay_ms"].get<float>();
+            }
+            else
+            {
+                msettings.wave_decay_ms = default_wave_decay_ms;
+            }
+            if(mon.contains("wave_time_to_edge_sec"))
+            {
+                msettings.wave_time_to_edge_sec = mon["wave_time_to_edge_sec"].get<float>();
+            }
+            else
+            {
+                msettings.wave_time_to_edge_sec = default_wave_time_to_edge_sec;
+            }
+            if(mon.contains("falloff_curve_exponent"))
+            {
+                msettings.falloff_curve_exponent = mon["falloff_curve_exponent"].get<float>();
+            }
+            else
+            {
+                msettings.falloff_curve_exponent = default_falloff_curve_exponent;
+            }
 
             if(mon.contains("show_calibration_pattern"))
             {
                 msettings.show_calibration_pattern = mon["show_calibration_pattern"].get<bool>();
             }
-            if(mon.contains("show_screen_preview")) msettings.show_screen_preview = mon["show_screen_preview"].get<bool>();
-            
+            if(mon.contains("show_screen_preview"))
+            {
+                msettings.show_screen_preview = mon["show_screen_preview"].get<bool>();
+            }
+
             if(mon.contains("capture_zones") && mon["capture_zones"].is_array())
             {
                 msettings.capture_zones.clear();
@@ -360,49 +429,112 @@ void ScreenMirror::OnParameterChanged()
         ++it)
     {
         MonitorSettings& settings = it->second;
-        if(settings.group_box) settings.enabled = settings.group_box->isChecked();
-        
-        if(settings.scale_slider) settings.scale = std::clamp(settings.scale_slider->value() / 100.0f, 0.0f, 1.0f);
-        if(settings.scale_invert_check) settings.scale_inverted = settings.scale_invert_check->isChecked();
-        
-        if(settings.smoothing_time_slider) settings.smoothing_time_ms = (float)settings.smoothing_time_slider->value();
-        if(settings.brightness_slider) settings.brightness_multiplier = std::clamp(settings.brightness_slider->value() / 100.0f, 0.0f, 1.0f);
-        if(settings.brightness_threshold_slider) settings.brightness_threshold = (float)settings.brightness_threshold_slider->value();
+        if(settings.group_box)
+        {
+            settings.enabled = settings.group_box->isChecked();
+        }
+
+        if(settings.scale_slider)
+        {
+            settings.scale = std::clamp(settings.scale_slider->value() / 100.0f, 0.0f, 1.0f);
+        }
+        if(settings.scale_invert_check)
+        {
+            settings.scale_inverted = settings.scale_invert_check->isChecked();
+        }
+
+        if(settings.smoothing_time_slider)
+        {
+            settings.smoothing_time_ms = (float)settings.smoothing_time_slider->value();
+        }
+        if(settings.brightness_slider)
+        {
+            settings.brightness_multiplier = std::clamp(settings.brightness_slider->value() / 100.0f, 0.0f, 1.0f);
+        }
+        if(settings.brightness_threshold_slider)
+        {
+            settings.brightness_threshold = (float)settings.brightness_threshold_slider->value();
+        }
         if(settings.white_rolloff_slider)
+        {
             settings.white_rolloff =
                 std::clamp((float)settings.white_rolloff_slider->value() / 100.0f, 0.0f, kWhiteRolloffStoredMax);
-        if(settings.vibrance_slider) settings.vibrance = std::clamp((float)settings.vibrance_slider->value() / 100.0f, 0.0f, 2.0f);
+        }
+        if(settings.vibrance_slider)
+        {
+            settings.vibrance = std::clamp((float)settings.vibrance_slider->value() / 100.0f, 0.0f, 2.0f);
+        }
         if(settings.led_output_gain_r_slider)
+        {
             settings.led_output_gain_r =
                 std::clamp((float)settings.led_output_gain_r_slider->value() / 100.0f, 0.5f, 2.0f);
+        }
         if(settings.led_output_gain_g_slider)
+        {
             settings.led_output_gain_g =
                 std::clamp((float)settings.led_output_gain_g_slider->value() / 100.0f, 0.5f, 2.0f);
+        }
         if(settings.led_output_gain_b_slider)
+        {
             settings.led_output_gain_b =
                 std::clamp((float)settings.led_output_gain_b_slider->value() / 100.0f, 0.5f, 2.0f);
-        if(settings.black_bar_top_slider) settings.black_bar_top_percent = (float)settings.black_bar_top_slider->value();
-        if(settings.black_bar_bottom_slider) settings.black_bar_bottom_percent = (float)settings.black_bar_bottom_slider->value();
-        if(settings.black_bar_left_slider) settings.black_bar_left_percent = (float)settings.black_bar_left_slider->value();
-        if(settings.black_bar_right_slider) settings.black_bar_right_percent = (float)settings.black_bar_right_slider->value();
+        }
+        if(settings.black_bar_top_slider)
+        {
+            settings.black_bar_top_percent = (float)settings.black_bar_top_slider->value();
+        }
+        if(settings.black_bar_bottom_slider)
+        {
+            settings.black_bar_bottom_percent = (float)settings.black_bar_bottom_slider->value();
+        }
+        if(settings.black_bar_left_slider)
+        {
+            settings.black_bar_left_percent = (float)settings.black_bar_left_slider->value();
+        }
+        if(settings.black_bar_right_slider)
+        {
+            settings.black_bar_right_percent = (float)settings.black_bar_right_slider->value();
+        }
         if(settings.black_bar_link_vertical_check)
+        {
             settings.black_bar_link_vertical = settings.black_bar_link_vertical_check->isChecked();
+        }
         if(settings.black_bar_link_horizontal_check)
+        {
             settings.black_bar_link_horizontal = settings.black_bar_link_horizontal_check->isChecked();
-        
-        if(settings.softness_slider) settings.edge_softness = (float)settings.softness_slider->value();
-        if(settings.propagation_speed_slider) settings.propagation_speed_mm_per_ms = std::clamp((float)settings.propagation_speed_slider->value(), 0.0f, 100.0f);
-        if(settings.wave_decay_slider) settings.wave_decay_ms = (float)settings.wave_decay_slider->value();
+        }
+
+        if(settings.softness_slider)
+        {
+            settings.edge_softness = (float)settings.softness_slider->value();
+        }
+        if(settings.propagation_speed_slider)
+        {
+            settings.propagation_speed_mm_per_ms = std::clamp((float)settings.propagation_speed_slider->value(), 0.0f, 100.0f);
+        }
+        if(settings.wave_decay_slider)
+        {
+            settings.wave_decay_ms = (float)settings.wave_decay_slider->value();
+        }
         if(settings.wave_time_to_edge_spin)
         {
             settings.wave_time_to_edge_sec = (float)settings.wave_time_to_edge_spin->value();
         }
-        if(settings.falloff_curve_slider) settings.falloff_curve_exponent = std::clamp((float)settings.falloff_curve_slider->value() / 100.0f, 0.5f, 2.0f);
+        if(settings.falloff_curve_slider)
+        {
+            settings.falloff_curve_exponent = std::clamp((float)settings.falloff_curve_slider->value() / 100.0f, 0.5f, 2.0f);
+        }
 
         bool old_calibration_pattern = settings.show_calibration_pattern;
         bool old_screen_preview = settings.show_screen_preview;
-        if(settings.calibration_pattern_check) settings.show_calibration_pattern = settings.calibration_pattern_check->isChecked();
-        if(settings.screen_preview_check) settings.show_screen_preview = settings.screen_preview_check->isChecked();
+        if(settings.calibration_pattern_check)
+        {
+            settings.show_calibration_pattern = settings.calibration_pattern_check->isChecked();
+        }
+        if(settings.screen_preview_check)
+        {
+            settings.show_screen_preview = settings.screen_preview_check->isChecked();
+        }
         if(settings.show_calibration_pattern && settings.group_box && !settings.group_box->isChecked())
         {
             QSignalBlocker block(settings.group_box);

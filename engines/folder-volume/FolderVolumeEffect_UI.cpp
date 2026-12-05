@@ -74,9 +74,13 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
                 QString::fromStdString(spec_.class_name + "EffectSettings"));
             step_target = EffectUiRows::PanelLayout(effect_section);
             if(effect_body)
+            {
                 effect_body->addWidget(effect_section);
+            }
             else
+            {
                 layout->addWidget(effect_section);
+            }
         }
     }
 
@@ -255,7 +259,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         /* Frequency colour scroll — respect Speed stop and stratum speed_mul. */
         if(GetSpeed() == 0)
+        {
             return 0.0f;
+        }
         return time_sec * GetColorCycleHz() * speed_mul;
     }
     if(name == "progress_tau")
@@ -269,7 +275,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "freq_spin")
     {
         if(GetSpeed() == 0)
+        {
             return 0.0f;
+        }
         return time_sec * GetColorCycleHz() * speed_mul * 6.2831853f
             * (progress / std::fmax(0.0001f, CalculateProgress(time_sec)));
     }
@@ -435,12 +443,30 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return std::max(1.0f, GetEffectStripColormapRepeats());
     }
-    if(name == "room_ymin") return room_ymin;
-    if(name == "room_ymax") return room_ymax;
-    if(name == "room_xmin") return room_xmin;
-    if(name == "room_xmax") return room_xmax;
-    if(name == "room_zmin") return room_zmin;
-    if(name == "room_zmax") return room_zmax;
+    if(name == "room_ymin")
+    {
+        return room_ymin;
+    }
+    if(name == "room_ymax")
+    {
+        return room_ymax;
+    }
+    if(name == "room_xmin")
+    {
+        return room_xmin;
+    }
+    if(name == "room_xmax")
+    {
+        return room_xmax;
+    }
+    if(name == "room_zmin")
+    {
+        return room_zmin;
+    }
+    if(name == "room_zmax")
+    {
+        return room_zmax;
+    }
     if(name == "cone_clock")
     {
         const float rate = std::max(0.2f, SliderRaw("cone_spot_motion") / 100.0f);
@@ -459,7 +485,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         int mask = GetSurfaceMask();
         if(mask == 0)
+        {
             mask = 1;
+        }
         return (float)mask;
     }
     if(name == "shell_sigma")
@@ -479,7 +507,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         const int style = ComboIndex("style");
         if(style > 0)
+        {
             return 0.0f;
+        }
         return (float)std::clamp(ComboIndex("motion"), 0, 6);
     }
     if(name == "sa_h_pct")
@@ -662,7 +692,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "size_audio")
     {
         if(spec_.class_name == "AudioPaintBrush")
+        {
             return std::clamp(GetNormalizedSize(), 0.35f, 2.5f);
+        }
         return std::max(0.35f, GetNormalizedSize());
     }
     if(name == "audio_wave_freq")

@@ -46,21 +46,51 @@ bool ReadEntry(const filesystem::path& file, const QString& section, Entry* out)
             }
             const QString key = line.left(colon).trimmed();
             const QString val = line.mid(colon + 1).trimmed();
-            if(key == QStringLiteral("name")) out->name = val;
-            else if(key == QStringLiteral("description")) out->description = val;
+            if(key == QStringLiteral("name"))
+            {
+                out->name = val;
+            }
+            else if(key == QStringLiteral("description"))
+            {
+                out->description = val;
+            }
             else if(key == QStringLiteral("knobs"))
             {
                 const QStringList parts = val.split(' ', Qt::SkipEmptyParts);
                 for(const QString& knob : parts)
                 {
-                    if(knob == QStringLiteral("color_to")) out->knob_color_to = true;
-                    else if(knob == QStringLiteral("direction")) out->knob_direction = true;
-                    else if(knob == QStringLiteral("speed")) out->knob_speed = true;
-                    else if(knob == QStringLiteral("period")) out->knob_period = true;
-                    else if(knob == QStringLiteral("pulse")) out->knob_pulse = true;
-                    else if(knob == QStringLiteral("min_intensity")) out->knob_min_intensity = true;
-                    else if(knob == QStringLiteral("media_path")) out->knob_media_path = true;
-                    else if(knob == QStringLiteral("media_text")) out->knob_media_text = true;
+                    if(knob == QStringLiteral("color_to"))
+                    {
+                        out->knob_color_to = true;
+                    }
+                    else if(knob == QStringLiteral("direction"))
+                    {
+                        out->knob_direction = true;
+                    }
+                    else if(knob == QStringLiteral("speed"))
+                    {
+                        out->knob_speed = true;
+                    }
+                    else if(knob == QStringLiteral("period"))
+                    {
+                        out->knob_period = true;
+                    }
+                    else if(knob == QStringLiteral("pulse"))
+                    {
+                        out->knob_pulse = true;
+                    }
+                    else if(knob == QStringLiteral("min_intensity"))
+                    {
+                        out->knob_min_intensity = true;
+                    }
+                    else if(knob == QStringLiteral("media_path"))
+                    {
+                        out->knob_media_path = true;
+                    }
+                    else if(knob == QStringLiteral("media_text"))
+                    {
+                        out->knob_media_text = true;
+                    }
                 }
             }
             else if(key == QStringLiteral("icon"))

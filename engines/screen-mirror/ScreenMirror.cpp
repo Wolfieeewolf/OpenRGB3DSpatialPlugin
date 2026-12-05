@@ -308,7 +308,10 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
     {
         DisplayPlane3D* plane = planes[plane_index];
-        if(!plane) continue;
+        if(!plane)
+        {
+            continue;
+        }
 
         std::string plane_name = plane->GetName();
 
@@ -524,7 +527,10 @@ void ScreenMirror::CreateMonitorSettingsUI(DisplayPlane3D* plane, MonitorSetting
 
 void ScreenMirror::RefreshMonitorStatus()
 {
-    if(!monitor_status_label) return;
+    if(!monitor_status_label)
+    {
+        return;
+    }
 
     std::vector<DisplayPlane3D*> planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
     int total_count = 0;
@@ -533,8 +539,11 @@ void ScreenMirror::RefreshMonitorStatus()
     for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
     {
         DisplayPlane3D* plane = planes[plane_index];
-        if(!plane) continue;
-        
+        if(!plane)
+        {
+            continue;
+        }
+
         total_count++;
         bool has_capture_source = !plane->GetCaptureSourceId().empty();
         if(has_capture_source)
@@ -578,7 +587,10 @@ void ScreenMirror::RefreshMonitorStatus()
             SetEffectSliderEnabled(settings.led_output_gain_r_slider, has_capture_source);
             SetEffectSliderEnabled(settings.led_output_gain_g_slider, has_capture_source);
             SetEffectSliderEnabled(settings.led_output_gain_b_slider, has_capture_source);
-            if(settings.scale_invert_check) settings.scale_invert_check->setEnabled(has_capture_source);
+            if(settings.scale_invert_check)
+            {
+                settings.scale_invert_check->setEnabled(has_capture_source);
+            }
             SetEffectSliderEnabled(settings.smoothing_time_slider, has_capture_source);
             SetEffectSliderEnabled(settings.brightness_slider, has_capture_source);
             SetEffectSliderEnabled(settings.brightness_threshold_slider, has_capture_source);
@@ -586,15 +598,27 @@ void ScreenMirror::RefreshMonitorStatus()
             SetEffectSliderEnabled(settings.black_bar_bottom_slider, has_capture_source);
             SetEffectSliderEnabled(settings.black_bar_left_slider, has_capture_source);
             SetEffectSliderEnabled(settings.black_bar_right_slider, has_capture_source);
-            if(settings.black_bar_link_vertical_check) settings.black_bar_link_vertical_check->setEnabled(has_capture_source);
-            if(settings.black_bar_link_horizontal_check) settings.black_bar_link_horizontal_check->setEnabled(has_capture_source);
+            if(settings.black_bar_link_vertical_check)
+            {
+                settings.black_bar_link_vertical_check->setEnabled(has_capture_source);
+            }
+            if(settings.black_bar_link_horizontal_check)
+            {
+                settings.black_bar_link_horizontal_check->setEnabled(has_capture_source);
+            }
             SetEffectSliderEnabled(settings.softness_slider, has_capture_source);
             SetEffectSliderEnabled(settings.propagation_speed_slider, has_capture_source);
             SetEffectSliderEnabled(settings.wave_decay_slider, has_capture_source);
             SetEffectDoubleSpinEnabled(settings.wave_time_to_edge_spin, has_capture_source);
             SetEffectSliderEnabled(settings.falloff_curve_slider, has_capture_source);
-            if(settings.calibration_pattern_check) settings.calibration_pattern_check->setEnabled(true);
-            if(settings.screen_preview_check) settings.screen_preview_check->setEnabled(has_capture_source);
+            if(settings.calibration_pattern_check)
+            {
+                settings.calibration_pattern_check->setEnabled(true);
+            }
+            if(settings.screen_preview_check)
+            {
+                settings.screen_preview_check->setEnabled(has_capture_source);
+            }
             if(settings.capture_zones_widget)
             {
                 settings.capture_zones_widget->setEnabled(has_capture_source);
@@ -602,12 +626,17 @@ void ScreenMirror::RefreshMonitorStatus()
                 settings.capture_zones_widget->SetCaptureZones(&settings.capture_zones);
             }
             if(settings.add_zone_button)
+            {
                 settings.add_zone_button->setEnabled(has_capture_source);
+            }
             if(settings.remove_zone_button)
+            {
                 settings.remove_zone_button->setEnabled(has_capture_source);
+            }
             if(settings.capture_zones_widget)
+            {
                 settings.capture_zones_widget->syncZoneButtonStates();
-            
+            }
         }
     }
 
@@ -636,9 +665,15 @@ void ScreenMirror::RefreshMonitorStatus()
         for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
         {
             DisplayPlane3D* plane = planes[plane_index];
-            if(!plane) continue;
+            if(!plane)
+            {
+                continue;
+            }
             const std::string sid = plane->GetCaptureSourceId();
-            if(sid.empty()) continue;
+            if(sid.empty())
+            {
+                continue;
+            }
             std::shared_ptr<CapturedFrame> fr = cap.GetLatestFrame(sid);
             if(fr && fr->valid && fr->width > 0 && fr->height > 0)
             {
