@@ -872,7 +872,10 @@ void LEDViewport3D::destroyViewportGlResources()
         }
     }
     scene_prop_mesh_gpu_.clear();
-    gizmo_lines_batch_.Destroy();
+    for(MeshBatch& batch : gizmo_line_batches_)
+    {
+        batch.Destroy();
+    }
     gizmo_tris_batch_.Destroy();
     room_boundary_cached_max_x_ = -1.0f;
     room_boundary_cached_max_y_ = -1.0f;
@@ -929,7 +932,10 @@ void LEDViewport3D::abandonViewportGlHandles()
         }
     }
     scene_prop_mesh_gpu_.clear();
-    gizmo_lines_batch_.Abandon();
+    for(MeshBatch& batch : gizmo_line_batches_)
+    {
+        batch.Abandon();
+    }
     gizmo_tris_batch_.Abandon();
     room_boundary_cached_max_x_ = -1.0f;
     room_boundary_cached_max_y_ = -1.0f;

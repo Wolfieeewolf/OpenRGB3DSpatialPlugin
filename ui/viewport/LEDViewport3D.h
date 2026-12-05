@@ -246,7 +246,7 @@ private:
     void DrawReferencePoints();
     void DrawEffectVolume();
     void drawGizmo();
-    void drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model);
+    void drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model, bool has_tris);
     /** Longest half-extent of the active gizmo target in grid units (0 = screen-constant). */
     float selectedObjectGizmoRadius() const;
     void syncGizmoScreenScale();
@@ -483,7 +483,7 @@ private:
         unsigned int version = 0;
     };
     std::map<int, ScenePropMeshGpu> scene_prop_mesh_gpu_; /* imported models, one GPU buffer each */
-    MeshBatch gizmo_lines_batch_;
+    std::vector<MeshBatch> gizmo_line_batches_; /* one per line width in the gizmo mesh */
     MeshBatch gizmo_tris_batch_;
     MeshBatch effect_volume_lines_batch_;
     float     room_boundary_cached_max_x_ = -1.0f;

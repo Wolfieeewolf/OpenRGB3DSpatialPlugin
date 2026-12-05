@@ -15,9 +15,10 @@ GlProgram::~GlProgram()
 }
 
 GlProgram::GlProgram(GlProgram&& other) noexcept
-    : program_(other.program_)
+    : program_(other.program_), locations_(std::move(other.locations_))
 {
     other.program_ = nullptr;
+    other.locations_.clear();
 }
 
 GlProgram& GlProgram::operator=(GlProgram&& other) noexcept
@@ -26,7 +27,9 @@ GlProgram& GlProgram::operator=(GlProgram&& other) noexcept
     {
         Destroy();
         program_ = other.program_;
+        locations_ = std::move(other.locations_);
         other.program_ = nullptr;
+        other.locations_.clear();
     }
     return *this;
 }
@@ -79,6 +82,23 @@ void GlProgram::Destroy()
 {
     delete program_;
     program_ = nullptr;
+    locations_.clear();
+}
+
+int GlProgram::Location(const char* name) const
+{
+    if(!program_ || !name)
+    {
+        return -1;
+    }
+    const auto found = locations_.find(name);
+    if(found != locations_.end())
+    {
+        return found->second;
+    }
+    const int loc = program_->uniformLocation(name);
+    locations_.emplace(name, loc);
+    return loc;
 }
 
 bool GlProgram::IsValid() const
@@ -108,7 +128,7 @@ void GlProgram::SetUniformMat4(const char* name, const float* column_major_16) c
     {
         return;
     }
-    const int loc = program_->uniformLocation(name);
+    const int loc = Location(name);
     if(loc < 0)
     {
         return;
@@ -126,7 +146,7 @@ void GlProgram::SetUniformMat3(const char* name, const float* column_major_9) co
     {
         return;
     }
-    const int loc = program_->uniformLocation(name);
+    const int loc = Location(name);
     if(loc < 0)
     {
         return;
@@ -142,7 +162,7 @@ void GlProgram::SetUniform3f(const char* name, float x, float y, float z) const
     {
         return;
     }
-    const int loc = program_->uniformLocation(name);
+    const int loc = Location(name);
     if(loc < 0)
     {
         return;
@@ -156,7 +176,7 @@ void GlProgram::SetUniform1i(const char* name, int value) const
     {
         return;
     }
-    const int loc = program_->uniformLocation(name);
+    const int loc = Location(name);
     if(loc < 0)
     {
         return;
@@ -170,7 +190,7 @@ void GlProgram::SetUniform1f(const char* name, float value) const
     {
         return;
     }
-    const int loc = program_->uniformLocation(name);
+    const int loc = Location(name);
     if(loc < 0)
     {
         return;

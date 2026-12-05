@@ -304,6 +304,14 @@ public:
     std::vector<ReactiveOriginEvent> edge_frame;
     std::unordered_map<uint64_t, DownKey> down;
     std::vector<ReactiveLedSample> samples;
+    /* Key / button -> LED it lights (found by name, which compares strings over every LED), kept
+       until the layout snapshot changes. Misses are kept too (found = false). Under mutex. */
+    struct ResolvedHit
+    {
+        bool found = false;
+        OriginHit hit{};
+    };
+    mutable std::unordered_map<uint64_t, ResolvedHit> resolved;
     std::atomic<unsigned long long> last_press_ms{0};
     std::atomic<uint32_t> last_press_vk{0};
     std::atomic<uint32_t> last_press_vidpid{0};
@@ -712,6 +720,7 @@ public:
         edge_frame_valid = false;
         down.clear();
         samples.clear();
+        resolved.clear();
         last_press_ms.store(0);
         last_press_vk.store(0);
         last_press_vidpid.store(0);
@@ -791,6 +800,26 @@ public:
         {
             return false;
         }
+        const uint64_t cache_key = (uint64_t)packed | ((uint64_t)vid << 32) | ((uint64_t)pid << 48);
+        const auto cached = resolved.find(cache_key);
+        if(cached != resolved.end())
+        {
+            *out = cached->second.hit;
+            return cached->second.found;
+        }
+        if(resolved.size() >= 4096)
+        {
+            resolved.clear(); /* many devices / keys over a long session: start again */
+        }
+        ResolvedHit entry{};
+        entry.found = ResolvePackedByName(packed, vid, pid, &entry.hit);
+        resolved.emplace(cache_key, entry);
+        *out = entry.hit;
+        return entry.found;
+    }
+
+    bool ResolvePackedByName(uint32_t packed, uint16_t vid, uint16_t pid, OriginHit* out) const
+    {
         const ReactiveSourceKind kind = UnpackKind(packed);
         const uint32_t payload = UnpackPayload(packed);
         const ReactiveLedSample* hit = nullptr;
@@ -1229,6 +1258,7 @@ void ReactiveInputManager::SetLayoutSnapshot(std::vector<ReactiveLedSample> samp
     }
     QMutexLocker lock(&impl_->mutex);
     impl_->samples = std::move(samples);
+    impl_->resolved.clear();
 }
 
 void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,

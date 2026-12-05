@@ -5,6 +5,9 @@
 
 #include <QString>
 
+#include <string>
+#include <unordered_map>
+
 class QOpenGLShaderProgram;
 
 /** Thin GLSL program wrapper (column-major uniforms, layout-location attrs). */
@@ -35,7 +38,12 @@ public:
     unsigned int Id() const;
 
 private:
+    /* Uniform location by name: looked up in the driver once per program, then from here
+       (the 3D view sets several hundred uniforms per redraw). */
+    int Location(const char* name) const;
+
     QOpenGLShaderProgram* program_ = nullptr;
+    mutable std::unordered_map<std::string, int> locations_;
 };
 
 #endif

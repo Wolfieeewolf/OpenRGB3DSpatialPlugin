@@ -300,28 +300,21 @@ void LEDViewport3D::syncGizmoScreenScale()
     gizmo.SetScreenScale(depth, ViewportGLFormat::kDefaultFovyDegrees);
 }
 
-void LEDViewport3D::drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model)
+/* Draws the batches drawGizmo uploaded (same order and widths as the mesh). */
+void LEDViewport3D::drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model, bool has_tris)
 {
-    if(!mesh.triangle_interleaved.empty() && (mesh.triangle_interleaved.size() % 6) == 0)
+    if(has_tris)
     {
-        const size_t vert_count = mesh.triangle_interleaved.size() / 6;
-        gizmo_tris_batch_.Upload(MeshBatch::Layout::PosColor,
-                                 mesh.triangle_interleaved.data(),
-                                 vert_count);
         drawUnlitBatch(gizmo_tris_batch_, MeshBatch::Primitive::Triangles, 1.0f, 1.0f, &model);
     }
-
-    for(const GizmoDrawMesh::LineBatch& line_batch : mesh.line_batches)
+    for(size_t i = 0; i < mesh.line_batches.size() && i < gizmo_line_batches_.size(); i++)
     {
+        const GizmoDrawMesh::LineBatch& line_batch = mesh.line_batches[i];
         if(line_batch.interleaved.empty() || (line_batch.interleaved.size() % 6) != 0)
         {
             continue;
         }
-        const size_t vert_count = line_batch.interleaved.size() / 6;
-        gizmo_lines_batch_.Upload(MeshBatch::Layout::PosColor,
-                                  line_batch.interleaved.data(),
-                                  vert_count);
-        drawUnlitBatch(gizmo_lines_batch_, MeshBatch::Primitive::Lines, line_batch.width, 1.0f, &model);
+        drawUnlitBatch(gizmo_line_batches_[i], MeshBatch::Primitive::Lines, line_batch.width, 1.0f, &model);
     }
 }
 
@@ -345,6 +338,30 @@ void LEDViewport3D::drawGizmo()
     gizmo.GetPosition(gx, gy, gz);
     const ViewportMat4 model = ViewportMath::Translation(gx, gy, gz);
 
+    /* Upload once; both passes below draw the same buffers. */
+    const bool has_tris = !mesh.triangle_interleaved.empty() && (mesh.triangle_interleaved.size() % 6) == 0;
+    if(has_tris)
+    {
+        gizmo_tris_batch_.Upload(MeshBatch::Layout::PosColor,
+                                 mesh.triangle_interleaved.data(),
+                                 mesh.triangle_interleaved.size() / 6);
+    }
+    if(gizmo_line_batches_.size() < mesh.line_batches.size())
+    {
+        gizmo_line_batches_.resize(mesh.line_batches.size());
+    }
+    for(size_t i = 0; i < mesh.line_batches.size(); i++)
+    {
+        const GizmoDrawMesh::LineBatch& line_batch = mesh.line_batches[i];
+        if(line_batch.interleaved.empty() || (line_batch.interleaved.size() % 6) != 0)
+        {
+            continue;
+        }
+        gizmo_line_batches_[i].Upload(MeshBatch::Layout::PosColor,
+                                      line_batch.interleaved.data(),
+                                      line_batch.interleaved.size() / 6);
+    }
+
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -352,11 +369,11 @@ void LEDViewport3D::drawGizmo()
     /* Pass 1: depth-tested, no depth write (under overlay). */
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
-    drawGizmoMeshPass(mesh, model);
+    drawGizmoMeshPass(mesh, model, has_tris);
 
     /* Pass 2: overlay without depth so handles stay visible. */
     glDisable(GL_DEPTH_TEST);
-    drawGizmoMeshPass(mesh, model);
+    drawGizmoMeshPass(mesh, model, has_tris);
 
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
