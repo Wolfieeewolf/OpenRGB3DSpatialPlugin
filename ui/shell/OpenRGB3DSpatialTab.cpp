@@ -145,6 +145,55 @@ static void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, 
     }
 }
 
+/* The card look everywhere (Documentation/UI-Cards.md): titled boxes in the side columns become
+   tiles, the Setup tabs get the flat tab bar, and captions / help text follow the card rules.
+   Safe to run again; panels that build boxes later are picked up the next time. */
+void OpenRGB3DSpatialTab::ApplyCardStyle()
+{
+    if(!ui)
+    {
+        return;
+    }
+    if(ui->settingsTabs)
+    {
+        PluginTabWidgetAccess::Adopt(ui->settingsTabs);
+        /* Each page is one big titled box in a scroll area: the tab already names it. */
+        for(QScrollArea* scroll : ui->settingsTabs->findChildren<QScrollArea*>())
+        {
+            if(QGroupBox* page = qobject_cast<QGroupBox*>(scroll->widget()))
+            {
+                if(!page->isCheckable())
+                {
+                    page->setTitle(QString());
+                    page->setFlat(true);
+                }
+            }
+        }
+    }
+    for(QWidget* root : {static_cast<QWidget*>(ui->leftModeTabs), static_cast<QWidget*>(ui->settingsTabs)})
+    {
+        if(root)
+        {
+            PluginCardSection::TileGroupBoxes(root);
+            PluginCardSection::TidyPanel(root);
+        }
+    }
+    if(!card_style_timer_)
+    {
+        /* Setup panels swap their editors (scene object, Object Creator): tidy what appears. */
+        card_style_timer_ = new QTimer(this);
+        card_style_timer_->setInterval(1000);
+        connect(card_style_timer_, &QTimer::timeout, this, [this]() {
+            if(isVisible() && ui && ui->settingsTabs && ui->settingsTabs->isVisible())
+            {
+                PluginCardSection::TileGroupBoxes(ui->settingsTabs);
+                PluginCardSection::TidyPanel(ui->settingsTabs);
+            }
+        });
+        card_style_timer_->start();
+    }
+}
+
 OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget *parent) :
     QWidget(parent),
     resource_manager(rm)
@@ -160,11 +209,12 @@ OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget 
     setStyle(new SpatialTooltipProxy(base_style));
 
     bindUiPanels();
+    ApplyCardStyle();
     PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
     LoadDefaultLedSpacingFromSettings();
     LoadDevices();
 
-    QTimer::singleShot(0, this, [this]() { RunDeferredStartupTasks(); });
+    QTimer::singleShot(0, this, [this]() { RunDeferredStartupTasks(); ApplyCardStyle(); });
 
     effect_timer = new QTimer(this);
     /* PreciseTimer so FPS 30–120 actually ticks; CoarseTimer coalesces (~15 ms) and feels stuck. */

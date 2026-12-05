@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "PluginCardSection.h"
 #include "CustomControllerDialog.h"
 #include "CustomControllerDialog_Internal.h"
 #include "CustomControllerClipboard.h"
@@ -164,6 +165,7 @@ void CustomControllerDialog::SetupUI()
 
     ui = new Ui::CustomControllerDialog;
     ui->setupUi(this);
+    PluginCardSection::ApplyCardStyleOnShow(this);
 
     PluginUiApplyBoldLabel(ui->titleLabel);
     summary_label = ui->summaryLabel;

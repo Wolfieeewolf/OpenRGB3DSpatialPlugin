@@ -373,6 +373,7 @@ private:
     /** Rebuilds the card's tabs from the tiles the effect shows (PluginCardSection::tab()),
         plus Placement, and shows the chosen tab's tiles. */
     void RefreshLayerTabs();
+    void ApplyCardStyle();
     void ApplyLayerTab();
     /** Placement section <-> the selected layer's volume (room cm). */
     void RefreshPlacement();
@@ -597,6 +598,7 @@ private:
     class PluginCardSection*    anchor_tile_ = nullptr;     /* zone / anchor / bounds rows */
     QWidget*                    layer_content_ = nullptr;   /* effect controls + audio input */
     QString                     layer_tab_choice_;
+    QTimer*                     card_style_timer_ = nullptr;
     QComboBox*                  stack_effect_blend_combo = nullptr;
     QWidget*                    stack_blend_container = nullptr;
 

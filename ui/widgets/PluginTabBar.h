@@ -4,7 +4,9 @@
 #include "PluginTheme.h"
 
 #include <QPainter>
+#include <QSignalBlocker>
 #include <QTabBar>
+#include <QTabWidget>
 
 /** Flat text tabs for a card (Documentation/UI-Cards.md): the chosen tab in bold with an
     accent line under it, the others muted, over one hairline. Painted from the host palette;
@@ -72,4 +74,40 @@ protected:
 private:
     static constexpr int kPad = 10;
     static constexpr int kHeight = 30;
+};
+
+/** Gives an existing QTabWidget (e.g. from a .ui form) the flat PluginTabBar. Pages, titles,
+    tooltips and the current page are kept; the widget's signals are blocked while swapping. */
+class PluginTabWidgetAccess : public QTabWidget
+{
+public:
+    static void Adopt(QTabWidget* tabs)
+    {
+        if(!tabs || dynamic_cast<PluginTabBar*>(tabs->tabBar()))
+        {
+            return;
+        }
+        struct Page { QWidget* widget; QString text; QString tip; QIcon icon; bool enabled; };
+        QList<Page> pages;
+        const int current = tabs->currentIndex();
+        QSignalBlocker block(tabs);
+        for(int i = 0; i < tabs->count(); ++i)
+        {
+            pages.push_back({tabs->widget(i), tabs->tabText(i), tabs->tabToolTip(i), tabs->tabIcon(i),
+                             tabs->isTabEnabled(i)});
+        }
+        while(tabs->count() > 0)
+        {
+            tabs->removeTab(0);
+        }
+        static_cast<PluginTabWidgetAccess*>(tabs)->setTabBar(new PluginTabBar(tabs));
+        for(const Page& page : pages)
+        {
+            const int i = tabs->addTab(page.widget, page.icon, page.text);
+            tabs->setTabToolTip(i, page.tip);
+            tabs->setTabEnabled(i, page.enabled);
+        }
+        tabs->setDocumentMode(true);
+        tabs->setCurrentIndex(current);
+    }
 };

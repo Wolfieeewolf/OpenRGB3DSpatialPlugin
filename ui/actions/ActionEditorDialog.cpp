@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "PluginCardSection.h"
 #include "ActionEditorDialog.h"
 #include "ActionCatalog.h"
 #include "ActionCurveBar.h"
@@ -72,6 +73,7 @@ ActionEditorDialog::ActionEditorDialog(OpenRGB3DSpatialTab* tab, QWidget* parent
     , tab_(tab)
 {
     setWindowTitle(QStringLiteral("Action Editor"));
+    PluginCardSection::ApplyCardStyleOnShow(this);
     setWindowFlags(windowFlags() | Qt::Window | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
     setSizeGripEnabled(true);
     setAttribute(Qt::WA_DeleteOnClose, false);

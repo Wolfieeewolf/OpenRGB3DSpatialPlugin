@@ -1,7 +1,18 @@
 # UI cards
 
-How the plugin's panels are laid out and drawn. This is being rolled out tab by tab, starting with the
-Effects tab; panels that haven't moved over yet still use the older layout.
+How the plugin's panels are laid out and drawn. The Effects tab is built from cards directly; the
+rest of the plugin gets the same look through shared helpers:
+
+- `PluginCardSection::TileGroupBoxes` turns every titled group box in the Setup columns and dialogs
+  into a tile (checkable boxes, and any with the `pluginNoTile` property, stay as they are). Hiding
+  the box hides its tile.
+- `PluginCardSection::TidyPanel` puts captions on the left without a colon and moves a muted help
+  paragraph at the top of a tile into its (i).
+- `PluginTabWidgetAccess::Adopt` gives a `QTabWidget` from a .ui form the flat tabs.
+- `PluginCardSection::ApplyCardStyleOnShow` runs all three on a dialog when it first opens
+  (Custom controller, Scene prop, Action editor). `OpenRGB3DSpatialTab::ApplyCardStyle` runs them on
+  the Run / Setup columns and the Setup tabs, and again each second on the Setup tabs so editors
+  that appear later are covered.
 
 ## Rules
 

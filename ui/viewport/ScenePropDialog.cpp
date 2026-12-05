@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "PluginCardSection.h"
 #include "ScenePropDialog.h"
 
 #include "EffectSliderPromote.h"
@@ -80,6 +81,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Scene Prop"));
+    PluginCardSection::ApplyCardStyleOnShow(this);
     setMinimumSize(560, 400);
     resize(640, 460);
 

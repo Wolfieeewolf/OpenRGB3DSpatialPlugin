@@ -21,6 +21,15 @@ public:
     /** Puts an existing titled group box (from a .ui form) inside a section with that title,
         in the same place in its layout; the box becomes flat and untitled. */
     static PluginCardSection* WrapGroupBox(QGroupBox* box, const QString& title, bool expanded);
+    /** Every titled, non-checkable group box under root becomes a tile (WrapGroupBox). Safe to
+        run again: wrapped boxes have no title left. Set property "pluginNoTile" to keep a box. */
+    static void TileGroupBoxes(QWidget* root);
+    /** Card rules for panels built the older way: captions on the left without a colon, and a
+        muted paragraph at the top of a tile becomes that tile's (i) help. Safe to run again. */
+    static void TidyPanel(QWidget* root);
+    /** For a dialog: when it is first shown, its tab widgets get the flat tabs, its titled boxes
+        become tiles and TidyPanel runs. */
+    static void ApplyCardStyleOnShow(QWidget* dialog);
 
     QVBoxLayout* body() const { return body_; }
 
@@ -56,6 +65,7 @@ signals:
     void resetRequested();
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(class QPaintEvent* event) override;
     bool event(QEvent* event) override;
 

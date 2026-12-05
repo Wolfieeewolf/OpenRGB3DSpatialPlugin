@@ -2,10 +2,14 @@
 
 #include "PluginCardSection.h"
 #include "PluginTheme.h"
+#include "PluginTabBar.h"
 
 #include <QEnterEvent>
 #include <algorithm>
 #include <QGroupBox>
+#include <QLabel>
+#include <QGridLayout>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLayout>
 #include <QPainter>
@@ -17,6 +21,22 @@ namespace
 constexpr int kTileInset = 10;   /* left / right padding inside a tile */
 constexpr qreal kTileRadius = PluginTheme::kTileRadius;
 constexpr int kTileGap = 6;      /* space under a tile, so tiles never touch */
+
+/* Card rules for panels built the older way: captions on the left without a colon, and a muted
+   paragraph at the top of a tile becomes that tile's (i) help. Safe to run again. */
+void TidyCaption(QLabel* label)
+{
+    if(!label)
+    {
+        return;
+    }
+    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    const QString text = label->text();
+    if(text.endsWith(QLatin1Char(':')) && !text.contains(QLatin1Char('<')))
+    {
+        label->setText(text.left(text.size() - 1).trimmed());
+    }
+}
 }
 
 /* The header row: painted (title, dot, summary), with Reset at its right end while hovered. */
@@ -140,12 +160,25 @@ PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString
         return nullptr;
     }
     QWidget* parent = box->parentWidget();
+    if(!parent || !parent->layout())
+    {
+        return nullptr;
+    }
     PluginCardSection* section = new PluginCardSection(title.isEmpty() ? box->title() : title, parent);
     section->setHeaderToolTip(box->toolTip());
-    if(parent && parent->layout())
+    QLayoutItem* old = parent->layout()->replaceWidget(box, section);
+    if(!old)
     {
-        delete parent->layout()->replaceWidget(box, section);
+        delete section;
+        return nullptr;
     }
+    delete old;
+    if(box->isHidden() && box->testAttribute(Qt::WA_WState_ExplicitShowHide))
+    {
+        section->setVisible(false);   /* the box was hidden on purpose */
+    }
+    /* Code that hides or shows the box now hides or shows the whole tile. */
+    box->installEventFilter(section);
     box->setTitle(QString());
     box->setFlat(true);
     box->setToolTip(QString());
@@ -168,6 +201,138 @@ void PluginCardSection::SetTabFor(QWidget* inside, const QString& tab)
             return;
         }
     }
+}
+
+void PluginCardSection::TidyPanel(QWidget* root)
+{
+    if(!root)
+    {
+        return;
+    }
+    for(QFormLayout* form : root->findChildren<QFormLayout*>())
+    {
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        for(int row = 0; row < form->rowCount(); ++row)
+        {
+            if(QLayoutItem* item = form->itemAt(row, QFormLayout::LabelRole))
+            {
+                TidyCaption(qobject_cast<QLabel*>(item->widget()));
+            }
+        }
+    }
+    for(QGridLayout* grid : root->findChildren<QGridLayout*>())
+    {
+        for(int i = 0; i < grid->count(); ++i)
+        {
+            int row = 0, col = 0, rs = 0, cs = 0;
+            grid->getItemPosition(i, &row, &col, &rs, &cs);
+            if(col == 0 && cs == 1 && grid->itemAt(i))
+            {
+                TidyCaption(qobject_cast<QLabel*>(grid->itemAt(i)->widget()));
+            }
+        }
+    }
+    for(QLabel* label : root->findChildren<QLabel*>(QStringLiteral("captionLabel")))
+    {
+        TidyCaption(label);
+    }
+    for(QLabel* label : root->findChildren<QLabel*>())
+    {
+        if(!label->property("pluginMuted").toBool() || !label->wordWrap() || label->text().isEmpty()
+           || label->property("pluginHelpMoved").toBool() || label->isHidden())
+        {
+            continue;
+        }
+        QWidget* parent = label->parentWidget();
+        if(!parent || !parent->layout() || parent->layout()->indexOf(label) != 0)
+        {
+            continue;
+        }
+        PluginCardSection* tile = nullptr;
+        for(QWidget* w = parent; w && w != root; w = w->parentWidget())
+        {
+            if(PluginCardSection* section = qobject_cast<PluginCardSection*>(w))
+            {
+                if(!section->isFlat())
+                {
+                    tile = section;
+                    break;
+                }
+            }
+        }
+        if(tile)
+        {
+            tile->addHelp(label->text());
+            label->setProperty("pluginHelpMoved", true);
+            label->hide();
+        }
+    }
+}
+
+void PluginCardSection::TileGroupBoxes(QWidget* root)
+{
+    if(!root)
+    {
+        return;
+    }
+    for(QGroupBox* box : root->findChildren<QGroupBox*>())
+    {
+        /* Checkable boxes keep their title checkbox; untitled ones are already wrapped or plain. */
+        if(box->title().isEmpty() || box->isCheckable() || box->property("pluginNoTile").toBool())
+        {
+            continue;
+        }
+        WrapGroupBox(box, QString(), true);
+    }
+}
+
+namespace
+{
+class CardStyleOnShow : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if(event->type() == QEvent::Show)
+        {
+            QWidget* dialog = qobject_cast<QWidget*>(watched);
+            for(QTabWidget* tabs : dialog->findChildren<QTabWidget*>())
+            {
+                if(tabs->tabBar()->isVisible() || tabs->tabBar()->isVisibleTo(tabs))
+                {
+                    PluginTabWidgetAccess::Adopt(tabs);
+                }
+            }
+            PluginCardSection::TileGroupBoxes(dialog);
+            PluginCardSection::TidyPanel(dialog);
+        }
+        return false;
+    }
+};
+}
+
+void PluginCardSection::ApplyCardStyleOnShow(QWidget* dialog)
+{
+    if(dialog)
+    {
+        dialog->installEventFilter(new CardStyleOnShow(dialog));
+    }
+}
+
+bool PluginCardSection::eventFilter(QObject* watched, QEvent* event)
+{
+    if(event->type() == QEvent::HideToParent && watched->parent() == body_host_)
+    {
+        setVisible(false);
+    }
+    else if(event->type() == QEvent::ShowToParent && watched->parent() == body_host_)
+    {
+        setVisible(true);
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 bool PluginCardSection::isTile() const
