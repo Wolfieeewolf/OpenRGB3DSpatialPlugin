@@ -366,5 +366,21 @@ void LEDViewport3D::showGizmoModeFeedback()
 {
     gizmo_mode_feedback_timer_.start(1200);
     update();
+    emit GizmoModeChanged((int)gizmo.GetMode());
+}
+
+void LEDViewport3D::SetGizmoMode(int mode)
+{
+    if(mode < GIZMO_MODE_MOVE || mode > GIZMO_MODE_FREEROAM || (int)gizmo.GetMode() == mode)
+    {
+        return;
+    }
+    gizmo.SetMode((GizmoMode)mode);
+    showGizmoModeFeedback();
+}
+
+int LEDViewport3D::GizmoModeValue() const
+{
+    return (int)gizmo.GetMode();
 }
 

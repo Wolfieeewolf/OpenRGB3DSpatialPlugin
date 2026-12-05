@@ -81,6 +81,8 @@
 #include <QDesktopServices>
 #include <QTabBar>
 #include "PluginTabBar.h"
+#include "Gizmo3D.h"
+#include <QFormLayout>
 #include "PluginCardSection.h"
 #include <QTimer>
 #include <QUrl>
@@ -663,6 +665,35 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         ui->detailContentLayout->insertWidget(at, layer_card_);
         /* Placement replaces the old "Effect global settings" box: the gizmo's numbers on top,
            then that panel's zone / anchor / bounds / shape / room output rows, untitled. */
+        /* Zone and Spatial anchor: used by every effect and changed often, so they sit under the
+           quick sliders, always in view. */
+        QWidget* where_row = new QWidget(layer_card_);
+        QFormLayout* where_form = new QFormLayout(where_row);
+        where_form->setContentsMargins(0, 0, 0, 0);
+        where_form->setHorizontalSpacing(8);
+        where_form->setVerticalSpacing(4);
+        where_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        if(effectZoneLabel() && effectZoneCombo())
+        {
+            effectZoneLabel()->setText(tr("Zone"));
+            where_form->addRow(effectZoneLabel(), effectZoneCombo());
+        }
+        if(originLabel() && effectOriginCombo())
+        {
+            originLabel()->setText(tr("Anchor"));
+            where_form->addRow(originLabel(), effectOriginCombo());
+        }
+        for(QComboBox* combo : {effectZoneCombo(), effectOriginCombo()})
+        {
+            if(combo)
+            {
+                combo->setSizePolicy(QSizePolicy::Expanding, combo->sizePolicy().verticalPolicy());
+                combo->setMinimumWidth(0);
+                combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            }
+        }
+        layer_card_->body()->addWidget(where_row);
+
         /* Tabs: one page of tiles at a time instead of folding sections. */
         layer_tabs_ = new PluginTabBar(layer_card_);
         layer_card_->body()->addWidget(layer_tabs_);
@@ -682,9 +713,8 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         layer_card_->body()->addWidget(placement_);
         /* The old "Effect global settings" rows (zone, spatial anchor, bounds, shape, room
            output) get their own tile under the box, on the same tab. */
-        anchor_tile_ = new PluginCardSection(tr("Zone and anchor"), layer_card_);
-        anchor_tile_->setHeaderToolTip(tr("Which zone this layer lights, where its centre (spatial anchor) is, "
-                                          "its bounds and shape, and room output."));
+        anchor_tile_ = new PluginCardSection(tr("Bounds and shape"), layer_card_);
+        anchor_tile_->setHeaderToolTip(tr("Which span the effect samples, the shape of its box, and room output."));
         layer_card_->body()->addWidget(anchor_tile_);
         ui->detailContentLayout->removeWidget(ui->effectGlobalSettingsPanel);
         anchor_tile_->body()->addWidget(ui->effectGlobalSettingsPanel);
@@ -695,6 +725,21 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         connect(placement_, &PluginCardSection::resetRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
         connect(placement_, &EffectPlacementSection::fitToZoneRequested, this, &OpenRGB3DSpatialTab::PlacementFitToZone);
         connect(placement_, &EffectPlacementSection::placeBoxRequested, this, &OpenRGB3DSpatialTab::PlacementPlaceBox);
+        /* Move / Size / Turn and the 3D gizmo's move / scale / rotate are one choice. */
+        if(viewport)
+        {
+            connect(placement_, &EffectPlacementSection::toolChanged, this, [this](int tool) {
+                const int mode = tool == EffectPlacementSection::Size ? GIZMO_MODE_SCALE
+                               : tool == EffectPlacementSection::Turn ? GIZMO_MODE_ROTATE
+                                                                      : GIZMO_MODE_MOVE;
+                viewport->SetGizmoMode(mode);
+            });
+            connect(viewport, &LEDViewport3D::GizmoModeChanged, this, [this](int mode) {
+                if(mode == GIZMO_MODE_MOVE)        placement_->setTool(EffectPlacementSection::Move);
+                else if(mode == GIZMO_MODE_SCALE)  placement_->setTool(EffectPlacementSection::Size);
+                else if(mode == GIZMO_MODE_ROTATE) placement_->setTool(EffectPlacementSection::Turn);
+            });
+        }
         for(QWidget* w : {static_cast<QWidget*>(ui->effectControlsHostPanel),
                           static_cast<QWidget*>(ui->audioInputPanel)})
         {

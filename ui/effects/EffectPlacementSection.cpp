@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectPlacementSection.h"
+#include "PluginSegmented.h"
 
 #include <QButtonGroup>
 #include <QDoubleSpinBox>
@@ -10,9 +11,11 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -23,28 +26,27 @@ QDoubleSpinBox* MakeSpin(QWidget* parent, double min, double max, const QString&
     spin->setDecimals(0);
     spin->setSuffix(suffix);
     spin->setKeyboardTracking(false);
-    spin->setAccelerated(true);
     spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    spin->setFrame(false);
     spin->setToolTip(tip);
     spin->setAccessibleName(tip);
-    spin->setMinimumWidth(0);
-    spin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    spin->setFixedWidth(64);
     /* The wheel only changes a value you clicked into, so scrolling the card never moves the box. */
     spin->setFocusPolicy(Qt::StrongFocus);
     return spin;
 }
 
-QLabel* SmallMuted(const QString& text, QWidget* parent)
+QSlider* MakeSlider(QWidget* parent, int min, int max, const QString& tip)
 {
-    QLabel* label = new QLabel(text, parent);
-    label->setAlignment(Qt::AlignCenter);
-    label->setForegroundRole(QPalette::PlaceholderText);
-    QFont f = label->font();
-    f.setPointSizeF(std::max(7.0, f.pointSizeF() - 1.0));
-    label->setFont(f);
-    return label;
+    QSlider* slider = new QSlider(Qt::Horizontal, parent);
+    slider->setRange(min, max);
+    slider->setToolTip(tip);
+    slider->setFocusPolicy(Qt::StrongFocus);
+    slider->setMinimumWidth(0);
+    return slider;
 }
+
 }
 
 EffectPlacementSection::EffectPlacementSection(QWidget* parent)
@@ -58,28 +60,18 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     rows->setSpacing(8);
 
     /* Whole room | Box in the room */
-    QHBoxLayout* choice = new QHBoxLayout();
-    choice->setContentsMargins(0, 0, 0, 0);
-    choice->setSpacing(4);
-    whole_room_ = new QPushButton(tr("Whole room"), volume_rows_);
+    whole_room_ = new PluginSegmentButton(tr("Whole room"), volume_rows_);
     whole_room_->setToolTip(tr("The layer lights every LED in the room (or its zone)."));
-    in_box_ = new QPushButton(tr("Box in the room"), volume_rows_);
-    in_box_->setToolTip(tr("The layer only lights inside a box. Drag the box in the 3D view or type values below."));
-    QButtonGroup* group = new QButtonGroup(this);
-    for(QPushButton* b : {whole_room_, in_box_})
-    {
-        b->setCheckable(true);
-        group->addButton(b);
-        choice->addWidget(b, 1);
-    }
-    rows->addLayout(choice);
-    connect(whole_room_, &QPushButton::clicked, this, [this]() {
+    in_box_ = new PluginSegmentButton(tr("Box in the room"), volume_rows_);
+    in_box_->setToolTip(tr("The layer only lights inside a box. Drag the box in the 3D view or use the sliders."));
+    rows->addLayout(PluginMakeSegmented({whole_room_, in_box_}, this));
+    connect(whole_room_, &QAbstractButton::clicked, this, [this]() {
         if(!fills_room_)
         {
             emit fillRoomRequested();
         }
     });
-    connect(in_box_, &QPushButton::clicked, this, [this]() {
+    connect(in_box_, &QAbstractButton::clicked, this, [this]() {
         if(fills_room_)
         {
             emit placeBoxRequested();
@@ -92,61 +84,90 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     room_hint_->setForegroundRole(QPalette::PlaceholderText);
     rows->addWidget(room_hint_);
 
-    /* The box: three rows of three, each field named above it in plain words. */
+    /* The box: Move | Size | Turn, then that tool's three sliders. */
     box_rows_ = new QWidget(volume_rows_);
-    QGridLayout* grid = new QGridLayout(box_rows_);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(6);
-    grid->setVerticalSpacing(2);
-    const QString pos_names[3] = {tr("Left-right"), tr("Height"), tr("Front-back")};
-    const QString size_names[3] = {tr("Width"), tr("Height"), tr("Depth")};
-    const QString rot_names[3] = {tr("Tilt"), tr("Turn"), tr("Roll")};
-    const QString pos_tips[3] = {tr("How far the box's centre is from the left wall"),
-                                 tr("How high the box's centre is above the floor"),
-                                 tr("How far the box's centre is from the front wall")};
-    const QString rot_tips[3] = {tr("Tilt forward or back (around left-right)"),
-                                 tr("Turn left or right (around the vertical)"),
-                                 tr("Roll sideways (around front-back)")};
+    QVBoxLayout* box_layout = new QVBoxLayout(box_rows_);
+    box_layout->setContentsMargins(0, 0, 0, 0);
+    box_layout->setSpacing(6);
+    tool_buttons_[Move] = new PluginSegmentButton(tr("Move"), box_rows_);
+    tool_buttons_[Size] = new PluginSegmentButton(tr("Size"), box_rows_);
+    tool_buttons_[Turn] = new PluginSegmentButton(tr("Turn"), box_rows_);
+    tool_buttons_[Move]->setToolTip(tr("Move the box (W in the 3D view)"));
+    tool_buttons_[Size]->setToolTip(tr("Resize the box (R in the 3D view)"));
+    tool_buttons_[Turn]->setToolTip(tr("Turn the box (E in the 3D view)"));
+    box_layout->addLayout(PluginMakeSegmented({tool_buttons_[Move], tool_buttons_[Size], tool_buttons_[Turn]}, this));
+    for(int t = 0; t < 3; t++)
+    {
+        connect(tool_buttons_[t], &QAbstractButton::clicked, this, [this, t]() {
+            setTool((Tool)t);
+            emit toolChanged(t);
+        });
+    }
+
+    const QString names[3][3] = {{tr("Left-right"), tr("Height"), tr("Front-back")},
+                                 {tr("Width"), tr("Height"), tr("Depth")},
+                                 {tr("Tilt"), tr("Turn"), tr("Roll")}};
+    const QString tips[3][3] = {
+        {tr("How far the box's centre is from the left wall"),
+         tr("How high the box's centre is above the floor"),
+         tr("How far the box's centre is from the front wall")},
+        {tr("Box width (left-right)"), tr("Box height"), tr("Box depth (front-back)")},
+        {tr("Tilt forward or back"), tr("Turn left or right"), tr("Roll sideways")}};
     const QString cm = tr(" cm");
     const QString deg = QStringLiteral("°");
-    const QString titles[3] = {tr("Centre"), tr("Size"), tr("Rotation")};
-    for(int block = 0; block < 3; block++)
+    for(int page = 0; page < 3; page++)
     {
-        const int head_row = block * 2;
-        const int field_row = head_row + 1;
-        const QString* names = block == 0 ? pos_names : (block == 1 ? size_names : rot_names);
+        pages_[page] = new QWidget(box_rows_);
+        QGridLayout* grid = new QGridLayout(pages_[page]);
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(8);
+        grid->setVerticalSpacing(6);
         for(int i = 0; i < 3; i++)
         {
-            QLabel* head = SmallMuted(names[i], box_rows_);
-            head->setContentsMargins(0, block > 0 ? 6 : 0, 0, 0);   /* gap between the three rows */
-            grid->addWidget(head, head_row, i + 1);
-        }
-        QLabel* title = new QLabel(titles[block], box_rows_);
-        grid->addWidget(title, field_row, 0);
-    }
-    for(int i = 0; i < 3; i++)
-    {
-        pos_[i] = MakeSpin(box_rows_, -100000, 100000, cm, pos_tips[i]);
-        size_[i] = MakeSpin(box_rows_, 1, 100000, cm, tr("Box %1").arg(size_names[i].toLower()));
-        rot_[i] = MakeSpin(box_rows_, -180, 180, deg, rot_tips[i]);
-        rot_[i]->setWrapping(true);
-        grid->addWidget(pos_[i], 1, i + 1);
-        grid->addWidget(size_[i], 3, i + 1);
-        grid->addWidget(rot_[i], 5, i + 1);
-        for(QDoubleSpinBox* spin : {pos_[i], size_[i], rot_[i]})
-        {
+            QDoubleSpinBox* spin = nullptr;
+            QSlider* slider = nullptr;
+            if(page == Move)
+            {
+                spin = pos_[i] = MakeSpin(pages_[page], -100000, 100000, cm, tips[page][i]);
+                slider = pos_slider_[i] = MakeSlider(pages_[page], 0, 500, tips[page][i]);
+            }
+            else if(page == Size)
+            {
+                spin = size_[i] = MakeSpin(pages_[page], 1, 100000, cm, tips[page][i]);
+                slider = size_slider_[i] = MakeSlider(pages_[page], 1, 500, tips[page][i]);
+            }
+            else
+            {
+                spin = rot_[i] = MakeSpin(pages_[page], -180, 180, deg, tips[page][i]);
+                spin->setWrapping(true);
+                slider = rot_slider_[i] = MakeSlider(pages_[page], -180, 180, tips[page][i]);
+            }
+            QLabel* caption = new QLabel(names[page][i], pages_[page]);
+            caption->setMinimumWidth(68);
+            grid->addWidget(caption, i, 0);
+            grid->addWidget(slider, i, 1);
+            grid->addWidget(spin, i, 2);
             spin->installEventFilter(this);
-            connect(spin, &QDoubleSpinBox::valueChanged, this, [this]() {
+            slider->installEventFilter(this);
+            connect(slider, &QSlider::valueChanged, this, [spin](int v) {
+                if(std::lround(spin->value()) != v)
+                {
+                    spin->setValue(v);
+                }
+            });
+            connect(spin, &QDoubleSpinBox::valueChanged, this, [this, slider](double v) {
+                {
+                    QSignalBlocker block(slider);
+                    slider->setValue((int)std::lround(v));
+                }
                 fills_room_ = false;
                 updateSummary();
                 emit boxEdited();
             });
         }
+        grid->setColumnStretch(1, 1);
+        box_layout->addWidget(pages_[page]);
     }
-    grid->setColumnStretch(1, 1);
-    grid->setColumnStretch(2, 1);
-    grid->setColumnStretch(3, 1);
-    rows->addWidget(box_rows_);
 
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->setContentsMargins(0, 0, 0, 0);
@@ -154,10 +175,12 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     fit_zone_->setToolTip(tr("Size the box to the LEDs in this layer's zone"));
     buttons->addWidget(fit_zone_);
     buttons->addStretch(1);
-    grid->addLayout(buttons, 6, 0, 1, 4);
+    box_layout->addLayout(buttons);
     connect(fit_zone_, &QPushButton::clicked, this, &EffectPlacementSection::fitToZoneRequested);
+    rows->addWidget(box_rows_);
 
     body()->addWidget(volume_rows_);
+    setTool(Move);
     updateSummary();
 }
 
@@ -175,6 +198,34 @@ bool EffectPlacementSection::eventFilter(QObject* watched, QEvent* event)
     return PluginCardSection::eventFilter(watched, event);
 }
 
+void EffectPlacementSection::setTool(Tool tool)
+{
+    tool_ = tool;
+    for(int t = 0; t < 3; t++)
+    {
+        QSignalBlocker block(tool_buttons_[t]);
+        tool_buttons_[t]->setChecked(t == tool);
+        pages_[t]->setVisible(t == tool);
+    }
+}
+
+void EffectPlacementSection::setRoomSize(double width_cm, double height_cm, double depth_cm)
+{
+    const double room[3] = {width_cm, height_cm, depth_cm};
+    for(int i = 0; i < 3; i++)
+    {
+        const int top = std::max(10, (int)std::lround(room[i]));
+        for(QSlider* slider : {pos_slider_[i], size_slider_[i]})
+        {
+            if(slider->maximum() != top)
+            {
+                QSignalBlocker block(slider);
+                slider->setMaximum(top);
+            }
+        }
+    }
+}
+
 void EffectPlacementSection::setBox(const Box& b, bool fills_room)
 {
     const double p[3] = {b.x_cm, b.y_cm, b.z_cm};
@@ -182,16 +233,19 @@ void EffectPlacementSection::setBox(const Box& b, bool fills_room)
     const double r[3] = {b.pitch, b.yaw, b.roll}; /* tilt, turn, roll */
     for(int i = 0; i < 3; i++)
     {
-        /* Leave a field alone while it is being typed into. */
-        for(QDoubleSpinBox* spin : {pos_[i], size_[i], rot_[i]})
+        const std::pair<QDoubleSpinBox*, QSlider*> fields[3] = {
+            {pos_[i], pos_slider_[i]}, {size_[i], size_slider_[i]}, {rot_[i], rot_slider_[i]}};
+        const double values[3] = {p[i], s[i], r[i]};
+        for(int f = 0; f < 3; f++)
         {
-            if(spin->hasFocus())
+            /* Leave a field alone while it is being typed into or dragged. */
+            if(fields[f].first->hasFocus() || fields[f].second->isSliderDown())
             {
                 continue;
             }
-            QSignalBlocker block(spin);
-            const double v = spin == pos_[i] ? p[i] : (spin == size_[i] ? s[i] : r[i]);
-            spin->setValue(v);
+            QSignalBlocker bs(fields[f].first), bl(fields[f].second);
+            fields[f].first->setValue(values[f]);
+            fields[f].second->setValue((int)std::lround(values[f]));
         }
     }
     fills_room_ = fills_room;
@@ -240,6 +294,6 @@ void EffectPlacementSection::updateSummary()
     }
     else
     {
-        setSummary(tr("%1 × %2 × %3 cm").arg(size_[0]->value()).arg(size_[1]->value()).arg(size_[2]->value()));
+        setSummary(tr("Box · %1 × %2 × %3 cm").arg(size_[0]->value()).arg(size_[1]->value()).arg(size_[2]->value()));
     }
 }

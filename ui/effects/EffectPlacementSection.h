@@ -4,6 +4,7 @@
 #include "PluginCardSection.h"
 
 class QDoubleSpinBox;
+class QSlider;
 class QPushButton;
 class QWidget;
 
@@ -30,12 +31,21 @@ public:
     Box box() const;
     /** Hide the box rows and buttons for effects that don't use a volume (Screen Mirror). */
     void setVolumeControlsVisible(bool visible);
+    /** Room size in cm: the sliders run wall to wall (typing can go past). */
+    void setRoomSize(double width_cm, double height_cm, double depth_cm);
+
+    /** Which three sliders show: the same as the 3D gizmo's move / scale / rotate tool. */
+    enum Tool { Move = 0, Size = 1, Turn = 2 };
+    void setTool(Tool tool);
+    Tool tool() const { return tool_; }
 
 signals:
     void boxEdited();
     void fillRoomRequested();
     void placeBoxRequested();
     void fitToZoneRequested();
+    /** The user picked Move, Size or Turn. */
+    void toolChanged(int tool);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -47,8 +57,14 @@ private:
     QDoubleSpinBox* pos_[3] = {};
     QDoubleSpinBox* size_[3] = {};
     QDoubleSpinBox* rot_[3] = {};
-    QPushButton* whole_room_ = nullptr;
-    QPushButton* in_box_ = nullptr;
+    QSlider* pos_slider_[3] = {};
+    QSlider* size_slider_[3] = {};
+    QSlider* rot_slider_[3] = {};
+    QWidget* pages_[3] = {};
+    class PluginSegmentButton* tool_buttons_[3] = {};
+    Tool tool_ = Move;
+    class PluginSegmentButton* whole_room_ = nullptr;
+    class PluginSegmentButton* in_box_ = nullptr;
     QWidget* box_rows_ = nullptr;
     class QLabel* room_hint_ = nullptr;
     QPushButton* fit_zone_ = nullptr;

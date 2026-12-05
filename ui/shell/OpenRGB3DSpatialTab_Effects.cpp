@@ -271,6 +271,7 @@ void OpenRGB3DSpatialTab::RefreshPlacement()
     box.yaw = rot.y;
     box.pitch = rot.x;
     box.roll = rot.z;
+    placement_->setRoomSize(grid.width * cm, grid.height * cm, grid.depth * cm);
     placement_->setBox(box, !placed);
 }
 

@@ -23,6 +23,7 @@ Effects tab; panels that haven't moved over yet still use the older layout.
 |---|---|---|
 | Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
 | Tabs | `ui/widgets/PluginTabBar` | Flat text tabs: the chosen one bold with an accent line under it. |
+| Segmented choice | `ui/widgets/PluginSegmented` | Joined buttons in one outline; the chosen one tinted with the accent. |
 | Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, an (i) when it has help text (hover to read; a muted paragraph at the top of a tile is moved there), a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
@@ -65,12 +66,15 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
   **Setup**. The blend is set from the layer row's badge. An engine can report its own state for the chip
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
+- **Zone and Anchor** sit under the quick sliders, always in view: which LEDs the layer uses and
+  where the effect is centred.
 - **Placement tile** (`ui/effects/EffectPlacementSection`), on the Placement tab: first a choice,
-  **Whole room** or **Box in the room** (also on the layer row's right-click menu). For a box:
-  **Centre** (left-right, height, front-back, in cm from the room's front-left floor corner),
-  **Size** (width, height, depth) and **Rotation** (tilt, turn, roll), each field named above it,
-  plus "Fit to zone". The numbers follow the box in the 3D view while you drag it, and typing a
-  value moves the box. The mouse wheel only changes a field you clicked into. Skew is only on the
-  gizmo. Under it, the **Zone and anchor** tile holds the zone, spatial anchor, bounds, shape and
-  room-output rows. This replaced the "Effect global settings" box, its Effect row, Advanced →
-  Effect geometry and the Scale slider; their saved values still load.
+  **Whole room** or **Box in the room** (also on the layer row's right-click menu). For a box,
+  **Move | Size | Turn** picks which three sliders show: centre (left-right, height, front-back, in cm
+  from the room's front-left floor corner), size (width, height, depth) or rotation (tilt, turn,
+  roll). The sliders run wall to wall; the value beside each can be typed past that. The choice is
+  the same as the 3D gizmo's tool: picking Turn switches the gizmo to rotate, and W / E / R switch
+  the buttons. The numbers follow the box while you drag it. The mouse wheel only changes a slider or
+  field you clicked into. Skew is only on the gizmo. Under it, **Bounds and shape** holds target
+  bounds, volume shape and room output. This replaced the "Effect global settings" box, its Effect
+  row, Advanced → Effect geometry and the Scale slider; their saved values still load.

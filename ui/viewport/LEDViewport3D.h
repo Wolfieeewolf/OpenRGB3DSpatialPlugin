@@ -132,6 +132,10 @@ public:
     void UpdateGizmoPosition();
     void NotifyControllerTransformChanged();
     bool IsGizmoDragging() const;
+    /** Gizmo tool, as GizmoMode (move / rotate / scale ...): the card's Move / Size / Turn
+        buttons set it, and GizmoModeChanged tells the card when W / E / R change it. */
+    void SetGizmoMode(int mode);
+    int GizmoModeValue() const;
 
     void AddControllerToSelection(int index);
     void RemoveControllerFromSelection(int index);
@@ -176,6 +180,7 @@ signals:
     void RoomViewportSelected(bool selected);
     /** Emitted when the effect-volume gizmo finishes a drag (stack index). */
     void EffectVolumeChanged(int stack_index);
+    void GizmoModeChanged(int mode);
     /** Offscreen volume pool can share this context — idle overlay bake may retry. */
     void HostGlContextReady();
     /** Tab/viewport unfreeze: re-bake overlay that was skipped while paints were gated. */
