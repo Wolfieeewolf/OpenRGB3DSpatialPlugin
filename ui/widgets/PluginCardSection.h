@@ -26,6 +26,8 @@ public:
 
     void setTitle(const QString& title);
     void setHeaderToolTip(const QString& tip);
+    /** Adds a paragraph of help: shown as an (i) after the title, read by hovering it. */
+    void addHelp(const QString& text);
     /** No header: the body is always shown, without the indent. For a wrapper whose
         content brings its own sections. */
     void setFlat(bool flat);
@@ -72,6 +74,7 @@ private:
     QString summary_;
     bool changed_ = false;
     QString tab_;
+    QString help_;
     bool flat_ = false;
     bool wanted_ = true;
     bool tab_hidden_ = false;

@@ -80,6 +80,8 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include <QTabBar>
+#include "PluginTabBar.h"
+#include "PluginCardSection.h"
 #include <QTimer>
 #include <QUrl>
 
@@ -662,11 +664,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         /* Placement replaces the old "Effect global settings" box: the gizmo's numbers on top,
            then that panel's zone / anchor / bounds / shape / room output rows, untitled. */
         /* Tabs: one page of tiles at a time instead of folding sections. */
-        layer_tabs_ = new QTabBar(layer_card_);
-        layer_tabs_->setDocumentMode(true);
-        layer_tabs_->setExpanding(false);
-        layer_tabs_->setDrawBase(true);
-        layer_tabs_->setUsesScrollButtons(true);
+        layer_tabs_ = new PluginTabBar(layer_card_);
         layer_card_->body()->addWidget(layer_tabs_);
         connect(layer_tabs_, &QTabBar::currentChanged, this, [this](int index) {
             if(index >= 0)
@@ -682,8 +680,14 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         layer_card_->body()->addWidget(layer_content_);
         placement_ = new EffectPlacementSection(layer_card_);
         layer_card_->body()->addWidget(placement_);
+        /* The old "Effect global settings" rows (zone, spatial anchor, bounds, shape, room
+           output) get their own tile under the box, on the same tab. */
+        anchor_tile_ = new PluginCardSection(tr("Zone and anchor"), layer_card_);
+        anchor_tile_->setHeaderToolTip(tr("Which zone this layer lights, where its centre (spatial anchor) is, "
+                                          "its bounds and shape, and room output."));
+        layer_card_->body()->addWidget(anchor_tile_);
         ui->detailContentLayout->removeWidget(ui->effectGlobalSettingsPanel);
-        placement_->body()->addWidget(ui->effectGlobalSettingsPanel);
+        anchor_tile_->body()->addWidget(ui->effectGlobalSettingsPanel);
         ui->effectGlobalSettingsPanel->setTitle(QString());
         ui->effectGlobalSettingsPanel->setFlat(true);
         connect(placement_, &EffectPlacementSection::boxEdited, this, &OpenRGB3DSpatialTab::PlacementBoxEdited);

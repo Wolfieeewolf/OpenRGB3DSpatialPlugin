@@ -3,6 +3,7 @@
 #include "EffectSliderRow.h"
 #include "ui_EffectSliderRow.h"
 
+#include <QRegularExpression>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -25,6 +26,10 @@ EffectSliderRow::EffectSliderRow(QWidget* parent)
     ui->valueSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     ui->valueSpin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     ui->valueSpin->setMinimumWidth(48); /* Fixed policy: width follows the range and suffix */
+    ui->valueSpin->setFrame(false);     /* reads as a plain value; still click-to-type */
+    ui->valueLabel->setVisible(false);
+    ui->valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    ui->valueLabel->setMinimumWidth(48);
     ui->valueSlider->setMinimumWidth(0);
     wireSpinSliderLink();
 }
@@ -171,8 +176,24 @@ void EffectSliderRow::applyFormattedLabel(int value, const std::function<QString
     {
         return;
     }
+    /* One value per row: a format that is just the number plus a unit ("55%") becomes the
+       box's suffix; anything else ("0.250", "Off") replaces the box with plain text. */
+    const QString text = format_value(value);
+    const QString number = QString::number(value);
+    if(text.startsWith(number) && !text.mid(number.size()).contains(QRegularExpression(QStringLiteral("[0-9]"))))
+    {
+        const QString suffix = text.mid(number.size());
+        if(ui->valueSpin->suffix() != suffix)
+        {
+            ui->valueSpin->setSuffix(suffix);
+        }
+        ui->valueSpin->setVisible(true);
+        ui->valueLabel->setVisible(false);
+        return;
+    }
+    ui->valueSpin->setVisible(false);
     ui->valueLabel->setVisible(true);
-    ui->valueLabel->setText(format_value(value));
+    ui->valueLabel->setText(text);
 }
 
 void EffectSliderRow::syncSliderValue(int value, const std::function<QString(int)>& format_value)
@@ -248,6 +269,7 @@ EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     spin_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     spin_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     spin_->setMinimumWidth(48);
+    spin_->setFrame(false);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     wireSpinSliderLink();
 }

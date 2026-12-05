@@ -180,6 +180,7 @@ HEADERS += \
     ui/widgets/MinecraftStatusCard.h \
     ui/widgets/PluginCard.h \
     ui/widgets/PluginCardSection.h \
+    ui/widgets/PluginTabBar.h \
     ui/widgets/PluginStatusChip.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/RoomSampleFrameProtocol.h \

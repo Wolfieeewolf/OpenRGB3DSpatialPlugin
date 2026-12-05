@@ -22,7 +22,8 @@ Effects tab; panels that haven't moved over yet still use the older layout.
 | Piece | File | What it is |
 |---|---|---|
 | Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
-| Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
+| Tabs | `ui/widgets/PluginTabBar` | Flat text tabs: the chosen one bold with an accent line under it. |
+| Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, an (i) when it has help text (hover to read; a muted paragraph at the top of a tile is moved there), a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
@@ -66,7 +67,8 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
 - **Placement section** (`ui/effects/EffectPlacementSection`): the volume box in centimetres —
   position (centre, measured from the room's corner; Y is height above the floor), size and rotation —
-  plus "Fill room" and "Fit to zone", then the zone, anchor, bounds, shape and room-output rows.
+  plus "Fill room" and "Fit to zone". Under it, on the same Placement tab, the **Zone and anchor**
+  tile holds the zone, spatial anchor, bounds, shape and room-output rows.
   Typing a value or using Fit to zone places the layer in the room (the gizmo appears); Fill room
   (or the tile's Reset) makes it cover the whole room again. There is no separate lock toggle.
   Skew is only on the gizmo. This replaced the "Effect global settings" box, its Effect row,

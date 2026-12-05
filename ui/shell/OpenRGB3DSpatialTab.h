@@ -593,6 +593,7 @@ private:
     EffectPlacementSection*     placement_ = nullptr;
     QPointer<QWidget>           layer_quick_controls_;
     QTabBar*                    layer_tabs_ = nullptr;
+    class PluginCardSection*    anchor_tile_ = nullptr;     /* zone / anchor / bounds rows */
     QWidget*                    layer_content_ = nullptr;   /* effect controls + audio input */
     QString                     layer_tab_choice_;
     QComboBox*                  stack_effect_blend_combo = nullptr;

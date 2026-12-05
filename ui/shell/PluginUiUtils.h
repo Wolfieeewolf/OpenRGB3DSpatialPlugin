@@ -217,6 +217,8 @@ inline void PluginUiApplyMutedSecondaryLabel(QWidget* w)
     {
         return;
     }
+    /* The effect card moves a muted paragraph at the top of a tile into that tile's (i) help. */
+    w->setProperty("pluginMuted", true);
     const QPalette src  = w->palette();
     QColor fg           = src.color(QPalette::Disabled, QPalette::WindowText);
     if(!fg.isValid() || fg == src.color(QPalette::Active, QPalette::WindowText))

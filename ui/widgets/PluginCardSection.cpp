@@ -4,6 +4,7 @@
 #include "PluginTheme.h"
 
 #include <QEnterEvent>
+#include <algorithm>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLayout>
@@ -61,6 +62,21 @@ protected:
         painter.drawText(QRect(x, 0, title_w, height()), Qt::AlignVCenter | Qt::AlignLeft, section_->title_);
         x += title_w + 8;
 
+        /* (i): hover the header for the help text. */
+        if(!section_->help_.isEmpty())
+        {
+            const QRectF ring(x, mid - 6.5, 13.0, 13.0);
+            painter.setPen(QPen(PluginTheme::MutedText(pal), 1.1));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(ring);
+            QFont small = font();
+            small.setBold(true);
+            small.setPointSizeF(std::max(6.0, small.pointSizeF() - 2.0));
+            painter.setFont(small);
+            painter.drawText(ring, Qt::AlignCenter, QStringLiteral("i"));
+            x += 19;
+        }
+
         if(section_->changed_)
         {
             painter.setPen(Qt::NoPen);
@@ -112,7 +128,7 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
 
     body_host_ = new QWidget(this);
     body_ = new QVBoxLayout(body_host_);
-    body_->setSpacing(4);
+    body_->setSpacing(6);
     outer->addWidget(body_host_);
     updateMargins();
 }
@@ -225,6 +241,18 @@ void PluginCardSection::setFlat(bool flat)
 void PluginCardSection::setHeaderToolTip(const QString& tip)
 {
     header_->setToolTip(tip);
+}
+
+void PluginCardSection::addHelp(const QString& text)
+{
+    const QString t = text.trimmed();
+    if(t.isEmpty() || help_.contains(t))
+    {
+        return;
+    }
+    help_ = help_.isEmpty() ? t : help_ + QStringLiteral("\n\n") + t;
+    header_->setToolTip(help_);
+    header_->update();
 }
 
 void PluginCardSection::setTitle(const QString& title)

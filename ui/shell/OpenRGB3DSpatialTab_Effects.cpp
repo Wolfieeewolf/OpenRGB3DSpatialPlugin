@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include <QFormLayout>
 #include <QTabBar>
 #include "PluginCardSection.h"
 #include "DeviceLedSender.h"
@@ -1164,6 +1165,76 @@ QList<PluginCardSection*> CardTiles(QWidget* root)
     return tiles;
 }
 
+/* Card rules for panels built the older way: captions on the left without a colon, and a muted
+   paragraph at the top of a tile becomes that tile's (i) help. Safe to run again. */
+void TidyCaption(QLabel* label)
+{
+    if(!label)
+    {
+        return;
+    }
+    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    const QString text = label->text();
+    if(text.endsWith(QLatin1Char(':')) && !text.contains(QLatin1Char('<')))
+    {
+        label->setText(text.left(text.size() - 1).trimmed());
+    }
+}
+
+void TidyCardContent(QWidget* root)
+{
+    if(!root)
+    {
+        return;
+    }
+    for(QFormLayout* form : root->findChildren<QFormLayout*>())
+    {
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        for(int row = 0; row < form->rowCount(); ++row)
+        {
+            if(QLayoutItem* item = form->itemAt(row, QFormLayout::LabelRole))
+            {
+                TidyCaption(qobject_cast<QLabel*>(item->widget()));
+            }
+        }
+    }
+    for(QLabel* label : root->findChildren<QLabel*>(QStringLiteral("captionLabel")))
+    {
+        TidyCaption(label);
+    }
+    for(QLabel* label : root->findChildren<QLabel*>())
+    {
+        if(!label->property("pluginMuted").toBool() || !label->wordWrap() || label->text().isEmpty()
+           || label->property("pluginHelpMoved").toBool() || label->isHidden())
+        {
+            continue;
+        }
+        QWidget* parent = label->parentWidget();
+        if(!parent || !parent->layout() || parent->layout()->indexOf(label) != 0)
+        {
+            continue;
+        }
+        PluginCardSection* tile = nullptr;
+        for(QWidget* w = parent; w && w != root; w = w->parentWidget())
+        {
+            if(PluginCardSection* section = qobject_cast<PluginCardSection*>(w))
+            {
+                if(!section->isFlat())
+                {
+                    tile = section;
+                    break;
+                }
+            }
+        }
+        if(tile)
+        {
+            tile->addHelp(label->text());
+            label->setProperty("pluginHelpMoved", true);
+            label->hide();
+        }
+    }
+}
+
 QString TileTab(PluginCardSection* tile, const QString& first_tab)
 {
     for(QWidget* w = tile; w; w = w->parentWidget())
@@ -1186,6 +1257,7 @@ void OpenRGB3DSpatialTab::RefreshLayerTabs()
     {
         return;
     }
+    TidyCardContent(layer_card_);
     const QString first_tab = tr("Look");
     QStringList names;
     for(PluginCardSection* tile : CardTiles(layer_content_))
@@ -1241,6 +1313,10 @@ void OpenRGB3DSpatialTab::ApplyLayerTab()
     const bool placement = (tab == tr("Placement"));
     layer_content_->setVisible(!placement);
     placement_->setTabHidden(!placement);
+    if(anchor_tile_)
+    {
+        anchor_tile_->setTabHidden(!placement);
+    }
     for(PluginCardSection* tile : CardTiles(layer_content_))
     {
         tile->setTabHidden(placement || TileTab(tile, tr("Look")) != tab);
