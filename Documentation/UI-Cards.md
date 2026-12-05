@@ -22,7 +22,7 @@ Effects tab; panels that haven't moved over yet still use the older layout.
 | Piece | File | What it is |
 |---|---|---|
 | Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
-| Folding section | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A section inside a card. Its header shows a chevron, the title, a summary of the current settings (so it rarely needs opening), a dot when anything differs from the default, and Reset. Starts folded. |
+| Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
@@ -37,7 +37,7 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
 | Layer column | about 240 px (drag wider if you like) |
 | Card column | about 300 px |
 | Layer row | 32 px |
-| Section header | 28 px |
+| Tile header | 28 px |
 | Card corner / padding | 8 px / 10 px |
 
 ## Status colours
@@ -55,15 +55,19 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
   filter, game filter, tiles). Drag rows to reorder; right-click a row for on/off, blend, gizmo lock
   and remove.
 - **Middle: the 3D grid.**
-- **Right: the selected layer's card.** The header shows the effect, where it comes from (category or
-  game), its blend and a status chip, then the quick sliders (Brightness, plus Speed when the effect
-  uses it), then the folded sections. An engine can report its own state for the chip
+- **Right: the selected layer's card.** The header shows the effect (plus the zone when it isn't all
+  of them), where it comes from (category or game) and a status chip, then the quick sliders
+  (Brightness, plus Speed when the effect uses it), then tabs. Each tab is a page of open tiles; there
+  are no folding sections. Every effect gets **Look** (its own settings and Motion), **Colour**
+  (Colours, Output) and **Room** (Surfaces, Height bands) when it uses them, then **Placement**.
+  Engines add their own tabs: Screen Mirror **Screen**, Minecraft **Game**, Movie Sync **Looks** and
+  **Setup**. The blend is set from the layer row's badge. An engine can report its own state for the chip
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
 - **Placement section** (`ui/effects/EffectPlacementSection`): the volume box in centimetres —
   position (centre, measured from the room's corner; Y is height above the floor), size and rotation —
   plus "Fill room" and "Fit to zone", then the zone, anchor, bounds, shape and room-output rows.
   Typing a value or using Fit to zone places the layer in the room (the gizmo appears); Fill room
-  (or the section's Reset) makes it cover the whole room again. There is no separate lock toggle.
+  (or the tile's Reset) makes it cover the whole room again. There is no separate lock toggle.
   Skew is only on the gizmo. This replaced the "Effect global settings" box, its Effect row,
   Advanced → Effect geometry and the Scale slider; their saved values still load.

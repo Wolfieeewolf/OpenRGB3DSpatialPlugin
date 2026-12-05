@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MovieSync.h"
+#include "PluginCardSection.h"
 #include "MovieSyncHttp.h"
 
 #include "EffectListManager3D.h"
@@ -1444,6 +1445,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
                             tr("What Movie Sync did: cues fired, held looks on and off, title matches, "
                                "pauses, seeks and ads. [film time] is where playback was."),
                             log_body);
+    PluginCardSection::SetTabFor(log_body, tr("Setup"));
 
     /* ---- Looks library ---- */
     QWidget* looks_body = new QWidget();
@@ -1490,6 +1492,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     PluginUiAddSectionBlock(layout, tr("Looks library"),
                             tr("Every look a cue can name. Double-click or Preview to see one."), looks_body,
                             nullptr, false);
+    PluginCardSection::SetTabFor(looks_body, tr("Looks"));
 
     /* ---- Settings ---- */
     QWidget* set_body = new QWidget();
@@ -1561,6 +1564,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     PluginUiApplyMutedSecondaryLabel(help_label_);
     set_layout->addWidget(help_label_);
     PluginUiAddSectionBlock(layout, tr("Settings and help"), QString(), set_body, nullptr, false);
+    PluginCardSection::SetTabFor(set_body, tr("Setup"));
 
     AddWidgetToParent(panel, parent);
 

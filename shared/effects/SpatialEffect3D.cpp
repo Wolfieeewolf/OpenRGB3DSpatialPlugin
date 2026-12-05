@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
+#include "PluginCardSection.h"
 #include "EffectSliderRow.h"
 #include <QFormLayout>
 #include "SpatialShaderCatalog.h"
@@ -257,29 +258,32 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     SyncEffectSliderValue(edge_fade_slider, (int)effect_edge_fade);
     SyncEffectSliderValue(count_slider, (int)effect_instance_count);
 
-    PluginUiAddSectionBlock(main_layout, QStringLiteral("Motion and pattern"),
-                   QStringLiteral("How fast and how large the pattern moves; use the Effect Stack for zone and global/local bounds."),
-                   motion_pattern_group,
-                   &motion_section);
-
+    /* Card tiles (Documentation/UI-Cards.md): the effect's own settings first, on the Look tab. */
     custom_effect_settings_host = new EffectCustomHost();
-    PluginUiAddSectionBlock(main_layout, QStringLiteral("Effect-specific settings"),
+    PluginUiAddSectionBlock(main_layout, QStringLiteral("Settings"),
                    QStringLiteral("Parameters unique to this effect (styles, shapes, audio options)."),
                    custom_effect_settings_host,
                    &effect_specific_section,
                    false);
 
+    PluginUiAddSectionBlock(main_layout, QStringLiteral("Motion"),
+                   QStringLiteral("How fast and how large the pattern moves."),
+                   motion_pattern_group,
+                   &motion_section);
+
     CreateColorControls();
-    PluginUiAddSectionBlock(main_layout, QStringLiteral("Colors and patterns"),
+    PluginUiAddSectionBlock(main_layout, QStringLiteral("Colours"),
                    QStringLiteral("Base colors (Rainbow/Stops) plus optional pattern-kernel color modifiers."),
                    color_controls_group,
                    &colors_patterns_section,
                    false);
+    PluginCardSection::SetTabFor(colors_patterns_section, QStringLiteral("Colour"));
 
     EffectCollapsibleSection* advanced = new EffectCollapsibleSection(
         QStringLiteral("Advanced"),
         QStringLiteral("Surfaces, output shaping, geometry, and height motion bands."));
-    advanced->setExpanded(false);
+    /* No tile of its own: its sections are tiles on the Colour and Room tabs. */
+    advanced->setFlat(true);
     main_layout->addWidget(advanced);
     effect_advanced_section = advanced;
     QVBoxLayout* advanced_body = advanced->bodyLayout();
@@ -292,6 +296,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                             surfaces_group,
                             &surfaces_section,
                             false);
+    PluginCardSection::SetTabFor(surfaces_section, QStringLiteral("Room"));
 
     EffectOutputPanel* output_shaping_group = new EffectOutputPanel(effect_intensity,
                                                        effect_sharpness,
@@ -309,11 +314,12 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     sampling_resolution_slider = output_shaping_group->samplingResolutionSlider();
     sampling_resolution_label = output_shaping_group->samplingResolutionLabel();
 
-    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Output shaping"),
-                   QStringLiteral("Final contrast and level before colors; pair with Brightness in Motion and pattern."),
+    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Output"),
+                   QStringLiteral("Final contrast and level before colors; pair with Brightness at the top of the card."),
                    output_shaping_group,
                    &output_shaping_section,
                    false);
+    PluginCardSection::SetTabFor(output_shaping_section, QStringLiteral("Colour"));
 
     EffectGeometryPanel* geometry_group = new EffectGeometryPanel(effect_scale_x,
                                                    effect_scale_y,
@@ -376,12 +382,13 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                    false);
 
     band_modulation_settings_host = new EffectCustomHost();
-    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Height motion bands"),
+    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Height bands"),
                    QStringLiteral("Floor / mid / ceiling: blend pattern speed, tightness, and phase, plus optional per-band "
                                   "room scroll, phase drift, or roll so calm effects still move across the room."),
                    band_modulation_settings_host,
                    &band_modulation_section,
                    false);
+    PluginCardSection::SetTabFor(band_modulation_section, QStringLiteral("Room"));
 
     ConnectCommonEffectControlSignals(geometry_group);
 

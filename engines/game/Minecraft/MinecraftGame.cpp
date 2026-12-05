@@ -464,6 +464,7 @@ QWidget* CreateSettingsWidget(QWidget* parent,
         if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Vitals")))
         {
             vitals_layout = body;
+            PluginCardSection::SetTabFor(body->parentWidget(), QObject::tr("Game"));
         }
     }
     if(ch(channels, ChHealth))
@@ -569,6 +570,7 @@ QWidget* CreateSettingsWidget(QWidget* parent,
         if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Damage")))
         {
             damage_layout = body;
+            PluginCardSection::SetTabFor(body->parentWidget(), QObject::tr("Game"));
         }
         AddPctSlider(damage_layout, panel, QStringLiteral("Directional hit (vs uniform)"), &s.damage_directional_mix);
         AddSliderRow(damage_layout, panel, QStringLiteral("Damage direction sharpness"), 50, 400, (int)std::lround(s.damage_dir_sharpness * 100.0f),
@@ -711,6 +713,7 @@ QWidget* CreateEffectWidget(QWidget* parent,
     /* Status first: connected?, vitals, what Room Ambilight is doing, rates, a short log.
        Folded, its header still says how the link is doing. */
     PluginCardSection* status = new PluginCardSection(QObject::tr("Status"), w);
+    status->setTab(QObject::tr("Game"));
     MinecraftStatusCard* status_card = new MinecraftStatusCard(status);
     status->body()->addWidget(status_card);
     QObject::connect(status_card, &MinecraftStatusCard::summaryChanged, status, &PluginCardSection::setSummary);

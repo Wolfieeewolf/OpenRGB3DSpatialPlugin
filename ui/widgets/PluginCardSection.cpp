@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "PluginCardSection.h"
+#include "PluginTheme.h"
 
 #include <QEnterEvent>
 #include <QGroupBox>
-#include <QLayout>
-#include "PluginTheme.h"
-
 #include <QHBoxLayout>
-#include <QKeyEvent>
-#include <QMouseEvent>
+#include <QLayout>
 #include <QPainter>
-#include <QPainterPath>
 #include <QToolButton>
 #include <QVBoxLayout>
 
-/* The clickable header row: painted (chevron, title, dot, summary), with the Reset button laid
-   out at its right end. */
+namespace
+{
+constexpr int kTileInset = 10;   /* left / right padding inside a tile */
+constexpr qreal kTileRadius = 6.0;
+constexpr int kTileGap = 6;      /* space under a tile, so tiles never touch */
+}
+
+/* The header row: painted (title, dot, summary), with Reset at its right end while hovered. */
 class PluginCardSectionHeader : public QWidget
 {
 public:
@@ -24,8 +26,6 @@ public:
         : QWidget(section), section_(section)
     {
         setFixedHeight(PluginTheme::kSectionHeaderHeight);
-        setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::TabFocus);
     }
 
 protected:
@@ -43,70 +43,24 @@ protected:
         update();
     }
 
-    void mousePressEvent(QMouseEvent* event) override
-    {
-        if(event->button() == Qt::LeftButton)
-        {
-            section_->setExpanded(!section_->isExpanded());
-            event->accept();
-            return;
-        }
-        QWidget::mousePressEvent(event);
-    }
-
-    void keyPressEvent(QKeyEvent* event) override
-    {
-        if(event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
-        {
-            section_->setExpanded(!section_->isExpanded());
-            event->accept();
-            return;
-        }
-        QWidget::keyPressEvent(event);
-    }
-
     void paintEvent(QPaintEvent* /*event*/) override
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QPalette& pal = palette();
-
-        /* Divider above every section. */
-        painter.setPen(QPen(PluginTheme::Line(pal, 40, 55), 1.0));
-        painter.drawLine(QPointF(0, 0.5), QPointF(width(), 0.5));
-
+        const bool tile = section_->isTile();
         const qreal mid = height() / 2.0;
-        int x = 2;
+        int x = tile ? kTileInset : 0;
 
-        /* Chevron: right when folded, down when open. */
-        QPainterPath chevron;
-        if(section_->expanded_)
-        {
-            chevron.moveTo(x, mid - 2);
-            chevron.lineTo(x + 4, mid + 2);
-            chevron.lineTo(x + 8, mid - 2);
-        }
-        else
-        {
-            chevron.moveTo(x + 2, mid - 4);
-            chevron.lineTo(x + 6, mid);
-            chevron.lineTo(x + 2, mid + 4);
-        }
-        painter.setPen(QPen(PluginTheme::MutedText(pal), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(chevron);
-        x += 16;
-
-        /* Title. */
+        /* Title: bold in a tile; a muted bold sub-heading inside one. */
         QFont title_font = font();
         title_font.setBold(true);
         painter.setFont(title_font);
-        painter.setPen(pal.color(QPalette::WindowText));
+        painter.setPen(tile ? pal.color(QPalette::WindowText) : PluginTheme::MutedText(pal));
         const int title_w = QFontMetrics(title_font).horizontalAdvance(section_->title_);
         painter.drawText(QRect(x, 0, title_w, height()), Qt::AlignVCenter | Qt::AlignLeft, section_->title_);
         x += title_w + 8;
 
-        /* Changed dot. */
         if(section_->changed_)
         {
             painter.setPen(Qt::NoPen);
@@ -115,8 +69,8 @@ protected:
             x += 12;
         }
 
-        /* Summary, right-aligned in what's left (left of the Reset button). */
-        int right = width() - 2;
+        /* Summary, right-aligned in what's left (left of Reset). */
+        int right = width() - (tile ? kTileInset : 2);
         if(section_->reset_ && section_->reset_->isVisible())
         {
             right = section_->reset_->geometry().left() - 6;
@@ -128,13 +82,6 @@ protected:
             const QFontMetrics fm(font());
             const QString text = fm.elidedText(section_->summary_, Qt::ElideRight, right - x);
             painter.drawText(QRect(x, 0, right - x, height()), Qt::AlignVCenter | Qt::AlignRight, text);
-        }
-
-        if(hasFocus())
-        {
-            painter.setPen(QPen(PluginTheme::Accent(pal), 1.0, Qt::DotLine));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRoundedRect(QRectF(rect()).adjusted(1.5, 2.5, -1.5, -1.5), 3.0, 3.0);
         }
     }
 
@@ -152,13 +99,12 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
     header_ = new PluginCardSectionHeader(this);
     header_->setAccessibleName(title);
     QHBoxLayout* header_layout = new QHBoxLayout(header_);
-    header_layout->setContentsMargins(0, 0, 0, 0);
+    header_layout->setContentsMargins(0, 0, 4, 0);
     header_layout->addStretch(1);
     reset_ = new QToolButton(header_);
     reset_->setText(tr("Reset"));
-    reset_->setToolTip(tr("Put this section's settings back to their defaults"));
+    reset_->setToolTip(tr("Put these settings back to their defaults"));
     reset_->setAutoRaise(true);
-    reset_->setCursor(Qt::ArrowCursor);
     reset_->hide();
     header_layout->addWidget(reset_, 0, Qt::AlignVCenter);
     connect(reset_, &QToolButton::clicked, this, &PluginCardSection::resetRequested);
@@ -166,10 +112,9 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
 
     body_host_ = new QWidget(this);
     body_ = new QVBoxLayout(body_host_);
-    body_->setContentsMargins(16, 2, 0, 8);
     body_->setSpacing(4);
-    body_host_->hide();
     outer->addWidget(body_host_);
+    updateMargins();
 }
 
 PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString& title, bool expanded)
@@ -197,14 +142,84 @@ PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString
     return section;
 }
 
+void PluginCardSection::SetTabFor(QWidget* inside, const QString& tab)
+{
+    for(QWidget* w = inside; w; w = w->parentWidget())
+    {
+        if(PluginCardSection* section = qobject_cast<PluginCardSection*>(w))
+        {
+            section->setTab(tab);
+            return;
+        }
+    }
+}
+
+bool PluginCardSection::isTile() const
+{
+    if(flat_)
+    {
+        return false;
+    }
+    for(QWidget* w = parentWidget(); w && !w->isWindow(); w = w->parentWidget())
+    {
+        PluginCardSection* outer = qobject_cast<PluginCardSection*>(w);
+        if(outer && !outer->flat_)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void PluginCardSection::updateMargins()
+{
+    const bool tile = isTile();
+    layout()->setContentsMargins(0, 0, 0, tile ? kTileGap : 0);
+    if(flat_)
+    {
+        body_->setContentsMargins(0, 0, 0, 0);
+    }
+    else if(tile)
+    {
+        body_->setContentsMargins(kTileInset, 0, kTileInset, 8);
+    }
+    else
+    {
+        body_->setContentsMargins(0, 0, 0, 6);
+    }
+    header_->update();
+    update();
+}
+
+bool PluginCardSection::event(QEvent* event)
+{
+    if(event->type() == QEvent::ParentChange || event->type() == QEvent::Show)
+    {
+        updateMargins();
+    }
+    return QWidget::event(event);
+}
+
+void PluginCardSection::paintEvent(QPaintEvent* /*event*/)
+{
+    if(!isTile())
+    {
+        return;
+    }
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const QPalette& pal = palette();
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5 - kTileGap);
+    painter.setPen(QPen(PluginTheme::Line(pal, 38, 46), 1.0));
+    painter.setBrush(PluginTheme::Line(pal, 8, 10));
+    painter.drawRoundedRect(r, kTileRadius, kTileRadius);
+}
+
 void PluginCardSection::setFlat(bool flat)
 {
+    flat_ = flat;
     header_->setVisible(!flat);
-    body_->setContentsMargins(flat ? 0 : 16, flat ? 0 : 2, 0, flat ? 0 : 8);
-    if(flat)
-    {
-        setExpanded(true);
-    }
+    updateMargins();
 }
 
 void PluginCardSection::setHeaderToolTip(const QString& tip)
@@ -238,14 +253,22 @@ void PluginCardSection::setChanged(bool changed)
     }
 }
 
-void PluginCardSection::setExpanded(bool expanded)
+void PluginCardSection::setExpanded(bool /*expanded*/)
 {
-    if(expanded_ == expanded)
+}
+
+void PluginCardSection::setVisible(bool visible)
+{
+    wanted_ = visible;
+    QWidget::setVisible(visible && !tab_hidden_);
+}
+
+void PluginCardSection::setTabHidden(bool hidden)
+{
+    if(tab_hidden_ == hidden)
     {
         return;
     }
-    expanded_ = expanded;
-    body_host_->setVisible(expanded);
-    header_->update();
-    emit expandedChanged(expanded);
+    tab_hidden_ = hidden;
+    QWidget::setVisible(wanted_ && !tab_hidden_);
 }

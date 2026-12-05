@@ -244,8 +244,8 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     Ui::ScreenMirrorCapturePanel capture_ui;
     capture_ui.setupUi(capture_panel);
     /* Card sections instead of titled boxes (Documentation/UI-Cards.md). */
-    PluginCardSection::WrapGroupBox(capture_ui.statusGroup, tr("Status"), false);
-    PluginCardSection::WrapGroupBox(capture_ui.captureGroup, tr("Capture"), false);
+    PluginCardSection::WrapGroupBox(capture_ui.statusGroup, tr("Status"), false)->setTab(tr("Screen"));
+    PluginCardSection::WrapGroupBox(capture_ui.captureGroup, tr("Capture"), false)->setTab(tr("Screen"));
     capture_ui.statusInfoLabel->setText(DisplayPlaneCaptureUi::ScreenMirrorAssignHint());
     PluginUiApplyItalicSecondaryLabel(capture_ui.statusInfoLabel);
     monitor_status_label = capture_ui.monitorStatusLabel;
@@ -313,7 +313,9 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
         OnParameterChanged();
     });
 
-    PluginCardSection::WrapGroupBox(shell_ui.monitorsGroup, tr("Displays"), true);
+    /* No tile of its own: the display picker sits above the per-display tiles, which go on the
+       Look and Screen tabs. */
+    PluginCardSection::WrapGroupBox(shell_ui.monitorsGroup, tr("Displays"), true)->setFlat(true);
     monitors_container = shell_ui.monitorsGroup;
     monitors_layout    = shell_ui.monitorsLayout;
 

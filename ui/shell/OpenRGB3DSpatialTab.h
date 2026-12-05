@@ -36,6 +36,7 @@
 class EffectLibraryPicker;
 class PluginCard;
 class EffectPlacementSection;
+class QTabBar;
 class QHideEvent;
 class QShowEvent;
 class QStackedWidget;
@@ -369,6 +370,10 @@ private:
     QString BlendModeName(BlendMode mode) const;
     /** Header of the selected layer's card: icon, name, source, blend and status chip. */
     void RefreshLayerCard();
+    /** Rebuilds the card's tabs from the tiles the effect shows (PluginCardSection::tab()),
+        plus Placement, and shows the chosen tab's tiles. */
+    void RefreshLayerTabs();
+    void ApplyLayerTab();
     /** Placement section <-> the selected layer's volume (room cm). */
     void RefreshPlacement();
     void PlacementBoxEdited();
@@ -587,6 +592,9 @@ private:
     PluginCard*                 layer_card_ = nullptr;
     EffectPlacementSection*     placement_ = nullptr;
     QPointer<QWidget>           layer_quick_controls_;
+    QTabBar*                    layer_tabs_ = nullptr;
+    QWidget*                    layer_content_ = nullptr;   /* effect controls + audio input */
+    QString                     layer_tab_choice_;
     QComboBox*                  stack_effect_blend_combo = nullptr;
     QWidget*                    stack_blend_container = nullptr;
 

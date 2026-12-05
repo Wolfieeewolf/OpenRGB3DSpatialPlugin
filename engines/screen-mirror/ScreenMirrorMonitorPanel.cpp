@@ -443,16 +443,18 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
     ui->brightnessCaption->setText(QStringLiteral("Display brightness:"));
 
     /* Every box becomes a folding card section, in the order people reach for them. */
-    std::vector<std::pair<QGroupBox*, QString>> order = {
-        {ui->reachGroup,      QStringLiteral("Reach")},
-        {ui->brightnessGroup, QStringLiteral("Picture")},
-        {zones_widget->getWaveGroup(), QStringLiteral("Wave")},
-        {ui->blackBarsGroup,  QStringLiteral("Black bars")},
-        {zones_widget->getZonesGroup(), QStringLiteral("Capture zones")},
-        {extras_box,          QStringLiteral("Colour fine-tuning")},
-        {ui->previewGroup,    QStringLiteral("Preview & calibration")},
+    const QString screen_tab = tr("Screen");
+    struct Tile { QGroupBox* box; QString title; QString tab; };
+    const std::vector<Tile> order = {
+        {ui->reachGroup,      QStringLiteral("Reach"),   QString()},
+        {ui->brightnessGroup, QStringLiteral("Picture"), QString()},
+        {zones_widget->getWaveGroup(), QStringLiteral("Wave"), QString()},
+        {extras_box,          QStringLiteral("Colour fine-tuning"), QString()},
+        {ui->blackBarsGroup,  QStringLiteral("Black bars"), screen_tab},
+        {zones_widget->getZonesGroup(), QStringLiteral("Capture zones"), screen_tab},
+        {ui->previewGroup,    QStringLiteral("Preview & calibration"), screen_tab},
     };
-    for(const auto& [box, title] : order)
+    for(const auto& [box, title, tab] : order)
     {
         if(!box)
         {
@@ -460,7 +462,7 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         }
         root->removeWidget(box);
         root->addWidget(box);
-        PluginCardSection::WrapGroupBox(box, title, false);
+        PluginCardSection::WrapGroupBox(box, title, false)->setTab(tab);
     }
     root->removeWidget(ui->captureZonesHost);
     ui->captureZonesHost->hide();

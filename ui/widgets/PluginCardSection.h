@@ -7,9 +7,10 @@ class QGroupBox;
 class QToolButton;
 class QVBoxLayout;
 
-/** A folding section inside a PluginCard (Documentation/UI-Cards.md). The header shows a chevron,
-    the title, a summary of the current settings (so it rarely needs opening), a dot when anything
-    differs from the default, and Reset. Starts folded. Click, Space or Enter on the header toggles. */
+/** A tile inside a PluginCard (Documentation/UI-Cards.md): a small framed group that is always
+    open. Its header shows the title, a short summary, a dot when anything differs from the default,
+    and Reset (on hover). A section inside another tile draws as a plain sub-heading instead.
+    The card shows one tab at a time; setTab() says which tab the tile belongs on. */
 class PluginCardSection : public QWidget
 {
     Q_OBJECT
@@ -32,15 +33,36 @@ public:
     void setSummary(const QString& summary);
     /** Shows the changed dot and the Reset button. */
     void setChanged(bool changed);
+    /** Kept for older callers: tiles are always open. */
     void setExpanded(bool expanded);
-    bool isExpanded() const { return expanded_; }
+    bool isExpanded() const { return true; }
+
+    /** The card tab this tile shows on (empty = the card's first tab). */
+    void setTab(const QString& tab) { tab_ = tab; }
+    /** setTab() on the section that holds this widget (or is it). */
+    static void SetTabFor(QWidget* inside, const QString& tab);
+    QString tab() const { return tab_; }
+    bool isFlat() const { return flat_; }
+    /** Hidden because another card tab is showing; separate from the tile's own show/hide. */
+    void setTabHidden(bool hidden);
+    /** Whether the tile wants to be shown (ignores the tab). */
+    bool isWanted() const { return wanted_; }
+    void setVisible(bool visible) override;
 
 signals:
     void expandedChanged(bool expanded);
     void resetRequested();
 
+protected:
+    void paintEvent(class QPaintEvent* event) override;
+    bool event(QEvent* event) override;
+
 private:
     friend class PluginCardSectionHeader;
+
+    /** A framed tile (true) or a sub-heading inside another tile (false). */
+    bool isTile() const;
+    void updateMargins();
 
     QWidget* header_ = nullptr;
     QToolButton* reset_ = nullptr;
@@ -49,5 +71,8 @@ private:
     QString title_;
     QString summary_;
     bool changed_ = false;
-    bool expanded_ = false;
+    QString tab_;
+    bool flat_ = false;
+    bool wanted_ = true;
+    bool tab_hidden_ = false;
 };

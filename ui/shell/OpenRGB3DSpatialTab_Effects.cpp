@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include <QTabBar>
+#include "PluginCardSection.h"
 #include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
 #include "EffectStackBlendRow.h"
@@ -1123,6 +1125,126 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
         }
     }
     RefreshLayerCard();
+    RefreshLayerTabs();
+    /* Some effects show or hide tiles once their settings have loaded. */
+    QTimer::singleShot(0, this, [this]() { RefreshLayerTabs(); });
+}
+
+namespace
+{
+/* The tiles on the card: sections not inside another (non-flat) section. */
+QList<PluginCardSection*> CardTiles(QWidget* root)
+{
+    QList<PluginCardSection*> tiles;
+    if(!root)
+    {
+        return tiles;
+    }
+    for(PluginCardSection* section : root->findChildren<PluginCardSection*>())
+    {
+        if(section->isFlat())
+        {
+            continue;
+        }
+        bool nested = false;
+        for(QWidget* w = section->parentWidget(); w && w != root; w = w->parentWidget())
+        {
+            PluginCardSection* outer = qobject_cast<PluginCardSection*>(w);
+            if(outer && !outer->isFlat())
+            {
+                nested = true;
+                break;
+            }
+        }
+        if(!nested)
+        {
+            tiles.push_back(section);
+        }
+    }
+    return tiles;
+}
+
+QString TileTab(PluginCardSection* tile, const QString& first_tab)
+{
+    for(QWidget* w = tile; w; w = w->parentWidget())
+    {
+        if(PluginCardSection* section = qobject_cast<PluginCardSection*>(w))
+        {
+            if(!section->tab().isEmpty())
+            {
+                return section->tab();
+            }
+        }
+    }
+    return first_tab;
+}
+}
+
+void OpenRGB3DSpatialTab::RefreshLayerTabs()
+{
+    if(!layer_tabs_ || !layer_content_ || !placement_)
+    {
+        return;
+    }
+    const QString first_tab = tr("Look");
+    QStringList names;
+    for(PluginCardSection* tile : CardTiles(layer_content_))
+    {
+        /* Count tiles the effect shows (not ones it hid, or that sit in a hidden panel). */
+        bool shown = tile->isWanted();
+        for(QWidget* w = tile->parentWidget(); shown && w && w != layer_content_; w = w->parentWidget())
+        {
+            PluginCardSection* section = qobject_cast<PluginCardSection*>(w);
+            shown = section ? section->isWanted() : !w->isHidden();
+        }
+        const QString tab = TileTab(tile, first_tab);
+        if(shown && !names.contains(tab))
+        {
+            names.push_back(tab);
+        }
+    }
+    if(names.isEmpty())
+    {
+        names.push_back(first_tab);
+    }
+    names.push_back(tr("Placement"));
+
+    QStringList current;
+    for(int i = 0; i < layer_tabs_->count(); ++i)
+    {
+        current.push_back(layer_tabs_->tabText(i));
+    }
+    if(current != names)
+    {
+        const QString keep = layer_tab_choice_;
+        QSignalBlocker block(layer_tabs_);
+        while(layer_tabs_->count() > 0)
+        {
+            layer_tabs_->removeTab(0);
+        }
+        for(const QString& name : names)
+        {
+            layer_tabs_->addTab(name);
+        }
+        layer_tabs_->setCurrentIndex(std::max(0, (int)names.indexOf(keep)));
+    }
+    ApplyLayerTab();
+}
+
+void OpenRGB3DSpatialTab::ApplyLayerTab()
+{
+    if(!layer_tabs_ || !layer_content_ || !placement_)
+    {
+        return;
+    }
+    const QString tab = layer_tabs_->tabText(layer_tabs_->currentIndex());
+    const bool placement = (tab == tr("Placement"));
+    layer_content_->setVisible(!placement);
+    placement_->setTabHidden(!placement);
+    for(PluginCardSection* tile : CardTiles(layer_content_))
+    {
+        tile->setTabHidden(placement || TileTab(tile, tr("Look")) != tab);
+    }
 }
 
 void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instance)

@@ -79,6 +79,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QDesktopServices>
+#include <QTabBar>
 #include <QTimer>
 #include <QUrl>
 
@@ -660,6 +661,25 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         ui->detailContentLayout->insertWidget(at, layer_card_);
         /* Placement replaces the old "Effect global settings" box: the gizmo's numbers on top,
            then that panel's zone / anchor / bounds / shape / room output rows, untitled. */
+        /* Tabs: one page of tiles at a time instead of folding sections. */
+        layer_tabs_ = new QTabBar(layer_card_);
+        layer_tabs_->setDocumentMode(true);
+        layer_tabs_->setExpanding(false);
+        layer_tabs_->setDrawBase(true);
+        layer_tabs_->setUsesScrollButtons(true);
+        layer_card_->body()->addWidget(layer_tabs_);
+        connect(layer_tabs_, &QTabBar::currentChanged, this, [this](int index) {
+            if(index >= 0)
+            {
+                layer_tab_choice_ = layer_tabs_->tabText(index);
+            }
+            ApplyLayerTab();
+        });
+        layer_content_ = new QWidget(layer_card_);
+        QVBoxLayout* content_layout = new QVBoxLayout(layer_content_);
+        content_layout->setContentsMargins(0, 0, 0, 0);
+        content_layout->setSpacing(6);
+        layer_card_->body()->addWidget(layer_content_);
         placement_ = new EffectPlacementSection(layer_card_);
         layer_card_->body()->addWidget(placement_);
         ui->detailContentLayout->removeWidget(ui->effectGlobalSettingsPanel);
@@ -677,7 +697,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
             {
                 const bool was_hidden = w->isHidden();
                 ui->detailContentLayout->removeWidget(w);
-                layer_card_->body()->addWidget(w);
+                content_layout->addWidget(w);
                 w->setHidden(was_hidden);
             }
         }
@@ -689,6 +709,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
             if(layer_card_ && layer_card_->isVisible())
             {
                 RefreshLayerCard();
+                RefreshLayerTabs();
             }
         });
         card_timer->start();
