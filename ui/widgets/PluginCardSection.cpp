@@ -154,6 +154,16 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
     outer->addWidget(body_host_);
 }
 
+void PluginCardSection::setFlat(bool flat)
+{
+    header_->setVisible(!flat);
+    body_->setContentsMargins(flat ? 0 : 16, flat ? 0 : 2, 0, flat ? 0 : 8);
+    if(flat)
+    {
+        setExpanded(true);
+    }
+}
+
 void PluginCardSection::setHeaderToolTip(const QString& tip)
 {
     header_->setToolTip(tip);

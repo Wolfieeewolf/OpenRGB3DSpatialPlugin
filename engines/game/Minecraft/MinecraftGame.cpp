@@ -3,6 +3,7 @@
 #include "MinecraftGame.h"
 #include "MinecraftGameSettings.h"
 #include "MinecraftStatusCard.h"
+#include "PluginCardSection.h"
 #include "PluginUiUtils.h"
 #include "SpatialBasisUtils.h"
 #include "SpatialEffect3D.h"
@@ -582,7 +583,7 @@ QWidget* CreateSettingsWidget(QWidget* parent,
     if(ch(channels, ChRoomAmbilight))
     {
         QVBoxLayout* room_layout = content_layout;
-        if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Room Ambilight")))
+        if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Picture")))
         {
             room_layout = body;
         }
@@ -701,13 +702,19 @@ QWidget* CreateEffectWidget(QWidget* parent,
                             std::uint32_t channels,
                             const std::function<void()>& on_changed)
 {
-    QGroupBox* w = new QGroupBox(title, parent);
+    (void)title; /* the layer card shows the name */
+    QWidget* w = new QWidget(parent);
     QVBoxLayout* layout = new QVBoxLayout(w);
-    layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(8);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 
-    /* Status first: connected?, vitals, what Room Ambilight is doing, rates, a short log. */
-    layout->addWidget(new MinecraftStatusCard(w));
+    /* Status first: connected?, vitals, what Room Ambilight is doing, rates, a short log.
+       Folded, its header still says how the link is doing. */
+    PluginCardSection* status = new PluginCardSection(QObject::tr("Status"), w);
+    MinecraftStatusCard* status_card = new MinecraftStatusCard(status);
+    status->body()->addWidget(status_card);
+    QObject::connect(status_card, &MinecraftStatusCard::summaryChanged, status, &PluginCardSection::setSummary);
+    layout->addWidget(status);
 
     QWidget* settings_widget = CreateSettingsWidget(w, settings, channels);
     if(settings_widget)
@@ -1191,6 +1198,20 @@ void ApplyFabricGameEffectChrome(SpatialEffect3D* effect)
     if(effect->path_plane_group)
     {
         effect->path_plane_group->setVisible(false);
+    }
+    /* Game looks don't use the colour stops, pattern kernels or height bands. */
+    if(effect->colors_patterns_section)
+    {
+        effect->colors_patterns_section->setVisible(false);
+    }
+    if(effect->band_modulation_section)
+    {
+        effect->band_modulation_section->setVisible(false);
+    }
+    /* The game panel brings its own sections; no "Effect-specific settings" wrapper. */
+    if(PluginCardSection* wrapper = qobject_cast<PluginCardSection*>(effect->effect_specific_section))
+    {
+        wrapper->setFlat(true);
     }
 
     effect->RefreshAdvancedSectionVisibility();

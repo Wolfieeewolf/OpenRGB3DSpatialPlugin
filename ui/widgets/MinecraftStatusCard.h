@@ -18,6 +18,10 @@ class MinecraftStatusCard : public QWidget
 public:
     explicit MinecraftStatusCard(QWidget* parent = nullptr);
 
+signals:
+    /** "In game", "Not sending", "Waiting for the mod" — for the Status section header. */
+    void summaryChanged(const QString& summary);
+
 protected:
     void showEvent(class QShowEvent* event) override;
     void hideEvent(class QHideEvent* event) override;
@@ -27,6 +31,7 @@ private:
     void log(const QString& text, bool warn = false);
 
     QLabel* title_ = nullptr;
+    QString last_summary_;
     QLabel* lights_ = nullptr;
     QLabel* sdk_hint_ = nullptr; /* how to start OpenRGB's SDK server, while no mod data arrives */
     QProgressBar* health_ = nullptr;

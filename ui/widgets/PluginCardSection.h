@@ -20,6 +20,9 @@ public:
 
     void setTitle(const QString& title);
     void setHeaderToolTip(const QString& tip);
+    /** No header: the body is always shown, without the indent. For a wrapper whose
+        content brings its own sections. */
+    void setFlat(bool flat);
     /** One line, shown dimmed beside the title; elided when there's no room. */
     void setSummary(const QString& summary);
     /** Shows the changed dot and the Reset button. */

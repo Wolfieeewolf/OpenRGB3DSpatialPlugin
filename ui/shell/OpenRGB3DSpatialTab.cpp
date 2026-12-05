@@ -30,7 +30,7 @@
 #include "PluginCard.h"
 #include "EffectPlacementSection.h"
 #include <QCursor>
-#include <QDialog>
+#include "EffectLibraryPicker.h"
 #include <QGuiApplication>
 #include <QScreen>
 #include <QCheckBox>
@@ -723,16 +723,14 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     {
         ui->runContentLayout->removeWidget(ui->effectLibraryPanel);
     }
-    library_picker_ = new QDialog(this, Qt::Popup);
-    library_picker_->setAccessibleName(tr("Effect library"));
-    {
-        QVBoxLayout* picker_layout = new QVBoxLayout(library_picker_);
-        picker_layout->setContentsMargins(6, 6, 6, 6);
-        ui->effectLibraryPanel->setParent(library_picker_);
-        picker_layout->addWidget(ui->effectLibraryPanel);
-        ui->effectLibraryPanel->show();
-    }
-    library_picker_->resize(420, 480);
+    ui->effectLibraryPanel->hide();
+    library_picker_ = new EffectLibraryPicker(ui->effectLibraryPanel->categoryCombo(),
+                                              ui->effectLibraryPanel->searchEdit(),
+                                              ui->effectLibraryPanel->gameCombo(),
+                                              ui->effectLibraryPanel->libraryList(),
+                                              this);
+    connect(library_picker_, &EffectLibraryPicker::addRequested, this,
+            &OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked);
     connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, this, &OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi);
     DisplayPlaneManager::instance()->SetEditCallback([this]() {
         SetLayoutDirty();
@@ -870,6 +868,10 @@ void OpenRGB3DSpatialTab::PopulateEffectLibraryCategories()
     effectCategoryCombo()->setCurrentIndex(0);
     UpdateEffectLibraryGameFilterVisibility();
     PopulateEffectLibrary();
+    if(library_picker_)
+    {
+        library_picker_->rebuildChips();
+    }
 }
 
 void OpenRGB3DSpatialTab::UpdateEffectLibraryGameFilterVisibility()
@@ -1055,39 +1057,41 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         category_data = effectCategoryCombo()->currentData();
     }
 
-    if(!category_data.isValid())
-    {
-        effectLibraryList()->blockSignals(restore_signals);
-        effectLibrarySelectionChanged(-1);
-        return;
-    }
-
-    QString selected_category = category_data.toString();
+    /* No category picked: "All". */
+    const QString selected_category = category_data.isValid() ? category_data.toString() : QString();
     QString search = effectLibrarySearch() ? effectLibrarySearch()->text().trimmed() : QString();
 
     std::map<std::string, std::vector<EffectRegistration3D>> categorized = EffectListManager3D::get()->GetCategorizedEffects();
     EnsureContentPackCategories(categorized);
-    std::map<std::string, std::vector<EffectRegistration3D>>::iterator cat_it =
-        categorized.find(selected_category.toStdString());
-    if(cat_it == categorized.end())
+    std::vector<std::string> shown_categories;
+    if(selected_category.isEmpty())
+    {
+        for(const auto& entry : categorized)
+        {
+            shown_categories.push_back(entry.first);
+        }
+    }
+    else if(categorized.count(selected_category.toStdString()) > 0)
+    {
+        shown_categories.push_back(selected_category.toStdString());
+    }
+    if(shown_categories.empty())
     {
         effectLibraryList()->blockSignals(restore_signals);
         effectLibrarySelectionChanged(-1);
         return;
     }
-
-    const std::vector<EffectRegistration3D>& effects = cat_it->second;
-    const bool content_pack_category = IsContentPackCategory(selected_category);
+    const bool content_pack_category = !selected_category.isEmpty() && IsContentPackCategory(selected_category);
 
     struct LibRow
     {
         QString text;
         QString class_name;
         QString category;
+        QString source; /* game label */
     };
     std::vector<LibRow> rows;
     const bool game_category = (selected_category.compare(QStringLiteral("Game"), Qt::CaseInsensitive) == 0);
-    const bool audio_category = (selected_category.compare(QStringLiteral("Audio"), Qt::CaseInsensitive) == 0);
 
     QString selected_game_id;
     if(game_category)
@@ -1114,8 +1118,10 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         }
     }
 
-    for(const EffectRegistration3D& reg : effects)
+    for(const std::string& category_name : shown_categories)
+    for(const EffectRegistration3D& reg : categorized[category_name])
     {
+        const QString row_category = QString::fromStdString(category_name);
         if(game_category)
         {
             if(selected_game_id.isEmpty() || QString::fromStdString(reg.game_id) != selected_game_id)
@@ -1133,12 +1139,14 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
                 }
             }
         }
-        else if(!search.isEmpty() && !QString::fromStdString(reg.ui_name).contains(search, Qt::CaseInsensitive))
+        else if(!search.isEmpty() && !QString::fromStdString(reg.ui_name).contains(search, Qt::CaseInsensitive)
+                && !QString::fromStdString(reg.game_label).contains(search, Qt::CaseInsensitive))
         {
             continue;
         }
 
-        rows.push_back({QString::fromStdString(reg.ui_name), QString::fromStdString(reg.class_name), selected_category});
+        rows.push_back({QString::fromStdString(reg.ui_name), QString::fromStdString(reg.class_name), row_category,
+                        QString::fromStdString(reg.game_label)});
     }
 
     std::sort(rows.begin(), rows.end(), [](const LibRow& a, const LibRow& b) {
@@ -1148,13 +1156,13 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
     for(const LibRow& r : rows)
     {
         QListWidgetItem* item = new QListWidgetItem();
-        if(audio_category)
+        if(r.category.compare(QStringLiteral("Audio"), Qt::CaseInsensitive) == 0)
         {
             item->setToolTip(tr(
                 "Adds this audio-reactive effect as its own stack layer. "
                 "Use Audio Input below to start capture; set Low/High Hz in the effect settings."));
         }
-        else if(game_category)
+        else if(!r.source.isEmpty())
         {
             item->setToolTip(tr("Adds this game effect as its own stack layer. Configure it in the panel on the right."));
         }
@@ -1165,10 +1173,8 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         item->setData(Qt::UserRole, r.class_name);
         item->setData(Qt::UserRole + 1, r.category);
         item->setData(Qt::UserRole + 2, r.text);
+        item->setData(Qt::UserRole + 3, r.source);
         item->setText(r.text);
-        item->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(r.category), palette(), 28));
-        item->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
-        item->setSizeHint(QSize(120, 72));
         effectLibraryList()->addItem(item);
     }
 
@@ -1412,29 +1418,9 @@ void OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked(QListWidgetItem* item)
 
 void OpenRGB3DSpatialTab::showEffectLibraryPicker(QWidget* anchor)
 {
-    if(!library_picker_)
+    if(library_picker_)
     {
-        return;
-    }
-    const QSize size = library_picker_->size();
-    QPoint pos = anchor ? anchor->mapToGlobal(QPoint(0, anchor->height())) : QCursor::pos();
-    if(QScreen* screen = QGuiApplication::screenAt(pos))
-    {
-        const QRect avail = screen->availableGeometry();
-        if(pos.y() + size.height() > avail.bottom() && anchor)
-        {
-            pos.setY(anchor->mapToGlobal(QPoint(0, 0)).y() - size.height());
-        }
-        pos.setX(std::clamp(pos.x(), avail.left(), std::max(avail.left(), avail.right() - size.width())));
-        pos.setY(std::clamp(pos.y(), avail.top(), std::max(avail.top(), avail.bottom() - size.height())));
-    }
-    library_picker_->move(pos);
-    library_picker_->show();
-    library_picker_->raise();
-    if(effectLibrarySearch())
-    {
-        effectLibrarySearch()->setFocus(Qt::PopupFocusReason);
-        effectLibrarySearch()->selectAll();
+        library_picker_->showAt(anchor);
     }
 }
 

@@ -83,7 +83,7 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
 
     QFrame* card = new QFrame(this);
     QVBoxLayout* v = new QVBoxLayout(card);
-    v->setContentsMargins(10, 8, 10, 8);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(4);
 
     title_ = new QLabel(card);
@@ -92,6 +92,7 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     tf.setPointSizeF(tf.pointSizeF() * 1.15);
     title_->setFont(tf);
     v->addWidget(title_);
+    title_->hide(); /* the layer card's chip and this section's summary say it */
 
     lights_ = new QLabel(card);
     lights_->setTextFormat(Qt::RichText);
@@ -148,11 +149,10 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     v->addWidget(meters_);
 
     outer->addWidget(card);
-    PluginUiApplyControllerCardChrome(card);
-    card->setStyleSheet(card->styleSheet() + QStringLiteral(" QLabel { border: none; background: transparent; }"));
 
     log_ = new QListWidget(this);
     log_->setFixedHeight(96);
+    log_->hide(); /* shown once something happens */
     log_->setSelectionMode(QAbstractItemView::NoSelection);
     log_->setFocusPolicy(Qt::NoFocus);
     log_->setToolTip(tr("What happened: the mod connecting or dropping out, damage taken, Room Ambilight "
@@ -163,18 +163,20 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     timer_->setInterval(250);
     connect(timer_, &QTimer::timeout, this, &MinecraftStatusCard::refresh);
     refresh();
+    timer_->start(1000);
 }
 
 void MinecraftStatusCard::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     refresh();
-    timer_->start();
+    timer_->start(250);
 }
 
 void MinecraftStatusCard::hideEvent(QHideEvent* event)
 {
-    timer_->stop();
+    /* Folded: keep the section summary current, just less often. */
+    timer_->start(1000);
     QWidget::hideEvent(event);
 }
 
@@ -187,6 +189,7 @@ void MinecraftStatusCard::log(const QString& text, bool warn)
         item->setForeground(QColor(235, 110, 90));
     }
     log_->insertItem(0, item);
+    log_->show();
     while(log_->count() > 100)
     {
         delete log_->takeItem(log_->count() - 1);
@@ -231,6 +234,12 @@ void MinecraftStatusCard::refresh()
     }
     title_->setText(link == 1 ? tr("Minecraft — in game") : link == 2 ? tr("Minecraft — not sending")
                                                                           : tr("Minecraft — waiting for the mod"));
+    const QString summary = link == 1 ? tr("In game") : link == 2 ? tr("Not sending") : tr("Waiting for the mod");
+    if(summary != last_summary_)
+    {
+        last_summary_ = summary;
+        emit summaryChanged(summary);
+    }
     sdk_hint_->setVisible(link == 0);
     lights_->setText(Dot(telemetry_fresh, tr("Mod link"), tr("Vitals and position through OpenRGB's SDK server")) +
                      QStringLiteral("&nbsp;&nbsp;&nbsp;") +

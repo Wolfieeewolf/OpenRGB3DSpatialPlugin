@@ -33,7 +33,7 @@
 #include <nlohmann/json.hpp>
 #include "filesystem.h"
 
-class QDialog;
+class EffectLibraryPicker;
 class PluginCard;
 class EffectPlacementSection;
 class QHideEvent;
@@ -583,7 +583,7 @@ private:
     bool     mapped_lights_anchor_valid_ = false;
 
     int                         last_stack_selection_index = -1;
-    QDialog*                    library_picker_ = nullptr;
+    EffectLibraryPicker*        library_picker_ = nullptr;
     PluginCard*                 layer_card_ = nullptr;
     EffectPlacementSection*     placement_ = nullptr;
     QPointer<QWidget>           layer_quick_controls_;
