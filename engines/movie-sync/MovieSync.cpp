@@ -1339,8 +1339,12 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
-    /* ---- Now Playing card ---- */
-    QFrame* card = new QFrame(panel);
+    /* ---- Now playing: a section like the others, open by default ---- */
+    QWidget* now_body = new QWidget();
+    QVBoxLayout* now_layout = new QVBoxLayout(now_body);
+    now_layout->setContentsMargins(0, 0, 0, 0);
+    now_layout->setSpacing(6);
+    QFrame* card = new QFrame(now_body);
     QVBoxLayout* card_layout = new QVBoxLayout(card);
     card_layout->setContentsMargins(10, 8, 10, 8);
     card_layout->setSpacing(3);
@@ -1388,18 +1392,21 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     now_cuefile_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     PluginUiApplyMutedSecondaryLabel(now_cuefile_);
     card_layout->addWidget(now_cuefile_);
-    layout->addWidget(card);
-    card->setFrameShape(QFrame::StyledPanel);
+    now_layout->addWidget(card);
+    card->setFrameShape(QFrame::NoFrame);
+    card_layout->setContentsMargins(0, 0, 0, 0);
 
-    connections_label_ = new QLabel(panel);
+    connections_label_ = new QLabel(now_body);
     connections_label_->setTextFormat(Qt::RichText);
     connections_label_->setWordWrap(true);
-    layout->addWidget(connections_label_);
+    now_layout->addWidget(connections_label_);
 
-    status_label_ = new QLabel(panel);
+    status_label_ = new QLabel(now_body);
     status_label_->setWordWrap(true);
     PluginUiApplyMutedSecondaryLabel(status_label_);
-    layout->addWidget(status_label_);
+    now_layout->addWidget(status_label_);
+    PluginUiAddSectionBlock(layout, tr("Now playing"), tr("What's playing, where the cues come from, and the timeline."),
+                            now_body, nullptr, true);
 
     /* ---- Activity log ---- */
     QWidget* log_body = new QWidget();

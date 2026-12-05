@@ -33,7 +33,8 @@ void PluginStatusChip::setStatus(const QString& text, PluginTheme::Status status
 QSize PluginStatusChip::sizeHint() const
 {
     const QFontMetrics fm(font());
-    return QSize(fm.horizontalAdvance(text_) + 2 * kChipPadX, fm.height() + 2 * kChipPadY);
+    /* + the status dot and its gap */
+    return QSize(fm.horizontalAdvance(text_) + 2 * kChipPadX + 11, fm.height() + 2 * kChipPadY);
 }
 
 QSize PluginStatusChip::minimumSizeHint() const
@@ -51,11 +52,19 @@ void PluginStatusChip::paintEvent(QPaintEvent* /*event*/)
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QColor colour = PluginTheme::StatusColor(palette(), status_);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const bool dark = PluginTheme::IsDark(palette());
+    painter.setPen(QPen(PluginTheme::WithAlpha(colour, dark ? 130 : 110), 1.0));
+    painter.setBrush(PluginTheme::WithAlpha(colour, dark ? 40 : 28));
+    painter.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+    /* Dot in the status colour; the words in normal text so they read on any accent. */
+    const qreal dot = 6.0;
+    const QRectF dot_rect(r.left() + 7.0, r.center().y() - dot / 2.0, dot, dot);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(PluginTheme::WithAlpha(colour, PluginTheme::IsDark(palette()) ? 48 : 36));
-    painter.drawRoundedRect(r, 4.0, 4.0);
-    painter.setPen(colour);
-    painter.drawText(rect(), Qt::AlignCenter, text_);
+    painter.setBrush(colour);
+    painter.drawEllipse(dot_rect);
+    painter.setPen(palette().color(QPalette::WindowText));
+    painter.drawText(QRectF(dot_rect.right() + 5.0, r.top(), r.width() - dot - 17.0, r.height()),
+                     Qt::AlignVCenter | Qt::AlignLeft, text_);
 }
 
 void PluginStatusChip::changeEvent(QEvent* event)

@@ -6,7 +6,7 @@
 
 class QButtonGroup;
 class QComboBox;
-class QGridLayout;
+class QVBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -49,13 +49,20 @@ public:
 signals:
     void addRequested(QListWidgetItem* item);
 
+protected:
+    /* A click anywhere else in OpenRGB closes it; switching to another app does not. */
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+
 private:
     void updateFooter();
 
     QComboBox* category_combo_ = nullptr;
     QListWidget* list_ = nullptr;
     QWidget* chips_ = nullptr;
-    QGridLayout* chips_layout_ = nullptr;
+    QVBoxLayout* chips_layout_ = nullptr;
     QButtonGroup* chip_group_ = nullptr;
     QLabel* footer_text_ = nullptr;
     QPushButton* add_ = nullptr;

@@ -4,6 +4,7 @@
 #include "PluginTheme.h"
 
 #include <QAbstractButton>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QCursor>
@@ -27,7 +28,63 @@ namespace
 constexpr int kRoleCategory = Qt::UserRole + 1;
 constexpr int kRoleName = Qt::UserRole + 2;
 constexpr int kRoleSource = Qt::UserRole + 3; /* game label, when there is one */
-constexpr int kChipsPerRow = 5;
+constexpr int kTileColumns = 4;
+constexpr int kTileGap = 2;   /* QListView spacing, on each side of a tile */
+constexpr int kMargin = 10;
+constexpr int kScrollBarRoom = 18;
+
+/** A category filter chip: rounded outline, accent tint when picked. Painted from the palette. */
+class CategoryChip : public QAbstractButton
+{
+public:
+    CategoryChip(const QString& text, QWidget* parent) : QAbstractButton(parent)
+    {
+        setText(text);
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::TabFocus);
+        setAttribute(Qt::WA_Hover, true);
+        setAccessibleName(text);
+    }
+
+    QSize sizeHint() const override
+    {
+        const QFontMetrics fm(font());
+        return QSize(fm.horizontalAdvance(text()) + 22, fm.height() + 8);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const QPalette& pal = palette();
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        const qreal radius = r.height() / 2.0;
+        QColor fill = Qt::transparent;
+        QColor edge = PluginTheme::Line(pal, 60, 70);
+        if(isChecked())
+        {
+            fill = PluginTheme::WithAlpha(PluginTheme::Accent(pal), PluginTheme::IsDark(pal) ? 60 : 40);
+            edge = PluginTheme::Accent(pal);
+        }
+        else if(underMouse())
+        {
+            fill = PluginTheme::WithAlpha(pal.color(QPalette::WindowText), 16);
+        }
+        p.setPen(QPen(edge, 1.0));
+        p.setBrush(fill);
+        p.drawRoundedRect(r, radius, radius);
+        if(hasFocus())
+        {
+            p.setPen(QPen(PluginTheme::Accent(pal), 1.0, Qt::DotLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(r.adjusted(2, 2, -2, -2), radius - 2, radius - 2);
+        }
+        p.setPen(isChecked() || underMouse() ? pal.color(QPalette::WindowText) : PluginTheme::MutedText(pal));
+        p.drawText(rect(), Qt::AlignCenter, text());
+    }
+};
 
 QString TileSource(const QModelIndex& index)
 {
@@ -104,16 +161,18 @@ EffectLibraryPicker::EffectLibraryPicker(QComboBox* category_combo,
                                          QComboBox* game_combo,
                                          QListWidget* list,
                                          QWidget* parent)
-    : QFrame(parent, Qt::Popup)
+    : QFrame(parent, Qt::Tool | Qt::FramelessWindowHint)
     , category_combo_(category_combo)
     , list_(list)
 {
     setFrameShape(QFrame::StyledPanel);
     setAccessibleName(tr("Effect library"));
-    resize(4 * EffectTileDelegate::kTileWidth + 40, 460);
+    /* Exactly four tile columns, plus room for the scroll bar. */
+    setFixedWidth(kTileColumns * (EffectTileDelegate::kTileWidth + 2 * kTileGap) + 2 * kMargin + kScrollBarRoom);
+    resize(width(), 470);
 
     QVBoxLayout* v = new QVBoxLayout(this);
-    v->setContentsMargins(10, 10, 10, 10);
+    v->setContentsMargins(kMargin, kMargin, kMargin, kMargin);
     v->setSpacing(8);
 
     QHBoxLayout* top = new QHBoxLayout();
@@ -127,9 +186,9 @@ EffectLibraryPicker::EffectLibraryPicker(QComboBox* category_combo,
     v->addLayout(top);
 
     chips_ = new QWidget(this);
-    chips_layout_ = new QGridLayout(chips_);
+    chips_layout_ = new QVBoxLayout(chips_);
     chips_layout_->setContentsMargins(0, 0, 0, 0);
-    chips_layout_->setSpacing(4);
+    chips_layout_->setSpacing(6);
     v->addWidget(chips_);
     chip_group_ = new QButtonGroup(this);
     chip_group_->setExclusive(true);
@@ -148,7 +207,7 @@ EffectLibraryPicker::EffectLibraryPicker(QComboBox* category_combo,
     list->setResizeMode(QListView::Adjust);
     list->setMovement(QListView::Static);
     list->setUniformItemSizes(false);
-    list->setSpacing(2);
+    list->setSpacing(kTileGap);
     list->setFrameShape(QFrame::NoFrame);
     list->setMouseTracking(true);
     list->setDragEnabled(false);
@@ -202,26 +261,49 @@ void EffectLibraryPicker::rebuildChips()
     for(QAbstractButton* b : chip_group_->buttons())
     {
         chip_group_->removeButton(b);
-        b->deleteLater();
+    }
+    while(QLayoutItem* row = chips_layout_->takeAt(0))
+    {
+        if(QLayout* l = row->layout())
+        {
+            while(QLayoutItem* it = l->takeAt(0))
+            {
+                if(it->widget())
+                {
+                    it->widget()->deleteLater();
+                }
+                delete it;
+            }
+        }
+        delete row;
     }
     if(!category_combo_)
     {
         return;
     }
+    /* Chips flow left to right and wrap to the picker's width. */
+    const int available = width() - 2 * kMargin;
     const int current = std::max(0, category_combo_->currentIndex());
+    QHBoxLayout* row = nullptr;
+    int used = 0;
     for(int i = 0; i < category_combo_->count(); i++)
     {
         /* Index 0 has no category: that is "All". */
-        const QString text = (i == 0) ? tr("All") : category_combo_->itemText(i);
-        QToolButton* chip = new QToolButton(chips_);
-        chip->setText(text);
-        chip->setCheckable(true);
-        chip->setAutoRaise(true);
-        chip->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        CategoryChip* chip = new CategoryChip(i == 0 ? tr("All") : category_combo_->itemText(i), chips_);
         chip->setChecked(i == current);
         chip_group_->addButton(chip, i);
-        chips_layout_->addWidget(chip, i / kChipsPerRow, i % kChipsPerRow);
+        const int w = chip->sizeHint().width();
+        if(!row || used + 6 + w > available)
+        {
+            row = new QHBoxLayout();
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(6);
+            row->addStretch(1);
+            chips_layout_->addLayout(row);
+            used = 0;
+        }
+        row->insertWidget(row->count() - 1, chip);
+        used += w + 6;
     }
 }
 
@@ -232,13 +314,50 @@ void EffectLibraryPicker::updateFooter()
     add_->setEnabled(can_add);
     if(!can_add)
     {
-        footer_text_->setText(tr("Pick an effect, then Add layer (or double-click it)."));
+        footer_text_->setText(tr("Pick an effect, then Add layer — or double-click it."));
         return;
     }
     const QString source = item->data(kRoleSource).toString();
     const QString category = item->data(kRoleCategory).toString();
-    footer_text_->setText(source.isEmpty() ? category : tr("%1 · %2").arg(category, source));
+    const QString name = item->data(kRoleName).toString();
+    footer_text_->setText(source.isEmpty() ? tr("%1 · %2").arg(name, category)
+                                           : tr("%1 · %2 · %3").arg(name, source, category));
     footer_text_->setToolTip(item->toolTip());
+}
+
+bool EffectLibraryPicker::eventFilter(QObject* watched, QEvent* event)
+{
+    if(event->type() == QEvent::MouseButtonPress && isVisible())
+    {
+        QWidget* w = qobject_cast<QWidget*>(watched);
+        if(w && w->window() != this && !w->window()->inherits("QMenu") && !w->window()->inherits("QComboBoxPrivateContainer"))
+        {
+            hide();
+        }
+    }
+    return QFrame::eventFilter(watched, event);
+}
+
+void EffectLibraryPicker::keyPressEvent(QKeyEvent* event)
+{
+    if(event->key() == Qt::Key_Escape)
+    {
+        hide();
+        return;
+    }
+    QFrame::keyPressEvent(event);
+}
+
+void EffectLibraryPicker::showEvent(QShowEvent* event)
+{
+    QFrame::showEvent(event);
+    qApp->installEventFilter(this);
+}
+
+void EffectLibraryPicker::hideEvent(QHideEvent* event)
+{
+    qApp->removeEventFilter(this);
+    QFrame::hideEvent(event);
 }
 
 void EffectLibraryPicker::showAt(QWidget* anchor)

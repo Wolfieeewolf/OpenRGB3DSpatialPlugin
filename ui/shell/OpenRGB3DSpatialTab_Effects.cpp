@@ -366,7 +366,7 @@ void OpenRGB3DSpatialTab::RefreshLayerCard()
     layer_card_->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(category), palette(), 20));
     layer_card_->setTitle(QString::fromStdString(instance->GetDisplayName()));
     const QString source = reg.game_label.empty() ? category : QString::fromStdString(reg.game_label);
-    layer_card_->setSubtitle(tr("%1 · blend: %2").arg(source, BlendModeName(instance->blend_mode)));
+    layer_card_->setSubtitle(source);
 
     int level = 0;
     QString text;

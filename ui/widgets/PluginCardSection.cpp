@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "PluginCardSection.h"
+
+#include <QEnterEvent>
 #include "PluginTheme.h"
 
 #include <QHBoxLayout>
@@ -25,6 +27,20 @@ public:
     }
 
 protected:
+    void enterEvent(QEnterEvent* event) override
+    {
+        QWidget::enterEvent(event);
+        section_->reset_->setVisible(section_->changed_);
+        update();
+    }
+
+    void leaveEvent(QEvent* event) override
+    {
+        QWidget::leaveEvent(event);
+        section_->reset_->setVisible(false);
+        update();
+    }
+
     void mousePressEvent(QMouseEvent* event) override
     {
         if(event->button() == Qt::LeftButton)
@@ -190,7 +206,7 @@ void PluginCardSection::setChanged(bool changed)
     if(changed_ != changed)
     {
         changed_ = changed;
-        reset_->setVisible(changed);
+        reset_->setVisible(changed && header_->underMouse());
         header_->update();
     }
 }
