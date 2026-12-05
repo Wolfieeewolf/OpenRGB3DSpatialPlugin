@@ -28,6 +28,7 @@
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "PluginTheme.h"
 #include "PluginCard.h"
+#include "EffectPlacementSection.h"
 #include <QCursor>
 #include <QDialog>
 #include <QGuiApplication>
@@ -657,8 +658,19 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         layer_card_->setMinimumWidth(0);
         const int at = std::max(0, ui->detailContentLayout->indexOf(ui->effectGlobalSettingsPanel));
         ui->detailContentLayout->insertWidget(at, layer_card_);
-        for(QWidget* w : {static_cast<QWidget*>(ui->effectGlobalSettingsPanel),
-                          static_cast<QWidget*>(ui->effectControlsHostPanel),
+        /* Placement replaces the old "Effect global settings" box: the gizmo's numbers on top,
+           then that panel's zone / anchor / bounds / shape / room output rows, untitled. */
+        placement_ = new EffectPlacementSection(layer_card_);
+        layer_card_->body()->addWidget(placement_);
+        ui->detailContentLayout->removeWidget(ui->effectGlobalSettingsPanel);
+        placement_->body()->addWidget(ui->effectGlobalSettingsPanel);
+        ui->effectGlobalSettingsPanel->setTitle(QString());
+        ui->effectGlobalSettingsPanel->setFlat(true);
+        connect(placement_, &EffectPlacementSection::boxEdited, this, &OpenRGB3DSpatialTab::PlacementBoxEdited);
+        connect(placement_, &EffectPlacementSection::fillRoomRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
+        connect(placement_, &PluginCardSection::resetRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
+        connect(placement_, &EffectPlacementSection::fitToZoneRequested, this, &OpenRGB3DSpatialTab::PlacementFitToZone);
+        for(QWidget* w : {static_cast<QWidget*>(ui->effectControlsHostPanel),
                           static_cast<QWidget*>(ui->audioInputPanel)})
         {
             if(w)
@@ -1470,7 +1482,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackRowSelectorVisibility()
     {
         return;
     }
-    const bool show_effect_row = effectConfigGroup()->isVisible();
+    const bool show_effect_row = false; /* the layer list picks the layer */
     if(effectStackRowLabel())
     {
         effectStackRowLabel()->setVisible(show_effect_row);

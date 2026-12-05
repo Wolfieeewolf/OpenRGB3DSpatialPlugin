@@ -433,7 +433,7 @@ QWidget* SpatialEffect3D::TakeQuickControls(QWidget* parent)
     }
 
     const bool motion_left = info.show_frequency_control
-        || info.show_detail_control || info.show_size_control || info.show_scale_control || info.show_fps_control
+        || info.show_detail_control || info.show_size_control || info.show_fps_control
         || info.show_thickness_control || info.show_edge_fade_control || info.show_count_control
         || info.show_path_axis_control || info.show_plane_control;
     motion_section->setVisible(motion_left);
@@ -1415,7 +1415,9 @@ void SpatialEffect3D::ApplyControlVisibility()
     SetControlGroupVisibility(frequency_slider, frequency_label, "Frequency:", info.show_frequency_control);
     SetControlGroupVisibility(detail_slider, detail_label, "Detail:", info.show_detail_control);
     SetControlGroupVisibility(size_slider, size_label, "Size:", info.show_size_control);
-    SetControlGroupVisibility(scale_slider, scale_label, "Scale:", info.show_scale_control);
+    /* Coverage is the Placement box now (Documentation/UI-Cards.md); the slider stays hidden
+       so its saved value still loads. */
+    SetControlGroupVisibility(scale_slider, scale_label, "Scale:", false);
     SetControlGroupVisibility(fps_slider, fps_label, "FPS:", info.show_fps_control);
     SetControlGroupVisibility(thickness_slider, thickness_label, "Thickness:", info.show_thickness_control);
     SetControlGroupVisibility(edge_fade_slider, edge_fade_label, "Edge fade:", info.show_edge_fade_control);
@@ -1471,6 +1473,11 @@ void SpatialEffect3D::ApplyControlVisibility()
     if(surfaces_section)
     {
         surfaces_section->setVisible(info.show_surface_control);
+    }
+    if(geometry_section)
+    {
+        /* Position, size and rotation are edited in Placement; skew on the gizmo. */
+        geometry_section->setVisible(false);
     }
     if(position_offset_group)
     {

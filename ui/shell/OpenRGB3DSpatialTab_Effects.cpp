@@ -19,6 +19,7 @@
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "EffectLayerDelegate.h"
 #include "PluginCard.h"
+#include "EffectPlacementSection.h"
 #include "PluginTheme.h"
 #include "EffectStackPanel.h"
 #include <QAbstractItemView>
@@ -223,6 +224,130 @@ QString OpenRGB3DSpatialTab::BlendModeName(BlendMode mode) const
     return QString();
 }
 
+namespace
+{
+float GridUnitsPerCm(const GridContext3D& grid)
+{
+    return 10.0f / std::max(grid.grid_scale_mm, 0.001f);
+}
+}
+
+void OpenRGB3DSpatialTab::RefreshPlacement()
+{
+    if(!placement_ || !effectStackList())
+    {
+        return;
+    }
+    const int row = effectStackList()->currentRow();
+    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row])
+    {
+        return;
+    }
+    const EffectInstance3D* instance = effect_stack[(size_t)row].get();
+    const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
+    const float cm = 1.0f / GridUnitsPerCm(grid);
+
+    Vector3D centre{grid.center_x, grid.center_y, grid.center_z};
+    Vector3D half{grid.width * 0.5f, grid.height * 0.5f, grid.depth * 0.5f};
+    Rotation3D rot{0.0f, 0.0f, 0.0f};
+    const EffectVolume3D* volume = viewport ? viewport->ActiveEffectVolume() : nullptr;
+    const bool placed = instance->volume_tools_unlocked && volume && volume->stack_index == row;
+    if(placed)
+    {
+        centre = volume->transform.position;
+        half = volume->transform.scale;
+        rot = volume->transform.rotation;
+    }
+    EffectPlacementSection::Box box;
+    box.x_cm = (centre.x - grid.min_x) * cm;
+    box.y_cm = (centre.y - grid.min_y) * cm;
+    box.z_cm = (centre.z - grid.min_z) * cm;
+    box.w_cm = half.x * 2.0f * cm;
+    box.h_cm = half.y * 2.0f * cm;
+    box.d_cm = half.z * 2.0f * cm;
+    box.yaw = rot.y;
+    box.pitch = rot.x;
+    box.roll = rot.z;
+    placement_->setBox(box, !placed);
+}
+
+void OpenRGB3DSpatialTab::PlacementBoxEdited()
+{
+    if(!placement_ || !viewport || !effectStackList())
+    {
+        return;
+    }
+    const int row = effectStackList()->currentRow();
+    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row] || !effect_stack[(size_t)row]->effect)
+    {
+        return;
+    }
+    /* Read before placing: placing reseeds the box and refreshes these fields. */
+    const EffectPlacementSection::Box box = placement_->box();
+    if(!effect_stack[(size_t)row]->volume_tools_unlocked)
+    {
+        stackLayerVolumeToolsUnlockedToggled(row, true);
+    }
+    EffectVolume3D* volume = viewport->ActiveEffectVolume();
+    if(!volume || volume->stack_index != row)
+    {
+        return;
+    }
+    const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
+    const float u = GridUnitsPerCm(grid);
+    volume->transform.position = Vector3D{grid.min_x + (float)box.x_cm * u,
+                                          grid.min_y + (float)box.y_cm * u,
+                                          grid.min_z + (float)box.z_cm * u};
+    volume->transform.scale = Vector3D{(float)box.w_cm * u * 0.5f, (float)box.h_cm * u * 0.5f, (float)box.d_cm * u * 0.5f};
+    volume->transform.rotation = Rotation3D{(float)box.pitch, (float)box.yaw, (float)box.roll};
+    viewportEffectVolumeChanged(row);
+}
+
+void OpenRGB3DSpatialTab::PlacementFillRoom()
+{
+    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
+    if(row >= 0 && row < (int)effect_stack.size())
+    {
+        stackLayerVolumeToolsUnlockedToggled(row, false);
+    }
+}
+
+void OpenRGB3DSpatialTab::PlacementFitToZone()
+{
+    if(!placement_ || !effectStackList())
+    {
+        return;
+    }
+    const int row = effectStackList()->currentRow();
+    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row])
+    {
+        return;
+    }
+    const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
+    std::unique_ptr<GridContext3D> zone_room;
+    std::unique_ptr<GridContext3D> zone_world;
+    if(effect_stack[(size_t)row]->zone_index == -1
+       || !TryMakeZoneGridContextPair(zone_manager.get(), controller_transforms, effect_stack[(size_t)row]->zone_index,
+                                      nullptr, true, grid.grid_scale_mm, grid.grid_scale_mm, zone_room, zone_world)
+       || !zone_room)
+    {
+        /* All controllers (or no LEDs found): that's the whole room. */
+        PlacementFillRoom();
+        return;
+    }
+    const float cm = 1.0f / GridUnitsPerCm(grid);
+    EffectPlacementSection::Box box;
+    box.x_cm = (zone_room->center_x - grid.min_x) * cm;
+    box.y_cm = (zone_room->center_y - grid.min_y) * cm;
+    box.z_cm = (zone_room->center_z - grid.min_z) * cm;
+    /* A strip has no thickness: keep the box at least 10 cm deep on every side. */
+    box.w_cm = std::max(10.0f, zone_room->width * cm);
+    box.h_cm = std::max(10.0f, zone_room->height * cm);
+    box.d_cm = std::max(10.0f, zone_room->depth * cm);
+    placement_->setBox(box, false);
+    PlacementBoxEdited();
+}
+
 void OpenRGB3DSpatialTab::RefreshLayerCard()
 {
     if(!layer_card_)
@@ -346,8 +471,8 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     QMenu menu(list);
     QAction* toggle = menu.addAction(instance->enabled ? tr("Turn off") : tr("Turn on"));
     QAction* blend = menu.addAction(tr("Blend…"));
-    QAction* gizmo = menu.addAction(instance->volume_tools_unlocked ? tr("Lock volume gizmo")
-                                                                    : tr("Unlock volume gizmo"));
+    QAction* gizmo = menu.addAction(instance->volume_tools_unlocked ? tr("Fill room")
+                                                                    : tr("Place in room (gizmo)"));
     menu.addSeparator();
     QAction* remove = menu.addAction(tr("Remove layer"));
     const QPoint global_pos = list->viewport()->mapToGlobal(pos);
@@ -611,6 +736,7 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
         viewport->ClearEffectVolumeSelection();
     }
     setStackLayerVolumeToolsChromeVisible(instance->volume_tools_unlocked);
+    RefreshPlacement();
     /* Overlay preview must not wait for Start — bake atlas while idle.
        Also defer one tick: Host GL / volume pool may not be warm on first select. */
     RefreshRoomGridOverlayPreview();
@@ -713,6 +839,7 @@ void OpenRGB3DSpatialTab::viewportEffectVolumeChanged(int stack_index)
 
         volume_gizmo_led_refresh_.invalidate();
         RefreshEffectDisplay();
+        RefreshPlacement();
     }
     else
     {
@@ -846,12 +973,12 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
         item->setData(EffectLayerDelegate::RoleBlend, blend_name);
         item->setData(EffectLayerDelegate::RoleCategory, category);
         item->setData(EffectLayerDelegate::RoleRunning, effect_running);
-        item->setToolTip(tr("%1\n%2 · blend: %3 · volume gizmo %4\n"
+        item->setToolTip(tr("%1\n%2 · blend: %3 · %4\n"
                             "Drag to reorder. Click the eye to turn it on or off; right-click for more.")
                              .arg(display_name,
                                   instance->enabled ? tr("On") : tr("Off"),
                                   blend_name,
-                                  instance->volume_tools_unlocked ? tr("unlocked") : tr("locked")));
+                                  instance->volume_tools_unlocked ? tr("placed in the room") : tr("fills the room")));
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         effectStackList()->addItem(item);
     }
@@ -1245,6 +1372,10 @@ void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
     if(effectBoundsLabel())
     {
         effectBoundsLabel()->setVisible(visible);
+    }
+    if(placement_)
+    {
+        placement_->setVolumeControlsVisible(visible);
     }
     if(effectBoundsCombo())
     {

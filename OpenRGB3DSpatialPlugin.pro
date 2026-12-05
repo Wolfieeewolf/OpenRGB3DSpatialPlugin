@@ -253,6 +253,7 @@ HEADERS += \
     ui/actions/ActionUserGradients.h \
     ui/actions/TriggersPanel.h \
     ui/effects/EffectLayerDelegate.h \
+    ui/effects/EffectPlacementSection.h \
     ui/effects/EffectStackPanel.h \
     ui/shell/ZonesPanel.h \
     ui/effects/EffectGlobalSettingsPanel.h \
@@ -473,6 +474,7 @@ SOURCES += \
     ui/actions/ActionUserCurves.cpp \
     ui/actions/ActionToolBar.cpp \
     ui/effects/EffectLayerDelegate.cpp \
+    ui/effects/EffectPlacementSection.cpp \
     ui/effects/EffectStackPanel.cpp \
     ui/shell/ZonesPanel.cpp \
     ui/effects/EffectGlobalSettingsPanel.cpp \
