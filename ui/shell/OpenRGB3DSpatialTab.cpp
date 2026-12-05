@@ -26,6 +26,11 @@
 #include "PluginSettingsPaths.h"
 #include "SpatialControllerCardList.h"
 #include "ui_OpenRGB3DSpatialTab.h"
+#include "PluginTheme.h"
+#include <QCursor>
+#include <QDialog>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -667,6 +672,21 @@ void OpenRGB3DSpatialTab::bindUiPanels()
 
     ui->effectLibraryPanel->bindTab(this);
     ui->effectStackPanel->bindTab(this);
+    /* The library is a popup opened from "Add layer", not a panel in the Run column. */
+    if(ui->runContentLayout)
+    {
+        ui->runContentLayout->removeWidget(ui->effectLibraryPanel);
+    }
+    library_picker_ = new QDialog(this, Qt::Popup);
+    library_picker_->setAccessibleName(tr("Effect library"));
+    {
+        QVBoxLayout* picker_layout = new QVBoxLayout(library_picker_);
+        picker_layout->setContentsMargins(6, 6, 6, 6);
+        ui->effectLibraryPanel->setParent(library_picker_);
+        picker_layout->addWidget(ui->effectLibraryPanel);
+        ui->effectLibraryPanel->show();
+    }
+    library_picker_->resize(420, 480);
     connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, this, &OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi);
     DisplayPlaneManager::instance()->SetEditCallback([this]() {
         SetLayoutDirty();
@@ -1099,33 +1119,11 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         item->setData(Qt::UserRole, r.class_name);
         item->setData(Qt::UserRole + 1, r.category);
         item->setData(Qt::UserRole + 2, r.text);
-
-        QFrame* card = new QFrame();
-        PluginUiApplyControllerCardChrome(card, false);
-        QHBoxLayout* row = new QHBoxLayout(card);
-        row->setContentsMargins(8, 6, 8, 6);
-        row->setSpacing(8);
-        QLabel* title = new QLabel(r.text, card);
-        title->setWordWrap(true);
-        QToolButton* add_btn = new QToolButton(card);
-        add_btn->setText(QStringLiteral("+"));
-        add_btn->setToolTip(tr("Add to stack"));
-        add_btn->setAccessibleName(tr("Add %1 to stack").arg(r.text));
-        add_btn->setAutoRaise(false);
-        const QString class_name = r.class_name;
-        const QString ui_name = r.text;
-        connect(add_btn, &QToolButton::clicked, this,
-                [this, class_name, ui_name]()
-                {
-                    const bool unlock = effectLibraryUnlockVolumeOnAddCheck()
-                        && effectLibraryUnlockVolumeOnAddCheck()->isChecked();
-                    AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::NO_BLEND, nullptr, true, unlock);
-                });
-        row->addWidget(title, 1);
-        row->addWidget(add_btn, 0);
-        item->setSizeHint(card->sizeHint().expandedTo(QSize(0, 40)));
+        item->setText(r.text);
+        item->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(r.category), palette(), 28));
+        item->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
+        item->setSizeHint(QSize(120, 72));
         effectLibraryList()->addItem(item);
-        effectLibraryList()->setItemWidget(item, card);
     }
 
     if(rows.empty() && content_pack_category)
@@ -1359,7 +1357,39 @@ void OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked(QListWidgetItem* item)
     }
     const bool unlock = effectLibraryUnlockVolumeOnAddCheck()
         && effectLibraryUnlockVolumeOnAddCheck()->isChecked();
+    if(library_picker_)
+    {
+        library_picker_->hide();
+    }
     AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::NO_BLEND, nullptr, true, unlock);
+}
+
+void OpenRGB3DSpatialTab::showEffectLibraryPicker(QWidget* anchor)
+{
+    if(!library_picker_)
+    {
+        return;
+    }
+    const QSize size = library_picker_->size();
+    QPoint pos = anchor ? anchor->mapToGlobal(QPoint(0, anchor->height())) : QCursor::pos();
+    if(QScreen* screen = QGuiApplication::screenAt(pos))
+    {
+        const QRect avail = screen->availableGeometry();
+        if(pos.y() + size.height() > avail.bottom() && anchor)
+        {
+            pos.setY(anchor->mapToGlobal(QPoint(0, 0)).y() - size.height());
+        }
+        pos.setX(std::clamp(pos.x(), avail.left(), std::max(avail.left(), avail.right() - size.width())));
+        pos.setY(std::clamp(pos.y(), avail.top(), std::max(avail.top(), avail.bottom() - size.height())));
+    }
+    library_picker_->move(pos);
+    library_picker_->show();
+    library_picker_->raise();
+    if(effectLibrarySearch())
+    {
+        effectLibrarySearch()->setFocus(Qt::PopupFocusReason);
+        effectLibrarySearch()->selectAll();
+    }
 }
 
 void OpenRGB3DSpatialTab::SyncEffectLibraryUnlockVolumePreference()

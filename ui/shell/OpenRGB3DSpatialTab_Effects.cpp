@@ -18,6 +18,8 @@
 #include "LEDViewport3D.h"
 #include "ControllerLayout3D.h"
 #include "ui_OpenRGB3DSpatialTab.h"
+#include "EffectLayerDelegate.h"
+#include "EffectStackPanel.h"
 #include <QAbstractItemView>
 #include <QAction>
 #include <QCheckBox>
@@ -202,6 +204,152 @@ void OpenRGB3DSpatialTab::effectStackItemDoubleClicked(QListWidgetItem*)
     UpdateEffectStackList();
     effectStackList()->setCurrentRow(current_row);
     SetLayoutDirty();
+}
+
+QString OpenRGB3DSpatialTab::BlendModeName(BlendMode mode) const
+{
+    if(stack_effect_blend_combo)
+    {
+        const int idx = stack_effect_blend_combo->findData((int)mode);
+        if(idx >= 0)
+        {
+            return stack_effect_blend_combo->itemText(idx);
+        }
+    }
+    return QString();
+}
+
+void OpenRGB3DSpatialTab::effectStackEyeClicked(int row)
+{
+    if(!effectStackList() || row < 0 || row >= (int)effect_stack.size())
+    {
+        return;
+    }
+    effect_stack[(size_t)row]->enabled = !effect_stack[(size_t)row]->enabled;
+    const int selected = effectStackList()->currentRow();
+    UpdateEffectStackList();
+    if(selected >= 0)
+    {
+        QSignalBlocker blocker(effectStackList());
+        effectStackList()->setCurrentRow(selected);
+    }
+    SetLayoutDirty();
+}
+
+void OpenRGB3DSpatialTab::effectStackBlendClicked(int row, const QPoint& global_pos)
+{
+    if(!effectStackList() || !stack_effect_blend_combo || row < 0 || row >= (int)effect_stack.size())
+    {
+        return;
+    }
+    QMenu menu(effectStackList());
+    menu.setToolTipsVisible(true);
+    const int current = (int)effect_stack[(size_t)row]->blend_mode;
+    for(int i = 0; i < stack_effect_blend_combo->count(); i++)
+    {
+        QAction* act = menu.addAction(stack_effect_blend_combo->itemText(i));
+        act->setData(stack_effect_blend_combo->itemData(i));
+        act->setToolTip(stack_effect_blend_combo->itemData(i, Qt::ToolTipRole).toString());
+        act->setCheckable(true);
+        act->setChecked(stack_effect_blend_combo->itemData(i).toInt() == current);
+    }
+    QAction* chosen = menu.exec(global_pos);
+    if(!chosen || row >= (int)effect_stack.size())
+    {
+        return;
+    }
+    effect_stack[(size_t)row]->blend_mode = (BlendMode)chosen->data().toInt();
+    const int selected = effectStackList()->currentRow();
+    if(selected == row)
+    {
+        QSignalBlocker blocker(stack_effect_blend_combo);
+        stack_effect_blend_combo->setCurrentIndex(stack_effect_blend_combo->findData(chosen->data()));
+    }
+    UpdateEffectStackList();
+    if(selected >= 0)
+    {
+        QSignalBlocker blocker(effectStackList());
+        effectStackList()->setCurrentRow(selected);
+    }
+    SetLayoutDirty();
+}
+
+void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
+{
+    QListWidget* list = effectStackList();
+    if(!list)
+    {
+        return;
+    }
+    QListWidgetItem* item = list->itemAt(pos);
+    if(!item)
+    {
+        return;
+    }
+    const int row = list->row(item);
+    if(row < 0 || row >= (int)effect_stack.size())
+    {
+        return;
+    }
+    if(list->currentRow() != row)
+    {
+        list->setCurrentRow(row);
+    }
+    EffectInstance3D* instance = effect_stack[(size_t)row].get();
+
+    QMenu menu(list);
+    QAction* toggle = menu.addAction(instance->enabled ? tr("Turn off") : tr("Turn on"));
+    QAction* blend = menu.addAction(tr("Blend…"));
+    QAction* gizmo = menu.addAction(instance->volume_tools_unlocked ? tr("Lock volume gizmo")
+                                                                    : tr("Unlock volume gizmo"));
+    menu.addSeparator();
+    QAction* remove = menu.addAction(tr("Remove layer"));
+    const QPoint global_pos = list->viewport()->mapToGlobal(pos);
+    QAction* chosen = menu.exec(global_pos);
+    if(chosen == toggle)
+    {
+        effectStackEyeClicked(row);
+    }
+    else if(chosen == blend)
+    {
+        effectStackBlendClicked(row, global_pos);
+    }
+    else if(chosen == gizmo)
+    {
+        stackLayerVolumeToolsUnlockedToggled(row, !instance->volume_tools_unlocked);
+        UpdateEffectStackList();
+        QSignalBlocker blocker(list);
+        list->setCurrentRow(row);
+    }
+    else if(chosen == remove)
+    {
+        removeEffectFromStackClicked();
+    }
+}
+
+void OpenRGB3DSpatialTab::effectStackRowsMoved(int from, int to)
+{
+    if(from < 0 || to < 0 || from >= (int)effect_stack.size() || to >= (int)effect_stack.size() || from == to)
+    {
+        return;
+    }
+    std::unique_ptr<EffectInstance3D> moved = std::move(effect_stack[(size_t)from]);
+    effect_stack.erase(effect_stack.begin() + from);
+    effect_stack.insert(effect_stack.begin() + to, std::move(moved));
+
+    /* Rebuild after the view has finished its own move. */
+    QTimer::singleShot(0, this, [this, to]()
+    {
+        UpdateEffectStackList();
+        if(effectStackList())
+        {
+            QSignalBlocker blocker(effectStackList());
+            effectStackList()->setCurrentRow(to);
+        }
+        last_stack_selection_index = -1;
+        effectStackSelectionChanged(to);
+        SetLayoutDirty();
+    });
 }
 
 void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
@@ -642,70 +790,24 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     for(unsigned int i = 0; i < effect_stack.size(); i++)
     {
         EffectInstance3D* instance = effect_stack[i].get();
+        const QString display_name = QString::fromStdString(instance->GetDisplayName());
+        const QString blend_name = BlendModeName(instance->blend_mode);
+        const QString category = QString::fromStdString(
+            EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name).category);
 
-        QString enabled_marker = instance->enabled ? QStringLiteral("ON") : QStringLiteral("OFF");
-        QString display_name   = QString::fromStdString(instance->GetDisplayName());
-
-        QListWidgetItem* item = new QListWidgetItem();
-        QFrame* card = new QFrame();
-        PluginUiApplyControllerCardChrome(card, (int)i == current_row);
-        QHBoxLayout* row = new QHBoxLayout(card);
-        row->setContentsMargins(8, 6, 8, 6);
-        row->setSpacing(8);
-        QLabel* state = new QLabel(enabled_marker, card);
-        PluginUiApplyMutedSecondaryLabel(state);
-        state->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-        QLabel* title = new QLabel(display_name, card);
-        title->setWordWrap(true);
-        title->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        title->setMinimumWidth(48);
-        title->setToolTip(display_name);
-        QCheckBox* volume_unlock = new QCheckBox(tr("Volume"), card);
-        volume_unlock->setChecked(instance->volume_tools_unlocked);
-        volume_unlock->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        volume_unlock->setAccessibleName(tr("Unlock volume gizmo for this layer"));
-        volume_unlock->setToolTip(
-            tr("Unlock volume tools (gizmo place/rotate/scale/skew and volume shape).\n"
-               "Locked fills the grid; unlocked places the look in the room.\n"
-               "Also: Tab + Space, or right-click the card."));
-        const int stack_index = (int)i;
-        connect(volume_unlock, &QCheckBox::toggled, this,
-                [this, stack_index](bool unlocked)
-                {
-                    stackLayerVolumeToolsUnlockedToggled(stack_index, unlocked);
-                });
-        card->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(card, &QWidget::customContextMenuRequested, this,
-                [this, card, volume_unlock](const QPoint& pos)
-                {
-                    QMenu menu(card);
-                    QAction* unlock_act = menu.addAction(volume_unlock->isChecked()
-                        ? tr("Lock volume gizmo")
-                        : tr("Unlock volume gizmo"));
-                    connect(unlock_act, &QAction::triggered, this, [volume_unlock]() {
-                        volume_unlock->toggle();
-                    });
-                    menu.addSeparator();
-                    QAction* lib_pref = menu.addAction(tr("Effect Library: add with volume unlocked…"));
-                    connect(lib_pref, &QAction::triggered, this, [this]() {
-                        if(QCheckBox* pref = effectLibraryUnlockVolumeOnAddCheck())
-                        {
-                            pref->setChecked(true);
-                            pref->setFocus(Qt::OtherFocusReason);
-                        }
-                    });
-                    menu.exec(card->mapToGlobal(pos));
-                });
-        row->addWidget(state, 0);
-        row->addWidget(title, 1);
-        row->addWidget(volume_unlock, 0, Qt::AlignRight | Qt::AlignVCenter);
+        QListWidgetItem* item = new QListWidgetItem(display_name);
+        item->setData(EffectLayerDelegate::RoleEnabled, instance->enabled);
+        item->setData(EffectLayerDelegate::RoleBlend, blend_name);
+        item->setData(EffectLayerDelegate::RoleCategory, category);
+        item->setData(EffectLayerDelegate::RoleRunning, effect_running);
+        item->setToolTip(tr("%1\n%2 · blend: %3 · volume gizmo %4\n"
+                            "Drag to reorder. Click the eye to turn it on or off; right-click for more.")
+                             .arg(display_name,
+                                  instance->enabled ? tr("On") : tr("Off"),
+                                  blend_name,
+                                  instance->volume_tools_unlocked ? tr("unlocked") : tr("locked")));
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         effectStackList()->addItem(item);
-        effectStackList()->setItemWidget(item, card);
-        /* After parenting, size for the current panel width so the title wraps
-           under Volume instead of colliding with it. */
-        const int card_w = std::max(120, effectStackList()->viewport()->width() - 8);
-        const int hint_h = card->heightForWidth(card_w);
-        item->setSizeHint(QSize(card_w, std::max(40, hint_h > 0 ? hint_h : card->sizeHint().height())));
     }
 
     if(current_row >= 0 && current_row < (int)effect_stack.size())
@@ -1395,6 +1497,10 @@ void OpenRGB3DSpatialTab::UpdateStartStopAllButtons()
     if(stopAllEffectsButton())
     {
         stopAllEffectsButton()->setEnabled(effect_running);
+    }
+    if(ui && ui->effectStackPanel)
+    {
+        ui->effectStackPanel->setRunning(effect_running);
     }
 }
 

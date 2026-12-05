@@ -37,6 +37,19 @@ enum class Icon
     Tap,
     Loop,
     Add,
+    Eye,
+    EyeOff,
+    Grip,
+    Menu,
+    /* Effect types (layer rows, library tiles) */
+    Volume,
+    Audio,
+    Shader,
+    Reactive,
+    Ambilight,
+    MovieSync,
+    Game,
+    Layer,
 };
 
 /* Card layout sizes (Documentation/UI-Cards.md): one set, so every tab is equally compact. */
@@ -73,6 +86,9 @@ QColor WithAlpha(QColor color, int alpha);
 
 /** Icon in the palette's text colour, with a dimmed disabled state. */
 QIcon MakeIcon(Icon icon, const QPalette& palette, int size = 18);
+
+/** Icon for an effect library category ("Volume", "Audio", "Game", ...); Layer when unknown. */
+Icon IconForCategory(const QString& category);
 
 /** Flat, rounded icon button: clear until hovered, accent tint when checked. */
 QToolButton* MakeToolButton(Icon icon, const QString& tooltip, QWidget* parent, bool checkable = false);

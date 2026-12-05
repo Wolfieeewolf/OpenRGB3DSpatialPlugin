@@ -181,7 +181,152 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
             p.drawLine(QPointF(12, 5), QPointF(12, 19));
             p.drawLine(QPointF(5, 12), QPointF(19, 12));
             break;
+        case Icon::Eye:
+        case Icon::EyeOff:
+        {
+            QPainterPath path;
+            path.moveTo(2.5, 12);
+            path.cubicTo(6, 6, 18, 6, 21.5, 12);
+            path.cubicTo(18, 18, 6, 18, 2.5, 12);
+            p.drawPath(path);
+            p.drawEllipse(QPointF(12, 12), 3.0, 3.0);
+            if(icon == Icon::EyeOff)
+            {
+                p.drawLine(QPointF(4, 4), QPointF(20, 20));
+            }
+            break;
+        }
+        case Icon::Grip:
+            p.setPen(Qt::NoPen);
+            p.setBrush(color);
+            for(int row = 0; row < 3; ++row)
+            {
+                p.drawEllipse(QPointF(9, 7 + row * 5), 1.4, 1.4);
+                p.drawEllipse(QPointF(15, 7 + row * 5), 1.4, 1.4);
+            }
+            break;
+        case Icon::Menu:
+            arrow_head(QPointF(12, 15), QPointF(7, 10), QPointF(17, 10));
+            break;
+        case Icon::Volume:
+        {
+            QPainterPath path;
+            path.moveTo(12, 3);
+            path.lineTo(20, 7.5);
+            path.lineTo(20, 16.5);
+            path.lineTo(12, 21);
+            path.lineTo(4, 16.5);
+            path.lineTo(4, 7.5);
+            path.closeSubpath();
+            p.drawPath(path);
+            p.drawLine(QPointF(4, 7.5), QPointF(12, 12));
+            p.drawLine(QPointF(20, 7.5), QPointF(12, 12));
+            p.drawLine(QPointF(12, 12), QPointF(12, 21));
+            break;
+        }
+        case Icon::Audio:
+            p.drawLine(QPointF(4, 10), QPointF(4, 14));
+            p.drawLine(QPointF(8, 7), QPointF(8, 17));
+            p.drawLine(QPointF(12, 4), QPointF(12, 20));
+            p.drawLine(QPointF(16, 8), QPointF(16, 16));
+            p.drawLine(QPointF(20, 10.5), QPointF(20, 13.5));
+            break;
+        case Icon::Shader:
+        {
+            QPainterPath path;
+            path.moveTo(12, 3);
+            path.cubicTo(13, 9, 15, 11, 21, 12);
+            path.cubicTo(15, 13, 13, 15, 12, 21);
+            path.cubicTo(11, 15, 9, 13, 3, 12);
+            path.cubicTo(9, 11, 11, 9, 12, 3);
+            p.drawPath(path);
+            break;
+        }
+        case Icon::Reactive:
+            p.drawRoundedRect(QRectF(3, 6, 18, 12), 2, 2);
+            p.drawLine(QPointF(7, 10), QPointF(7.01, 10));
+            p.drawLine(QPointF(11, 10), QPointF(11.01, 10));
+            p.drawLine(QPointF(15, 10), QPointF(15.01, 10));
+            p.drawLine(QPointF(8, 14), QPointF(16, 14));
+            break;
+        case Icon::Ambilight:
+            p.drawRoundedRect(QRectF(3, 4, 18, 12), 2, 2);
+            p.drawLine(QPointF(9, 20), QPointF(15, 20));
+            p.drawLine(QPointF(12, 16), QPointF(12, 20));
+            break;
+        case Icon::MovieSync:
+            p.drawRoundedRect(QRectF(4, 4, 16, 16), 2, 2);
+            p.drawLine(QPointF(8, 4), QPointF(8, 20));
+            p.drawLine(QPointF(16, 4), QPointF(16, 20));
+            p.drawLine(QPointF(4, 12), QPointF(20, 12));
+            break;
+        case Icon::Game:
+        {
+            QPainterPath path;
+            path.moveTo(7, 7);
+            path.lineTo(17, 7);
+            path.cubicTo(20, 7, 22, 10, 21, 15);
+            path.cubicTo(20, 19, 17, 18, 15.5, 15);
+            path.lineTo(8.5, 15);
+            path.cubicTo(7, 18, 4, 19, 3, 15);
+            path.cubicTo(2, 10, 4, 7, 7, 7);
+            p.drawPath(path);
+            p.drawLine(QPointF(7, 10), QPointF(7, 12.5));
+            p.drawLine(QPointF(5.75, 11.25), QPointF(8.25, 11.25));
+            p.drawLine(QPointF(16.5, 11), QPointF(16.51, 11));
+            break;
+        }
+        case Icon::Layer:
+        {
+            QPainterPath top;
+            top.moveTo(12, 4);
+            top.lineTo(21, 9);
+            top.lineTo(12, 14);
+            top.lineTo(3, 9);
+            top.closeSubpath();
+            p.drawPath(top);
+            QPainterPath lower;
+            lower.moveTo(3, 14);
+            lower.lineTo(12, 19);
+            lower.lineTo(21, 14);
+            p.drawPath(lower);
+            break;
+        }
     }
+}
+
+Icon IconForCategory(const QString& category)
+{
+    const QString c = category.toLower();
+    if(c.contains(QStringLiteral("movie")))
+    {
+        return Icon::MovieSync;
+    }
+    if(c.contains(QStringLiteral("ambilight")) || c.contains(QStringLiteral("screen")))
+    {
+        return Icon::Ambilight;
+    }
+    if(c.contains(QStringLiteral("game")) || c.contains(QStringLiteral("minecraft")))
+    {
+        return Icon::Game;
+    }
+    if(c.contains(QStringLiteral("audio")))
+    {
+        return Icon::Audio;
+    }
+    if(c.contains(QStringLiteral("reactive")))
+    {
+        return Icon::Reactive;
+    }
+    if(c.contains(QStringLiteral("shader")) || c.contains(QStringLiteral("pattern")))
+    {
+        return Icon::Shader;
+    }
+    if(c.contains(QStringLiteral("volume")))
+    {
+        return Icon::Volume;
+    }
+    return Icon::Layer;
 }
 
 static QPixmap RenderIcon(Icon icon, const QColor& color, int size)

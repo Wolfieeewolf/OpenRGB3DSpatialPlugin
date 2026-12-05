@@ -24,7 +24,7 @@ Effects tab; panels that haven't moved over yet still use the older layout.
 | Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
 | Folding section | `ui/widgets/PluginCardSection` | A section inside a card. Its header shows a chevron, the title, a summary of the current settings (so it rarely needs opening), a dot when anything differs from the default, and Reset. Starts folded. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
-| Layer row | Effects tab (step 2) | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
+| Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
 
 ## Sizes
@@ -52,7 +52,8 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
 
 - **Left: the layer stack.** Play, stop, the stack's name and a Presets menu sit on top. Below are
   the layer rows, then "Add layer", which opens the effect library as a searchable picker (category
-  chips, game filter, tiles).
+  filter, game filter, tiles). Drag rows to reorder; right-click a row for on/off, blend, gizmo lock
+  and remove.
 - **Middle: the 3D grid.**
 - **Right: the selected layer's card.** The header shows the effect and its status, then 2–4 quick
   sliders (Brightness always), then the folded sections.

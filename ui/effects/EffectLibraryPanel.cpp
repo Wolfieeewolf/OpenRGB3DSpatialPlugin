@@ -48,7 +48,21 @@ void EffectLibraryPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->searchEdit, &QLineEdit::textChanged, tab, &OpenRGB3DSpatialTab::effectLibrarySearchChanged);
     connect(ui->libraryList, &QListWidget::currentRowChanged, tab,
             &OpenRGB3DSpatialTab::effectLibrarySelectionChanged);
-    connect(ui->libraryList, &QListWidget::itemDoubleClicked, tab,
+    /* Tiles: one click (or Enter) adds the effect and closes the picker. */
+    ui->libraryList->setViewMode(QListView::IconMode);
+    ui->libraryList->setMovement(QListView::Static);
+    ui->libraryList->setResizeMode(QListView::Adjust);
+    ui->libraryList->setWrapping(true);
+    ui->libraryList->setWordWrap(true);
+    ui->libraryList->setIconSize(QSize(28, 28));
+    ui->libraryList->setSpacing(4);
+    ui->libraryList->setDragEnabled(false);
+    ui->unlockVolumeOnAddCheck->hide();
+    ui->unlockVolumeHint->hide();
+    ui->addToStackButton->hide();
+    connect(ui->libraryList, &QListWidget::itemClicked, tab,
+            &OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked);
+    connect(ui->libraryList, &QListWidget::itemActivated, tab,
             &OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked);
     connect(ui->addToStackButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::effectLibraryAddClicked);
     connect(ui->unlockVolumeOnAddCheck, &QCheckBox::toggled, tab,

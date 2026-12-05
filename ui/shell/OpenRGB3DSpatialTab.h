@@ -33,6 +33,7 @@
 #include <nlohmann/json.hpp>
 #include "filesystem.h"
 
+class QDialog;
 class QHideEvent;
 class QShowEvent;
 class QStackedWidget;
@@ -227,6 +228,11 @@ private slots:
     void UpdateStartStopAllButtons();
     void removeEffectFromStackClicked();
     void effectStackItemDoubleClicked(QListWidgetItem* item);
+    void effectStackEyeClicked(int row);
+    void effectStackBlendClicked(int row, const QPoint& global_pos);
+    void effectStackContextMenu(const QPoint& pos);
+    void effectStackRowsMoved(int from, int to);
+    void showEffectLibraryPicker(QWidget* anchor);
     void effectStackSelectionChanged(int index);
     void viewportEffectVolumeChanged(int stack_index);
     void stackEffectTypeChanged(int index);
@@ -358,6 +364,7 @@ private:
     void UpdateEffectStackRowSelectorVisibility();
 
     void UpdateEffectStackList();
+    QString BlendModeName(BlendMode mode) const;
     void UpdateStackEffectZoneCombo();
     void LoadStackEffectControls(EffectInstance3D* instance);
     void DisplayEffectInstanceDetails(EffectInstance3D* instance);
@@ -567,6 +574,7 @@ private:
     bool     mapped_lights_anchor_valid_ = false;
 
     int                         last_stack_selection_index = -1;
+    QDialog*                    library_picker_ = nullptr;
     QComboBox*                  stack_effect_blend_combo = nullptr;
     QWidget*                    stack_blend_container = nullptr;
 
