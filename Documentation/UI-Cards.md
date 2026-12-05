@@ -65,11 +65,12 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
   **Setup**. The blend is set from the layer row's badge. An engine can report its own state for the chip
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
-- **Placement section** (`ui/effects/EffectPlacementSection`): the volume box in centimetres —
-  position (centre, measured from the room's corner; Y is height above the floor), size and rotation —
-  plus "Fill room" and "Fit to zone". Under it, on the same Placement tab, the **Zone and anchor**
-  tile holds the zone, spatial anchor, bounds, shape and room-output rows.
-  Typing a value or using Fit to zone places the layer in the room (the gizmo appears); Fill room
-  (or the tile's Reset) makes it cover the whole room again. There is no separate lock toggle.
-  Skew is only on the gizmo. This replaced the "Effect global settings" box, its Effect row,
-  Advanced → Effect geometry and the Scale slider; their saved values still load.
+- **Placement tile** (`ui/effects/EffectPlacementSection`), on the Placement tab: first a choice,
+  **Whole room** or **Box in the room** (also on the layer row's right-click menu). For a box:
+  **Centre** (left-right, height, front-back, in cm from the room's front-left floor corner),
+  **Size** (width, height, depth) and **Rotation** (tilt, turn, roll), each field named above it,
+  plus "Fit to zone". The numbers follow the box in the 3D view while you drag it, and typing a
+  value moves the box. The mouse wheel only changes a field you clicked into. Skew is only on the
+  gizmo. Under it, the **Zone and anchor** tile holds the zone, spatial anchor, bounds, shape and
+  room-output rows. This replaced the "Effect global settings" box, its Effect row, Advanced →
+  Effect geometry and the Scale slider; their saved values still load.

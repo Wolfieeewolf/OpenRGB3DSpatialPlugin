@@ -694,6 +694,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         connect(placement_, &EffectPlacementSection::fillRoomRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
         connect(placement_, &PluginCardSection::resetRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
         connect(placement_, &EffectPlacementSection::fitToZoneRequested, this, &OpenRGB3DSpatialTab::PlacementFitToZone);
+        connect(placement_, &EffectPlacementSection::placeBoxRequested, this, &OpenRGB3DSpatialTab::PlacementPlaceBox);
         for(QWidget* w : {static_cast<QWidget*>(ui->effectControlsHostPanel),
                           static_cast<QWidget*>(ui->audioInputPanel)})
         {
@@ -714,6 +715,10 @@ void OpenRGB3DSpatialTab::bindUiPanels()
             {
                 RefreshLayerCard();
                 RefreshLayerTabs();
+                if(placement_ && placement_->isVisible() && viewport && !viewport->IsGizmoDragging())
+                {
+                    RefreshPlacement();
+                }
             }
         });
         card_timer->start();
@@ -1856,6 +1861,7 @@ void OpenRGB3DSpatialTab::effectOriginChanged(int index)
                     EffectVolume3D volume =
                         EffectVolume3D::SeedUnlocked(*instance->effect, grid, current_row);
                     viewport->SelectEffectVolume(volume, grid);
+                    RefreshPlacement();
                     instance->saved_settings =
                         std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
                     if(current_effect_ui && current_effect_ui != instance->effect.get())
@@ -2015,6 +2021,7 @@ void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
                             std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
                     }
                     viewport->SelectEffectVolume(fresh_volume, grid);
+                    RefreshPlacement();
                 }
                 viewport->update();
             }

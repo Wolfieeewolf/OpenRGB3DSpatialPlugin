@@ -7,10 +7,10 @@ class QDoubleSpinBox;
 class QPushButton;
 class QWidget;
 
-/** "Placement" in the layer card (Documentation/UI-Cards.md): the volume gizmo's box in room
-    units (position from the room's corner, size, rotation), Fill room and Fit to zone. The zone,
-    anchor, bounds and shape rows are added below by the tab. Editing a value places the layer in
-    the room; Fill room puts it back to covering the whole room. */
+/** "Placement" in the layer card (Documentation/UI-Cards.md). First a choice: the layer lights the
+    whole room, or a box in the room. For a box: its centre (left-right, height, front-back from the
+    room's front-left floor corner), size and rotation in cm and degrees, kept in step with the box
+    in the 3D view, plus Fit to zone. */
 class EffectPlacementSection : public PluginCardSection
 {
     Q_OBJECT
@@ -34,7 +34,11 @@ public:
 signals:
     void boxEdited();
     void fillRoomRequested();
+    void placeBoxRequested();
     void fitToZoneRequested();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void updateSummary();
@@ -43,7 +47,10 @@ private:
     QDoubleSpinBox* pos_[3] = {};
     QDoubleSpinBox* size_[3] = {};
     QDoubleSpinBox* rot_[3] = {};
-    QPushButton* fill_room_ = nullptr;
+    QPushButton* whole_room_ = nullptr;
+    QPushButton* in_box_ = nullptr;
+    QWidget* box_rows_ = nullptr;
+    class QLabel* room_hint_ = nullptr;
     QPushButton* fit_zone_ = nullptr;
     bool fills_room_ = true;
     bool volume_visible_ = true;

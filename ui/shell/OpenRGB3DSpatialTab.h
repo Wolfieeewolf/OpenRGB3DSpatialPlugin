@@ -379,6 +379,7 @@ private:
     void PlacementBoxEdited();
     void PlacementFillRoom();
     void PlacementFitToZone();
+    void PlacementPlaceBox();
     void UpdateStackEffectZoneCombo();
     void LoadStackEffectControls(EffectInstance3D* instance);
     void DisplayEffectInstanceDetails(EffectInstance3D* instance);

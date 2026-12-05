@@ -315,6 +315,16 @@ void OpenRGB3DSpatialTab::PlacementFillRoom()
     }
 }
 
+void OpenRGB3DSpatialTab::PlacementPlaceBox()
+{
+    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
+    if(row >= 0 && row < (int)effect_stack.size())
+    {
+        stackLayerVolumeToolsUnlockedToggled(row, true);
+    }
+    RefreshPlacement();
+}
+
 void OpenRGB3DSpatialTab::PlacementFitToZone()
 {
     if(!placement_ || !effectStackList())
@@ -474,8 +484,8 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     QMenu menu(list);
     QAction* toggle = menu.addAction(instance->enabled ? tr("Turn off") : tr("Turn on"));
     QAction* blend = menu.addAction(tr("Blend…"));
-    QAction* gizmo = menu.addAction(instance->volume_tools_unlocked ? tr("Fill room")
-                                                                    : tr("Place in room (gizmo)"));
+    QAction* gizmo = menu.addAction(instance->volume_tools_unlocked ? tr("Light the whole room")
+                                                                    : tr("Light a box in the room"));
     menu.addSeparator();
     QAction* remove = menu.addAction(tr("Remove layer"));
     const QPoint global_pos = list->viewport()->mapToGlobal(pos);
@@ -856,6 +866,8 @@ void OpenRGB3DSpatialTab::viewportEffectVolumeChanged(int stack_index)
         {
             volume_gizmo_led_refresh_.restart();
             RefreshEffectDisplay();
+            /* Keep the Placement numbers moving with the box. */
+            RefreshPlacement();
         }
     }
     viewport->update();
