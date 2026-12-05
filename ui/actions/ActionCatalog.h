@@ -16,7 +16,7 @@
 #include <QStringList>
 #include <QVariant>
 
-/** Action Editor Tools catalog (`action-editor/toolbox/<section>/*.fx`). */
+/** Action Editor Tools catalog (`action-editor/toolbox/<section>/<name>.fx`). */
 namespace ActionCatalog
 {
 

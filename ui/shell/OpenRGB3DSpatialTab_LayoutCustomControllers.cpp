@@ -806,7 +806,7 @@ bool OpenRGB3DSpatialTab::LoadControllerFromJsonFile(const filesystem::path& jso
         return false;
     }
 
-    /* Keep presets-style nesting (controllers/brand/device/*.json) on later save/delete. */
+    /* Keep presets-style nesting (controllers/brand/device/<name>.json) on later save/delete. */
     const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
     if(!PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, json_path))
     {
