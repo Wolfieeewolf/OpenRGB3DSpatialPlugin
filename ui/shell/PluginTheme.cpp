@@ -279,6 +279,28 @@ void ApplyFlatToolBar(QWidget* bar)
         .arg(sel, rgba(text, 12), rgba(text, 55), rgba(text, 34), rgba(accent, 170), rgba(accent, 70), rgba(text, 25)));
 }
 
+QColor StatusColor(const QPalette& palette, Status status)
+{
+    const bool dark = IsDark(palette);
+    switch(status)
+    {
+        case Status::Active:
+            return Accent(palette);
+        case Status::Warning:
+            return dark ? QColor(0xF0, 0xB4, 0x4A) : QColor(0xB8, 0x74, 0x10);
+        case Status::Error:
+            return dark ? QColor(0xF0, 0x80, 0x78) : QColor(0xC0, 0x36, 0x2C);
+        case Status::Off:
+        default:
+            return MutedText(palette);
+    }
+}
+
+QColor MutedText(const QPalette& palette)
+{
+    return WithAlpha(palette.color(QPalette::WindowText), IsDark(palette) ? 150 : 165);
+}
+
 void PaintCardFrame(QPainter& painter, const QRectF& rect, const QColor& base, bool selected, bool ghost,
                     const QPalette& palette, qreal radius)
 {

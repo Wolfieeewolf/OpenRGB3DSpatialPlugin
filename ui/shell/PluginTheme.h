@@ -39,7 +39,30 @@ enum class Icon
     Add,
 };
 
+/* Card layout sizes (Documentation/UI-Cards.md): one set, so every tab is equally compact. */
+constexpr int kCardRadius = 8;
+constexpr int kCardPadding = 10;
+constexpr int kSectionHeaderHeight = 28;
+constexpr int kLayerRowHeight = 32;
+constexpr int kLayerColumnWidth = 240;
+constexpr int kCardColumnWidth = 300;
+
+enum class Status
+{
+    Off,     /* idle, not connected: muted text */
+    Active,  /* running, linked, listening: the theme's highlight */
+    Warning, /* needs attention */
+    Error,   /* failed */
+};
+
 bool IsDark(const QPalette& palette);
+
+/** Colour for a status chip or dot. Active and Off come from the palette; Warning and Error are a
+    fixed amber and red (the same meaning in every theme), lightened on dark themes. */
+QColor StatusColor(const QPalette& palette, Status status);
+
+/** Muted text: the palette's text at reduced alpha (summaries, subtitles, hints). */
+QColor MutedText(const QPalette& palette);
 
 /** Palette text colour at an alpha chosen for light or dark themes (lines, grids, hints). */
 QColor Line(const QPalette& palette, int light_alpha, int dark_alpha);

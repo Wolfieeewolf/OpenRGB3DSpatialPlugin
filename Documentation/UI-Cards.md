@@ -1,0 +1,61 @@
+# UI cards
+
+How the plugin's panels are laid out and drawn. This is being rolled out tab by tab, starting with the
+Effects tab; panels that haven't moved over yet still use the older layout.
+
+## Rules
+
+1. **The 3D grid comes first.** Side panels are narrow, can fold away, and never push the grid
+   smaller than they have to. One key hides both side columns.
+2. **One control, one place.** A setting is edited in exactly one panel. If the 3D view can edit it
+   (the volume gizmo), the panel shows the same values, not a second copy.
+3. **Show only what works.** An effect lists the shared controls it actually reads; anything else
+   isn't shown.
+4. **OpenRGB's theme.** No `setStyleSheet`, no palette overrides. Cards, rows and chips are painted
+   with `QPainter` from the host palette (`ui/shell/PluginTheme`); everything inside them is a normal
+   Qt widget, so it follows OpenRGB's light or dark theme.
+5. **Saved settings don't change.** Moving a control to a new panel keeps its settings key, so
+   scenes and presets load as before.
+
+## Pieces
+
+| Piece | File | What it is |
+|---|---|---|
+| Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
+| Folding section | `ui/widgets/PluginCardSection` | A section inside a card. Its header shows a chevron, the title, a summary of the current settings (so it rarely needs opening), a dot when anything differs from the default, and Reset. Starts folded. |
+| Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
+| Layer row | Effects tab (step 2) | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. |
+| Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
+
+## Sizes
+
+Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `kLayerRowHeight`,
+`kLayerColumnWidth`, `kCardColumnWidth`) so every tab is equally compact.
+
+| | Size |
+|---|---|
+| Layer column | about 240 px (drag wider if you like) |
+| Card column | about 300 px |
+| Layer row | 32 px |
+| Section header | 28 px |
+| Card corner / padding | 8 px / 10 px |
+
+## Status colours
+
+`PluginTheme::StatusColor`:
+- **Active:** the theme's highlight colour.
+- **Off:** muted text.
+- **Warning and error:** fixed amber and red, which are the only colours not taken from the theme.
+  They mean the same thing in every theme.
+
+## Effects tab layout
+
+- **Left: the layer stack.** Play, stop, the stack's name and a Presets menu sit on top. Below are
+  the layer rows, then "Add layer", which opens the effect library as a searchable picker (category
+  chips, game filter, tiles).
+- **Middle: the 3D grid.**
+- **Right: the selected layer's card.** The header shows the effect and its status, then 2–4 quick
+  sliders (Brightness always), then the folded sections.
+- **Placement section:** the volume gizmo's values in room units (position, size, rotation), plus
+  shape, zone, anchor, "Fill room" and "Fit to zone". It replaces the old Effect global settings
+  panel, Advanced → Geometry and the Scale slider.

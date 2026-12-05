@@ -134,7 +134,7 @@ Follow [`OpenRGB/Documentation/RGBControllerAPI.md`](OpenRGB/Documentation/RGBCo
 - Numeric settings use `EffectSliderRow` / `EffectDoubleSliderRow` (spin over a thin slider). No bare `QSlider` + `QLabel` pairs.
 - Every add / remove / edit action works three ways: mouse, keyboard and a menu. Right-click opens a menu; it never deletes instantly.
 - If two effects need the same custom control, make a shared helper (like `engines/audio/AudioReactiveUi.h`) instead of copying it.
-- **No custom theme:** no `setStyleSheet` on plugin widgets and no `QPalette` overrides on panels or group boxes, so the host theme applies. Exception: controller / custom-device cards may tint with the host's `QPalette::Highlight` (`PluginUiPaletteColor`).
+- **No custom theme:** no `setStyleSheet` on plugin widgets and no `QPalette` overrides on panels or group boxes, so the host theme applies. Exception: cards, layer rows and status chips (controller and custom-device cards, and the UI cards in `Documentation/UI-Cards.md`) are painted with `QPainter` from the host palette via `ui/shell/PluginTheme` and may tint with its `QPalette::Highlight`.
 - Keep signal connect / disconnect symmetrical for dynamic effect UI, keep list / combo / selection state in sync, and disable dependent controls when the selection is invalid.
 - The main tab is `ui/forms/OpenRGB3DSpatialTab.ui`, implemented in `ui/shell/OpenRGB3DSpatialTab_*.cpp` by concern; reach widgets through `ui->…` and panel getters.
 
