@@ -17,6 +17,7 @@
 #include "VirtualController3D.h"
 
 #include <functional>
+#include <QScrollArea>
 #include <QCloseEvent>
 #include <QHideEvent>
 #include <QShowEvent>
@@ -178,7 +179,7 @@ void CustomControllerDialog::SetupUI()
     model_edit_       = ui->modelEdit;
     PopulatePresetCategoryCombo();
 
-    /* Light output, next to the model: how bright the whole device is at full white. */
+    /* Light output, under the model: how bright the whole device is at full white. */
     {
         light_output_spin_ = new QDoubleSpinBox(this);
         light_output_spin_->setRange(0.0, 100000.0);
@@ -191,39 +192,9 @@ void CustomControllerDialog::SetupUI()
             tr("Light output of the whole device at full white, in lumens (from the spec sheet). "
                "Real light and Emitter + relay use it so bright devices light the room more. "
                "Auto = a typical figure for this kind of device (keyboard key ~0.8 lm, strip LED ~5 lm)."));
-        QLabel* light_label = new QLabel(tr("Light:"), this);
+        QLabel* light_label = new QLabel(tr("Light"), this);
         light_label->setToolTip(light_output_spin_->toolTip());
-        /* Find the row layout that holds the model box and add after it. */
-        std::function<bool(QLayout*)> place = [&](QLayout* layout) -> bool {
-            if(!layout)
-            {
-                return false;
-            }
-            for(int i = 0; i < layout->count(); ++i)
-            {
-                QLayoutItem* item = layout->itemAt(i);
-                if(item->widget() == ui->modelEdit)
-                {
-                    if(QBoxLayout* box = qobject_cast<QBoxLayout*>(layout))
-                    {
-                        box->insertWidget(i + 1, light_label);
-                        box->insertWidget(i + 2, light_output_spin_);
-                        return true;
-                    }
-                    return false;
-                }
-                if(place(item->layout()))
-                {
-                    return true;
-                }
-            }
-            return false;
-        };
-        if(!place(ui->modelEdit->parentWidget() ? ui->modelEdit->parentWidget()->layout() : nullptr))
-        {
-            light_label->hide();
-            light_output_spin_->hide();
-        }
+        ui->controllerForm->addRow(light_label, light_output_spin_);
     }
     leds_per_section_combo = ui->ledsPerSectionCombo;
     layer_depth_spin  = ui->layerDepthSpin;
@@ -305,8 +276,6 @@ void CustomControllerDialog::SetupUI()
     ui->mainSplitter->insertWidget(0, left_wrapped);
 
     PluginUiApplyBoldLabel(ui->canvasHeading);
-    PluginUiApplyBoldLabel(ui->depthCaption);
-    PluginUiApplyBoldLabel(ui->ledsPerClusterCaption);
     layer_tabs = ui->layerTabs;
     connect(layer_tabs, QOverload<int>::of(&QTabWidget::currentChanged), this, &CustomControllerDialog::layerTabChanged);
     connect(layer_tabs->tabBar(), &QTabBar::tabBarDoubleClicked, this, &CustomControllerDialog::layerTabDoubleClicked);
@@ -338,7 +307,6 @@ void CustomControllerDialog::SetupUI()
     connect(layout_grid, &CustomControllerLayoutGrid::rowHeaderClicked,
             this, &CustomControllerDialog::gridRowHeaderClicked);
 
-    PluginUiApplyBoldLabel(ui->layerDepthCaption);
 
     connect(ui->addLayerButton, &QPushButton::clicked, this, &CustomControllerDialog::addLayerClicked);
     connect(ui->removeLayerButton, &QPushButton::clicked, this, &CustomControllerDialog::removeLayerClicked);
@@ -363,9 +331,19 @@ void CustomControllerDialog::SetupUI()
 
     QFrame* center_wrapped = PluginUiWrapInSettingsPanel(ui->centerPanel, 8);
     ui->mainSplitter->insertWidget(1, center_wrapped);
+    /* Right: the controller, grid, selection, rotate and view tiles in one scrolling card. */
+    QScrollArea* right_scroll = new QScrollArea(this);
+    right_scroll->setFrameShape(QFrame::NoFrame);
+    right_scroll->setWidgetResizable(true);
+    right_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    right_scroll->setWidget(ui->rightPanel);
+    QFrame* right_wrapped = PluginUiWrapInSettingsPanel(right_scroll, 8);
+    right_wrapped->setMinimumWidth(280);
+    ui->mainSplitter->insertWidget(2, right_wrapped);
     ui->mainSplitter->setStretchFactor(0, 0);
     ui->mainSplitter->setStretchFactor(1, 1);
-    ui->mainSplitter->setSizes({260, 760});
+    ui->mainSplitter->setStretchFactor(2, 0);
+    ui->mainSplitter->setSizes({240, 640, 300});
 
     /* Spare height goes to the devices / canvas area. Without a stretch here the title,
        summary and help lines shared it and opened large gaps above the canvas. */

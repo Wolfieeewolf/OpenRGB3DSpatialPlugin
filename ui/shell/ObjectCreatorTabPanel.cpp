@@ -8,6 +8,7 @@
 #include "EffectInfoLabel.h"
 #include "TriggersPanel.h"
 #include "OpenRGB3DSpatialTab.h"
+#include "PluginInlineEditor.h"
 #include "PluginUiUtils.h"
 #include "ZonesPanel.h"
 #include "ui_ObjectCreatorTabPanel.h"
@@ -28,6 +29,8 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
 {
     ui->setupUi(this);
     buildScenePropsPage();
+    inline_editor_ = new PluginInlineEditor(this);
+    ui->mainLayout->insertWidget(ui->mainLayout->indexOf(ui->contentStack) + 1, inline_editor_);
     ui->contentStack->setCurrentWidget(ui->emptyPage);
     applyVisualStyles();
 }
@@ -205,6 +208,7 @@ void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
         return;
     }
 
+    inline_editor_->cancel();
     switch(index)
     {
         case ObjectTypeCustomController:

@@ -6,6 +6,7 @@
 #include "ScenePropManager.h"
 #include "GridSpaceUtils.h"
 #include "ObjectCreatorTabPanel.h"
+#include "PluginInlineEditor.h"
 #include "LEDViewport3D.h"
 #include "SpatialControllerCardList.h"
 #include "SpatialEffectTypes.h"
@@ -245,105 +246,98 @@ void OpenRGB3DSpatialTab::viewportScenePropSelected(int prop_index)
 void OpenRGB3DSpatialTab::addScenePropClicked()
 {
     const QString suggested = QStringLiteral("Prop %1").arg((int)scene_props_.size() + 1);
-    ScenePropDialog dialog(this);
-    dialog.setResourceManager(resource_manager);
-    dialog.setRoomSizeMm(
+    ScenePropDialog* form = new ScenePropDialog(this);
+    form->setResourceManager(resource_manager);
+    form->setRoomSizeMm(
         roomWidthSpin() ? (float)roomWidthSpin()->value() : DEFAULT_ROOM_SIZE_MM,
         roomHeightSpin() ? (float)roomHeightSpin()->value() : DEFAULT_ROOM_SIZE_MM,
         roomDepthSpin() ? (float)roomDepthSpin()->value() : DEFAULT_ROOM_SIZE_MM);
-    dialog.setCreateMode();
-    dialog.setCreateDefaults(suggested, 200.0f, 450.0f, 450.0f, 0x555555u);
-    const int dialog_result = dialog.exec();
-    if(viewport)
-    {
-        viewport->makeCurrent();
-        viewport->doneCurrent();
-        viewport->update();
-    }
-    if(dialog_result != QDialog::Accepted)
-    {
-        return;
-    }
-    if(dialog.shape() == ScenePropShape::Mesh && dialog.meshAssetRelative().isEmpty())
-    {
-        QMessageBox::warning(this, tr("Create Scene Prop"),
-                             tr("Import a mesh file before creating a mesh prop."));
-        return;
-    }
-
-    std::string full_name = dialog.name().toStdString();
-    if(full_name.empty())
-    {
-        full_name = suggested.toStdString();
-    }
-
-    std::unique_ptr<SceneProp3D> prop = std::make_unique<SceneProp3D>(full_name);
-    dialog.applyTo(prop.get());
-    prop->SetVisible(false);
-
-    const float scale = static_cast<float>(EffectiveGridScaleMm());
-    const float room_w = roomWidthSpin()
-        ? MMToGridUnits(static_cast<float>(roomWidthSpin()->value()), scale)
-        : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
-    const float room_d = roomDepthSpin()
-        ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), scale)
-        : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
-    const float h_units = MMToGridUnits(prop->GetHeightMM(), scale);
-    prop->GetTransform().position.x = room_w * 0.5f;
-    prop->GetTransform().position.y = h_units * 0.5f;
-    prop->GetTransform().position.z = room_d * 0.5f;
-
-    std::string ref_point_name = full_name + " Reference";
-    Vector3D prop_pos = prop->GetTransform().position;
-    std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(
-        ref_point_name,
-        REF_POINT_CUSTOM,
-        prop_pos.x,
-        prop_pos.y,
-        prop_pos.z
-    );
-    ref_point->SetDisplayColor(0xFFAA00);
-    ref_point->SetVisible(false);
-
-    const int ref_point_index = (int)reference_points.size();
-    reference_points.push_back(std::move(ref_point));
-    prop->SetReferencePointIndex(ref_point_index);
-
-    if(ref_point_index >= 0 && ref_point_index < (int)reference_points.size())
-    {
-        VirtualReferencePoint3D* ref_pt = reference_points[ref_point_index].get();
-        if(ref_pt)
+    form->setCreateMode();
+    form->setCreateDefaults(suggested, 200.0f, 450.0f, 450.0f, 0x555555u);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showScenePropSection(); },
+                     [this, suggested](QDialog* d) {
+        ScenePropDialog& dialog = *static_cast<ScenePropDialog*>(d);
+        if(dialog.shape() == ScenePropShape::Mesh && dialog.meshAssetRelative().isEmpty())
         {
-            ref_pt->GetTransform().rotation = prop->GetTransform().rotation;
+            QMessageBox::warning(this, tr("Create Scene Prop"),
+                                 tr("Import a mesh file before creating a mesh prop."));
+            return;
         }
-    }
 
-    scene_props_.push_back(std::move(prop));
-    SceneProp3D* created = scene_props_.back().get();
-    const int new_prop_id = created ? created->GetId() : -1;
+        std::string full_name = dialog.name().toStdString();
+        if(full_name.empty())
+        {
+            full_name = suggested.toStdString();
+        }
 
-    current_scene_prop_index_ = (int)scene_props_.size() - 1;
-    SetLayoutDirty();
-    UpdateScenePropsList();
-    NotifyScenePropChanged();
-    UpdateAvailableControllersList();
-    UpdateReferencePointsList();
+        std::unique_ptr<SceneProp3D> prop = std::make_unique<SceneProp3D>(full_name);
+        dialog.applyTo(prop.get());
+        prop->SetVisible(false);
 
-    if(new_prop_id >= 0)
-    {
-        SelectAvailableControllerEntry(-4, new_prop_id);
-    }
+        const float scale = static_cast<float>(EffectiveGridScaleMm());
+        const float room_w = roomWidthSpin()
+            ? MMToGridUnits(static_cast<float>(roomWidthSpin()->value()), scale)
+            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
+        const float room_d = roomDepthSpin()
+            ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), scale)
+            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
+        const float h_units = MMToGridUnits(prop->GetHeightMM(), scale);
+        prop->GetTransform().position.x = room_w * 0.5f;
+        prop->GetTransform().position.y = h_units * 0.5f;
+        prop->GetTransform().position.z = room_d * 0.5f;
 
-    current_scene_prop_index_ = (int)scene_props_.size() - 1;
-    if(scenePropsList() && current_scene_prop_index_ >= 0)
-    {
-        QSignalBlocker block(scenePropsList());
-        scenePropsList()->setCurrentRow(current_scene_prop_index_);
-    }
-    if(SceneProp3D* selected = GetSelectedSceneProp())
-    {
-        SyncScenePropControls(selected);
-    }
+        std::string ref_point_name = full_name + " Reference";
+        Vector3D prop_pos = prop->GetTransform().position;
+        std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(
+            ref_point_name,
+            REF_POINT_CUSTOM,
+            prop_pos.x,
+            prop_pos.y,
+            prop_pos.z
+        );
+        ref_point->SetDisplayColor(0xFFAA00);
+        ref_point->SetVisible(false);
+
+        const int ref_point_index = (int)reference_points.size();
+        reference_points.push_back(std::move(ref_point));
+        prop->SetReferencePointIndex(ref_point_index);
+
+        if(ref_point_index >= 0 && ref_point_index < (int)reference_points.size())
+        {
+            VirtualReferencePoint3D* ref_pt = reference_points[ref_point_index].get();
+            if(ref_pt)
+            {
+                ref_pt->GetTransform().rotation = prop->GetTransform().rotation;
+            }
+        }
+
+        scene_props_.push_back(std::move(prop));
+        SceneProp3D* created = scene_props_.back().get();
+        const int new_prop_id = created ? created->GetId() : -1;
+
+        current_scene_prop_index_ = (int)scene_props_.size() - 1;
+        SetLayoutDirty();
+        UpdateScenePropsList();
+        NotifyScenePropChanged();
+        UpdateAvailableControllersList();
+        UpdateReferencePointsList();
+
+        if(new_prop_id >= 0)
+        {
+            SelectAvailableControllerEntry(-4, new_prop_id);
+        }
+
+        current_scene_prop_index_ = (int)scene_props_.size() - 1;
+        if(scenePropsList() && current_scene_prop_index_ >= 0)
+        {
+            QSignalBlocker block(scenePropsList());
+            scenePropsList()->setCurrentRow(current_scene_prop_index_);
+        }
+        if(SceneProp3D* selected = GetSelectedSceneProp())
+        {
+            SyncScenePropControls(selected);
+        }
+    });
 }
 
 void OpenRGB3DSpatialTab::editScenePropClicked()
@@ -355,44 +349,47 @@ void OpenRGB3DSpatialTab::editScenePropClicked()
         return;
     }
 
-    ScenePropDialog dialog(this);
-    dialog.setResourceManager(resource_manager);
-    dialog.setRoomSizeMm(
+    ScenePropDialog* form = new ScenePropDialog(this);
+    form->setResourceManager(resource_manager);
+    form->setRoomSizeMm(
         roomWidthSpin() ? (float)roomWidthSpin()->value() : DEFAULT_ROOM_SIZE_MM,
         roomHeightSpin() ? (float)roomHeightSpin()->value() : DEFAULT_ROOM_SIZE_MM,
         roomDepthSpin() ? (float)roomDepthSpin()->value() : DEFAULT_ROOM_SIZE_MM);
-    dialog.setEditMode();
-    dialog.loadFrom(*prop);
-    const int dialog_result = dialog.exec();
-    if(viewport)
-    {
-        viewport->makeCurrent();
-        viewport->doneCurrent();
-        viewport->update();
-    }
-    if(dialog_result != QDialog::Accepted)
-    {
-        return;
-    }
-    if(dialog.shape() == ScenePropShape::Mesh && dialog.meshAssetRelative().isEmpty())
-    {
-        QMessageBox::warning(this, tr("Edit Scene Prop"),
-                             tr("Import a mesh file for mesh props."));
-        return;
-    }
+    form->setEditMode();
+    form->loadFrom(*prop);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showScenePropSection(); },
+                     [this, prop](QDialog* d) {
+        ScenePropDialog& dialog = *static_cast<ScenePropDialog*>(d);
+        /* The prop may have been deleted while the form was open. */
+        bool still_there = false;
+        for(const std::unique_ptr<SceneProp3D>& p : scene_props_)
+        {
+            still_there = still_there || p.get() == prop;
+        }
+        if(!still_there)
+        {
+            return;
+        }
+        if(dialog.shape() == ScenePropShape::Mesh && dialog.meshAssetRelative().isEmpty())
+        {
+            QMessageBox::warning(this, tr("Edit Scene Prop"),
+                                 tr("Import a mesh file for mesh props."));
+            return;
+        }
 
-    dialog.applyTo(prop);
+        dialog.applyTo(prop);
 
-    const int linked_ref = prop->GetReferencePointIndex();
-    if(linked_ref >= 0 && linked_ref < (int)reference_points.size() && reference_points[linked_ref])
-    {
-        reference_points[linked_ref]->SetName(prop->GetName() + " Reference");
-    }
+        const int linked_ref = prop->GetReferencePointIndex();
+        if(linked_ref >= 0 && linked_ref < (int)reference_points.size() && reference_points[linked_ref])
+        {
+            reference_points[linked_ref]->SetName(prop->GetName() + " Reference");
+        }
 
-    UpdateScenePropsList();
-    UpdateAvailableControllersList();
-    NotifyScenePropChanged();
-    SetLayoutDirty();
+        UpdateScenePropsList();
+        UpdateAvailableControllersList();
+        NotifyScenePropChanged();
+        SetLayoutDirty();
+    });
 }
 
 void OpenRGB3DSpatialTab::removeScenePropClicked()
@@ -812,6 +809,30 @@ int OpenRGB3DSpatialTab::FindVirtualControllerLibraryIndex(const VirtualControll
         }
     }
     return -1;
+}
+
+void OpenRGB3DSpatialTab::OpenObjectEditor(QDialog* dialog, const std::function<void()>& show_section,
+                                           std::function<void(QDialog*)> on_accept)
+{
+    ObjectCreatorTabPanel* panel = ui ? ui->objectCreatorTabPanel : nullptr;
+    if(!panel || !panel->inlineEditor())
+    {
+        dialog->deleteLater();
+        return;
+    }
+    FocusObjectCreatorTab();
+    if(show_section)
+    {
+        show_section();
+    }
+    panel->inlineEditor()->open(dialog, std::move(on_accept), [this]() {
+        if(viewport)
+        {
+            viewport->makeCurrent();
+            viewport->doneCurrent();
+            viewport->update();
+        }
+    });
 }
 
 void OpenRGB3DSpatialTab::FocusObjectCreatorTab()

@@ -180,6 +180,7 @@ HEADERS += \
     ui/widgets/MinecraftStatusCard.h \
     ui/widgets/PluginCard.h \
     ui/widgets/PluginCardSection.h \
+    ui/widgets/PluginInlineEditor.h \
     ui/widgets/PluginTabBar.h \
     ui/widgets/PluginSegmented.h \
     ui/widgets/PluginStatusChip.h \

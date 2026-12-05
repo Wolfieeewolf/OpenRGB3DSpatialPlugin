@@ -4,6 +4,7 @@
 #include "ControllerDisplayUtils.h"
 #include "GridSpaceUtils.h"
 #include "PluginUiUtils.h"
+#include "ObjectCreatorTabPanel.h"
 #include "ReferencePointDialog.h"
 #include "ZoneControllerPickerDialog.h"
 #include <QInputDialog>
@@ -364,41 +365,38 @@ void OpenRGB3DSpatialTab::addRefPointClicked()
         return;
     }
 
-    ReferencePointDialog dialog(this);
-    dialog.setCreateMode();
-    dialog.setDefaultColor(0x00808080);
+    ReferencePointDialog* form = new ReferencePointDialog(this);
+    form->setCreateMode();
+    form->setDefaultColor(0x00808080);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showReferencePointSection(); },
+                     [this](QDialog* d) {
+        ReferencePointDialog& dialog = *static_cast<ReferencePointDialog*>(d);
+        std::string name = dialog.name().toStdString();
+        if(name.empty())
+        {
+            name = "Reference Point " + std::to_string(reference_points.size() + 1);
+        }
 
-    if(dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
+        const ReferencePointType type = dialog.type();
 
-    std::string name = dialog.name().toStdString();
-    if(name.empty())
-    {
-        name = "Reference Point " + std::to_string(reference_points.size() + 1);
-    }
+        std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(name, type, 0.0f, 0.0f, 0.0f);
+        ref_point->SetDisplayColor(static_cast<RGBColor>(dialog.displayColorRgb()));
+        ref_point->SetVisible(false);
 
-    const ReferencePointType type = dialog.type();
+        reference_points.push_back(std::move(ref_point));
 
-    std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(name, type, 0.0f, 0.0f, 0.0f);
-    ref_point->SetDisplayColor(static_cast<RGBColor>(dialog.displayColorRgb()));
-    ref_point->SetVisible(false);
+        const int ref_index = (int)reference_points.size() - 1;
+        UpdateAvailableControllersList();
+        SelectAvailableControllerEntry(-2, ref_index);
+        UpdateReferencePointsList();
+        SetLayoutDirty();
 
-    reference_points.push_back(std::move(ref_point));
-
-    const int ref_index = (int)reference_points.size() - 1;
-    UpdateAvailableControllersList();
-    SelectAvailableControllerEntry(-2, ref_index);
-    UpdateReferencePointsList();
-    SetLayoutDirty();
-
-    const int list_row = FindReferencePointListRow(ref_index);
-    if(list_row >= 0)
-    {
-        referencePointsList()->setCurrentRow(list_row);
-    }
-
+        const int list_row = FindReferencePointListRow(ref_index);
+        if(list_row >= 0)
+        {
+            referencePointsList()->setCurrentRow(list_row);
+        }
+    });
 }
 
 void OpenRGB3DSpatialTab::editReferencePointClicked()
@@ -441,39 +439,50 @@ bool OpenRGB3DSpatialTab::EditReferencePointAtIndex(int ref_index)
         return false;
     }
 
-    ReferencePointDialog dialog(this);
-    dialog.setEditMode();
-    dialog.loadFrom(*ref_point);
+    ReferencePointDialog* form = new ReferencePointDialog(this);
+    form->setEditMode();
+    form->loadFrom(*ref_point);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showReferencePointSection(); },
+                     [this, ref_point](QDialog* d) {
+        ReferencePointDialog& dialog = *static_cast<ReferencePointDialog*>(d);
+        /* The point may have been deleted while the form was open. */
+        int ref_index = -1;
+        for(size_t i = 0; i < reference_points.size(); ++i)
+        {
+            if(reference_points[i].get() == ref_point)
+            {
+                ref_index = (int)i;
+            }
+        }
+        if(ref_index < 0)
+        {
+            return;
+        }
 
-    if(dialog.exec() != QDialog::Accepted)
-    {
-        return false;
-    }
+        std::string name = dialog.name().toStdString();
+        if(name.empty())
+        {
+            name = ref_point->GetName();
+        }
 
-    std::string name = dialog.name().toStdString();
-    if(name.empty())
-    {
-        name = ref_point->GetName();
-    }
+        ref_point->SetName(name);
+        ref_point->SetType(dialog.type());
+        ref_point->SetDisplayColor(static_cast<RGBColor>(dialog.displayColorRgb()));
 
-    ref_point->SetName(name);
-    ref_point->SetType(dialog.type());
-    ref_point->SetDisplayColor(static_cast<RGBColor>(dialog.displayColorRgb()));
+        SetLayoutDirty();
+        UpdateReferencePointsList();
+        UpdateAvailableControllersList();
+        if(viewport)
+        {
+            viewport->update();
+        }
 
-    SetLayoutDirty();
-    UpdateReferencePointsList();
-    UpdateAvailableControllersList();
-    if(viewport)
-    {
-        viewport->update();
-    }
-
-    const int list_row = FindReferencePointListRow(ref_index);
-    if(referencePointsList() && list_row >= 0)
-    {
-        referencePointsList()->setCurrentRow(list_row);
-    }
-
+        const int list_row = FindReferencePointListRow(ref_index);
+        if(referencePointsList() && list_row >= 0)
+        {
+            referencePointsList()->setCurrentRow(list_row);
+        }
+    });
     return true;
 }
 

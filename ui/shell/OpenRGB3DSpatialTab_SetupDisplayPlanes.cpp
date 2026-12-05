@@ -284,94 +284,94 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
     const int suffix = (int)display_planes.size() + 1;
     const QString suggested_name = QString("Display Plane %1").arg(suffix);
 
-    DisplayPlaneDialog dialog(this);
-    dialog.setCreateMode();
-    dialog.setCreateDefaults(suggested_name, 1000.0f, 600.0f);
-    if(dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
+    DisplayPlaneDialog* form = new DisplayPlaneDialog(this);
+    form->setCreateMode();
+    form->setCreateDefaults(suggested_name, 1000.0f, 600.0f);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showDisplayPlaneSection(); },
+                     [this, suggested_name](QDialog* d) {
+        DisplayPlaneDialog& dialog = *static_cast<DisplayPlaneDialog*>(d);
 
-    std::string full_name = dialog.name().toStdString();
-    if(full_name.empty())
-    {
-        full_name = suggested_name.toStdString();
-    }
-
-    std::unique_ptr<DisplayPlane3D> plane = std::make_unique<DisplayPlane3D>(full_name);
-    plane->SetWidthMM(dialog.widthMm());
-    plane->SetHeightMM(dialog.heightMm());
-    plane->SetCaptureSourceId(dialog.captureSourceId());
-    plane->SetCaptureLabel(dialog.captureSourceLabel());
-    plane->SetVisible(false);
-
-    const float scale = static_cast<float>(EffectiveGridScaleMm());
-    const float room_height_units = roomHeightSpin()
-                                        ? MMToGridUnits(static_cast<float>(roomHeightSpin()->value()), scale)
-                                        : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
-    const float room_depth_units = roomDepthSpin()
-                                       ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), scale)
-                                       : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
-
-    plane->GetTransform().position.x = 0.0f;
-    plane->GetTransform().position.y = -room_height_units * 0.25f;
-    plane->GetTransform().position.z = room_depth_units * 0.5f;
-
-    std::string ref_point_name = full_name + " Reference";
-    Vector3D plane_pos = plane->GetTransform().position;
-    std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(
-        ref_point_name, 
-        REF_POINT_MONITOR,
-        plane_pos.x,
-        plane_pos.y,
-        plane_pos.z
-    );
-    ref_point->SetDisplayColor(0x00FF00);
-    ref_point->SetVisible(false);
-    
-    int ref_point_index = (int)reference_points.size();
-    reference_points.push_back(std::move(ref_point));
-    plane->SetReferencePointIndex(ref_point_index);
-    
-    if(ref_point_index >= 0 && ref_point_index < (int)reference_points.size())
-    {
-        VirtualReferencePoint3D* ref_pt = reference_points[ref_point_index].get();
-        if(ref_pt)
+        std::string full_name = dialog.name().toStdString();
+        if(full_name.empty())
         {
-            ref_pt->GetTransform().rotation = plane->GetTransform().rotation;
+            full_name = suggested_name.toStdString();
         }
-    }
 
-    display_planes.push_back(std::move(plane));
+        std::unique_ptr<DisplayPlane3D> plane = std::make_unique<DisplayPlane3D>(full_name);
+        plane->SetWidthMM(dialog.widthMm());
+        plane->SetHeightMM(dialog.heightMm());
+        plane->SetCaptureSourceId(dialog.captureSourceId());
+        plane->SetCaptureLabel(dialog.captureSourceLabel());
+        plane->SetVisible(false);
 
-    DisplayPlane3D* created_plane = display_planes.back().get();
-    SetLayoutDirty();
+        const float scale = static_cast<float>(EffectiveGridScaleMm());
+        const float room_height_units = roomHeightSpin()
+                                            ? MMToGridUnits(static_cast<float>(roomHeightSpin()->value()), scale)
+                                            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
+        const float room_depth_units = roomDepthSpin()
+                                           ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), scale)
+                                           : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
 
-    int new_plane_id = created_plane ? created_plane->GetId() : -1;
+        plane->GetTransform().position.x = 0.0f;
+        plane->GetTransform().position.y = -room_height_units * 0.25f;
+        plane->GetTransform().position.z = room_depth_units * 0.5f;
 
-    current_display_plane_index = (int)display_planes.size() - 1;
-    UpdateDisplayPlanesList();
-    NotifyDisplayPlaneChanged();
+        std::string ref_point_name = full_name + " Reference";
+        Vector3D plane_pos = plane->GetTransform().position;
+        std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(
+            ref_point_name, 
+            REF_POINT_MONITOR,
+            plane_pos.x,
+            plane_pos.y,
+            plane_pos.z
+        );
+        ref_point->SetDisplayColor(0x00FF00);
+        ref_point->SetVisible(false);
 
-    UpdateAvailableControllersList();
-    UpdateReferencePointsList();
+        int ref_point_index = (int)reference_points.size();
+        reference_points.push_back(std::move(ref_point));
+        plane->SetReferencePointIndex(ref_point_index);
 
-    if(new_plane_id >= 0)
-    {
-        SelectAvailableControllerEntry(-3, new_plane_id);
-    }
+        if(ref_point_index >= 0 && ref_point_index < (int)reference_points.size())
+        {
+            VirtualReferencePoint3D* ref_pt = reference_points[ref_point_index].get();
+            if(ref_pt)
+            {
+                ref_pt->GetTransform().rotation = plane->GetTransform().rotation;
+            }
+        }
 
-    current_display_plane_index = (int)display_planes.size() - 1;
-    if(displayPlanesList() && current_display_plane_index >= 0)
-    {
-        QSignalBlocker block(displayPlanesList());
-        displayPlanesList()->setCurrentRow(current_display_plane_index);
-    }
-    if(DisplayPlane3D* plane = GetSelectedDisplayPlane())
-    {
-        SyncDisplayPlaneControls(plane);
-    }
-    RefreshDisplayPlaneDetails();
+        display_planes.push_back(std::move(plane));
+
+        DisplayPlane3D* created_plane = display_planes.back().get();
+        SetLayoutDirty();
+
+        int new_plane_id = created_plane ? created_plane->GetId() : -1;
+
+        current_display_plane_index = (int)display_planes.size() - 1;
+        UpdateDisplayPlanesList();
+        NotifyDisplayPlaneChanged();
+
+        UpdateAvailableControllersList();
+        UpdateReferencePointsList();
+
+        if(new_plane_id >= 0)
+        {
+            SelectAvailableControllerEntry(-3, new_plane_id);
+        }
+
+        current_display_plane_index = (int)display_planes.size() - 1;
+        if(displayPlanesList() && current_display_plane_index >= 0)
+        {
+            QSignalBlocker block(displayPlanesList());
+            displayPlanesList()->setCurrentRow(current_display_plane_index);
+        }
+        if(DisplayPlane3D* plane = GetSelectedDisplayPlane())
+        {
+            SyncDisplayPlaneControls(plane);
+        }
+        RefreshDisplayPlaneDetails();
+    });
 }
 
 void OpenRGB3DSpatialTab::editDisplayPlaneClicked()
@@ -407,42 +407,54 @@ bool OpenRGB3DSpatialTab::EditDisplayPlaneAtIndex(int plane_index)
         return false;
     }
 
-    DisplayPlaneDialog dialog(this);
-    dialog.setEditMode();
-    dialog.loadFrom(*plane);
+    DisplayPlaneDialog* form = new DisplayPlaneDialog(this);
+    form->setEditMode();
+    form->loadFrom(*plane);
 
-    if(dialog.exec() != QDialog::Accepted)
-    {
-        return false;
-    }
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showDisplayPlaneSection(); },
+                     [this, plane](QDialog* d) {
+        DisplayPlaneDialog& dialog = *static_cast<DisplayPlaneDialog*>(d);
+        /* The plane may have been deleted while the form was open. */
+        int plane_index = -1;
+        for(size_t i = 0; i < display_planes.size(); ++i)
+        {
+            if(display_planes[i].get() == plane)
+            {
+                plane_index = (int)i;
+            }
+        }
+        if(plane_index < 0)
+        {
+            return;
+        }
 
-    std::string name = dialog.name().toStdString();
-    if(name.empty())
-    {
-        name = plane->GetName();
-    }
+        std::string name = dialog.name().toStdString();
+        if(name.empty())
+        {
+            name = plane->GetName();
+        }
 
-    plane->SetName(name);
-    plane->SetWidthMM(dialog.widthMm());
-    plane->SetHeightMM(dialog.heightMm());
-    plane->SetCaptureSourceId(dialog.captureSourceId());
-    plane->SetCaptureLabel(dialog.captureSourceLabel());
+        plane->SetName(name);
+        plane->SetWidthMM(dialog.widthMm());
+        plane->SetHeightMM(dialog.heightMm());
+        plane->SetCaptureSourceId(dialog.captureSourceId());
+        plane->SetCaptureLabel(dialog.captureSourceLabel());
 
-    SetLayoutDirty();
-    current_display_plane_index = plane_index;
-    UpdateDisplayPlanesList();
-    UpdateCurrentDisplayPlaneListItemLabel();
-    NotifyDisplayPlaneChanged();
-    UpdateAvailableControllersList();
+        SetLayoutDirty();
+        current_display_plane_index = plane_index;
+        UpdateDisplayPlanesList();
+        UpdateCurrentDisplayPlaneListItemLabel();
+        NotifyDisplayPlaneChanged();
+        UpdateAvailableControllersList();
 
-    if(displayPlanesList())
-    {
-        QSignalBlocker block(displayPlanesList());
-        displayPlanesList()->setCurrentRow(plane_index);
-    }
-    SyncDisplayPlaneControls(plane);
-    RefreshDisplayPlaneDetails();
-
+        if(displayPlanesList())
+        {
+            QSignalBlocker block(displayPlanesList());
+            displayPlanesList()->setCurrentRow(plane_index);
+        }
+        SyncDisplayPlaneControls(plane);
+        RefreshDisplayPlaneDetails();
+    });
     return true;
 }
 

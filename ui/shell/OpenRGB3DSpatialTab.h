@@ -28,6 +28,7 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <nlohmann/json.hpp>
@@ -176,6 +177,9 @@ private slots:
     void EditDisplayPlaneForCurrentSceneSelection();
     void EditScenePropForCurrentSceneSelection();
     void FocusObjectCreatorTab();
+    /** Opens an edit form in the Object Creator's edit tile (no pop-up). show_section picks the page. */
+    void OpenObjectEditor(QDialog* dialog, const std::function<void()>& show_section,
+                          std::function<void(QDialog*)> on_accept);
 
     void createCustomControllerClicked();
     void importCustomControllerClicked();

@@ -13,6 +13,7 @@ class QComboBox;
 class ZonesPanel;
 class ActionsPanel;
 class TriggersPanel;
+class PluginInlineEditor;
 
 namespace Ui {
 class ObjectCreatorTabPanel;
@@ -37,6 +38,9 @@ public:
     void showZoneSection();
     void showActionsSection();
     void showTriggersSection();
+
+    /** The edit tile under the lists: reference point, display plane and scene prop forms open here. */
+    PluginInlineEditor* inlineEditor() const { return inline_editor_; }
 
     QLabel*         statusLabel() const;
     QListWidget*    customControllersList() const;
@@ -96,6 +100,7 @@ private:
     QPushButton*    create_scene_prop_button_ = nullptr;
     QPushButton*    edit_scene_prop_button_ = nullptr;
     QPushButton*    remove_scene_prop_button_ = nullptr;
+    PluginInlineEditor* inline_editor_ = nullptr;
 };
 
 #endif
