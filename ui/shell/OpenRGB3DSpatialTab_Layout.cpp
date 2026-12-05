@@ -16,12 +16,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace
-{
-constexpr int kLayoutVersion = 7;
-constexpr int kMinSupportedLayoutVersion = 7;
+static constexpr int kLayoutVersion = 7;
+static constexpr int kMinSupportedLayoutVersion = 7;
 
-void DestroyPluginOwnedController(RGBControllerInterface* controller)
+static void DestroyPluginOwnedController(RGBControllerInterface* controller)
 {
     if(!controller)
     {
@@ -38,7 +36,7 @@ void DestroyPluginOwnedController(RGBControllerInterface* controller)
 #endif
 }
 
-std::string ValidateLayoutDocument(const nlohmann::json& j)
+static std::string ValidateLayoutDocument(const nlohmann::json& j)
 {
     if(!j.is_object())
     {
@@ -71,7 +69,7 @@ std::string ValidateLayoutDocument(const nlohmann::json& j)
     return {};
 }
 
-bool LayoutSavedLocationMatches(const std::string& saved_location, RGBControllerInterface* candidate)
+static bool LayoutSavedLocationMatches(const std::string& saved_location, RGBControllerInterface* candidate)
 {
     if(!candidate)
     {
@@ -104,7 +102,7 @@ bool LayoutSavedLocationMatches(const std::string& saved_location, RGBController
     return false;
 }
 
-bool LayoutSavedNameMatches(const std::string& saved_name,
+static bool LayoutSavedNameMatches(const std::string& saved_name,
                             const std::string& saved_display_name,
                             RGBControllerInterface* candidate)
 {
@@ -127,7 +125,7 @@ bool LayoutSavedNameMatches(const std::string& saved_name,
     return false;
 }
 
-RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInterface* api,
+static RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInterface* api,
                                                              const std::string& saved_name,
                                                              const std::string& saved_location,
                                                              const std::string& saved_display_name,
@@ -217,7 +215,6 @@ RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInt
 
     return nullptr;
 }
-} // namespace
 
 nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
 {
@@ -524,7 +521,7 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     if(layout_json.contains("scene_props") && layout_json["scene_props"].is_array())
     {
         const int ref_count = (int)reference_points.size();
-        for(const auto& pj : layout_json["scene_props"])
+        for(const nlohmann::json& pj : layout_json["scene_props"])
         {
             std::unique_ptr<SceneProp3D> prop = SceneProp3D::FromJson(pj);
             if(!prop)
@@ -817,7 +814,7 @@ bool OpenRGB3DSpatialTab::AppendLayoutControllerEntry(
             const unsigned int led_idx  = led_mapping["led_index"].get<unsigned int>();
             const std::uint64_t key =
                 (static_cast<std::uint64_t>(zone_idx) << 32) | static_cast<std::uint64_t>(led_idx);
-            const auto it = position_by_zone_led.find(key);
+            const std::unordered_map<std::uint64_t, size_t>::iterator it = position_by_zone_led.find(key);
             if(it != position_by_zone_led.end())
             {
                 ctrl_transform->led_positions.push_back(all_positions[it->second]);

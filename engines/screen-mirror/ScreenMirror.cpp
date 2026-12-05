@@ -29,15 +29,12 @@
 #include <QSlider>
 #include <algorithm>
 
-namespace
-{
-QString MonitorEnableToolTip(bool has_capture_source)
+static QString MonitorEnableToolTip(bool has_capture_source)
 {
     return has_capture_source
         ? QStringLiteral("Enable or disable this display's influence on LEDs.")
         : QStringLiteral("Pick the Windows display this plane should capture.");
 }
-} // namespace
 
 void RegisterScreenMirrorEngine()
 {
@@ -231,7 +228,7 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     Ui::ScreenMirrorEffectShell shell_ui;
     shell_ui.setupUi(container);
 
-    auto* capture_panel = new QWidget(shell_ui.capturePanelHost);
+    QWidget* capture_panel = new QWidget(shell_ui.capturePanelHost);
     Ui::ScreenMirrorCapturePanel capture_ui;
     capture_ui.setupUi(capture_panel);
     capture_ui.statusInfoLabel->setText(DisplayPlaneCaptureUi::ScreenMirrorAssignHint());
@@ -415,11 +412,11 @@ void ScreenMirror::EnsureMonitorPicker()
         return;
     }
 
-    auto* picker_row = new QWidget();
-    auto* picker_layout = new QHBoxLayout(picker_row);
+    QWidget* picker_row = new QWidget();
+    QHBoxLayout* picker_layout = new QHBoxLayout(picker_row);
     picker_layout->setContentsMargins(0, 0, 0, 4);
     picker_layout->setSpacing(8);
-    auto* picker_label = new QLabel(QStringLiteral("Display:"));
+    QLabel* picker_label = new QLabel(QStringLiteral("Display:"));
     monitor_select_combo = new QComboBox();
     monitor_select_combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     monitor_select_combo->setToolTip(
@@ -508,10 +505,10 @@ void ScreenMirror::CreateMonitorSettingsUI(DisplayPlane3D* plane, MonitorSetting
     settings.group_box->setToolTip(MonitorEnableToolTip(has_capture_source));
     connect(settings.group_box, &QGroupBox::toggled, this, &ScreenMirror::OnParameterChanged);
 
-    auto* panel = new ScreenMirrorMonitorPanel(settings.group_box);
+    ScreenMirrorMonitorPanel* panel = new ScreenMirrorMonitorPanel(settings.group_box);
     panel->initialize(this, settings, plane, has_capture_source);
 
-    auto* outer = new QVBoxLayout(settings.group_box);
+    QVBoxLayout* outer = new QVBoxLayout(settings.group_box);
     outer->setContentsMargins(8, 8, 8, 8);
     outer->setSpacing(6);
     outer->addWidget(panel);

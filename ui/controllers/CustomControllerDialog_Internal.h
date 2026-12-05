@@ -485,7 +485,12 @@ inline QString ShortOpenRgbLedCellLabel(RGBControllerInterface* controller,
             return QStringLiteral("N%1").arg(rest.left(3));
         }
 
-        static const struct { const char* full; const char* short_label; } kAbbrev[] = {
+        struct KeyAbbrev
+        {
+            const char* full;
+            const char* short_label;
+        };
+        static const KeyAbbrev kAbbrev[] = {
             {"Left Control", "LCtl"}, {"Right Control", "RCtl"},
             {"Left Shift", "LSh"}, {"Right Shift", "RSh"},
             {"Left Alt", "LAlt"}, {"Right Alt", "RAlt"},
@@ -497,7 +502,7 @@ inline QString ShortOpenRgbLedCellLabel(RGBControllerInterface* controller,
             {"Space", "Sp"}, {"Escape", "Esc"}, {"Delete", "Del"}, {"Insert", "Ins"},
             {"Num Lock", "Num"}, {"Enter", "Ent"}, {"Tab", "Tab"},
         };
-        for(const auto& entry : kAbbrev)
+        for(const KeyAbbrev& entry : kAbbrev)
         {
             if(name.compare(QString::fromUtf8(entry.full), Qt::CaseInsensitive) == 0)
             {

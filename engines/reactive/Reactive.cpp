@@ -970,13 +970,13 @@ void Reactive::TickWaves(float time, const GridContext3D& grid, std::uint64_t fr
             held_keys.insert(key_h);
             if(budget > 0)
             {
-                const auto count_found = spawn_counts_.find(key_h);
+                const std::unordered_map<uint64_t, int>::iterator count_found = spawn_counts_.find(key_h);
                 if(count_found != spawn_counts_.end() && count_found->second >= budget)
                 {
                     continue;
                 }
             }
-            const auto found = last_spawn_time_.find(key_h);
+            const std::unordered_map<uint64_t, float>::iterator found = last_spawn_time_.find(key_h);
             if(found != last_spawn_time_.end() && (time - found->second) < interval)
             {
                 continue;
@@ -985,11 +985,11 @@ void Reactive::TickWaves(float time, const GridContext3D& grid, std::uint64_t fr
             spawn_counts_[key_h] += 1;
         }
         /* Keep per-key state only while that key is held, so no list of pressed keys builds up. */
-        for(auto it = spawn_counts_.begin(); it != spawn_counts_.end();)
+        for(std::unordered_map<uint64_t, int>::iterator it = spawn_counts_.begin(); it != spawn_counts_.end();)
         {
             it = (held_keys.find(it->first) == held_keys.end()) ? spawn_counts_.erase(it) : std::next(it);
         }
-        for(auto it = last_spawn_time_.begin(); it != last_spawn_time_.end();)
+        for(std::unordered_map<uint64_t, float>::iterator it = last_spawn_time_.begin(); it != last_spawn_time_.end();)
         {
             it = (held_keys.find(it->first) == held_keys.end()) ? last_spawn_time_.erase(it) : std::next(it);
         }

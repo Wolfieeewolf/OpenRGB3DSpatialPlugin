@@ -251,7 +251,7 @@ public:
 
     ~Session()
     {
-        for(auto& item : devices_)
+        for(std::pair<const std::string, Device>& item : devices_)
         {
             ReleaseAll(item.second);
             close(item.second.fd);
@@ -308,7 +308,7 @@ public:
     /* Closes every device (releasing held keys); Rescan opens them again. */
     void CloseAll()
     {
-        for(auto& item : devices_)
+        for(std::pair<const std::string, Device>& item : devices_)
         {
             ReleaseAll(item.second);
             close(item.second.fd);
@@ -320,7 +320,7 @@ public:
     {
         std::vector<pollfd> fds;
         std::vector<std::string> paths;
-        for(const auto& item : devices_)
+        for(const std::pair<const std::string, Device>& item : devices_)
         {
             fds.push_back(pollfd{item.second.fd, POLLIN, 0});
             paths.push_back(item.first);
@@ -579,11 +579,11 @@ void Reader::Run()
     Session session(sink_, keyboard_, mouse_, gamepad_);
     LockWatch lock;
     bool locked = false;
-    auto next_scan = std::chrono::steady_clock::time_point();
-    auto next_lock_check = std::chrono::steady_clock::time_point();
+    std::chrono::steady_clock::time_point next_scan = std::chrono::steady_clock::time_point();
+    std::chrono::steady_clock::time_point next_lock_check = std::chrono::steady_clock::time_point();
     while(running_.load())
     {
-        const auto now = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
         if(now >= next_lock_check)
         {
             const bool now_locked = lock.Locked();

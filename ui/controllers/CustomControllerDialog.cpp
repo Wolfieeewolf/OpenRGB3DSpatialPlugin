@@ -51,18 +51,15 @@
 #include <unordered_map>
 #include <tuple>
 
-namespace
-{
 
-QVBoxLayout* NewCustomControllerLayerTabLayout(QWidget* tab)
+static QVBoxLayout* NewCustomControllerLayerTabLayout(QWidget* tab)
 {
-    auto* layout = new QVBoxLayout(tab);
+    QVBoxLayout* layout = new QVBoxLayout(tab);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(0);
     return layout;
 }
 
-} // namespace
 
 CustomControllerDialog::CustomControllerDialog(OpenRGBPluginAPIInterface* rm, QWidget *parent)
     : QDialog(parent),

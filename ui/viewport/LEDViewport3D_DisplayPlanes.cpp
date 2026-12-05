@@ -15,17 +15,15 @@
 
 #include <QOpenGLContext>
 
-namespace
-{
-constexpr float kRoomGridOverlayCellEps = 1e-4f;
+static constexpr float kRoomGridOverlayCellEps = 1e-4f;
 
-void PushPC(std::vector<float>& out, float x, float y, float z, float r, float g, float b)
+static void PushPC(std::vector<float>& out, float x, float y, float z, float r, float g, float b)
 {
     out.push_back(x); out.push_back(y); out.push_back(z);
     out.push_back(r); out.push_back(g); out.push_back(b);
 }
 
-void PushTriPC(std::vector<float>& out,
+static void PushTriPC(std::vector<float>& out,
                float x0, float y0, float z0,
                float x1, float y1, float z1,
                float x2, float y2, float z2,
@@ -36,7 +34,7 @@ void PushTriPC(std::vector<float>& out,
     PushPC(out, x2, y2, z2, r, g, b);
 }
 
-void PushQuadPC(std::vector<float>& out,
+static void PushQuadPC(std::vector<float>& out,
                 const Vector3D& a, const Vector3D& b, const Vector3D& c, const Vector3D& d,
                 float cr, float cg, float cb)
 {
@@ -44,7 +42,7 @@ void PushQuadPC(std::vector<float>& out,
     PushTriPC(out, a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z, cr, cg, cb);
 }
 
-void PushTexturedQuad(std::vector<float>& out, const Vector3D corners[4])
+static void PushTexturedQuad(std::vector<float>& out, const Vector3D corners[4])
 {
     // PosColorUv: white tint.
     const float uv[4][2] = {{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
@@ -62,7 +60,7 @@ void PushTexturedQuad(std::vector<float>& out, const Vector3D corners[4])
     push_vert(0); push_vert(2); push_vert(3);
 }
 
-void AppendCalibrationQuads(std::vector<float>& out, const Vector3D world_corners[4])
+static void AppendCalibrationQuads(std::vector<float>& out, const Vector3D world_corners[4])
 {
     /* corners: 0=BL, 1=BR, 2=TR, 3=TL (local +Y = screen top).
        Match ScreenMirrorFillCalibrationPatternBuffer + SampleNearestRgba
@@ -92,12 +90,12 @@ void AppendCalibrationQuads(std::vector<float>& out, const Vector3D world_corner
     PushQuadPC(out, mid_left, center, mid_top, world_corners[3], 1.0f, 0.0f, 0.0f);    /* TL red */
 }
 
-int RoomGridOverlayCellCountAlong(float min_v, float max_v)
+static int RoomGridOverlayCellCountAlong(float min_v, float max_v)
 {
     return std::max(1, (int)std::floor((max_v - min_v) + 1.0f + kRoomGridOverlayCellEps));
 }
 
-int RoomGridOverlaySampleCountAlong(int cell_count, int step)
+static int RoomGridOverlaySampleCountAlong(int cell_count, int step)
 {
     const int s = std::max(1, step);
     if(cell_count <= 1)
@@ -118,7 +116,7 @@ int RoomGridOverlaySampleCountAlong(int cell_count, int step)
     return std::max(1, count);
 }
 
-int RoomGridOverlaySampleCellIndex(int sample_index, int sample_count, int cell_count, int step)
+static int RoomGridOverlaySampleCellIndex(int sample_index, int sample_count, int cell_count, int step)
 {
     if(cell_count <= 1 || sample_count <= 1)
     {
@@ -144,7 +142,6 @@ int RoomGridOverlaySampleCellIndex(int sample_index, int sample_count, int cell_
 
     return (sample_index * last_cell) / std::max(1, sample_count - 1);
 }
-} // namespace
 
 /* Called on every effect frame. The lattice keeps the extents it was built for and is rebuilt
    only when they differ (DrawRoomGridOverlay): invalidating it here rebuilt and re-uploaded up to

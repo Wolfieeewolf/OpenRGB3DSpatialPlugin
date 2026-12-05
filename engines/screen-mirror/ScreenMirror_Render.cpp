@@ -33,9 +33,7 @@ const uint8_t* GetCalibrationPatternBuffer(int& out_w, int& out_h)
     return buffer.data();
 }
 
-namespace
-{
-    void GradeRgb(float& r, float& g, float& b,
+    static void GradeRgb(float& r, float& g, float& b,
                   float brightness,
                   float threshold,
                   float white_rolloff,
@@ -117,7 +115,7 @@ namespace
         b = std::clamp(b * gain_b, 0.0f, 255.0f);
     }
 
-    void SampleNearestRgba(const uint8_t* data, int w, int h, float u, float v,
+    static void SampleNearestRgba(const uint8_t* data, int w, int h, float u, float v,
                            float& r, float& g, float& b)
     {
         r = 0.0f;
@@ -138,7 +136,7 @@ namespace
         b = (float)p[2];
     }
 
-    float FalloffWeight(float dist_mm, float max_mm, float coverage, float softness, float curve, bool inverted)
+    static float FalloffWeight(float dist_mm, float max_mm, float coverage, float softness, float curve, bool inverted)
     {
         coverage = std::max(coverage, 0.0f);
         if(coverage <= 0.0001f || max_mm <= 0.0f)
@@ -184,7 +182,7 @@ namespace
         return t;
     }
 
-    void EnsureDefaultZones(ScreenMirror::MonitorSettings& mon)
+    static void EnsureDefaultZones(ScreenMirror::MonitorSettings& mon)
     {
         if(mon.capture_zones.empty())
         {
@@ -207,7 +205,7 @@ namespace
 
     /* True if screen UV lands in any enabled zone (OR of rectangles).
        Do not use a bounding-box union — left+right strips would fill the middle. */
-    bool UvInEnabledCaptureZones(float u, float v, const ScreenMirror::MonitorSettings& mon)
+    static bool UvInEnabledCaptureZones(float u, float v, const ScreenMirror::MonitorSettings& mon)
     {
         bool any_enabled = false;
         for(size_t i = 0; i < mon.capture_zones.size(); ++i)
@@ -226,7 +224,7 @@ namespace
         return !any_enabled;
     }
 
-    std::shared_ptr<CapturedFrame> ClosestFrameAtOrBefore(
+    static std::shared_ptr<CapturedFrame> ClosestFrameAtOrBefore(
         const std::deque<std::shared_ptr<CapturedFrame>>& dq,
         uint64_t target_ms)
     {
@@ -256,7 +254,6 @@ namespace
         }
         return dq.empty() ? std::shared_ptr<CapturedFrame>() : dq.front();
     }
-}
 
 void ScreenMirror::RefreshFrameCacheForRenderSequence(const GridContext3D& grid)
 {

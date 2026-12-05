@@ -83,7 +83,7 @@ inline void ApplyAudioRegisterRole(AudioReactiveSettings3D& cfg)
         cfg.register_role = static_cast<int>(AudioRegisterRole::Mixed);
     }
 
-    const auto role = static_cast<AudioRegisterRole>(cfg.register_role);
+    const AudioRegisterRole role = static_cast<AudioRegisterRole>(cfg.register_role);
     switch(role)
     {
     case AudioRegisterRole::Low:

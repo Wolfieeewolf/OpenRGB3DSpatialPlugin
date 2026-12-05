@@ -91,7 +91,7 @@ int GlProgram::Location(const char* name) const
     {
         return -1;
     }
-    const auto found = locations_.find(name);
+    const std::unordered_map<std::string, int>::iterator found = locations_.find(name);
     if(found != locations_.end())
     {
         return found->second;

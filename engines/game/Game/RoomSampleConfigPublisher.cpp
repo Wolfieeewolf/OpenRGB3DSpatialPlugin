@@ -24,8 +24,6 @@
 #include <unordered_set>
 #include <vector>
 
-namespace
-{
 static std::mutex g_mu;
 static bool g_has_publish_room_grid = false;
 static GridContext3D g_publish_room_grid(0, 1, 0, 1, 0, 1, 10.0f);
@@ -123,7 +121,7 @@ static std::uint32_t HashConfig(const RoomSampleFrameProtocol::ConfigHeader& h,
                                 const std::vector<std::uint32_t>& important_cells)
 {
     std::uint32_t hash = 2166136261u;
-    const auto* bytes = reinterpret_cast<const unsigned char*>(&h);
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&h);
     for(std::size_t i = offsetof(RoomSampleFrameProtocol::ConfigHeader, config_id);
         i < sizeof(RoomSampleFrameProtocol::ConfigHeader);
         ++i)
@@ -143,7 +141,6 @@ static std::uint32_t HashConfig(const RoomSampleFrameProtocol::ConfigHeader& h,
         hash *= 16777619u;
     }
     return hash;
-}
 }
 
 namespace RoomSampleConfigPublisher

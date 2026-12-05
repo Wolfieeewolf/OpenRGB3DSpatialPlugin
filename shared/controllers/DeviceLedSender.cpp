@@ -69,7 +69,7 @@ void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
         case RGBCONTROLLER_UPDATE_REASON_DEVICE_CHANGED:
         {
             std::lock_guard<std::mutex> lock(g_layout_mu);
-            auto it = g_layouts.find(controller);
+            std::unordered_map<RGBControllerInterface *, ZoneLayout>::iterator it = g_layouts.find(controller);
             if(it != g_layouts.end())
             {
                 it->second.stale = true;
@@ -226,7 +226,7 @@ std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> TakeAllLock
 
 void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>>& senders)
 {
-    for(auto& kv : senders)
+    for(std::pair<RGBControllerInterface* const, std::unique_ptr<Sender>>& kv : senders)
     {
         {
             std::lock_guard<std::mutex> lock(kv.second->mu);
@@ -234,7 +234,7 @@ void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sen
         }
         kv.second->cv.notify_one();
     }
-    for(auto& kv : senders)
+    for(std::pair<RGBControllerInterface* const, std::unique_ptr<Sender>>& kv : senders)
     {
         if(kv.second->thread.joinable())
         {
@@ -248,7 +248,7 @@ void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sen
    change through its update callback (no timed re-reads, no reads after every write). */
 const ZoneLayout* CachedLayoutLocked(RGBControllerInterface* controller, std::unique_lock<std::mutex>& lock)
 {
-    auto it = g_layouts.find(controller);
+    std::unordered_map<RGBControllerInterface *, ZoneLayout>::iterator it = g_layouts.find(controller);
     if(it == g_layouts.end() || it->second.stale)
     {
         const bool first = (it == g_layouts.end());
@@ -318,7 +318,7 @@ void Set(RGBControllerInterface* controller, unsigned int led, RGBColor color)
 
 void Flush(RGBControllerInterface* controller)
 {
-    auto it = g_staged.find(controller);
+    std::unordered_map<RGBControllerInterface *, Staged>::iterator it = g_staged.find(controller);
     if(!controller || it == g_staged.end() || it->second.leds.empty())
     {
         return;
@@ -368,7 +368,7 @@ void Flush(RGBControllerInterface* controller)
 void FlushRemaining()
 {
     std::vector<RGBControllerInterface*> left;
-    for(const auto& kv : g_staged)
+    for(const std::pair<RGBControllerInterface* const, Staged>& kv : g_staged)
     {
         if(!kv.second.leds.empty())
         {

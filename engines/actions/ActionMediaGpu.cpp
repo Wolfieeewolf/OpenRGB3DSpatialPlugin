@@ -35,37 +35,35 @@ namespace Action
 {
 namespace media_gpu
 {
-namespace
-{
 
-constexpr int kMaxPointEdge = 2048;
-constexpr int kAlphaGate = 16; /* matches SampleNearestAlpha (frag uses 16/255) */
+static constexpr int kMaxPointEdge = 2048;
+static constexpr int kAlphaGate = 16; /* matches SampleNearestAlpha (frag uses 16/255) */
 
-std::mutex g_mu;
-std::unique_ptr<QOpenGLShaderProgram> g_program;
-std::unique_ptr<QOpenGLFramebufferObject> g_point_fbo;
-int g_point_w = 0;
-int g_point_h = 0;
-unsigned int g_media_tex = 0;
-int g_media_w = 0;
-int g_media_h = 0;
-unsigned int g_column_tex = 0;
-int g_column_w = 0;
-unsigned int g_uv_tex = 0;
-int g_uv_w = 0;
-int g_uv_h = 0;
-unsigned int g_flag_tex = 0;
-std::vector<float> g_uv_upload;
-std::vector<unsigned char> g_flag_upload;
-std::vector<unsigned char> g_readback;
-int g_uv_tex_w = 0; /* grow-only storage of g_uv_tex / g_flag_tex */
-int g_uv_tex_h = 0;
-qint64 g_frame_key = 0;
-bool g_ready = false;
+static std::mutex g_mu;
+static std::unique_ptr<QOpenGLShaderProgram> g_program;
+static std::unique_ptr<QOpenGLFramebufferObject> g_point_fbo;
+static int g_point_w = 0;
+static int g_point_h = 0;
+static unsigned int g_media_tex = 0;
+static int g_media_w = 0;
+static int g_media_h = 0;
+static unsigned int g_column_tex = 0;
+static int g_column_w = 0;
+static unsigned int g_uv_tex = 0;
+static int g_uv_w = 0;
+static int g_uv_h = 0;
+static unsigned int g_flag_tex = 0;
+static std::vector<float> g_uv_upload;
+static std::vector<unsigned char> g_flag_upload;
+static std::vector<unsigned char> g_readback;
+static int g_uv_tex_w = 0; /* grow-only storage of g_uv_tex / g_flag_tex */
+static int g_uv_tex_h = 0;
+static qint64 g_frame_key = 0;
+static bool g_ready = false;
 
-const char* kVert = FieldFullscreenQuad410::VertexShaderSource();
+static const char* kVert = FieldFullscreenQuad410::VertexShaderSource();
 
-const char* kFrag = R"GLSL(
+static const char* kFrag = R"GLSL(
 #version 410 core
 uniform sampler2D u_media;
 uniform sampler2D u_column;
@@ -111,13 +109,13 @@ void main()
 }
 )GLSL";
 
-bool EnsureProgram()
+static bool EnsureProgram()
 {
     if(g_program)
     {
         return true;
     }
-    auto prog = std::make_unique<QOpenGLShaderProgram>();
+    std::unique_ptr<QOpenGLShaderProgram> prog = std::make_unique<QOpenGLShaderProgram>();
     if(!prog->addShaderFromSourceCode(QOpenGLShader::Vertex, kVert)
        || !prog->addShaderFromSourceCode(QOpenGLShader::Fragment, QString::fromLatin1(kFrag))
        || !prog->link())
@@ -128,7 +126,7 @@ bool EnsureProgram()
     return true;
 }
 
-void DestroyTexturesUnlocked()
+static void DestroyTexturesUnlocked()
 {
     QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
     QOpenGLFunctions* gl = ctx ? ctx->functions() : nullptr;
@@ -160,12 +158,12 @@ void DestroyTexturesUnlocked()
     g_ready = false;
 }
 
-qint64 FrameKey(const QImage& frame)
+static qint64 FrameKey(const QImage& frame)
 {
     return ((qint64)frame.cacheKey()) ^ (((qint64)frame.width()) << 32) ^ (qint64)frame.height();
 }
 
-bool UploadColumnStrip(const QImage& frame)
+static bool UploadColumnStrip(const QImage& frame)
 {
     QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
     QOpenGLFunctions* gl = ctx ? ctx->functions() : nullptr;
@@ -224,7 +222,6 @@ bool UploadColumnStrip(const QImage& frame)
     return g_column_tex != 0;
 }
 
-} // namespace
 
 void Reset()
 {

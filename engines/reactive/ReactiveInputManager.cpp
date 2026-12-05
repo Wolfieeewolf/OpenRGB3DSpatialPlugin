@@ -443,7 +443,7 @@ public:
             return;
         }
         const std::uintptr_t key = reinterpret_cast<std::uintptr_t>(device);
-        const auto found = hid_vidpid.find(key);
+        const std::unordered_map<std::uintptr_t, uint32_t>::iterator found = hid_vidpid.find(key);
         if(found != hid_vidpid.end())
         {
             *vid = static_cast<uint16_t>(found->second >> 16);
@@ -831,7 +831,7 @@ public:
             return false;
         }
         const uint64_t cache_key = (uint64_t)packed | ((uint64_t)vid << 32) | ((uint64_t)pid << 48);
-        const auto cached = resolved.find(cache_key);
+        const std::unordered_map<uint64_t, ResolvedHit>::iterator cached = resolved.find(cache_key);
         if(cached != resolved.end())
         {
             *out = cached->second.hit;
@@ -1011,7 +1011,7 @@ public:
         const auto pick = [](const std::map<std::uintptr_t, int>& counts) -> std::uintptr_t {
             std::uintptr_t best = 0;
             int best_n = 0;
-            for(const auto& item : counts)
+            for(const std::pair<const std::uintptr_t, int>& item : counts)
             {
                 if(item.second > best_n)
                 {
@@ -1360,7 +1360,7 @@ void ReactiveInputManager::CopyHeldOrigins(std::vector<ReactiveHeldOrigin>& out_
         return;
     }
     out_held.reserve(impl_->down.size());
-    for(const auto& item : impl_->down)
+    for(const std::pair<const uint64_t, DownKey>& item : impl_->down)
     {
         const DownKey& key = item.second;
         OriginHit hit{};

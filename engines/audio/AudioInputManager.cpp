@@ -923,9 +923,8 @@ float AudioInputManager::getNoteDrive01() const
     return note_drive;
 }
 
-namespace {
 
-float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
+static float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
                               const AudioInputManager::NotePeak* peaks,
                               int peak_count,
                               float low_hz,
@@ -969,7 +968,7 @@ float NoteEnergyInRangeLocked(const std::vector<float>& chroma12,
     return std::clamp(best, 0.0f, 1.0f);
 }
 
-float BlendBandWithNote(float band, float note)
+static float BlendBandWithNote(float band, float note)
 {
     if(note <= 1e-4f)
     {
@@ -978,7 +977,7 @@ float BlendBandWithNote(float band, float note)
     return std::min(1.0f, 0.72f * band + 0.28f * note);
 }
 
-void BandIndexRangeForHz(int bands_count,
+static void BandIndexRangeForHz(int bands_count,
                          int sample_rate_hz,
                          int fft_bins,
                          float low_hz,
@@ -1072,12 +1071,12 @@ void BandIndexRangeForHz(int bands_count,
     }
 }
 
-float EffectiveIsolation()
+static float EffectiveIsolation()
 {
     return 0.55f;
 }
 
-float IsolatedBandMeasure(const std::vector<float>& values, int i0, int i1, float isolation)
+static float IsolatedBandMeasure(const std::vector<float>& values, int i0, int i1, float isolation)
 {
     if(values.empty() || i0 < 0 || i1 < 0)
     {
@@ -1147,7 +1146,6 @@ float IsolatedBandMeasure(const std::vector<float>& values, int i0, int i1, floa
     return std::clamp(inside - reject, 0.0f, 1.0f);
 }
 
-} // namespace
 
 float AudioInputManager::getNoteEnergyInHz(float low_hz, float high_hz) const
 {

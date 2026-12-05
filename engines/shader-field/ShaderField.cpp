@@ -28,10 +28,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
 
-ShaderFieldSpec ReadShaderFieldSpec(const QString& path)
+static ShaderFieldSpec ReadShaderFieldSpec(const QString& path)
 {
     ShaderFieldSpec spec;
     const QFileInfo fi(path);
@@ -80,7 +78,6 @@ ShaderFieldSpec ReadShaderFieldSpec(const QString& path)
     return spec;
 }
 
-} // namespace
 
 void RegisterShaderFieldEffects()
 {
@@ -331,7 +328,7 @@ void ShaderField::SetupCustomUI(QWidget* parent)
             on_changed);
     }
 
-    auto* open_folder_button = new QPushButton(QStringLiteral("Open user shaders folder"), w);
+    QPushButton* open_folder_button = new QPushButton(QStringLiteral("Open user shaders folder"), w);
     open_folder_button->setObjectName(QStringLiteral("openFolderButton"));
     open_folder_button->setToolTip(QStringLiteral(
         "Opens the library/shader-field folder. Drop .fs files that define spatialMain(). Restart OpenRGB to pick up new files."));
@@ -364,11 +361,12 @@ void ShaderField::PopulateProjectionCombo()
     }
     projection_combo->clear();
     /* Display order ≠ enum order; itemData holds stable ProjectionMode ids. */
-    const struct
+    struct ProjectionItem
     {
         const char* label;
         int mode;
-    } items[] = {
+    };
+    const ProjectionItem items[] = {
         {"Floor (X\u2013Z)", PROJ_FLOOR},
         {"Ceiling (X\u2013Z)", PROJ_CEILING},
         {"Front wall (X\u2013Y)", PROJ_FRONT},
@@ -380,7 +378,7 @@ void ShaderField::PopulateProjectionCombo()
         {"Radial floor", PROJ_RADIAL_XZ},
         {"Box unwrap", PROJ_TRIPLANAR},
     };
-    for(const auto& item : items)
+    for(const ProjectionItem& item : items)
     {
         projection_combo->addItem(QString::fromUtf8(item.label), item.mode);
     }
@@ -583,7 +581,7 @@ std::uint32_t ShaderField::PackUvKey(float u, float v)
 QVector3D ShaderField::SampleField01(float u, float v) const
 {
     const std::uint32_t key = PackUvKey(u, v);
-    const auto it = true_sample_map_.find(key);
+    const std::unordered_map<std::uint32_t, QVector3D>::const_iterator it = true_sample_map_.find(key);
     if(it != true_sample_map_.end())
     {
         return it->second;
@@ -676,7 +674,7 @@ void ShaderField::BakeTrueGpuVolumeSamples(const float* sample_xyz,
         return;
     }
     true_sample_map_.reserve((size_t)unique);
-    for(const auto& kv : unique_index)
+    for(const std::pair<const std::uint32_t, int>& kv : unique_index)
     {
         const int i = kv.second;
         true_sample_map_[kv.first] = QVector3D(rgb[(size_t)i * 3u + 0u],
@@ -723,7 +721,7 @@ nlohmann::json ShaderField::SaveSettings() const
     if(!extra_raw_.empty())
     {
         nlohmann::json extra = nlohmann::json::object();
-        for(const auto& kv : extra_raw_)
+        for(const std::pair<const std::string, int>& kv : extra_raw_)
         {
             extra[kv.first] = kv.second;
         }
@@ -734,7 +732,7 @@ nlohmann::json ShaderField::SaveSettings() const
 
 int ShaderField::ExtraRaw(const SpatialShaderCatalog::ExtraParamSlider& s) const
 {
-    const auto it = extra_raw_.find(s.name.toStdString());
+    const std::map<std::string, int>::const_iterator it = extra_raw_.find(s.name.toStdString());
     const int lo = std::min(s.min, s.max);
     const int hi = std::max(s.min, s.max);
     return std::clamp(it != extra_raw_.end() ? it->second : s.def, lo, hi);
@@ -767,7 +765,7 @@ void ShaderField::LoadSettings(const nlohmann::json& settings)
     extra_raw_.clear();
     if(settings.contains("shader_extra") && settings["shader_extra"].is_object())
     {
-        for(auto it = settings["shader_extra"].begin(); it != settings["shader_extra"].end(); ++it)
+        for(nlohmann::json::const_iterator it = settings["shader_extra"].begin(); it != settings["shader_extra"].end(); ++it)
         {
             if(it.value().is_number())
             {

@@ -16,16 +16,14 @@ namespace Trigger
 
 #ifdef Q_OS_MACOS
 
-namespace
-{
 
-void ScreenLockCallback(CFNotificationCenterRef /*center*/,
+static void ScreenLockCallback(CFNotificationCenterRef /*center*/,
                         void* observer,
                         CFStringRef name,
                         const void* /*object*/,
                         CFDictionaryRef /*userInfo*/)
 {
-    auto* self = static_cast<MacTriggerSource*>(observer);
+    MacTriggerSource* self = static_cast<MacTriggerSource*>(observer);
     if(!self || !name)
     {
         return;
@@ -40,9 +38,9 @@ void ScreenLockCallback(CFNotificationCenterRef /*center*/,
     }
 }
 
-void PowerCallback(void* refCon, io_service_t /*service*/, natural_t messageType, void* messageArgument)
+static void PowerCallback(void* refCon, io_service_t /*service*/, natural_t messageType, void* messageArgument)
 {
-    auto* self = static_cast<MacTriggerSource*>(refCon);
+    MacTriggerSource* self = static_cast<MacTriggerSource*>(refCon);
     if(!self)
     {
         return;
@@ -65,7 +63,6 @@ void PowerCallback(void* refCon, io_service_t /*service*/, natural_t messageType
     }
 }
 
-} // namespace
 
 MacTriggerSource::MacTriggerSource() = default;
 
@@ -190,7 +187,7 @@ void MacTriggerSource::Stop()
 
     if(power_port_)
     {
-        auto* port = static_cast<IONotificationPortRef>(power_port_);
+        IONotificationPortRef port = static_cast<IONotificationPortRef>(power_port_);
         CFRunLoopRemoveSource(CFRunLoopGetMain(),
                               IONotificationPortGetRunLoopSource(port),
                               kCFRunLoopDefaultMode);

@@ -13,10 +13,8 @@
 namespace Trigger
 {
 
-namespace
-{
 
-std::string RandomHex(size_t bytes)
+static std::string RandomHex(size_t bytes)
 {
     static thread_local std::mt19937_64 rng{
         (uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count()
@@ -32,7 +30,6 @@ std::string RandomHex(size_t bytes)
     return out;
 }
 
-} // namespace
 
 std::string MakeBindingId()
 {
@@ -89,7 +86,7 @@ bool FromJson(const nlohmann::json& j, Document* out, std::string* error)
     Document doc;
     if(j.contains("bindings") && j["bindings"].is_array())
     {
-        for(const auto& bj : j["bindings"])
+        for(const nlohmann::json& bj : j["bindings"])
         {
             if(!bj.is_object())
             {
@@ -110,7 +107,7 @@ bool FromJson(const nlohmann::json& j, Document* out, std::string* error)
     }
     if(j.contains("catalog_enabled") && j["catalog_enabled"].is_array())
     {
-        for(const auto& id : j["catalog_enabled"])
+        for(const nlohmann::json& id : j["catalog_enabled"])
         {
             if(id.is_string() && !id.get<std::string>().empty())
             {

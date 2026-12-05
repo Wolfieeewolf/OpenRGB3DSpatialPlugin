@@ -6,15 +6,13 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 
-float ClampOffsetPercent(float v)
+static float ClampOffsetPercent(float v)
 {
     return std::clamp(v, -100.0f, 100.0f);
 }
 
-unsigned int ClampAxisScalePercent(float half_extent, float base_half)
+static unsigned int ClampAxisScalePercent(float half_extent, float base_half)
 {
     const float base = std::max(1e-4f, base_half);
     const float pct = (half_extent / base) * 100.0f;
@@ -22,7 +20,7 @@ unsigned int ClampAxisScalePercent(float half_extent, float base_half)
 }
 
 /** Half-extents that cover the grid AABB from an origin (Scale 100 = fill grid). */
-Vector3D CoverHalfExtentsFromOrigin(const Vector3D& origin, const GridContext3D& grid)
+static Vector3D CoverHalfExtentsFromOrigin(const Vector3D& origin, const GridContext3D& grid)
 {
     return {
         std::max(1e-4f, std::max(origin.x - grid.min_x, grid.max_x - origin.x)),
@@ -31,7 +29,6 @@ Vector3D CoverHalfExtentsFromOrigin(const Vector3D& origin, const GridContext3D&
     };
 }
 
-} // namespace
 
 Vector3D EffectVolume3D::HalfExtentsFromEffect(const SpatialEffect3D& effect,
                                                const GridContext3D& grid)

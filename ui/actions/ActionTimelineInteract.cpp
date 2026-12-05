@@ -29,20 +29,17 @@
 #include <functional>
 #include <limits>
 
-namespace
-{
 
-QColor RgbToQColor(RGBColor c)
+static QColor RgbToQColor(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
 }
 
-RGBColor QColorToRgb(const QColor& c)
+static RGBColor QColorToRgb(const QColor& c)
 {
     return ToRGBColor(c.red(), c.green(), c.blue());
 }
 
-} // namespace
 
 
 void ActionTimelineWidget::applyDrag(int mouse_x, int mouse_y)
@@ -374,7 +371,7 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         }
     }
 
-    auto& src = pack_->tracks[(size_t)src_track];
+    Action::Track& src = pack_->tracks[(size_t)src_track];
     if(dest_track < 0 && src.clips.size() == 1)
     {
         src.target = new_target;
@@ -395,12 +392,12 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         track.clips.push_back(std::move(moved));
         pack_->tracks.push_back(std::move(track));
         dest_track = (int)pack_->tracks.size() - 1;
-        auto& src_clips = pack_->tracks[(size_t)src_track].clips;
+        std::vector<Action::Clip>& src_clips = pack_->tracks[(size_t)src_track].clips;
         src_clips.erase(src_clips.begin() + src_clip);
     }
     else if(dest_track != src_track)
     {
-        auto& src_clips = pack_->tracks[(size_t)src_track].clips;
+        std::vector<Action::Clip>& src_clips = pack_->tracks[(size_t)src_track].clips;
         src_clips.erase(src_clips.begin() + src_clip);
         pack_->tracks[(size_t)dest_track].clips.push_back(std::move(moved));
     }
@@ -435,7 +432,7 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         {
             continue;
         }
-        auto& tr = pack_->tracks[(size_t)ti];
+        Action::Track& tr = pack_->tracks[(size_t)ti];
         if(tr.target.kind != Action::TargetKind::Leds || tr.target.led_indices.empty())
         {
             continue;
@@ -797,7 +794,7 @@ bool ActionTimelineWidget::deleteSelectedClips()
         {
             continue;
         }
-        auto& clips = pack_->tracks[(size_t)id.track].clips;
+        std::vector<Action::Clip>& clips = pack_->tracks[(size_t)id.track].clips;
         if(id.clip < 0 || id.clip >= (int)clips.size())
         {
             continue;
@@ -1122,7 +1119,7 @@ bool ActionTimelineWidget::moveDragClipToTrack(int dest_track)
         return false;
     }
 
-    auto& src_clips = pack_->tracks[(size_t)drag_track_].clips;
+    std::vector<Action::Clip>& src_clips = pack_->tracks[(size_t)drag_track_].clips;
     if(drag_clip_ >= (int)src_clips.size())
     {
         return false;

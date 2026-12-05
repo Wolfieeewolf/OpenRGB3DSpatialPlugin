@@ -15,17 +15,15 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
-namespace
-{
-constexpr int kMinRepeatDeciHz = 1;
-constexpr int kMaxRepeatDeciHz = 100;
-QString FormatRepeatRate(int deci_hz)
+static constexpr int kMinRepeatDeciHz = 1;
+static constexpr int kMaxRepeatDeciHz = 100;
+static QString FormatRepeatRate(int deci_hz)
 {
     const int clamped = std::clamp(deci_hz, kMinRepeatDeciHz, kMaxRepeatDeciHz);
     return QString::number(clamped / 10.0, 'f', 1) + QStringLiteral(" Hz");
 }
 
-QString FormatTravel(int pct)
+static QString FormatTravel(int pct)
 {
     const int v = std::clamp(pct, 0, 100);
     const char* label = "Device";
@@ -52,7 +50,7 @@ QString FormatTravel(int pct)
     return QString::number(v) + QStringLiteral(" · ") + QString::fromUtf8(label);
 }
 
-QString FormatAccel(int pct)
+static QString FormatAccel(int pct)
 {
     const int v = std::clamp(pct, 0, 100);
     if(v <= 0)
@@ -74,7 +72,7 @@ QString FormatAccel(int pct)
     return QString::number(v) + QStringLiteral(" · Max");
 }
 
-QString FormatFade(int pct)
+static QString FormatFade(int pct)
 {
     const int v = std::clamp(pct, 0, 100);
     if(v <= 0)
@@ -84,7 +82,7 @@ QString FormatFade(int pct)
     return QString::number(v) + QStringLiteral("%");
 }
 
-QString FormatPressGlow(int pct)
+static QString FormatPressGlow(int pct)
 {
     const int v = std::clamp(pct, 0, 100);
     if(v <= 0)
@@ -94,13 +92,12 @@ QString FormatPressGlow(int pct)
     return QString::number(v) + QStringLiteral("%");
 }
 
-QString FormatPressGlowTime(int deci_sec)
+static QString FormatPressGlowTime(int deci_sec)
 {
     const int v = std::clamp(deci_sec, 1, 120);
     return QString::number(v / 10.0, 'f', 1) + QStringLiteral(" s");
 }
 
-} // namespace
 
 void Reactive::SetupCustomUI(QWidget* parent)
 {

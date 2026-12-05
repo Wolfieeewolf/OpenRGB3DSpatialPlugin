@@ -47,7 +47,7 @@ inline float StripColormapComputeS01(int unfold_mode,
                                      float& phase_out,
                                      float& time_out)
 {
-    auto mode = static_cast<StripPatternSurface::UnfoldMode>(
+    StripPatternSurface::UnfoldMode mode = static_cast<StripPatternSurface::UnfoldMode>(
         std::clamp(unfold_mode, 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1));
     phase_out = phase_eff;
     time_out = time_eff;
@@ -137,7 +137,7 @@ inline void StripColormapLoadCanonical(const nlohmann::json& settings,
     }
     if(settings.contains("strip_cmap_kernel"))
     {
-        const auto& k = settings["strip_cmap_kernel"];
+        const nlohmann::json& k = settings["strip_cmap_kernel"];
         if(k.is_string())
         {
             const int found = SpatialPatternKernelFindById(k.get<std::string>());

@@ -22,9 +22,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace
-{
-unsigned long long SteadyMs()
+static unsigned long long SteadyMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -32,7 +30,7 @@ unsigned long long SteadyMs()
 }
 
 /** Label + thin coloured bar + value, on one line. */
-QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, QProgressBar** bar, QLabel** value)
+static QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, QProgressBar** bar, QLabel** value)
 {
     QWidget* row = new QWidget(parent);
     QHBoxLayout* h = new QHBoxLayout(row);
@@ -65,17 +63,16 @@ QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, QPr
     return row;
 }
 
-QString Dot(bool on, const QString& text, const QString& tip)
+static QString Dot(bool on, const QString& text, const QString& tip)
 {
     return QStringLiteral("<span title=\"%3\" style=\"color:%1\">●</span> %2")
         .arg(on ? QStringLiteral("#3fbf5f") : QStringLiteral("#7a7a7a"), text, tip);
 }
 
-QString Num(float v)
+static QString Num(float v)
 {
     return std::fabs(v - std::round(v)) < 0.05f ? QString::number((int)std::lround(v)) : QString::number(v, 'f', 1);
 }
-} // namespace
 
 MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     : QWidget(parent)
@@ -183,7 +180,7 @@ void MinecraftStatusCard::hideEvent(QHideEvent* event)
 
 void MinecraftStatusCard::log(const QString& text, bool warn)
 {
-    auto* item = new QListWidgetItem(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  ")
+    QListWidgetItem* item = new QListWidgetItem(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  ")
                                      + text);
     if(warn)
     {

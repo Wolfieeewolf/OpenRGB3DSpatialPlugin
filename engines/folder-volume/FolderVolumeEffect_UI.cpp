@@ -23,10 +23,8 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 
-bool IsMediaAmbienceSliderKey(const std::string& key)
+static bool IsMediaAmbienceSliderKey(const std::string& key)
 {
     return key == "ambience_dist_falloff" || key == "ambience_falloff_curve"
         || key == "ambience_edge_soft" || key == "ambience_propagation"
@@ -34,7 +32,6 @@ bool IsMediaAmbienceSliderKey(const std::string& key)
         || key == "media_resolution";
 }
 
-} // namespace
 void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 {
     if(spec_.patterns.empty() && spec_.sliders.empty() && spec_.combos.empty()
@@ -86,7 +83,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 
     if(spec_.uses_media)
     {
-        auto* pick_row = new QHBoxLayout();
+        QHBoxLayout* pick_row = new QHBoxLayout();
         pick_row->setContentsMargins(0, 0, 0, 0);
         browse_button = new QPushButton(tr("Choose image / GIF..."), panel);
         browse_button->setObjectName(QStringLiteral("browseButton"));
@@ -798,7 +795,7 @@ void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)
 {
     const auto on_changed = [this]() { emit ParametersChanged(); };
     const auto int_format = [](int v) { return QString::number(v); };
-    auto* media = new MediaTextureAmbienceBlock(layout->parentWidget());
+    MediaTextureAmbienceBlock* media = new MediaTextureAmbienceBlock(layout->parentWidget());
     media->setObjectName(QStringLiteral("mediaBlock"));
     layout->addWidget(media);
 

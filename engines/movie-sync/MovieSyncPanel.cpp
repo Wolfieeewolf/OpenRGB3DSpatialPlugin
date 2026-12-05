@@ -152,7 +152,7 @@ void Add(QListWidget* list, Kind kind, const QString& film_time, const QString& 
     QString line = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
     line += film_time.isEmpty() ? QStringLiteral("            ") : QStringLiteral("  [%1]  ").arg(film_time, 7);
     line += text;
-    auto* item = new QListWidgetItem(line);
+    QListWidgetItem* item = new QListWidgetItem(line);
     switch(kind)
     {
     case Kind::Cue:

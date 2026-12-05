@@ -45,11 +45,8 @@
 #include <set>
 #include <nlohmann/json.hpp>
 
-namespace
-{
 // Stable local type id; library identity is class_name "MovieSync" (do not add to SpatialEffectTypes.h).
-constexpr SpatialEffectType kMovieSyncEffectType = static_cast<SpatialEffectType>(36);
-} // namespace
+static constexpr SpatialEffectType kMovieSyncEffectType = static_cast<SpatialEffectType>(36);
 
 QString MovieSyncEffect::effectDisplayName(const QString& effect_id) const
 {
@@ -234,10 +231,8 @@ void MovieSyncEffect::handleCueEdge(const std::string& effect_id, const std::str
     }
 }
 
-namespace
-{
 /* What the system's "now playing" is called here. */
-QString SystemMediaName()
+static QString SystemMediaName()
 {
 #if defined(_WIN32)
     return QCoreApplication::translate("MovieSyncEffect", "Windows media controls");
@@ -248,13 +243,13 @@ QString SystemMediaName()
 #endif
 }
 
-std::int64_t SteadyNowMs()
+static std::int64_t SteadyNowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
-QString FormatClock(double s)
+static QString FormatClock(double s)
 {
     const int total = (int)std::max(0.0, s);
     const int h = total / 3600;
@@ -262,7 +257,6 @@ QString FormatClock(double s)
     const int sec = total % 60;
     return h > 0 ? QString::asprintf("%d:%02d:%02d", h, m, sec) : QString::asprintf("%d:%02d", m, sec);
 }
-} // namespace
 
 void MovieSyncEffect::onStreamReport(const std::string& json_body)
 {
@@ -320,7 +314,7 @@ void MovieSyncEffect::onStreamReport(const std::string& json_body)
                                      && m["photosensitive"].get<bool>();
             if(m.contains("genres") && m["genres"].is_array())
             {
-                for(const auto& g : m["genres"])
+                for(const nlohmann::json& g : m["genres"])
                 {
                     if(g.is_string() && st.meta.genres.size() < 8)
                     {
@@ -330,7 +324,7 @@ void MovieSyncEffect::onStreamReport(const std::string& json_body)
             }
             if(m.contains("artwork") && m["artwork"].is_array())
             {
-                for(const auto& a : m["artwork"])
+                for(const nlohmann::json& a : m["artwork"])
                 {
                     if(a.is_string() && a.get<std::string>().rfind("https://", 0) == 0 && a.get<std::string>().size() <= 2048
                        && st.meta.artwork.size() < 6)
@@ -341,7 +335,7 @@ void MovieSyncEffect::onStreamReport(const std::string& json_body)
             }
             if(m.contains("markers") && m["markers"].is_array())
             {
-                for(const auto& mk : m["markers"])
+                for(const nlohmann::json& mk : m["markers"])
                 {
                     if(!mk.is_object() || !mk.contains("kind") || !mk["kind"].is_string() || !mk.contains("start_ms")
                        || !mk["start_ms"].is_number() || st.meta.markers.size() >= 12)
@@ -865,7 +859,7 @@ void MovieSyncEffect::tryArtwork(std::size_t index)
     }
     const std::string want = art_candidates_[index];
     const std::string key_now = art_key_;
-    const auto cached = art_cache_.find(want);
+    const std::map<std::string, QPixmap>::iterator cached = art_cache_.find(want);
     if(cached != art_cache_.end())
     {
         showArtwork(cached->second);
@@ -875,7 +869,7 @@ void MovieSyncEffect::tryArtwork(std::size_t index)
     {
         return; /* already downloading: it shows when it arrives */
     }
-    const auto failed = art_failed_.find(want);
+    const std::map<std::string, std::int64_t>::iterator failed = art_failed_.find(want);
     if(failed != art_failed_.end() && SteadyNowMs() - failed->second < 60000)
     {
         artworkFailed(index, want, "failed a moment ago");
@@ -1155,11 +1149,11 @@ void MovieSyncEffect::refreshNowPlaying(std::int64_t now_ms)
                                          {"app:chrome", "Chrome"}, {"app:edge", "Edge"}, {"app:brave", "Brave"},
                                          {"app:opera", "Opera"}, {"app:vivaldi", "Vivaldi"}};
     QString service = QString::fromStdString(st.service);
-    for(const auto& sv : kServices)
+    for(size_t i = 0; i < sizeof(kServices) / sizeof(kServices[0]); i++)
     {
-        if(st.service == sv[0])
+        if(st.service == kServices[i][0])
         {
-            service = QString::fromUtf8(sv[1]);
+            service = QString::fromUtf8(kServices[i][1]);
         }
     }
     now_source_->setText(tr("%1  \u00B7  via %2")
@@ -1891,7 +1885,7 @@ void MovieSyncEffect::refreshEffectList()
         {
             continue;
         }
-        auto* item = new QListWidgetItem(QString::fromStdString(e.name));
+        QListWidgetItem* item = new QListWidgetItem(QString::fromStdString(e.name));
         item->setData(Qt::UserRole, QString::fromStdString(e.id));
         QString tip = tr("Movie Sync id: %1").arg(QString::fromStdString(e.id));
         if(e.photosensitive)

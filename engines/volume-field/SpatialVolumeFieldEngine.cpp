@@ -24,12 +24,10 @@
 #define GL_RGB32F 0x8815
 #endif
 
-namespace
-{
 
-const char* kVertexShader = FieldFullscreenQuad410::VertexShaderSource();
+static const char* kVertexShader = FieldFullscreenQuad410::VertexShaderSource();
 
-QString BuildFragmentShader(const QString& user_body)
+static QString BuildFragmentShader(const QString& user_body)
 {
     return QStringLiteral(
                "#version 410 core\n"
@@ -57,7 +55,7 @@ QString BuildFragmentShader(const QString& user_body)
                "}\n");
 }
 
-QString BuildPointFragmentShader(const QString& user_body)
+static QString BuildPointFragmentShader(const QString& user_body)
 {
     /* Declare the same global uniforms as the atlas wrapper so volume .fs bodies
        that reference u_res / u_atlas (e.g. particle-field, starfield) compile for
@@ -93,7 +91,7 @@ QString BuildPointFragmentShader(const QString& user_body)
                "}\n");
 }
 
-void ConvertRgbaAtlasToRgb(const unsigned char* rgba, int n, std::vector<float>& out_rgb)
+static void ConvertRgbaAtlasToRgb(const unsigned char* rgba, int n, std::vector<float>& out_rgb)
 {
     /* glReadPixels packs FBO rows bottom-to-top: buffer row 0 = FBO y = 0.
        The volume fragment shader maps the same FBO y to
@@ -124,7 +122,6 @@ void ConvertRgbaAtlasToRgb(const unsigned char* rgba, int n, std::vector<float>&
     }
 }
 
-} // namespace
 
 SpatialVolumeFieldEngine::SpatialVolumeFieldEngine() = default;
 
@@ -1096,7 +1093,7 @@ bool SpatialVolumeFieldEngine::ensureFinishProgram()
     {
         return true;
     }
-    auto prog = std::make_unique<QOpenGLShaderProgram>();
+    std::unique_ptr<QOpenGLShaderProgram> prog = std::make_unique<QOpenGLShaderProgram>();
     if(!prog->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader)
        || !prog->addShaderFromSourceCode(QOpenGLShader::Fragment, VolumeDisplayFinish410::FragmentSource())
        || !prog->link())

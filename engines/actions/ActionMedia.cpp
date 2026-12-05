@@ -54,7 +54,7 @@ const MediaFrames* LoadImageOrGif(const std::string& path)
         return nullptr;
     }
     QMutexLocker lock(&g_media_mutex);
-    auto it = g_image_cache.find(path);
+    std::unordered_map<std::string, MediaFrames>::iterator it = g_image_cache.find(path);
     if(it != g_image_cache.end())
     {
         return &it->second;
@@ -101,7 +101,7 @@ const MediaFrames* LoadImageOrGif(const std::string& path)
     {
         return nullptr;
     }
-    auto inserted = g_image_cache.emplace(path, std::move(packed));
+    std::pair<std::unordered_map<std::string, MediaFrames>::iterator, bool> inserted = g_image_cache.emplace(path, std::move(packed));
     return &inserted.first->second;
 }
 
@@ -134,7 +134,7 @@ QImage RasterizeText(const Clip& clip)
         + "|" + (clip.media_scroll ? "s" : "n");
     {
         QMutexLocker lock(&g_media_mutex);
-        auto it = g_text_cache.find(key);
+        std::unordered_map<std::string, QImage>::iterator it = g_text_cache.find(key);
         if(it != g_text_cache.end())
         {
             return it->second;
@@ -473,7 +473,7 @@ bool CopyCachedFrame(const std::string& path, int elapsed_ms, QImage* out_frame)
         return false;
     }
     QMutexLocker lock(&g_media_mutex);
-    auto it = g_image_cache.find(path);
+    std::unordered_map<std::string, MediaFrames>::iterator it = g_image_cache.find(path);
     if(it == g_image_cache.end())
     {
         return false;

@@ -289,7 +289,7 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
         return c->GetZoneMatrixMapData(z) && c->GetZoneMatrixMapWidth(z) > 0 && c->GetZoneMatrixMapHeight(z) > 0;
     };
     int wrap = 0;
-    for(const auto& z : zones)
+    for(const std::pair<const std::pair<RGBControllerInterface*, unsigned int>, int>& z : zones)
     {
         if(has_matrix(z.first.first, z.first.second))
         {
@@ -302,11 +302,11 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
     }
     const bool several = device_order.size() + loose.size() > 1;
 
-    for(const auto& dev : device_order)
+    for(const std::pair<RGBControllerInterface*, const ControllerTransform*>& dev : device_order)
     {
         RGBControllerInterface* c = dev.first;
         bool first = true;
-        for(const auto& z : zones)
+        for(const std::pair<const std::pair<RGBControllerInterface*, unsigned int>, int>& z : zones)
         {
             if(z.first.first != c)
             {
@@ -453,7 +453,7 @@ void ActionDeviceMatrixView::paintGL()
     {
         for(Cell& c : s.cells)
         {
-            auto it = by_key.find(std::make_tuple(c.controller, c.zone_idx, c.led_idx));
+            std::map<std::tuple<RGBControllerInterface*, unsigned int, unsigned int>, const LEDPosition3D*>::iterator it = by_key.find(std::make_tuple(c.controller, c.zone_idx, c.led_idx));
             c.led = it == by_key.end() ? nullptr : it->second;
         }
     }
@@ -677,7 +677,7 @@ ActionDevice3DView::ActionDevice3DView(const Action::Target& target,
     , source_(transforms)
     , zone_manager_(zone_manager)
 {
-    auto* layout = new QVBoxLayout(this);
+    QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     viewport_ = new LEDViewport3D(this);
     ViewportGLFormat::ApplyToWidget(viewport_);
@@ -731,7 +731,7 @@ void ActionDevice3DView::rebuild(const RowLights& lights)
     for(const RowLights::Group& g : lights.groups)
     {
         const ControllerTransform* src = g.transform;
-        auto copy = std::make_unique<ControllerTransform>();
+        std::unique_ptr<ControllerTransform> copy = std::make_unique<ControllerTransform>();
         const bool whole = g.leds.size() == src->led_positions.size();
         copy->controller = src->controller;
         /* Part of a custom controller is drawn as loose lights, not the whole shell. */
@@ -764,7 +764,7 @@ void ActionDevice3DView::rebuild(const RowLights& lights)
     bool any = false;
     Vector3D lo{0, 0, 0};
     Vector3D hi{0, 0, 0};
-    for(const auto& c : copies_)
+    for(const std::unique_ptr<ControllerTransform>& c : copies_)
     {
         for(const LEDPosition3D& led : c->led_positions)
         {
@@ -789,7 +789,7 @@ void ActionDevice3DView::rebuild(const RowLights& lights)
         const float dx = (float)grid_x_ * 0.5f - (lo.x + hi.x) * 0.5f;
         const float dy = (float)grid_y_ * 0.5f - (lo.y + hi.y) * 0.5f;
         const float dz = (float)grid_z_ * 0.5f - (lo.z + hi.z) * 0.5f;
-        for(auto& c : copies_)
+        for(std::unique_ptr<ControllerTransform>& c : copies_)
         {
             c->transform.position.x += dx;
             c->transform.position.y += dy;
@@ -875,7 +875,7 @@ ActionDeviceViewWindow::ActionDeviceViewWindow(const Action::Target& target,
     info_ = new QLabel();
     info_->setForegroundRole(QPalette::PlaceholderText);
 
-    auto* bar = new QHBoxLayout();
+    QHBoxLayout* bar = new QHBoxLayout();
     bar->setContentsMargins(8, 6, 8, 4);
     bar->setSpacing(4);
     bar->addWidget(flat_button_);
@@ -883,7 +883,7 @@ ActionDeviceViewWindow::ActionDeviceViewWindow(const Action::Target& target,
     bar->addWidget(frame_button_);
     bar->addSpacing(10);
     bar->addWidget(info_, 1);
-    auto* root = new QVBoxLayout(this);
+    QVBoxLayout* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
     root->addLayout(bar);

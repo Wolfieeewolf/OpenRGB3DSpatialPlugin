@@ -11,10 +11,8 @@
 
 namespace ActionUserCurves
 {
-namespace
-{
 
-QString PathToQString(const filesystem::path& path)
+static QString PathToQString(const filesystem::path& path)
 {
 #ifdef _WIN32
     return QString::fromStdWString(path.wstring());
@@ -23,14 +21,14 @@ QString PathToQString(const filesystem::path& path)
 #endif
 }
 
-std::vector<Action::CurvePoint> BuiltinPoints(const char* id)
+static std::vector<Action::CurvePoint> BuiltinPoints(const char* id)
 {
     Action::Clip clip;
     Action::ApplyBuiltinIntensityCurve(&clip, id);
     return clip.intensity_curve;
 }
 
-std::vector<Entry> Defaults()
+static std::vector<Entry> Defaults()
 {
     std::vector<Entry> entries;
     for(const ActionCatalog::CurveEntry& curve : ActionCatalog::CurveEntries())
@@ -44,7 +42,7 @@ std::vector<Entry> Defaults()
     return entries;
 }
 
-QJsonArray PointsToJson(const std::vector<Action::CurvePoint>& points)
+static QJsonArray PointsToJson(const std::vector<Action::CurvePoint>& points)
 {
     QJsonArray arr;
     for(const Action::CurvePoint& point : points)
@@ -57,7 +55,7 @@ QJsonArray PointsToJson(const std::vector<Action::CurvePoint>& points)
     return arr;
 }
 
-std::vector<Action::CurvePoint> PointsFromJson(const QJsonArray& arr)
+static std::vector<Action::CurvePoint> PointsFromJson(const QJsonArray& arr)
 {
     std::vector<Action::CurvePoint> points;
     for(const QJsonValue& item : arr)
@@ -73,7 +71,7 @@ std::vector<Action::CurvePoint> PointsFromJson(const QJsonArray& arr)
     return points;
 }
 
-bool Write(const filesystem::path& path, const std::vector<Entry>& entries)
+static bool Write(const filesystem::path& path, const std::vector<Entry>& entries)
 {
     std::error_code ec;
     filesystem::create_directories(path.parent_path(), ec);
@@ -95,7 +93,6 @@ bool Write(const filesystem::path& path, const std::vector<Entry>& entries)
     return true;
 }
 
-} // namespace
 
 std::vector<Entry> Load(const filesystem::path& path)
 {

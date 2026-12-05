@@ -15,29 +15,27 @@
 #include <memory>
 #include <mutex>
 
-namespace
-{
 
-std::recursive_mutex g_pool_mutex;
-std::unique_ptr<QOffscreenSurface> g_surface;
-std::unique_ptr<QOpenGLContext> g_context;
-bool g_warmed = false;
-bool g_logged_gl = false;
-QString g_warm_error;
-std::atomic<bool> g_host_ready{false};
+static std::recursive_mutex g_pool_mutex;
+static std::unique_ptr<QOffscreenSurface> g_surface;
+static std::unique_ptr<QOpenGLContext> g_context;
+static bool g_warmed = false;
+static bool g_logged_gl = false;
+static QString g_warm_error;
+static std::atomic<bool> g_host_ready{false};
 
 /* FrameScope state (window thread). */
-int g_frame_depth = 0;
-bool g_frame_switched = false;          /* a Session switched in during this frame */
-QOpenGLContext* g_frame_prev_context = nullptr;
-QSurface* g_frame_prev_surface = nullptr;
-bool g_frame_prev_was_host = false;
+static int g_frame_depth = 0;
+static bool g_frame_switched = false;          /* a Session switched in during this frame */
+static QOpenGLContext* g_frame_prev_context = nullptr;
+static QSurface* g_frame_prev_surface = nullptr;
+static bool g_frame_prev_was_host = false;
 
-SpatialOffscreenGlPool::HostMakeCurrentFn g_host_make_current = nullptr;
-void* g_host_user = nullptr;
-QOpenGLContext* g_host_context = nullptr;
+static SpatialOffscreenGlPool::HostMakeCurrentFn g_host_make_current = nullptr;
+static void* g_host_user = nullptr;
+static QOpenGLContext* g_host_context = nullptr;
 
-QSurfaceFormat OffscreenFormat()
+static QSurfaceFormat OffscreenFormat()
 {
     QSurfaceFormat fmt;
     fmt.setVersion(4, 1);
@@ -50,7 +48,7 @@ QSurfaceFormat OffscreenFormat()
     return fmt;
 }
 
-void invokeHostMakeCurrent()
+static void invokeHostMakeCurrent()
 {
     if(g_host_make_current && g_host_user)
     {
@@ -58,7 +56,7 @@ void invokeHostMakeCurrent()
     }
 }
 
-void restoreAfterOffscreen(QOpenGLContext* previous_context,
+static void restoreAfterOffscreen(QOpenGLContext* previous_context,
                            QSurface* previous_surface,
                            bool previous_was_host)
 {
@@ -75,7 +73,7 @@ void restoreAfterOffscreen(QOpenGLContext* previous_context,
     invokeHostMakeCurrent();
 }
 
-void logOffscreenGlOnce()
+static void logOffscreenGlOnce()
 {
     if(g_logged_gl || !g_context || !g_context->isValid())
     {
@@ -102,7 +100,7 @@ void logOffscreenGlOnce()
     g_logged_gl = true;
 }
 
-bool warmUpUnlocked(QString* error)
+static bool warmUpUnlocked(QString* error)
 {
     if(g_warmed && g_context && g_context->isValid() && g_surface && g_surface->isValid())
     {
@@ -187,7 +185,6 @@ bool warmUpUnlocked(QString* error)
     return true;
 }
 
-} // namespace
 
 void SpatialOffscreenGlPool::notifyHostContextReady()
 {

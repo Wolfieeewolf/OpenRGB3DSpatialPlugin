@@ -98,7 +98,7 @@ inline void SyncCalibrationChrome(QCheckBox* check)
         : QStringLiteral("Show calibration pattern"));
     for(QWidget* w = check->parentWidget(); w; w = w->parentWidget())
     {
-        if(auto* box = qobject_cast<QGroupBox*>(w))
+        if(QGroupBox* box = qobject_cast<QGroupBox*>(w))
         {
             box->setTitle(on
                 ? QStringLiteral("Preview & Calibration — ACTIVE")

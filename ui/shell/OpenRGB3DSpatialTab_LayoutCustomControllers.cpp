@@ -28,11 +28,9 @@
 
 namespace filesystem = std::filesystem;
 
-namespace
-{
 
 /* Keep presets-style nesting when the source path sits under a controllers/ root. */
-filesystem::path ControllerImportRelativePath(const filesystem::path& src)
+static filesystem::path ControllerImportRelativePath(const filesystem::path& src)
 {
     filesystem::path after_controllers;
     bool seen_controllers = false;
@@ -55,7 +53,6 @@ filesystem::path ControllerImportRelativePath(const filesystem::path& src)
     return src.filename();
 }
 
-} // namespace
 
 void OpenRGB3DSpatialTab::createCustomControllerClicked()
 {
@@ -1018,7 +1015,7 @@ void OpenRGB3DSpatialTab::LoadCustomControllers()
 
 void OpenRGB3DSpatialTab::OnOpenRgbDetectionEnded(void* context)
 {
-    auto* tab = static_cast<OpenRGB3DSpatialTab*>(context);
+    OpenRGB3DSpatialTab* tab = static_cast<OpenRGB3DSpatialTab*>(context);
     if(!tab)
     {
         return;

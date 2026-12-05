@@ -123,7 +123,7 @@ ActionEditorDialog::~ActionEditorDialog()
 
 void ActionEditorDialog::buildUi()
 {
-    auto* root = new QVBoxLayout(this);
+    QVBoxLayout* root = new QVBoxLayout(this);
 
     const filesystem::path effect_files_dir = PluginSettingsPaths::ActionToolboxDir(tab_ ? tab_->resource_manager : nullptr);
     Action::SetActionScriptDirectory(effect_files_dir);
@@ -136,13 +136,13 @@ void ActionEditorDialog::buildUi()
     root->addWidget(buildTopBar());
 
     /* Thin rule between the menu strip and the timeline. */
-    auto* top_rule = new QFrame();
+    QFrame* top_rule = new QFrame();
     top_rule->setFixedHeight(1);
     top_rule->setAutoFillBackground(true);
     top_rule->setBackgroundRole(QPalette::Mid);
     root->addWidget(top_rule);
 
-    auto* splitter = new QSplitter(Qt::Horizontal);
+    QSplitter* splitter = new QSplitter(Qt::Horizontal);
 
     timeline_scroll_ = new QScrollArea();
     timeline_scroll_->setWidgetResizable(true);
@@ -152,11 +152,11 @@ void ActionEditorDialog::buildUi()
     timeline_scroll_->setWidget(timeline_);
     splitter->addWidget(timeline_scroll_);
 
-    auto* props_wrap = new QWidget();
-    auto* props_layout = new QVBoxLayout(props_wrap);
+    QWidget* props_wrap = new QWidget();
+    QVBoxLayout* props_layout = new QVBoxLayout(props_wrap);
     props_layout->setContentsMargins(4, 4, 4, 4);
 
-    auto* palette_row = new QHBoxLayout();
+    QHBoxLayout* palette_row = new QHBoxLayout();
     remove_clip_button_ = new QPushButton(QStringLiteral("Remove effect"));
     remove_clip_button_->setToolTip(QStringLiteral("Delete selected clip (Delete / Backspace)"));
     props_hint_ = new QLabel(QStringLiteral("Select a clip to edit"));
@@ -166,11 +166,11 @@ void ActionEditorDialog::buildUi()
     palette_row->addWidget(remove_clip_button_, 0, Qt::AlignTop);
     props_layout->addLayout(palette_row);
 
-    auto* props_scroll = new QScrollArea();
+    QScrollArea* props_scroll = new QScrollArea();
     props_scroll->setWidgetResizable(true);
     props_scroll->setFrameShape(QFrame::NoFrame);
-    auto* props_inner = new QWidget();
-    auto* props_inner_layout = new QVBoxLayout(props_inner);
+    QWidget* props_inner = new QWidget();
+    QVBoxLayout* props_inner_layout = new QVBoxLayout(props_inner);
     props_inner_layout->setContentsMargins(0, 0, 0, 0);
 
     name_edit_ = new QLineEdit();
@@ -188,15 +188,15 @@ void ActionEditorDialog::buildUi()
     controllers_button_->setToolTip(QStringLiteral("Choose which scene controllers appear on this pack's timeline"));
     map_controllers_button_ = new QPushButton(QStringLiteral("Map..."));
     map_controllers_button_->setToolTip(QStringLiteral("Point this pack's controller names at controllers in your scene"));
-    auto* timeline_buttons = new QWidget();
-    auto* timeline_row = new QHBoxLayout(timeline_buttons);
+    QWidget* timeline_buttons = new QWidget();
+    QHBoxLayout* timeline_row = new QHBoxLayout(timeline_buttons);
     timeline_row->setContentsMargins(0, 0, 0, 0);
     timeline_row->setSpacing(6);
     timeline_row->addWidget(controllers_button_, 1);
     timeline_row->addWidget(map_controllers_button_);
 
     auto attachIntSpinSlider = [](QSpinBox* spin, const QString& tip, int single_step = 1, int page_step = 10) {
-        auto* row = new EffectSliderRow();
+        EffectSliderRow* row = new EffectSliderRow();
         row->adoptExistingSpin(spin);
         if(QSlider* slider = row->slider())
         {
@@ -214,7 +214,7 @@ void ActionEditorDialog::buildUi()
         return std::pair<QWidget*, QSlider*>{row, row->slider()};
     };
     auto attachDoubleSpinSlider = [](QDoubleSpinBox* spin, const QString& tip) {
-        auto* row = new EffectDoubleSliderRow();
+        EffectDoubleSliderRow* row = new EffectDoubleSliderRow();
         row->adoptExistingSpin(spin);
         if(QSlider* slider = row->slider())
         {
@@ -230,16 +230,16 @@ void ActionEditorDialog::buildUi()
         return std::pair<QWidget*, QSlider*>{row, row->slider()};
     };
 
-    const auto duration_field = attachIntSpinSlider(duration_spin_,
+    const std::pair<QWidget*, QSlider*> duration_field = attachIntSpinSlider(duration_spin_,
                                                     QStringLiteral("Drag to set pack duration"),
                                                     100,
                                                     500);
 
-    auto* pack_sec = new EffectCollapsibleSection(QStringLiteral("Pack"));
+    EffectCollapsibleSection* pack_sec = new EffectCollapsibleSection(QStringLiteral("Pack"));
     pack_sec->setExpanded(true);
     pack_sec->bodyLayout()->setSpacing(6);
     pack_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
-    auto* pack_form = new QFormLayout();
+    QFormLayout* pack_form = new QFormLayout();
     pack_form->setContentsMargins(0, 0, 0, 0);
     pack_form->setSpacing(6);
     pack_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -272,11 +272,11 @@ void ActionEditorDialog::buildUi()
     pack_sec->bodyLayout()->addLayout(pack_form);
     props_inner_layout->addWidget(pack_sec);
 
-    auto* effect_sec = new EffectCollapsibleSection(QStringLiteral("Effect"));
+    EffectCollapsibleSection* effect_sec = new EffectCollapsibleSection(QStringLiteral("Effect"));
     effect_sec->setExpanded(true);
     effect_sec->bodyLayout()->setSpacing(6);
     effect_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
-    auto* effect_form = new QFormLayout();
+    QFormLayout* effect_form = new QFormLayout();
     effect_form->setContentsMargins(0, 0, 0, 0);
     effect_form->setSpacing(6);
     effect_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -293,8 +293,8 @@ void ActionEditorDialog::buildUi()
     end_spin_->setRange(1, Action::kMaxDurationMs);
     end_spin_->setSuffix(QStringLiteral(" ms"));
     end_spin_->setKeyboardTracking(false);
-    const auto start_field = attachIntSpinSlider(start_spin_, QStringLiteral("Drag to set the start time"), 10, 100);
-    const auto end_field = attachIntSpinSlider(end_spin_, QStringLiteral("Drag to set the end time"), 10, 100);
+    const std::pair<QWidget*, QSlider*> start_field = attachIntSpinSlider(start_spin_, QStringLiteral("Drag to set the start time"), 10, 100);
+    const std::pair<QWidget*, QSlider*> end_field = attachIntSpinSlider(end_spin_, QStringLiteral("Drag to set the end time"), 10, 100);
     start_slider_ = start_field.second;
     end_slider_ = end_field.second;
     syncTimeSliderRanges();
@@ -314,13 +314,13 @@ void ActionEditorDialog::buildUi()
     media_scroll_check_ = new QCheckBox(QStringLiteral("Scroll / marquee"));
     media_scroll_check_->setToolTip(
         QStringLiteral("Slide image/text across LEDs using Direction, Speed, and Period."));
-    auto* media_path_row = new QWidget();
-    auto* media_path_layout = new QHBoxLayout(media_path_row);
+    QWidget* media_path_row = new QWidget();
+    QHBoxLayout* media_path_layout = new QHBoxLayout(media_path_row);
     media_path_layout->setContentsMargins(0, 0, 0, 0);
     media_path_layout->setSpacing(6);
     media_path_layout->addWidget(media_path_edit_, 1);
     media_path_layout->addWidget(media_browse_button_);
-    auto* media_form = new QFormLayout();
+    QFormLayout* media_form = new QFormLayout();
     media_form->setContentsMargins(0, 0, 0, 0);
     media_form->setSpacing(6);
     media_form->addRow(QStringLiteral("File"), media_path_row);
@@ -329,7 +329,7 @@ void ActionEditorDialog::buildUi()
     static_cast<EffectCollapsibleSection*>(media_section_)->bodyLayout()->addLayout(media_form);
     props_inner_layout->addWidget(media_section_);
 
-    auto* color_sec = new EffectCollapsibleSection(QStringLiteral("Color"));
+    EffectCollapsibleSection* color_sec = new EffectCollapsibleSection(QStringLiteral("Color"));
     color_sec->setExpanded(true);
     color_sec->bodyLayout()->setSpacing(6);
     color_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
@@ -342,7 +342,7 @@ void ActionEditorDialog::buildUi()
     color_to_button_->setMaximumHeight(28);
     color_to_button_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     color_to_row_ = new QWidget();
-    auto* color_to_layout = new QHBoxLayout(color_to_row_);
+    QHBoxLayout* color_to_layout = new QHBoxLayout(color_to_row_);
     color_to_layout->setContentsMargins(0, 0, 0, 0);
     color_to_layout->setSpacing(6);
     gradient_preset_ = new QComboBox();
@@ -352,7 +352,7 @@ void ActionEditorDialog::buildUi()
     delete_gradient_button_->setToolTip(QStringLiteral("Remove the selected gradient preset"));
     delete_gradient_button_->setEnabled(false);
     gradient_bar_ = new ActionGradientBar();
-    auto* color_form = new QFormLayout();
+    QFormLayout* color_form = new QFormLayout();
     color_form->setContentsMargins(0, 0, 0, 0);
     color_form->setSpacing(6);
     color_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -361,12 +361,12 @@ void ActionEditorDialog::buildUi()
     color_to_layout->addWidget(new QLabel(QStringLiteral("End")));
     color_to_layout->addWidget(color_to_button_, 1);
     color_sec->bodyLayout()->addWidget(color_to_row_);
-    auto* preset_form = new QFormLayout();
+    QFormLayout* preset_form = new QFormLayout();
     preset_form->setContentsMargins(0, 0, 0, 0);
     preset_form->setSpacing(6);
     preset_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    auto* preset_row = new QWidget();
-    auto* preset_layout = new QHBoxLayout(preset_row);
+    QWidget* preset_row = new QWidget();
+    QHBoxLayout* preset_layout = new QHBoxLayout(preset_row);
     preset_layout->setContentsMargins(0, 0, 0, 0);
     preset_layout->setSpacing(6);
     preset_layout->addWidget(gradient_preset_, 1);
@@ -377,8 +377,8 @@ void ActionEditorDialog::buildUi()
     color_sec->bodyLayout()->addLayout(preset_form);
     color_sec->bodyLayout()->addWidget(new QLabel(QStringLiteral("Colors / gradient")));
     color_sec->bodyLayout()->addWidget(gradient_bar_);
-    auto* swatch_row = new QWidget();
-    auto* swatch_layout = new QHBoxLayout(swatch_row);
+    QWidget* swatch_row = new QWidget();
+    QHBoxLayout* swatch_layout = new QHBoxLayout(swatch_row);
     swatch_layout->setContentsMargins(0, 0, 0, 0);
     swatch_layout->setSpacing(6);
     add_color_button_ = new QPushButton(QStringLiteral("Add colour"));
@@ -389,7 +389,7 @@ void ActionEditorDialog::buildUi()
     swatch_layout->addWidget(remove_color_button_);
     swatch_layout->addStretch(1);
     color_sec->bodyLayout()->addWidget(swatch_row);
-    auto* grad_help = new QLabel(
+    QLabel* grad_help = new QLabel(
         QStringLiteral("Gradient: drag stops - click bar to add - right-click remove.\n"
                        "Swatches: Add/Remove for blink (on/off) and alternating (colour<->off or colour<->colour)."));
     grad_help->setWordWrap(true);
@@ -397,7 +397,7 @@ void ActionEditorDialog::buildUi()
     color_sec->bodyLayout()->addWidget(grad_help);
     props_inner_layout->addWidget(color_sec);
 
-    auto* bright_sec = new EffectCollapsibleSection(QStringLiteral("Brightness"));
+    EffectCollapsibleSection* bright_sec = new EffectCollapsibleSection(QStringLiteral("Brightness"));
     bright_sec->setExpanded(true);
     bright_sec->bodyLayout()->setSpacing(6);
     bright_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
@@ -410,19 +410,19 @@ void ActionEditorDialog::buildUi()
     max_intensity_spin_ = new QSpinBox();
     max_intensity_spin_->setRange(1, 100);
     max_intensity_spin_->setValue(100);
-    const auto intensity_field = attachIntSpinSlider(intensity_spin_,
+    const std::pair<QWidget*, QSlider*> intensity_field = attachIntSpinSlider(intensity_spin_,
                                                      QStringLiteral("Overall brightness scale (1–100%)"),
                                                      1,
                                                      5);
-    const auto min_intensity_field = attachIntSpinSlider(min_intensity_spin_,
+    const std::pair<QWidget*, QSlider*> min_intensity_field = attachIntSpinSlider(min_intensity_spin_,
                                                          QStringLiteral("Floor for blink/pulse scripts and intensity range low end"),
                                                          1,
                                                          5);
-    const auto max_intensity_field = attachIntSpinSlider(max_intensity_spin_,
+    const std::pair<QWidget*, QSlider*> max_intensity_field = attachIntSpinSlider(max_intensity_spin_,
                                                          QStringLiteral("Ceiling for scripts — soft max for twinkle/candle"),
                                                          1,
                                                          5);
-    auto* bright_form = new QFormLayout();
+    QFormLayout* bright_form = new QFormLayout();
     bright_form->setContentsMargins(0, 0, 0, 0);
     bright_form->setSpacing(6);
     bright_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -436,7 +436,7 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(bright_sec);
 
     /* Layering: how this clip stacks on the tracks above it, and the light it leaves behind. */
-    auto* layer_sec = new EffectCollapsibleSection(QStringLiteral("Layering"));
+    EffectCollapsibleSection* layer_sec = new EffectCollapsibleSection(QStringLiteral("Layering"));
     layer_sec->setExpanded(true);
     layer_sec->bodyLayout()->setSpacing(6);
     layer_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
@@ -460,11 +460,11 @@ void ActionEditorDialog::buildUi()
     trail_spin_->setSingleStep(50);
     trail_spin_->setSuffix(QStringLiteral(" ms"));
     trail_spin_->setSpecialValueText(QStringLiteral("Off"));
-    const auto trail_field = attachIntSpinSlider(trail_spin_,
+    const std::pair<QWidget*, QSlider*> trail_field = attachIntSpinSlider(trail_spin_,
                                                  QStringLiteral("Afterglow: lights fade out over this time after the effect leaves them"),
                                                  50,
                                                  250);
-    auto* layer_form = new QFormLayout();
+    QFormLayout* layer_form = new QFormLayout();
     layer_form->setContentsMargins(0, 0, 0, 0);
     layer_form->setSpacing(6);
     layer_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -538,9 +538,9 @@ void ActionEditorDialog::buildUi()
     axis_pitch_spin_->setDecimals(1);
     axis_pitch_spin_->setSingleStep(1.0);
     axis_pitch_spin_->setSuffix(QStringLiteral(" deg"));
-    const auto yaw_field = attachDoubleSpinSlider(axis_yaw_spin_, QStringLiteral("Drag to set yaw"));
-    const auto pitch_field = attachDoubleSpinSlider(axis_pitch_spin_, QStringLiteral("Drag to set pitch"));
-    auto* dir_form = new QFormLayout();
+    const std::pair<QWidget*, QSlider*> yaw_field = attachDoubleSpinSlider(axis_yaw_spin_, QStringLiteral("Drag to set yaw"));
+    const std::pair<QWidget*, QSlider*> pitch_field = attachDoubleSpinSlider(axis_pitch_spin_, QStringLiteral("Drag to set pitch"));
+    QFormLayout* dir_form = new QFormLayout();
     dir_form->setContentsMargins(0, 0, 0, 0);
     dir_form->setSpacing(6);
     dir_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -564,8 +564,8 @@ void ActionEditorDialog::buildUi()
     rotate_combo_->addItem(QStringLiteral("180 deg"), 2);
     rotate_combo_->addItem(QStringLiteral("270 deg CW"), 3);
     rotate_combo_->setToolTip(QStringLiteral("Rotate media / UV mapping in 90 deg steps"));
-    auto* flip_row = new QWidget();
-    auto* flip_layout = new QHBoxLayout(flip_row);
+    QWidget* flip_row = new QWidget();
+    QHBoxLayout* flip_layout = new QHBoxLayout(flip_row);
     flip_layout->setContentsMargins(0, 0, 0, 0);
     flip_layout->setSpacing(8);
     flip_layout->addWidget(flip_h_check_);
@@ -586,11 +586,11 @@ void ActionEditorDialog::buildUi()
     curve_bar_ = new ActionCurveBar();
     period_curve_combo_ = new QComboBox();
     period_curve_bar_ = new ActionCurveBar();
-    auto* curve_sec = new EffectCollapsibleSection(QStringLiteral("Curves"));
+    EffectCollapsibleSection* curve_sec = new EffectCollapsibleSection(QStringLiteral("Curves"));
     curve_sec->setExpanded(true);
-    auto* curve_form = new QFormLayout();
-    auto* curve_preset_row = new QWidget();
-    auto* curve_preset_layout = new QHBoxLayout(curve_preset_row);
+    QFormLayout* curve_form = new QFormLayout();
+    QWidget* curve_preset_row = new QWidget();
+    QHBoxLayout* curve_preset_layout = new QHBoxLayout(curve_preset_row);
     curve_preset_layout->setContentsMargins(0, 0, 0, 0);
     curve_preset_layout->setSpacing(6);
     curve_preset_layout->addWidget(curve_combo_, 1);
@@ -598,7 +598,7 @@ void ActionEditorDialog::buildUi()
     curve_form->addRow(QStringLiteral("Envelope"), curve_preset_row);
     curve_sec->bodyLayout()->addLayout(curve_form);
     curve_sec->bodyLayout()->addWidget(curve_bar_);
-    auto* period_form = new QFormLayout();
+    QFormLayout* period_form = new QFormLayout();
     period_form->addRow(QStringLiteral("Waveform"), period_curve_combo_);
     curve_sec->bodyLayout()->addLayout(period_form);
     curve_sec->bodyLayout()->addWidget(period_curve_bar_);
@@ -616,19 +616,19 @@ void ActionEditorDialog::buildUi()
     period_spin_ = new QSpinBox();
     period_spin_->setRange(50, Action::kMaxDurationMs);
     period_spin_->setValue(800);
-    const auto speed_field = attachDoubleSpinSlider(speed_spin_, QStringLiteral("Scales clip progress and Period cycles"));
-    const auto period_field = attachIntSpinSlider(period_spin_,
+    const std::pair<QWidget*, QSlider*> speed_field = attachDoubleSpinSlider(speed_spin_, QStringLiteral("Scales clip progress and Period cycles"));
+    const std::pair<QWidget*, QSlider*> period_field = attachIntSpinSlider(period_spin_,
                                                   QStringLiteral("One blink/strobe/pulse cycle (ms)"),
                                                   10,
                                                   100);
     speed_row_ = new QWidget();
-    auto* speed_row_layout = new QVBoxLayout(speed_row_);
+    QVBoxLayout* speed_row_layout = new QVBoxLayout(speed_row_);
     speed_row_layout->setContentsMargins(0, 0, 0, 0);
     speed_row_layout->setSpacing(2);
     speed_row_layout->addWidget(new QLabel(QStringLiteral("Speed x")));
     speed_row_layout->addWidget(speed_field.first);
     period_row_ = new QWidget();
-    auto* period_layout = new QVBoxLayout(period_row_);
+    QVBoxLayout* period_layout = new QVBoxLayout(period_row_);
     period_layout->setContentsMargins(0, 0, 0, 0);
     period_layout->setSpacing(2);
     period_layout->addWidget(new QLabel(QStringLiteral("Period ms")));
@@ -642,11 +642,11 @@ void ActionEditorDialog::buildUi()
     pulse_length_spin_ = new QSpinBox();
     pulse_length_spin_->setRange(2, 100);
     pulse_length_spin_->setValue(25);
-    const auto pulse_field = attachIntSpinSlider(pulse_length_spin_,
+    const std::pair<QWidget*, QSlider*> pulse_field = attachIntSpinSlider(pulse_length_spin_,
                                                  QStringLiteral("Drag to set pulse / chase length"),
                                                  1,
                                                  5);
-    auto* pulse_form = new QFormLayout();
+    QFormLayout* pulse_form = new QFormLayout();
     pulse_form->addRow(QStringLiteral("Length / Duty %"), pulse_field.first);
     static_cast<EffectCollapsibleSection*>(pulse_section_)->bodyLayout()->addLayout(pulse_form);
     props_inner_layout->addWidget(pulse_section_);
@@ -672,14 +672,14 @@ void ActionEditorDialog::buildUi()
     effect_size_spin_->setRange(5, 200);
     effect_size_spin_->setValue(100);
     effect_size_spin_->setSuffix(QStringLiteral("%"));
-    const auto ox_field = attachIntSpinSlider(origin_offset_x_spin_, QStringLiteral("Offset X (% of half room)"), 1, 5);
-    const auto oy_field = attachIntSpinSlider(origin_offset_y_spin_, QStringLiteral("Offset Y (% of half room)"), 1, 5);
-    const auto oz_field = attachIntSpinSlider(origin_offset_z_spin_, QStringLiteral("Offset Z (% of half room)"), 1, 5);
-    const auto size_field = attachIntSpinSlider(effect_size_spin_, QStringLiteral("Spatial footprint — 100% = default room scale"), 1, 5);
+    const std::pair<QWidget*, QSlider*> ox_field = attachIntSpinSlider(origin_offset_x_spin_, QStringLiteral("Offset X (% of half room)"), 1, 5);
+    const std::pair<QWidget*, QSlider*> oy_field = attachIntSpinSlider(origin_offset_y_spin_, QStringLiteral("Offset Y (% of half room)"), 1, 5);
+    const std::pair<QWidget*, QSlider*> oz_field = attachIntSpinSlider(origin_offset_z_spin_, QStringLiteral("Offset Z (% of half room)"), 1, 5);
+    const std::pair<QWidget*, QSlider*> size_field = attachIntSpinSlider(effect_size_spin_, QStringLiteral("Spatial footprint — 100% = default room scale"), 1, 5);
     placement_centre_label_ = new QLabel();
     placement_centre_label_->setWordWrap(true);
     placement_centre_label_->setForegroundRole(QPalette::PlaceholderText);
-    auto* place_form = new QFormLayout();
+    QFormLayout* place_form = new QFormLayout();
     place_form->addRow(placement_centre_label_);
     place_form->addRow(QStringLiteral("Origin"), origin_ref_combo_);
     place_form->addRow(QStringLiteral("Offset X"), ox_field.first);
@@ -691,7 +691,7 @@ void ActionEditorDialog::buildUi()
 
     /* Motion: keyframes move the centre, grow / shrink the size and turn the axis over the
        clip, like animating a layer's position in a video editor. */
-    auto* motion_sec = new EffectCollapsibleSection(QStringLiteral("Motion"));
+    EffectCollapsibleSection* motion_sec = new EffectCollapsibleSection(QStringLiteral("Motion"));
     motion_sec->setExpanded(true);
     motion_section_ = motion_sec;
     motion_hint_ = new QLabel();
@@ -703,8 +703,8 @@ void ActionEditorDialog::buildUi()
     motion_remove_button_->setToolTip(QStringLiteral("Remove the selected key (or the one nearest the playhead)"));
     motion_clear_button_ = new QPushButton(QStringLiteral("Clear"));
     motion_clear_button_->setToolTip(QStringLiteral("Remove every key; the clip stays where it is now"));
-    auto* motion_buttons = new QWidget();
-    auto* motion_buttons_layout = new QHBoxLayout(motion_buttons);
+    QWidget* motion_buttons = new QWidget();
+    QHBoxLayout* motion_buttons_layout = new QHBoxLayout(motion_buttons);
     motion_buttons_layout->setContentsMargins(0, 0, 0, 0);
     motion_buttons_layout->setSpacing(6);
     motion_buttons_layout->addWidget(motion_key_button_, 1);
@@ -1080,13 +1080,13 @@ bool ActionEditorDialog::promptSelectControllers(std::vector<std::string>* devic
 
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("Select controllers for this effect"));
-    auto* layout = new QVBoxLayout(&dlg);
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
     layout->addWidget(new QLabel(
         QStringLiteral("Controllers this action can use. Pack-wide clips go on All (this pack).")));
 
-    auto* list = new QListWidget();
+    QListWidget* list = new QListWidget();
     list->setSelectionMode(QAbstractItemView::NoSelection);
-    const auto& transforms = tab_->GetControllerTransforms();
+    const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
     int visible = 0;
     for(int i = 0; i < (int)transforms.size(); ++i)
     {
@@ -1096,7 +1096,7 @@ bool ActionEditorDialog::promptSelectControllers(std::vector<std::string>* devic
             continue;
         }
         const std::string key = ControllerKeyName(transform, i);
-        auto* item = new QListWidgetItem(ControllerLabel(transform, i), list);
+        QListWidgetItem* item = new QListWidgetItem(ControllerLabel(transform, i), list);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setData(Qt::UserRole, QString::fromStdString(key));
         const bool checked = devices->empty()
@@ -1116,9 +1116,9 @@ bool ActionEditorDialog::promptSelectControllers(std::vector<std::string>* devic
         return false;
     }
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    auto* select_all = buttons->addButton(QStringLiteral("Select all"), QDialogButtonBox::ActionRole);
-    auto* clear_all = buttons->addButton(QStringLiteral("Clear"), QDialogButtonBox::ActionRole);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QPushButton* select_all = buttons->addButton(QStringLiteral("Select all"), QDialogButtonBox::ActionRole);
+    QPushButton* clear_all = buttons->addButton(QStringLiteral("Clear"), QDialogButtonBox::ActionRole);
     connect(select_all, &QPushButton::clicked, list, [list]() {
         for(int i = 0; i < list->count(); ++i)
         {
@@ -1189,7 +1189,7 @@ bool ActionEditorDialog::deviceNameInScene(const std::string& name) const
     {
         return false;
     }
-    const auto& transforms = tab_->GetControllerTransforms();
+    const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
     for(int i = 0; i < (int)transforms.size(); ++i)
     {
         ControllerTransform* transform = transforms[(size_t)i].get();
@@ -1222,7 +1222,7 @@ bool ActionEditorDialog::promptMapControllers()
 
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("Map controllers"));
-    auto* layout = new QVBoxLayout(&dlg);
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
     layout->addWidget(new QLabel(
         QStringLiteral("Point each controller from this pack at one of yours.\n"
                        "LED and zone rows copy in order. A 10-row mouse mapped onto a 2-row mouse keeps the first two and drops the rest.")));
@@ -1233,11 +1233,11 @@ bool ActionEditorDialog::promptMapControllers()
         QComboBox* combo = nullptr;
     };
     std::vector<Row> rows;
-    auto* form = new QFormLayout();
-    const auto& transforms = tab_->GetControllerTransforms();
+    QFormLayout* form = new QFormLayout();
+    const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
     for(const std::string& name : names)
     {
-        auto* combo = new QComboBox();
+        QComboBox* combo = new QComboBox();
         combo->addItem(QStringLiteral("Not mapped"), QString());
         int matched = 0;
         for(int i = 0; i < (int)transforms.size(); ++i)
@@ -1260,7 +1260,7 @@ bool ActionEditorDialog::promptMapControllers()
     }
     layout->addLayout(form);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     layout->addWidget(buttons);
@@ -1750,7 +1750,7 @@ void ActionEditorDialog::onRemoveClip()
     {
         return;
     }
-    auto& clips = pack_.tracks[(size_t)selected_track_].clips;
+    std::vector<Action::Clip>& clips = pack_.tracks[(size_t)selected_track_].clips;
     if(selected_clip_ < 0 || selected_clip_ >= (int)clips.size())
     {
         return;
@@ -1789,7 +1789,7 @@ Action::Clip* ActionEditorDialog::selectedClip()
     {
         return nullptr;
     }
-    auto& clips = pack_.tracks[(size_t)selected_track_].clips;
+    std::vector<Action::Clip>& clips = pack_.tracks[(size_t)selected_track_].clips;
     if(selected_clip_ < 0 || selected_clip_ >= (int)clips.size())
     {
         return nullptr;
@@ -1860,7 +1860,7 @@ void ActionEditorDialog::onSave()
         return;
     }
     bool any_clips = false;
-    for(const auto& t : pack_.tracks)
+    for(const Action::Track& t : pack_.tracks)
     {
         if(!t.clips.empty())
         {
@@ -1876,7 +1876,7 @@ void ActionEditorDialog::onSave()
     }
     if(pack_path_.empty())
     {
-        auto* rm = tab_ ? tab_->resource_manager : nullptr;
+        OpenRGBPluginAPIInterface* rm = tab_ ? tab_->resource_manager : nullptr;
         if(!rm || !save_dest_combo_)
         {
             return;
@@ -1897,7 +1897,7 @@ void ActionEditorDialog::onSave()
     {
         return;
     }
-    auto* rm_guard = tab_ ? tab_->resource_manager : nullptr;
+    OpenRGBPluginAPIInterface* rm_guard = tab_ ? tab_->resource_manager : nullptr;
     const filesystem::path plugin_root = PluginSettingsPaths::PluginRoot(rm_guard);
     if(plugin_root.empty()
        || PluginSettingsPaths::PathHasDotDot(save_dir_)
@@ -2051,7 +2051,7 @@ void ActionEditorDialog::startPreview(const Action::Pack& play_pack, int start_m
     {
         stopPreview();
     }
-    auto* transforms = tab_->GetControllerTransformsMutable();
+    std::vector<std::unique_ptr<ControllerTransform>>* transforms = tab_->GetControllerTransformsMutable();
     if(transforms)
     {
         for(std::unique_ptr<ControllerTransform>& t : *transforms)
@@ -2422,27 +2422,25 @@ void ActionEditorDialog::reject()
     QDialog::reject();
 }
 
-namespace
-{
-constexpr double kMinPixelsPerSecond = 20.0;
-constexpr double kMaxPixelsPerSecond = 400.0;
-constexpr int kZoomSteps = 1000;
+static constexpr double kMinPixelsPerSecond = 20.0;
+static constexpr double kMaxPixelsPerSecond = 400.0;
+static constexpr int kZoomSteps = 1000;
 
 /* Logarithmic: every step zooms by the same ratio across the whole range. */
-int ZoomToSlider(double pps)
+static int ZoomToSlider(double pps)
 {
     const double t = std::log(std::clamp(pps, kMinPixelsPerSecond, kMaxPixelsPerSecond) / kMinPixelsPerSecond)
                    / std::log(kMaxPixelsPerSecond / kMinPixelsPerSecond);
     return (int)std::lround(t * kZoomSteps);
 }
 
-double SliderToZoom(int value)
+static double SliderToZoom(int value)
 {
     const double t = std::clamp(value, 0, kZoomSteps) / (double)kZoomSteps;
     return kMinPixelsPerSecond * std::pow(kMaxPixelsPerSecond / kMinPixelsPerSecond, t);
 }
 
-QString FormatClock(int ms)
+static QString FormatClock(int ms)
 {
     ms = std::max(0, ms);
     return QStringLiteral("%1:%2.%3")
@@ -2451,26 +2449,25 @@ QString FormatClock(int ms)
         .arg(ms % 1000, 3, 10, QLatin1Char('0'));
 }
 
-QFrame* BarSeparator(QWidget* parent)
+static QFrame* BarSeparator(QWidget* parent)
 {
-    auto* line = new QFrame(parent);
+    QFrame* line = new QFrame(parent);
     line->setFrameShape(QFrame::VLine);
     line->setFrameShadow(QFrame::Sunken);
     line->setFixedHeight(18);
     return line;
 }
-} // namespace
 
 QWidget* ActionEditorDialog::buildTopBar()
 {
-    auto* bar = new QWidget(this);
+    QWidget* bar = new QWidget(this);
     bar->setObjectName(QStringLiteral("actionEditorTopBar"));
-    auto* row = new QHBoxLayout(bar);
+    QHBoxLayout* row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 2);
     row->setSpacing(2);
 
     auto add_action_button = [&](QAction* action) {
-        auto* button = new QToolButton(bar);
+        QToolButton* button = new QToolButton(bar);
         button->setDefaultAction(action);
         button->setIconSize(QSize(18, 18));
         button->setFixedSize(30, 28);
@@ -2507,9 +2504,9 @@ QWidget* ActionEditorDialog::buildTopBar()
 
 QWidget* ActionEditorDialog::buildTransportBar()
 {
-    auto* bar = new QWidget(this);
+    QWidget* bar = new QWidget(this);
     bar->setObjectName(QStringLiteral("actionEditorTransport"));
-    auto* row = new QHBoxLayout(bar);
+    QHBoxLayout* row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 4, 0, 0);
     row->setSpacing(2);
 
@@ -2529,7 +2526,7 @@ QWidget* ActionEditorDialog::buildTransportBar()
     preview_menu_button_->setAccessibleName(QStringLiteral("Preview options"));
     preview_menu_button_->setPopupMode(QToolButton::InstantPopup);
     preview_menu_button_->setFixedSize(18, 28);
-    auto* preview_menu = new QMenu(preview_menu_button_);
+    QMenu* preview_menu = new QMenu(preview_menu_button_);
     preview_menu->addAction(QStringLiteral("Play from the playhead\tSpace"), this,
                             &ActionEditorDialog::togglePlayFromPlayhead);
     preview_menu->addAction(QStringLiteral("Play whole pack from the start"), this, [this]() { onPreviewPack(0); });
@@ -2563,9 +2560,9 @@ QWidget* ActionEditorDialog::buildTransportBar()
     row->addWidget(BarSeparator(bar));
     row->addSpacing(6);
 
-    auto* zoom_out = PluginTheme::MakeToolButton(PluginTheme::Icon::ZoomOut, QStringLiteral("Zoom out (Ctrl+wheel)"), bar);
-    auto* zoom_in = PluginTheme::MakeToolButton(PluginTheme::Icon::ZoomIn, QStringLiteral("Zoom in (Ctrl+wheel)"), bar);
-    auto* zoom_fit = PluginTheme::MakeToolButton(PluginTheme::Icon::ZoomFit, QStringLiteral("Fit the whole pack"), bar);
+    QToolButton* zoom_out = PluginTheme::MakeToolButton(PluginTheme::Icon::ZoomOut, QStringLiteral("Zoom out (Ctrl+wheel)"), bar);
+    QToolButton* zoom_in = PluginTheme::MakeToolButton(PluginTheme::Icon::ZoomIn, QStringLiteral("Zoom in (Ctrl+wheel)"), bar);
+    QToolButton* zoom_fit = PluginTheme::MakeToolButton(PluginTheme::Icon::ZoomFit, QStringLiteral("Fit the whole pack"), bar);
     zoom_slider_ = new QSlider(Qt::Horizontal, bar);
     zoom_slider_->setRange(0, kZoomSteps);
     zoom_slider_->setPageStep(100);
@@ -2598,12 +2595,12 @@ QWidget* ActionEditorDialog::buildTransportBar()
     save_button_ = new QPushButton(QStringLiteral("Save"), bar);
     save_button_->setToolTip(QStringLiteral("Save the pack (Ctrl+S)"));
     PluginUiApplyPrimaryButton(save_button_);
-    auto* save_action = new QAction(this);
+    QAction* save_action = new QAction(this);
     save_action->setShortcut(QKeySequence::Save);
     save_action->setShortcutContext(Qt::WindowShortcut);
     connect(save_action, &QAction::triggered, this, &ActionEditorDialog::onSave);
     addAction(save_action);
-    auto* close_button = new QPushButton(QStringLiteral("Close"), bar);
+    QPushButton* close_button = new QPushButton(QStringLiteral("Close"), bar);
     connect(close_button, &QPushButton::clicked, this, &QDialog::close);
     row->addWidget(save_button_);
     row->addWidget(close_button);

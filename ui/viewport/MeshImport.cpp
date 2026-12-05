@@ -14,11 +14,9 @@
 
 namespace MeshImport
 {
-namespace
-{
-constexpr float kEps = 1e-5f;
+static constexpr float kEps = 1e-5f;
 
-std::string LowerExtension(const std::string& path)
+static std::string LowerExtension(const std::string& path)
 {
     std::string ext;
     const size_t slash = path.find_last_of("/\\");
@@ -35,12 +33,12 @@ std::string LowerExtension(const std::string& path)
     return ext;
 }
 
-bool ExtEquals(const std::string& ext, const char* needle)
+static bool ExtEquals(const std::string& ext, const char* needle)
 {
     return ext == needle;
 }
 
-void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleMesh* out)
+static void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleMesh* out)
 {
     if(!mesh || !out || !mesh->HasPositions() || mesh->mNumFaces == 0)
     {
@@ -73,7 +71,7 @@ void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleM
     }
 }
 
-void WalkNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& parent, TriangleMesh* out)
+static void WalkNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& parent, TriangleMesh* out)
 {
     if(!scene || !node || !out)
     {
@@ -103,7 +101,7 @@ void WalkNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& paren
     }
 }
 
-void RecomputeAabb(TriangleMesh* mesh)
+static void RecomputeAabb(TriangleMesh* mesh)
 {
     if(!mesh || mesh->positions.size() < 3)
     {
@@ -123,7 +121,6 @@ void RecomputeAabb(TriangleMesh* mesh)
     mesh->aabb_min[0] = min_x; mesh->aabb_min[1] = min_y; mesh->aabb_min[2] = min_z;
     mesh->aabb_max[0] = max_x; mesh->aabb_max[1] = max_y; mesh->aabb_max[2] = max_z;
 }
-} // namespace
 
 bool IsBlockedExtension(const std::string& path_or_ext)
 {

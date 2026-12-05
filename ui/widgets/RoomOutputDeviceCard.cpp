@@ -18,14 +18,14 @@ RoomOutputDeviceCard::RoomOutputDeviceCard(const QString& title, QWidget* parent
     : QWidget(parent),
       title_text_(title)
 {
-    auto* outer = new QGridLayout(this);
+    QGridLayout* outer = new QGridLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
 
     card_frame_ = new QFrame(this);
     card_frame_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
 
-    auto* inner = new QHBoxLayout(card_frame_);
+    QHBoxLayout* inner = new QHBoxLayout(card_frame_);
     inner->setContentsMargins(8, 6, 8, 6);
     inner->setSpacing(6);
 
@@ -106,7 +106,7 @@ int RoomOutputDeviceCard::nameLabelContentWidth() const
         return 0;
     }
 
-    auto* inner = qobject_cast<QHBoxLayout*>(card_frame_->layout());
+    QHBoxLayout* inner = qobject_cast<QHBoxLayout*>(card_frame_->layout());
     if(!inner)
     {
         return 0;

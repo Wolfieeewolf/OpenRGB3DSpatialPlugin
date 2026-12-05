@@ -22,14 +22,12 @@
 #include <cmath>
 #include <cstring>
 
-namespace
-{
-constexpr int kMaxRealLights = 768;
+static constexpr int kMaxRealLights = 768;
 /* Texels per light row: position, linear colour, then the ray map (4 depths per texel). */
-constexpr int kTexelsPerLight = 2 + RoomLight::kRayMapSize / 4;
+static constexpr int kTexelsPerLight = 2 + RoomLight::kRayMapSize / 4;
 
 /* sRGB byte -> linear light (table: called for every lit LED every frame). */
-const float* SrgbToLinearTable()
+static const float* SrgbToLinearTable()
 {
     static float table[256];
     static bool ready = false;
@@ -45,12 +43,11 @@ const float* SrgbToLinearTable()
     return table;
 }
 
-bool GlobalLedIndex(RGBControllerInterface* c, unsigned int zone, unsigned int led, unsigned int* out)
+static bool GlobalLedIndex(RGBControllerInterface* c, unsigned int zone, unsigned int led, unsigned int* out)
 {
     return DeviceLedSender::GlobalLedIndex(c, zone, led, out);
 }
 
-} // namespace
 
 void LEDViewport3D::SetRealLightReachMm(float mm)
 {

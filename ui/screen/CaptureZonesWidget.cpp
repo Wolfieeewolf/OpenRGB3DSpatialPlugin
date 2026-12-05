@@ -764,7 +764,7 @@ CaptureZonesWidget::CaptureZonesWidget(
     AlignFormCaptions(ui->waveForm);
     syncWaveIntensityVisibility();
 
-    auto* preview_layout = new QVBoxLayout(ui->previewHost);
+    QVBoxLayout* preview_layout = new QVBoxLayout(ui->previewHost);
     preview_layout->setContentsMargins(0, 0, 0, 0);
     preview_widget = new CaptureAreaPreviewWidget(
         zones, plane, show_calibration_pattern, show_screen_preview,

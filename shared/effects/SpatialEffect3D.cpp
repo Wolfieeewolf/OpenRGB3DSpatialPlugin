@@ -209,11 +209,11 @@ SpatialEffect3D::~SpatialEffect3D()
 
 void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_start_stop)
 {
-    auto* controls_root = new EffectControlsRoot();
+    EffectControlsRoot* controls_root = new EffectControlsRoot();
     effect_controls_group = controls_root;
     QVBoxLayout* main_layout = controls_root->mainLayout();
 
-    auto* layer_banner = new EffectLayerBanner(include_start_stop);
+    EffectLayerBanner* layer_banner = new EffectLayerBanner(include_start_stop);
     main_layout->addWidget(PluginUiWrapInSettingsPanel(layer_banner));
     if(include_start_stop)
     {
@@ -221,7 +221,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
         stop_effect_button  = layer_banner->stopEffectButton();
     }
 
-    auto* motion_pattern_group = new EffectMotionPanel(effect_speed,
+    EffectMotionPanel* motion_pattern_group = new EffectMotionPanel(effect_speed,
                                                        effect_brightness,
                                                        effect_frequency,
                                                        effect_detail,
@@ -279,7 +279,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                    &colors_patterns_section,
                    false);
 
-    auto* advanced = new EffectCollapsibleSection(
+    EffectCollapsibleSection* advanced = new EffectCollapsibleSection(
         QStringLiteral("Advanced"),
         QStringLiteral("Surfaces, output shaping, geometry, and height motion bands."));
     advanced->setExpanded(false);
@@ -296,7 +296,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                             &surfaces_section,
                             false);
 
-    auto* output_shaping_group = new EffectOutputPanel(effect_intensity,
+    EffectOutputPanel* output_shaping_group = new EffectOutputPanel(effect_intensity,
                                                        effect_sharpness,
                                                        effect_smoothing,
                                                        effect_sampling_resolution);
@@ -318,7 +318,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                    &output_shaping_section,
                    false);
 
-    auto* geometry_group = new EffectGeometryPanel(effect_scale_x,
+    EffectGeometryPanel* geometry_group = new EffectGeometryPanel(effect_scale_x,
                                                    effect_scale_y,
                                                    effect_scale_z,
                                                    effect_axis_scale_rotation_yaw,
@@ -624,7 +624,7 @@ void SpatialEffect3D::AddColorPatternWidget(QWidget* widget)
     AddWidgetToParent(widget, color_pattern_settings_host);
     if(!shared_strip_cmap_panel)
     {
-        if(auto* panel = qobject_cast<StripKernelColormapPanel*>(widget))
+        if(StripKernelColormapPanel* panel = qobject_cast<StripKernelColormapPanel*>(widget))
         {
             shared_strip_cmap_panel = panel;
             connect(shared_strip_cmap_panel, &StripKernelColormapPanel::colormapChanged, this, [this]() {
@@ -919,7 +919,7 @@ void SpatialEffect3D::RefreshHuePaletteSwatches()
 
 void SpatialEffect3D::CreateColorControls()
 {
-    auto* color_panel = new EffectColorPanel(color_source_, material_rich_);
+    EffectColorPanel* color_panel = new EffectColorPanel(color_source_, material_rich_);
     color_controls_group = color_panel;
     color_panel->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(color_panel, &QWidget::customContextMenuRequested, this, &SpatialEffect3D::ShowColorsContextMenu);

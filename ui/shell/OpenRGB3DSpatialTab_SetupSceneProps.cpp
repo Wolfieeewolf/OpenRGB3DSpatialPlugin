@@ -20,9 +20,7 @@
 #include <QStackedWidget>
 #include <cmath>
 
-namespace
-{
-QString ScenePropListLabel(const SceneProp3D& prop)
+static QString ScenePropListLabel(const SceneProp3D& prop)
 {
     const QString dims = QStringLiteral("%1 × %2 × %3 mm")
         .arg(prop.GetWidthMM(), 0, 'f', 0)
@@ -38,7 +36,6 @@ QString ScenePropListLabel(const SceneProp3D& prop)
         .arg(QString::fromStdString(prop.GetName()))
         .arg(dims);
 }
-} // namespace
 
 SceneProp3D* OpenRGB3DSpatialTab::GetSelectedSceneProp()
 {
@@ -119,7 +116,7 @@ void OpenRGB3DSpatialTab::UpdateScenePropsList()
 
     const QSignalBlocker block(list);
     list->clear();
-    for(const auto& prop : scene_props_)
+    for(const std::unique_ptr<SceneProp3D>& prop : scene_props_)
     {
         if(!prop)
         {
@@ -280,7 +277,7 @@ void OpenRGB3DSpatialTab::addScenePropClicked()
         full_name = suggested.toStdString();
     }
 
-    auto prop = std::make_unique<SceneProp3D>(full_name);
+    std::unique_ptr<SceneProp3D> prop = std::make_unique<SceneProp3D>(full_name);
     dialog.applyTo(prop.get());
     prop->SetVisible(false);
 
@@ -606,9 +603,8 @@ void OpenRGB3DSpatialTab::scenePropRotationSignal(int index, float x, float y, f
     emit GridLayoutChanged();
 }
 
-namespace {
 
-int settingsRightStackIndex(const Ui::OpenRGB3DSpatialTab* ui)
+static int settingsRightStackIndex(const Ui::OpenRGB3DSpatialTab* ui)
 {
     if(!ui || !ui->rightStacked || !ui->settingsTabs)
     {
@@ -617,7 +613,6 @@ int settingsRightStackIndex(const Ui::OpenRGB3DSpatialTab* ui)
     return ui->rightStacked->indexOf(ui->settingsTabs);
 }
 
-} // namespace
 
 int OpenRGB3DSpatialTab::sceneObjectEditSceneRow() const
 {

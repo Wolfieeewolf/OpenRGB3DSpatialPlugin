@@ -14,10 +14,8 @@
 #include <QSlider>
 #include <cmath>
 
-namespace
-{
 
-void ConfigureTransformAxisGrid(QGridLayout* layout)
+static void ConfigureTransformAxisGrid(QGridLayout* layout)
 {
     if(!layout)
     {
@@ -32,7 +30,7 @@ void ConfigureTransformAxisGrid(QGridLayout* layout)
 }
 
 /** Promote axis spin+slider into EffectDoubleSliderRow; external code keeps sync wiring. */
-void PromoteTransformAxisRow(QGridLayout* grid,
+static void PromoteTransformAxisRow(QGridLayout* grid,
                              int row,
                              QLabel* caption,
                              QSlider* slider,
@@ -48,7 +46,7 @@ void PromoteTransformAxisRow(QGridLayout* grid,
     grid->removeWidget(spin);
 
     spin->setMinimumWidth(spin_min_width);
-    auto* axis_row = new EffectDoubleSliderRow(grid->parentWidget());
+    EffectDoubleSliderRow* axis_row = new EffectDoubleSliderRow(grid->parentWidget());
     axis_row->adoptExistingSpinAndSlider(spin, slider, /*link_spin_slider=*/false);
 
     if(caption)
@@ -58,7 +56,6 @@ void PromoteTransformAxisRow(QGridLayout* grid,
     grid->addWidget(axis_row, row, 1);
 }
 
-} // namespace
 
 void SceneTransformPanel::wireRotationRow(OpenRGB3DSpatialTab* tab, QSlider* sl, QDoubleSpinBox* sp, int axis)
 {

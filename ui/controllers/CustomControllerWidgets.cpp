@@ -399,7 +399,7 @@ void CustomControllerDeviceList::rebuild(OpenRGBPluginAPIInterface* resource_man
             continue;
         }
 
-        auto* widget = new CustomControllerDeviceWidget(controller, static_cast<int>(controller_index), host,
+        CustomControllerDeviceWidget* widget = new CustomControllerDeviceWidget(controller, static_cast<int>(controller_index), host,
                                                         content_widget_);
 
         connect(widget, &CustomControllerDeviceWidget::deviceActivated, this,

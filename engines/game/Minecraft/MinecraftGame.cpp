@@ -34,11 +34,8 @@
 namespace MinecraftGame
 {
 
-namespace
-{
-thread_local int tls_led_index = -1;
-thread_local int tls_led_count = 0;
-}
+static thread_local int tls_led_index = -1;
+static thread_local int tls_led_count = 0;
 
 void SetRenderSampleIndexContext(int led_index, int led_count)
 {
@@ -940,9 +937,9 @@ bool FillOverlayLayer(::GpuRoomGridOverlayLayer& out,
     auto setc = [&set3](int slot, RGBColor c) {
         set3(slot, (float)(c & 0xFF) / 255.0f, (float)((c >> 8) & 0xFF) / 255.0f, (float)((c >> 16) & 0xFF) / 255.0f);
     };
-    for(auto& slot : out.mc)
+    for(int slot = 0; slot < GpuRoomGridOverlayLayer::kMinecraftSlots; slot++)
     {
-        slot[0] = slot[1] = slot[2] = 0.0f;
+        out.mc[slot][0] = out.mc[slot][1] = out.mc[slot][2] = 0.0f;
     }
 
     const float lph = (float)std::clamp(s.health_leds_per_heart, 1, 32);

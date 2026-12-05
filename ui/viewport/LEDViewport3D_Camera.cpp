@@ -12,11 +12,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
-constexpr float kRoomTurntablePitchLimitDeg = 89.0f;
-constexpr float kRoomVolumePickPadUnits = 0.02f;
-} // namespace
+static constexpr float kRoomTurntablePitchLimitDeg = 89.0f;
+static constexpr float kRoomVolumePickPadUnits = 0.02f;
 
 void LEDViewport3D::syncPickMatricesFromFrame(const ViewportFrame& frame)
 {

@@ -15,9 +15,7 @@
 #include <QSizePolicy>
 #include <exception>
 
-namespace
-{
-QString BuildZoneDialogControllerName(const ControllerTransform* ctrl, size_t index)
+static QString BuildZoneDialogControllerName(const ControllerTransform* ctrl, size_t index)
 {
     if(!ctrl)
     {
@@ -42,7 +40,7 @@ QString BuildZoneDialogControllerName(const ControllerTransform* ctrl, size_t in
     return QString("Controller %1").arg(index);
 }
 
-std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries(
+static std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries(
     const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
     const Zone3D* zone_for_edit)
 {
@@ -61,7 +59,7 @@ std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries(
     return entries;
 }
 
-bool RunZoneControllerPicker(QWidget* parent,
+static bool RunZoneControllerPicker(QWidget* parent,
                              const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
                              const QString& window_title,
                              const QString& prompt,
@@ -89,7 +87,6 @@ bool RunZoneControllerPicker(QWidget* parent,
         }
     }
     return true;
-}
 }
 
 void OpenRGB3DSpatialTab::createZoneClicked()

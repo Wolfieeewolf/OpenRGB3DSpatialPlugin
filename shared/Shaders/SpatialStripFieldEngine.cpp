@@ -14,12 +14,10 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 
-const char* kStripVertexShader = FieldFullscreenQuad410::VertexShaderSource();
+static const char* kStripVertexShader = FieldFullscreenQuad410::VertexShaderSource();
 
-QString BuildStripFragmentShader(const QString& user_body)
+static QString BuildStripFragmentShader(const QString& user_body)
 {
     return QStringLiteral(
                "#version 410 core\n"
@@ -41,7 +39,6 @@ QString BuildStripFragmentShader(const QString& user_body)
                "}\n");
 }
 
-} // namespace
 
 SpatialStripFieldEngine::SpatialStripFieldEngine() = default;
 

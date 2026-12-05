@@ -19,9 +19,7 @@ using MeshGeometry::AppendCircleLineLoopXY;
 using MeshGeometry::AppendCircleLineLoopXZ;
 using MeshGeometry::AppendUVSphere;
 
-namespace
-{
-ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
+static ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
 {
     Transform3D xf{};
     xf.position = pos;
@@ -29,7 +27,6 @@ ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
     xf.scale = {1.0f, 1.0f, 1.0f};
     return ViewportMath::FromTransform3D(xf);
 }
-} // namespace
 
 void LEDViewport3D::DrawLightBlockerLayers()
 {

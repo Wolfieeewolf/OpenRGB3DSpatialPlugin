@@ -176,7 +176,7 @@ bool DecodeImageNative(const std::vector<std::uint8_t>& bytes, int max_side, int
 bool HttpsGet(const std::string& url, std::vector<std::uint8_t>* out, std::string* error, std::size_t max_bytes,
               int total_ms, HttpJob* job)
 {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(total_ms);
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(total_ms);
     const int timeout_ms = total_ms / 3 > 1000 ? total_ms / 3 : 1000; /* per phase */
     const auto fail = [error](const char* why) {
         if(error)

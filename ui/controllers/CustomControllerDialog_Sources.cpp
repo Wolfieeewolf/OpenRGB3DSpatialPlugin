@@ -190,7 +190,7 @@ void CustomControllerDialog::removeSourceFromGrid(const CustomControllerSourceRe
     std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
     std::vector<GridLEDMapping> removed_mappings;
 
-    for(auto it = led_mappings.begin(); it != led_mappings.end();)
+    for(std::vector<GridLEDMapping>::iterator it = led_mappings.begin(); it != led_mappings.end();)
     {
         const GridLEDMapping& mapping = *it;
         if(!CustomControllerMapping::MappingOwnedByController(mapping, controller, controllers))
@@ -1068,8 +1068,8 @@ void CustomControllerDialog::RestoreIdentifyForMappings(const std::vector<GridLE
             continue;
         }
 
-        const auto led_key = std::make_pair(mapping.controller, global_led_idx);
-        const auto it = identified_leds.find(led_key);
+        const std::pair<RGBControllerInterface*, unsigned int> led_key = std::make_pair(mapping.controller, global_led_idx);
+        const std::map<std::pair<RGBControllerInterface*, unsigned int>, RGBColor>::iterator it = identified_leds.find(led_key);
         if(it == identified_leds.end())
         {
             continue;
@@ -1111,7 +1111,7 @@ void CustomControllerDialog::SetIdentifyForCells(const std::set<std::pair<int, i
             continue;
         }
 
-        const auto led_key = std::make_pair(mapping.controller, global_led_idx);
+        const std::pair<RGBControllerInterface*, unsigned int> led_key = std::make_pair(mapping.controller, global_led_idx);
         if(!seen_leds.insert(led_key).second)
         {
             continue;
@@ -1130,7 +1130,7 @@ void CustomControllerDialog::SetIdentifyForCells(const std::set<std::pair<int, i
         }
         else
         {
-            const auto it = identified_leds.find(led_key);
+            const std::map<std::pair<RGBControllerInterface*, unsigned int>, RGBColor>::iterator it = identified_leds.find(led_key);
             if(it == identified_leds.end())
             {
                 continue;
@@ -1328,7 +1328,7 @@ void CustomControllerDialog::saveClicked()
             QString("Some invalid mappings (outside current grid bounds) were removed."));
     }
 
-    for(auto it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
+    for(std::unordered_set<uint64_t>::iterator it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
     {
         int x = 0;
         int y = 0;

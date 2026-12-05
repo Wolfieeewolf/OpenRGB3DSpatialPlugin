@@ -272,7 +272,7 @@ CustomControllerPreviewDialog::CustomControllerPreviewDialog(QWidget* parent)
     PluginUiApplyMutedSecondaryLabel(ui->hintLabel);
     ui->mainLayout->setStretch(1, 1);
 
-    auto* viewport_layout = new QVBoxLayout(ui->viewportHost);
+    QVBoxLayout* viewport_layout = new QVBoxLayout(ui->viewportHost);
     viewport_layout->setContentsMargins(0, 0, 0, 0);
     viewport = new LEDViewport3D(ui->viewportHost);
     ViewportGLFormat::ApplyToWidget(viewport);

@@ -291,7 +291,7 @@ void TriggersPanel::populateList()
         {
             label += QStringLiteral("  (catalog)");
         }
-        auto* item = new QListWidgetItem(label, ui->bindingsList);
+        QListWidgetItem* item = new QListWidgetItem(label, ui->bindingsList);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         const bool on = catalog ? catalogEnabled(b.id) : b.enabled;
         item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
@@ -340,7 +340,7 @@ void TriggersPanel::onItemChanged(QListWidgetItem* item)
     const bool on = item->checkState() == Qt::Checked;
     if(isCatalogItem(item))
     {
-        auto& ids = user_.catalog_enabled;
+        std::vector<std::string>& ids = user_.catalog_enabled;
         ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
         if(on)
         {
@@ -385,13 +385,13 @@ bool TriggersPanel::editBindingDialog(Trigger::Binding* binding)
 
     QDialog dlg(this);
     dlg.setWindowTitle(binding->id.empty() ? tr("Add binding") : tr("Edit binding"));
-    auto* form = new QFormLayout(&dlg);
+    QFormLayout* form = new QFormLayout(&dlg);
 
-    auto* source_combo = new QComboBox(&dlg);
-    auto* event_combo = new QComboBox(&dlg);
-    auto* pack_combo = new QComboBox(&dlg);
+    QComboBox* source_combo = new QComboBox(&dlg);
+    QComboBox* event_combo = new QComboBox(&dlg);
+    QComboBox* pack_combo = new QComboBox(&dlg);
 
-    for(const auto& src : registry_.sources())
+    for(const std::unique_ptr<Trigger::EventSource>& src : registry_.sources())
     {
         if(!src)
         {
@@ -458,7 +458,7 @@ bool TriggersPanel::editBindingDialog(Trigger::Binding* binding)
     form->addRow(tr("Event"), event_combo);
     form->addRow(tr("Trigger action"), pack_combo);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -583,7 +583,7 @@ void TriggersPanel::onDelete()
             clearPreviewIfIdle();
         }
     }
-    auto& bindings = user_.bindings;
+    std::vector<Trigger::Binding>& bindings = user_.bindings;
     bindings.erase(std::remove_if(bindings.begin(), bindings.end(),
                                   [&](const Trigger::Binding& b) { return b.id == id; }),
                    bindings.end());

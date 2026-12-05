@@ -108,7 +108,9 @@ We follow [OpenRGB's coding rules](OpenRGB/CONTRIBUTING.md), plus a few of our o
 - 4 spaces; braces on their own lines; no space before the parenthesis (`if(x)`, not `if (x)`).
 - `snake_case` variables, `CamelCase` types and functions.
 - Log with `LogManager`. No `printf`, `std::cout` or `QDebug`.
-- Avoid `auto` where the type isn't obvious; use indexed loops when index maths matters.
+- Don't use `auto`: write the type (`std::map<K, V>::iterator`, `const std::pair<const K, V>&` in range-for). Lambdas are the only exception, since their type can't be written.
+- File-local functions and variables are `static`. Use an unnamed namespace only for file-local types (structs, classes, enums), which can't be `static`. Named namespaces group a module (`Action`, `Trigger`, `MovieSync`) and keep its names from clashing with OpenRGB's inside the same process.
+- Use indexed loops when index maths matters.
 - SPDX licence identifier (`GPL-2.0-or-later`) at the top of new or substantially rewritten files.
 - No debug or dead code. Before keeping a non-virtual helper, grep for call sites.
 - Keep it simple (DRY, KISS, YAGNI). Comments only for non-obvious *why*, not *what*.

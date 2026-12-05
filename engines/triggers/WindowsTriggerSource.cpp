@@ -25,15 +25,13 @@ DEFINE_GUID(GUID_CONSOLE_DISPLAY_STATE_LOCAL,
 DEFINE_GUID(GUID_BATTERY_PERCENTAGE_REMAINING_LOCAL,
             0xA7AD8041, 0xB45A, 0x4CAE, 0x87, 0xA3, 0xEE, 0xCB, 0xB4, 0x68, 0xA9, 0xE1);
 
-namespace
-{
-constexpr UINT kMsgForeground = WM_APP + 40;
-constexpr int kBatteryLowPct = 10;
-constexpr int kBatteryCriticalPct = 5;
+static constexpr UINT kMsgForeground = WM_APP + 40;
+static constexpr int kBatteryLowPct = 10;
+static constexpr int kBatteryCriticalPct = 5;
 
-Trigger::WindowsTriggerSource* g_foreground_owner = nullptr;
+static Trigger::WindowsTriggerSource* g_foreground_owner = nullptr;
 
-void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/,
+static void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/,
                                      DWORD event,
                                      HWND /*hwnd*/,
                                      LONG /*idObject*/,
@@ -51,7 +49,6 @@ void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/,
         PostMessageW(sink, kMsgForeground, 0, 0);
     }
 }
-} // namespace
 #endif
 
 namespace Trigger

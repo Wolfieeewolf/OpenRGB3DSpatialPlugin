@@ -130,10 +130,8 @@ void ApplyColorToMappedLed(const LEDPosition3D& led,
     touched->insert(mapping);
 }
 
-namespace
-{
 
-RGBColor ScaleColor(RGBColor c, float k)
+static RGBColor ScaleColor(RGBColor c, float k)
 {
     k = std::clamp(k, 0.0f, 1.0f);
     return ToRGBColor((int)std::lround(RGBGetRValue(c) * k),
@@ -141,14 +139,13 @@ RGBColor ScaleColor(RGBColor c, float k)
                       (int)std::lround(RGBGetBValue(c) * k));
 }
 
-RGBColor MaxColor(RGBColor a, RGBColor b)
+static RGBColor MaxColor(RGBColor a, RGBColor b)
 {
     return ToRGBColor(std::max(RGBGetRValue(a), RGBGetRValue(b)),
                       std::max(RGBGetGValue(a), RGBGetGValue(b)),
                       std::max(RGBGetBValue(a), RGBGetBValue(b)));
 }
 
-} // namespace
 
 RGBColor TrailGlowAt(LEDPosition3D& led, int now_ms)
 {
@@ -885,7 +882,7 @@ void BuildSpatialAxesForTarget(const Pack& pack,
     }
     else if(!use_device)
     {
-        for(const auto& pair : ordered)
+        for(const std::pair<ControllerTransform*, LEDPosition3D*>& pair : ordered)
         {
             if(pair.second)
             {

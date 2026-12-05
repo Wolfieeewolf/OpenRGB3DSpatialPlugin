@@ -46,10 +46,8 @@
 #include <utility>
 #include <vector>
 
-namespace
-{
 
-QString ZoneLabelForLed(RGBControllerInterface* rgb, unsigned int zone_idx)
+static QString ZoneLabelForLed(RGBControllerInterface* rgb, unsigned int zone_idx)
 {
     if(rgb && zone_idx < rgb->GetZoneCount())
     {
@@ -66,7 +64,7 @@ QString ZoneLabelForLed(RGBControllerInterface* rgb, unsigned int zone_idx)
     return QStringLiteral("Zone %1").arg(zone_idx);
 }
 
-bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx, unsigned int led_idx, int* out)
+static bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx, unsigned int led_idx, int* out)
 {
     if(!rgb || !out || zone_idx >= rgb->GetZoneCount())
     {
@@ -85,7 +83,6 @@ bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx, unsig
     return true;
 }
 
-} // namespace
 
 ActionTimelineWidget::Node ActionEditorDialog::buildControllerNode(ControllerTransform* transform, int index) const
 {
@@ -107,7 +104,7 @@ ActionTimelineWidget::Node ActionEditorDialog::buildControllerNode(ControllerTra
     for(const LEDPosition3D& led : transform->led_positions)
     {
         RGBControllerInterface* rgb = led.controller ? led.controller : transform->controller;
-        const auto zone_key = std::make_pair(rgb, led.zone_idx);
+        const std::pair<RGBControllerInterface*, unsigned int> zone_key = std::make_pair(rgb, led.zone_idx);
         ZoneBucket& bucket = zones[zone_key];
         if(bucket.zone_name.isEmpty())
         {
@@ -147,11 +144,11 @@ ActionTimelineWidget::Node ActionEditorDialog::buildControllerNode(ControllerTra
         }
     }
 
-    for(auto& entry : zones)
+    for(std::pair<const std::pair<RGBControllerInterface*, unsigned int>, ZoneBucket>& entry : zones)
     {
         ZoneBucket& bucket = entry.second;
         int same_label = 0;
-        for(const auto& other : zones)
+        for(const std::pair<const std::pair<RGBControllerInterface*, unsigned int>, ZoneBucket>& other : zones)
         {
             if(other.second.zone_name == bucket.zone_name)
             {
@@ -220,7 +217,7 @@ void ActionEditorDialog::onRebuildTimelineModel()
         {
             timeline_->setRoomWorldBounds(room);
         }
-        const auto& transforms = tab_->GetControllerTransforms();
+        const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
         ZoneManager3D* zones = tab_->GetZoneManager();
 
         std::vector<bool> claimed((size_t)transforms.size(), false);
@@ -354,7 +351,7 @@ void ActionEditorDialog::onRebuildTimelineModel()
                             return 100000 + idx;
                         }
                         const std::string key = ControllerKeyName(transforms[(size_t)idx].get(), idx);
-                        const auto it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
+                        const std::vector<std::string>::iterator it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
                         if(it == pack_.devices.end())
                         {
                             return 100000 + idx;
@@ -396,7 +393,7 @@ void ActionEditorDialog::onRebuildTimelineModel()
                     return 100000 + idx;
                 }
                 const std::string key = ControllerKeyName(transform, idx);
-                const auto it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
+                const std::vector<std::string>::iterator it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
                 if(it == pack_.devices.end())
                 {
                     return 100000 + idx;
@@ -486,7 +483,7 @@ void ActionEditorDialog::onSceneZoneControllersReordered(const QString& scene_zo
         }
     }
 
-    const auto& transforms = tab_->GetControllerTransforms();
+    const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
     std::vector<std::string> group;
     group.reserve((size_t)controller_indices.size());
     for(int idx : controller_indices)
@@ -607,7 +604,7 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
         row_index = 0;
     }
 
-    const auto& row = built[row_index];
+    const ActionTimelineWidget::Row& row = built[row_index];
     const int track = ensureTrackForTarget(row.target, row.label);
     Action::Clip clip;
     clip.effect_id = effect_id.toStdString();

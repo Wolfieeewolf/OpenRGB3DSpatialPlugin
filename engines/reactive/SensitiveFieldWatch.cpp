@@ -187,16 +187,14 @@ private:
 
 #elif defined(__linux__)
 
-namespace
-{
-const QString kRegistryService = QStringLiteral("org.a11y.atspi.Registry");
-const QString kRegistryPath    = QStringLiteral("/org/a11y/atspi/registry");
-const QString kRegistryIface   = QStringLiteral("org.a11y.atspi.Registry");
-const QString kFocusEvent      = QStringLiteral("object:state-changed:focused");
-constexpr uint kRolePasswordText = 40; /* ATSPI_ROLE_PASSWORD_TEXT */
+static const QString kRegistryService = QStringLiteral("org.a11y.atspi.Registry");
+static const QString kRegistryPath    = QStringLiteral("/org/a11y/atspi/registry");
+static const QString kRegistryIface   = QStringLiteral("org.a11y.atspi.Registry");
+static const QString kFocusEvent      = QStringLiteral("object:state-changed:focused");
+static constexpr uint kRolePasswordText = 40; /* ATSPI_ROLE_PASSWORD_TEXT */
 
 /* Desktops register the event either with one argument (older AT-SPI) or three (2.46+). */
-void CallRegistry(QDBusConnection& bus, const QString& method)
+static void CallRegistry(QDBusConnection& bus, const QString& method)
 {
     QDBusMessage call = QDBusMessage::createMethodCall(kRegistryService, kRegistryPath, kRegistryIface, method);
     call << kFocusEvent;
@@ -208,7 +206,6 @@ void CallRegistry(QDBusConnection& bus, const QString& method)
         bus.call(call3, QDBus::Block, 2000);
     }
 }
-} // namespace
 
 AtspiFocusWatcher::AtspiFocusWatcher(std::function<void(bool)> on_change)
     : on_change_(std::move(on_change))

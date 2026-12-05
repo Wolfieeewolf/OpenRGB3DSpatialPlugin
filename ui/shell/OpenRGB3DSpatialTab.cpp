@@ -95,11 +95,9 @@
 #include "Zone3D.h"
 #include "TooltipProxy.h"
 
-namespace
-{
-constexpr const char* kContentPackCategories[] = {"Volume", "Audio", "Media", "Shader Field"};
+static constexpr const char* kContentPackCategories[] = {"Volume", "Audio", "Media", "Shader Field"};
 
-void EnsureContentPackCategories(std::map<std::string, std::vector<EffectRegistration3D>>& categorized)
+static void EnsureContentPackCategories(std::map<std::string, std::vector<EffectRegistration3D>>& categorized)
 {
     for(const char* name : kContentPackCategories)
     {
@@ -107,7 +105,7 @@ void EnsureContentPackCategories(std::map<std::string, std::vector<EffectRegistr
     }
 }
 
-bool IsContentPackCategory(const QString& category)
+static bool IsContentPackCategory(const QString& category)
 {
     for(const char* name : kContentPackCategories)
     {
@@ -119,7 +117,7 @@ bool IsContentPackCategory(const QString& category)
     return false;
 }
 
-void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, QString& out_ui)
+static void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, QString& out_ui)
 {
     if(!item)
     {
@@ -133,7 +131,6 @@ void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, QString
     {
         out_ui = item->text();
     }
-}
 }
 
 OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget *parent) :
@@ -302,7 +299,7 @@ bool OpenRGB3DSpatialTab::GetActionRoomWorldBounds(Action::ApplySpatialContext* 
     out->anchor_z = 0.5f * (world_bounds.min_z + world_bounds.max_z);
     out->reference_points.clear();
     out->reference_points.reserve(reference_points.size());
-    for(const auto& rp : reference_points)
+    for(const std::unique_ptr<VirtualReferencePoint3D>& rp : reference_points)
     {
         if(!rp)
         {
@@ -463,7 +460,7 @@ void OpenRGB3DSpatialTab::ApplyActionPreviewFrame(const Action::Pack& pack,
         spatial.anchor_z = origin.z;
         // Still publish scene refs so Action origin_ref resolves in Movie Sync preview.
         spatial.reference_points.clear();
-        for(const auto& rp : reference_points)
+        for(const std::unique_ptr<VirtualReferencePoint3D>& rp : reference_points)
         {
             if(!rp)
             {
@@ -1082,12 +1079,12 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
 
         QFrame* card = new QFrame();
         PluginUiApplyControllerCardChrome(card, false);
-        auto* row = new QHBoxLayout(card);
+        QHBoxLayout* row = new QHBoxLayout(card);
         row->setContentsMargins(8, 6, 8, 6);
         row->setSpacing(8);
-        auto* title = new QLabel(r.text, card);
+        QLabel* title = new QLabel(r.text, card);
         title->setWordWrap(true);
-        auto* add_btn = new QToolButton(card);
+        QToolButton* add_btn = new QToolButton(card);
         add_btn->setText(QStringLiteral("+"));
         add_btn->setToolTip(tr("Add to stack"));
         add_btn->setAccessibleName(tr("Add %1 to stack").arg(r.text));
@@ -1118,28 +1115,28 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
 
         QFrame* card = new QFrame();
         PluginUiApplyControllerCardChrome(card, false);
-        auto* col = new QVBoxLayout(card);
+        QVBoxLayout* col = new QVBoxLayout(card);
         col->setContentsMargins(8, 8, 8, 8);
         col->setSpacing(6);
-        auto* title = new QLabel(
+        QLabel* title = new QLabel(
             search.isEmpty()
                 ? tr("No %1 looks installed yet.").arg(selected_category)
                 : tr("No %1 looks match this search.").arg(selected_category),
             card);
         title->setWordWrap(true);
-        auto* body = new QLabel(
+        QLabel* body = new QLabel(
             tr("Copy the presets pack into AppData effects/, then restart OpenRGB."),
             card);
         body->setWordWrap(true);
         PluginUiApplyMutedSecondaryLabel(body);
 
-        auto* btn_row = new QHBoxLayout();
+        QHBoxLayout* btn_row = new QHBoxLayout();
         btn_row->setContentsMargins(0, 0, 0, 0);
         btn_row->setSpacing(8);
-        auto* open_presets = new QPushButton(tr("Open presets repo"), card);
+        QPushButton* open_presets = new QPushButton(tr("Open presets repo"), card);
         open_presets->setToolTip(tr("Open OpenRGB3DSpatialPresets on GitHub."));
         open_presets->setAccessibleName(tr("Open OpenRGB3DSpatialPresets repository"));
-        auto* open_folder = new QPushButton(tr("Open effects folder"), card);
+        QPushButton* open_folder = new QPushButton(tr("Open effects folder"), card);
         open_folder->setToolTip(tr("Open the plugin AppData effects folder."));
         open_folder->setAccessibleName(tr("Open plugin effects folder in file manager"));
         connect(open_presets, &QPushButton::clicked, this, []() {
@@ -2093,7 +2090,7 @@ void OpenRGB3DSpatialTab::SetupStackRoomOutputPanel()
         return;
     }
 
-    auto* layout = new QVBoxLayout(host);
+    QVBoxLayout* layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     stack_room_output_panel_ = new EffectRoomOutputPanel(host);
     layout->addWidget(stack_room_output_panel_);

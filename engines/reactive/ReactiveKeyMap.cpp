@@ -4,43 +4,40 @@
 
 namespace ReactiveKeyMap
 {
-namespace
-{
 /* Match OpenRGB RGBControllerKeyNames.cpp LED labels. Do not log these. */
 
-const char* kMouseLeftAliases[] = {
+static const char* kMouseLeftAliases[] = {
     "Left Click", "Mouse Left", "LMB", "Button 1", nullptr
 };
-const char* kMouseRightAliases[] = {
+static const char* kMouseRightAliases[] = {
     "Right Click", "Mouse Right", "RMB", "Button 2", nullptr
 };
-const char* kMouseMiddleAliases[] = {
+static const char* kMouseMiddleAliases[] = {
     "Middle Click", "Scroll Wheel", "Mouse Wheel", "Wheel", "Button 3", nullptr
 };
-const char* kMouseX1Aliases[] = {
+static const char* kMouseX1Aliases[] = {
     "Back", "X1", "Side", nullptr
 };
-const char* kMouseX2Aliases[] = {
+static const char* kMouseX2Aliases[] = {
     "Forward", "X2", "Side", nullptr
 };
 
-const char* kPadA[] = { "A", "Button A", "A Button", "Cross", "South", nullptr };
-const char* kPadB[] = { "B", "Button B", "B Button", "Circle", "East", nullptr };
-const char* kPadX[] = { "X", "Button X", "X Button", "Square", "West", nullptr };
-const char* kPadY[] = { "Y", "Button Y", "Y Button", "Triangle", "North", nullptr };
-const char* kPadLb[] = { "LB", "Left Bumper", "Left Shoulder", "L1", "Bumper Left", nullptr };
-const char* kPadRb[] = { "RB", "Right Bumper", "Right Shoulder", "R1", "Bumper Right", nullptr };
-const char* kPadStart[] = { "Start", "Menu", "Options", nullptr };
-const char* kPadBack[] = { "Back", "Select", "View", "Share", nullptr };
-const char* kPadLs[] = { "Left Stick", "L3", "LS", nullptr };
-const char* kPadRs[] = { "Right Stick", "R3", "RS", nullptr };
-const char* kPadUp[] = { "D-Pad Up", "Up", "DPAD Up", nullptr };
-const char* kPadDown[] = { "D-Pad Down", "Down", "DPAD Down", nullptr };
-const char* kPadLeft[] = { "D-Pad Left", "Left", "DPAD Left", nullptr };
-const char* kPadRight[] = { "D-Pad Right", "Right", "DPAD Right", nullptr };
-const char* kPadLt[] = { "LT", "Left Trigger", "L2", nullptr };
-const char* kPadRt[] = { "RT", "Right Trigger", "R2", nullptr };
-} // namespace
+static const char* kPadA[] = { "A", "Button A", "A Button", "Cross", "South", nullptr };
+static const char* kPadB[] = { "B", "Button B", "B Button", "Circle", "East", nullptr };
+static const char* kPadX[] = { "X", "Button X", "X Button", "Square", "West", nullptr };
+static const char* kPadY[] = { "Y", "Button Y", "Y Button", "Triangle", "North", nullptr };
+static const char* kPadLb[] = { "LB", "Left Bumper", "Left Shoulder", "L1", "Bumper Left", nullptr };
+static const char* kPadRb[] = { "RB", "Right Bumper", "Right Shoulder", "R1", "Bumper Right", nullptr };
+static const char* kPadStart[] = { "Start", "Menu", "Options", nullptr };
+static const char* kPadBack[] = { "Back", "Select", "View", "Share", nullptr };
+static const char* kPadLs[] = { "Left Stick", "L3", "LS", nullptr };
+static const char* kPadRs[] = { "Right Stick", "R3", "RS", nullptr };
+static const char* kPadUp[] = { "D-Pad Up", "Up", "DPAD Up", nullptr };
+static const char* kPadDown[] = { "D-Pad Down", "Down", "DPAD Down", nullptr };
+static const char* kPadLeft[] = { "D-Pad Left", "Left", "DPAD Left", nullptr };
+static const char* kPadRight[] = { "D-Pad Right", "Right", "DPAD Right", nullptr };
+static const char* kPadLt[] = { "LT", "Left Trigger", "L2", nullptr };
+static const char* kPadRt[] = { "RT", "Right Trigger", "R2", nullptr };
 
 const char* KeyboardNameForVk(unsigned int vk)
 {

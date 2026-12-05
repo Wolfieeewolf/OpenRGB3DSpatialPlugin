@@ -11,10 +11,8 @@
 namespace RoomLight
 {
 
-namespace
-{
 
-void HashBytes(uint64_t& h, const void* data, std::size_t n)
+static void HashBytes(uint64_t& h, const void* data, std::size_t n)
 {
     const unsigned char* p = (const unsigned char*)data;
     std::size_t i = 0;
@@ -33,7 +31,7 @@ void HashBytes(uint64_t& h, const void* data, std::size_t n)
 }
 
 template<typename T>
-void HashValue(uint64_t& h, const T& v)
+static void HashValue(uint64_t& h, const T& v)
 {
     HashBytes(h, &v, sizeof(T));
 }
@@ -42,7 +40,7 @@ void HashValue(uint64_t& h, const T& v)
    one range itself. A range that throws is run again on the calling thread, so a worker error
    never takes the app down. (It used to start and join up to 8 new threads per call, up to
    several times per relay frame while dragging; pool threads also keep their caches.) */
-void Parallel(std::size_t count, std::size_t work, const std::function<void(std::size_t, std::size_t)>& fn)
+static void Parallel(std::size_t count, std::size_t work, const std::function<void(std::size_t, std::size_t)>& fn)
 {
     unsigned int threads = std::min<unsigned int>(8u, std::max(1u, std::thread::hardware_concurrency()));
     if(work < 20000 || count < 8)
@@ -104,7 +102,7 @@ void Parallel(std::size_t count, std::size_t work, const std::function<void(std:
     }
 }
 
-uint64_t CellKey(float x, float y, float z, float inv, int owner)
+static uint64_t CellKey(float x, float y, float z, float inv, int owner)
 {
     const int64_t ix = (int64_t)std::floor(x * inv);
     const int64_t iy = (int64_t)std::floor(y * inv);
@@ -113,9 +111,8 @@ uint64_t CellKey(float x, float y, float z, float inv, int owner)
     return key ^ ((uint64_t)(owner + 2) * 0x9E3779B97F4A7C15ull);
 }
 
-constexpr int kMaxRelayLights = 768;
+static constexpr int kMaxRelayLights = 768;
 
-} // namespace
 
 float RayVisibility(const float* depth, const Vector3D& dn, float dist, float tolerance)
 {
@@ -193,7 +190,7 @@ void BuildLights(const std::vector<Vector3D>& pos,
             const int id = i < led_id.size() ? led_id[i] : (int)i;
             const uint64_t key = solo ? (0xB0C5000000000000ull ^ (((uint64_t)(uint32_t)o << 24) | (uint64_t)(uint32_t)id))
                                       : CellKey(pos[i].x, pos[i].y, pos[i].z, inv, o);
-            auto it = index.find(key);
+            std::unordered_map<uint64_t, int>::iterator it = index.find(key);
             int k = 0;
             if(it == index.end())
             {
@@ -248,7 +245,7 @@ void RayMapCache::Ensure(const std::vector<Light>& lights,
     std::vector<const Light*> todo;
     for(const Light& l : lights)
     {
-        auto it = maps_.find(l.key);
+        std::unordered_map<std::uint64_t, Entry>::iterator it = maps_.find(l.key);
         if(it == maps_.end() || it->second.owner != l.owner || std::fabs(it->second.pos.x - l.pos.x) > 1e-4f
            || std::fabs(it->second.pos.y - l.pos.y) > 1e-4f || std::fabs(it->second.pos.z - l.pos.z) > 1e-4f)
         {
@@ -313,7 +310,7 @@ void RayMapCache::Ensure(const std::vector<Light>& lights,
         std::unordered_map<std::uint64_t, Entry> keep;
         for(const Light& l : lights)
         {
-            auto it = maps_.find(l.key);
+            std::unordered_map<std::uint64_t, Entry>::iterator it = maps_.find(l.key);
             if(it != maps_.end())
             {
                 keep.emplace(it->first, it->second);
@@ -324,7 +321,7 @@ void RayMapCache::Ensure(const std::vector<Light>& lights,
     out.resize(lights.size());
     for(std::size_t i = 0; i < lights.size(); ++i)
     {
-        auto it = maps_.find(lights[i].key);
+        std::unordered_map<std::uint64_t, Entry>::iterator it = maps_.find(lights[i].key);
         out[i] = it != maps_.end() ? it->second.depth : nullptr;
     }
 }

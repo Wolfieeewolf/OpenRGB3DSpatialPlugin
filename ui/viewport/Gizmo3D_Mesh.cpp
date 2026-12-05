@@ -9,9 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
-void PushPosColor(std::vector<float>& out, float x, float y, float z, float r, float g, float b)
+static void PushPosColor(std::vector<float>& out, float x, float y, float z, float r, float g, float b)
 {
     out.push_back(x);
     out.push_back(y);
@@ -21,7 +19,7 @@ void PushPosColor(std::vector<float>& out, float x, float y, float z, float r, f
     out.push_back(b);
 }
 
-void meshAddLine(GizmoDrawMesh& mesh, float width, const float color[3],
+static void meshAddLine(GizmoDrawMesh& mesh, float width, const float color[3],
                  float x0, float y0, float z0, float x1, float y1, float z1)
 {
     GizmoDrawMesh::LineBatch& batch = mesh.lineBatchForWidth(width);
@@ -29,7 +27,7 @@ void meshAddLine(GizmoDrawMesh& mesh, float width, const float color[3],
     PushPosColor(batch.interleaved, x1, y1, z1, color[0], color[1], color[2]);
 }
 
-void meshAddTriangle(GizmoDrawMesh& mesh, const float color[3],
+static void meshAddTriangle(GizmoDrawMesh& mesh, const float color[3],
                      float x0, float y0, float z0,
                      float x1, float y1, float z1,
                      float x2, float y2, float z2)
@@ -39,7 +37,7 @@ void meshAddTriangle(GizmoDrawMesh& mesh, const float color[3],
     PushPosColor(mesh.triangle_interleaved, x2, y2, z2, color[0], color[1], color[2]);
 }
 
-void meshAddQuad(GizmoDrawMesh& mesh, const float color[3],
+static void meshAddQuad(GizmoDrawMesh& mesh, const float color[3],
                  float x0, float y0, float z0,
                  float x1, float y1, float z1,
                  float x2, float y2, float z2,
@@ -49,7 +47,7 @@ void meshAddQuad(GizmoDrawMesh& mesh, const float color[3],
     meshAddTriangle(mesh, color, x0, y0, z0, x2, y2, z2, x3, y3, z3);
 }
 
-void meshAddCube(GizmoDrawMesh& mesh, const float color[3], float cx, float cy, float cz, float size)
+static void meshAddCube(GizmoDrawMesh& mesh, const float color[3], float cx, float cy, float cz, float size)
 {
     const float x0 = cx - size;
     const float x1 = cx + size;
@@ -67,7 +65,7 @@ void meshAddCube(GizmoDrawMesh& mesh, const float color[3], float cx, float cy, 
 }
 
 /** Offset a point in the plane perpendicular to axis 0/1/2. */
-void offsetPerp(int axis, float along, float u, float v,
+static void offsetPerp(int axis, float along, float u, float v,
                 float& x, float& y, float& z)
 {
     if(axis == 0)
@@ -91,7 +89,7 @@ void offsetPerp(int axis, float along, float u, float v,
 }
 
 /** Solid cylinder along +X/+Y/+Z (Qt3D-style arrow shaft). */
-void meshAddAxisCylinder(GizmoDrawMesh& mesh, const float color[3],
+static void meshAddAxisCylinder(GizmoDrawMesh& mesh, const float color[3],
                          int axis, float from_along, float to_along, float radius,
                          int sides = 10)
 {
@@ -115,7 +113,7 @@ void meshAddAxisCylinder(GizmoDrawMesh& mesh, const float color[3],
 }
 
 /** Cone tip pointing along +axis (Qt3D arrow head). */
-void meshAddAxisCone(GizmoDrawMesh& mesh, const float color[3],
+static void meshAddAxisCone(GizmoDrawMesh& mesh, const float color[3],
                      int axis, float tip_along, float length, float radius,
                      int sides = 12)
 {
@@ -153,7 +151,7 @@ void meshAddAxisCone(GizmoDrawMesh& mesh, const float color[3],
  * Thin torus ring in the plane of axis (0=YZ, 1=XZ, 2=XY) — Qt3D rotation handle.
  * No bead spheres; the tube itself is the grabber.
  */
-void meshAddTorusRing(GizmoDrawMesh& mesh, const float color[3],
+static void meshAddTorusRing(GizmoDrawMesh& mesh, const float color[3],
                       int axis, float major_r, float minor_r,
                       int rings = 32, int slices = 6)
 {
@@ -208,7 +206,7 @@ void meshAddTorusRing(GizmoDrawMesh& mesh, const float color[3],
     }
 }
 
-void shadeAxisColor(float out[3], const float base[3], const float highlight[3],
+static void shadeAxisColor(float out[3], const float base[3], const float highlight[3],
                     bool active, bool any_focus)
 {
     if(active)
@@ -225,7 +223,6 @@ void shadeAxisColor(float out[3], const float base[3], const float highlight[3],
     out[2] = base[2] * dim;
 }
 
-} // namespace
 
 void GizmoDrawMesh::clear()
 {

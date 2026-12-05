@@ -14,10 +14,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-constexpr int kSliderVisualRange = 1000;
-}
+static constexpr int kSliderVisualRange = 1000;
 
 PositionAxisDragController::PositionAxisDragController(OpenRGB3DSpatialTab* tab,
                                                        QSlider* slider,
@@ -239,7 +236,7 @@ bool PositionAxisDragController::eventFilter(QObject* watched, QEvent* event)
     {
         case QEvent::MouseButtonPress:
         {
-            auto* mouse = static_cast<QMouseEvent*>(event);
+            QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
             if(mouse->button() != Qt::LeftButton)
             {
                 break;
@@ -258,7 +255,7 @@ bool PositionAxisDragController::eventFilter(QObject* watched, QEvent* event)
             {
                 break;
             }
-            auto* mouse = static_cast<QMouseEvent*>(event);
+            QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
             const int   global_x = (int)mouse->globalPosition().x();
             const int   delta_px = global_x - last_global_x_;
             last_global_x_       = global_x;

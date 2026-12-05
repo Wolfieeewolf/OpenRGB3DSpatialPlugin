@@ -7,10 +7,8 @@
 
 namespace Action
 {
-namespace
-{
 
-bool AppendPackFromFile(const filesystem::path& path,
+static bool AppendPackFromFile(const filesystem::path& path,
                         const std::string& category,
                         std::vector<ActionListEntry>* out)
 {
@@ -46,12 +44,12 @@ bool AppendPackFromFile(const filesystem::path& path,
     return true;
 }
 
-void ScanDirFiles(const filesystem::path& dir,
+static void ScanDirFiles(const filesystem::path& dir,
                   const std::string& category,
                   std::vector<ActionListEntry>* out)
 {
     std::error_code ec;
-    for(const auto& entry : filesystem::directory_iterator(dir, ec))
+    for(const std::filesystem::directory_entry& entry : filesystem::directory_iterator(dir, ec))
     {
         if(ec || !entry.is_regular_file())
         {
@@ -61,7 +59,6 @@ void ScanDirFiles(const filesystem::path& dir,
     }
 }
 
-} // namespace
 
 std::vector<ActionListEntry> ListActions(const filesystem::path& dir)
 {
@@ -76,7 +73,7 @@ std::vector<ActionListEntry> ListActions(const filesystem::path& dir)
     ScanDirFiles(dir, std::string(), &out);
 
     // One level of category subfolders (same depth as Movie Sync effects/).
-    for(const auto& entry : filesystem::directory_iterator(dir, ec))
+    for(const std::filesystem::directory_entry& entry : filesystem::directory_iterator(dir, ec))
     {
         if(ec || !entry.is_directory())
         {

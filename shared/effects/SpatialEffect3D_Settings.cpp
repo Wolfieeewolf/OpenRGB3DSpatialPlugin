@@ -15,14 +15,14 @@
 
 void SpatialEffect3D::setRoomEmitterControllerIndex(int index, bool enabled)
 {
-    auto it = std::find(effect_emitter_controller_indices_.begin(), effect_emitter_controller_indices_.end(), index);
+    std::vector<int>::iterator it = std::find(effect_emitter_controller_indices_.begin(), effect_emitter_controller_indices_.end(), index);
     if(enabled)
     {
         if(it == effect_emitter_controller_indices_.end())
         {
             effect_emitter_controller_indices_.push_back(index);
         }
-        auto recv_it = std::find(effect_receiver_controller_indices_.begin(),
+        std::vector<int>::iterator recv_it = std::find(effect_receiver_controller_indices_.begin(),
                                  effect_receiver_controller_indices_.end(),
                                  index);
         if(recv_it != effect_receiver_controller_indices_.end())
@@ -44,14 +44,14 @@ void SpatialEffect3D::setRoomReceiverControllerIndex(int index, bool enabled)
         return;
     }
 
-    auto it = std::find(effect_receiver_controller_indices_.begin(), effect_receiver_controller_indices_.end(), index);
+    std::vector<int>::iterator it = std::find(effect_receiver_controller_indices_.begin(), effect_receiver_controller_indices_.end(), index);
     if(enabled)
     {
         if(it == effect_receiver_controller_indices_.end())
         {
             effect_receiver_controller_indices_.push_back(index);
         }
-        auto emit_it = std::find(effect_emitter_controller_indices_.begin(),
+        std::vector<int>::iterator emit_it = std::find(effect_emitter_controller_indices_.begin(),
                                  effect_emitter_controller_indices_.end(),
                                  index);
         if(emit_it != effect_emitter_controller_indices_.end())
@@ -728,7 +728,7 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     effect_emitter_controller_indices_.clear();
     if(settings.contains("room_emitter_controllers") && settings["room_emitter_controllers"].is_array())
     {
-        for(const auto& v : settings["room_emitter_controllers"])
+        for(const nlohmann::json& v : settings["room_emitter_controllers"])
         {
             if(v.is_number_integer())
             {
@@ -739,7 +739,7 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     effect_receiver_controller_indices_.clear();
     if(settings.contains("room_receiver_controllers") && settings["room_receiver_controllers"].is_array())
     {
-        for(const auto& v : settings["room_receiver_controllers"])
+        for(const nlohmann::json& v : settings["room_receiver_controllers"])
         {
             if(v.is_number_integer())
             {

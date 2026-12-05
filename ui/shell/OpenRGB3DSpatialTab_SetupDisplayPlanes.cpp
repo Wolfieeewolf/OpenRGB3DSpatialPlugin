@@ -20,9 +20,7 @@
 #include <cmath>
 #include <vector>
 
-namespace
-{
-    QString DisplayPlaneListLabel(const DisplayPlane3D& plane)
+    static QString DisplayPlaneListLabel(const DisplayPlane3D& plane)
     {
         QString label = QString::fromStdString(plane.GetName()) +
                         QString(" (%1 x %2 mm)")
@@ -40,7 +38,6 @@ namespace
         }
         return label + QStringLiteral(" — ") + capture;
     }
-}
 
 DisplayPlane3D* OpenRGB3DSpatialTab::GetSelectedDisplayPlane()
 {

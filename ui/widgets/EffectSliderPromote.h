@@ -149,7 +149,7 @@ inline EffectSliderRow* PromoteSliderLabelToEffectRow(QHBoxLayout* hbox,
     {
         return nullptr;
     }
-    auto* row = new EffectSliderRow(hbox->parentWidget());
+    EffectSliderRow* row = new EffectSliderRow(hbox->parentWidget());
     row->configure(slider->minimum(), slider->maximum(), slider->value(), slider->toolTip());
     if(!suffix.isEmpty())
     {
@@ -198,7 +198,7 @@ inline EffectSliderRow* PromoteSliderLabelInGrid(QGridLayout* grid,
     }
     grid->getItemPosition(idx, &row, &col, &row_span, &col_span);
 
-    auto* effect_row = new EffectSliderRow(grid->parentWidget());
+    EffectSliderRow* effect_row = new EffectSliderRow(grid->parentWidget());
     effect_row->configure(slider->minimum(), slider->maximum(), slider->value(), slider->toolTip());
     if(!suffix.isEmpty())
     {
@@ -226,7 +226,7 @@ inline EffectDoubleSliderRow* MakeDoubleSpinOverThinSliderStack(QDoubleSpinBox* 
     {
         return nullptr;
     }
-    auto* row = new EffectDoubleSliderRow(parent);
+    EffectDoubleSliderRow* row = new EffectDoubleSliderRow(parent);
     row->adoptExistingSpin(spin);
     return row;
 }

@@ -119,14 +119,14 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     /* Real light: how far one LED's glow reaches into the room (only used in that mode). */
     {
         real_light_reach_caption_ = new QLabel(QStringLiteral("Light reach"), this);
-        auto* reach_slider = new QSlider(Qt::Horizontal, this);
+        QSlider* reach_slider = new QSlider(Qt::Horizontal, this);
         reach_slider->setRange(50, 3000);
         reach_slider->setSingleStep(50);
         reach_slider->setPageStep(250);
         reach_slider->setToolTip(QStringLiteral(
             "Real light: how far each LED's light spreads into the room, in mm. A wall wash or "
             "ceiling strip wants more; a keyboard or fan wants less."));
-        auto* reach_label = new QLabel(this);
+        QLabel* reach_label = new QLabel(this);
         const int r = ui->settingsLayout->rowCount();
         ui->settingsLayout->addWidget(real_light_reach_caption_, r, 0);
         ui->settingsLayout->addWidget(reach_slider, r, 1);
@@ -137,8 +137,8 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     }
     /* Room exposure: how bright the room reads overall (Real light and every relay layer). */
     {
-        auto* caption = new QLabel(QStringLiteral("Room exposure"), this);
-        auto* slider = new QSlider(Qt::Horizontal, this);
+        QLabel* caption = new QLabel(QStringLiteral("Room exposure"), this);
+        QSlider* slider = new QSlider(Qt::Horizontal, this);
         slider->setRange(10, 400);
         slider->setSingleStep(5);
         slider->setPageStep(25);
@@ -147,7 +147,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
             "where only bright lights show, higher for a dark gaming room where every LED glows. "
             "Used by Real light and every Emitter + relay layer. 100% = normal."));
         caption->setToolTip(slider->toolTip());
-        auto* label = new QLabel(this);
+        QLabel* label = new QLabel(this);
         const int r = ui->settingsLayout->rowCount();
         ui->settingsLayout->addWidget(caption, r, 0);
         ui->settingsLayout->addWidget(slider, r, 1);

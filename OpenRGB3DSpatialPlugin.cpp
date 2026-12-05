@@ -22,10 +22,8 @@ OpenRGBPluginAPIInterface* OpenRGB3DSpatialPlugin::APIPointer = nullptr;
 
 OpenRGBPluginAPIInterface* g_3dspatial_plugin_api = nullptr;
 
-namespace
-{
 template<typename Fn>
-void RunOnUiThread(QObject* obj, Fn&& fn)
+static void RunOnUiThread(QObject* obj, Fn&& fn)
 {
     if(!obj)
     {
@@ -40,7 +38,6 @@ void RunOnUiThread(QObject* obj, Fn&& fn)
     {
         QMetaObject::invokeMethod(obj, std::forward<Fn>(fn), Qt::BlockingQueuedConnection);
     }
-}
 }
 
 OpenRGB3DSpatialPlugin::OpenRGB3DSpatialPlugin() = default;

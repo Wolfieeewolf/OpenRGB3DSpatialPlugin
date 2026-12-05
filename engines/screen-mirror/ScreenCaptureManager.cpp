@@ -20,9 +20,7 @@
 #include <QScreen>
 #include <QImage>
 
-namespace
-{
-QImage BoxScaleRgbaImage(const QImage& src, int dst_w, int dst_h)
+static QImage BoxScaleRgbaImage(const QImage& src, int dst_w, int dst_h)
 {
     if(src.isNull())
     {
@@ -70,7 +68,7 @@ QImage BoxScaleRgbaImage(const QImage& src, int dst_w, int dst_h)
 }
 
 #ifdef _WIN32
-std::shared_ptr<CapturedFrame> MakeCapturedFrameFromBgra(const uint8_t* bgra,
+static std::shared_ptr<CapturedFrame> MakeCapturedFrameFromBgra(const uint8_t* bgra,
                                                           int w,
                                                           int h,
                                                           int stride,
@@ -93,7 +91,6 @@ std::shared_ptr<CapturedFrame> MakeCapturedFrameFromBgra(const uint8_t* bgra,
     return frame;
 }
 #endif
-} // namespace
 
 #ifdef _WIN32
     #include <Windows.h>

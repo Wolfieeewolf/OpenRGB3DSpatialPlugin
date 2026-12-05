@@ -12,17 +12,15 @@
 namespace MovieSync
 {
 
-namespace
-{
 
-std::string Lower(std::string s)
+static std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     return s;
 }
 
 /* Letters and digits only, lower case: "Chainsmoker Cat" == "chainsmoker-cat". */
-std::string Fold(const std::string& s)
+static std::string Fold(const std::string& s)
 {
     std::string out;
     for(unsigned char c : s)
@@ -35,7 +33,6 @@ std::string Fold(const std::string& s)
     return out;
 }
 
-} // namespace
 
 bool LoadStreamCueFile(const filesystem::path& path, StreamCueFile* out, std::string* error)
 {
@@ -59,7 +56,7 @@ bool LoadStreamCueFile(const filesystem::path& path, StreamCueFile* out, std::st
         f.offset_ms = j.value("offset_ms", (std::int64_t)0);
         if(j.contains("streams") && j["streams"].is_array())
         {
-            for(const auto& s : j["streams"])
+            for(const nlohmann::json& s : j["streams"])
             {
                 StreamMatch m;
                 m.service = Lower(s.value("service", ""));
@@ -80,7 +77,7 @@ bool LoadStreamCueFile(const filesystem::path& path, StreamCueFile* out, std::st
         }
         if(j.contains("cues") && j["cues"].is_array())
         {
-            for(const auto& c : j["cues"])
+            for(const nlohmann::json& c : j["cues"])
             {
                 StreamCue cue;
                 cue.t_ms = c.value("t_ms", (std::int64_t)0);

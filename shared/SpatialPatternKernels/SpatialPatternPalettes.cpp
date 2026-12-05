@@ -6,14 +6,12 @@
 #include <cmath>
 #include <string>
 
-namespace
-{
-RGBColor PackBGR(unsigned char r, unsigned char g, unsigned char b)
+static RGBColor PackBGR(unsigned char r, unsigned char g, unsigned char b)
 {
     return (RGBColor)((b << 16) | (g << 8) | r);
 }
 
-RGBColor HsvToBgr(float h_deg, float s, float v)
+static RGBColor HsvToBgr(float h_deg, float s, float v)
 {
     h_deg = std::fmod(h_deg, 360.0f);
     if(h_deg < 0.0f)
@@ -61,7 +59,7 @@ RGBColor HsvToBgr(float h_deg, float s, float v)
                    (unsigned char)(255.0f * (bp + m)));
 }
 
-RGBColor LerpBGR(RGBColor a, RGBColor b, float t)
+static RGBColor LerpBGR(RGBColor a, RGBColor b, float t)
 {
     t = std::clamp(t, 0.0f, 1.0f);
     unsigned char ra = (unsigned char)(a & 0xFF), ga = (unsigned char)((a >> 8) & 0xFF), ba = (unsigned char)((a >> 16) & 0xFF);
@@ -72,13 +70,13 @@ RGBColor LerpBGR(RGBColor a, RGBColor b, float t)
     return PackBGR(l(ra, rb), l(ga, gb), l(ba, bb));
 }
 
-float Hash01(float x)
+static float Hash01(float x)
 {
     float f = std::sin(x * 12.9898f) * 43758.547f;
     return f - std::floor(f);
 }
 
-RGBColor TonePairByKernel(int kernel_id, float p01)
+static RGBColor TonePairByKernel(int kernel_id, float p01)
 {
     static const RGBColor kPairs[][2] = {
         {PackBGR(24, 120, 220), PackBGR(180, 230, 255)},
@@ -91,7 +89,6 @@ RGBColor TonePairByKernel(int kernel_id, float p01)
     constexpr int kCount = (int)(sizeof(kPairs) / sizeof(kPairs[0]));
     int idx = SpatialPatternKernelClamp(kernel_id) % kCount;
     return LerpBGR(kPairs[idx][0], kPairs[idx][1], p01);
-}
 }
 
 RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)

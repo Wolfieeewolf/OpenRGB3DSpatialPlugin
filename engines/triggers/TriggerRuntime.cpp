@@ -32,7 +32,7 @@ void TriggerRuntime::OnEvent(const std::string& source,
             StopMatching(source, event);
             return;
         }
-        for(auto it = plays_.begin(); it != plays_.end(); )
+        for(std::vector<ActivePlay>::iterator it = plays_.begin(); it != plays_.end(); )
         {
             if(it->source != source || it->event != event)
             {
@@ -184,7 +184,7 @@ bool TriggerRuntime::Tick(int dt_ms)
         return false;
     }
 
-    for(auto it = plays_.begin(); it != plays_.end(); )
+    for(std::vector<ActivePlay>::iterator it = plays_.begin(); it != plays_.end(); )
     {
         if(!it->player.Tick(dt_ms, it->event_active))
         {

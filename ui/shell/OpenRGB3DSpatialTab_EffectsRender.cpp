@@ -414,10 +414,8 @@ int PackAmbientShadeSlot(int controller_index, int led_index)
 
 }
 
-namespace
-{
 
-bool EffectSlotAppliesToController(int slot_zone_index, int ctrl_idx, ZoneManager3D* zone_manager)
+static bool EffectSlotAppliesToController(int slot_zone_index, int ctrl_idx, ZoneManager3D* zone_manager)
 {
     if(slot_zone_index == -1)
     {
@@ -439,7 +437,7 @@ bool EffectSlotAppliesToController(int slot_zone_index, int ctrl_idx, ZoneManage
     return false;
 }
 
-bool ShouldApplyStackLayerToController(const SpatialEffect3D* effect,
+static bool ShouldApplyStackLayerToController(const SpatialEffect3D* effect,
                                        size_t effect_index,
                                        size_t relay_stack_index,
                                        bool has_relay_stack,
@@ -483,7 +481,7 @@ bool ShouldApplyStackLayerToController(const SpatialEffect3D* effect,
     return true;
 }
 
-SpatialLighting::OccluderBuildOptions MergeStackOccluderOptions(const std::vector<RenderEffectSlot>& effect_slots)
+static SpatialLighting::OccluderBuildOptions MergeStackOccluderOptions(const std::vector<RenderEffectSlot>& effect_slots)
 {
     SpatialLighting::OccluderBuildOptions merged{};
     for(const RenderEffectSlot& effect_slot : effect_slots)
@@ -512,7 +510,7 @@ SpatialLighting::OccluderBuildOptions MergeStackOccluderOptions(const std::vecto
     return merged;
 }
 
-const SpatialEffect3D* ResolveAmbientShadeSource(const std::vector<RenderEffectSlot>& effect_slots,
+static const SpatialEffect3D* ResolveAmbientShadeSource(const std::vector<RenderEffectSlot>& effect_slots,
                                                  size_t relay_stack_index,
                                                  bool has_relay_stack,
                                                  int ctrl_idx,
@@ -551,7 +549,7 @@ const SpatialEffect3D* ResolveAmbientShadeSource(const std::vector<RenderEffectS
     return nullptr;
 }
 
-RGBColor SamplePatternOnEmitterCanvas(SpatialEffect3D* effect,
+static RGBColor SamplePatternOnEmitterCanvas(SpatialEffect3D* effect,
                                       float room_x,
                                       float room_y,
                                       float room_z,
@@ -565,7 +563,7 @@ RGBColor SamplePatternOnEmitterCanvas(SpatialEffect3D* effect,
     return effect->EvaluateColorGrid(room_x, room_y, room_z, time, *canvas.grid);
 }
 
-RGBColor SampleStackLayerColor(SpatialEffect3D* effect,
+static RGBColor SampleStackLayerColor(SpatialEffect3D* effect,
                                float x,
                                float y,
                                float z,
@@ -579,7 +577,6 @@ RGBColor SampleStackLayerColor(SpatialEffect3D* effect,
     return effect->EvaluateColorGrid(x, y, z, time, grid);
 }
 
-} // namespace
 
 static bool TryGetGlobalLedIndex(RGBControllerInterface* controller,
                                  unsigned int zone_idx,
@@ -1738,7 +1735,7 @@ OpenRGB3DSpatialTab::EffectSettingsUiMount OpenRGB3DSpatialTab::createEffectSett
     }
 
     mount.container = new QWidget(parent);
-    auto* body_layout = new QVBoxLayout(mount.container);
+    QVBoxLayout* body_layout = new QVBoxLayout(mount.container);
     body_layout->setContentsMargins(0, 0, 0, 0);
     body_layout->setSpacing(4);
 

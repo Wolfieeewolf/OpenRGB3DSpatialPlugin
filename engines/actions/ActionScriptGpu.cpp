@@ -71,7 +71,7 @@ QOpenGLShaderProgram* ProgramFor(const std::shared_ptr<const std::string>& sourc
 {
     /* Keyed by the source object: a script reload makes a new string, so stale
        entries are dropped once their source is the only owner left. */
-    for(auto it = g_programs.begin(); it != g_programs.end();)
+    for(std::unordered_map<const std::string *, CachedProgram>::iterator it = g_programs.begin(); it != g_programs.end();)
     {
         if(it->second.source.use_count() == 1)
         {
@@ -93,7 +93,7 @@ QOpenGLShaderProgram* ProgramFor(const std::shared_ptr<const std::string>& sourc
     {
         return entry.program.get();
     }
-    auto prog = std::make_unique<QOpenGLShaderProgram>();
+    std::unique_ptr<QOpenGLShaderProgram> prog = std::make_unique<QOpenGLShaderProgram>();
     if(!prog->addShaderFromSourceCode(QOpenGLShader::Vertex, FieldFullscreenQuad410::VertexShaderSource())
        || !prog->addShaderFromSourceCode(QOpenGLShader::Fragment, QByteArray::fromStdString(*source))
        || !prog->link())

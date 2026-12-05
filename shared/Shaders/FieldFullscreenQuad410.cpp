@@ -11,21 +11,19 @@
 
 namespace FieldFullscreenQuad410
 {
-namespace
-{
 
-GLuint g_vao = 0;
-GLuint g_vbo = 0;
-QOpenGLContext* g_create_context = nullptr;
+static GLuint g_vao = 0;
+static GLuint g_vbo = 0;
+static QOpenGLContext* g_create_context = nullptr;
 
-const float kQuad[] = {
+static const float kQuad[] = {
     -1.0f, -1.0f,
      1.0f, -1.0f,
     -1.0f,  1.0f,
      1.0f,  1.0f,
 };
 
-bool ensure(QOpenGLExtraFunctions* xf, QOpenGLContext* ctx)
+static bool ensure(QOpenGLExtraFunctions* xf, QOpenGLContext* ctx)
 {
     if(!xf || !ctx)
     {
@@ -60,7 +58,6 @@ bool ensure(QOpenGLExtraFunctions* xf, QOpenGLContext* ctx)
     return true;
 }
 
-} // namespace
 
 const char* VertexShaderSource()
 {

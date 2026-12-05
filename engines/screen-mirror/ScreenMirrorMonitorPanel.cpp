@@ -28,9 +28,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_out)
+static void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_out)
 {
     if(!row)
     {
@@ -45,7 +43,7 @@ void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_ou
     }
 }
 
-void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
+static void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
 {
     if(!src || !field || !dest)
     {
@@ -58,7 +56,6 @@ void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
     delete taken.labelItem;
     delete taken.fieldItem;
 }
-} // namespace
 
 void ScreenMirrorMonitorPanel::PopulateLedTrimHost(ScreenMirror* effect,
                                                    ScreenMirror::MonitorSettings& settings,
@@ -70,12 +67,12 @@ void ScreenMirrorMonitorPanel::PopulateLedTrimHost(ScreenMirror* effect,
         return;
     }
 
-    auto* row = new QWidget(host);
-    auto* h   = new QHBoxLayout(row);
+    QWidget* row = new QWidget(host);
+    QHBoxLayout* h   = new QHBoxLayout(row);
     h->setContentsMargins(0, 0, 0, 0);
 
     const auto add_channel = [&](const QString& title, QSlider*& slider, QLabel*& label, float gain) {
-        auto* channel = new EffectSliderRow(row);
+        EffectSliderRow* channel = new EffectSliderRow(row);
         channel->setCaptionText(title);
         channel->setValueLabelMinimumWidth(36);
         channel->configure(50, 200, (int)std::lround(std::clamp(gain, 0.5f, 2.0f) * 100.0f),
@@ -104,7 +101,7 @@ void ScreenMirrorMonitorPanel::PopulateLedTrimHost(ScreenMirror* effect,
     add_channel(QStringLiteral("B"), settings.led_output_gain_b_slider, settings.led_output_gain_b_label,
                 settings.led_output_gain_b);
 
-    auto* host_layout = new QVBoxLayout(host);
+    QVBoxLayout* host_layout = new QVBoxLayout(host);
     host_layout->setContentsMargins(0, 0, 0, 0);
     host_layout->addWidget(row);
 }
@@ -394,9 +391,9 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         effect->OnParameterChanged();
         effect->OnScreenPreviewChanged();
     });
-    auto* zones_layout = new QVBoxLayout(ui->captureZonesHost);
+    QVBoxLayout* zones_layout = new QVBoxLayout(ui->captureZonesHost);
     zones_layout->setContentsMargins(0, 0, 0, 0);
-    auto* zones_widget = new CaptureZonesWidget(
+    CaptureZonesWidget* zones_widget = new CaptureZonesWidget(
         &settings.capture_zones,
         plane,
         &settings.show_calibration_pattern,
@@ -421,14 +418,14 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
     settings.add_zone_button           = zones_widget->getAddZoneButton();
     settings.remove_zone_button        = zones_widget->getRemoveZoneButton();
 
-    auto* root = qobject_cast<QVBoxLayout*>(layout());
+    QVBoxLayout* root = qobject_cast<QVBoxLayout*>(layout());
     if(!root)
     {
         return;
     }
 
-    auto* extras_box = new QGroupBox(QStringLiteral("Color & falloff extras"), this);
-    auto* extras_form = new QFormLayout(extras_box);
+    QGroupBox* extras_box = new QGroupBox(QStringLiteral("Color & falloff extras"), this);
+    QFormLayout* extras_form = new QFormLayout(extras_box);
     extras_form->setContentsMargins(8, 12, 8, 8);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->reachGroup->layout()), ui->falloffCurveRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->brightnessThresholdRow, extras_form);

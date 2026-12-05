@@ -16,18 +16,16 @@
 
 namespace SpatialLighting
 {
-namespace
-{
 
-constexpr float kRayEpsilon = 1e-4f;
-constexpr float kMinSegBiasFrac = 0.02f;
+static constexpr float kRayEpsilon = 1e-4f;
+static constexpr float kMinSegBiasFrac = 0.02f;
 
-Vector3D ControllerLocalCenterOffset(const ::ControllerTransform* ctrl)
+static Vector3D ControllerLocalCenterOffset(const ::ControllerTransform* ctrl)
 {
     return ControllerLayout3D::GetLedLocalCenter(ctrl);
 }
 
-Vec3 ControllerLocalToWorld(const ::ControllerTransform* ctrl, const Vector3D& local_pos, const Vector3D& center_offset)
+static Vec3 ControllerLocalToWorld(const ::ControllerTransform* ctrl, const Vector3D& local_pos, const Vector3D& center_offset)
 {
     const Vector3D rel = {
         local_pos.x - center_offset.x,
@@ -38,7 +36,7 @@ Vec3 ControllerLocalToWorld(const ::ControllerTransform* ctrl, const Vector3D& l
     return {world.x, world.y, world.z};
 }
 
-void ExpandWorldBounds(Vector3D* world_min, Vector3D* world_max, Vec3 point)
+static void ExpandWorldBounds(Vector3D* world_min, Vector3D* world_max, Vec3 point)
 {
     if(!world_min || !world_max)
     {
@@ -52,7 +50,7 @@ void ExpandWorldBounds(Vector3D* world_min, Vector3D* world_max, Vec3 point)
     world_max->z = std::max(world_max->z, point.z);
 }
 
-Vector3D WorldToControllerLocal(Vec3 world, const ::ControllerTransform* ctrl, const Vector3D& center_offset)
+static Vector3D WorldToControllerLocal(Vec3 world, const ::ControllerTransform* ctrl, const Vector3D& center_offset)
 {
     const Vector3D world_pos = {world.x, world.y, world.z};
     const Vector3D rel = Geometry3D::TransformWorldToLocalScaled(world_pos, ctrl->transform);
@@ -63,7 +61,7 @@ Vector3D WorldToControllerLocal(Vec3 world, const ::ControllerTransform* ctrl, c
     };
 }
 
-void BuildAxisEdges(const VirtualController3D* layout,
+static void BuildAxisEdges(const VirtualController3D* layout,
                     float grid_scale_mm,
                     int axis_count,
                     float (VirtualController3D::*size_fn)(int) const,
@@ -80,7 +78,7 @@ void BuildAxisEdges(const VirtualController3D* layout,
     out_edges[static_cast<size_t>(axis_count)] = acc;
 }
 
-int ResolveSkipController(int skip_controller)
+static int ResolveSkipController(int skip_controller)
 {
     if(skip_controller == kSkipShadedController)
     {
@@ -89,7 +87,7 @@ int ResolveSkipController(int skip_controller)
     return skip_controller;
 }
 
-bool SegmentIntersectsAabb(Vec3 a,
+static bool SegmentIntersectsAabb(Vec3 a,
                             Vec3 b,
                             float min_x,
                             float min_y,
@@ -108,7 +106,7 @@ bool SegmentIntersectsAabb(Vec3 a,
            seg_min_z <= max_z && seg_max_z >= min_z;
 }
 
-bool CellIsBlocked(const BlockerGridOccluder& grid, int x, int y, int z)
+static bool CellIsBlocked(const BlockerGridOccluder& grid, int x, int y, int z)
 {
     if(x < 0 || y < 0 || z < 0 || x >= grid.width || y >= grid.height || z >= grid.depth)
     {
@@ -120,13 +118,13 @@ bool CellIsBlocked(const BlockerGridOccluder& grid, int x, int y, int z)
     return index < grid.dense_cells.size() && grid.dense_cells[index] != 0;
 }
 
-int FindCellIndex(float coord, const std::vector<float>& edges)
+static int FindCellIndex(float coord, const std::vector<float>& edges)
 {
     if(edges.size() < 2 || coord < edges.front() || coord >= edges.back())
     {
         return -1;
     }
-    const auto upper = std::upper_bound(edges.begin(), edges.end(), coord);
+    const std::vector<float>::const_iterator upper = std::upper_bound(edges.begin(), edges.end(), coord);
     const int index = static_cast<int>(upper - edges.begin()) - 1;
     if(index < 0 || index >= static_cast<int>(edges.size()) - 1)
     {
@@ -135,7 +133,7 @@ int FindCellIndex(float coord, const std::vector<float>& edges)
     return index;
 }
 
-float NextBoundaryT(float pos, float dir_component, float boundary)
+static float NextBoundaryT(float pos, float dir_component, float boundary)
 {
     if(std::fabs(dir_component) < 1e-8f)
     {
@@ -144,7 +142,7 @@ float NextBoundaryT(float pos, float dir_component, float boundary)
     return (boundary - pos) / dir_component;
 }
 
-bool RoomBlockerCellBlocks(const RoomBlockerField& field, int x, int y, int z, int skip_controller, int also_skip_controller)
+static bool RoomBlockerCellBlocks(const RoomBlockerField& field, int x, int y, int z, int skip_controller, int also_skip_controller)
 {
     if(x < 0 || y < 0 || z < 0 || x >= field.width || y >= field.height || z >= field.depth)
     {
@@ -171,7 +169,7 @@ bool RoomBlockerCellBlocks(const RoomBlockerField& field, int x, int y, int z, i
     return true;
 }
 
-void BuildUniformAxisEdges(float origin,
+static void BuildUniformAxisEdges(float origin,
                            float cell_size,
                            int axis_count,
                            std::vector<float>& out_edges)
@@ -185,7 +183,7 @@ void BuildUniformAxisEdges(float origin,
 
 /** Clip the ray start + dir * t, t in [t0, t1], to an axis-aligned box (slab test).
     Returns false when the ray misses the box inside that range. */
-bool ClipRayToBox(Vec3 start, Vec3 dir, Vec3 box_min, Vec3 box_max, float& t0, float& t1)
+static bool ClipRayToBox(Vec3 start, Vec3 dir, Vec3 box_min, Vec3 box_max, float& t0, float& t1)
 {
     const float o[3] = {start.x, start.y, start.z};
     const float d[3] = {dir.x, dir.y, dir.z};
@@ -217,7 +215,7 @@ bool ClipRayToBox(Vec3 start, Vec3 dir, Vec3 box_min, Vec3 box_max, float& t0, f
     return true;
 }
 
-bool SegmentHitsRoomBlockerFieldImpl(Vec3 a_world,
+static bool SegmentHitsRoomBlockerFieldImpl(Vec3 a_world,
                                      Vec3 b_world,
                                      const RoomBlockerField& field,
                                      int also_skip_controller,
@@ -389,7 +387,7 @@ bool SegmentHitsRoomBlockerFieldImpl(Vec3 a_world,
 /* from_inside: a_world is one of this controller's own LEDs. The walk then starts right at
    the LED (no end bias, which could jump clean out of a small housing pocket) and the LED's
    own cell never blocks, so light only leaves through the openings its housing has. */
-bool SegmentHitsBlockerGrid(Vec3 a_world,
+static bool SegmentHitsBlockerGrid(Vec3 a_world,
                             Vec3 b_world,
                             const BlockerGridOccluder& grid,
                             const ::ControllerTransform* ctrl,
@@ -557,7 +555,7 @@ bool SegmentHitsBlockerGrid(Vec3 a_world,
     return false;
 }
 
-bool SegmentHitsBlockerGridsImpl(Vec3 a,
+static bool SegmentHitsBlockerGridsImpl(Vec3 a,
                                  Vec3 b,
                                  const std::vector<BlockerGridOccluder>& grids,
                                  int also_skip_controller,
@@ -595,7 +593,7 @@ bool SegmentHitsBlockerGridsImpl(Vec3 a,
     return false;
 }
 
-void MarkWorldAabbInRoomField(RoomBlockerField& field,
+static void MarkWorldAabbInRoomField(RoomBlockerField& field,
                               float min_x,
                               float min_y,
                               float min_z,
@@ -640,7 +638,6 @@ void MarkWorldAabbInRoomField(RoomBlockerField& field,
     }
 }
 
-} // namespace
 
 bool SegmentHitsBlockerGridsExact(float ax,
                                   float ay,
@@ -905,11 +902,9 @@ bool SegmentHitsRoomBlockerField(float ax,
                                            ResolveSkipController(skip_controller));
 }
 
-namespace
-{
 
 /* One controller's own blocker grid (local cells + world bounds); false when it has none. */
-bool BuildGridForController(::ControllerTransform* ctrl, int ctrl_index, float scale_mm, BlockerGridOccluder& grid)
+static bool BuildGridForController(::ControllerTransform* ctrl, int ctrl_index, float scale_mm, BlockerGridOccluder& grid)
 {
     if(!ctrl || ctrl->hidden_by_virtual || !ctrl->virtual_controller)
     {
@@ -979,7 +974,6 @@ bool BuildGridForController(::ControllerTransform* ctrl, int ctrl_index, float s
     return true;
 }
 
-} // namespace
 
 void BuildBlockerGridOccluders(std::vector<BlockerGridOccluder>& out, float grid_scale_mm)
 {

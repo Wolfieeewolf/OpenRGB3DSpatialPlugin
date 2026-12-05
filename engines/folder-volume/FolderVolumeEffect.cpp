@@ -167,7 +167,7 @@ std::uint32_t FolderVolumeEffect::PackNorm01Key(float n1, float n2, float n3)
 QVector3D FolderVolumeEffect::SampleField01(float n1, float n2, float n3)
 {
     const std::uint32_t key = PackNorm01Key(n1, n2, n3);
-    const auto it = true_sample_map_.find(key);
+    const std::unordered_map<std::uint32_t, QVector3D>::iterator it = true_sample_map_.find(key);
     if(it != true_sample_map_.end())
     {
         return it->second;
@@ -473,7 +473,7 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
     }
 
     true_sample_map_.reserve((size_t)unique);
-    for(const auto& kv : unique_index)
+    for(const std::pair<const std::uint32_t, int>& kv : unique_index)
     {
         const int i = kv.second;
         true_sample_map_[kv.first] = QVector3D(
@@ -858,7 +858,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
                         std::swap(i0, i1);
                     }
                     const int row = audio_spectrogram_write_index % kFvAudioSpectrogramRows;
-                    auto& hist_row = audio_spectrogram_history[row];
+                    std::vector<float>& hist_row = audio_spectrogram_history[row];
                     hist_row.resize(kFvAudioSpectrogramCols, 0.0f);
                     const float sc_smooth = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
                     const int eq_bands = std::max(1, aud->getEqBandCount());
@@ -898,7 +898,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
             for(int age = 0; age < rows; ++age)
             {
                 const int src_row = (newest - age + rows) % rows;
-                const auto& rd = (src_row < (int)audio_spectrogram_history.size())
+                const std::vector<float>& rd = (src_row < (int)audio_spectrogram_history.size())
                     ? audio_spectrogram_history[src_row] : audio_column_smoothed;
                 for(int c = 0; c < kFvAudioSpectrogramCols; ++c)
                 {
@@ -1023,8 +1023,8 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
             audio_hi_drive_cached = std::clamp(
                 std::max(aud->getNoteDrive01(), aud->getBandSlowEnergyHz(2800.0f, 14000.0f)),
                 0.0f, 1.0f);
-            const auto notes = aud->getActiveNotes();
-            for(const auto& n : notes)
+            const std::vector<AudioInputManager::NotePeak> notes = aud->getActiveNotes();
+            for(const AudioInputManager::NotePeak& n : notes)
             {
                 if(audio_note_count >= 4)
                 {
@@ -1356,7 +1356,7 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
         {
             const float note_hue01  = std::clamp(samp.y(), 0.0f, 1.0f);
             const float gradient_pos = std::clamp(samp.z(), 0.0f, 1.0f);
-            const auto mode = static_cast<AudioPulseColorMode>(audio_settings.pulse_color_mode);
+            const AudioPulseColorMode mode = static_cast<AudioPulseColorMode>(audio_settings.pulse_color_mode);
             RGBColor color;
             if(GetRainbowMode()
                && mode != AudioPulseColorMode::PerBeatCycle
@@ -1607,7 +1607,7 @@ void FolderVolumeEffect::LoadSettings(const nlohmann::json& settings)
     SyncEffectStripColormapPanelFromModel();
     if(!spec_.pattern_key.empty() && settings.contains(spec_.pattern_key))
     {
-        const auto& pattern_value = settings[spec_.pattern_key];
+        const nlohmann::json& pattern_value = settings[spec_.pattern_key];
         const int listed = (int)spec_.patterns.size();
         const int pattern_count = std::max(1, pattern_combo ? pattern_combo->count() : listed);
         if(pattern_value.is_string())

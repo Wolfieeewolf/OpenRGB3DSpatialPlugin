@@ -24,33 +24,31 @@
 namespace SpatialLighting
 {
 
-namespace
-{
 
-constexpr float kRayEpsilon = 1e-4f;
-constexpr float kMinSegBiasFrac = 0.02f;
+static constexpr float kRayEpsilon = 1e-4f;
+static constexpr float kMinSegBiasFrac = 0.02f;
 
-Vec3 Add(Vec3 a, Vec3 b)
+static Vec3 Add(Vec3 a, Vec3 b)
 {
     return {a.x + b.x, a.y + b.y, a.z + b.z};
 }
 
-Vec3 Sub(Vec3 a, Vec3 b)
+static Vec3 Sub(Vec3 a, Vec3 b)
 {
     return {a.x - b.x, a.y - b.y, a.z - b.z};
 }
 
-Vec3 Scale(Vec3 v, float s)
+static Vec3 Scale(Vec3 v, float s)
 {
     return {v.x * s, v.y * s, v.z * s};
 }
 
-float Len(Vec3 v)
+static float Len(Vec3 v)
 {
     return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
 }
 
-Vec3 Normalize(Vec3 v)
+static Vec3 Normalize(Vec3 v)
 {
     const float l = Len(v);
     if(l < 1e-8f)
@@ -61,12 +59,12 @@ Vec3 Normalize(Vec3 v)
     return {v.x * inv, v.y * inv, v.z * inv};
 }
 
-float Dot(Vec3 a, Vec3 b)
+static float Dot(Vec3 a, Vec3 b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-float Clamp01(float x)
+static float Clamp01(float x)
 {
     return std::max(0.0f, std::min(1.0f, x));
 }
@@ -350,7 +348,6 @@ static const OccluderSpatialIndex* ResolveAabbSpatialIndex(const std::vector<Occ
     return nullptr;
 }
 
-} // namespace
 
 float ComputeRoomAmbientShadeFactorSkip(float room_x,
                                         float room_y,

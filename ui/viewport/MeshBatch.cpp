@@ -5,15 +5,13 @@
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 
-namespace
-{
-QOpenGLExtraFunctions* Extra()
+static QOpenGLExtraFunctions* Extra()
 {
     QOpenGLContext* ctx = QOpenGLContext::currentContext();
     return ctx ? ctx->extraFunctions() : nullptr;
 }
 
-GLenum ToGlPrimitive(MeshBatch::Primitive primitive)
+static GLenum ToGlPrimitive(MeshBatch::Primitive primitive)
 {
     switch(primitive)
     {
@@ -23,7 +21,6 @@ GLenum ToGlPrimitive(MeshBatch::Primitive primitive)
     }
     return GL_TRIANGLES;
 }
-} // namespace
 
 MeshBatch::~MeshBatch()
 {

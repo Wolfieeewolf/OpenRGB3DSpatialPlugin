@@ -37,22 +37,20 @@
 #include <cmath>
 #include <cstring>
 
-namespace
-{
 
-QColor RgbToQColor(RGBColor c)
+static QColor RgbToQColor(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
 }
 
-quint32 MixHash(quint32 h, quint32 v)
+static quint32 MixHash(quint32 h, quint32 v)
 {
     h ^= v;
     h *= 16777619u;
     return h;
 }
 
-quint32 HashFloatBits(quint32 h, float v)
+static quint32 HashFloatBits(quint32 h, float v)
 {
     quint32 bits = 0;
     static_assert(sizeof(bits) == sizeof(v), "float size");
@@ -60,7 +58,7 @@ quint32 HashFloatBits(quint32 h, float v)
     return MixHash(h, bits);
 }
 
-quint32 HashClipLook(const Action::Clip& sample)
+static quint32 HashClipLook(const Action::Clip& sample)
 {
     quint32 h = 2166136261u;
     h = HashFloatBits(h, sample.speed);
@@ -116,7 +114,6 @@ quint32 HashClipLook(const Action::Clip& sample)
     return h;
 }
 
-} // namespace
 
 QString ActionTimelineWidget::makeGpuThumbCacheKey(const Action::Clip& sample,
                                                     const Action::Target& target,
@@ -425,7 +422,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
         }
 
         const QString cache_key = makeGpuThumbCacheKey(sample, pb.view_target, sample_w, n, led_n, xyz);
-        const auto cached = gpu_thumb_cache_.constFind(cache_key);
+        const QHash<QString, QImage>::const_iterator cached = gpu_thumb_cache_.constFind(cache_key);
         if(cached != gpu_thumb_cache_.cend())
         {
             p.setRenderHint(QPainter::SmoothPixmapTransform, false);
@@ -686,16 +683,14 @@ void ActionTimelineWidget::paintClipIntensityCurve(QPainter& p, const QRect& br,
     p.drawPolyline(line);
 }
 
-namespace
-{
-QColor MixColor(const QColor& a, const QColor& b, double t)
+static QColor MixColor(const QColor& a, const QColor& b, double t)
 {
     return QColor((int)std::lround(a.red() + (b.red() - a.red()) * t),
                   (int)std::lround(a.green() + (b.green() - a.green()) * t),
                   (int)std::lround(a.blue() + (b.blue() - a.blue()) * t));
 }
 
-QString FormatRulerTime(int ms, int step_ms)
+static QString FormatRulerTime(int ms, int step_ms)
 {
     const int decimals = step_ms >= 1000 ? 0 : (step_ms % 100 == 0 ? 1 : 2);
     QString text = QString::number(ms / 1000.0, 'f', decimals);
@@ -713,8 +708,7 @@ QString FormatRulerTime(int ms, int step_ms)
     return text + QStringLiteral("s");
 }
 
-const QColor kPlayheadColor(235, 80, 80);
-} // namespace
+static const QColor kPlayheadColor(235, 80, 80);
 
 void ActionTimelineWidget::paintClipVisual(QPainter& p, const QRect& br, const PaintClip& pb, bool selected) const
 {
@@ -844,10 +838,8 @@ void ActionTimelineWidget::paintEvent(QPaintEvent* event)
     p.drawPath(handle.simplified());
 }
 
-namespace
-{
 /** Eye glyph for the live device view button. */
-void PaintEyeButton(QPainter& p, const QRect& r, const QColor& color)
+static void PaintEyeButton(QPainter& p, const QRect& r, const QColor& color)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -868,7 +860,7 @@ void PaintEyeButton(QPainter& p, const QRect& r, const QColor& color)
 }
 
 /** "+N" chip in a clip's top-right corner: N other effects overlap it on a folded row. */
-void PaintStackBadge(QPainter& p, const QRect& r, int others)
+static void PaintStackBadge(QPainter& p, const QRect& r, int others)
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -888,7 +880,7 @@ void PaintStackBadge(QPainter& p, const QRect& r, int others)
 }
 
 /** Motion keys as small diamonds along the bottom of a clip. */
-void PaintMotionKeys(QPainter& p, const QRect& r, const Action::Clip& clip)
+static void PaintMotionKeys(QPainter& p, const QRect& r, const Action::Clip& clip)
 {
     if(r.width() < 6 || r.height() < 6)
     {
@@ -909,7 +901,7 @@ void PaintMotionKeys(QPainter& p, const QRect& r, const Action::Clip& clip)
 }
 
 /** Small outlined gutter button (layer fold / mute / solo); filled when on. */
-void PaintLaneButton(QPainter& p, const QRect& r, const QString& label, bool on, const QColor& on_color,
+static void PaintLaneButton(QPainter& p, const QRect& r, const QString& label, bool on, const QColor& on_color,
                      const QPalette& pal)
 {
     if(r.isEmpty())
@@ -929,7 +921,6 @@ void PaintLaneButton(QPainter& p, const QRect& r, const QString& label, bool on,
     p.drawText(r, Qt::AlignCenter, label);
     p.restore();
 }
-} // namespace
 
 void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
 {

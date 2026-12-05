@@ -47,7 +47,7 @@ void CustomControllerDialog::UpdateGridColors()
             }
 
             std::vector<GridLEDMapping> cell_mappings;
-            const auto cell_it = layer_index.find(GridCellKey(col, row));
+            const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
             if(cell_it != layer_index.end())
             {
                 cell_mappings.reserve(cell_it->second.size());
@@ -172,7 +172,7 @@ void CustomControllerDialog::WarnIfMappingCollisions() const
     }
 
     int collision_cells = 0;
-    for(const auto& entry : cell_counts)
+    for(const std::pair<const std::tuple<int, int, int>, int>& entry : cell_counts)
     {
         if(entry.second > 1)
         {
@@ -190,9 +190,7 @@ void CustomControllerDialog::WarnIfMappingCollisions() const
     }
 }
 
-namespace
-{
-bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& mappings)
+static bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& mappings)
 {
     if(!mappings.empty())
     {
@@ -203,7 +201,6 @@ bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& m
                              QCoreApplication::translate("CustomControllerDialog", "No LEDs to rotate."));
     return true;
 }
-} // namespace
 
 void CustomControllerDialog::rotateGrid90()
 {

@@ -72,11 +72,8 @@ float ClipSweepProgress(const Clip& clip, int local_ms)
     return t;
 }
 
-namespace
-{
-std::mutex g_gpu_anim_mu;
-int g_gpu_anim_ms = -1;
-} // namespace
+static std::mutex g_gpu_anim_mu;
+static int g_gpu_anim_ms = -1;
 
 void SetGpuAnimMs(int anim_ms)
 {
@@ -515,7 +512,7 @@ int UpsertMotionKey(Clip* clip, const MotionKey& key)
     {
         return -1;
     }
-    auto it = std::upper_bound(clip->motion.begin(), clip->motion.end(), k,
+    std::vector<MotionKey>::iterator it = std::upper_bound(clip->motion.begin(), clip->motion.end(), k,
                                [](const MotionKey& a, const MotionKey& b) { return a.at < b.at; });
     it = clip->motion.insert(it, k);
     return (int)(it - clip->motion.begin());

@@ -17,15 +17,13 @@ namespace Action
 {
 namespace builtin_gpu
 {
-namespace
-{
 
-std::mutex g_mu;
-std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-std::string g_loaded_id;
-bool g_ready = false;
+static std::mutex g_mu;
+static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
+static std::string g_loaded_id;
+static bool g_ready = false;
 
-const char* BodyFor(const std::string& id)
+static const char* BodyFor(const std::string& id)
 {
     // Clean-room procedural fields — not ports of any third-party shadertoy/demo.
     if(id == "plasma")
@@ -109,7 +107,6 @@ void volumeMain(out vec4 out_color, vec3 p01)
     return nullptr;
 }
 
-} // namespace
 
 bool Uses(const std::string& effect_id)
 {

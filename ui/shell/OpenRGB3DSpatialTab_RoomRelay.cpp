@@ -75,7 +75,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
 {
     static std::uint64_t s_pass = 0;
     const std::uint64_t pass = ++s_pass;
-    auto& models = RelayModels();
+    std::unordered_map<const SpatialEffect3D*, RelayCacheEntry>& models = RelayModels();
 
     /* Every enabled Emitter + relay layer in the stack, whether or not the stack is playing:
        the Action Editor and triggers can drive the emitters on their own. */
@@ -303,14 +303,14 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
 
         RelayCacheEntry& entry = models[relay];
         entry.last_pass = pass;
-        const auto t0 = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         if(entry.model.Prepare(lights, ray_maps, RoomLight::SharedRayMaps().Signature(), recv_pos, recv_owner,
                                recv_housed, settings, receiver_housing, ambient))
         {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             /* At most one line every 5 s (dragging a device can rebuild every mouse move). */
-            static auto s_last_log = std::chrono::steady_clock::time_point{};
-            const auto log_now = std::chrono::steady_clock::now();
+            static std::chrono::steady_clock::time_point s_last_log = std::chrono::steady_clock::time_point{};
+            const std::chrono::steady_clock::time_point log_now = std::chrono::steady_clock::now();
             if(ms > 20.0 && log_now - s_last_log >= std::chrono::seconds(5))
             {
                 s_last_log = log_now;
@@ -329,7 +329,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         for(size_t i = 0; i < recv_led.size(); ++i)
         {
             /* Receivers follow what the emitters show (their Brightness is already on them). */
-            auto it = out_slot.find(recv_led[i]);
+            std::unordered_map<LEDPosition3D *, size_t>::iterator it = out_slot.find(recv_led[i]);
             if(it == out_slot.end())
             {
                 it = out_slot.emplace(recv_led[i], outs.size()).first;
@@ -343,7 +343,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         }
     }
 
-    for(auto it = models.begin(); it != models.end();)
+    for(std::unordered_map<const SpatialEffect3D *, RelayCacheEntry>::iterator it = models.begin(); it != models.end();)
     {
         it = (it->second.last_pass >= pass) ? std::next(it) : models.erase(it);
     }

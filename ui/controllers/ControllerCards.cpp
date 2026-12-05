@@ -610,7 +610,7 @@ void SpatialControllerCardList::rebuildAvailable(OpenRGB3DSpatialTab* host)
         {
             host->GetSuggestedSpacingForAvailableRgb(keys[i].first, spacing_x, spacing_y, spacing_z);
         }
-        auto* card = new SpatialControllerCardWidget(SpatialControllerCardWidget::Mode::Available,
+        SpatialControllerCardWidget* card = new SpatialControllerCardWidget(SpatialControllerCardWidget::Mode::Available,
                                                      title,
                                                      keys[i],
                                                      show_granularity_controls,
@@ -685,7 +685,7 @@ void SpatialControllerCardList::rebuildInScene(OpenRGB3DSpatialTab* host)
             transform_index = host->ControllerListRowToTransformIndex(row);
         }
 
-        auto* card = new SpatialControllerCardWidget(SpatialControllerCardWidget::Mode::InScene,
+        SpatialControllerCardWidget* card = new SpatialControllerCardWidget(SpatialControllerCardWidget::Mode::InScene,
                                                      host->sceneControllerRowText(row),
                                                      key,
                                                      false,

@@ -89,7 +89,7 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
         return;
     }
 
-    const auto card_mode = (mode == Mode::Available) ? SpatialControllerCardWidget::Mode::Available
+    const SpatialControllerCardWidget::Mode card_mode = (mode == Mode::Available) ? SpatialControllerCardWidget::Mode::Available
                                                      : SpatialControllerCardWidget::Mode::InScene;
     card_list_ = new SpatialControllerCardList(card_mode, holder);
     card_list_->setMinimumHeight(ui->cardListHolder->minimumHeight());

@@ -16,15 +16,12 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
+static void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
 {
     *r = ((rgb >> 16) & 0xFF) / 255.0f;
     *g = ((rgb >> 8) & 0xFF) / 255.0f;
     *b = (rgb & 0xFF) / 255.0f;
 }
-} // namespace
 
 ScenePropPreviewWidget::ScenePropPreviewWidget(QWidget* parent)
     : QOpenGLWidget(parent)

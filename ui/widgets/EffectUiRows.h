@@ -19,12 +19,12 @@ namespace EffectUiRows
 
 inline QWidget* NewEffectPanel(const char* panel_object_name = nullptr)
 {
-    auto* panel = new QWidget();
+    QWidget* panel = new QWidget();
     if(panel_object_name && panel_object_name[0] != '\0')
     {
         panel->setObjectName(panel_object_name);
     }
-    auto* layout = new QVBoxLayout(panel);
+    QVBoxLayout* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     return panel;
@@ -44,7 +44,7 @@ inline EffectCollapsibleSection* AppendCollapsibleSection(QVBoxLayout* layout,
     {
         return nullptr;
     }
-    auto* section = new EffectCollapsibleSection(title, tooltip);
+    EffectCollapsibleSection* section = new EffectCollapsibleSection(title, tooltip);
     section->setExpanded(start_expanded);
     layout->addWidget(section);
     return section;
@@ -68,7 +68,7 @@ inline EffectCheckRow* AppendCheckRow(QVBoxLayout* layout,
     {
         return nullptr;
     }
-    auto* row = new EffectCheckRow();
+    EffectCheckRow* row = new EffectCheckRow();
     row->configure(text, checked, tooltip);
     layout->addWidget(row);
     return row;
@@ -80,7 +80,7 @@ inline EffectInfoLabel* AppendInfoLabel(QVBoxLayout* layout, const QString& text
     {
         return nullptr;
     }
-    auto* row = new EffectInfoLabel();
+    EffectInfoLabel* row = new EffectInfoLabel();
     row->setText(text);
     layout->addWidget(row);
     return row;
@@ -92,7 +92,7 @@ inline EffectLabeledComboRow* AppendComboRow(QVBoxLayout* layout, const QString&
     {
         return nullptr;
     }
-    auto* row = new EffectLabeledComboRow();
+    EffectLabeledComboRow* row = new EffectLabeledComboRow();
     row->setCaptionText(caption);
     layout->addWidget(row);
     return row;
@@ -109,7 +109,7 @@ inline EffectSliderRow* AppendSliderRow(QVBoxLayout* layout,
     {
         return nullptr;
     }
-    auto* row = new EffectSliderRow();
+    EffectSliderRow* row = new EffectSliderRow();
     row->setCaptionText(caption);
     row->configure(min, max, value, tooltip);
     layout->addWidget(row);
@@ -129,7 +129,7 @@ inline EffectDoubleSliderRow* AppendDoubleSliderRow(QVBoxLayout* layout,
     {
         return nullptr;
     }
-    auto* row = new EffectDoubleSliderRow();
+    EffectDoubleSliderRow* row = new EffectDoubleSliderRow();
     row->setCaptionText(caption);
     row->configure(min, max, value, decimals, single_step, tooltip);
     layout->addWidget(row);
@@ -147,7 +147,7 @@ inline EffectLabeledSpinRow* AppendSpinRow(QVBoxLayout* layout,
     {
         return nullptr;
     }
-    auto* row = new EffectLabeledSpinRow();
+    EffectLabeledSpinRow* row = new EffectLabeledSpinRow();
     row->setCaptionText(caption);
     row->configure(min, max, value, tooltip);
     layout->addWidget(row);

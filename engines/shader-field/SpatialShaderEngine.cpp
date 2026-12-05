@@ -26,12 +26,10 @@
 #define GL_RG 0x8227
 #endif
 
-namespace
-{
 
-const char* kVertexShader = FieldFullscreenQuad410::VertexShaderSource();
+static const char* kVertexShader = FieldFullscreenQuad410::VertexShaderSource();
 
-QString BuildFragmentShader(const QString& user_body)
+static QString BuildFragmentShader(const QString& user_body)
 {
     return QStringLiteral(
                "#version 410 core\n"
@@ -51,7 +49,7 @@ QString BuildFragmentShader(const QString& user_body)
 }
 
 /** True UV point eval — spatialMain at uv * u_resolution (same space as atlas). */
-QString BuildPointFragmentShader(const QString& user_body)
+static QString BuildPointFragmentShader(const QString& user_body)
 {
     return QStringLiteral(
                "#version 410 core\n"
@@ -82,7 +80,6 @@ QString BuildPointFragmentShader(const QString& user_body)
                "}\n");
 }
 
-} // namespace
 
 SpatialShaderEngine::SpatialShaderEngine(QObject* parent)
     : QObject(parent)
@@ -148,7 +145,7 @@ void SpatialShaderEngine::stop()
 
 bool SpatialShaderEngine::compilePrograms(const QString& body)
 {
-    auto next = std::make_unique<QOpenGLShaderProgram>();
+    std::unique_ptr<QOpenGLShaderProgram> next = std::make_unique<QOpenGLShaderProgram>();
     if(!next->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader)
        || !next->addShaderFromSourceCode(QOpenGLShader::Fragment, BuildFragmentShader(body).toUtf8())
        || !next->link())
@@ -157,7 +154,7 @@ bool SpatialShaderEngine::compilePrograms(const QString& body)
         return false;
     }
 
-    auto point = std::make_unique<QOpenGLShaderProgram>();
+    std::unique_ptr<QOpenGLShaderProgram> point = std::make_unique<QOpenGLShaderProgram>();
     if(!point->addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader)
        || !point->addShaderFromSourceCode(QOpenGLShader::Fragment, BuildPointFragmentShader(body).toUtf8())
        || !point->link())

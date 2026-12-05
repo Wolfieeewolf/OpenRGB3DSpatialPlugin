@@ -649,18 +649,18 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
         QListWidgetItem* item = new QListWidgetItem();
         QFrame* card = new QFrame();
         PluginUiApplyControllerCardChrome(card, (int)i == current_row);
-        auto* row = new QHBoxLayout(card);
+        QHBoxLayout* row = new QHBoxLayout(card);
         row->setContentsMargins(8, 6, 8, 6);
         row->setSpacing(8);
-        auto* state = new QLabel(enabled_marker, card);
+        QLabel* state = new QLabel(enabled_marker, card);
         PluginUiApplyMutedSecondaryLabel(state);
         state->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-        auto* title = new QLabel(display_name, card);
+        QLabel* title = new QLabel(display_name, card);
         title->setWordWrap(true);
         title->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         title->setMinimumWidth(48);
         title->setToolTip(display_name);
-        auto* volume_unlock = new QCheckBox(tr("Volume"), card);
+        QCheckBox* volume_unlock = new QCheckBox(tr("Volume"), card);
         volume_unlock->setChecked(instance->volume_tools_unlocked);
         volume_unlock->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         volume_unlock->setAccessibleName(tr("Unlock volume gizmo for this layer"));
@@ -857,7 +857,7 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
     QPushButton* direct_stop  = nullptr;
     if(use_direct_transport)
     {
-        auto* transport_row = new EffectTransportRow(effectControlsWidget());
+        EffectTransportRow* transport_row = new EffectTransportRow(effectControlsWidget());
         direct_start = transport_row->startEffectButton();
         direct_stop = transport_row->stopEffectButton();
         effectControlsLayout()->addWidget(transport_row);
@@ -1065,7 +1065,7 @@ void OpenRGB3DSpatialTab::configureScreenMirrorEffectUi(SpatialEffect3D* effect)
         return;
     }
 
-    auto* screen_mirror = dynamic_cast<ScreenMirror*>(effect);
+    ScreenMirror* screen_mirror = dynamic_cast<ScreenMirror*>(effect);
     if(!screen_mirror)
     {
         return;
@@ -1781,7 +1781,7 @@ void OpenRGB3DSpatialTab::saveStackPresetClicked()
     }
 
     std::unique_ptr<StackPreset3D> preset = StackPreset3D::CreateFromStack(preset_name, effect_stack);
-    for(const auto& missing : unavailable_stack_layers_)
+    for(const std::pair<size_t, nlohmann::json>& missing : unavailable_stack_layers_)
     {
         if(std::unique_ptr<EffectInstance3D> kept = EffectInstance3D::FromJson(missing.second))
         {
@@ -1889,11 +1889,8 @@ void OpenRGB3DSpatialTab::deleteStackPresetClicked()
                             QString("Stack preset \"%1\" deleted successfully!").arg(preset_name));
 }
 
-namespace
-{
-constexpr int kEffectProfileVersion = 9;
-constexpr int kMinSupportedEffectProfileVersion = 9;
-}
+static constexpr int kEffectProfileVersion = 9;
+static constexpr int kMinSupportedEffectProfileVersion = 9;
 
 nlohmann::json OpenRGB3DSpatialTab::BuildEffectProfileJson() const
 {
@@ -1910,7 +1907,7 @@ nlohmann::json OpenRGB3DSpatialTab::BuildEffectProfileJson() const
     }
     /* Put layers whose effect is missing back at their saved positions, like OpenRGB keeps
        devices that are not currently connected. */
-    for(const auto& missing : unavailable_stack_layers_)
+    for(const std::pair<size_t, nlohmann::json>& missing : unavailable_stack_layers_)
     {
         const size_t pos = std::min(missing.first, stack_json.size());
         stack_json.insert(stack_json.begin() + (nlohmann::json::difference_type)pos, missing.second);

@@ -48,7 +48,7 @@ inline void AppendSliderHBoxRow(QVBoxLayout* layout,
         return;
     }
 
-    auto* row = new EffectSliderRow();
+    EffectSliderRow* row = new EffectSliderRow();
     row->setCaptionText(label_text);
     row->setValueLabelMinimumWidth(value_label_min_width);
     row->configure(slider_min, slider_max, slider_value, tooltip);
@@ -137,7 +137,7 @@ inline void AppendFrequencyBandRows(QVBoxLayout* layout,
         return;
     }
 
-    auto* low_row = new EffectSliderRow();
+    EffectSliderRow* low_row = new EffectSliderRow();
     low_row->setCaptionText(QStringLiteral("Low Hz:"));
     low_row->setValueLabelMinimumWidth(56);
     low_row->configure(20, 20000, std::clamp(cfg.low_hz, 20, 20000),
@@ -150,7 +150,7 @@ inline void AppendFrequencyBandRows(QVBoxLayout* layout,
         [](int v) { return QStringLiteral("%1 Hz").arg(v); },
         on_changed);
 
-    auto* high_row = new EffectSliderRow();
+    EffectSliderRow* high_row = new EffectSliderRow();
     high_row->setCaptionText(QStringLiteral("High Hz:"));
     high_row->setValueLabelMinimumWidth(56);
     high_row->configure(20, 20000, std::clamp(cfg.high_hz, 20, 20000),

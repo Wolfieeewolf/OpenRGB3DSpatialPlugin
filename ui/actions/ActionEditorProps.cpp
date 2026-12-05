@@ -55,20 +55,17 @@
 #include <utility>
 #include <vector>
 
-namespace
-{
 
-QColor RgbToQColor(RGBColor c)
+static QColor RgbToQColor(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
 }
 
-RGBColor QColorToRgb(const QColor& c)
+static RGBColor QColorToRgb(const QColor& c)
 {
     return ToRGBColor(c.red(), c.green(), c.blue());
 }
 
-} // namespace
 
 void ActionEditorDialog::onToolbarColorClicked(unsigned int rgb)
 {
@@ -134,7 +131,7 @@ void ActionEditorDialog::onCurvePresetApplied(int track_index, int clip_index, c
     {
         return;
     }
-    auto& clips = pack_.tracks[(size_t)track_index].clips;
+    std::vector<Action::Clip>& clips = pack_.tracks[(size_t)track_index].clips;
     if(clip_index < 0 || clip_index >= (int)clips.size())
     {
         return;
@@ -162,7 +159,7 @@ void ActionEditorDialog::onGradientPresetApplied(int track_index, int clip_index
     {
         return;
     }
-    auto& clips = pack_.tracks[(size_t)track_index].clips;
+    std::vector<Action::Clip>& clips = pack_.tracks[(size_t)track_index].clips;
     if(clip_index < 0 || clip_index >= (int)clips.size())
     {
         return;
@@ -526,10 +523,8 @@ void ActionEditorDialog::onResetGradientPreset(const QString& preset_id)
     }
 }
 
-namespace
-{
 
-ActionCatalog::Entry KnobsForSelection(const Action::Clip* clip, QComboBox* type_combo, const filesystem::path& dir)
+static ActionCatalog::Entry KnobsForSelection(const Action::Clip* clip, QComboBox* type_combo, const filesystem::path& dir)
 {
     const QList<ActionCatalog::Entry> entries = ActionCatalog::LoadEntries(dir);
     QString id;
@@ -551,7 +546,6 @@ ActionCatalog::Entry KnobsForSelection(const Action::Clip* clip, QComboBox* type
     return {};
 }
 
-}
 
 void ActionEditorDialog::updatePropVisibility()
 {
@@ -1728,7 +1722,7 @@ void ActionEditorDialog::refreshMotionTable()
         const double values[7] = {k.at * 100.0, k.offset_x, k.offset_y, k.offset_z, k.size * 100.0, k.yaw_deg, k.pitch_deg};
         for(int c = 0; c < 7; ++c)
         {
-            auto* item = new QTableWidgetItem(QString::number(values[c], 'f', (c == 0 || c >= 5) ? 1 : 0));
+            QTableWidgetItem* item = new QTableWidgetItem(QString::number(values[c], 'f', (c == 0 || c >= 5) ? 1 : 0));
             item->setTextAlignment(Qt::AlignCenter);
             motion_table_->setItem(i, c, item);
         }

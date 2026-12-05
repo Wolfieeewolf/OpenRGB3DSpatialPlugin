@@ -12,22 +12,20 @@
 #include <mutex>
 #include <vector>
 
-namespace
-{
-unsigned long long NowMs()
+static unsigned long long NowMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
-std::uint32_t ReadU32(const unsigned char* p)
+static std::uint32_t ReadU32(const unsigned char* p)
 {
     return (std::uint32_t)p[0] | ((std::uint32_t)p[1] << 8) | ((std::uint32_t)p[2] << 16) | ((std::uint32_t)p[3] << 24);
 }
 
 /* Header and sparse LED texels -> (flat, rgba) pairs sorted by flat (for lookups). */
-bool Decode(const unsigned char* data,
+static bool Decode(const unsigned char* data,
             std::size_t size,
             RoomSampleFrameProtocol::FrameHeader& hdr,
             std::vector<std::uint32_t>& flats,
@@ -108,7 +106,6 @@ bool Decode(const unsigned char* data,
     flats.swap(f2);
     rgba.swap(c2);
     return true;
-}
 }
 
 namespace RoomSampleFrameDecoder

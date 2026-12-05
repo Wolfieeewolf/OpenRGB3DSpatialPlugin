@@ -864,7 +864,7 @@ void LEDViewport3D::destroyViewportGlResources()
     display_plane_batch_.Destroy();
     scene_prop_faces_batch_.Destroy();
     scene_prop_edges_batch_.Destroy();
-    for(auto& kv : scene_prop_mesh_gpu_)
+    for(std::pair<const int, ScenePropMeshGpu>& kv : scene_prop_mesh_gpu_)
     {
         if(kv.second.batch)
         {
@@ -930,7 +930,7 @@ void LEDViewport3D::abandonViewportGlHandles()
     display_plane_batch_.Abandon();
     scene_prop_faces_batch_.Abandon();
     scene_prop_edges_batch_.Abandon();
-    for(auto& kv : scene_prop_mesh_gpu_)
+    for(std::pair<const int, ScenePropMeshGpu>& kv : scene_prop_mesh_gpu_)
     {
         if(kv.second.batch)
         {

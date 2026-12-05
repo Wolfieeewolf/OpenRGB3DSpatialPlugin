@@ -86,7 +86,7 @@ std::unordered_map<int, MeshDrawCacheEntry>& MeshDrawCache()
 
 unsigned int CachedScaledMeshVersion(int prop_id)
 {
-    auto it = MeshDrawCache().find(prop_id);
+    std::unordered_map<int, MeshDrawCacheEntry>::iterator it = MeshDrawCache().find(prop_id);
     return it == MeshDrawCache().end() ? 0u : it->second.version;
 }
 
@@ -197,10 +197,10 @@ void LEDViewport3D::DrawSceneProps()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     /* Free the GPU buffers of models no longer in the scene. */
-    for(auto it = scene_prop_mesh_gpu_.begin(); it != scene_prop_mesh_gpu_.end();)
+    for(std::map<int, ScenePropMeshGpu>::iterator it = scene_prop_mesh_gpu_.begin(); it != scene_prop_mesh_gpu_.end();)
     {
         bool alive = false;
-        for(const auto& p : *scene_props_)
+        for(const std::unique_ptr<SceneProp3D>& p : *scene_props_)
         {
             if(p && p->GetId() == it->first && p->GetShape() == ScenePropShape::Mesh)
             {

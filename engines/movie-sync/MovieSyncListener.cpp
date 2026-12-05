@@ -16,16 +16,14 @@
 namespace MovieSync
 {
 
-namespace
-{
-constexpr int kMaxHeaderBytes = 8 * 1024;
-constexpr int kMaxBodyBytes = 64 * 1024;
+static constexpr int kMaxHeaderBytes = 8 * 1024;
+static constexpr int kMaxBodyBytes = 64 * 1024;
 
 /* The started listener, which answers kSdkRequest packets. */
-std::mutex g_started_mutex;
-ScriptListener* g_started = nullptr;
+static std::mutex g_started_mutex;
+static ScriptListener* g_started = nullptr;
 
-const char* statusText(int code)
+static const char* statusText(int code)
 {
     switch(code)
     {
@@ -39,7 +37,6 @@ const char* statusText(int code)
             return "Error";
     }
 }
-} // namespace
 
 ScriptListener::ScriptListener(QObject* parent)
     : QObject(parent)
@@ -323,7 +320,7 @@ unsigned char* ScriptListener::HandleSdkRequest(const unsigned char* data, unsig
 
         /* Run on the listener's thread like an HTTP request; if the listener goes away first,
            Qt drops the call and the broken promise reads as "not running". */
-        auto promise = std::make_shared<std::promise<Answer>>();
+        std::shared_ptr<std::promise<MovieSync::ScriptListener::Answer>> promise = std::make_shared<std::promise<Answer>>();
         std::future<Answer> result = promise->get_future();
         bool posted = false;
         {

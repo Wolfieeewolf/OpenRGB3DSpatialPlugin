@@ -60,10 +60,8 @@ QString FindEffectShaderPath(const QString& id)
     return QString();
 }
 
-namespace
-{
 
-bool IsEffectShaderHeaderKey(const QString& key)
+static bool IsEffectShaderHeaderKey(const QString& key)
 {
     return key == QStringLiteral("name") || key == QStringLiteral("description") || key == QStringLiteral("section")
         || key == QStringLiteral("pattern") || key == QStringLiteral("index") || key == QStringLiteral("palette")
@@ -81,7 +79,6 @@ bool IsEffectShaderHeaderKey(const QString& key)
         || key == QStringLiteral("instances");
 }
 
-} // namespace
 
 QString LoadShaderBodyFromPath(const QString& path)
 {

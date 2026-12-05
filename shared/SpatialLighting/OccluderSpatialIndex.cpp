@@ -7,17 +7,15 @@
 
 namespace SpatialLighting
 {
-namespace
-{
 
-constexpr int kMaxCellsPerAxis = 48;
-constexpr float kMinCellSize = 0.35f;
-constexpr float kMaxCellSize = 12.0f;
+static constexpr int kMaxCellsPerAxis = 48;
+static constexpr float kMinCellSize = 0.35f;
+static constexpr float kMaxCellSize = 12.0f;
 
-thread_local std::vector<uint32_t> g_candidate_stamp;
-thread_local uint32_t g_candidate_generation = 1;
+static thread_local std::vector<uint32_t> g_candidate_stamp;
+static thread_local uint32_t g_candidate_generation = 1;
 
-void MarkCandidate(uint16_t index, std::vector<uint16_t>& out)
+static void MarkCandidate(uint16_t index, std::vector<uint16_t>& out)
 {
     if(g_candidate_stamp.size() <= index)
     {
@@ -30,7 +28,7 @@ void MarkCandidate(uint16_t index, std::vector<uint16_t>& out)
     }
 }
 
-void BumpCandidateGeneration()
+static void BumpCandidateGeneration()
 {
     ++g_candidate_generation;
     if(g_candidate_generation == 0u)
@@ -40,7 +38,6 @@ void BumpCandidateGeneration()
     }
 }
 
-} // namespace
 
 void OccluderSpatialIndex::Clear()
 {

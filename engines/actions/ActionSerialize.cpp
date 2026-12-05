@@ -13,9 +13,7 @@
 
 namespace Action
 {
-namespace
-{
-std::string LoopToString(LoopMode m)
+static std::string LoopToString(LoopMode m)
 {
     switch(m)
     {
@@ -31,7 +29,7 @@ std::string LoopToString(LoopMode m)
     }
 }
 
-bool LoopFromString(const std::string& s, LoopMode* out)
+static bool LoopFromString(const std::string& s, LoopMode* out)
 {
     if(s == "once") { *out = LoopMode::Once; return true; }
     if(s == "forever") { *out = LoopMode::Forever; return true; }
@@ -39,7 +37,7 @@ bool LoopFromString(const std::string& s, LoopMode* out)
     return false;
 }
 
-std::string TargetKindToString(TargetKind k)
+static std::string TargetKindToString(TargetKind k)
 {
     switch(k)
     {
@@ -57,7 +55,7 @@ std::string TargetKindToString(TargetKind k)
     }
 }
 
-bool TargetKindFromString(const std::string& s, TargetKind* out)
+static bool TargetKindFromString(const std::string& s, TargetKind* out)
 {
     if(s == "all") { *out = TargetKind::All; return true; }
     if(s == "device") { *out = TargetKind::Device; return true; }
@@ -67,7 +65,7 @@ bool TargetKindFromString(const std::string& s, TargetKind* out)
     return false;
 }
 
-std::string AxisSpaceToString(AxisSpace s)
+static std::string AxisSpaceToString(AxisSpace s)
 {
     switch(s)
     {
@@ -83,7 +81,7 @@ std::string AxisSpaceToString(AxisSpace s)
     }
 }
 
-bool AxisSpaceFromString(const std::string& s, AxisSpace* out)
+static bool AxisSpaceFromString(const std::string& s, AxisSpace* out)
 {
     if(!out)
     {
@@ -95,7 +93,7 @@ bool AxisSpaceFromString(const std::string& s, AxisSpace* out)
     return false;
 }
 
-std::string PlayBoundsToString(PlayBounds b)
+static std::string PlayBoundsToString(PlayBounds b)
 {
     switch(b)
     {
@@ -110,7 +108,7 @@ std::string PlayBoundsToString(PlayBounds b)
     }
 }
 
-bool PlayBoundsFromString(const std::string& s, PlayBounds* out)
+static bool PlayBoundsFromString(const std::string& s, PlayBounds* out)
 {
     if(!out)
     {
@@ -121,7 +119,7 @@ bool PlayBoundsFromString(const std::string& s, PlayBounds* out)
     return false;
 }
 
-std::string ColorToHex(RGBColor c)
+static std::string ColorToHex(RGBColor c)
 {
     char buf[8];
     std::snprintf(buf, sizeof(buf), "#%02X%02X%02X",
@@ -129,7 +127,7 @@ std::string ColorToHex(RGBColor c)
     return std::string(buf);
 }
 
-bool ColorFromHex(const std::string& s, RGBColor* out)
+static bool ColorFromHex(const std::string& s, RGBColor* out)
 {
     if(!out)
     {
@@ -152,7 +150,7 @@ bool ColorFromHex(const std::string& s, RGBColor* out)
     *out = ToRGBColor((int)((value >> 16) & 0xFF), (int)((value >> 8) & 0xFF), (int)(value & 0xFF));
     return true;
 }
-nlohmann::json GradientToJson(const std::vector<GradientStop>& stops)
+static nlohmann::json GradientToJson(const std::vector<GradientStop>& stops)
 {
     nlohmann::json arr = nlohmann::json::array();
     for(const GradientStop& s : stops)
@@ -165,14 +163,14 @@ nlohmann::json GradientToJson(const std::vector<GradientStop>& stops)
     return arr;
 }
 
-void GradientFromJson(const nlohmann::json& j, std::vector<GradientStop>* out)
+static void GradientFromJson(const nlohmann::json& j, std::vector<GradientStop>* out)
 {
     if(!out || !j.is_array())
     {
         return;
     }
     out->clear();
-    for(const auto& s : j)
+    for(const nlohmann::json& s : j)
     {
         if(!s.is_object())
         {
@@ -190,7 +188,6 @@ void GradientFromJson(const nlohmann::json& j, std::vector<GradientStop>* out)
               [](const GradientStop& a, const GradientStop& b) { return a.pos < b.pos; });
 }
 
-} // namespace
 
 std::string DirectionToString(Direction d)
 {
@@ -525,7 +522,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
 
     if(j.contains("devices") && j["devices"].is_array())
     {
-        for(const auto& d : j["devices"])
+        for(const nlohmann::json& d : j["devices"])
         {
             if(d.is_string())
             {
@@ -540,7 +537,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
 
     if(j.contains("markers") && j["markers"].is_array())
     {
-        for(const auto& mj : j["markers"])
+        for(const nlohmann::json& mj : j["markers"])
         {
             if(pack.markers.size() >= kMaxMarkers)
             {
@@ -571,14 +568,14 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
         return false;
     }
 
-    for(const auto& tj : j["tracks"])
+    for(const nlohmann::json& tj : j["tracks"])
     {
         Track track;
         track.name = tj.value("name", std::string("Track"));
         TargetKind kind = TargetKind::All;
         if(tj.contains("target") && tj["target"].is_object())
         {
-            const auto& target = tj["target"];
+            const nlohmann::json& target = tj["target"];
             if(!TargetKindFromString(target.value("kind", std::string("all")), &kind))
             {
                 if(error)
@@ -596,7 +593,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
             track.target.room_fx = kind == TargetKind::All && target.value("room_fx", false);
             if(target.contains("led_indices") && target["led_indices"].is_array())
             {
-                for(const auto& idx : target["led_indices"])
+                for(const nlohmann::json& idx : target["led_indices"])
                 {
                     if(idx.is_number_integer())
                     {
@@ -608,7 +605,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
 
         if(tj.contains("layers") && tj["layers"].is_array())
         {
-            for(const auto& lj : tj["layers"])
+            for(const nlohmann::json& lj : tj["layers"])
             {
                 if((int)track.layers.size() >= kMaxTrackLayers)
                 {
@@ -641,7 +638,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
             }
             return false;
         }
-        for(const auto& bj : tj["clips"])
+        for(const nlohmann::json& bj : tj["clips"])
         {
             Clip clip;
             const std::string type_name = bj.value("type", std::string("solid"));
@@ -746,7 +743,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
 
             if(bj.contains("intensity_curve") && bj["intensity_curve"].is_array())
             {
-                for(const auto& cj : bj["intensity_curve"])
+                for(const nlohmann::json& cj : bj["intensity_curve"])
                 {
                     CurvePoint cp;
                     cp.pos = std::clamp(cj.value("pos", 0.0f), 0.0f, 1.0f);
@@ -758,7 +755,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
             }
             if(bj.contains("period_curve") && bj["period_curve"].is_array())
             {
-                for(const auto& cj : bj["period_curve"])
+                for(const nlohmann::json& cj : bj["period_curve"])
                 {
                     CurvePoint cp;
                     cp.pos = std::clamp(cj.value("pos", 0.0f), 0.0f, 1.0f);
@@ -770,7 +767,7 @@ bool FromJson(const nlohmann::json& j, Pack* out, std::string* error)
             }
             if(bj.contains("motion") && bj["motion"].is_array())
             {
-                for(const auto& mj : bj["motion"])
+                for(const nlohmann::json& mj : bj["motion"])
                 {
                     if(!mj.is_object() || clip.motion.size() >= kMaxMotionKeys)
                     {
@@ -861,7 +858,7 @@ bool LoadFromFile(const filesystem::path& path, Pack* out, std::string* error)
     if(cacheable)
     {
         std::lock_guard<std::mutex> lock(g_parsed_packs_mu);
-        auto it = g_parsed_packs.find(cache_key);
+        std::unordered_map<std::string, ParsedPackEntry>::iterator it = g_parsed_packs.find(cache_key);
         if(it != g_parsed_packs.end() && it->second.modified == modified && it->second.size == size)
         {
             *out = it->second.pack;

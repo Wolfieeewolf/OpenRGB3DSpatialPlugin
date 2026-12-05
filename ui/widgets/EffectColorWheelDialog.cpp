@@ -34,26 +34,26 @@ EffectColorWheelDialog::EffectColorWheelDialog(QWidget* parent)
     swatch_->setAccessibleName(tr("Current colour swatch"));
     swatch_->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-    auto* credit = new QLabel(tr("Wheel from OpenRGB"), this);
+    QLabel* credit = new QLabel(tr("Wheel from OpenRGB"), this);
     credit->setObjectName(QStringLiteral("mutedSecondaryLabel"));
     PluginUiApplyMutedSecondaryLabel(credit);
 
-    auto* top = new QHBoxLayout;
+    QHBoxLayout* top = new QHBoxLayout;
     top->addWidget(wheel_, 1);
-    auto* side = new QVBoxLayout;
+    QVBoxLayout* side = new QVBoxLayout;
     side->addWidget(swatch_, 0, Qt::AlignLeft);
     side->addWidget(credit, 0, Qt::AlignLeft);
     side->addStretch(1);
     top->addLayout(side);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     buttons->button(QDialogButtonBox::Ok)->setDefault(true);
     buttons->button(QDialogButtonBox::Ok)->setAccessibleName(tr("Accept colour"));
     buttons->button(QDialogButtonBox::Cancel)->setAccessibleName(tr("Cancel colour pick"));
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    auto* root = new QVBoxLayout(this);
+    QVBoxLayout* root = new QVBoxLayout(this);
     root->addLayout(top);
     root->addWidget(buttons);
 

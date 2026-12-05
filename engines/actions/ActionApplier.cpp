@@ -27,10 +27,8 @@
 namespace Action
 {
 
-namespace
-{
 
-std::int64_t SteadyNowMs()
+static std::int64_t SteadyNowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -38,17 +36,17 @@ std::int64_t SteadyNowMs()
 
 /* Frame bookkeeping. A plain ApplyPackFrame is its own frame; inside
    Begin/EndCompositeFrame all packs share one frame (cleared once, flushed once). */
-unsigned int g_frame_id = 0;
-bool g_composite_active = false;
+static unsigned int g_frame_id = 0;
+static bool g_composite_active = false;
 /* One GL context switch for every pack of a composite frame (see FrameScope). */
-std::optional<SpatialOffscreenGlPool::FrameScope> g_composite_gl;
-bool g_composite_force_hw = false;
-std::unordered_set<RGBControllerInterface*> g_composite_touched;
-int g_trail_clock_ms = 0;
+static std::optional<SpatialOffscreenGlPool::FrameScope> g_composite_gl;
+static bool g_composite_force_hw = false;
+static std::unordered_set<RGBControllerInterface*> g_composite_touched;
+static int g_trail_clock_ms = 0;
 
-PostPaintHook g_post_paint_hook;
+static PostPaintHook g_post_paint_hook;
 
-void RunPostPaintHook(std::unordered_set<RGBControllerInterface*>& touched)
+static void RunPostPaintHook(std::unordered_set<RGBControllerInterface*>& touched)
 {
     if(g_post_paint_hook)
     {
@@ -59,7 +57,7 @@ void RunPostPaintHook(std::unordered_set<RGBControllerInterface*>& touched)
 /* The frame goes to each device's sender thread (DeviceLedSender), the same path as the effect
    loop: a busy device never holds up the window thread, unchanged LEDs are skipped, and each
    device is paced by how fast it takes frames. */
-void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched, bool /*force*/)
+static void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched, bool /*force*/)
 {
     for(RGBControllerInterface* c : touched)
     {
@@ -70,7 +68,6 @@ void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched
     }
 }
 
-} // namespace
 
 void SetPostPaintHook(PostPaintHook hook)
 {
@@ -579,7 +576,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                 {
                     std::vector<std::pair<ControllerTransform*, LEDPosition3D*>> ordered;
                     applier_detail::BuildOrderedSequenceLeds(pack, track, transforms, zone_manager, &ordered);
-                    for(const auto& pair : ordered)
+                    for(const std::pair<ControllerTransform*, LEDPosition3D*>& pair : ordered)
                     {
                         if(pair.second)
                         {
@@ -659,7 +656,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                     {
                         std::vector<std::pair<ControllerTransform*, LEDPosition3D*>> filtered;
                         filtered.reserve(ordered.size());
-                        for(const auto& pair : ordered)
+                        for(const std::pair<ControllerTransform*, LEDPosition3D*>& pair : ordered)
                         {
                             int ti = -1;
                             for(int i = 0; i < (int)transforms->size(); ++i)
@@ -694,7 +691,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                         continue;
                     }
                     const std::vector<float>* seq_axes = nullptr;
-                    auto it = seq_map.find(transform);
+                    applier_detail::SeqAxesMap::iterator it = seq_map.find(transform);
                     if(it != seq_map.end())
                     {
                         seq_axes = &it->second;

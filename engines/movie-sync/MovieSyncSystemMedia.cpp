@@ -35,11 +35,9 @@
 namespace MovieSync
 {
 
-namespace
-{
 
 #ifdef _WIN32
-std::int64_t SteadyMs()
+static std::int64_t SteadyMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
@@ -48,7 +46,7 @@ std::int64_t SteadyMs()
 /* Wait at most `ms` for a WinRT call into another app: a hung app must never hang OpenRGB
    (Stop() joins this thread on the UI thread). */
 template<typename Op>
-bool WaitFor(const Op& op, int ms)
+static bool WaitFor(const Op& op, int ms)
 {
     if(op.wait_for(std::chrono::milliseconds(ms)) == winrt::Windows::Foundation::AsyncStatus::Completed)
     {
@@ -64,19 +62,19 @@ bool WaitFor(const Op& op, int ms)
     }
     return false;
 }
-std::string Narrow(const winrt::hstring& s)
+static std::string Narrow(const winrt::hstring& s)
 {
     return winrt::to_string(s);
 }
 
-std::string Lower(std::string s)
+static std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     return s;
 }
 
 /* Which service an app is, from its app ID (e.g. 4DF9E0F8.Netflix_...!Netflix.App). */
-std::string ServiceFromApp(const std::string& app)
+static std::string ServiceFromApp(const std::string& app)
 {
     const std::string a = Lower(app);
     if(a.find("netflix") != std::string::npos)
@@ -146,20 +144,20 @@ std::string ServiceFromApp(const std::string& app)
     return "app:" + app;
 }
 #elif defined(__linux__)
-std::int64_t SteadyMs()
+static std::int64_t SteadyMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
-std::string Lower(std::string s)
+static std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     return s;
 }
 
 /* Which service: an app that names it (a desktop web app), else the player app itself. */
-std::string ServiceFromPlayer(const std::string& bus_name, const std::string& identity, const std::string& title)
+static std::string ServiceFromPlayer(const std::string& bus_name, const std::string& identity, const std::string& title)
 {
     const std::string a = Lower(bus_name + " " + identity);
     if(a.find("netflix") != std::string::npos) return "netflix";
@@ -178,7 +176,7 @@ std::string ServiceFromPlayer(const std::string& bus_name, const std::string& id
 }
 
 /* A D-Bus a{sv} (often wrapped in QDBusArgument) as a QVariantMap. */
-QVariantMap ToMap(const QVariant& v)
+static QVariantMap ToMap(const QVariant& v)
 {
     if(v.canConvert<QDBusArgument>())
     {
@@ -189,13 +187,12 @@ QVariantMap ToMap(const QVariant& v)
     return v.toMap();
 }
 
-QVariant Unwrap(const QVariant& v)
+static QVariant Unwrap(const QVariant& v)
 {
     return v.canConvert<QDBusVariant>() ? v.value<QDBusVariant>().variant() : v;
 }
 #endif
 
-} // namespace
 
 SystemMediaReader::~SystemMediaReader()
 {
@@ -261,7 +258,7 @@ void SystemMediaReader::Run()
         {
             if(!manager)
             {
-                const auto op = GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
+                const winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager> op = GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
                 if(!WaitFor(op, 2000))
                 {
                     throw std::runtime_error("media controls unavailable");
@@ -272,7 +269,7 @@ void SystemMediaReader::Run()
                else the session Windows calls current. */
             GlobalSystemMediaTransportControlsSession pick{nullptr};
             int best = -1;
-            for(const auto& s : manager.GetSessions())
+            for(const GlobalSystemMediaTransportControlsSession& s : manager.GetSessions())
             {
                 const bool playing = s.GetPlaybackInfo().PlaybackStatus()
                                      == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
@@ -292,14 +289,14 @@ void SystemMediaReader::Run()
             bool ok = false;
             if(pick)
             {
-                const auto props_op = pick.TryGetMediaPropertiesAsync();
+                const winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties> props_op = pick.TryGetMediaPropertiesAsync();
                 if(!WaitFor(props_op, 500))
                 {
                     throw std::runtime_error("media app not answering");
                 }
-                const auto props = props_op.GetResults();
-                const auto timeline = pick.GetTimelineProperties();
-                const auto playback = pick.GetPlaybackInfo();
+                const winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties props = props_op.GetResults();
+                const winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties timeline = pick.GetTimelineProperties();
+                const winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo playback = pick.GetPlaybackInfo();
                 st.source = "windows";
                 st.service = ServiceFromApp(Narrow(pick.SourceAppUserModelId()));
                 st.title = Narrow(props.Title());
@@ -319,12 +316,12 @@ void SystemMediaReader::Run()
                 }
                 st.paused = playback.PlaybackStatus()
                             != GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
-                const auto rate = playback.PlaybackRate();
+                const winrt::Windows::Foundation::IReference<double> rate = playback.PlaybackRate();
                 st.rate = rate && rate.Value() > 0.0 ? rate.Value() : 1.0; /* paused apps can report 0 */
                 const double ticks_per_s = 10000000.0;
                 double pos = (double)timeline.Position().count() / ticks_per_s;
                 /* The app reports a position at LastUpdatedTime; count on to now while playing. */
-                const auto updated = timeline.LastUpdatedTime();
+                const winrt::Windows::Foundation::DateTime updated = timeline.LastUpdatedTime();
                 if(!st.paused && updated.time_since_epoch().count() > 0)
                 {
                     const double age = (double)(winrt::clock::now() - updated).count() / ticks_per_s;
@@ -362,18 +359,18 @@ void SystemMediaReader::Run()
                     std::vector<std::uint8_t> bytes;
                     try
                     {
-                        const auto ref = props.Thumbnail();
+                        const winrt::Windows::Storage::Streams::IRandomAccessStreamReference ref = props.Thumbnail();
                         if(ref)
                         {
-                            const auto open_op = ref.OpenReadAsync();
+                            const winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Storage::Streams::IRandomAccessStreamWithContentType> open_op = ref.OpenReadAsync();
                             if(WaitFor(open_op, 1000))
                             {
-                                const auto stream = open_op.GetResults();
+                                const winrt::Windows::Storage::Streams::IRandomAccessStreamWithContentType stream = open_op.GetResults();
                                 const std::uint64_t size = stream.Size();
                                 if(size > 0 && size <= 8u * 1024u * 1024u)
                                 {
                                     winrt::Windows::Storage::Streams::DataReader reader(stream);
-                                    const auto load_op = reader.LoadAsync((std::uint32_t)size);
+                                    const winrt::Windows::Storage::Streams::DataReaderLoadOperation load_op = reader.LoadAsync((std::uint32_t)size);
                                     if(WaitFor(load_op, 1000))
                                     {
                                         bytes.resize(load_op.GetResults());

@@ -18,9 +18,7 @@
 #include <QString>
 #include <algorithm>
 
-namespace
-{
-RGBColor ColorFromHex(const QString& text)
+static RGBColor ColorFromHex(const QString& text)
 {
     bool ok = false;
     const unsigned int rgb = text.toUInt(&ok, 16);
@@ -35,7 +33,7 @@ RGBColor ColorFromHex(const QString& text)
 }
 
 
-FolderVolumeSpec ReadSpec(const QString& path)
+static FolderVolumeSpec ReadSpec(const QString& path)
 {
     FolderVolumeSpec spec;
     spec.shader_id = QFileInfo(path).completeBaseName().toStdString();
@@ -389,7 +387,7 @@ FolderVolumeSpec ReadSpec(const QString& path)
         else if(!spec.patterns.empty())
         {
             bool has_pattern_step = false;
-            for(const auto& step : spec.steps)
+            for(const FolderVolumeSpec::Step& step : spec.steps)
             {
                 if(step.kind == 0)
                 {
@@ -415,7 +413,6 @@ FolderVolumeSpec ReadSpec(const QString& path)
     return spec;
 }
 
-} // namespace
 
 void RegisterFolderVolumeEffects()
 {
@@ -424,7 +421,7 @@ void RegisterFolderVolumeEffects()
         return;
     }
     PluginSettingsPaths::EnsurePluginDataLayout(OpenRGB3DSpatialPlugin::APIPointer);
-    auto* rm = OpenRGB3DSpatialPlugin::APIPointer;
+    OpenRGBPluginAPIInterface* rm = OpenRGB3DSpatialPlugin::APIPointer;
     const filesystem::path scan_roots[] = {
         PluginSettingsPaths::VolumeEffectsDir(rm),
         PluginSettingsPaths::AudioEffectsDir(rm),

@@ -12,10 +12,8 @@
 
 namespace ActionCatalog
 {
-namespace
-{
 
-bool ReadEntry(const filesystem::path& file, const QString& section, Entry* out)
+static bool ReadEntry(const filesystem::path& file, const QString& section, Entry* out)
 {
 #ifdef _WIN32
     QFile handle(QString::fromStdWString(file.wstring()));
@@ -130,7 +128,7 @@ bool ReadEntry(const filesystem::path& file, const QString& section, Entry* out)
     return true;
 }
 
-void ReadJsonFiles(const filesystem::path& dir, const QString& section, QList<Entry>* out)
+static void ReadJsonFiles(const filesystem::path& dir, const QString& section, QList<Entry>* out)
 {
     std::error_code ec;
     if(!filesystem::is_directory(dir, ec))
@@ -161,7 +159,6 @@ void ReadJsonFiles(const filesystem::path& dir, const QString& section, QList<En
     }
 }
 
-} // namespace
 
 QList<Entry> LoadEntries(const filesystem::path& dir)
 {

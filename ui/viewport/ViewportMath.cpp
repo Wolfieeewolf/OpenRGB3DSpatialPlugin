@@ -13,9 +13,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
-ViewportVec3 Normalize(const ViewportVec3& v)
+static ViewportVec3 Normalize(const ViewportVec3& v)
 {
     const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     if(len < 1e-8f)
@@ -25,7 +23,7 @@ ViewportVec3 Normalize(const ViewportVec3& v)
     return {v.x / len, v.y / len, v.z / len};
 }
 
-ViewportVec3 Cross(const ViewportVec3& a, const ViewportVec3& b)
+static ViewportVec3 Cross(const ViewportVec3& a, const ViewportVec3& b)
 {
     return {
         a.y * b.z - a.z * b.y,
@@ -34,11 +32,10 @@ ViewportVec3 Cross(const ViewportVec3& a, const ViewportVec3& b)
     };
 }
 
-float Dot(const ViewportVec3& a, const ViewportVec3& b)
+static float Dot(const ViewportVec3& a, const ViewportVec3& b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
-} // namespace
 
 namespace ViewportMath
 {

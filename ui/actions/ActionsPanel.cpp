@@ -23,9 +23,7 @@
 #include <set>
 #include <system_error>
 
-namespace
-{
-QString PathToQString(const filesystem::path& path)
+static QString PathToQString(const filesystem::path& path)
 {
 #ifdef _WIN32
     return QString::fromStdWString(path.wstring());
@@ -34,7 +32,7 @@ QString PathToQString(const filesystem::path& path)
 #endif
 }
 
-filesystem::path QStringToPath(const QString& s)
+static filesystem::path QStringToPath(const QString& s)
 {
 #ifdef _WIN32
     return filesystem::path(s.toStdWString());
@@ -43,15 +41,15 @@ filesystem::path QStringToPath(const QString& s)
 #endif
 }
 
-bool IsActionFilename(const QString& name)
+static bool IsActionFilename(const QString& name)
 {
     return name.endsWith(QString::fromUtf8(Action::kFileSuffix), Qt::CaseInsensitive);
 }
 
 /** Sentinel for "show every category". */
-constexpr const char* kCategoryAll = "__all__";
+static constexpr const char* kCategoryAll = "__all__";
 
-QString LoopModeLabel(const QString& loop)
+static QString LoopModeLabel(const QString& loop)
 {
     if(loop == QLatin1String("while_active"))
     {
@@ -67,7 +65,6 @@ QString LoopModeLabel(const QString& loop)
     }
     return loop;
 }
-} // namespace
 
 ActionsPanel::ActionsPanel(QWidget* parent)
     : QGroupBox(parent)
@@ -241,7 +238,7 @@ void ActionsPanel::populateList()
     }
 
     const QString filter = selectedCategoryFilter();
-    const auto packs = Action::ListActions(dir);
+    const std::vector<Action::ActionListEntry> packs = Action::ListActions(dir);
     int shown = 0;
     for(const Action::ActionListEntry& entry : packs)
     {
@@ -269,7 +266,7 @@ void ActionsPanel::populateList()
         {
             label = tr("[%1] %2").arg(cat, label);
         }
-        auto* item = new QListWidgetItem(label);
+        QListWidgetItem* item = new QListWidgetItem(label);
         item->setData(Qt::UserRole, PathToQString(entry.path));
         item->setData(Qt::UserRole + 1, QString::fromStdString(entry.id));
         item->setData(Qt::UserRole + 2, cat);
@@ -460,7 +457,7 @@ void ActionsPanel::onImport()
 
         if(QFile::exists(dest_q))
         {
-            const auto reply = QMessageBox::question(
+            const QMessageBox::StandardButton reply = QMessageBox::question(
                 this,
                 QStringLiteral("Replace pack?"),
                 QStringLiteral("%1 is already in that folder.\n\nReplace it?").arg(src_info.fileName()),
@@ -590,7 +587,7 @@ void ActionsPanel::onPreview()
         return;
     }
 
-    const auto controllers = tab_->resource_manager->GetRGBControllers();
+    const std::vector<RGBControllerInterface*> controllers = tab_->resource_manager->GetRGBControllers();
     if(controllers.empty())
     {
         QMessageBox::warning(this, tr("Actions"),

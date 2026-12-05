@@ -49,7 +49,7 @@ std::vector<RawEntry> ReadAll(const filesystem::path& path)
         return entries;
     }
     in.seekg(0, std::ios::end);
-    const auto fsize = in.tellg();
+    const std::streampos fsize = in.tellg();
     in.seekg(0, std::ios::beg);
     if(fsize < 0 || (std::size_t)fsize > Action::kMaxPackJsonBytes)
     {
@@ -229,7 +229,7 @@ std::vector<Entry> Visible(const filesystem::path& path)
         {
             continue;
         }
-        auto found = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) {
+        std::vector<Entry>::iterator found = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) {
             return entry.id == raw.id;
         });
         if(found != entries.end())

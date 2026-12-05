@@ -81,7 +81,7 @@ void OpenRGB3DSpatialTab::rebuildAudioEqSliders(bool persist_settings)
             label_text = fmt_hz(center);
         }
 
-        auto* band_col = new AudioEqBandColumn();
+        AudioEqBandColumn* band_col = new AudioEqBandColumn();
         band_col->setCaptionText(label_text);
         band_col->setCaptionToolTip(QStringLiteral("Band %1: %2–%3 Hz (geometric mean %4 Hz)")
                                       .arg(b + 1)

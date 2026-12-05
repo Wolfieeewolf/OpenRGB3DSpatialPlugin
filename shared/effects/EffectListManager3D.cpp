@@ -27,7 +27,7 @@ void EffectListManager3D::RegisterEffect(const std::string& class_name,
     reg.constructor = std::move(constructor);
     reg.settings_layout = settings_layout;
 
-    const auto existing = effects.find(class_name);
+    const std::map<std::string, EffectRegistration3D>::iterator existing = effects.find(class_name);
     if(existing != effects.end())
     {
         existing->second = reg;
@@ -40,7 +40,7 @@ void EffectListManager3D::RegisterEffect(const std::string& class_name,
 
 SpatialEffect3D* EffectListManager3D::CreateEffect(const std::string& class_name)
 {
-    const auto it = effects.find(class_name);
+    const std::map<std::string, EffectRegistration3D>::iterator it = effects.find(class_name);
     if(it != effects.end())
     {
         return it->second.constructor();
@@ -63,7 +63,7 @@ std::vector<EffectRegistration3D> EffectListManager3D::GetAllEffects() const
     result.reserve(effect_order.size());
     for(const std::string& name : effect_order)
     {
-        const auto it = effects.find(name);
+        const std::map<std::string, EffectRegistration3D>::const_iterator it = effects.find(name);
         if(it != effects.end())
         {
             result.push_back(it->second);
@@ -74,7 +74,7 @@ std::vector<EffectRegistration3D> EffectListManager3D::GetAllEffects() const
 
 EffectRegistration3D EffectListManager3D::GetEffectInfo(const std::string& class_name) const
 {
-    const auto it = effects.find(class_name);
+    const std::map<std::string, EffectRegistration3D>::const_iterator it = effects.find(class_name);
     if(it != effects.end())
     {
         return it->second;
@@ -87,13 +87,13 @@ std::map<std::string, std::vector<EffectRegistration3D>> EffectListManager3D::Ge
     std::map<std::string, std::vector<EffectRegistration3D>> result;
     for(const std::string& name : effect_order)
     {
-        const auto it = effects.find(name);
+        const std::map<std::string, EffectRegistration3D>::const_iterator it = effects.find(name);
         if(it != effects.end())
         {
             result[it->second.category].push_back(it->second);
         }
     }
-    for(auto& entry : result)
+    for(std::pair<const std::string, std::vector<EffectRegistration3D>>& entry : result)
     {
         std::sort(entry.second.begin(), entry.second.end(),
                   [](const EffectRegistration3D& a, const EffectRegistration3D& b) {
@@ -108,7 +108,7 @@ std::vector<std::pair<std::string, std::string>> EffectListManager3D::GetRegiste
     std::map<std::string, std::string> games;
     for(const std::string& name : effect_order)
     {
-        const auto it = effects.find(name);
+        const std::map<std::string, EffectRegistration3D>::const_iterator it = effects.find(name);
         if(it == effects.end())
         {
             continue;
@@ -123,7 +123,7 @@ std::vector<std::pair<std::string, std::string>> EffectListManager3D::GetRegiste
 
     std::vector<std::pair<std::string, std::string>> result;
     result.reserve(games.size());
-    for(const auto& git : games)
+    for(const std::pair<const std::string, std::string>& git : games)
     {
         result.emplace_back(git.first, git.second);
     }

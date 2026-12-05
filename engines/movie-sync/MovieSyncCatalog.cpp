@@ -20,10 +20,8 @@ filesystem::path CatalogFilePath(const filesystem::path& movie_effects_dir)
     return movie_effects_dir / "catalog.json";
 }
 
-namespace
-{
 
-bool ActionRelSafe(const std::string& action_rel)
+static bool ActionRelSafe(const std::string& action_rel)
 {
     if(action_rel.empty())
     {
@@ -44,7 +42,7 @@ bool ActionRelSafe(const std::string& action_rel)
     return true;
 }
 
-bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& candidate)
+static bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& candidate)
 {
     std::error_code ec;
     const filesystem::path root_abs = filesystem::weakly_canonical(root, ec);
@@ -57,8 +55,8 @@ bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& ca
     {
         return false;
     }
-    auto root_it = root_abs.begin();
-    auto cand_it = cand_abs.begin();
+    std::filesystem::path::iterator root_it = root_abs.begin();
+    std::filesystem::path::iterator cand_it = cand_abs.begin();
     for(; root_it != root_abs.end(); ++root_it, ++cand_it)
     {
         if(cand_it == cand_abs.end() || *cand_it != *root_it)
@@ -69,7 +67,6 @@ bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& ca
     return true;
 }
 
-} // namespace
 
 bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string* error)
 {
@@ -129,7 +126,7 @@ bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string
     {
         return true;
     }
-    for(const auto& ej : j["effects"])
+    for(const nlohmann::json& ej : j["effects"])
     {
         if(!ej.is_object())
         {
@@ -164,7 +161,7 @@ void ScanCategoryFolders(const filesystem::path& movie_effects_dir, Catalog* out
     auto sorted_entries = [](const filesystem::path& dir) {
         std::vector<filesystem::directory_entry> entries;
         std::error_code list_ec;
-        for(const auto& entry : filesystem::directory_iterator(dir, list_ec))
+        for(const std::filesystem::directory_entry& entry : filesystem::directory_iterator(dir, list_ec))
         {
             if(list_ec)
             {
@@ -175,7 +172,7 @@ void ScanCategoryFolders(const filesystem::path& movie_effects_dir, Catalog* out
         std::sort(entries.begin(), entries.end());
         return entries;
     };
-    for(const auto& cat_entry : sorted_entries(movie_effects_dir))
+    for(const std::filesystem::directory_entry& cat_entry : sorted_entries(movie_effects_dir))
     {
         if(!cat_entry.is_directory())
         {
@@ -186,7 +183,7 @@ void ScanCategoryFolders(const filesystem::path& movie_effects_dir, Catalog* out
         {
             continue;
         }
-        for(const auto& file_entry : sorted_entries(cat_entry.path()))
+        for(const std::filesystem::directory_entry& file_entry : sorted_entries(cat_entry.path()))
         {
             if(!file_entry.is_regular_file())
             {

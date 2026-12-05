@@ -6,13 +6,11 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-constexpr int kSmoothingDefault = 80;
-constexpr int kDefaultBands = 16;
-constexpr int kDefaultFft = 512;
+static constexpr int kSmoothingDefault = 80;
+static constexpr int kDefaultBands = 16;
+static constexpr int kDefaultFft = 512;
 
-int pctFromDecay(float coeff, float lo, float hi)
+static int pctFromDecay(float coeff, float lo, float hi)
 {
     if(hi <= lo + 1e-6f)
     {
@@ -22,11 +20,10 @@ int pctFromDecay(float coeff, float lo, float hi)
     return static_cast<int>(std::lround(t * 100.0f));
 }
 
-float decayFromPct(int pct, float lo, float hi)
+static float decayFromPct(int pct, float lo, float hi)
 {
     const float t = std::clamp(pct / 100.0f, 0.0f, 1.0f);
     return lo + t * (hi - lo);
-}
 }
 
 float AudioAnalyzerSettings::jsonToGain(const nlohmann::json& v)

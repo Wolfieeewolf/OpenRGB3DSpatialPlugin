@@ -21,21 +21,19 @@ namespace Action
 {
 namespace volume_field
 {
-namespace
-{
 
-std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-filesystem::path g_toolbox_dir;
-std::string g_loaded_shader_id;
-std::unordered_map<std::string, QString> g_shader_body_cache;
-std::mutex g_mu;
-bool g_ready = false;
-float g_ox = 0.5f;
-float g_oy = 0.5f;
-float g_oz = 0.5f;
-float g_size = 1.0f;
+static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
+static filesystem::path g_toolbox_dir;
+static std::string g_loaded_shader_id;
+static std::unordered_map<std::string, QString> g_shader_body_cache;
+static std::mutex g_mu;
+static bool g_ready = false;
+static float g_ox = 0.5f;
+static float g_oy = 0.5f;
+static float g_oz = 0.5f;
+static float g_size = 1.0f;
 
-void RemapSample01(float* nx, float* ny, float* nz)
+static void RemapSample01(float* nx, float* ny, float* nz)
 {
     const float s = std::max(0.05f, g_size);
     *nx = 0.5f + (*nx - g_ox) / s;
@@ -43,7 +41,7 @@ void RemapSample01(float* nx, float* ny, float* nz)
     *nz = 0.5f + (*nz - g_oz) / s;
 }
 
-SpatialVolumeFieldAssist& Assist()
+static SpatialVolumeFieldAssist& Assist()
 {
     if(!g_assist)
     {
@@ -54,7 +52,7 @@ SpatialVolumeFieldAssist& Assist()
     return *g_assist;
 }
 
-bool IsFsHeaderKey(const QString& key)
+static bool IsFsHeaderKey(const QString& key)
 {
     static const char* kKeys[] = {
         "name", "description", "section", "pattern", "index", "palette", "class", "category",
@@ -74,7 +72,7 @@ bool IsFsHeaderKey(const QString& key)
     return false;
 }
 
-QString StripFsHeader(const QString& raw)
+static QString StripFsHeader(const QString& raw)
 {
     QString body;
     const QStringList lines = raw.split(QLatin1Char('\n'));
@@ -105,7 +103,7 @@ QString StripFsHeader(const QString& raw)
     return body;
 }
 
-QString LoadFsFromToolbox(const std::string& shader_id)
+static QString LoadFsFromToolbox(const std::string& shader_id)
 {
     if(g_toolbox_dir.empty() || shader_id.empty())
     {
@@ -117,7 +115,7 @@ QString LoadFsFromToolbox(const std::string& shader_id)
     {
         return QString();
     }
-    for(const auto& entry : filesystem::recursive_directory_iterator(g_toolbox_dir, ec))
+    for(const std::filesystem::directory_entry& entry : filesystem::recursive_directory_iterator(g_toolbox_dir, ec))
     {
         if(ec || !entry.is_regular_file())
         {
@@ -137,13 +135,13 @@ QString LoadFsFromToolbox(const std::string& shader_id)
     return QString();
 }
 
-QString LoadShaderBody(const std::string& shader_id)
+static QString LoadShaderBody(const std::string& shader_id)
 {
     if(shader_id.empty())
     {
         return QString();
     }
-    const auto cached = g_shader_body_cache.find(shader_id);
+    const std::unordered_map<std::string, QString>::iterator cached = g_shader_body_cache.find(shader_id);
     if(cached != g_shader_body_cache.end())
     {
         return cached->second;
@@ -157,7 +155,6 @@ QString LoadShaderBody(const std::string& shader_id)
     return body;
 }
 
-} // namespace
 
 void SetToolboxDirectory(const filesystem::path& dir)
 {

@@ -161,9 +161,7 @@ inline float ApplyMotionToUnit01(float value01, float motion01, float motion_str
     return std::fmod(value01 + motion01 * motion_strength + 1.0f, 1.0f);
 }
 
-namespace
-{
-inline void LoadJsonIntArray3Clamp(const nlohmann::json& settings,
+static inline void LoadJsonIntArray3Clamp(const nlohmann::json& settings,
                                    const char* key,
                                    std::array<int, 3>& out,
                                    int lo,
@@ -181,7 +179,6 @@ inline void LoadJsonIntArray3Clamp(const nlohmann::json& settings,
             out[i] = std::clamp(a[i].get<int>(), lo, hi);
         }
     }
-}
 }
 
 inline void LoadBandTuningJson(const nlohmann::json& settings, int& layout_mode, BandTuningPct& b)

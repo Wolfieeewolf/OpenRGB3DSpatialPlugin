@@ -464,7 +464,7 @@ inline void PluginUiAddSectionBlock(QVBoxLayout* main_layout,
         return;
     }
 
-    auto* section = new EffectCollapsibleSection(title, tip);
+    EffectCollapsibleSection* section = new EffectCollapsibleSection(title, tip);
     section->setExpanded(start_expanded);
     section->setMinimumWidth(0);
     section->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);

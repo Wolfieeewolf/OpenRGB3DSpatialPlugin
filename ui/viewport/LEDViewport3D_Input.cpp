@@ -35,12 +35,10 @@
 #undef far
 #endif
 
-namespace
-{
-constexpr float kRoomTurntableSpinSensitivity = 0.25f;
-constexpr float kViewportClickSlopQtPx = 3.0f;
+static constexpr float kRoomTurntableSpinSensitivity = 0.25f;
+static constexpr float kViewportClickSlopQtPx = 3.0f;
 
-void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const GLint vp[4], int& out_win_x, int& out_win_y)
+static void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const GLint vp[4], int& out_win_x, int& out_win_y)
 {
     const int qw = std::max(1, widget->width());
     const int qh = std::max(1, widget->height());
@@ -53,7 +51,6 @@ void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const
     out_win_y = vp[1] + vp_h - y_from_top;
 }
 
-} // namespace
 
 
 void LEDViewport3D::mousePressEvent(QMouseEvent *event)

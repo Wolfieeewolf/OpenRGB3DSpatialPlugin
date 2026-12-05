@@ -1250,8 +1250,6 @@ bool CompileVolumeAtlasPoint(GlProgram& out, QString* error_log)
     return out.Compile(VolumeAtlasPointVertex(), VolumeAtlasPointFragment(), error_log);
 }
 
-namespace
-{
 /* Each grid point gathers light from every (clustered) LED: soft inverse-square spill
    inside a finite reach, summed in linear light, then tone-mapped back to display colour
    while keeping the hue. Lights texture: (2 + 54) x N RGBA32F, texel 0 = position.xyz,
@@ -1259,7 +1257,7 @@ namespace
    in each of 216 directions (cube faces of 6x6 cells, layout of RoomLight::RayMapDirection).
    A grid point is lit only where the rays towards it got that far: housings and blockers
    cast real shapes and shadows. */
-const char* RealLightPointVertex()
+static const char* RealLightPointVertex()
 {
     return R"GLSL(
 #version 410 core
@@ -1355,7 +1353,7 @@ void main()
 )GLSL";
 }
 
-const char* RealLightPointFragment()
+static const char* RealLightPointFragment()
 {
     return R"GLSL(
 #version 410 core
@@ -1374,7 +1372,6 @@ void main()
 }
 )GLSL";
 }
-} // namespace
 
 bool CompileRealLightPoint(GlProgram& out, QString* error_log)
 {

@@ -20,8 +20,6 @@
 #include <cstring>
 #include <string>
 
-namespace
-{
 static unsigned long long NowMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -107,7 +105,6 @@ static void ApplyHealthStateEvent(GameTelemetryBridge::TelemetrySnapshot& teleme
     telemetry.item_durability_max = (std::max)(1.0f, msg.value("item_durability_max", 1.0f));
 }
 
-}
 
 std::mutex GameTelemetryBridge::stats_mutex;
 GameTelemetryBridge::Stats GameTelemetryBridge::stats;

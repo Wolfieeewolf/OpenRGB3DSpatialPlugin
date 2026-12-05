@@ -14,19 +14,19 @@ void TriggerSourceRegistry::BuildForPlatform()
     sources_.clear();
     manual_ = nullptr;
 
-    auto manual = std::make_unique<ManualTriggerSource>();
+    std::unique_ptr<Trigger::ManualTriggerSource> manual = std::make_unique<ManualTriggerSource>();
     manual_ = manual.get();
     sources_.push_back(std::move(manual));
 
-    if(auto win = TryCreateWindowsTriggerSource())
+    if(std::unique_ptr<EventSource> win = TryCreateWindowsTriggerSource())
     {
         sources_.push_back(std::move(win));
     }
-    if(auto linux_src = TryCreateLinuxTriggerSource())
+    if(std::unique_ptr<EventSource> linux_src = TryCreateLinuxTriggerSource())
     {
         sources_.push_back(std::move(linux_src));
     }
-    if(auto mac = TryCreateMacTriggerSource())
+    if(std::unique_ptr<EventSource> mac = TryCreateMacTriggerSource())
     {
         sources_.push_back(std::move(mac));
     }
@@ -34,7 +34,7 @@ void TriggerSourceRegistry::BuildForPlatform()
 
 void TriggerSourceRegistry::SetListener(EventSignalFn fn)
 {
-    for(auto& src : sources_)
+    for(std::unique_ptr<EventSource>& src : sources_)
     {
         if(src)
         {
@@ -45,7 +45,7 @@ void TriggerSourceRegistry::SetListener(EventSignalFn fn)
 
 void TriggerSourceRegistry::StartAll()
 {
-    for(auto& src : sources_)
+    for(std::unique_ptr<EventSource>& src : sources_)
     {
         if(src)
         {
@@ -56,7 +56,7 @@ void TriggerSourceRegistry::StartAll()
 
 void TriggerSourceRegistry::StopAll()
 {
-    for(auto& src : sources_)
+    for(std::unique_ptr<EventSource>& src : sources_)
     {
         if(src)
         {
@@ -67,7 +67,7 @@ void TriggerSourceRegistry::StopAll()
 
 EventSource* TriggerSourceRegistry::Find(const std::string& source_id) const
 {
-    for(const auto& src : sources_)
+    for(const std::unique_ptr<EventSource>& src : sources_)
     {
         if(src && source_id == src->id())
         {

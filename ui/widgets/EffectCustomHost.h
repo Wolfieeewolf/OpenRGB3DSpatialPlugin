@@ -13,7 +13,7 @@ public:
     explicit EffectCustomHost(QWidget* parent = nullptr)
         : QWidget(parent)
     {
-        auto* layout = new QVBoxLayout(this);
+        QVBoxLayout* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(2);
     }

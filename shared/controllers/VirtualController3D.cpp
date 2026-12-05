@@ -9,12 +9,10 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace
-{
-constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";
-constexpr int         kCustomControllerVersion = 1;
+static constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";
+static constexpr int         kCustomControllerVersion = 1;
 
-void ValidateCustomControllerDocument(const json& j)
+static void ValidateCustomControllerDocument(const json& j)
 {
     if(j.value("format", std::string()) != kCustomControllerFormat)
     {
@@ -62,7 +60,7 @@ void ValidateCustomControllerDocument(const json& j)
     }
 }
 
-std::string TrimCopy(const std::string& text)
+static std::string TrimCopy(const std::string& text)
 {
     size_t start = 0;
     while(start < text.size() && std::isspace(static_cast<unsigned char>(text[start])))
@@ -77,7 +75,7 @@ std::string TrimCopy(const std::string& text)
     return text.substr(start, end - start);
 }
 
-bool StartsWithInsensitive(const std::string& haystack, const std::string& prefix)
+static bool StartsWithInsensitive(const std::string& haystack, const std::string& prefix)
 {
     if(prefix.empty() || haystack.size() < prefix.size())
     {
@@ -94,7 +92,7 @@ bool StartsWithInsensitive(const std::string& haystack, const std::string& prefi
     return true;
 }
 
-std::string DeviceTypeToPresetCategory(device_type type)
+static std::string DeviceTypeToPresetCategory(device_type type)
 {
     switch(type)
     {
@@ -146,7 +144,7 @@ std::string DeviceTypeToPresetCategory(device_type type)
     return slug;
 }
 
-std::string InferPresetModel(RGBControllerInterface* controller)
+static std::string InferPresetModel(RGBControllerInterface* controller)
 {
     if(!controller)
     {
@@ -178,7 +176,7 @@ std::string InferPresetModel(RGBControllerInterface* controller)
     return name;
 }
 
-RGBControllerInterface* PrimaryMappedController(const std::vector<GridLEDMapping>& mappings)
+static RGBControllerInterface* PrimaryMappedController(const std::vector<GridLEDMapping>& mappings)
 {
     RGBControllerInterface* primary = nullptr;
     for(const GridLEDMapping& mapping : mappings)
@@ -197,7 +195,6 @@ RGBControllerInterface* PrimaryMappedController(const std::vector<GridLEDMapping
         }
     }
     return primary;
-}
 }
 
 VirtualController3D::VirtualController3D(const std::string& name,
@@ -827,7 +824,7 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
 
     const int leds_per_cluster = (j["leds_per_cluster"].get<int>() > 1) ? 3 : 1;
 
-    auto controller = std::make_unique<VirtualController3D>(name,
+    std::unique_ptr<VirtualController3D> controller = std::make_unique<VirtualController3D>(name,
                                                width,
                                                height,
                                                depth,

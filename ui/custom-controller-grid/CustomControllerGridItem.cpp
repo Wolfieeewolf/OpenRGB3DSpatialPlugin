@@ -168,9 +168,7 @@ void CustomControllerGridItem::SetRowHeightsMm(const QVector<float>& heights_mm)
     EnsureSizeArrays();
     update();
 }
-namespace
-{
-bool CellVisualEqual(const CustomControllerGridCellVisual& a, const CustomControllerGridCellVisual& b)
+static bool CellVisualEqual(const CustomControllerGridCellVisual& a, const CustomControllerGridCellVisual& b)
 {
     return a.fill == b.fill
            && a.text == b.text
@@ -181,7 +179,7 @@ bool CellVisualEqual(const CustomControllerGridCellVisual& a, const CustomContro
            && a.is_empty == b.is_empty;
 }
 
-bool CellVisualsEqual(const QVector<CustomControllerGridCellVisual>& a,
+static bool CellVisualsEqual(const QVector<CustomControllerGridCellVisual>& a,
                       const QVector<CustomControllerGridCellVisual>& b)
 {
     if(a.size() != b.size())
@@ -197,7 +195,6 @@ bool CellVisualsEqual(const QVector<CustomControllerGridCellVisual>& a,
     }
     return true;
 }
-} // namespace
 void CustomControllerGridItem::SetCells(const QVector<CustomControllerGridCellVisual>& cells)
 {
     if(CellVisualsEqual(cells_, cells))

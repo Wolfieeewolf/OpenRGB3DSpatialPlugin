@@ -36,11 +36,9 @@
 #include <filesystem>
 #include <thread>
 
-namespace
+static QDoubleSpinBox* MakeMmSpin(QWidget* parent)
 {
-QDoubleSpinBox* MakeMmSpin(QWidget* parent)
-{
-    auto* spin = new QDoubleSpinBox(parent);
+    QDoubleSpinBox* spin = new QDoubleSpinBox(parent);
     spin->setRange(1.0, 20000.0);
     spin->setDecimals(0);
     spin->setSuffix(QStringLiteral(" mm"));
@@ -48,7 +46,7 @@ QDoubleSpinBox* MakeMmSpin(QWidget* parent)
     return spin;
 }
 
-const char* FaceLabel(ScenePropFace face)
+static const char* FaceLabel(ScenePropFace face)
 {
     switch(face)
     {
@@ -63,7 +61,7 @@ const char* FaceLabel(ScenePropFace face)
     }
 }
 
-QString UniqueMeshFileName(const filesystem::path& dir, const QString& base_name)
+static QString UniqueMeshFileName(const filesystem::path& dir, const QString& base_name)
 {
     QString candidate = base_name;
     int n = 1;
@@ -77,7 +75,6 @@ QString UniqueMeshFileName(const filesystem::path& dir, const QString& base_name
     }
     return candidate;
 }
-} // namespace
 
 ScenePropDialog::ScenePropDialog(QWidget* parent)
     : QDialog(parent)
@@ -89,15 +86,15 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     preview_ = new ScenePropPreviewWidget(this);
     preview_->setFixedSize(220, 180);
 
-    auto* preview_frame = new QFrame(this);
+    QFrame* preview_frame = new QFrame(this);
     preview_frame->setFrameShape(QFrame::StyledPanel);
     preview_frame->setFrameShadow(QFrame::Sunken);
     preview_frame->setFixedSize(224, 184);
-    auto* preview_frame_layout = new QVBoxLayout(preview_frame);
+    QVBoxLayout* preview_frame_layout = new QVBoxLayout(preview_frame);
     preview_frame_layout->setContentsMargins(2, 2, 2, 2);
     preview_frame_layout->addWidget(preview_);
 
-    auto* preview_hint = new QLabel(tr("Drag to orbit · scroll to zoom"), this);
+    QLabel* preview_hint = new QLabel(tr("Drag to orbit · scroll to zoom"), this);
     preview_hint->setAlignment(Qt::AlignCenter);
     preview_hint->setStyleSheet(QStringLiteral("color: palette(mid);"));
 
@@ -105,7 +102,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     status_label_->setWordWrap(true);
     status_label_->setStyleSheet(QStringLiteral("color: palette(mid);"));
 
-    auto* preview_column = new QVBoxLayout();
+    QVBoxLayout* preview_column = new QVBoxLayout();
     preview_column->setSpacing(4);
     preview_column->addWidget(preview_frame, 0, Qt::AlignTop | Qt::AlignHCenter);
     preview_column->addWidget(preview_hint);
@@ -133,16 +130,16 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     mesh_body_label_ = new QLabel(tr("Body mode"), this);
 
     mesh_panel_ = new QWidget(this);
-    auto* mesh_layout = new QVBoxLayout(mesh_panel_);
+    QVBoxLayout* mesh_layout = new QVBoxLayout(mesh_panel_);
     mesh_layout->setContentsMargins(0, 0, 0, 0);
     mesh_layout->addWidget(mesh_path_label_);
     mesh_layout->addWidget(import_mesh_button_);
-    auto* mesh_body_row = new QHBoxLayout();
+    QHBoxLayout* mesh_body_row = new QHBoxLayout();
     mesh_body_row->addWidget(mesh_body_label_);
     mesh_body_row->addWidget(mesh_body_combo_, 1);
     mesh_layout->addLayout(mesh_body_row);
 
-    auto* form = new QFormLayout();
+    QFormLayout* form = new QFormLayout();
     AlignFormCaptions(form);
     form->addRow(tr("Shape"), shape_combo_);
     form->addRow(tr("Name"), name_edit_);
@@ -155,12 +152,12 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     ApplyRightAlignedCaption(glass_color_label_);
 
     faces_box_ = new QGroupBox(tr("Faces"), this);
-    auto* faces_form = new QFormLayout(faces_box_);
+    QFormLayout* faces_form = new QFormLayout(faces_box_);
     AlignFormCaptions(faces_form);
     set_all_combo_ = makeFaceCombo();
-    auto* set_all_btn = new QPushButton(tr("Apply to all"), faces_box_);
-    auto* set_all_row = new QWidget(faces_box_);
-    auto* set_all_layout = new QHBoxLayout(set_all_row);
+    QPushButton* set_all_btn = new QPushButton(tr("Apply to all"), faces_box_);
+    QWidget* set_all_row = new QWidget(faces_box_);
+    QHBoxLayout* set_all_layout = new QHBoxLayout(set_all_row);
     set_all_layout->setContentsMargins(0, 0, 0, 0);
     set_all_layout->addWidget(set_all_combo_, 1);
     set_all_layout->addWidget(set_all_btn);
@@ -171,20 +168,20 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
         faces_form->addRow(tr(FaceLabel((ScenePropFace)i)), face_combos_[i]);
     }
 
-    auto* controls = new QWidget(this);
-    auto* controls_layout = new QVBoxLayout(controls);
+    QWidget* controls = new QWidget(this);
+    QVBoxLayout* controls_layout = new QVBoxLayout(controls);
     controls_layout->setContentsMargins(0, 0, 0, 0);
     controls_layout->addLayout(form);
     controls_layout->addWidget(faces_box_);
     controls_layout->addStretch(1);
     controls->setMinimumWidth(300);
 
-    auto* body = new QHBoxLayout();
+    QHBoxLayout* body = new QHBoxLayout();
     body->setSpacing(12);
     body->addLayout(preview_column, 0);
     body->addWidget(controls, 1);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(color_button_, &QPushButton::clicked, this, &ScenePropDialog::onPickSolidColor);
@@ -205,7 +202,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
         connect(face_combos_[i], QOverload<int>::of(&QComboBox::currentIndexChanged), this, refresh);
     }
 
-    auto* layout = new QVBoxLayout(this);
+    QVBoxLayout* layout = new QVBoxLayout(this);
     layout->addLayout(body, 1);
     layout->addWidget(buttons);
 
@@ -217,7 +214,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
 
 QComboBox* ScenePropDialog::makeFaceCombo()
 {
-    auto* combo = new QComboBox(this);
+    QComboBox* combo = new QComboBox(this);
     combo->addItem(tr("Solid"), (int)ScenePropFaceKind::Solid);
     combo->addItem(tr("Glass"), (int)ScenePropFaceKind::Glass);
     combo->addItem(tr("Blocker"), (int)ScenePropFaceKind::Blocker);

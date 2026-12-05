@@ -29,7 +29,7 @@
 
 EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
 {
-    auto* layout = new QVBoxLayout(this);
+    QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
 
@@ -121,7 +121,7 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(zone_hint_);
 
     emitters_group_ = new QGroupBox(tr("Emitters"));
-    auto* emitters_outer = new QVBoxLayout(emitters_group_);
+    QVBoxLayout* emitters_outer = new QVBoxLayout(emitters_group_);
     emitters_outer->setContentsMargins(0, 0, 0, 0);
     emitters_scroll_ = new QScrollArea(emitters_group_);
     emitters_scroll_->setWidgetResizable(true);
@@ -140,7 +140,7 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(emitters_group_);
 
     receivers_group_ = new QGroupBox(tr("Receivers"));
-    auto* receivers_outer = new QVBoxLayout(receivers_group_);
+    QVBoxLayout* receivers_outer = new QVBoxLayout(receivers_group_);
     receivers_outer->setContentsMargins(0, 0, 0, 0);
     receivers_scroll_ = new QScrollArea(receivers_group_);
     receivers_scroll_->setWidgetResizable(true);
@@ -235,7 +235,7 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
 
     if(devices.empty())
     {
-        auto* empty_label = new QLabel(tr("No devices in the 3D scene."));
+        QLabel* empty_label = new QLabel(tr("No devices in the 3D scene."));
         PluginUiApplyMutedSecondaryLabel(empty_label);
         empty_label->setWordWrap(true);
         layout->addWidget(empty_label);
@@ -264,7 +264,7 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
             enabled = !is_emitter;
         }
 
-        auto* card = new RoomOutputDeviceCard(device.second);
+        RoomOutputDeviceCard* card = new RoomOutputDeviceCard(device.second);
         card->setAdded(added);
         card->setInteractionEnabled(enabled);
         connect(card, &RoomOutputDeviceCard::actionToggled, this, [this, ctrl_idx, emitter_role](bool on) {
@@ -281,7 +281,7 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
             {
                 if(bound_receivers_->empty() && !on)
                 {
-                    const auto* transforms = SpatialLightingSceneProvider::instance()->controllers();
+                    const std::vector<std::unique_ptr<ControllerTransform>>* transforms = SpatialLightingSceneProvider::instance()->controllers();
                     if(transforms)
                     {
                         for(size_t j = 0; j < transforms->size(); ++j)
@@ -333,7 +333,7 @@ void EffectRoomOutputPanel::rebuildControllerLists()
     clearLayout(emitters_layout_);
     clearLayout(receivers_layout_);
 
-    const auto* transforms = SpatialLightingSceneProvider::instance()->controllers();
+    const std::vector<std::unique_ptr<ControllerTransform>>* transforms = SpatialLightingSceneProvider::instance()->controllers();
     if(!transforms || !bound_effect_)
     {
         return;

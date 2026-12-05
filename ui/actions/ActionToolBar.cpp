@@ -146,7 +146,7 @@ protected:
         }
         /* Close the menus first so the timeline under them can take the drop. */
         closeMenus();
-        auto* drag = new QDrag(this);
+        QDrag* drag = new QDrag(this);
         drag->setMimeData(data);
         if(!icon_.isNull())
         {
@@ -226,8 +226,8 @@ private:
 MenuItemRow* AddRow(QMenu* menu, const QIcon& icon, const QSize& icon_size, const QString& text,
                     const QString& tooltip)
 {
-    auto* action = new QWidgetAction(menu);
-    auto* row = new MenuItemRow(icon, icon_size, text, menu);
+    QWidgetAction* action = new QWidgetAction(menu);
+    MenuItemRow* row = new MenuItemRow(icon, icon_size, text, menu);
     row->setToolTip(tooltip);
     action->setDefaultWidget(row);
     action->setText(text);
@@ -387,7 +387,7 @@ ActionToolBar::ActionToolBar(const filesystem::path& user_gradients_path,
 
 QToolButton* ActionToolBar::addMenuButton(const QString& text, const QString& tooltip, QMenu* menu)
 {
-    auto* button = new QToolButton(this);
+    QToolButton* button = new QToolButton(this);
     button->setText(text);
     button->setToolTip(tooltip);
     button->setAccessibleName(text);
@@ -404,7 +404,7 @@ QToolButton* ActionToolBar::addMenuButton(const QString& text, const QString& to
 
 void ActionToolBar::buildUi()
 {
-    auto* row = new QHBoxLayout(this);
+    QHBoxLayout* row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(6);
 
@@ -463,7 +463,7 @@ void ActionToolBar::fillEffectsMenu()
 void ActionToolBar::fillColorsMenu()
 {
     colors_menu_->clear();
-    auto swatches = std::make_shared<QVector<Swatch>>(LoadSwatches(user_colors_path_));
+    std::shared_ptr<QList<Swatch>> swatches = std::make_shared<QVector<Swatch>>(LoadSwatches(user_colors_path_));
     const filesystem::path path = user_colors_path_;
     for(int i = 0; i < swatches->size(); ++i)
     {

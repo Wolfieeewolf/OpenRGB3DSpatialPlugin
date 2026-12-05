@@ -14,9 +14,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace
-{
-    SpatialLayerCore::SamplePoint MakeCompassPaletteSamplePoint(const GridContext3D& grid,
+    static SpatialLayerCore::SamplePoint MakeCompassPaletteSamplePoint(const GridContext3D& grid,
                                                                   const SpatialLayerCore::MapperSettings& map,
                                                                   const SpatialLayerCore::SamplePoint& sp)
     {
@@ -42,7 +40,6 @@ namespace
         o.origin_y = grid.min_y + y_norm_center * room_h;
         return o;
     }
-}
 
 bool SpatialEffect3D::EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const
 {
@@ -171,7 +168,7 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
                                                     const AudioReactiveColorParams& p) const
 {
     const float gradient_pos = std::clamp(p.gradient_pos01, 0.0f, 1.0f);
-    auto mode = static_cast<AudioPulseColorMode>(cfg.pulse_color_mode);
+    AudioPulseColorMode mode = static_cast<AudioPulseColorMode>(cfg.pulse_color_mode);
 
     if(GetRainbowMode()
        && mode != AudioPulseColorMode::PerBeatCycle
@@ -386,9 +383,7 @@ unsigned int SpatialEffect3D::CombineMediaSampling(unsigned int local_detail_per
     return (unsigned int)std::clamp((int)((l * g + 50u) / 100u), 0, 100);
 }
 
-namespace
-{
-void FillCompassSpinFromPreset(int preset, int out_spin[3])
+static void FillCompassSpinFromPreset(int preset, int out_spin[3])
 {
     static const int kSpins[4][3] = {
         {1, 1, 1},
@@ -403,7 +398,6 @@ void FillCompassSpinFromPreset(int preset, int out_spin[3])
     }
 }
 
-} // namespace
 
 void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridContext3D& grid, unsigned int resolution_pct)
 {

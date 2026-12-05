@@ -58,7 +58,7 @@ void Gather(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
     m.Word(out.quads.size());
     for(const SpatialLighting::OccluderQuad& q : out.quads)
     {
-        for(const auto& c : q.corners)
+        for(const SpatialLighting::Vec3& c : q.corners)
         {
             m.F(c.x);
             m.F(c.y);

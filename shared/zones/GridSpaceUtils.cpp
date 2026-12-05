@@ -6,10 +6,8 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace
-{
 
-    GridBounds ComputeBoundsInternal(const ManualRoomSettings& settings,
+    static GridBounds ComputeBoundsInternal(const ManualRoomSettings& settings,
                                      float grid_scale_mm,
                                      const std::vector<std::unique_ptr<ControllerTransform>>& transforms)
     {
@@ -96,7 +94,6 @@ namespace
 
         return bounds;
     }
-}
 
 float SafeGridScaleMm(float grid_scale_mm)
 {

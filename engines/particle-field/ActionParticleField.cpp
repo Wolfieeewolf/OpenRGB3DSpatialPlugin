@@ -18,26 +18,24 @@ namespace Action
 {
 namespace particle_field
 {
-namespace
-{
 
-std::mutex g_mu;
-std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-bool g_ready = false;
-bool g_shader_loaded = false;
-float g_last_time = -1.0f;
-float g_ox = 0.5f;
-float g_oy = 0.5f;
-float g_oz = 0.5f;
-float g_size = 1.0f;
-std::string g_gpu_mode;
+static std::mutex g_mu;
+static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
+static bool g_ready = false;
+static bool g_shader_loaded = false;
+static float g_last_time = -1.0f;
+static float g_ox = 0.5f;
+static float g_oy = 0.5f;
+static float g_oz = 0.5f;
+static float g_size = 1.0f;
+static std::string g_gpu_mode;
 
 /*
  * Multi-pass particle bodies (LED-room / cube language):
  * + fat kernels that hit sparse devices, hot heads / cool tails, clear motion
  * - thin misses, orange mush, sync blink, progress-wrap flashes, linger after once
  */
-const char* kBurstBody = R"GLSL(
+static const char* kBurstBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     int n = int(u_params[6] + 0.5);
@@ -84,7 +82,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-const char* kRainBody = R"GLSL(
+static const char* kRainBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     int n = int(u_params[6] + 0.5);
@@ -131,7 +129,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-const char* kFirefliesBody = R"GLSL(
+static const char* kFirefliesBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     int n = int(u_params[6] + 0.5);
@@ -170,7 +168,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-const char* kMeteorBody = R"GLSL(
+static const char* kMeteorBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     int n = int(u_params[6] + 0.5);
@@ -215,7 +213,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-const char* kEmbersBody = R"GLSL(
+static const char* kEmbersBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     int n = int(u_params[6] + 0.5);
@@ -256,7 +254,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
  * Procedural flock: sub-swarm centers wander; agents orbit locally with
  * velocity streaks. Closed-form (no persistent sim) — sparse-LED friendly.
  */
-const char* kSwarmBody = R"GLSL(
+static const char* kSwarmBody = R"GLSL(
 float hash11(float n) { return fract(sin(n) * 43758.5453123); }
 void volumeMain(out vec4 out_color, vec3 p01)
 {
@@ -327,7 +325,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-bool PrepareGpu(const Clip& clip,
+static bool PrepareGpu(const Clip& clip,
                 float progress,
                 int anim_ms,
                 const std::string& mode,
@@ -401,7 +399,7 @@ bool PrepareGpu(const Clip& clip,
     return g_assist->prepareProgram(render_sequence ? render_sequence : 1, time_sec, params, 8);
 }
 
-bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
+static bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
 {
     if(!g_ready || !g_assist || !g_assist->isAvailable() || !xyz01 || !out_rgb || count <= 0)
     {
@@ -417,7 +415,6 @@ bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
     return g_assist->evaluateAtPoints(clamped.data(), count, out_rgb);
 }
 
-} // namespace
 
 void Reset()
 {

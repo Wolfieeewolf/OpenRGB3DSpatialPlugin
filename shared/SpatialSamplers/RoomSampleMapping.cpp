@@ -9,9 +9,7 @@
 
 namespace RoomSampleMapping
 {
-namespace
-{
-float SampleChannel(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
+static float SampleChannel(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
                            int ix,
                            int iy,
                            int iz,
@@ -29,7 +27,7 @@ float SampleChannel(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
                                                 * (std::size_t)rs.size_z)
                                                + (std::size_t)iz);
     const std::vector<std::uint32_t>& flats = *rs.texel_flats;
-    const auto it = std::lower_bound(flats.begin(), flats.end(), flat);
+    const std::vector<std::uint32_t>::const_iterator it = std::lower_bound(flats.begin(), flats.end(), flat);
     if(it == flats.end() || *it != flat)
     {
         return 0.0f; /* not an LED texel */
@@ -38,7 +36,7 @@ float SampleChannel(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
     return bi < rs.rgba->size() ? (float)(*rs.rgba)[bi] / 255.0f : 0.0f;
 }
 
-RGBColor PackRgb(float r, float g, float b, float a, bool& out_valid)
+static RGBColor PackRgb(float r, float g, float b, float a, bool& out_valid)
 {
     out_valid = false;
     if(a <= 0.02f)
@@ -54,7 +52,7 @@ RGBColor PackRgb(float r, float g, float b, float a, bool& out_valid)
 }
 
 /** Nearest cubemap texel — matches LED-mapped fill (no bilinear flash at high face sizes). */
-RGBColor NearestFaceSample(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
+static RGBColor NearestFaceSample(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
                                   int face,
                                   float u,
                                   float v,
@@ -123,7 +121,7 @@ RGBColor NearestFaceSample(const GameTelemetryBridge::RoomSampleFrameChannel& rs
     return (RGBColor)0;
 }
 
-RGBColor CubemapSample(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
+static RGBColor CubemapSample(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
                               float grid_x,
                               float grid_y,
                               float grid_z,
@@ -158,7 +156,6 @@ RGBColor CubemapSample(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
     float v = 0.0f;
     RoomSampleFrameProtocol::DirectionToCubemapUv(dx, dy, dz, face, u, v);
     return NearestFaceSample(rs, face, u, v, out_valid);
-}
 }
 
 RGBColor SampleAtRoomGrid(const GameTelemetryBridge::TelemetrySnapshot& telemetry,

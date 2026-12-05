@@ -18,11 +18,9 @@ static unsigned int g_layout_revision = 1;
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
-constexpr unsigned int MATRIX_MAP_NA = kMatrixMapUnused;
-constexpr unsigned int DEVICE_VIEW_MAX_COLS = 20;
-constexpr float ZONE_STACK_PAD = 1.0f;
+static constexpr unsigned int MATRIX_MAP_NA = kMatrixMapUnused;
+static constexpr unsigned int DEVICE_VIEW_MAX_COLS = 20;
+static constexpr float ZONE_STACK_PAD = 1.0f;
 
 static LEDPosition3D MakeLedPosition(RGBControllerInterface* controller, unsigned int zone_idx, unsigned int led_idx, float x, float y, float z)
 {
@@ -187,7 +185,6 @@ static void AppendHeuristicBucketZone(
         fallback_global_idx++;
     }
 }
-} // namespace
 
 std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBControllerInterface* controller,
                                                                        int grid_x,

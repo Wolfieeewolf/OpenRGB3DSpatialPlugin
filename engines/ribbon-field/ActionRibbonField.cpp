@@ -18,22 +18,20 @@ namespace Action
 {
 namespace ribbon_field
 {
-namespace
-{
 
-std::mutex g_mu;
-std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-bool g_ready = false;
-bool g_shader_loaded = false;
-float g_last_time = -1.0f;
-float g_ox = 0.5f;
-float g_oy = 0.5f;
-float g_oz = 0.5f;
-float g_size = 1.0f;
-std::string g_gpu_mode;
+static std::mutex g_mu;
+static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
+static bool g_ready = false;
+static bool g_shader_loaded = false;
+static float g_last_time = -1.0f;
+static float g_ox = 0.5f;
+static float g_oy = 0.5f;
+static float g_oz = 0.5f;
+static float g_size = 1.0f;
+static std::string g_gpu_mode;
 
 /* Sweep: primary beam + faint dual ghost planes (laser / wipe feel). */
-const char* kSweepBody = R"GLSL(
+static const char* kSweepBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     vec3 origin = vec3(u_params[1], u_params[2], u_params[3]);
@@ -70,7 +68,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 
 /* Sample nearest point on a polyline segment list driven by caller-supplied endpoints. */
 /* Arc: three parallel neon tubes + traveling accent beads (sparse-LED friendly). */
-const char* kArcBody = R"GLSL(
+static const char* kArcBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     vec3 origin = vec3(u_params[1], u_params[2], u_params[3]);
@@ -143,7 +141,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 )GLSL";
 
 /* Dual helix tubes + accent beads. */
-const char* kHelixBody = R"GLSL(
+static const char* kHelixBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     vec3 origin = vec3(u_params[1], u_params[2], u_params[3]);
@@ -214,7 +212,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 )GLSL";
 
 /* Loose multi-cable bundle — more tubes, cooler cyan/magenta accents. */
-const char* kCablesBody = R"GLSL(
+static const char* kCablesBody = R"GLSL(
 void volumeMain(out vec4 out_color, vec3 p01)
 {
     vec3 origin = vec3(u_params[1], u_params[2], u_params[3]);
@@ -280,7 +278,7 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-bool PrepareGpu(const Clip& clip,
+static bool PrepareGpu(const Clip& clip,
                 float progress,
                 int anim_ms,
                 const std::string& mode,
@@ -338,7 +336,7 @@ bool PrepareGpu(const Clip& clip,
     return g_assist->prepareProgram(render_sequence ? render_sequence : 1, time_sec, params, 8);
 }
 
-bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
+static bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
 {
     if(!g_ready || !g_assist || !g_assist->isAvailable() || !xyz01 || !out_rgb || count <= 0)
     {
@@ -354,7 +352,6 @@ bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
     return g_assist->evaluateAtPoints(clamped.data(), count, out_rgb);
 }
 
-} // namespace
 
 void Reset()
 {

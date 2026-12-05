@@ -25,15 +25,12 @@
 #include <cmath>
 #include <functional>
 
-namespace
-{
 
-bool TargetsEqual(const Action::Target& a, const Action::Target& b)
+static bool TargetsEqual(const Action::Target& a, const Action::Target& b)
 {
     return Action::TargetEquals(a, b);
 }
 
-} // namespace
 
 ActionTimelineWidget::ActionTimelineWidget(QWidget* parent)
     : QWidget(parent)
@@ -580,7 +577,7 @@ void ActionTimelineWidget::addMarkerAt(int ms)
     }
     Action::Marker marker;
     marker.ms = ms;
-    auto it = std::upper_bound(pack_->markers.begin(), pack_->markers.end(), marker,
+    std::vector<Action::Marker>::iterator it = std::upper_bound(pack_->markers.begin(), pack_->markers.end(), marker,
                                [](const Action::Marker& a, const Action::Marker& b) { return a.ms < b.ms; });
     pack_->markers.insert(it, marker);
     requestContentRepaint();
@@ -820,7 +817,7 @@ int ActionTimelineWidget::rowAtY(int y) const
     {
         return n;
     }
-    const auto it = std::upper_bound(row_tops_.begin(), row_tops_.end(), rel);
+    const QList<int>::const_iterator it = std::upper_bound(row_tops_.begin(), row_tops_.end(), rel);
     return std::max(0, (int)(it - row_tops_.begin()) - 1);
 }
 
@@ -1033,7 +1030,7 @@ void ActionTimelineWidget::openDeviceView(int row)
         existing->activateWindow();
         return;
     }
-    auto* view = new ActionDeviceViewWindow(r.target, r.label, transforms_, zone_manager_, window());
+    ActionDeviceViewWindow* view = new ActionDeviceViewWindow(r.target, r.label, transforms_, zone_manager_, window());
     device_views_.insert(key, view);
     view->show();
 }
@@ -1129,7 +1126,7 @@ Action::Clip* ActionTimelineWidget::mutableClip(int track, int clip)
     {
         return nullptr;
     }
-    auto& clips = pack_->tracks[(size_t)track].clips;
+    std::vector<Action::Clip>& clips = pack_->tracks[(size_t)track].clips;
     if(clip < 0 || clip >= (int)clips.size())
     {
         return nullptr;

@@ -303,17 +303,17 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
     ui->objectTypeCombo->addItem(tr("Scene Prop"));
 
     scene_props_page_ = new QWidget(ui->contentStack);
-    auto* layout = new QVBoxLayout(scene_props_page_);
+    QVBoxLayout* layout = new QVBoxLayout(scene_props_page_);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
-    auto* title = new QLabel(tr("Scene Props:"), scene_props_page_);
+    QLabel* title = new QLabel(tr("Scene Props:"), scene_props_page_);
     QFont bold = title->font();
     bold.setBold(true);
     title->setFont(bold);
     layout->addWidget(title);
 
-    auto* subtitle = new EffectInfoLabel(scene_props_page_);
+    EffectInfoLabel* subtitle = new EffectInfoLabel(scene_props_page_);
     subtitle->setText(tr(
         "Non-RGB meshes and shapes for the room (decor / blockers). "
         "Create one here, then add it to the 3D view from Available Controllers. "
@@ -331,7 +331,7 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
     scene_props_empty_label_->label()->setWordWrap(true);
     layout->addWidget(scene_props_empty_label_);
 
-    auto* help = new EffectInfoLabel(scene_props_page_);
+    EffectInfoLabel* help = new EffectInfoLabel(scene_props_page_);
     help->setText(tr(
         "Select a scene prop in the 3D view or list to position it with the Scene object tab and gizmo. "
         "Edit opens mesh / colour / face settings."));
@@ -341,8 +341,8 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
     create_scene_prop_button_ = new QPushButton(tr("Create New Scene Prop"), scene_props_page_);
     layout->addWidget(create_scene_prop_button_);
 
-    auto* row = new QWidget(scene_props_page_);
-    auto* row_layout = new QHBoxLayout(row);
+    QWidget* row = new QWidget(scene_props_page_);
+    QHBoxLayout* row_layout = new QHBoxLayout(row);
     row_layout->setContentsMargins(0, 0, 0, 0);
     edit_scene_prop_button_ = new QPushButton(tr("Edit"), row);
     remove_scene_prop_button_ = new QPushButton(tr("Delete"), row);

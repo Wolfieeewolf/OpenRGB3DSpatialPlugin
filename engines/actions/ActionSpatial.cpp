@@ -505,10 +505,7 @@ std::vector<std::string> CollectPackOriginRefs(const Pack& pack)
     return names;
 }
 
-namespace
-{
-ClipOrigin01 g_active_origin;
-}
+static ClipOrigin01 g_active_origin;
 
 void SetActiveClipOrigin01(const ClipOrigin01& origin)
 {

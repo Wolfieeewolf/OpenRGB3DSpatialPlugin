@@ -17,10 +17,8 @@
 namespace PluginTheme
 {
 
-namespace
-{
 /* Icons are drawn on a 24-unit grid, then scaled: line icons with round caps and joins. */
-void DrawIcon(QPainter& p, Icon icon, const QColor& color)
+static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
 {
     QPen pen(color, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     p.setPen(pen);
@@ -186,7 +184,7 @@ void DrawIcon(QPainter& p, Icon icon, const QColor& color)
     }
 }
 
-QPixmap RenderIcon(Icon icon, const QColor& color, int size)
+static QPixmap RenderIcon(Icon icon, const QColor& color, int size)
 {
     const qreal dpr = qGuiApp && qGuiApp->primaryScreen() ? qGuiApp->primaryScreen()->devicePixelRatio() : 1.0;
     QPixmap pm(QSize(size, size) * dpr);
@@ -198,7 +196,6 @@ QPixmap RenderIcon(Icon icon, const QColor& color, int size)
     DrawIcon(p, icon, color);
     return pm;
 }
-} // namespace
 
 bool IsDark(const QPalette& palette)
 {
@@ -233,7 +230,7 @@ QIcon MakeIcon(Icon icon, const QPalette& palette, int size)
 
 QToolButton* MakeToolButton(Icon icon, const QString& tooltip, QWidget* parent, bool checkable)
 {
-    auto* button = new QToolButton(parent);
+    QToolButton* button = new QToolButton(parent);
     button->setIcon(MakeIcon(icon, parent ? parent->palette() : QPalette()));
     button->setIconSize(QSize(18, 18));
     button->setToolTip(tooltip);

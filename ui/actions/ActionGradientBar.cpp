@@ -16,20 +16,17 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 
-QColor ToQc(RGBColor c)
+static QColor ToQc(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
 }
 
-RGBColor FromQc(const QColor& c)
+static RGBColor FromQc(const QColor& c)
 {
     return ToRGBColor(c.red(), c.green(), c.blue());
 }
 
-} // namespace
 
 ActionGradientBar::ActionGradientBar(QWidget* parent)
     : QWidget(parent)

@@ -126,7 +126,7 @@ void EffectSliderRow::adoptExistingSpin(QSpinBox* spin)
         return;
     }
 
-    auto* spin_row = qobject_cast<QHBoxLayout*>(ui->spinRow);
+    QHBoxLayout* spin_row = qobject_cast<QHBoxLayout*>(ui->spinRow);
     if(!spin_row)
     {
         return;
@@ -443,7 +443,7 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
         return;
     }
 
-    auto* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
+    QVBoxLayout* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
     if(!col)
     {
         return;
@@ -483,7 +483,7 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
         return;
     }
 
-    auto* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
+    QVBoxLayout* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
     if(!col)
     {
         return;

@@ -32,7 +32,7 @@ public:
 
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            auto it = cache_.find(absolute_path);
+            std::unordered_map<std::string, MeshImport::TriangleMesh>::iterator it = cache_.find(absolute_path);
             if(it != cache_.end())
             {
                 return &it->second;
@@ -51,9 +51,9 @@ public:
         }
 
         std::lock_guard<std::mutex> lock(mutex_);
-        auto [it, inserted] = cache_.emplace(absolute_path, std::move(mesh));
-        (void)inserted;
-        return &it->second;
+        std::pair<std::unordered_map<std::string, MeshImport::TriangleMesh>::iterator, bool> inserted =
+            cache_.emplace(absolute_path, std::move(mesh));
+        return &inserted.first->second;
     }
 
     void Put(const std::string& absolute_path, MeshImport::TriangleMesh mesh)

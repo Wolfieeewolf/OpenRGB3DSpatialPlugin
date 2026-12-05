@@ -275,7 +275,7 @@ struct Parser
 
     int varIndex(const std::string& name)
     {
-        auto it = vars.find(name);
+        std::unordered_map<std::string, int>::iterator it = vars.find(name);
         if(it != vars.end())
         {
             return it->second;
@@ -1799,7 +1799,7 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
             {
                 continue;
             }
-            const auto colon = trimmed.find(':');
+            const size_t colon = trimmed.find(':');
             if(colon == std::string::npos)
             {
                 header = false;
@@ -1949,12 +1949,12 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
 
 const Program* FindProgram(const std::string& id)
 {
-    auto it = g_programs.find(id);
+    std::unordered_map<std::string, Program>::iterator it = g_programs.find(id);
     if(it != g_programs.end())
     {
         return &it->second;
     }
-    auto alias = g_alias.find(id);
+    std::unordered_map<std::string, std::string>::iterator alias = g_alias.find(id);
     if(alias == g_alias.end())
     {
         return nullptr;
@@ -1972,7 +1972,7 @@ void ScanDir(const filesystem::path& dir, const std::string& section, int depth)
     }
     /* Sorted: directory order is arbitrary on Linux, and a later duplicate wins. */
     std::vector<filesystem::directory_entry> entries;
-    for(const auto& entry : filesystem::directory_iterator(dir, ec))
+    for(const std::filesystem::directory_entry& entry : filesystem::directory_iterator(dir, ec))
     {
         if(ec)
         {
@@ -1981,7 +1981,7 @@ void ScanDir(const filesystem::path& dir, const std::string& section, int depth)
         entries.push_back(entry);
     }
     std::sort(entries.begin(), entries.end());
-    for(const auto& entry : entries)
+    for(const std::filesystem::directory_entry& entry : entries)
     {
         if(entry.is_directory())
         {

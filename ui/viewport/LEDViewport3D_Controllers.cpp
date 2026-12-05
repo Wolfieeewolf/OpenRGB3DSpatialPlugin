@@ -17,9 +17,7 @@ using MeshGeometry::AppendAxisAlignedBoxFaces;
 using MeshGeometry::AppendAxisAlignedBoxEdges;
 using MeshGeometry::AppendControllerIndicatorSphere;
 
-namespace
-{
-void ExpandBoundsForBlockerCell(Vector3D& min_bounds,
+static void ExpandBoundsForBlockerCell(Vector3D& min_bounds,
                                 Vector3D& max_bounds,
                                 float x0,
                                 float y0,
@@ -54,18 +52,17 @@ void ExpandBoundsForBlockerCell(Vector3D& min_bounds,
     }
 }
 
-bool TryGetViewportGlobalLedIndex(RGBControllerInterface* controller,
+static bool TryGetViewportGlobalLedIndex(RGBControllerInterface* controller,
                                   unsigned int zone_idx,
                                   unsigned int led_idx,
                                   unsigned int* global_led_idx)
 {
     return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_led_idx);
 }
-} // namespace
 
 void LEDViewport3D::releaseControllerDrawCache(bool gl_alive)
 {
-    for(auto& kv : controller_draw_cache_)
+    for(std::pair<const ControllerTransform* const, ControllerDrawCache>& kv : controller_draw_cache_)
     {
         for(std::unique_ptr<MeshBatch>* batch : {&kv.second.faces, &kv.second.edges, &kv.second.indicator, &kv.second.leds})
         {
@@ -189,7 +186,7 @@ void LEDViewport3D::DrawControllers()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     /* Free the caches of devices that are gone. */
-    for(auto it = controller_draw_cache_.begin(); it != controller_draw_cache_.end();)
+    for(std::map<const ControllerTransform *, ControllerDrawCache>::iterator it = controller_draw_cache_.begin(); it != controller_draw_cache_.end();)
     {
         bool alive = false;
         for(const std::unique_ptr<ControllerTransform>& t : *controller_transforms)
