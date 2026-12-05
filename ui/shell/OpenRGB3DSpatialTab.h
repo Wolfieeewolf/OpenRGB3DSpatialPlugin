@@ -240,7 +240,6 @@ private slots:
     void viewportEffectVolumeChanged(int stack_index);
     void stackEffectTypeChanged(int index);
     void stackEffectZoneChanged(int index);
-    void stackEffectBlendChanged(int index);
 
     void saveStackPresetClicked();
     void loadStackPresetClicked();
@@ -368,6 +367,7 @@ private:
 
     void UpdateEffectStackList();
     QString BlendModeName(BlendMode mode) const;
+    QString BlendModeToolTip(BlendMode mode) const;
     /** Header of the selected layer's card: icon, name, source, blend and status chip. */
     void RefreshLayerCard();
     /** Rebuilds the card's tabs from the tiles the effect shows (PluginCardSection::tab()),
@@ -599,8 +599,6 @@ private:
     QWidget*                    layer_content_ = nullptr;   /* effect controls + audio input */
     QString                     layer_tab_choice_;
     QTimer*                     card_style_timer_ = nullptr;
-    QComboBox*                  stack_effect_blend_combo = nullptr;
-    QWidget*                    stack_blend_container = nullptr;
 
     std::vector<std::unique_ptr<EffectInstance3D>> effect_stack;
     int next_effect_instance_id = 1;

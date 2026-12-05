@@ -50,6 +50,7 @@ private:
     QToolButton* presets_ = nullptr;
     QMenu* presets_menu_ = nullptr;
     QPushButton* add_layer_ = nullptr;
+    QPushButton* remove_layer_ = nullptr;
 };
 
 #endif

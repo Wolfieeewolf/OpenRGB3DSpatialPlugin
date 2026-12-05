@@ -39,6 +39,7 @@ enum class Icon
     Tap,
     Loop,
     Add,
+    Remove,
     Eye,
     EyeOff,
     Grip,

@@ -7,7 +7,6 @@
 #include "PluginCardSection.h"
 #include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
-#include "EffectStackBlendRow.h"
 #include "EffectListManager3D.h"
 #include "ZoneGrid3D.h"
 #include "ScreenMirror.h"
@@ -214,7 +213,6 @@ void OpenRGB3DSpatialTab::effectStackItemDoubleClicked(QListWidgetItem*)
 
 QString OpenRGB3DSpatialTab::BlendModeName(BlendMode mode) const
 {
-    /* Same names as EffectStackBlendRow; that combo only exists while a layer is selected. */
     switch(mode)
     {
         case BlendMode::NO_BLEND: return tr("No Blend");
@@ -224,6 +222,22 @@ QString OpenRGB3DSpatialTab::BlendModeName(BlendMode mode) const
         case BlendMode::SCREEN:   return tr("Screen");
         case BlendMode::MAX:      return tr("Max");
         case BlendMode::MIN:      return tr("Min");
+    }
+    return QString();
+}
+
+QString OpenRGB3DSpatialTab::BlendModeToolTip(BlendMode mode) const
+{
+    switch(mode)
+    {
+        case BlendMode::NO_BLEND: return tr("Uses only this layer's color at this step (ignores the composite below it). "
+                                            "Earlier layers have no effect after a No Blend layer; order matters.");
+        case BlendMode::REPLACE:  return tr("Replaces the composite below with this layer's colors (this layer wins).");
+        case BlendMode::ADD:      return tr("Adds colors together (brightens)");
+        case BlendMode::MULTIPLY: return tr("Multiplies colors (darkens)");
+        case BlendMode::SCREEN:   return tr("Screen blend (brightens without overexposure)");
+        case BlendMode::MAX:      return tr("Takes the brightest channel from previous effects");
+        case BlendMode::MIN:      return tr("Takes the darkest channel from previous effects");
     }
     return QString();
 }
@@ -424,20 +438,21 @@ void OpenRGB3DSpatialTab::effectStackEyeClicked(int row)
 
 void OpenRGB3DSpatialTab::effectStackBlendClicked(int row, const QPoint& global_pos)
 {
-    if(!effectStackList() || !stack_effect_blend_combo || row < 0 || row >= (int)effect_stack.size())
+    if(!effectStackList() || row < 0 || row >= (int)effect_stack.size())
     {
         return;
     }
     QMenu menu(effectStackList());
     menu.setToolTipsVisible(true);
-    const int current = (int)effect_stack[(size_t)row]->blend_mode;
-    for(int i = 0; i < stack_effect_blend_combo->count(); i++)
+    const BlendMode current = effect_stack[(size_t)row]->blend_mode;
+    for(BlendMode mode : {BlendMode::NO_BLEND, BlendMode::REPLACE, BlendMode::ADD, BlendMode::MULTIPLY,
+                          BlendMode::SCREEN, BlendMode::MAX, BlendMode::MIN})
     {
-        QAction* act = menu.addAction(stack_effect_blend_combo->itemText(i));
-        act->setData(stack_effect_blend_combo->itemData(i));
-        act->setToolTip(stack_effect_blend_combo->itemData(i, Qt::ToolTipRole).toString());
+        QAction* act = menu.addAction(BlendModeName(mode));
+        act->setData((int)mode);
+        act->setToolTip(BlendModeToolTip(mode));
         act->setCheckable(true);
-        act->setChecked(stack_effect_blend_combo->itemData(i).toInt() == current);
+        act->setChecked(mode == current);
     }
     QAction* chosen = menu.exec(global_pos);
     if(!chosen || row >= (int)effect_stack.size())
@@ -446,11 +461,6 @@ void OpenRGB3DSpatialTab::effectStackBlendClicked(int row, const QPoint& global_
     }
     effect_stack[(size_t)row]->blend_mode = (BlendMode)chosen->data().toInt();
     const int selected = effectStackList()->currentRow();
-    if(selected == row)
-    {
-        QSignalBlocker blocker(stack_effect_blend_combo);
-        stack_effect_blend_combo->setCurrentIndex(stack_effect_blend_combo->findData(chosen->data()));
-    }
     UpdateEffectStackList();
     if(selected >= 0)
     {
@@ -559,10 +569,6 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
         {
             stackEffectZoneCombo()->setEnabled(false);
         }
-        if(stack_effect_blend_combo)
-        {
-            stack_effect_blend_combo->setEnabled(false);
-        }
         if(effectZoneCombo())
         {
             effectZoneCombo()->setEnabled(false);
@@ -616,10 +622,6 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
     {
         stackEffectZoneCombo()->setEnabled(true);
     }
-    if(stack_effect_blend_combo)
-    {
-        stack_effect_blend_combo->setEnabled(true);
-    }
     if(effectZoneCombo())
     {
         effectZoneCombo()->setEnabled(true);
@@ -634,7 +636,6 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
 
     QSignalBlocker type_blocker(stackEffectTypeCombo() ? stackEffectTypeCombo() : nullptr);
     QSignalBlocker zone_blocker(stackEffectZoneCombo() ? stackEffectZoneCombo() : nullptr);
-    QSignalBlocker blend_blocker(stack_effect_blend_combo ? stack_effect_blend_combo : nullptr);
 
     if(stackEffectTypeCombo())
     {
@@ -668,19 +669,6 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
         else
         {
             stackEffectZoneCombo()->setCurrentIndex(0);
-        }
-    }
-
-    if(stack_effect_blend_combo)
-    {
-        int blend_index = stack_effect_blend_combo->findData((int)instance->blend_mode);
-        if(blend_index >= 0)
-        {
-            stack_effect_blend_combo->setCurrentIndex(blend_index);
-        }
-        else
-        {
-            stack_effect_blend_combo->setCurrentIndex(0);
         }
     }
 
@@ -935,25 +923,6 @@ void OpenRGB3DSpatialTab::stackEffectZoneChanged(int)
     SetLayoutDirty();
 }
 
-void OpenRGB3DSpatialTab::stackEffectBlendChanged(int)
-{
-    if(!stack_effect_blend_combo || !effectStackList())
-    {
-        return;
-    }
-    int current_row = effectStackList()->currentRow();
-    if(current_row < 0 || current_row >= (int)effect_stack.size())
-    {
-        return;
-    }
-
-    EffectInstance3D* instance = effect_stack[current_row].get();
-    instance->blend_mode = (BlendMode)stack_effect_blend_combo->currentData().toInt();
-
-    UpdateEffectStackList();
-    SetLayoutDirty();
-}
-
 void OpenRGB3DSpatialTab::UpdateEffectStackList()
 {
     /* Game listeners run only while a game (Minecraft) layer is in the stack. */
@@ -1050,8 +1019,6 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
         }
         delete layout_item;
     }
-    stack_effect_blend_combo = nullptr;
-    stack_blend_container = nullptr;
     delete layer_quick_controls_.data();
 
     if(!instance)
@@ -1450,28 +1417,8 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
                 stack_settings_updating = false;
             });
 
-    stack_blend_container = new EffectStackBlendRow(effectControlsWidget());
-    stack_effect_blend_combo = static_cast<EffectStackBlendRow*>(stack_blend_container)->blendCombo();
-    connect(stack_effect_blend_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &OpenRGB3DSpatialTab::stackEffectBlendChanged);
-
-    effectControlsLayout()->addWidget(stack_blend_container);
-    /* The blend is set from the layer row's badge (and its right-click menu); this combo only feeds
-       that menu, so the row stays out of the card. */
-    stack_blend_container->hide();
-
     effectControlsWidget()->updateGeometry();
     effectControlsWidget()->update();
-
-    int current_blend_index = stack_effect_blend_combo->findData((int)instance->blend_mode);
-    if(current_blend_index < 0)
-    {
-        current_blend_index = 0;
-    }
-    {
-        QSignalBlocker block(*stack_effect_blend_combo);
-        stack_effect_blend_combo->setCurrentIndex(current_blend_index);
-    }
 
     UpdateEffectStackRowSelectorVisibility();
     SyncStackRoomOutputPanel();

@@ -73,9 +73,21 @@ EffectStackPanel::EffectStackPanel(QWidget* parent)
     list->setMaximumHeight(QWIDGETSIZE_MAX);
     ui->activeStackLayout->setStretch(ui->activeStackLayout->indexOf(list), 1);
 
+    /* + Add layer and − (remove the selected layer), under the list. Double-click and drag in the
+       library, Delete and the right-click menu do the same. */
     add_layer_ = new QPushButton(PluginTheme::MakeIcon(PluginTheme::Icon::Add, palette(), 16), tr("Add layer"), this);
     add_layer_->setToolTip(tr("Pick an effect from the library and add it as a new layer"));
-    ui->activeStackLayout->insertWidget(ui->activeStackLayout->indexOf(list) + 1, add_layer_);
+    remove_layer_ = new QPushButton(PluginTheme::MakeIcon(PluginTheme::Icon::Remove, palette(), 16), QString(), this);
+    remove_layer_->setToolTip(tr("Remove the selected layer (Delete)"));
+    remove_layer_->setAccessibleName(tr("Remove layer"));
+    remove_layer_->setEnabled(false);
+    QHBoxLayout* add_remove = new QHBoxLayout();
+    add_remove->setContentsMargins(0, 0, 0, 0);
+    add_remove->setSpacing(4);
+    add_remove->addWidget(add_layer_, 1);
+    add_remove->addWidget(remove_layer_, 0);
+    ui->activeStackLayout->insertLayout(ui->activeStackLayout->indexOf(list) + 1, add_remove);
+    connect(list, &QListWidget::currentRowChanged, remove_layer_, [this](int row) { remove_layer_->setEnabled(row >= 0); });
 
     if(ui->activeBottomSpacer)
     {
@@ -138,6 +150,7 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->startAllButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::startAllEffectsClicked);
     connect(ui->stopAllButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::stopAllEffectsClicked);
     connect(add_layer_, &QPushButton::clicked, tab, [tab, this]() { tab->showEffectLibraryPicker(add_layer_); });
+    connect(remove_layer_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::removeEffectFromStackClicked);
     connect(presets_menu_, &QMenu::aboutToShow, this, &EffectStackPanel::rebuildPresetsMenu);
 
     tab->UpdateStackEffectZoneCombo();

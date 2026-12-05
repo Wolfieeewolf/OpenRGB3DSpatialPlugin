@@ -322,7 +322,6 @@ HEADERS += \
     ui/widgets/EffectOutputPanel.h \
     ui/widgets/EffectGeometryPanel.h \
     ui/widgets/EffectSurfacesPanel.h \
-    ui/widgets/EffectStackBlendRow.h \
     ui/widgets/EffectColorPanel.h \
     ui/widgets/EffectColorWheelDialog.h \
     ui/widgets/EffectCustomHost.h \
@@ -546,7 +545,6 @@ SOURCES += \
     ui/widgets/RoomSpatialLightSettingsPanel.cpp \
     ui/widgets/EffectRoomOutputPanel.cpp \
     ui/widgets/RoomOutputDeviceCard.cpp \
-    ui/widgets/EffectStackBlendRow.cpp \
     ui/widgets/MediaTextureAmbienceBlock.cpp \
     ui/widgets/AudioEqBandColumn.cpp \
     engines/folder-volume/FolderVolumeEffect.cpp \
@@ -719,7 +717,6 @@ FORMS += \
     ui/forms/EffectGeometryPanel.ui \
     ui/forms/EffectColorPanel.ui \
     ui/forms/ZoneControllerPickerDialog.ui \
-    ui/forms/EffectStackBlendRow.ui \
     ui/forms/CustomControllerDialog.ui \
     ui/forms/ReferencePointDialog.ui \
     ui/forms/DisplayPlaneDialog.ui \
