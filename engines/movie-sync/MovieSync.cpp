@@ -1682,7 +1682,12 @@ void MovieSyncEffect::onReloadCatalog()
     const filesystem::path movie_dir = movieEffectsDir();
     catalog_ = {};
     std::string err;
-    MovieSync::LoadCatalog(MovieSync::CatalogFilePath(movie_dir), &catalog_, &err);
+    const filesystem::path catalog_path = MovieSync::CatalogFilePath(movie_dir);
+    std::error_code catalog_ec;
+    if(!MovieSync::LoadCatalog(catalog_path, &catalog_, &err) && filesystem::exists(catalog_path, catalog_ec))
+    {
+        LOG_WARNING("[3DSpatial] Movie Sync: could not load %s: %s", catalog_path.string().c_str(), err.c_str());
+    }
     MovieSync::ScanCategoryFolders(movie_dir, &catalog_);
 
     runtime_.SetMovieEffectsDir(movie_dir);

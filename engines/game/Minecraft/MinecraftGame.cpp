@@ -191,16 +191,16 @@ unsigned long long NowMs()
 RGBColor LerpColor(RGBColor a, RGBColor b, float t)
 {
     t = std::clamp(t, 0.0f, 1.0f);
-    const int ar = (int)(a & 0xFF);
-    const int ag = (int)((a >> 8) & 0xFF);
-    const int ab = (int)((a >> 16) & 0xFF);
-    const int br = (int)(b & 0xFF);
-    const int bg = (int)((b >> 8) & 0xFF);
-    const int bb = (int)((b >> 16) & 0xFF);
+    const int ar = (int)RGBGetRValue(a);
+    const int ag = (int)RGBGetGValue(a);
+    const int ab = (int)RGBGetBValue(a);
+    const int br = (int)RGBGetRValue(b);
+    const int bg = (int)RGBGetGValue(b);
+    const int bb = (int)RGBGetBValue(b);
     const int rr = (int)(ar + (br - ar) * t);
     const int rg = (int)(ag + (bg - ag) * t);
     const int rb = (int)(ab + (bb - ab) * t);
-    return (RGBColor)((rb << 16) | (rg << 8) | rr);
+    return ToRGBColor(rr, rg, rb);
 }
 
 RGBColor BlendLedTemporal(RGBColor previous, RGBColor current, unsigned int smoothing_pct)
@@ -935,7 +935,7 @@ bool FillOverlayLayer(::GpuRoomGridOverlayLayer& out,
         out.mc[slot][2] = c;
     };
     auto setc = [&set3](int slot, RGBColor c) {
-        set3(slot, (float)(c & 0xFF) / 255.0f, (float)((c >> 8) & 0xFF) / 255.0f, (float)((c >> 16) & 0xFF) / 255.0f);
+        set3(slot, (float)RGBGetRValue(c) / 255.0f, (float)RGBGetGValue(c) / 255.0f, (float)RGBGetBValue(c) / 255.0f);
     };
     for(int slot = 0; slot < GpuRoomGridOverlayLayer::kMinecraftSlots; slot++)
     {

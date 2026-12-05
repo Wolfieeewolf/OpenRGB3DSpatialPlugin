@@ -1584,9 +1584,9 @@ QColor CustomControllerDialog::GetAverageDeviceColor(RGBControllerInterface* con
     for(unsigned int i = 0; i < controller->GetLEDCount(); i++)
     {
         const RGBColor c = controller->GetColor(i);
-        total_r += (c >> 0) & 0xFF;
-        total_g += (c >> 8) & 0xFF;
-        total_b += (c >> 16) & 0xFF;
+        total_r += RGBGetRValue(c);
+        total_g += RGBGetGValue(c);
+        total_b += RGBGetBValue(c);
     }
 
     size_t count = controller->GetLEDCount();

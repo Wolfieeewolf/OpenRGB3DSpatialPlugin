@@ -99,7 +99,6 @@ void ReferencePointDialog::onColorButtonClicked()
         return;
     }
 
-    color_rgb_ = (static_cast<unsigned int>(chosen.blue()) << 16) | (static_cast<unsigned int>(chosen.green()) << 8)
-                 | static_cast<unsigned int>(chosen.red());
+    color_rgb_ = ToRGBColor(chosen.red(), chosen.green(), chosen.blue());
     PluginUiSetRgbSwatchButton(ui->colorButton, chosen.red(), chosen.green(), chosen.blue());
 }

@@ -127,13 +127,13 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
     RGBColor color1 = colors[index];
     RGBColor color2 = colors[index + 1];
 
-    int b1 = (color1 >> 16) & 0xFF;
-    int g1 = (color1 >> 8) & 0xFF;
-    int r1 = color1 & 0xFF;
+    int b1 = RGBGetBValue(color1);
+    int g1 = RGBGetGValue(color1);
+    int r1 = RGBGetRValue(color1);
 
-    int b2 = (color2 >> 16) & 0xFF;
-    int g2 = (color2 >> 8) & 0xFF;
-    int r2 = color2 & 0xFF;
+    int b2 = RGBGetBValue(color2);
+    int g2 = RGBGetGValue(color2);
+    int r2 = RGBGetRValue(color2);
 
     int r = (int)(r1 + (r2 - r1) * frac);
     int g = (int)(g1 + (g2 - g1) * frac);
@@ -641,9 +641,9 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
         return 0x00000000;
     }
 
-    unsigned char r = color & 0xFF;
-    unsigned char g = (color >> 8) & 0xFF;
-    unsigned char b = (color >> 16) & 0xFF;
+    unsigned char r = RGBGetRValue(color);
+    unsigned char g = RGBGetGValue(color);
+    unsigned char b = RGBGetBValue(color);
     int rr = (int)(r * factor);
     if(rr > 255)
     {

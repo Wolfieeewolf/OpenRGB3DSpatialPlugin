@@ -8,7 +8,7 @@
 #include "MovieSyncListener.h"
 #include "ResourceManagerCallback.h"
 #include "ProfileManager.h"
-#include "LogManager.h"
+#include "PluginLog.h"
 #include "DeviceLedSender.h"
 
 #include <QMetaObject>

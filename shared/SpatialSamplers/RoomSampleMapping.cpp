@@ -48,7 +48,7 @@ static RGBColor PackRgb(float r, float g, float b, float a, bool& out_valid)
     const int g8 = (int)std::lround(std::clamp(g * inv, 0.0f, 1.0f) * 255.0f);
     const int b8 = (int)std::lround(std::clamp(b * inv, 0.0f, 1.0f) * 255.0f);
     out_valid = true;
-    return (RGBColor)((b8 << 16) | (g8 << 8) | r8);
+    return ToRGBColor(r8, g8, b8);
 }
 
 /** Nearest cubemap texel — matches LED-mapped fill (no bilinear flash at high face sizes). */

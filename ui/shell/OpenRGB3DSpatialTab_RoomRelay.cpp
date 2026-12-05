@@ -21,7 +21,7 @@
 #include "SpatialLighting/RoomLightScene.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "VirtualController3D.h"
-#include "LogManager.h"
+#include "PluginLog.h"
 
 #include <algorithm>
 #include <chrono>

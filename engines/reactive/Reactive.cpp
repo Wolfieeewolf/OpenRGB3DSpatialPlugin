@@ -588,10 +588,10 @@ RGBColor BlendPaletteAlong01(const std::vector<RGBColor>& palette, float color01
     const float frac = scaled - std::floor(scaled);
     const RGBColor a = palette[static_cast<size_t>(i0)];
     const RGBColor b = palette[static_cast<size_t>(i1)];
-    const int r = static_cast<int>((a & 0xFF) * (1.0f - frac) + (b & 0xFF) * frac);
-    const int g = static_cast<int>(((a >> 8) & 0xFF) * (1.0f - frac) + ((b >> 8) & 0xFF) * frac);
-    const int bl = static_cast<int>(((a >> 16) & 0xFF) * (1.0f - frac) + ((b >> 16) & 0xFF) * frac);
-    return static_cast<RGBColor>((bl << 16) | (g << 8) | r);
+    const int r = static_cast<int>(RGBGetRValue(a) * (1.0f - frac) + RGBGetRValue(b) * frac);
+    const int g = static_cast<int>(RGBGetGValue(a) * (1.0f - frac) + RGBGetGValue(b) * frac);
+    const int bl = static_cast<int>(RGBGetBValue(a) * (1.0f - frac) + RGBGetBValue(b) * frac);
+    return ToRGBColor(r, g, bl);
 }
 
 } // namespace
@@ -1164,10 +1164,10 @@ RGBColor Reactive::CalculateColorGrid(float x, float y, float z, float time, con
         }
     }
 
-    const int r = std::clamp(static_cast<int>((c & 0xFF) * intensity), 0, 255);
-    const int g = std::clamp(static_cast<int>(((c >> 8) & 0xFF) * intensity), 0, 255);
-    const int b = std::clamp(static_cast<int>(((c >> 16) & 0xFF) * intensity), 0, 255);
-    return static_cast<RGBColor>((b << 16) | (g << 8) | r);
+    const int r = std::clamp(static_cast<int>(RGBGetRValue(c) * intensity), 0, 255);
+    const int g = std::clamp(static_cast<int>(RGBGetGValue(c) * intensity), 0, 255);
+    const int b = std::clamp(static_cast<int>(RGBGetBValue(c) * intensity), 0, 255);
+    return ToRGBColor(r, g, b);
 }
 
 nlohmann::json Reactive::SaveSettings() const
@@ -1298,9 +1298,9 @@ bool Reactive::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
             break;
         }
         const int pi = out.palette_count++;
-        out.palette[pi][0] = (float)(c & 0xFF) / 255.0f;
-        out.palette[pi][1] = (float)((c >> 8) & 0xFF) / 255.0f;
-        out.palette[pi][2] = (float)((c >> 16) & 0xFF) / 255.0f;
+        out.palette[pi][0] = (float)RGBGetRValue(c) / 255.0f;
+        out.palette[pi][1] = (float)RGBGetGValue(c) / 255.0f;
+        out.palette[pi][2] = (float)RGBGetBValue(c) / 255.0f;
     }
 
     const float zone_diag =

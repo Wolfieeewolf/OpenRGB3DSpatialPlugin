@@ -3,6 +3,8 @@
 
 #include "MovieSyncSystemMedia.h"
 
+#include "PluginLog.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -247,8 +249,9 @@ void SystemMediaReader::Run()
     {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
     }
-    catch(...)
+    catch(const winrt::hresult_error&)
     {
+        /* Thread already in an apartment: WinRT calls still work there. */
     }
     GlobalSystemMediaTransportControlsSessionManager manager{nullptr};
     bool playing_now = false;
@@ -382,6 +385,7 @@ void SystemMediaReader::Run()
                     }
                     catch(...)
                     {
+                        /* No artwork from this player: play on without a thumbnail. */
                         bytes.clear();
                     }
                     if(!bytes.empty())
@@ -406,6 +410,11 @@ void SystemMediaReader::Run()
         }
         catch(...)
         {
+            /* Log once when a working session drops, not on every retry. */
+            if(manager)
+            {
+                LOG_WARNING("[3DSpatial] Movie Sync: Windows media controls stopped answering; retrying");
+            }
             std::lock_guard<std::mutex> lock(mutex_);
             has_ = false;
             manager = nullptr;

@@ -2,6 +2,8 @@
 
 #include "MovieSyncListener.h"
 
+#include "PluginLog.h"
+
 #include <QHostAddress>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -285,9 +287,15 @@ ScriptListener::Answer ScriptListener::route(const QByteArray& method, const QBy
             const nlohmann::json ok = {{"ok", true}, {"effect_id", effect_id}};
             return {200, QByteArray::fromStdString(ok.dump())};
         }
+        catch(const nlohmann::json::exception& ex)
+        {
+            LOG_WARNING("[3DSpatial] Movie Sync: ignored a malformed effect request: %s", ex.what());
+            return {400, "{\"ok\":false,\"error\":\"invalid json\"}"};
+        }
         catch(...)
         {
-            return {400, "{\"ok\":false,\"error\":\"invalid json\"}"};
+            LOG_WARNING("[3DSpatial] Movie Sync: an effect request failed");
+            return {500, "{\"ok\":false,\"error\":\"effect request failed\"}"};
         }
     }
     if(method == "POST" && path.startsWith("/v1/stream"))
@@ -341,8 +349,9 @@ unsigned char* ScriptListener::HandleSdkRequest(const unsigned char* data, unsig
                 {
                     answer = result.get();
                 }
-                catch(...)
+                catch(const std::future_error&)
                 {
+                    /* Broken promise: the listener stopped before answering; reply "not running". */
                 }
             }
             else

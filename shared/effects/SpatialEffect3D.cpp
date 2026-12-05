@@ -831,9 +831,9 @@ void SpatialEffect3D::SyncColorControlVisibilityForPatternMode()
 RGBColor SpatialEffect3D::PreviewColorWithHueSat(RGBColor c, float hue_deg, float sat_mul)
 {
     /* Match VolumeDisplayFinish410 applyHueSat: fract(h + deg/360), sat *= mul. */
-    const int r = (int)(c & 0xFFu);
-    const int g = (int)((c >> 8) & 0xFFu);
-    const int b = (int)((c >> 16) & 0xFFu);
+    const int r = (int)RGBGetRValue(c);
+    const int g = (int)RGBGetGValue(c);
+    const int b = (int)RGBGetBValue(c);
     const QColor qc(r, g, b);
     float h = (float)qc.hueF();
     const float s = (float)qc.saturationF();
@@ -908,9 +908,9 @@ void SpatialEffect3D::RefreshHuePaletteSwatches()
     {
         const RGBColor preview = PreviewColorWithHueSat(
             colors[i], color_hue_shift_deg_, color_sat_mul_);
-        const int r = (int)(preview & 0xFFu);
-        const int g = (int)((preview >> 8) & 0xFFu);
-        const int b = (int)((preview >> 16) & 0xFFu);
+        const int r = (int)RGBGetRValue(preview);
+        const int g = (int)RGBGetGValue(preview);
+        const int b = (int)RGBGetBValue(preview);
         PluginUiSetRgbSwatchButton(hue_palette_buttons_[i], r, g, b);
         hue_palette_buttons_[i]->setAccessibleName(
             QStringLiteral("After Hue stop %1").arg((int)i + 1));
@@ -1020,9 +1020,9 @@ void SpatialEffect3D::CreateColorButton(RGBColor color)
     color_button->setAccessibleName(
         QStringLiteral("Color stop %1").arg((int)color_buttons.size() + 1));
     color_button->setFocusPolicy(Qt::StrongFocus);
-    int r = color & 0xFF;
-    int g = (color >> 8) & 0xFF;
-    int b = (color >> 16) & 0xFF;
+    int r = RGBGetRValue(color);
+    int g = RGBGetGValue(color);
+    int b = RGBGetBValue(color);
     PluginUiSetRgbSwatchButton(color_button, r, g, b);
 
     connect(color_button, &QPushButton::clicked, this, &SpatialEffect3D::OnColorButtonClicked);
@@ -1847,9 +1847,9 @@ RGBColor SpatialEffect3D::ResolvePatternColor(float time,
 
     const float shade = std::clamp(k01, 0.0f, 1.0f);
     auto lerpf = [](float a, float b, float t) { return a + (b - a) * t; };
-    int r = (int)(base & 0xFFu);
-    int g = (int)((base >> 8) & 0xFFu);
-    int b = (int)((base >> 16) & 0xFFu);
+    int r = (int)RGBGetRValue(base);
+    int g = (int)RGBGetGValue(base);
+    int b = (int)RGBGetBValue(base);
     if(GetMaterialRich() == 0)
     {
         /* Flat: colour × intensity from kernel. */
@@ -1901,9 +1901,9 @@ void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float tim
             /* Entry i = palette position i/n (the palette wraps, so never sample 1.0). */
             c = ResolveStripKernelFinalColor(kernel, t, cycle_sec);
         }
-        out.pattern_lut[i][0] = (float)(c & 0xFF) / 255.0f;
-        out.pattern_lut[i][1] = (float)((c >> 8) & 0xFF) / 255.0f;
-        out.pattern_lut[i][2] = (float)((c >> 16) & 0xFF) / 255.0f;
+        out.pattern_lut[i][0] = (float)RGBGetRValue(c) / 255.0f;
+        out.pattern_lut[i][1] = (float)RGBGetGValue(c) / 255.0f;
+        out.pattern_lut[i][2] = (float)RGBGetBValue(c) / 255.0f;
     }
     out.pattern_unfold = GetEffectStripColormapUnfold();
     out.pattern_dir_deg = GetEffectStripColormapDirectionDeg();

@@ -135,9 +135,9 @@ void LEDViewport3D::DrawUserFigure()
         const Rotation3D rot = ref_point->GetRotation();
         const RGBColor color = ref_point->GetDisplayColor();
 
-        const float r = (color & 0xFF) / 255.0f;
-        const float g = ((color >> 8) & 0xFF) / 255.0f;
-        const float b = ((color >> 16) & 0xFF) / 255.0f;
+        const float r = RGBGetRValue(color) / 255.0f;
+        const float g = RGBGetGValue(color) / 255.0f;
+        const float b = RGBGetBValue(color) / 255.0f;
         const ViewportMat4 model = ModelFromPosRot(pos, rot);
 
         const float head_radius = 0.4f;
@@ -203,9 +203,9 @@ void LEDViewport3D::DrawReferencePoints()
         const Rotation3D rot = ref_point->GetRotation();
         const RGBColor color = ref_point->GetDisplayColor();
 
-        const float r = (color & 0xFF) / 255.0f;
-        const float g = ((color >> 8) & 0xFF) / 255.0f;
-        const float b = ((color >> 16) & 0xFF) / 255.0f;
+        const float r = RGBGetRValue(color) / 255.0f;
+        const float g = RGBGetGValue(color) / 255.0f;
+        const float b = RGBGetBValue(color) / 255.0f;
         const ViewportMat4 model = ModelFromPosRot(pos, rot);
 
         std::vector<float> sphere;

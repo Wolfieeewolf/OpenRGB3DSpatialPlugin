@@ -36,5 +36,5 @@ inline RGBColor EffectHsv01ToBgr(float h, float s, float v)
     const int ri = std::min(255, std::max(0, (int)std::lround(r * 255.0f)));
     const int gi = std::min(255, std::max(0, (int)std::lround(g * 255.0f)));
     const int bi = std::min(255, std::max(0, (int)std::lround(b * 255.0f)));
-    return (RGBColor)((bi << 16) | (gi << 8) | ri);
+    return ToRGBColor(ri, gi, bi);
 }

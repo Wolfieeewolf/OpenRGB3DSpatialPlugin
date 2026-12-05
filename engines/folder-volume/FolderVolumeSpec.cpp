@@ -29,7 +29,7 @@ static RGBColor ColorFromHex(const QString& text)
     const unsigned int r = (rgb >> 16) & 0xFF;
     const unsigned int g = (rgb >> 8) & 0xFF;
     const unsigned int b = rgb & 0xFF;
-    return (b << 16) | (g << 8) | r;
+    return ToRGBColor(r, g, b);
 }
 
 

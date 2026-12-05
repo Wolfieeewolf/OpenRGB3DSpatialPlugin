@@ -8,7 +8,7 @@
 
 static RGBColor PackBGR(unsigned char r, unsigned char g, unsigned char b)
 {
-    return (RGBColor)((b << 16) | (g << 8) | r);
+    return ToRGBColor(r, g, b);
 }
 
 static RGBColor HsvToBgr(float h_deg, float s, float v)
@@ -62,8 +62,8 @@ static RGBColor HsvToBgr(float h_deg, float s, float v)
 static RGBColor LerpBGR(RGBColor a, RGBColor b, float t)
 {
     t = std::clamp(t, 0.0f, 1.0f);
-    unsigned char ra = (unsigned char)(a & 0xFF), ga = (unsigned char)((a >> 8) & 0xFF), ba = (unsigned char)((a >> 16) & 0xFF);
-    unsigned char rb = (unsigned char)(b & 0xFF), gb = (unsigned char)((b >> 8) & 0xFF), bb = (unsigned char)((b >> 16) & 0xFF);
+    unsigned char ra = (unsigned char)RGBGetRValue(a), ga = (unsigned char)RGBGetGValue(a), ba = (unsigned char)RGBGetBValue(a);
+    unsigned char rb = (unsigned char)RGBGetRValue(b), gb = (unsigned char)RGBGetGValue(b), bb = (unsigned char)RGBGetBValue(b);
     auto l = [t](unsigned char u, unsigned char v) -> unsigned char {
         return (unsigned char)(u + (float)(v - u) * t);
     };

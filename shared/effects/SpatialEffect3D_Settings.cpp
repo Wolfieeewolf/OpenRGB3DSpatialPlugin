@@ -271,10 +271,10 @@ void SpatialEffect3D::EnrichPaletteForRich(std::vector<RGBColor>& stops, int tar
     {
         /* Keep the crayon; add a slightly brighter same-hue stop (not white chalk). */
         const RGBColor c = stops[0];
-        const int r = std::min(255, (int)std::lround((float)(c & 0xFF) * 1.18f));
-        const int g = std::min(255, (int)std::lround((float)((c >> 8) & 0xFF) * 1.18f));
-        const int b = std::min(255, (int)std::lround((float)((c >> 16) & 0xFF) * 1.18f));
-        stops.push_back((RGBColor)((b << 16) | (g << 8) | r));
+        const int r = std::min(255, (int)std::lround((float)RGBGetRValue(c) * 1.18f));
+        const int g = std::min(255, (int)std::lround((float)RGBGetGValue(c) * 1.18f));
+        const int b = std::min(255, (int)std::lround((float)RGBGetBValue(c) * 1.18f));
+        stops.push_back(ToRGBColor(r, g, b));
     }
     std::vector<RGBColor> dense;
     dense.reserve((size_t)target_stops);
@@ -288,10 +288,10 @@ void SpatialEffect3D::EnrichPaletteForRich(std::vector<RGBColor>& stops, int tar
         const float f = pos - (float)i0;
         const RGBColor a = stops[(size_t)i0];
         const RGBColor b = stops[(size_t)i1];
-        const int r = (int)std::lround((1.0f - f) * (float)(a & 0xFF) + f * (float)(b & 0xFF));
-        const int g = (int)std::lround((1.0f - f) * (float)((a >> 8) & 0xFF) + f * (float)((b >> 8) & 0xFF));
-        const int bl = (int)std::lround((1.0f - f) * (float)((a >> 16) & 0xFF) + f * (float)((b >> 16) & 0xFF));
-        dense.push_back((RGBColor)((bl << 16) | (g << 8) | r));
+        const int r = (int)std::lround((1.0f - f) * (float)RGBGetRValue(a) + f * (float)RGBGetRValue(b));
+        const int g = (int)std::lround((1.0f - f) * (float)RGBGetGValue(a) + f * (float)RGBGetGValue(b));
+        const int bl = (int)std::lround((1.0f - f) * (float)RGBGetBValue(a) + f * (float)RGBGetBValue(b));
+        dense.push_back(ToRGBColor(r, g, bl));
     }
     stops.swap(dense);
 }

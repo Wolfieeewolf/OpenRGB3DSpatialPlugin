@@ -282,9 +282,9 @@ bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer&
         {
             const RGBColor c = cols[i];
             const int pi = out.palette_count++;
-            out.palette[pi][0] = (float)(c & 0xFF) / 255.0f;
-            out.palette[pi][1] = (float)((c >> 8) & 0xFF) / 255.0f;
-            out.palette[pi][2] = (float)((c >> 16) & 0xFF) / 255.0f;
+            out.palette[pi][0] = (float)RGBGetRValue(c) / 255.0f;
+            out.palette[pi][1] = (float)RGBGetGValue(c) / 255.0f;
+            out.palette[pi][2] = (float)RGBGetBValue(c) / 255.0f;
         }
     }
     if(out.palette_count == 0 && out.finish_mode == GpuRoomGridOverlayLayer::FinishScalarPalette)
@@ -435,9 +435,9 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
             {
                 const RGBColor c = cols[i];
                 const int pi = fin.palette_count++;
-                fin.palette[pi][0] = (float)(c & 0xFF) / 255.0f;
-                fin.palette[pi][1] = (float)((c >> 8) & 0xFF) / 255.0f;
-                fin.palette[pi][2] = (float)((c >> 16) & 0xFF) / 255.0f;
+                fin.palette[pi][0] = (float)RGBGetRValue(c) / 255.0f;
+                fin.palette[pi][1] = (float)RGBGetGValue(c) / 255.0f;
+                fin.palette[pi][2] = (float)RGBGetBValue(c) / 255.0f;
             }
             if(fin.palette_count == 0 && fin.mode == GpuRoomGridOverlayLayer::FinishScalarPalette)
             {
@@ -1180,7 +1180,7 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
                 const unsigned char r = (unsigned char)std::clamp((int)(cool * (1.0f - mix) + warm * mix + h * 40.0f), 0, 255);
                 const unsigned char g = (unsigned char)std::clamp((int)(cool * 0.95f + p * 40.0f + h * 35.0f), 0, 255);
                 const unsigned char b = (unsigned char)std::clamp((int)(cool + (1.0f - p) * 35.0f + h * 25.0f), 0, 255);
-                c = (RGBColor)((b << 16) | (g << 8) | r);
+                c = ToRGBColor(r, g, b);
             }
             else
             {
@@ -1206,26 +1206,26 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
                 if(style == 1 || style == 4 || style == 5)
                 {
                     const float whiten = std::clamp(h * h * 0.92f, 0.0f, 1.0f);
-                    const int r = (int)((c & 0xFF) * (1.0f - whiten) + 255.0f * whiten);
-                    const int g = (int)(((c >> 8) & 0xFF) * (1.0f - whiten) + 235.0f * whiten);
-                    const int b = (int)(((c >> 16) & 0xFF) * (1.0f - whiten) + 160.0f * whiten);
-                    c = (RGBColor)((std::clamp(b, 0, 255) << 16) | (std::clamp(g, 0, 255) << 8) | std::clamp(r, 0, 255));
+                    const int r = (int)(RGBGetRValue(c) * (1.0f - whiten) + 255.0f * whiten);
+                    const int g = (int)(RGBGetGValue(c) * (1.0f - whiten) + 235.0f * whiten);
+                    const int b = (int)(RGBGetBValue(c) * (1.0f - whiten) + 160.0f * whiten);
+                    c = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
                 }
                 else if(style == 2 || style == 6)
                 {
                     const float glint = std::clamp(h * 0.75f, 0.0f, 1.0f);
-                    const int r = (int)((c & 0xFF) * (1.0f - glint * 0.55f) + 220.0f * glint);
-                    const int g = (int)(((c >> 8) & 0xFF) * (1.0f - glint * 0.35f) + 240.0f * glint);
-                    const int b = (int)(((c >> 16) & 0xFF) * (1.0f - glint * 0.15f) + 255.0f * glint);
-                    c = (RGBColor)((std::clamp(b, 0, 255) << 16) | (std::clamp(g, 0, 255) << 8) | std::clamp(r, 0, 255));
+                    const int r = (int)(RGBGetRValue(c) * (1.0f - glint * 0.55f) + 220.0f * glint);
+                    const int g = (int)(RGBGetGValue(c) * (1.0f - glint * 0.35f) + 240.0f * glint);
+                    const int b = (int)(RGBGetBValue(c) * (1.0f - glint * 0.15f) + 255.0f * glint);
+                    c = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
                 }
                 else if(style == 3)
                 {
                     const float gloss = std::clamp(h * 0.85f, 0.0f, 1.0f);
-                    const int r = (int)((c & 0xFF) * (1.0f - gloss * 0.4f) + 210.0f * gloss);
-                    const int g = (int)(((c >> 8) & 0xFF) * (1.0f - gloss * 0.25f) + 255.0f * gloss);
-                    const int b = (int)(((c >> 16) & 0xFF) * (1.0f - gloss * 0.45f) + 160.0f * gloss);
-                    c = (RGBColor)((std::clamp(b, 0, 255) << 16) | (std::clamp(g, 0, 255) << 8) | std::clamp(r, 0, 255));
+                    const int r = (int)(RGBGetRValue(c) * (1.0f - gloss * 0.4f) + 210.0f * gloss);
+                    const int g = (int)(RGBGetGValue(c) * (1.0f - gloss * 0.25f) + 255.0f * gloss);
+                    const int b = (int)(RGBGetBValue(c) * (1.0f - gloss * 0.45f) + 160.0f * gloss);
+                    c = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
                 }
             }
         }
@@ -1248,10 +1248,10 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
         {
             c = GetColorAtPosition(plasma);
         }
-        const int r = std::min(255, std::max(0, (int)((c & 0xFF) * intensity)));
-        const int g = std::min(255, std::max(0, (int)(((c >> 8) & 0xFF) * intensity)));
-        const int b = std::min(255, std::max(0, (int)(((c >> 16) & 0xFF) * intensity)));
-        return (RGBColor)((b << 16) | (g << 8) | r);
+        const int r = std::min(255, std::max(0, (int)(RGBGetRValue(c) * intensity)));
+        const int g = std::min(255, std::max(0, (int)(RGBGetGValue(c) * intensity)));
+        const int b = std::min(255, std::max(0, (int)(RGBGetBValue(c) * intensity)));
+        return ToRGBColor(r, g, b);
     }
     if(spec_.finish_hsv)
     {
@@ -1334,10 +1334,10 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
             const float t = std::clamp(u, 0.0f, 1.0f);
             v *= std::max(0.0f, 1.0f - fade * (t * t * (3.0f - 2.0f * t)));
         }
-        const int r = std::clamp((int)((float)(c & 0xFF) * v), 0, 255);
-        const int g = std::clamp((int)((float)((c >> 8) & 0xFF) * v), 0, 255);
-        const int b = std::clamp((int)((float)((c >> 16) & 0xFF) * v), 0, 255);
-        return (RGBColor)((b << 16) | (g << 8) | r);
+        const int r = std::clamp((int)((float)RGBGetRValue(c) * v), 0, 255);
+        const int g = std::clamp((int)((float)RGBGetGValue(c) * v), 0, 255);
+        const int b = std::clamp((int)((float)RGBGetBValue(c) * v), 0, 255);
+        return ToRGBColor(r, g, b);
     }
     if(spec_.finish_audio)
     {
@@ -1528,9 +1528,9 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
         final_color = GetColorAtPosition(ApplySpatialPalette01(value, basis, sp, map, time, &grid));
     }
 
-    unsigned char r = final_color & 0xFF;
-    unsigned char g = (final_color >> 8) & 0xFF;
-    unsigned char b = (final_color >> 16) & 0xFF;
+    unsigned char r = RGBGetRValue(final_color);
+    unsigned char g = RGBGetGValue(final_color);
+    unsigned char b = RGBGetBValue(final_color);
     /* Always multiply by the effect field so pattern/strip colour rides the animation
        (depth used to apply depth_factor only → flat wash when a colour pattern was on). */
     const float value01 = std::clamp(value, 0.0f, 1.0f);
@@ -1547,7 +1547,7 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
     r = (unsigned char)std::clamp((int)std::lround((float)r * mask), 0, 255);
     g = (unsigned char)std::clamp((int)std::lround((float)g * mask), 0, 255);
     b = (unsigned char)std::clamp((int)std::lround((float)b * mask), 0, 255);
-    return (b << 16) | (g << 8) | r;
+    return ToRGBColor(r, g, b);
 }
 
 nlohmann::json FolderVolumeEffect::SaveSettings() const

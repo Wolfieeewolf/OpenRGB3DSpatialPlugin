@@ -1261,7 +1261,7 @@ bool OpenRGB3DSpatialTab::AddCustomControllerToScene(int virtual_controller_inde
     ControllerLayout3D::MarkWorldPositionsDirty(ctrl_transform.get());
     int hue = (controller_transforms.size() * 137) % 360;
     QColor color = QColor::fromHsv(hue, 200, 255);
-    ctrl_transform->display_color = (color.blue() << 16) | (color.green() << 8) | color.red();
+    ctrl_transform->display_color = ToRGBColor(color.red(), color.green(), color.blue());
     ControllerLayout3D::UpdateWorldPositions(ctrl_transform.get());
     controller_transforms.push_back(std::move(ctrl_transform));
     int new_transform_index = (int)controller_transforms.size() - 1;
@@ -1787,7 +1787,7 @@ void OpenRGB3DSpatialTab::AddControllerEntryToScene(int  ctrl_idx,
 
     int hue = (controller_transforms.size() * 137) % 360;
     QColor color = QColor::fromHsv(hue, 200, 255);
-    ctrl_transform->display_color = (color.blue() << 16) | (color.green() << 8) | color.red();
+    ctrl_transform->display_color = ToRGBColor(color.red(), color.green(), color.blue());
 
     ControllerLayout3D::MarkWorldPositionsDirty(ctrl_transform.get());
     ControllerLayout3D::UpdateWorldPositions(ctrl_transform.get());

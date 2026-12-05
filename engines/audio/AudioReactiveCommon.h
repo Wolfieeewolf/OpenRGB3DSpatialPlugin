@@ -362,13 +362,13 @@ inline float AudioReactiveShapeLevel(float value, float falloff)
 inline RGBColor ScaleRGBColor(RGBColor color, float scale)
 {
     scale = std::max(0.0f, scale);
-    int r = (int)std::round((color & 0xFF) * scale);
-    int g = (int)std::round(((color >> 8) & 0xFF) * scale);
-    int b = (int)std::round(((color >> 16) & 0xFF) * scale);
+    int r = (int)std::round(RGBGetRValue(color) * scale);
+    int g = (int)std::round(RGBGetGValue(color) * scale);
+    int b = (int)std::round(RGBGetBValue(color) * scale);
     r = std::clamp(r, 0, 255);
     g = std::clamp(g, 0, 255);
     b = std::clamp(b, 0, 255);
-    return ((RGBColor)b << 16) | ((RGBColor)g << 8) | (RGBColor)r;
+    return ToRGBColor(r, g, b);
 }
 
 inline float AudioEffectDisplayBrightness(float energy)

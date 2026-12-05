@@ -113,11 +113,11 @@ bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string
     {
         j = nlohmann::json::parse(text);
     }
-    catch(...)
+    catch(const nlohmann::json::exception& ex)
     {
         if(error)
         {
-            *error = "invalid catalog json";
+            *error = std::string("invalid catalog json: ") + ex.what();
         }
         return false;
     }
