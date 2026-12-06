@@ -305,7 +305,7 @@ in this order:
    colour (so Dynamic Lighting doesn't take the device). Match to the OpenRGB controller by
    USB VID / PID in the device ID and OpenRGB's location string. Used by the wizard and the
    Custom Controller dialog as "Import layout from device", as a starting preset the user can
-   correct. Built: **Device info** button in Object Creator > Layouts (saves a device's info
+   correct. Built: **Find layout** button in Object Creator > Layouts (saves a device's info
    to send in, on every OS; **Build layout** there for native LampArray only; see
    `lamparray-data.md`)
    (`LampArrayLayouts.cpp`, `OpenRGB3DSpatialTab_LampArray.cpp`); lamp i -> OpenRGB LED i,

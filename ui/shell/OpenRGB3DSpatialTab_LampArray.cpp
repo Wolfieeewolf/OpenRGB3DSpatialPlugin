@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-/* "Device info": for a device with no layout, saves what OpenRGB (and, on Windows, HID
+/* "Find layout": for a device with no layout, saves what OpenRGB (and, on Windows, HID
    LampArray) knows about it plus the user's notes, to send in so a preset can be made.
    Works on every OS; the LampArray part is Windows-only until OpenRGB passes it on
    (Documentation/lamparray-data.md). Devices that report their own LED positions natively
@@ -437,7 +437,7 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     }
     if(devices.empty())
     {
-        QMessageBox::information(this, tr("Device info"), tr("OpenRGB has no devices yet."));
+        QMessageBox::information(this, tr("Find layout"), tr("OpenRGB has no devices yet."));
         return;
     }
 
@@ -457,7 +457,7 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     }
 
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Device info"));
+    dialog.setWindowTitle(tr("Find layout"));
     QVBoxLayout* outer = new QVBoxLayout(&dialog);
     QLabel* intro = new QLabel(tr("No layout for your device? You have the device, so you're the best person to make "
                                   "it: press Make it myself, check it against the real thing, then Export and share it.\n\n"
@@ -609,13 +609,13 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     std::ofstream file(dir / "device-info.json");
     if(!file || !(file << info.dump(2)))
     {
-        QMessageBox::warning(this, tr("Device info"), tr("Couldn't save the device info."));
+        QMessageBox::warning(this, tr("Find layout"), tr("Couldn't save the device info."));
         return;
     }
     file.close();
     LOG_INFO("[OpenRGB3DSpatialPlugin] Device info saved: %s", dir.string().c_str());
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
-    QMessageBox box(QMessageBox::Information, tr("Device info"),
+    QMessageBox box(QMessageBox::Information, tr("Find layout"),
                     tr("Saved, and the folder is open. To ask for help, open a new issue on the presets page "
                        "and attach the files from that folder. It's a help-wanted request: the layout gets made "
                        "if someone who owns the device picks it up."),

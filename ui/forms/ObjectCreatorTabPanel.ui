@@ -92,7 +92,7 @@
          <item>
           <widget class="QPushButton" name="fromDeviceCustomControllerButton">
            <property name="text">
-            <string>Device info…</string>
+            <string>Find layout…</string>
            </property>
           </widget>
          </item>

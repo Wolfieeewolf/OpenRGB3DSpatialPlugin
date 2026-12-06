@@ -15,13 +15,13 @@ Lighting) is a **research tool and stopgap**:
 
 - It never sends anything to the device. Windows read the layout when the device was plugged
   in.
-- It feeds the **Device info** button (Object Creator > Layouts), described below.
+- It feeds the **Find layout** button (Object Creator > Layouts), described below.
 - Layouts it makes are plain custom-controller JSON. They export and import on any OS.
 
-## Device info ("my device has no layout")
+## Find layout ("my device has no layout")
 
 **Rule for the preset library: only layouts made or checked by someone who owns the device.**
-A layout that's "kind of right" is worse than none. Device info therefore points the user to
+A layout that's "kind of right" is worse than none. Find layout therefore points the user to
 **Make it myself** first (the layout editor; they can check it against the real device, then
 Export and share it). Sending the info in is a **help-wanted** request, not a promise: the
 layout gets made only if someone who owns that device picks it up. Nobody builds presets for
@@ -60,7 +60,7 @@ HIDLampArray.
 - For a **virtual** device, the layout only exists on Windows, and it is the driver's rough
   sketch. The G560's driver puts both speakers in one 166 mm box, with the front and rear
   LEDs 7 mm apart. It can't be used to build a layout; the device gets a hand-made
-  **preset** (built from Device info) instead.
+  **preset** (made by an owner, or asked for with Find layout) instead.
 
 ## Field by field
 
@@ -108,7 +108,7 @@ For example:
 Then every OS gets real layouts, and Build layout works on Linux and macOS with no
 Windows code.
 
-To build the case, collect Device info files from LampArray devices (users can send them in).
+To build the case, collect device info files from LampArray devices (users can send them in).
 Each one shows, side by side, what the device says and what OpenRGB passes on. **Build
 layout** on native data hasn't been tested on real hardware yet. The only device tested so far
 is the G560, which is virtual.
