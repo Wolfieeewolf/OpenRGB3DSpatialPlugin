@@ -266,7 +266,10 @@ in this order:
    report size and each LED's 3D position (micrometres). OpenRGB's HIDLampArrayController
    already reads both, but squashes the positions into a matrix map, losing mm and depth.
    Suggest upstream that RGBController carries the real positions and box; any device that
-   reports them then needs no preset.
+   reports them then needs no preset. Caution: positions are what the maker chose to report.
+   The Logitech G560 (read through Windows' LampArray API, December 2026) reports both
+   speakers as one 166 × 148 × 180 mm box with 4 lamps, two per side about 85 mm apart:
+   a sketch, not where the two speakers stand. Multi-part devices still need the wizard.
 
 ## Fill-in props
 
