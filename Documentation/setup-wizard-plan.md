@@ -24,6 +24,34 @@ makes stays editable.
   models made by contributors or under a sharing licence. No models or data taken from games,
   shop planners or manufacturer CAD without permission.
 
+## Wizard window
+
+The wizard is its own window (steps down the side, one step per page, Back / Next), opened
+from the Setup tab and on first run when the layout is empty. It writes the same layout the
+Setup tab edits.
+
+## Placing things: distance to three walls
+
+Any object or device is placed by three distances, one per axis, each to whichever wall is
+easiest to reach (a laser measure works well):
+
+| Axis | Measure to |
+|---|---|
+| Side to side | the left wall or the right wall |
+| Front to back | the front wall or the back wall |
+| Up and down | the floor or the ceiling |
+
+What the distance is measured from depends on whether the object's size is known:
+
+- **Size known** (preset, or the user typed width / depth / height): measure from the edge
+  facing that wall. Example: a desk with its left side and back nearly against walls ->
+  right edge to the right wall, front edge to the back wall, top to the ceiling.
+- **Size not known:** find the centre of the object and measure from there.
+
+The wizard shows a top view and a side view with the chosen wall and edge highlighted, then
+works out the position. Rotation is picked separately (facing: towards the front wall, a side
+wall, etc., or a turn in degrees). The room itself is measured wall to wall once (step 1).
+
 ## Wizard steps
 
 1. **Room.** Width, depth, height, and which corner is 0,0,0. A picture shows how to measure
@@ -120,10 +148,13 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 5. **Library growth:** a "measure your device and send it in" guide in the presets repo, the
    existing Custom Controller export as the way to contribute, meshes as they arrive.
 
+## Decided
+
+- The wizard is its own window.
+- Positions are measured as distances to three walls (one per axis, any wall), from the
+  object's facing edge when its size is known, else from its centre.
+
 ## Open questions
 
-- Where the wizard lives: its own window, or a card in the Setup panel using the inline editor.
-- Coordinates the user measures in: room corner only, or also "from the desk edge" with the
-  desk as a sub-origin.
 - How a preset's `shapes` map to the existing custom controller grid (convert to cells on
   load, or keep mm positions alongside).
