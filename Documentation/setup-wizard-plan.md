@@ -271,6 +271,16 @@ in this order:
    speakers as one 166 × 148 × 180 mm box with 4 lamps, two per side about 85 mm apart:
    a sketch, not where the two speakers stand. Multi-part devices still need the wizard.
 
+   **Until then (Windows):** read the layout through Windows' LampArray API
+   (`Windows.Devices.Lights.LampArray`: `BoundingBox`, `GetLampInfo(i).Position`, kind,
+   purposes). Windows reads the layout from the device when it's plugged in and keeps it, so
+   this sends nothing to the device; OpenRGB keeps controlling the colours, and we never set a
+   colour (so Dynamic Lighting doesn't take the device). Match to the OpenRGB controller by
+   USB VID / PID in the device ID and OpenRGB's location string. Used by the wizard and the
+   Custom Controller dialog as "Import layout from device", as a starting preset the user can
+   correct. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
+   so there it's the wizard only.
+
 ## Fill-in props
 
 Scene props built from a few numbers until real meshes exist:
