@@ -1786,6 +1786,7 @@ void OpenRGB3DSpatialTab::stopEffectClicked()
     {
         RenderEffectStack();
     }
+    ShowDeviceColoursInView();
     RefreshRoomGridOverlayPreview();
     if(viewport)
     {

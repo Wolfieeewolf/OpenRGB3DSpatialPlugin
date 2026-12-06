@@ -682,6 +682,9 @@ private:
     void SetSceneTransformControls(const Transform3D& transform);
     /** Refreshes the Scene object controls from whatever the 3D view has selected (live drags). */
     void SyncTransformControlsFromViewport();
+    /** Our effects stopped: forget the colours they showed, so the 3D view shows each
+        device's own colours (OpenRGB, other plugins). */
+    void ShowDeviceColoursInView();
     void SyncScenePropManager();
     bool EditReferencePointAtIndex(int ref_index);
     bool EditDisplayPlaneAtIndex(int plane_index);

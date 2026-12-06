@@ -599,6 +599,20 @@ void OpenRGB3DSpatialTab::InitLedViewport()
     connect(viewport, &LEDViewport3D::ControllerSelected, this, &OpenRGB3DSpatialTab::viewportControllerSelected);
     connect(viewport, &LEDViewport3D::ControllerPositionChanged, this, &OpenRGB3DSpatialTab::controllerPositionChanged);
     connect(viewport, &LEDViewport3D::GizmoDragMoved, this, &OpenRGB3DSpatialTab::SyncTransformControlsFromViewport);
+    /* While our effects are stopped, show what OpenRGB or another plugin puts on the devices. */
+    QTimer* device_colours_timer = new QTimer(this);
+    device_colours_timer->setInterval(50);
+    connect(device_colours_timer, &QTimer::timeout, this, [this]() {
+        if(!DeviceLedSender::TakeLedsChanged() || effect_running || DeviceLedSender::IsPaused())
+        {
+            return;
+        }
+        if(viewport && viewport->isVisible())
+        {
+            viewport->UpdateColors();
+        }
+    });
+    device_colours_timer->start();
     connect(viewport, &LEDViewport3D::ControllerRotationChanged, this, &OpenRGB3DSpatialTab::controllerRotationChanged);
     connect(viewport, &LEDViewport3D::ControllerDeleteRequested, this, &OpenRGB3DSpatialTab::removeControllerFromViewport);
     connect(viewport, &LEDViewport3D::ReferencePointSelected, this, [this](int index) {

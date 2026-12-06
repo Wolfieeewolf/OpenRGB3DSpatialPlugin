@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "DeviceLedSender.h"
 #include "OpenRGB3DSpatialTab.h"
 #include "ScenePropDialog.h"
 #include "SceneProp3D.h"
@@ -108,6 +109,26 @@ void OpenRGB3DSpatialTab::SyncTransformControlsFromViewport()
     else if(prop >= 0 && prop < (int)scene_props_.size() && scene_props_[(size_t)prop])
     {
         SetSceneTransformControls(scene_props_[(size_t)prop]->GetTransform());
+    }
+}
+
+void OpenRGB3DSpatialTab::ShowDeviceColoursInView()
+{
+    for(const std::unique_ptr<ControllerTransform>& transform : controller_transforms)
+    {
+        if(!transform)
+        {
+            continue;
+        }
+        for(LEDPosition3D& led : transform->led_positions)
+        {
+            led.preview_color = LED_PREVIEW_UNSET;
+        }
+    }
+    DeviceLedSender::TakeLedsChanged();
+    if(viewport)
+    {
+        viewport->update();
     }
 }
 

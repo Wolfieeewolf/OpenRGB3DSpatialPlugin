@@ -32,6 +32,7 @@ std::unordered_map<RGBControllerInterface*, ZoneLayout> g_layouts;
 /* Controllers we registered OpenRGB's update callback on (callback arg = the controller). */
 std::unordered_set<RGBControllerInterface*> g_watched;
 std::function<void()> g_device_list_changed;
+std::atomic<bool> g_leds_changed{false};
 
 ZoneLayout ReadLayout(RGBControllerInterface* c)
 {
@@ -60,6 +61,10 @@ void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
     RGBControllerInterface* controller = static_cast<RGBControllerInterface*>(arg);
     switch(reason)
     {
+        case RGBCONTROLLER_UPDATE_REASON_UPDATELEDS:
+        case RGBCONTROLLER_UPDATE_REASON_UPDATEMODE:
+            g_leds_changed.store(true, std::memory_order_relaxed);
+            break;
         case RGBCONTROLLER_UPDATE_REASON_CONFIGUREZONE:
         case RGBCONTROLLER_UPDATE_REASON_CLEARSEGMENTS:
         case RGBCONTROLLER_UPDATE_REASON_ADDSEGMENT:
@@ -411,6 +416,11 @@ void Shutdown()
     }
     StopAndJoin(taken);
     UnwatchAll();
+}
+
+bool TakeLedsChanged()
+{
+    return g_leds_changed.exchange(false, std::memory_order_relaxed);
 }
 
 void SetDeviceListChangedHandler(std::function<void()> handler)

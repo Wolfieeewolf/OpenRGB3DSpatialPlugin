@@ -56,4 +56,9 @@ void Shutdown();
 /* Called (from any thread) when OpenRGB hides or unhides a device we use; the handler should
    queue a refresh of the plugin's device lists to the window thread. */
 void SetDeviceListChangedHandler(std::function<void()> handler);
+
+/* True once since the last call if any watched device had its LEDs or mode updated, by this
+   plugin or another (OpenRGB's update callback). The 3D view uses it to show colours set by
+   other plugins and OpenRGB itself while the plugin's effects are stopped. Any thread. */
+bool TakeLedsChanged();
 }
