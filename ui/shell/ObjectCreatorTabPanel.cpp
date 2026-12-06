@@ -171,7 +171,8 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->displayCaptureCombo->setToolTip(DisplayPlaneCaptureUi::ComboToolTip());
     ui->displayCaptureRefreshButton->setToolTip(DisplayPlaneCaptureUi::RefreshToolTip());
     ui->displaySubtitleLabel->setText(DisplayPlaneCaptureUi::ObjectCreatorSubtitle());
-    ApplyRightAlignedCaption(ui->displayCaptureCaption, 120);
+    /* Caption and picker on one line, Refresh full width under them. */
+    ui->displayCaptureCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     connect(ui->customControllersList, &QListWidget::currentRowChanged, tab,
             &OpenRGB3DSpatialTab::customControllerSelectionChanged);

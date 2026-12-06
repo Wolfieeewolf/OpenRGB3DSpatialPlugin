@@ -312,6 +312,8 @@
            </property>
           </widget>
          </item>
+        </layout>
+       </item>
          <item>
           <widget class="QPushButton" name="displayCaptureRefreshButton">
            <property name="enabled">
@@ -325,8 +327,6 @@
            </property>
           </widget>
          </item>
-        </layout>
-       </item>
       </layout>
      </widget>
      <widget class="QWidget" name="zonePage">
