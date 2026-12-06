@@ -74,6 +74,7 @@ CustomControllerDialog::CustomControllerDialog(OpenRGBPluginAPIInterface* rm, QW
       selected_col(-1)
 {
     setWindowTitle(tr("Custom 3D Controller"));
+    setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
     resize(1120, 720);
     SetupUI();
 }
@@ -314,6 +315,10 @@ void CustomControllerDialog::SetupUI()
     SyncLayerDepthSpinFromCurrentLayer();
 
     cell_info_label = ui->cellInfoLabel;
+    /* Long "Selected ... Assigned ..." text wraps instead of widening the right panel past the window. */
+    cell_info_label->setWordWrap(true);
+    cell_info_label->setMinimumWidth(0);
+    ui->transformHelp->setWordWrap(true);
     PluginUiApplyMutedSecondaryLabel(cell_info_label);
 
     transform_group         = ui->transformGroup;

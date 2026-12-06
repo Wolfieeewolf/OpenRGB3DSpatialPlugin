@@ -125,15 +125,9 @@ void CustomControllerDeviceWidget::applyGranularityComboStyle(QComboBox* combo)
 
     combo->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    const QFontMetrics metrics(combo->font());
-    int text_width = 0;
-    for(int i = 0; i < combo->count(); i++)
-    {
-        text_width = std::max(text_width, metrics.horizontalAdvance(combo->itemText(i)));
-    }
-
-    constexpr int dropdown_chrome = 28;
-    combo->setFixedWidth(text_width + dropdown_chrome);
+    /* The style knows its own arrow and padding: size to the longest item through it. */
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    combo->setFixedWidth(combo->sizeHint().width());
 }
 
 void CustomControllerDeviceWidget::applyItemComboStyle(QComboBox* combo)
