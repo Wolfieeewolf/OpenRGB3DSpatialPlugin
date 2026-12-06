@@ -142,6 +142,22 @@ from the wall, which corner and direction it starts in; the corners are then fou
 step 2. Odd angles: "measure the end instead" swaps a run's direction and length for a
 second three-wall measurement.
 
+## Multi-part devices
+
+One OpenRGB device can be several physical things (speaker pair, light bars, a fan hub with
+several fans). The wizard splits it into parts, each becoming its own custom controller placed
+on its own (three-wall measuring):
+
+1. **Guess the parts:** OpenRGB zone names ("Left ...", "Right ..."), LampArray positions that
+   cluster, preset data.
+2. **Confirm with light:** each guessed part lights a different steady colour (no blinking);
+   "Which one is blue?" -> Left speaker / Right speaker / not one piece.
+3. **If the guess is wrong or missing:** one LED lights at a time (the same steady control as
+   strip corners) and the user taps which part it's in, or "new part".
+4. **Result:** one custom controller per part ("G560 Left", "G560 Right") with the LED layout
+   inside it from LampArray, a preset or a shape. The Custom Controller creator stays the
+   place to fix or hand-build anything unusual.
+
 ## Depth: which face
 
 Nobody measures LED depth. Almost every LED sits on one face of its device, and the face sets
