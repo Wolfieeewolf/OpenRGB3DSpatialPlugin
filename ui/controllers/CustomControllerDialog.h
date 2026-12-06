@@ -70,6 +70,7 @@ protected:
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 public:
     void LoadExistingController(const std::string& name,
@@ -167,6 +168,13 @@ private:
     void ApplyEditorMode(bool advanced);
     class QCheckBox* advanced_check_ = nullptr;
     bool editor_mode_checked_ = false;
+    /* View only until Allow editing is pressed (existing layouts open this way), so a stray
+       click or scroll can't change anything. */
+    void SetEditable(bool editable);
+    class QPushButton* edit_button_ = nullptr;
+    bool start_locked_ = false;
+    bool editable_ = true;
+    std::vector<class QShortcut*> edit_shortcuts_;
     CustomControllerHistorySnapshot CaptureHistorySnapshot() const;
     void ApplyHistorySnapshot(const CustomControllerHistorySnapshot& snapshot);
     void RecordUndoPoint();

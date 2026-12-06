@@ -516,9 +516,19 @@ void CustomControllerLayoutGrid::EndCellContentDrag(bool commit_drop, int drop_c
     }
 }
 
+void CustomControllerLayoutGrid::SetReadOnly(bool read_only)
+{
+    read_only_ = read_only;
+    if(read_only_)
+    {
+        EndPointerGesture();
+        unsetCursor();
+    }
+}
+
 void CustomControllerLayoutGrid::UpdateResizeCursor(const QPoint& view_pos)
 {
-    if(!grid_item_)
+    if(!grid_item_ || read_only_)
     {
         unsetCursor();
         return;
@@ -613,8 +623,8 @@ void CustomControllerLayoutGrid::mousePressEvent(QMouseEvent* event)
         const int col_resize = grid_item_->ColumnResizeIndexAtScenePos(scene_pos, slop);
         const int row_resize = grid_item_->RowResizeIndexAtScenePos(scene_pos, slop);
 
-        const bool allow_col_resize = !on_cell && col_resize >= 0;
-        const bool allow_row_resize = !on_cell && row_resize >= 0;
+        const bool allow_col_resize = !read_only_ && !on_cell && col_resize >= 0;
+        const bool allow_row_resize = !read_only_ && !on_cell && row_resize >= 0;
 
         if(allow_col_resize)
         {
@@ -741,6 +751,7 @@ void CustomControllerLayoutGrid::mouseMoveEvent(QMouseEvent* event)
     {
         const bool force_select = (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
         if(!force_select
+           && !read_only_
            && pressed_cell_col_ >= 0
            && pressed_cell_row_ >= 0
            && CellIsDraggable(pressed_cell_col_, pressed_cell_row_))
@@ -875,7 +886,7 @@ void CustomControllerLayoutGrid::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if(selected_cells_.size() != 1)
+    if(read_only_ || selected_cells_.size() != 1)
     {
         QGraphicsView::keyPressEvent(event);
         return;
@@ -933,7 +944,10 @@ void CustomControllerLayoutGrid::mouseDoubleClickEvent(QMouseEvent* event)
     if(event->button() == Qt::LeftButton && CellAtViewPos(event->pos(), &col, &row))
     {
         SelectSingleCell(col, row);
-        emit cellDoubleClicked(col, row);
+        if(!read_only_)
+        {
+            emit cellDoubleClicked(col, row);
+        }
         event->accept();
         return;
     }
@@ -957,7 +971,10 @@ void CustomControllerLayoutGrid::contextMenuEvent(QContextMenuEvent* event)
 {
     if(event)
     {
-        emit contextMenuRequested(event->globalPos());
+        if(!read_only_)
+        {
+            emit contextMenuRequested(event->globalPos());
+        }
         event->accept();
         return;
     }

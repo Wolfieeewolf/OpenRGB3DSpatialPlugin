@@ -62,6 +62,11 @@ public:
         }
     }
 
+    const CustomControllerHistorySnapshot& Baseline() const
+    {
+        return baseline_;
+    }
+
     void CommitBaseline(CustomControllerHistorySnapshot snapshot)
     {
         baseline_ = std::move(snapshot);
