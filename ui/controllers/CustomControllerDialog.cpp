@@ -24,6 +24,7 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCheckBox>
+#include <QStackedWidget>
 #include <QWheelEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -96,8 +97,6 @@ CustomControllerDialog::~CustomControllerDialog()
     if(preview_dialog)
     {
         preview_dialog->blockSignals(true);
-        preview_dialog->hide();
-        preview_dialog->setParent(nullptr);
         delete preview_dialog;
         preview_dialog = nullptr;
     }
@@ -420,6 +419,23 @@ void CustomControllerDialog::SetupUI()
     PluginTabWidgetAccess::Adopt(layer_tabs);
     connect(layer_tabs, QOverload<int>::of(&QTabWidget::currentChanged), this, &CustomControllerDialog::layerTabChanged);
     connect(layer_tabs->tabBar(), &QTabBar::tabBarDoubleClicked, this, &CustomControllerDialog::layerTabDoubleClicked);
+    {
+        /* The 3D view lives inside the editor, swapped with the grid. As a separate window it left
+           the editor undrawn but still taking every click. Created before the editor is shown. */
+        const int tabs_index = ui->centerLayout->indexOf(layer_tabs);
+        ui->centerLayout->removeWidget(layer_tabs);
+        view_stack_ = new QStackedWidget(ui->centerPanel);
+        view_stack_->addWidget(layer_tabs);
+        preview_dialog = new CustomControllerPreviewDialog(view_stack_);
+        preview_dialog->SetEmbedded();
+        view_stack_->addWidget(preview_dialog);
+        view_stack_->setCurrentIndex(0);
+        ui->centerLayout->insertWidget(tabs_index, view_stack_, 1);
+        ui->previewButton->setCheckable(true);
+        ui->previewButton->setText(tr("3D view"));
+        ui->previewButton->setToolTip(tr("Swap the grid for a 3D view of the layout (drag to orbit, wheel to zoom). "
+                                         "Press again to go back to the grid."));
+    }
     layer_tabs->setToolTip(tr("Double-click a layer tab to rename it."));
 
     layout_grid = new CustomControllerLayoutGrid();

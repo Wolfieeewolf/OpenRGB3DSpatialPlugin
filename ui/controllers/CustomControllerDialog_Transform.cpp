@@ -4,6 +4,8 @@
 #include "CustomControllerDialog_Internal.h"
 #include "CustomControllerMappingUtils.h"
 #include "CustomControllerPreviewDialog.h"
+#include "ui_CustomControllerDialog.h"
+#include <QStackedWidget>
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 
@@ -133,15 +135,20 @@ void CustomControllerDialog::refresh_colors()
 
 void CustomControllerDialog::showPreview3dClicked()
 {
-    if(led_mappings.empty())
+    if(!preview_dialog || !view_stack_)
     {
-        QMessageBox::information(this, tr("Nothing to preview"), tr("Assign at least one LED to the grid first."));
         return;
     }
-
-    if(!preview_dialog)
+    if(!ui->previewButton->isChecked())
     {
-        preview_dialog = new CustomControllerPreviewDialog(this);
+        view_stack_->setCurrentIndex(0);
+        return;
+    }
+    if(led_mappings.empty())
+    {
+        ui->previewButton->setChecked(false);
+        QMessageBox::information(this, tr("Nothing to preview"), tr("Assign at least one LED to the grid first."));
+        return;
     }
 
     preview_dialog->UpdatePreview(
@@ -154,11 +161,10 @@ void CustomControllerDialog::showPreview3dClicked()
         GetSpacingY(),
         GetSpacingZ(),
         layout_grid_scale_mm,
-        GetLEDMappings());
-
-    preview_dialog->show();
-    preview_dialog->raise();
-    preview_dialog->activateWindow();
+        GetLEDMappings(),
+        !preview_centered_);
+    preview_centered_ = true;
+    view_stack_->setCurrentIndex(1);
 }
 
 void CustomControllerDialog::WarnIfMappingCollisions() const
