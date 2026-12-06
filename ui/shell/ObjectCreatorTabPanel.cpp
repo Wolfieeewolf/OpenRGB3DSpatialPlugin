@@ -11,7 +11,7 @@
 #include "PluginCard.h"
 #include "PluginCardSection.h"
 #include "PluginInlineEditor.h"
-#include "PluginTabBar.h"
+#include "PluginWrapTabBar.h"
 #include "PluginUiUtils.h"
 #include "ZonesPanel.h"
 #include "ui_ObjectCreatorTabPanel.h"
@@ -87,7 +87,7 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
     /* One card: a tab per object type over its page, the status line under it. */
     PluginCard* card = new PluginCard(this);
     card->setTitle(tr("Object Creator"));
-    tab_bar_ = new PluginTabBar(card);
+    tab_bar_ = new PluginWrapTabBar(card);
     const struct
     {
         const char* label;
@@ -265,9 +265,7 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
             tr("Delete selected scene prop."));
     }
 
-    connect(tab_bar_, &QTabBar::currentChanged, this, [this](int i) {
-        onObjectTypeChanged(tab_bar_->tabData(i).toInt());
-    });
+    tab_bar_->onCurrentChanged([this](int i) { onObjectTypeChanged(tab_bar_->tabData(i).toInt()); });
     onObjectTypeChanged(tab_bar_->tabData(tab_bar_->currentIndex()).toInt());
 }
 

@@ -19,7 +19,8 @@ rest of the plugin gets the same look through shared helpers:
   in the (i), the list, a full-width "New ..." button, then Edit / Delete, then any extra buttons.
 - Small create / edit forms open in place, not as pop-ups: `PluginInlineEditor` is a tile under the
   list that hosts an existing `QDialog` form as it is (its OK / Cancel become the tile's buttons, Esc
-  cancels). Reference points, display planes, scene props, zones and triggers use it through
+  cancels). A form laid out as columns side by side (a preview beside its settings) is stacked one
+  under the other so it fits the panel. Reference points, display planes, scene props, zones and triggers use it through
   `OpenRGB3DSpatialTab::OpenObjectEditor`. Large editors (Custom controller, Action editor) stay
   dialogs; their controls sit in a right-hand column of tiles beside the canvas.
 
@@ -43,6 +44,7 @@ rest of the plugin gets the same look through shared helpers:
 |---|---|---|
 | Card | `ui/widgets/PluginCard` | Rounded frame with a header (icon, title, one-line subtitle, status chip, optional trailing widget) and a body. |
 | Tabs | `ui/widgets/PluginTabBar` | Flat text tabs: the chosen one bold with an accent line under it. |
+| Wrapping tabs | `ui/widgets/PluginWrapTabBar.h` | The same flat tabs for a narrow card: they wrap onto a second line instead of scrolling (Object Creator). |
 | Segmented choice | `ui/widgets/PluginSegmented` | Joined buttons in one outline; the chosen one tinted with the accent. |
 | Tile | `ui/widgets/PluginCardSection` (older panels use it through `EffectCollapsibleSection` and `PluginUiAddSectionBlock`) | A small framed group inside a card, always open (nothing folds). Its header shows the title, an (i) when it has help text (hover to read; a muted paragraph at the top of a tile is moved there), a short summary, a dot when anything differs from the default, and Reset on hover. A tile inside another tile draws as a plain sub-heading. `setTab()` picks the card tab it shows on; `setFlat()` makes a wrapper with no frame whose sections become tiles. |
 | Inline editor | `ui/widgets/PluginInlineEditor.h` | A tile that shows one edit form under a list instead of a pop-up. Opening another form cancels the open one. |

@@ -14,7 +14,7 @@ class ZonesPanel;
 class ActionsPanel;
 class TriggersPanel;
 class PluginInlineEditor;
-class PluginTabBar;
+class PluginWrapTabBar;
 
 namespace Ui {
 class ObjectCreatorTabPanel;
@@ -101,7 +101,7 @@ private:
     QPushButton*    edit_scene_prop_button_ = nullptr;
     QPushButton*    remove_scene_prop_button_ = nullptr;
     PluginInlineEditor* inline_editor_ = nullptr;
-    PluginTabBar*       tab_bar_ = nullptr;
+    PluginWrapTabBar*   tab_bar_ = nullptr;
 };
 
 #endif

@@ -182,6 +182,7 @@ HEADERS += \
     ui/widgets/PluginCardSection.h \
     ui/widgets/PluginInlineEditor.h \
     ui/widgets/PluginTabBar.h \
+    ui/widgets/PluginWrapTabBar.h \
     ui/widgets/PluginSegmented.h \
     ui/widgets/PluginStatusChip.h \
     engines/game/Game/GameTelemetryBridge.h \

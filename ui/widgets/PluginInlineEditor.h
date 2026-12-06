@@ -3,6 +3,7 @@
 
 #include "PluginCardSection.h"
 
+#include <QBoxLayout>
 #include <QDialog>
 #include <QPointer>
 #include <QTimer>
@@ -36,6 +37,7 @@ public:
         {
             dialog->layout()->setContentsMargins(0, 0, 0, 0);
         }
+        StackColumns(dialog->layout());
         body()->addWidget(dialog);
         TileGroupBoxes(dialog);
         TidyPanel(dialog);
@@ -86,5 +88,45 @@ public:
     bool isEditing() const { return dialog_ != nullptr; }
 
 private:
+    /** A form built for a wide window (e.g. a preview beside the settings) goes one under the
+        other, so it fits the panel. Only rows of columns flip: a row holding two or more
+        sub-layouts or container widgets. Button rows and label + field rows stay as they are. */
+    static void StackColumns(QLayout* layout)
+    {
+        if(!layout)
+        {
+            return;
+        }
+        for(int i = 0; i < layout->count(); ++i)
+        {
+            QLayoutItem* item = layout->itemAt(i);
+            QBoxLayout* row = item ? qobject_cast<QBoxLayout*>(item->layout()) : nullptr;
+            if(!row || (row->direction() != QBoxLayout::LeftToRight && row->direction() != QBoxLayout::RightToLeft))
+            {
+                continue;
+            }
+            int columns = 0;
+            for(int j = 0; j < row->count(); ++j)
+            {
+                QLayoutItem* part = row->itemAt(j);
+                if(part->layout() || (part->widget() && part->widget()->layout()))
+                {
+                    ++columns;
+                }
+            }
+            if(columns >= 2)
+            {
+                row->setDirection(QBoxLayout::TopToBottom);
+                for(int j = 0; j < row->count(); ++j)
+                {
+                    if(QWidget* w = row->itemAt(j)->widget())
+                    {
+                        w->setMinimumWidth(0);
+                    }
+                }
+            }
+        }
+    }
+
     QPointer<QDialog> dialog_;
 };
