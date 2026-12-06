@@ -18,6 +18,8 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QScrollArea>
+#include <QStackedWidget>
+#include <QTabWidget>
 #include <QSizePolicy>
 #include <QToolButton>
 #include <QWidget>
@@ -187,6 +189,44 @@ inline QColor PluginUiReadableTextOn(const QColor& background, const QWidget* w)
     const int luminance = background.red() + background.green() + background.blue();
     return luminance > 382 ? w->palette().color(QPalette::WindowText)
                            : w->palette().color(QPalette::HighlightedText);
+}
+
+/* A stack of pages (or a tab widget's pages) takes the height of the page shown, not of its
+   tallest page, so a card around it has no empty band under a short page. Hidden pages get an
+   Ignored vertical size policy; the shown one gets its own policy back. */
+inline void PluginUiFitStackToCurrent(QStackedWidget* stack)
+{
+    if(!stack || stack->property("pluginFitStack").toBool())
+    {
+        return;
+    }
+    stack->setProperty("pluginFitStack", true);
+    auto apply = [stack](int) {
+        for(int i = 0; i < stack->count(); ++i)
+        {
+            QWidget* page = stack->widget(i);
+            if(!page->property("pluginFitStackV").isValid())
+            {
+                page->setProperty("pluginFitStackV", static_cast<int>(page->sizePolicy().verticalPolicy()));
+            }
+            QSizePolicy policy = page->sizePolicy();
+            policy.setVerticalPolicy(i == stack->currentIndex()
+                                         ? static_cast<QSizePolicy::Policy>(page->property("pluginFitStackV").toInt())
+                                         : QSizePolicy::Ignored);
+            page->setSizePolicy(policy);
+        }
+        stack->updateGeometry();
+    };
+    QObject::connect(stack, &QStackedWidget::currentChanged, stack, apply);
+    apply(stack->currentIndex());
+}
+
+inline void PluginUiFitStackToCurrent(QTabWidget* tabs)
+{
+    if(tabs)
+    {
+        PluginUiFitStackToCurrent(tabs->findChild<QStackedWidget*>(QString(), Qt::FindDirectChildrenOnly));
+    }
 }
 
 inline void PluginUiApplyMutedSecondaryLabel(QWidget* w)

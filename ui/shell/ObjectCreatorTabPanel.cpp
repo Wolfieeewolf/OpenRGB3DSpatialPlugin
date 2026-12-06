@@ -18,6 +18,7 @@
 
 #include <QComboBox>
 #include <QFont>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -82,6 +83,12 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
         {
             panel->layout()->setContentsMargins(0, 0, 0, 0);
         }
+        /* The tile already names the page: no second "Zones" / "Triggers" heading inside it. */
+        if(QGroupBox* box = qobject_cast<QGroupBox*>(panel))
+        {
+            box->setTitle(QString());
+            box->setFlat(true);
+        }
     }
 
     /* One card: a tab per object type over its page, the status line under it. */
@@ -118,6 +125,7 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
     ui->mainLayout->addWidget(inline_editor_);
     ui->mainLayout->addStretch(1);
     ui->contentStack->setCurrentWidget(ui->customPage);
+    PluginUiFitStackToCurrent(ui->contentStack);
     applyVisualStyles();
 }
 

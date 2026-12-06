@@ -158,6 +158,7 @@ void OpenRGB3DSpatialTab::ApplyCardStyle()
     if(ui->settingsTabs)
     {
         PluginTabWidgetAccess::Adopt(ui->settingsTabs);
+        PluginUiFitStackToCurrent(ui->settingsTabs);
         /* Each page is one big titled box in a scroll area: the tab already names it. */
         for(QScrollArea* scroll : ui->settingsTabs->findChildren<QScrollArea*>())
         {

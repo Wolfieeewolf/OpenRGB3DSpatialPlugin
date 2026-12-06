@@ -14,6 +14,8 @@ rest of the plugin gets the same look through shared helpers:
   (Custom controller, Scene prop, Action editor). `OpenRGB3DSpatialTab::ApplyCardStyle` runs them on
   the Run / Setup columns and the Setup tabs, and again each second on the Setup tabs so editors
   that appear later are covered.
+- Pages in a stack or tab widget inside a card size to the page shown, not the tallest one
+  (`PluginUiFitStackToCurrent`), so a short page leaves no empty band under it.
 - The Object Creator is one card with a tab per object type (Layouts, Points, Displays, Props,
   Zones, Actions, Triggers). Each page sits in one tile named after it and follows one order: help
   in the (i), the list, a full-width "New ..." button, then Edit / Delete, then any extra buttons.
