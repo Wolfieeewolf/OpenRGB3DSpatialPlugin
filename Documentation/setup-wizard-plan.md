@@ -317,7 +317,8 @@ OpenRGB LED placed at several spots:
 **Light strength:** nothing reports lumens (LampArray only gives colour steps: the G560 says
 255 levels per colour, no gain). Presets get an optional strength (small LED, light bar, wall
 washer) so room effects can weigh a big wall washer above a keyboard key; the user can change
-it in the wizard.
+it in the wizard. Off by default: every light counts the same until the user turns light
+strength on (one switch), so nobody has to set it.
 
 ### Example: Logitech G560
 
