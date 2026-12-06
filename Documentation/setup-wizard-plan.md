@@ -48,6 +48,11 @@ What the distance is measured from depends on whether the object's size is known
   right edge to the right wall, front edge to the back wall, top to the ceiling.
 - **Size not known:** find the centre of the object and measure from there.
 
+Defaults so a beginner never has to choose: the wizard suggests the nearest wall on each axis
+(one click switches to the opposite wall), height is measured from the floor unless the user
+picks the ceiling, and the edge is chosen for them (the edge facing the chosen wall, or the
+centre when the size is unknown).
+
 The wizard shows a top view and a side view with the chosen wall and edge highlighted, then
 works out the position. Rotation is picked separately (facing: towards the front wall, a side
 wall, etc., or a turn in degrees). The room itself is measured wall to wall once (step 1).
@@ -86,6 +91,22 @@ A device can be several shapes on one box: the Intel Arc A770 Limited Edition is
 (fans), a ring zone, a line (back strip) and a point (logo) on a 268.6 × 98.4 × 40.8 mm box.
 LED counts per zone come from OpenRGB.
 
+## Depth: which face
+
+Nobody measures LED depth. Almost every LED sits on one face of its device, and the face sets
+the depth:
+
+| Face | Depth |
+|---|---|
+| Front (e.g. GPU fan side, keyboard top) | 0 |
+| Back (e.g. GPU backplate) | the device's thickness |
+| Edge (e.g. GPU logo on the top edge) | half the thickness |
+
+Each shape in a preset or in the wizard says which face it is on ("Which side is it on?"),
+and the layers follow from the device's thickness. Example, Intel Arc A770 Limited Edition
+(40.8 mm thick): fans and ring on the front, logo on the edge (about 20 mm), back strip on the
+backplate (about 41 mm).
+
 ## Size sources
 
 | Part | Source |
@@ -107,12 +128,16 @@ names). New, optional fields:
 
 - `size_mm`: outside box (width, height, depth).
 - `front` and `up`: directions, so facing means the same in every preset.
-- `shapes`: list of shapes in mm from the box's corner, each linked to an OpenRGB zone name
-  (and LED range if a zone covers more than one shape).
+- `shapes`: list of shapes in mm from the box's corner, each with its face (front, back, edge)
+  and linked to an OpenRGB zone name (and LED range if a zone covers more than one shape).
 - `match`: OpenRGB device names this preset fits, for suggestions.
 - `source`: where the sizes came from (spec page link, "measured", photo-scaled).
 
-Old presets without these load as they do now. Where zone names differ between devices, the
+Old presets without these load as they do now. On load, shapes are converted to the custom
+controller grid like any other preset: a few mm out still works fine. Each preset picks a cell
+size small enough for its tightest spot (e.g. 5 mm for a dense fan ring, 10 mm for most
+things); if two LEDs land in the same cell, the second moves to the nearest free one. The mm
+values stay in the preset so it can be re-made finer later. Where zone names differ between devices, the
 wizard falls back to Identify and asks.
 
 ## Fill-in props
@@ -151,10 +176,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 ## Decided
 
 - The wizard is its own window.
+- Preset shapes convert to the custom controller grid on load (few mm accuracy is enough).
+- LED depth comes from the face a shape is on, not from measuring.
+- The wizard is built on its own branch and merged when it works.
 - Positions are measured as distances to three walls (one per axis, any wall), from the
   object's facing edge when its size is known, else from its centre.
-
-## Open questions
-
-- How a preset's `shapes` map to the existing custom controller grid (convert to cells on
-  load, or keep mm positions alongside).
