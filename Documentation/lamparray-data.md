@@ -25,6 +25,19 @@ Lighting) is a **research tool and stopgap**:
 No feature may depend on the Windows reader alone. A feature built on LampArray data waits
 for OpenRGB to pass that data on, or it reads the data from a saved layout or preset.
 
+## Native vs virtual LampArray devices
+
+Some devices don't speak LampArray themselves. The maker's Windows driver shows a **virtual**
+LampArray device instead (its Windows ID contains `HID_DEVICE_SYSTEM_VHF`). Example: the
+Logitech G560, which OpenRGB drives through its Logitech HID++ driver, not through
+HIDLampArray.
+
+- For a **native** device, the layout comes from the device itself, so OpenRGB can pass it on
+  on every OS (the ask below).
+- For a **virtual** device, the layout only exists on Windows. The cross-platform route is a
+  **preset**: make the layout once on Windows with From device, check it, and ship it as
+  custom-controller JSON.
+
 ## Field by field
 
 "OpenRGB reads" is `HIDLampArrayController`. "Plugins get" is what `RGBController_HIDLampArray`
