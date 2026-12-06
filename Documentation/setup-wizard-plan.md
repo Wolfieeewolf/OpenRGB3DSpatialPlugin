@@ -263,8 +263,10 @@ in this order:
 4. **Community submissions:** the existing Custom Controller export, a "measure your device"
    guide, and a list of OpenRGB-supported devices with no preset yet so people can pick one.
 5. **Devices that report their own layout:** HID LampArray (Windows Dynamic Lighting) devices
-   report size and each LED's 3D position. OpenRGB doesn't pass this on today; suggest it
-   upstream. Any device that reports it needs no preset.
+   report size and each LED's 3D position (micrometres). OpenRGB's HIDLampArrayController
+   already reads both, but squashes the positions into a matrix map, losing mm and depth.
+   Suggest upstream that RGBController carries the real positions and box; any device that
+   reports them then needs no preset.
 
 ## Fill-in props
 
