@@ -232,6 +232,26 @@ things); if two LEDs land in the same cell, the second moves to the nearest free
 values stay in the preset so it can be re-made finer later. Where zone names differ between devices, the
 wizard falls back to Identify and asks.
 
+## Preset library at scale
+
+Thousands of hand-made presets is not realistic. Most devices can be covered without one,
+in this order:
+
+1. **Generic presets by type, made at run time.** OpenRGB already gives device type, zone
+   types, LED counts and keyboard matrix maps. Add a size by type and most devices are done:
+   keyboards from the matrix width (full / TKL / 60 %, 19.05 mm key pitch), 120 / 140 mm fan
+   rings, RAM sticks (133.35 mm), mice, mousepads, strips, GPUs (box from length and slots),
+   motherboards (ATX sizes). The wizard asks only what the type can't know (a size, a face).
+2. **Bulk conversion** from licence-compatible sources by script: QMK `info.json` keyboards
+   (GPL-2.0); Artemis / RGB.NET layouts if the Artemis team agrees (about 165 devices).
+3. **Hand-made presets for popular devices** where generic is clearly wrong (unusual shapes:
+   GPUs, speakers, cases, AIO pumps), sizes from spec pages / OpenDB, LEDs from photos.
+4. **Community submissions:** the existing Custom Controller export, a "measure your device"
+   guide, and a list of OpenRGB-supported devices with no preset yet so people can pick one.
+5. **Devices that report their own layout:** HID LampArray (Windows Dynamic Lighting) devices
+   report size and each LED's 3D position. OpenRGB doesn't pass this on today; suggest it
+   upstream. Any device that reports it needs no preset.
+
 ## Fill-in props
 
 Scene props built from a few numbers until real meshes exist:
