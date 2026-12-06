@@ -77,6 +77,94 @@ float PickCellMm(const LampArrayLayout& layout)
     return 1.0f;
 }
 
+/* Which side an OpenRGB LED is on, from its zone and LED names: x -1 left / +1 right,
+   y -1 top / +1 bottom, z -1 front / +1 rear (back). 0 = not named. */
+struct SideHint { int x = 0; int y = 0; int z = 0; };
+
+SideHint HintFromName(const std::string& text)
+{
+    std::string t;
+    for(const char c : text)
+    {
+        t += (char)std::tolower((unsigned char)c);
+    }
+    const auto has = [&t](const char* word) { return t.find(word) != std::string::npos; };
+    SideHint h;
+    h.x = has("left") ? -1 : has("right") ? 1 : 0;
+    h.y = has("top") || has("upper") ? -1 : has("bottom") || has("lower") ? 1 : 0;
+    h.z = has("front") ? -1 : has("rear") || has("back") ? 1 : 0;
+    return h;
+}
+
+/* lamp_for_led[i] = the lamp OpenRGB LED i is. Windows lists lamps in the device's own order,
+   but OpenRGB drivers may order LEDs differently (the G560 driver: Left Front, Right Front,
+   Left Rear, Right Rear; the lamps: left, left, right, right). When OpenRGB's names say a
+   side, LEDs are paired with the lamps on that side; otherwise LED i is lamp i. */
+std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const LampArrayLayout& layout, unsigned int count)
+{
+    std::vector<unsigned int> order(count);
+    for(unsigned int i = 0; i < count; i++)
+    {
+        order[i] = i;
+    }
+    std::vector<SideHint> hints(count);
+    bool any_hint = false;
+    for(unsigned int i = 0; i < count; i++)
+    {
+        std::string names = device->GetLEDName(i);
+        for(unsigned int zone = 0; zone < device->GetZoneCount(); zone++)
+        {
+            const unsigned int start = device->GetZoneStartIndex(zone);
+            if(i >= start && i < start + device->GetLEDsInZone(zone))
+            {
+                names += " " + device->GetZoneName(zone);
+            }
+        }
+        hints[i] = HintFromName(names);
+        any_hint = any_hint || hints[i].x || hints[i].y || hints[i].z;
+    }
+    if(!any_hint || count > 8)
+    {
+        return order;
+    }
+    /* Each lamp's side relative to the middle of all lamps. */
+    float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+    for(unsigned int i = 0; i < count; i++)
+    {
+        cx += layout.lamps[i].x_mm;
+        cy += layout.lamps[i].y_mm;
+        cz += layout.lamps[i].z_mm;
+    }
+    cx /= count;
+    cy /= count;
+    cz /= count;
+    const auto side = [](float v, float centre) { return v < centre - 0.5f ? -1 : (v > centre + 0.5f ? 1 : 0); };
+    const auto score = [&](const std::vector<unsigned int>& o) {
+        int total = 0;
+        for(unsigned int i = 0; i < count; i++)
+        {
+            const LampArrayLamp& lamp = layout.lamps[o[i]];
+            const int sx = side(lamp.x_mm, cx), sy = side(lamp.y_mm, cy), sz = side(lamp.z_mm, cz);
+            total += hints[i].x * sx + hints[i].y * sy + hints[i].z * sz;
+        }
+        return total;
+    };
+    /* Up to 8 LEDs: try every pairing, keep the best (the plain order wins ties). */
+    std::vector<unsigned int> best = order;
+    int best_score = score(order);
+    std::vector<unsigned int> trial = order;
+    while(std::next_permutation(trial.begin(), trial.end()))
+    {
+        const int s = score(trial);
+        if(s > best_score)
+        {
+            best_score = s;
+            best = trial;
+        }
+    }
+    return best;
+}
+
 /* Preset category for a LampArrayKind (the Custom Controller editor's category ids). */
 const char* CategoryForKind(int kind)
 {
@@ -160,12 +248,12 @@ void OpenRGB3DSpatialTab::createLayoutFromDeviceClicked()
         const int height = CellCount(layout.height_mm, cell);
         const int depth = CellCount(layout.depth_mm, cell);
 
-        /* Lamp i drives OpenRGB LED i (both are the device's own lamp order). */
         std::vector<GridLEDMapping> mappings;
         const unsigned int count = std::min<unsigned int>(led_count, (unsigned int)layout.lamps.size());
+        const std::vector<unsigned int> lamp_for_led = MatchLampsToLeds(device, layout, count);
         for(unsigned int i = 0; i < count; i++)
         {
-            const LampArrayLamp& lamp = layout.lamps[i];
+            const LampArrayLamp& lamp = layout.lamps[lamp_for_led[i]];
             GridLEDMapping mapping{};
             mapping.x = std::clamp((int)std::floor(lamp.x_mm / cell), 0, width - 1);
             mapping.y = std::clamp((int)std::floor(lamp.y_mm / cell), 0, height - 1);
