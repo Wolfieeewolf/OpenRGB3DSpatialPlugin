@@ -186,8 +186,20 @@ blocker cells can still be painted by hand.
 | Furniture | Product pages (IKEA and most shops list width, depth, height) |
 | Room | Tape measure |
 
-Databases checked (December 2026): none has LED positions, so those always come from a
-photo or a ruler.
+Databases checked (December 2026). Only RGB.NET / Artemis layouts have LED positions in mm;
+everything else gives outside sizes, so LED spots otherwise come from a photo or a ruler.
+
+- **Artemis layouts** (github.com/Artemis-RGB/Artemis.Plugins, `src/Devices/*/Layouts`, about
+  165 XML files; RGB.NET format): device width and height in mm and every LED's X / Y in mm.
+  Corsair fans (SP-PRO, LL, ML), Logitech keyboards and mice, some Razer, Asus, Crucial.
+  Licence PolyForm Noncommercial: read them as a reference and credit them; ask the Artemis
+  team before converting them into shipped presets.
+- **QMK `info.json`** (GPL-2.0, same family as the plugin): key positions in key units
+  (1 u = 19.05 mm) for thousands of mostly custom keyboards.
+- **SignalRGB components:** LED positions on a small pixel grid, not mm; licence to check.
+- **EloShapes** (1,400+ mice) and **RTINGS**: mouse length, width, height.
+- **TechPowerUp GPU database**, **displayspecifications.com**: card length and slots; screen
+  and outside sizes.
 
 - **BuildCores OpenDB** (github.com/buildcores/buildcores-open-db): tens of thousands of
   parts in JSON, with outside sizes for speakers, desks, GPUs (length, slots, fan size) and
