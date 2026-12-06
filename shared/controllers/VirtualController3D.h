@@ -74,6 +74,7 @@ public:
     void CellLocalBoundsMm(int x, int y, int z, Vector3D* out_min, Vector3D* out_max) const;
 
     const std::vector<GridLEDMapping>& GetMappings() const { return led_mappings; }
+    void SetMappings(std::vector<GridLEDMapping> mappings) { led_mappings = std::move(mappings); }
     const std::vector<CustomControllerLightBlocker>& GetLightBlockers() const { return light_blockers; }
     /** Whole device's light output at full white, in lumens (0 = not set: a default by device
         type is used). JSON "light_output_lm", optional. */

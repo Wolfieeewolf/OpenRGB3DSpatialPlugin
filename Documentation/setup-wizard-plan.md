@@ -23,7 +23,13 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   cells as big as the closest LED gap allows (at most 10 mm), the axis it spans least as the
   layer axis, turned so it lines up with the room. Not yet: the "around the room edge" quick
   pick, "measure the end instead", and "stuck to" blockers.
-- **Next:** stage 1d, the check sweep.
+- **Stage 1d built:** after Finish, when devices or strips were placed, a **Check the layout**
+  window opens. Left to right / Front to back / Bottom to top send a soft white band slowly
+  across the room (6 s, no flashing), from the LED positions in the scene. Each placed item has
+  **Turn 90°** and **Swap ends**; strips also **Reverse LEDs**; devices **Measure again** (reopens
+  the wizard for that device). Colours and modes are put back on close; effects pause meanwhile.
+- **Next:** stage 2 (rings, boxes and their blockers, fill-in props), and the stage 1 extras
+  not built yet ("around the room edge", "measure the end instead", "stuck to" blockers).
 
 Written 6 December 2026.
 

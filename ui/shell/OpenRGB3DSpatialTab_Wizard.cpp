@@ -11,6 +11,14 @@
 #include "VirtualController3D.h"
 #include "CustomControllerMappingUtils.h"
 #include <QColor>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QElapsedTimer>
+#include <QGridLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QTimer>
+#include <QVBoxLayout>
 #include <map>
 #include <memory>
 #include <QGuiApplication>
@@ -46,6 +54,8 @@ void LargestMatrix(RGBControllerInterface* controller, int* cols, int* rows)
     }
 }
 
+}
+
 /* Identify for the wizard: lights one device or zone with a steady rainbow from its first LED
    to its last, or one LED white on its dimmed zone (finding strip corners), and turns the rest
    dark; puts every device's colours and mode back afterwards. No blinking (photosensitivity). */
@@ -66,7 +76,7 @@ public:
         {
             return;
         }
-        const std::vector<RGBControllerInterface*> controllers = api_->GetRGBControllers();
+        const std::vector<RGBControllerInterface*> controllers = Prepare();
         for(size_t i = 0; i < controllers.size(); i++)
         {
             RGBControllerInterface* c = controllers[i];
@@ -75,17 +85,6 @@ public:
                 continue;
             }
             const unsigned int count = c->GetLEDCount();
-            if(saved_.find(c) == saved_.end())
-            {
-                Saved keep;
-                keep.mode = c->GetActiveMode();
-                for(unsigned int led = 0; led < count; led++)
-                {
-                    keep.colors.push_back(c->GetColor(led));
-                }
-                saved_[c] = keep;
-                c->SetCustomMode();
-            }
             unsigned int first = 0;
             unsigned int lit = count;
             if((int)i == ctrl_idx && zone_idx >= 0
@@ -111,6 +110,28 @@ public:
                     }
                 }
                 c->SetColor(led, color);
+            }
+            c->UpdateLEDs();
+        }
+    }
+
+    /* Check sweep: colour(controller, led) for every LED of every device, one frame. */
+    template<typename F> void Paint(F colour)
+    {
+        if(!api_ || DeviceLedSender::IsPaused())
+        {
+            return;
+        }
+        for(RGBControllerInterface* c : Prepare())
+        {
+            if(!c)
+            {
+                continue;
+            }
+            const unsigned int count = c->GetLEDCount();
+            for(unsigned int led = 0; led < count; led++)
+            {
+                c->SetColor(led, colour(c, led));
             }
             c->UpdateLEDs();
         }
@@ -143,6 +164,29 @@ public:
     }
 
 private:
+    /* Remembers each device's colours and mode the first time, then takes it into custom mode. */
+    std::vector<RGBControllerInterface*> Prepare()
+    {
+        const std::vector<RGBControllerInterface*> controllers = api_->GetRGBControllers();
+        for(RGBControllerInterface* c : controllers)
+        {
+            if(!c || saved_.find(c) != saved_.end())
+            {
+                continue;
+            }
+            Saved keep;
+            keep.mode = c->GetActiveMode();
+            const unsigned int count = c->GetLEDCount();
+            for(unsigned int led = 0; led < count; led++)
+            {
+                keep.colors.push_back(c->GetColor(led));
+            }
+            saved_[c] = keep;
+            c->SetCustomMode();
+        }
+        return controllers;
+    }
+
     struct Saved
     {
         int                   mode = 0;
@@ -151,7 +195,6 @@ private:
     OpenRGBPluginAPIInterface*                    api_;
     std::map<RGBControllerInterface*, Saved>      saved_;
 };
-}
 
 void OpenRGB3DSpatialTab::OpenSetupWizard()
 {
@@ -313,18 +356,227 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
     });
     const bool accepted = wizard.exec() == QDialog::Accepted;
     lights->Restore();
+    int measure_again = -1;
     if(accepted)
     {
-        ApplySetupWizard(wizard.Result());
+        const std::vector<ControllerTransform*> placed = ApplySetupWizard(wizard.Result());
+        if(!placed.empty())
+        {
+            if(effect_running && !effects_paused)
+            {
+                effects_paused = true;
+                stopAllEffectsClicked();
+            }
+            measure_again = RunSetupWizardCheck(placed, *lights);
+        }
     }
     if(effects_paused)
     {
         startAllEffectsClicked();
     }
+    if(measure_again >= 0)
+    {
+        OpenSetupWizardForDevice(measure_again);
+    }
 }
 
-void OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
+namespace
 {
+/* Turn a placed device or strip a quarter turn about the vertical, keeping its centre. Lying-flat
+   ones (Rx +-90, turned last) turn with Rz; everything else with Ry. */
+void QuarterTurn(ControllerTransform* ct)
+{
+    Rotation3D& r = ct->transform.rotation;
+    if(std::fabs(std::fabs(r.x) - 90.0f) < 1.0f)
+    {
+        r.z = std::remainder(r.z - 90.0f, 360.0f);
+    }
+    else
+    {
+        r.y = std::remainder(r.y + 90.0f, 360.0f);
+    }
+    ControllerLayout3D::MarkWorldPositionsDirty(ct);
+    ControllerLayout3D::UpdateWorldPositions(ct);
+}
+}
+
+/* Step 6, Check: a soft band of white moves slowly across the room (no flashing) so anything lit
+   out of turn shows up; each placed item has one-click fixes. Returns a device index to measure
+   again, or -1. */
+int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, WizardLights& lights)
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Check the layout"));
+    QVBoxLayout* v = new QVBoxLayout(&dialog);
+    QLabel* help = new QLabel(tr("Watch the room: a soft band of light moves slowly across it. Every LED should light "
+                                 "as the band passes its real spot. If something lights early, late or in the "
+                                 "wrong order, fix it below and sweep again."), &dialog);
+    help->setWordWrap(true);
+    v->addWidget(help);
+
+    QHBoxLayout* sweeps = new QHBoxLayout();
+    QPushButton* left_right = new QPushButton(tr("Left to right"), &dialog);
+    QPushButton* front_back = new QPushButton(tr("Front to back"), &dialog);
+    QPushButton* bottom_top = new QPushButton(tr("Bottom to top"), &dialog);
+    for(QPushButton* b : {left_right, front_back, bottom_top})
+    {
+        sweeps->addWidget(b);
+    }
+    sweeps->addStretch(1);
+    v->addLayout(sweeps);
+
+    int measure_again = -1;
+    QGridLayout* items = new QGridLayout();
+    const std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    for(int row = 0; row < (int)placed.size(); row++)
+    {
+        ControllerTransform* ct = placed[(size_t)row];
+        const bool strip = ct->virtual_controller != nullptr;
+        const QString name = strip ? QString::fromStdString(ct->virtual_controller->GetName())
+                                   : ControllerDisplay::FormatRgbControllerTitle(ct->controller);
+        items->addWidget(new QLabel(name, &dialog), row, 0);
+        QPushButton* turn = new QPushButton(tr("Turn 90°"), &dialog);
+        QPushButton* swap = new QPushButton(tr("Swap ends"), &dialog);
+        turn->setToolTip(tr("Turn it a quarter turn where it stands"));
+        swap->setToolTip(tr("Turn it round, so its ends change places"));
+        items->addWidget(turn, row, 1);
+        items->addWidget(swap, row, 2);
+        connect(turn, &QPushButton::clicked, &dialog, [this, ct]() { QuarterTurn(ct); SetLayoutDirty(); });
+        connect(swap, &QPushButton::clicked, &dialog, [this, ct]() { QuarterTurn(ct); QuarterTurn(ct); SetLayoutDirty(); });
+        if(strip)
+        {
+            QPushButton* reverse = new QPushButton(tr("Reverse LEDs"), &dialog);
+            reverse->setToolTip(tr("The LEDs run the other way along the strip (first LED at the other end)"));
+            items->addWidget(reverse, row, 3);
+            connect(reverse, &QPushButton::clicked, &dialog, [this, ct]() {
+                VirtualController3D* vc = ct->virtual_controller;
+                std::vector<GridLEDMapping> mappings = vc->GetMappings();
+                std::map<unsigned int, std::pair<unsigned int, unsigned int>> range; /* zone -> lowest, highest LED */
+                for(const GridLEDMapping& m : mappings)
+                {
+                    auto it = range.find(m.zone_idx);
+                    if(it == range.end())
+                    {
+                        range[m.zone_idx] = {m.led_idx, m.led_idx};
+                    }
+                    else
+                    {
+                        it->second.first = std::min(it->second.first, m.led_idx);
+                        it->second.second = std::max(it->second.second, m.led_idx);
+                    }
+                }
+                for(GridLEDMapping& m : mappings)
+                {
+                    const std::pair<unsigned int, unsigned int>& r = range[m.zone_idx];
+                    m.led_idx = r.first + r.second - m.led_idx;
+                    CustomControllerMapping::FinalizeMapping(m);
+                }
+                vc->SetMappings(mappings);
+                ct->led_positions = vc->GenerateLEDPositions(grid_scale_mm);
+                ControllerLayout3D::MarkWorldPositionsDirty(ct);
+                ControllerLayout3D::UpdateWorldPositions(ct);
+                for(size_t i = 0; i < virtual_controllers.size(); i++)
+                {
+                    if(virtual_controllers[i].get() == vc)
+                    {
+                        SaveCustomController((unsigned int)i);
+                    }
+                }
+                SetLayoutDirty();
+            });
+        }
+        else
+        {
+            const auto found = std::find(controllers.begin(), controllers.end(), ct->controller);
+            if(found != controllers.end())
+            {
+                const int ctrl_idx = (int)(found - controllers.begin());
+                QPushButton* again = new QPushButton(tr("Measure again"), &dialog);
+                items->addWidget(again, row, 3);
+                connect(again, &QPushButton::clicked, &dialog, [&dialog, &measure_again, ctrl_idx]() {
+                    measure_again = ctrl_idx;
+                    dialog.accept();
+                });
+            }
+        }
+    }
+    v->addLayout(items);
+    QLabel* more = new QLabel(tr("Anything else can be fixed in the 3D view or the Custom Controller creator."), &dialog);
+    more->setWordWrap(true);
+    v->addWidget(more);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    v->addWidget(buttons);
+
+    /* LED -> where it is along the sweep (0 at the start wall, 1 at the far one). */
+    const float scale = static_cast<float>(EffectiveGridScaleMm());
+    const float room[3] = {MMToGridUnits(roomWidthSpin() ? (float)roomWidthSpin()->value() : 3000.0f, scale),
+                           MMToGridUnits(roomDepthSpin() ? (float)roomDepthSpin()->value() : 3000.0f, scale),
+                           MMToGridUnits(roomHeightSpin() ? (float)roomHeightSpin()->value() : 2500.0f, scale)};
+    int axis = -1;
+    QElapsedTimer clock;
+    QTimer timer;
+    timer.setInterval(50);
+    std::map<std::pair<RGBControllerInterface*, unsigned int>, Vector3D> where;
+    auto collect = [this, &where]() {
+        where.clear();
+        for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
+        {
+            if(!t)
+            {
+                continue;
+            }
+            ControllerLayout3D::EnsureWorldPositions(t.get());
+            for(const LEDPosition3D& led : t->led_positions)
+            {
+                unsigned int global = 0;
+                if(led.controller && DeviceLedSender::GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+                {
+                    where[{led.controller, global}] = led.world_position;
+                }
+            }
+        }
+    };
+    connect(&timer, &QTimer::timeout, &dialog, [&]() {
+        const float seconds = 6.0f;
+        const float t = clock.elapsed() / 1000.0f / seconds * 1.3f - 0.15f; /* starts and ends off the walls */
+        if(t > 1.15f)
+        {
+            timer.stop();
+        }
+        const float band = 0.08f;
+        lights.Paint([&](RGBControllerInterface* c, unsigned int led) -> RGBColor {
+            auto it = where.find({c, led});
+            if(it == where.end() || axis < 0)
+            {
+                return 0;
+            }
+            const float pos = axis == 0 ? it->second.x : axis == 1 ? it->second.z : it->second.y;
+            const float along = pos / std::max(1.0f, room[axis]);
+            const float level = std::max(0.0f, 1.0f - std::fabs(along - t) / band);
+            const int value = (int)(255.0f * level);
+            return ToRGBColor(value, value, value);
+        });
+    });
+    auto start_sweep = [&](int which) {
+        axis = which;
+        collect();
+        clock.restart();
+        timer.start();
+    };
+    connect(left_right, &QPushButton::clicked, &dialog, [&]() { start_sweep(0); });
+    connect(front_back, &QPushButton::clicked, &dialog, [&]() { start_sweep(1); });
+    connect(bottom_top, &QPushButton::clicked, &dialog, [&]() { start_sweep(2); });
+
+    dialog.exec();
+    timer.stop();
+    lights.Restore();
+    return measure_again;
+}
+
+std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
+{
+    std::vector<ControllerTransform*> placed;
     if(roomWidthSpin())  roomWidthSpin()->setValue(r.width_mm);
     if(roomDepthSpin())  roomDepthSpin()->setValue(r.depth_mm);
     if(roomHeightSpin()) roomHeightSpin()->setValue(r.height_mm);
@@ -470,12 +722,16 @@ void OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
         ControllerLayout3D::MarkWorldPositionsDirty(ct);
         ControllerLayout3D::UpdateWorldPositions(ct);
         SyncControllerLinkedReferencePoint(index);
+        placed.push_back(ct);
     }
     for(const SetupWizardStrip& strip : r.strips)
     {
         if(strip.zone >= 0 && strip.zone < (int)r.zones.size())
         {
-            AddWizardStrip(strip, r.zones[strip.zone], controllers);
+            if(ControllerTransform* ct = AddWizardStrip(strip, r.zones[strip.zone], controllers))
+            {
+                placed.push_back(ct);
+            }
         }
     }
     if(viewport)
@@ -489,6 +745,7 @@ void OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
     UpdateDisplayPlanesList();
     NotifyDisplayPlaneChanged();
     UpdateAvailableControllersList();
+    return placed;
 }
 
 void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
@@ -518,12 +775,12 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
    Cells are as big as the closest LED gap allows (at most 10 mm), so LEDs never share one. The
    axis the strip spans least becomes the layer axis (a ceiling strip is one layer, not hundreds),
    and the placed controller is turned so the grid lines up with the room again. */
-void OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip& strip, const SetupWizardZone& zone_info,
+ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip& strip, const SetupWizardZone& zone_info,
                                          const std::vector<RGBControllerInterface*>& controllers)
 {
     if(zone_info.ctrl_idx < 0 || zone_info.ctrl_idx >= (int)controllers.size() || zone_info.led_count < 1)
     {
-        return;
+        return nullptr;
     }
     RGBControllerInterface* controller = controllers[zone_info.ctrl_idx];
     const std::vector<SetupWizardPoint> leds = SetupWizardStripLeds(strip, zone_info.led_count);
@@ -629,7 +886,7 @@ void OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip& strip, const Se
     const size_t before = controller_transforms.size();
     if(!AddCustomControllerToScene(index) || controller_transforms.size() == before)
     {
-        return;
+        return nullptr;
     }
     ControllerTransform* ct = controller_transforms.back().get();
     const float scale = static_cast<float>(EffectiveGridScaleMm());
@@ -639,4 +896,5 @@ void OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip& strip, const Se
     ControllerLayout3D::MarkWorldPositionsDirty(ct);
     ControllerLayout3D::UpdateWorldPositions(ct);
     SyncControllerLinkedReferencePoint((int)controller_transforms.size() - 1);
+    return ct;
 }
