@@ -23,6 +23,7 @@ Contributions of all sizes are welcome, from bug reports to new effects and code
 | [SpatialMeasurement.md](Documentation/SpatialMeasurement.md) | Changing the Minecraft / telemetry bridge (OpenRGB SDK link, scale, mod mapping) |
 | [effect-event-maker.md](Documentation/effect-event-maker.md) | Actions, Triggers, pack format, once / loop playback |
 | [content-library.md](Documentation/content-library.md) | Adding a content folder or changing where files load from |
+| [setup-wizard-plan.md](Documentation/setup-wizard-plan.md) | Plan for the setup wizard, real-size device presets and fill-in props |
 | [shader-conversion.md](Documentation/shader-conversion.md) | Porting a Shadertoy / strip / 3D shader |
 
 ## Issues
