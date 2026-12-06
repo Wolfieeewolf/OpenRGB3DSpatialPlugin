@@ -20,6 +20,13 @@ Lighting) is a **research tool and stopgap**:
 
 ## Device info ("my device has no layout")
 
+**Rule for the preset library: only layouts made or checked by someone who owns the device.**
+A layout that's "kind of right" is worse than none. Device info therefore points the user to
+**Make it myself** first (the layout editor; they can check it against the real device, then
+Export and share it). Sending the info in is a **help-wanted** request, not a promise: the
+layout gets made only if someone who owns that device picks it up. Nobody builds presets for
+gear they don't have.
+
 This works on every OS, like OpenRGB asking for a Wireshark capture: the person with the
 device collects the data, and the preset gets built from it.
 

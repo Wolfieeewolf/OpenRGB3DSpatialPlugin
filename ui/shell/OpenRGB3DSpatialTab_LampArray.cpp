@@ -459,8 +459,11 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Device info"));
     QVBoxLayout* outer = new QVBoxLayout(&dialog);
-    QLabel* intro = new QLabel(tr("No layout for your device? Save its info and send it in, and a preset can be "
-                                  "made for everyone. Nothing is sent from here: you attach the file yourself."));
+    QLabel* intro = new QLabel(tr("No layout for your device? You have the device, so you're the best person to make "
+                                  "it: press Make it myself, check it against the real thing, then Export and share it.\n\n"
+                                  "Can't get it right? Save its info and ask for help. Someone else who owns the device "
+                                  "may make it; layouts are only added when someone who owns the device has checked them. "
+                                  "Nothing is sent from here: you attach the file yourself."));
     intro->setWordWrap(true);
     outer->addWidget(intro);
 
@@ -519,6 +522,13 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
     QPushButton* save_button = buttons->addButton(tr("Save device info"), QDialogButtonBox::AcceptRole);
     QPushButton* build_button = buttons->addButton(tr("Build layout"), QDialogButtonBox::ActionRole);
+    QPushButton* make_button = buttons->addButton(tr("Make it myself"), QDialogButtonBox::ActionRole);
+    make_button->setToolTip(tr("Open the layout editor to make this device's layout"));
+    bool make_it = false;
+    connect(make_button, &QPushButton::clicked, &dialog, [&]() {
+        make_it = true;
+        dialog.reject();
+    });
     build_button->setToolTip(tr("Make a layout from the LED positions the device reports itself"));
     outer->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -561,6 +571,10 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
 
     if(dialog.exec() != QDialog::Accepted)
     {
+        if(make_it)
+        {
+            createCustomControllerClicked();
+        }
         return;
     }
 
@@ -602,8 +616,9 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     LOG_INFO("[OpenRGB3DSpatialPlugin] Device info saved: %s", dir.string().c_str());
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
     QMessageBox box(QMessageBox::Information, tr("Device info"),
-                    tr("Saved, and the folder is open. To send it in, open a new issue on the presets page "
-                       "and attach the files from that folder."),
+                    tr("Saved, and the folder is open. To ask for help, open a new issue on the presets page "
+                       "and attach the files from that folder. It's a help-wanted request: the layout gets made "
+                       "if someone who owns the device picks it up."),
                     QMessageBox::Close, this);
     QPushButton* open_issue = box.addButton(tr("Open presets page"), QMessageBox::ActionRole);
     box.exec();
