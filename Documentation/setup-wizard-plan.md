@@ -154,7 +154,10 @@ on its own (three-wall measuring):
    "Which one is blue?" -> Left speaker / Right speaker / not one piece.
 3. **If the guess is wrong or missing:** one LED lights at a time (the same steady control as
    strip corners) and the user taps which part it's in, or "new part".
-4. **Result:** one custom controller per part ("G560 Left", "G560 Right") with the LED layout
+4. **LEDs inside each part:** from a preset if there is one. If the only source is a sketch
+   (LampArray positions, a guess), the wizard lights each LED steady and asks where its light
+   comes out: front, back, top, bottom, side, or through (out both ends).
+5. **Result:** one custom controller per part ("G560 Left", "G560 Right") with the LED layout
    inside it from LampArray, a preset or a shape. The Custom Controller creator stays the
    place to fix or hand-build anything unusual.
 
@@ -168,6 +171,7 @@ the depth:
 | Front (e.g. GPU fan side, keyboard top) | 0 |
 | Back (e.g. GPU backplate) | the device's thickness |
 | Edge (e.g. GPU logo on the top edge) | half the thickness |
+| Through (LED in a tunnel or channel open at both ends) | inside the box; the blocker box gets an open channel so light leaves at both ends |
 
 Each shape in a preset or in the wizard says which face it is on ("Which side is it on?"),
 and the layers follow from the device's thickness. Example, Intel Arc A770 Limited Edition
@@ -296,6 +300,14 @@ in this order:
    Custom Controller dialog as "Import layout from device", as a starting preset the user can
    correct. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
    so there it's the wizard only.
+
+### Example: Logitech G560
+
+Per speaker (spec 166 × 148 × 118 mm; LampArray reports 4 lamps, 2 per speaker): the LEDs
+sit in a channel along the bottom that runs front to back. Most light leaves through the big
+round opening at the back (wall washer), some under the front grille. Preset: box as a
+blocker with an open bottom channel front to back, both LEDs "through", near the bottom
+centre; the exact spot of each LED from a photo or Identify (which end is brighter).
 
 ## Fill-in props
 
