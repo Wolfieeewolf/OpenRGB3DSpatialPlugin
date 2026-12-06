@@ -278,6 +278,10 @@ void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
                 /* Live write-back so LEDs and the wireframe track the drag. */
                 emit EffectVolumeChanged(effect_volume_.stack_index);
             }
+            if(!effect_volume_active_)
+            {
+                emit GizmoDragMoved();
+            }
         }
 
         last_gizmo_hover_axis = gizmo.GetHoverAxis();

@@ -195,6 +195,8 @@ signals:
     /** Emitted when the effect-volume gizmo finishes a drag (stack index). */
     void EffectVolumeChanged(int stack_index);
     void GizmoModeChanged(int mode);
+    /** Each step of a gizmo drag (any object). Panels refresh their numbers from the selection. */
+    void GizmoDragMoved();
     /** Grid snap turned on or off (Q, the tool strip, or Grid Settings). */
     void GridSnapChanged(bool enabled);
     /** Offscreen volume pool can share this context — idle overlay bake may retry. */

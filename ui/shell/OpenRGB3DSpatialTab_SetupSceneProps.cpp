@@ -63,13 +63,15 @@ void OpenRGB3DSpatialTab::SyncScenePropControls(SceneProp3D* prop)
         return;
     }
 
-    const Transform3D& transform = prop->GetTransform();
-    const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-    const double pos_x_mm = static_cast<double>(GridUnitsToMM(transform.position.x, scale_mm));
-    const double pos_y_mm = static_cast<double>(GridUnitsToMM(transform.position.y, scale_mm));
-    const double pos_z_mm = static_cast<double>(GridUnitsToMM(transform.position.z, scale_mm));
+    SetSceneTransformControls(prop->GetTransform());
+}
 
-    SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
+void OpenRGB3DSpatialTab::SetSceneTransformControls(const Transform3D& transform)
+{
+    const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
+    SetScenePositionControlsMm(static_cast<double>(GridUnitsToMM(transform.position.x, scale_mm)),
+                               static_cast<double>(GridUnitsToMM(transform.position.y, scale_mm)),
+                               static_cast<double>(GridUnitsToMM(transform.position.z, scale_mm)));
 
     if(rotXSpin()) { QSignalBlocker block(rotXSpin()); rotXSpin()->setValue(transform.rotation.x); }
     if(rotXSlider()) { QSignalBlocker block(rotXSlider()); rotXSlider()->setValue((int)std::lround(transform.rotation.x)); }
@@ -79,6 +81,34 @@ void OpenRGB3DSpatialTab::SyncScenePropControls(SceneProp3D* prop)
 
     if(rotZSpin()) { QSignalBlocker block(rotZSpin()); rotZSpin()->setValue(transform.rotation.z); }
     if(rotZSlider()) { QSignalBlocker block(rotZSlider()); rotZSlider()->setValue((int)std::lround(transform.rotation.z)); }
+}
+
+void OpenRGB3DSpatialTab::SyncTransformControlsFromViewport()
+{
+    if(!viewport)
+    {
+        return;
+    }
+    const int ctrl = viewport->GetSelectedControllerIndex();
+    const int ref = viewport->GetSelectedReferencePointIndex();
+    const int plane = viewport->GetSelectedDisplayPlaneIndex();
+    const int prop = viewport->GetSelectedScenePropIndex();
+    if(ctrl >= 0 && ctrl < (int)controller_transforms.size() && controller_transforms[ctrl])
+    {
+        SetSceneTransformControls(controller_transforms[ctrl]->transform);
+    }
+    else if(ref >= 0 && ref < (int)reference_points.size() && reference_points[ref])
+    {
+        SetSceneTransformControls(reference_points[ref]->GetTransform());
+    }
+    else if(plane >= 0 && plane < (int)display_planes.size() && display_planes[plane])
+    {
+        SetSceneTransformControls(display_planes[plane]->GetTransform());
+    }
+    else if(prop >= 0 && prop < (int)scene_props_.size() && scene_props_[(size_t)prop])
+    {
+        SetSceneTransformControls(scene_props_[(size_t)prop]->GetTransform());
+    }
 }
 
 void OpenRGB3DSpatialTab::NotifyScenePropChanged()

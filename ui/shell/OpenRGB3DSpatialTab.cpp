@@ -598,6 +598,7 @@ void OpenRGB3DSpatialTab::InitLedViewport()
 
     connect(viewport, &LEDViewport3D::ControllerSelected, this, &OpenRGB3DSpatialTab::viewportControllerSelected);
     connect(viewport, &LEDViewport3D::ControllerPositionChanged, this, &OpenRGB3DSpatialTab::controllerPositionChanged);
+    connect(viewport, &LEDViewport3D::GizmoDragMoved, this, &OpenRGB3DSpatialTab::SyncTransformControlsFromViewport);
     connect(viewport, &LEDViewport3D::ControllerRotationChanged, this, &OpenRGB3DSpatialTab::controllerRotationChanged);
     connect(viewport, &LEDViewport3D::ControllerDeleteRequested, this, &OpenRGB3DSpatialTab::removeControllerFromViewport);
     connect(viewport, &LEDViewport3D::ReferencePointSelected, this, [this](int index) {

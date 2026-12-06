@@ -678,6 +678,10 @@ private:
     void NotifyScenePropChanged();
     void SyncDisplayPlaneControls(DisplayPlane3D* plane);
     void SyncScenePropControls(SceneProp3D* prop);
+    /** Shows a transform in the Scene object position / rotation controls (no edits). */
+    void SetSceneTransformControls(const Transform3D& transform);
+    /** Refreshes the Scene object controls from whatever the 3D view has selected (live drags). */
+    void SyncTransformControlsFromViewport();
     void SyncScenePropManager();
     bool EditReferencePointAtIndex(int ref_index);
     bool EditDisplayPlaneAtIndex(int plane_index);
