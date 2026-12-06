@@ -199,6 +199,21 @@ bool OpenRGB3DSpatialTab::SaveSceneAsRoom(const std::string& name)
     return true;
 }
 
+bool OpenRGB3DSpatialTab::StartEmptyRoom(const std::string& name)
+{
+    nlohmann::json layout = BuildLayoutJson();
+    layout["controllers"] = nlohmann::json::array();
+    layout["reference_points"] = nlohmann::json::array();
+    layout["display_planes"] = nlohmann::json::array();
+    layout["scene_props"] = nlohmann::json::array();
+    layout["zones"] = nlohmann::json::object();
+    if(name.empty() || !WriteRoom(name, layout))
+    {
+        return false;
+    }
+    return SwitchToRoom(name);
+}
+
 void OpenRGB3DSpatialTab::NotifyRoomsChanged()
 {
     if(on_rooms_changed)

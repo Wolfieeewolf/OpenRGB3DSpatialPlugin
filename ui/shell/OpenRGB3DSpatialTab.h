@@ -124,6 +124,8 @@ public:
     bool SwitchToRoom(const std::string& name);
     /** Saves the current scene as a new room and links the current profile to it. */
     bool SaveSceneAsRoom(const std::string& name);
+    /** Creates an empty room (same room size and grid, nothing placed) and switches to it. */
+    bool StartEmptyRoom(const std::string& name);
     /** Fired when the room list or the current room changes (for the room picker). */
     std::function<void()> on_rooms_changed;
 

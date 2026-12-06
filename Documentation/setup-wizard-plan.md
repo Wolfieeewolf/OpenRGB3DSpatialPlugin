@@ -45,7 +45,10 @@ Plan: split the room from the lighting.
   devices, screens, reference points, props and zones. Built: picker in the Room setup tile
   (+ saves the scene as a new room, - deletes one); profiles store `"room"` next to the layout
   copy, `profile_version` stays 1 so older builds still load them. A profile whose room is
-  gone loads its own copy.
+  gone loads its own copy. A new room starts as a copy of the scene or empty (same room size
+  and grid).
+- **Later idea:** rooms as the building blocks of a house map (rooms linked by position),
+  e.g. for Home Assistant. Not planned.
 - A profile stores **which layout it uses** (by name) plus its effects. It also keeps a copy
   of the layout as a fallback, for a profile moved to another PC or a layout that was deleted.
 - **Default:** every profile uses the one layout, "My room". Users who don't know about

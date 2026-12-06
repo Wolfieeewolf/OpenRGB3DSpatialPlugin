@@ -12,6 +12,7 @@
 #include <QEvent>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QToolButton>
 #include "PluginTheme.h"
 #include <QDoubleSpinBox>
@@ -630,7 +631,36 @@ void GridSettingsPanel::onAddRoom()
         QMessageBox::warning(this, tr("New room"), tr("A room named \"%1\" already exists.").arg(name));
         return;
     }
-    if(!host_tab_->SaveSceneAsRoom(name.toStdString()))
+    QMessageBox choice(QMessageBox::Question, tr("New room"),
+                       tr("Start \"%1\" from this layout, or with an empty grid?").arg(name),
+                       QMessageBox::Cancel, this);
+    choice.setInformativeText(tr("An empty room keeps the room size and grid settings; nothing is placed in it."));
+    QPushButton* copy_button = choice.addButton(tr("Copy this layout"), QMessageBox::AcceptRole);
+    QPushButton* empty_button = choice.addButton(tr("Start empty"), QMessageBox::AcceptRole);
+    choice.setDefaultButton(copy_button);
+    choice.exec();
+    bool saved = false;
+    if(choice.clickedButton() == copy_button)
+    {
+        saved = host_tab_->SaveSceneAsRoom(name.toStdString());
+    }
+    else if(choice.clickedButton() == empty_button)
+    {
+        if(host_tab_->layout_dirty
+           && QMessageBox::question(this, tr("New room"),
+                                    tr("This layout has unsaved changes. Starting an empty room replaces the scene.\n\n"
+                                       "Continue?"),
+                                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        {
+            return;
+        }
+        saved = host_tab_->StartEmptyRoom(name.toStdString());
+    }
+    else
+    {
+        return;
+    }
+    if(!saved)
     {
         QMessageBox::warning(this, tr("New room"), tr("Could not save the room \"%1\".").arg(name));
     }
