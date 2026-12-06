@@ -158,6 +158,23 @@ and the layers follow from the device's thickness. Example, Intel Arc A770 Limit
 (40.8 mm thick): fans and ring on the front, logo on the edge (about 20 mm), back strip on the
 backplate (about 41 mm).
 
+## Blockers (which way light goes)
+
+Blockers are the solid parts that stop light: custom controller blocker cells and Blocker
+scene props. The wizard makes them from what it already knows, so there is no blocker step
+and no "LED faces this way" setting:
+
+| Thing | Blocker made |
+|---|---|
+| Device with a box (preset `size_mm`, or the user typed a size) | The box becomes blocker cells; its LEDs sit on the face the shape says (front, back, edge), so light can't go back through the device. Works the same for a GPU, a speaker or a case. |
+| Keyboard, matrix panel | A thin box under the grid; light goes up and out. |
+| LED strip | "Stuck to": wall, ceiling, floor, desk edge, back of monitor, or nothing. Walls, ceiling and floor are already the room's edges; a desk or monitor is the prop or display plane it's on. A free-hanging strip gets no blocker. |
+| Furniture fill-in props | Blocker props by default. |
+
+A box is close enough: a few mm or a rounded corner don't change how a room looks. Odd
+shapes (a curved speaker, a GPU's cut-outs) are for the Custom Controller grid editor, where
+blocker cells can still be painted by hand.
+
 ## Size sources
 
 | Part | Source |
@@ -219,7 +236,7 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
    first: the wizard needs one layout to write to.
 1. **Wizard core:** room, seat, screens (with EDID pre-fill), point / line / grid devices,
    check sweep, Add with wizard.
-2. **Rings, boxes and fill-in props.**
+2. **Rings, boxes (with their blockers) and fill-in props.**
 3. **Preset format with real mm** (fields above), suggestions by device name, a few common
    cases, keyboards and GPUs to prove it.
 4. **PC case wizard.**
@@ -233,6 +250,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 - LED depth comes from the face a shape is on, not from measuring.
 - The wizard is built on its own branch and merged when it works.
 - The wizard adds to the current layout; it never starts a new one by itself.
+- Blockers come from the device box and the face its LEDs are on; strips from what they are
+  stuck to. No separate blocker step.
 - Identify is a slow rainbow on the chosen device or zone with everything else dark; no
   blinking anywhere in the wizard.
 - Strips are a start plus straight runs; bends are found by moving a lit LED, not by
