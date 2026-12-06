@@ -182,6 +182,7 @@ PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString
     box->setTitle(QString());
     box->setFlat(true);
     box->setToolTip(QString());
+    HideGroupBoxFrame(box);
     if(QLayout* inner = box->layout())
     {
         inner->setContentsMargins(0, 0, 0, 0);
@@ -279,6 +280,32 @@ void PluginCardSection::TidyPanel(QWidget* root)
             label->setProperty("pluginHelpMoved", true);
             slot->hide();
         }
+    }
+}
+
+namespace
+{
+class NoGroupBoxFrame : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* /*watched*/, QEvent* event) override
+    {
+        return event->type() == QEvent::Paint;
+    }
+};
+}
+
+void PluginCardSection::HideGroupBoxFrame(QGroupBox* box)
+{
+    static NoGroupBoxFrame* filter = new NoGroupBoxFrame();
+    if(box && !box->property("pluginNoFrame").toBool())
+    {
+        box->setProperty("pluginNoFrame", true);
+        box->installEventFilter(filter);
+        box->update();
     }
 }
 

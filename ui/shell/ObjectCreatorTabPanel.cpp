@@ -97,6 +97,7 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
         {
             box->setTitle(QString());
             box->setFlat(true);
+            PluginCardSection::HideGroupBoxFrame(box);
         }
     }
 

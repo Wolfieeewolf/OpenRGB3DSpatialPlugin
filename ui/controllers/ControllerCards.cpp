@@ -304,6 +304,9 @@ void SpatialControllerCardWidget::applyItemComboStyle(QComboBox* combo)
     if(combo)
     {
         combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        /* Long zone / device names must not widen the card past the list: the +/− would be cut off. */
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(6);
     }
 }
 
