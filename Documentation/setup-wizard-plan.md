@@ -15,8 +15,15 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   afterwards; running effects pause while it is used. A device already in the scene is moved,
   not added again. **Add with wizard** (marker button on Available Controllers device cards)
   opens just this page for that device.
-- **Next:** stage 1c, strips as a line with corners (custom controller from runs); stage 1d,
-  the check sweep.
+- **Stage 1c built:** a Strips page. Each strip is an OpenRGB linear zone: Identify shows it
+  (red end = first LED), the first LED is measured to three walls, then straight runs (direction
+  and length; **To the wall** takes the length from the room). Bends are found with a steady
+  white LED on the dimmed strip (-10 / -1 / +1 / +10, **Corner here**; **No bend here** joins
+  runs). LEDs are spread evenly along each run. Each strip is saved as its own custom controller:
+  cells as big as the closest LED gap allows (at most 10 mm), the axis it spans least as the
+  layer axis, turned so it lines up with the room. Not yet: the "around the room edge" quick
+  pick, "measure the end instead", and "stuck to" blockers.
+- **Next:** stage 1d, the check sweep.
 
 Written 6 December 2026.
 

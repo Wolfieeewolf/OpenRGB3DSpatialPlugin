@@ -305,6 +305,8 @@ private:
     void RunDeferredStartupTasks();
     void RunSetupWizard(int only_ctrl_idx);
     void ApplySetupWizard(const struct SetupWizardState& result);
+    void AddWizardStrip(const struct SetupWizardStrip& strip, const struct SetupWizardZone& zone_info,
+                        const std::vector<RGBControllerInterface*>& controllers);
     /** Once, on the first show of an empty layout: offer the setup wizard. */
     void MaybeOfferSetupWizard();
     bool setup_wizard_offer_checked_ = false;

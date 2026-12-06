@@ -8,6 +8,8 @@
 #include "ControllerDisplayUtils.h"
 #include "ControllerLayout3D.h"
 #include "DeviceLedSender.h"
+#include "VirtualController3D.h"
+#include "CustomControllerMappingUtils.h"
 #include <QColor>
 #include <map>
 #include <memory>
@@ -44,16 +46,16 @@ void LargestMatrix(RGBControllerInterface* controller, int* cols, int* rows)
     }
 }
 
-/* Identify for the wizard: lights one device with a steady rainbow from its first LED to its
-   last and turns the others dark; puts every device's colours and mode back afterwards.
-   No blinking anywhere (photosensitivity). */
+/* Identify for the wizard: lights one device or zone with a steady rainbow from its first LED
+   to its last, or one LED white on its dimmed zone (finding strip corners), and turns the rest
+   dark; puts every device's colours and mode back afterwards. No blinking (photosensitivity). */
 class WizardLights
 {
 public:
     explicit WizardLights(OpenRGBPluginAPIInterface* api) : api_(api) {}
     ~WizardLights() { Restore(); }
 
-    void Show(int ctrl_idx)
+    void Show(int ctrl_idx, int zone_idx, int one_led)
     {
         if(ctrl_idx < 0)
         {
@@ -84,14 +86,29 @@ public:
                 saved_[c] = keep;
                 c->SetCustomMode();
             }
+            unsigned int first = 0;
+            unsigned int lit = count;
+            if((int)i == ctrl_idx && zone_idx >= 0
+               && !DeviceLedSender::ZoneRange(c, (unsigned int)zone_idx, &first, &lit))
+            {
+                lit = 0;
+            }
             for(unsigned int led = 0; led < count; led++)
             {
                 RGBColor color = 0;
-                if((int)i == ctrl_idx)
+                if((int)i == ctrl_idx && led >= first && led < first + lit)
                 {
-                    const int hue = count > 1 ? (int)(300.0f * led / (count - 1)) : 0;
-                    const QColor q = QColor::fromHsv(hue, 255, 255);
-                    color = ToRGBColor(q.red(), q.green(), q.blue());
+                    const unsigned int pos = led - first;
+                    if(one_led >= 0)
+                    {
+                        color = (int)pos == one_led ? ToRGBColor(255, 255, 255) : ToRGBColor(24, 24, 24);
+                    }
+                    else
+                    {
+                        const int hue = lit > 1 ? (int)(300.0f * pos / (lit - 1)) : 0;
+                        const QColor q = QColor::fromHsv(hue, 255, 255);
+                        color = ToRGBColor(q.red(), q.green(), q.blue());
+                    }
                 }
                 c->SetColor(led, color);
             }
@@ -125,9 +142,6 @@ public:
         saved_.clear();
     }
 
-    bool Used() const { return used_; }
-    void MarkUsed() { used_ = true; }
-
 private:
     struct Saved
     {
@@ -136,7 +150,6 @@ private:
     };
     OpenRGBPluginAPIInterface*                    api_;
     std::map<RGBControllerInterface*, Saved>      saved_;
-    bool                                          used_ = false;
 };
 }
 
@@ -261,6 +274,23 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
             }
         }
         start.devices.push_back(device);
+
+        /* Strips: linear zones the user may lay out with runs. */
+        for(unsigned int z = 0; z < controller->GetZoneCount() && !start.devices_only; z++)
+        {
+            const zone zone_data = controller->GetZone(z);
+            const unsigned int leds = controller->GetLEDsInZone(z);
+            if(zone_data.type != ZONE_TYPE_LINEAR || leds < 2)
+            {
+                continue;
+            }
+            SetupWizardZone strip_zone;
+            strip_zone.ctrl_idx = i;
+            strip_zone.zone_idx = (int)z;
+            strip_zone.led_count = (int)leds;
+            strip_zone.name = device.name + " - " + zone_data.name;
+            start.zones.push_back(strip_zone);
+        }
     }
 
     SetupWizardDialog wizard(
@@ -273,13 +303,13 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
     /* Identify needs the LEDs to itself: effects pause while it is in use and start again after. */
     std::shared_ptr<WizardLights> lights = std::make_shared<WizardLights>(resource_manager);
     bool effects_paused = false;
-    wizard.SetIdentify([this, lights, &effects_paused](int ctrl_idx) {
+    wizard.SetLight([this, lights, &effects_paused](int ctrl_idx, int zone_idx, int led) {
         if(ctrl_idx >= 0 && effect_running && !effects_paused)
         {
             effects_paused = true;
             stopAllEffectsClicked();
         }
-        lights->Show(ctrl_idx);
+        lights->Show(ctrl_idx, zone_idx, led);
     });
     const bool accepted = wizard.exec() == QDialog::Accepted;
     lights->Restore();
@@ -441,6 +471,13 @@ void OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
         ControllerLayout3D::UpdateWorldPositions(ct);
         SyncControllerLinkedReferencePoint(index);
     }
+    for(const SetupWizardStrip& strip : r.strips)
+    {
+        if(strip.zone >= 0 && strip.zone < (int)r.zones.size())
+        {
+            AddWizardStrip(strip, r.zones[strip.zone], controllers);
+        }
+    }
     if(viewport)
     {
         viewport->SetControllerTransforms(&controller_transforms);
@@ -475,4 +512,131 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
     {
         OpenSetupWizard();
     }
+}
+
+/* A strip becomes a custom controller: each LED goes in the cell nearest its measured spot.
+   Cells are as big as the closest LED gap allows (at most 10 mm), so LEDs never share one. The
+   axis the strip spans least becomes the layer axis (a ceiling strip is one layer, not hundreds),
+   and the placed controller is turned so the grid lines up with the room again. */
+void OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip& strip, const SetupWizardZone& zone_info,
+                                         const std::vector<RGBControllerInterface*>& controllers)
+{
+    if(zone_info.ctrl_idx < 0 || zone_info.ctrl_idx >= (int)controllers.size() || zone_info.led_count < 1)
+    {
+        return;
+    }
+    RGBControllerInterface* controller = controllers[zone_info.ctrl_idx];
+    const std::vector<SetupWizardPoint> leds = SetupWizardStripLeds(strip, zone_info.led_count);
+
+    float pitch = 10.0f;
+    int first = 0;
+    for(size_t k = 0; k < strip.runs.size(); k++)
+    {
+        const int last = (k + 1 == strip.runs.size()) ? zone_info.led_count - 1 : strip.runs[k].end_led;
+        if(last > first && strip.runs[k].length_mm > 0.0f)
+        {
+            pitch = std::min(pitch, strip.runs[k].length_mm / (float)(last - first));
+        }
+        first = last;
+    }
+    const float cell = std::clamp(std::floor(pitch), 1.0f, 10.0f);
+
+    SetupWizardPoint lo = leds.front();
+    SetupWizardPoint hi = leds.front();
+    for(const SetupWizardPoint& p : leds)
+    {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    const float span_x = hi.x - lo.x;
+    const float span_y = hi.y - lo.y;
+    const float span_z = hi.z - lo.z;
+
+    /* Grid axes (column, row, layer) from room axes, and the turn that maps them back. */
+    enum { LAYER_Z, LAYER_Y, LAYER_X } layout = LAYER_Z;
+    if(span_y <= span_z && span_y <= span_x)
+    {
+        layout = LAYER_Y; /* rows = room depth, layers = height; turned 90 degrees about X */
+    }
+    else if(span_x < span_z && span_x < span_y)
+    {
+        layout = LAYER_X; /* columns = room depth (back to front), layers = side; 90 degrees about Y */
+    }
+    auto cell_of = [cell](float v) { return (int)std::lround(v / cell); };
+
+    std::vector<GridLEDMapping> mappings;
+    int w = 1, h = 1, d = 1;
+    for(int i = 0; i < (int)leds.size(); i++)
+    {
+        const SetupWizardPoint& p = leds[(size_t)i];
+        GridLEDMapping mapping;
+        switch(layout)
+        {
+        case LAYER_Y:
+            mapping.x = cell_of(p.x - lo.x);
+            mapping.y = cell_of(p.z - lo.z);
+            mapping.z = cell_of(hi.y - p.y);
+            break;
+        case LAYER_X:
+            mapping.x = cell_of(hi.z - p.z);
+            mapping.y = cell_of(p.y - lo.y);
+            mapping.z = cell_of(p.x - lo.x);
+            break;
+        default:
+            mapping.x = cell_of(p.x - lo.x);
+            mapping.y = cell_of(p.y - lo.y);
+            mapping.z = cell_of(p.z - lo.z);
+            break;
+        }
+        mapping.controller = controller;
+        mapping.zone_idx = (unsigned int)zone_info.zone_idx;
+        mapping.led_idx = (unsigned int)i;
+        mapping.granularity = 2;
+        CustomControllerMapping::FinalizeMapping(mapping);
+        w = std::max(w, mapping.x + 1);
+        h = std::max(h, mapping.y + 1);
+        d = std::max(d, mapping.z + 1);
+        mappings.push_back(mapping);
+    }
+
+    std::string name = strip.name.empty() ? zone_info.name : strip.name;
+    const std::string base = name;
+    for(int n = 2;; n++)
+    {
+        bool taken = false;
+        for(const std::unique_ptr<VirtualController3D>& vc : virtual_controllers)
+        {
+            taken = taken || (vc && vc->GetName() == name);
+        }
+        if(!taken)
+        {
+            break;
+        }
+        name = base + " " + std::to_string(n);
+    }
+
+    std::unique_ptr<VirtualController3D> virtual_ctrl =
+        std::make_unique<VirtualController3D>(name, w, h, d, mappings, cell, cell, cell);
+    virtual_ctrl->SetCategory(VirtualController3D::InferCategoryFromDevice(controller));
+    virtual_ctrl->SetBrand(VirtualController3D::InferBrandFromDevice(controller));
+    virtual_ctrl->SetModel(VirtualController3D::InferModelFromDevice(controller));
+    const int index = (int)virtual_controllers.size();
+    virtual_controllers.push_back(std::move(virtual_ctrl));
+    virtual_controller_json_files.push_back(std::string());
+    SaveCustomController(static_cast<unsigned int>(index));
+    UpdateCustomControllersList();
+
+    const size_t before = controller_transforms.size();
+    if(!AddCustomControllerToScene(index) || controller_transforms.size() == before)
+    {
+        return;
+    }
+    ControllerTransform* ct = controller_transforms.back().get();
+    const float scale = static_cast<float>(EffectiveGridScaleMm());
+    ct->transform.position = {MMToGridUnits((lo.x + hi.x) * 0.5f, scale), MMToGridUnits((lo.y + hi.y) * 0.5f, scale),
+                              MMToGridUnits((lo.z + hi.z) * 0.5f, scale)};
+    ct->transform.rotation = {layout == LAYER_Y ? 90.0f : 0.0f, layout == LAYER_X ? 90.0f : 0.0f, 0.0f};
+    ControllerLayout3D::MarkWorldPositionsDirty(ct);
+    ControllerLayout3D::UpdateWorldPositions(ct);
+    SyncControllerLinkedReferencePoint((int)controller_transforms.size() - 1);
 }

@@ -65,6 +65,46 @@ struct SetupWizardDevice
     float       rot_z = 0.0f;
 };
 
+/* An OpenRGB zone the wizard can lay out as a strip. */
+struct SetupWizardZone
+{
+    int         ctrl_idx = -1;
+    int         zone_idx = -1;
+    std::string name;
+    int         led_count = 0;
+};
+
+/* One straight piece of a strip, ending at a bend (or the last LED). */
+struct SetupWizardStripRun
+{
+    enum Direction { RIGHT = 0, LEFT, BACK, FRONT, UP, DOWN };
+    int   direction = RIGHT;
+    float length_mm = 1000.0f;
+    int   end_led = 0;           /* LED at the end of this run (zone LED index) */
+};
+
+/* A strip: first LED measured to three walls, then straight runs. LEDs are spread evenly
+   along each run; the wizard never asks for LED density. */
+struct SetupWizardStrip
+{
+    int         zone = -1;       /* index into SetupWizardState::zones */
+    std::string name;
+    float       x_mm = 0.0f;     /* first LED */
+    float       y_mm = 0.0f;
+    float       z_mm = 0.0f;
+    std::vector<SetupWizardStripRun> runs;
+};
+
+struct SetupWizardPoint
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+/* Room position (mm) of each LED of the strip, LED 0 first. */
+std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count);
+
 struct SetupWizardState
 {
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
@@ -77,6 +117,8 @@ struct SetupWizardState
     float seat_z_mm = 900.0f;
     std::vector<SetupWizardScreen> screens;
     std::vector<SetupWizardDevice> devices;
+    std::vector<SetupWizardZone>   zones;
+    std::vector<SetupWizardStrip>  strips;
 };
 
 class SetupWizardDialog : public QDialog
@@ -93,19 +135,30 @@ public:
 
     SetupWizardState Result() const;
 
-    /* Lights device ctrl_idx (rainbow, first LED to last, others dark); -1 puts everything back. */
-    void SetIdentify(std::function<void(int)> identify) { identify_ = std::move(identify); }
+    /* light(ctrl, zone, led): zone -1 = whole device as a rainbow, first LED to last; led -1 =
+       that zone as a rainbow; else that one LED white on the dimmed zone. Every other LED dark.
+       ctrl -1 puts everything back. Steady colours only, never blinking. */
+    void SetLight(std::function<void(int, int, int)> light) { light_ = std::move(light); }
+
+    /* The one button whose light is showing is checked; pressing another hands it over. */
+    void Light(class QPushButton* owner, bool on, int ctrl, int zone, int led);
+    float RoomWidth() const;
+    float RoomDepth() const;
+    float RoomHeight() const;
+    const std::vector<SetupWizardZone>& Zones() const { return state_.zones; }
+    void UpdateSketch();
 
 protected:
     void done(int result) override;
 
 private:
     void GoTo(int page);
-    void UpdateSketch();
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
     QWidget* BuildScreensPage();
     QWidget* BuildDevicesPage();
+    QWidget* BuildStripsPage();
+    void     AddStripEditor(const SetupWizardStrip& strip);
     QWidget* BuildFinishPage();
     void RefreshSummary();
 
@@ -157,7 +210,10 @@ private:
         WallDistanceRow*   up = nullptr;
     };
     std::vector<DeviceUi> device_ui_;
-    std::function<void(int)> identify_;
+    std::vector<class StripEditor*> strip_editors_;
+    class QVBoxLayout* strips_layout_ = nullptr;
+    std::function<void(int, int, int)> light_;
+    class QPushButton* light_owner_ = nullptr;
     int first_page_ = 0;
     QLabel* summary_ = nullptr;
 };
