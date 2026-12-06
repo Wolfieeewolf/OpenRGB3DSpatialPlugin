@@ -87,6 +87,8 @@ public:
         {
             return;
         }
+        /* A bar made while the window is being shown is not shown with it: show it ourselves. */
+        const bool bar_was_shown = !tabs->tabBar()->isHidden();
         struct Page { QWidget* widget; QString text; QString tip; QIcon icon; bool enabled; };
         QList<Page> pages;
         const int current = tabs->currentIndex();
@@ -101,6 +103,7 @@ public:
             tabs->removeTab(0);
         }
         static_cast<PluginTabWidgetAccess*>(tabs)->setTabBar(new PluginTabBar(tabs));
+        tabs->tabBar()->setVisible(bar_was_shown);
         for(const Page& page : pages)
         {
             const int i = tabs->addTab(page.widget, page.icon, page.text);
