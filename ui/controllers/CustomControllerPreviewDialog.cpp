@@ -18,246 +18,49 @@
 
 namespace
 {
-constexpr float PREVIEW_GRID_PADDING_UNITS = 5.0f;
-constexpr int   PREVIEW_GRID_MIN_UNITS     = 6;
-
-struct PreviewContentBounds
+struct WorldBox
 {
-    float min_x = 0.0f;
-    float max_x = 0.0f;
-    float min_y = 0.0f;
-    float max_y = 0.0f;
-    float min_z = 0.0f;
-    float max_z = 0.0f;
-    bool  valid = false;
+    Vector3D lo{0.0f, 0.0f, 0.0f};
+    Vector3D hi{0.0f, 0.0f, 0.0f};
+    bool valid = false;
 };
 
-void ExpandBoundsPoint(PreviewContentBounds* bounds, float x, float y, float z)
+WorldBox LedWorldBox(ControllerTransform* transform)
 {
-    if(!bounds)
-    {
-        return;
-    }
-
-    if(!bounds->valid)
-    {
-        bounds->min_x = bounds->max_x = x;
-        bounds->min_y = bounds->max_y = y;
-        bounds->min_z = bounds->max_z = z;
-        bounds->valid = true;
-        return;
-    }
-
-    bounds->min_x = std::min(bounds->min_x, x);
-    bounds->max_x = std::max(bounds->max_x, x);
-    bounds->min_y = std::min(bounds->min_y, y);
-    bounds->max_y = std::max(bounds->max_y, y);
-    bounds->min_z = std::min(bounds->min_z, z);
-    bounds->max_z = std::max(bounds->max_z, z);
-}
-
-void ExpandBoundsBox(PreviewContentBounds* bounds, float x0, float y0, float z0, float x1, float y1, float z1)
-{
-    ExpandBoundsPoint(bounds, x0, y0, z0);
-    ExpandBoundsPoint(bounds, x1, y1, z1);
-}
-
-PreviewContentBounds ComputePreviewContentBoundsLocal(const VirtualController3D* layout,
-                                                      const std::vector<LEDPosition3D>& positions,
-                                                      float grid_scale_mm)
-{
-    PreviewContentBounds bounds{};
-
-    for(const LEDPosition3D& position : positions)
-    {
-        const Vector3D& p = position.local_position;
-        ExpandBoundsPoint(&bounds, p.x, p.y, p.z);
-    }
-
-    if(layout)
-    {
-        for(const CustomControllerLightBlocker& blocker : layout->GetLightBlockers())
-        {
-            Vector3D local_min{};
-            Vector3D local_max{};
-            layout->CellLocalBoundsMm(blocker.x, blocker.y, blocker.z, &local_min, &local_max);
-            ExpandBoundsBox(&bounds,
-                            MMToGridUnits(local_min.x, grid_scale_mm),
-                            MMToGridUnits(local_min.y, grid_scale_mm),
-                            MMToGridUnits(local_min.z, grid_scale_mm),
-                            MMToGridUnits(local_max.x, grid_scale_mm),
-                            MMToGridUnits(local_max.y, grid_scale_mm),
-                            MMToGridUnits(local_max.z, grid_scale_mm));
-        }
-
-        if(!bounds.valid)
-        {
-            float width_mm  = 0.0f;
-            float height_mm = 0.0f;
-            float depth_mm  = 0.0f;
-            for(float value : layout->GetColumnWidthsMm())
-            {
-                width_mm += value;
-            }
-            for(float value : layout->GetRowHeightsMm())
-            {
-                height_mm += value;
-            }
-            for(float value : layout->GetLayerDepthsMm())
-            {
-                depth_mm += value;
-            }
-
-            if(width_mm > 0.0f || height_mm > 0.0f || depth_mm > 0.0f)
-            {
-                ExpandBoundsBox(&bounds,
-                                0.0f,
-                                0.0f,
-                                0.0f,
-                                MMToGridUnits(width_mm, grid_scale_mm),
-                                MMToGridUnits(height_mm, grid_scale_mm),
-                                MMToGridUnits(depth_mm, grid_scale_mm));
-            }
-        }
-    }
-
-    return bounds;
-}
-
-int PaddedGridUnits(float span_units, float padding_units)
-{
-    return std::max(PREVIEW_GRID_MIN_UNITS, static_cast<int>(std::ceil(span_units + 2.0f * padding_units)));
-}
-
-void ComputePreviewGridDimensions(const PreviewContentBounds& content,
-                                  float padding_units,
-                                  int* grid_x,
-                                  int* grid_y,
-                                  int* grid_z)
-{
-    if(!grid_x || !grid_y || !grid_z)
-    {
-        return;
-    }
-
-    if(!content.valid)
-    {
-        *grid_x = PREVIEW_GRID_MIN_UNITS;
-        *grid_y = PREVIEW_GRID_MIN_UNITS;
-        *grid_z = PREVIEW_GRID_MIN_UNITS;
-        return;
-    }
-
-    *grid_x = PaddedGridUnits(content.max_x - content.min_x, padding_units);
-    *grid_y = PaddedGridUnits(content.max_y - content.min_y, padding_units);
-    *grid_z = PaddedGridUnits(content.max_z - content.min_z, padding_units);
-}
-
-Vector3D ComputePreviewGridCenter(int grid_x, int grid_y, int grid_z)
-{
-    return {static_cast<float>(grid_x) * 0.5f,
-            static_cast<float>(grid_y) * 0.5f,
-            static_cast<float>(grid_z) * 0.5f};
-}
-
-void ClampTransformPositionToPreviewGrid(ControllerTransform* transform, int grid_x, int grid_y, int grid_z)
-{
-    if(!transform || transform->led_positions.empty())
-    {
-        return;
-    }
-
+    WorldBox box;
     ControllerLayout3D::MarkWorldPositionsDirty(transform);
     ControllerLayout3D::UpdateWorldPositions(transform);
-
-    float min_x = transform->led_positions[0].world_position.x;
-    float max_x = min_x;
-    float min_y = transform->led_positions[0].world_position.y;
-    float max_y = min_y;
-    float min_z = transform->led_positions[0].world_position.z;
-    float max_z = min_z;
-
-    for(unsigned int i = 1; i < transform->led_positions.size(); i++)
+    for(const LEDPosition3D& led : transform->led_positions)
     {
-        const Vector3D& p = transform->led_positions[i].world_position;
-        min_x = std::min(min_x, p.x);
-        max_x = std::max(max_x, p.x);
-        min_y = std::min(min_y, p.y);
-        max_y = std::max(max_y, p.y);
-        min_z = std::min(min_z, p.z);
-        max_z = std::max(max_z, p.z);
+        const Vector3D& p = led.world_position;
+        if(!box.valid)
+        {
+            box.lo = box.hi = p;
+            box.valid = true;
+            continue;
+        }
+        box.lo = {std::min(box.lo.x, p.x), std::min(box.lo.y, p.y), std::min(box.lo.z, p.z)};
+        box.hi = {std::max(box.hi.x, p.x), std::max(box.hi.y, p.y), std::max(box.hi.z, p.z)};
     }
-
-    const float pad        = PREVIEW_GRID_PADDING_UNITS;
-    const float grid_max_x = static_cast<float>(grid_x);
-    const float grid_max_y = static_cast<float>(grid_y);
-    const float grid_max_z = static_cast<float>(grid_z);
-
-    float dx = 0.0f;
-    float dy = 0.0f;
-    float dz = 0.0f;
-
-    if(min_x < pad)
-    {
-        dx = pad - min_x;
-    }
-    else if(max_x > grid_max_x - pad)
-    {
-        dx = (grid_max_x - pad) - max_x;
-    }
-
-    if(min_y < pad)
-    {
-        dy = pad - min_y;
-    }
-    else if(max_y > grid_max_y - pad)
-    {
-        dy = (grid_max_y - pad) - max_y;
-    }
-
-    if(min_z < pad)
-    {
-        dz = pad - min_z;
-    }
-    else if(max_z > grid_max_z - pad)
-    {
-        dz = (grid_max_z - pad) - max_z;
-    }
-
-    if(dx != 0.0f || dy != 0.0f || dz != 0.0f)
-    {
-        transform->transform.position.x += dx;
-        transform->transform.position.y += dy;
-        transform->transform.position.z += dz;
-        ControllerLayout3D::MarkWorldPositionsDirty(transform);
-        ControllerLayout3D::UpdateWorldPositions(transform);
-    }
+    return box;
 }
 
-void CenterTransformOnPreviewGrid(ControllerTransform* transform,
-                                const PreviewContentBounds& content,
-                                int grid_x,
-                                int grid_y,
-                                int grid_z)
+/* Keep the layout over the floor (and not under it) after a gizmo move; never re-centres. */
+void KeepOverFloor(ControllerTransform* transform, int grid_x, int grid_z)
 {
-    if(!transform)
+    const WorldBox box = LedWorldBox(transform);
+    if(!box.valid)
     {
         return;
     }
-
-    const Vector3D grid_center = ComputePreviewGridCenter(grid_x, grid_y, grid_z);
-    if(!content.valid)
-    {
-        transform->transform.position = grid_center;
-        return;
-    }
-
-    const float content_cx = (content.min_x + content.max_x) * 0.5f;
-    const float content_cy = (content.min_y + content.max_y) * 0.5f;
-    const float content_cz = (content.min_z + content.max_z) * 0.5f;
-    transform->transform.position.x = grid_center.x - content_cx;
-    transform->transform.position.y = grid_center.y - content_cy;
-    transform->transform.position.z = grid_center.z - content_cz;
+    Vector3D& pos = transform->transform.position;
+    if(box.lo.x < 0.0f) pos.x -= box.lo.x;
+    else if(box.hi.x > grid_x) pos.x -= box.hi.x - grid_x;
+    if(box.lo.z < 0.0f) pos.z -= box.lo.z;
+    else if(box.hi.z > grid_z) pos.z -= box.hi.z - grid_z;
+    if(box.lo.y < 0.0f) pos.y -= box.lo.y;
+    ControllerLayout3D::MarkWorldPositionsDirty(transform);
+    ControllerLayout3D::UpdateWorldPositions(transform);
 }
 } // namespace
 
@@ -469,6 +272,7 @@ void CustomControllerPreviewDialog::RebuildPreviewScene(const std::string& name,
         layer_names   = source_editor->GetLayerNames();
         blockers      = source_editor->GetLightBlockers();
     }
+    const std::vector<float> column_widths_for_scale = column_widths;
     virtual_controller = std::make_unique<VirtualController3D>(
         display_name, grid_w, grid_h, grid_d, mappings, spacing_x_mm, spacing_y_mm, spacing_z_mm, blockers,
         std::move(column_widths), std::move(row_heights), std::move(layer_depths), std::move(layer_names),
@@ -487,35 +291,53 @@ void CustomControllerPreviewDialog::RebuildPreviewScene(const std::string& name,
     transform->granularity = -1;
     transform->item_idx = -1;
     transform->display_color = 0x00FFFFFF;
-    transform->led_positions = virtual_controller->GenerateLEDPositions(grid_scale_mm);
+    /* Floor squares follow the layout's own cell spacing, so they line up with the LED cells. */
+    float preview_scale_mm = spacing_x_mm > 0.0f ? spacing_x_mm : grid_scale_mm;
+    if(!column_widths_for_scale.empty())
+    {
+        float total = 0.0f;
+        for(float w : column_widths_for_scale)
+        {
+            total += w;
+        }
+        preview_scale_mm = total / static_cast<float>(column_widths_for_scale.size());
+    }
+    preview_scale_mm = std::max(1.0f, preview_scale_mm);
+    transform->led_positions = virtual_controller->GenerateLEDPositions(preview_scale_mm);
 
-    const PreviewContentBounds content_bounds =
-        ComputePreviewContentBoundsLocal(virtual_controller.get(), transform->led_positions, grid_scale_mm);
-    ComputePreviewGridDimensions(content_bounds,
-                                 PREVIEW_GRID_PADDING_UNITS,
-                                 &preview_grid_x,
-                                 &preview_grid_y,
-                                 &preview_grid_z);
-
+    /* Square floor a buffer bigger than the layout on every side; the layout hovers a little. */
+    const Vector3D keep_position = transform->transform.position;
+    transform->transform.position = {0.0f, 0.0f, 0.0f};
+    const WorldBox box = LedWorldBox(transform.get());
+    const float dx = box.valid ? box.hi.x - box.lo.x : 1.0f;
+    const float dy = box.valid ? box.hi.y - box.lo.y : 1.0f;
+    const float dz = box.valid ? box.hi.z - box.lo.z : 1.0f;
+    const float buffer = std::max(2.0f, std::ceil(std::max({dx, dy, dz}) * 0.25f));
+    preview_grid_x = static_cast<int>(std::ceil(std::max(dx, dz) + 2.0f * buffer));
+    preview_grid_z = preview_grid_x;
+    preview_grid_y = static_cast<int>(std::ceil(dy + 2.0f * buffer));
     if(recenter_transform || !had_transform)
     {
-        CenterTransformOnPreviewGrid(transform.get(), content_bounds, preview_grid_x, preview_grid_y, preview_grid_z);
+        transform->transform.position = {preview_grid_x * 0.5f - (box.lo.x + box.hi.x) * 0.5f,
+                                         std::max(1.0f, buffer * 0.5f) - box.lo.y,
+                                         preview_grid_z * 0.5f - (box.lo.z + box.hi.z) * 0.5f};
+        ControllerLayout3D::MarkWorldPositionsDirty(transform.get());
+        ControllerLayout3D::UpdateWorldPositions(transform.get());
     }
     else
     {
-        ClampTransformPositionToPreviewGrid(transform.get(), preview_grid_x, preview_grid_y, preview_grid_z);
+        transform->transform.position = keep_position;
+        KeepOverFloor(transform.get(), preview_grid_x, preview_grid_z);
     }
-
-    ControllerLayout3D::MarkWorldPositionsDirty(transform.get());
-    ControllerLayout3D::UpdateWorldPositions(transform.get());
 
     transforms.push_back(std::move(transform));
 
     viewport->SetGridDimensions(preview_grid_x, preview_grid_y, preview_grid_z);
-    viewport->SetGridScaleMM(grid_scale_mm);
+    viewport->SetGridScaleMM(preview_scale_mm);
     viewport->SetGridSnapEnabled(false);
     viewport->SetControllerTransforms(&transforms);
-    viewport->ClearSelection(); /* no gizmo until an LED is clicked */
+    viewport->SelectController(0); /* gizmo on, to move it about */
+    viewport->UpdateGizmoPosition();
     RefreshPreviewColors();
     FrameCameraOnLayout();
 
@@ -531,28 +353,36 @@ void CustomControllerPreviewDialog::ClampTransformToPreviewGrid()
         return;
     }
 
-    ClampTransformPositionToPreviewGrid(transforms[0].get(), preview_grid_x, preview_grid_y, preview_grid_z);
+    KeepOverFloor(transforms[0].get(), preview_grid_x, preview_grid_z);
 }
 
 void CustomControllerPreviewDialog::FrameCameraOnLayout()
 {
-    /* Look at the LEDs themselves (not the padded preview grid) from a distance that fits them. */
-    Vector3D target = ComputePreviewGridCenter(preview_grid_x, preview_grid_y, preview_grid_z);
-    float extent_units = 4.0f;
-    if(!transforms.empty() && transforms[0] && !transforms[0]->led_positions.empty())
+    /* Everything in view by default (the floor grid and the layout hovering above it); zoom and
+       pan from there. Fit a sphere around it all into the narrower of the two view angles. */
+    Vector3D lo{0.0f, 0.0f, 0.0f};
+    Vector3D hi{static_cast<float>(preview_grid_x), 0.0f, static_cast<float>(preview_grid_z)};
+    if(!transforms.empty() && transforms[0])
     {
-        const ControllerTransform* transform = transforms[0].get();
-        Vector3D lo = transform->led_positions[0].world_position;
-        Vector3D hi = lo;
-        for(const LEDPosition3D& led : transform->led_positions)
+        for(const LEDPosition3D& led : transforms[0]->led_positions)
         {
             const Vector3D& p = led.world_position;
             lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
             hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
         }
-        target = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
-        extent_units = std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1.0f});
     }
-    const float distance = std::max(3.0f, extent_units * 2.4f);
+    const Vector3D target{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+    const float dx = hi.x - lo.x;
+    const float dy = hi.y - lo.y;
+    const float dz = hi.z - lo.z;
+    const float radius = std::max(1.0f, 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz));
+    const float aspect = (viewport && viewport->height() > 0)
+                             ? static_cast<float>(viewport->width()) / static_cast<float>(viewport->height())
+                             : 1.0f;
+    const float aspect_ok = std::clamp(aspect, 0.75f, 2.5f); /* not laid out yet on first open */
+    const float half_v = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
+    const float half_h = std::atan(std::tan(half_v) * aspect_ok);
+    const float half = std::min(half_v, half_h);
+    const float distance = radius / std::sin(half) * 1.05f;
     viewport->SetCamera(distance, 45.0f, 28.0f, target.x, target.y, target.z);
 }

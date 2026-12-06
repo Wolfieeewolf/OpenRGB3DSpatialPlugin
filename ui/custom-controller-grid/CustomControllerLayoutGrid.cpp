@@ -20,7 +20,6 @@
 namespace
 {
 constexpr qreal kFitMarginPx      = 20.0;
-constexpr qreal kMinCellPx        = 22.0;
 constexpr qreal kMaxCellPx        = 32.0;
 constexpr int   kMinViewportPx    = 80;
 constexpr qreal kResizeHitSlopPx  = 3.0;
@@ -233,18 +232,10 @@ void CustomControllerLayoutGrid::FitGridInView()
     {
         avg_cell_scene = std::min(content_w / gw, content_h / gh);
     }
-    const qreal min_scale = kMinCellPx / avg_cell_scene;
-    const qreal max_scale = kMaxCellPx / avg_cell_scene;
-    qreal target_scale    = fit_scale;
-    const qreal max_dim   = std::max(grid_w, grid_h);
-    if(max_dim <= 64.0)
-    {
-        target_scale = std::min(std::max(fit_scale, min_scale), max_scale);
-    }
-    else
-    {
-        target_scale = std::max(fit_scale, min_scale);
-    }
+    /* The whole grid always fits (big layouts get small cells; the wheel zooms in). Small
+       layouts stop growing at a sensible cell size. */
+    const qreal max_scale    = kMaxCellPx / avg_cell_scene;
+    const qreal target_scale = std::min(fit_scale, max_scale);
     resetTransform();
     scale(target_scale, target_scale);
     centerOn(bounds.center());
