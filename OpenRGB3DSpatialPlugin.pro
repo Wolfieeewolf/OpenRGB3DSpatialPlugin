@@ -282,6 +282,7 @@ HEADERS += \
     ui/controllers/CustomControllerDialog.h \
     ui/controllers/CustomControllerDialog_Internal.h \
     ui/shell/ReferencePointDialog.h \
+    ui/shell/SetupWizardDialog.h \
     ui/screen/DisplayPlaneDialog.h \
     ui/viewport/ScenePropDialog.h \
     ui/viewport/ScenePropPreviewWidget.h \
@@ -495,6 +496,7 @@ SOURCES += \
     ui/shell/OpenRGB3DSpatialTab_Setup.cpp \
     ui/shell/SpatialTabLedHelpers.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupDisplayPlanes.cpp \
+    ui/shell/OpenRGB3DSpatialTab_Wizard.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupSceneProps.cpp \
     ui/shell/OpenRGB3DSpatialTab_Layout.cpp \
     ui/shell/OpenRGB3DSpatialTab_LayoutCustomControllers.cpp \
@@ -521,6 +523,7 @@ SOURCES += \
     ui/controllers/CustomControllerDialog_Transform.cpp \
     ui/controllers/CustomControllerMappingUtils.cpp \
     ui/shell/ReferencePointDialog.cpp \
+    ui/shell/SetupWizardDialog.cpp \
     ui/screen/DisplayPlaneDialog.cpp \
     ui/viewport/ScenePropDialog.cpp \
     ui/viewport/ScenePropPreviewWidget.cpp \

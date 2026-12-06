@@ -337,7 +337,7 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
             VirtualReferencePoint3D* ref_pt = reference_points[ref_point_index].get();
             if(ref_pt)
             {
-                ref_pt->GetTransform().rotation = plane->GetTransform().rotation;
+                ref_pt->SetRotation(plane->GetTransform().rotation);
             }
         }
 

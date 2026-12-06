@@ -201,6 +201,8 @@ private slots:
     void OpenObjectEditor(QDialog* dialog, const std::function<void()>& show_section,
                           std::function<void(QDialog*)> on_accept);
 
+    /** Setup wizard (room, where you sit, screens) for the current room. */
+    void OpenSetupWizard();
     void createCustomControllerClicked();
     void importCustomControllerClicked();
     /** "My device has no layout": save its info to send in; builds a layout when the device
@@ -299,6 +301,10 @@ private:
 
     void bindUiPanels();
     void RunDeferredStartupTasks();
+    void ApplySetupWizard(const struct SetupWizardState& result);
+    /** Once, on the first show of an empty layout: offer the setup wizard. */
+    void MaybeOfferSetupWizard();
+    bool setup_wizard_offer_checked_ = false;
     void LoadDevices();
     nlohmann::json BuildLayoutJson() const;
     void LoadLayoutFromJSON(const nlohmann::json& layout_json);

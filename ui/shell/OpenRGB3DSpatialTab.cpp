@@ -293,6 +293,11 @@ OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
 void OpenRGB3DSpatialTab::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if(!setup_wizard_offer_checked_ && deferred_startup_done_)
+    {
+        setup_wizard_offer_checked_ = true;
+        QTimer::singleShot(0, this, [this]() { MaybeOfferSetupWizard(); });
+    }
     if(viewport)
     {
         viewport->SetViewportPaintingEnabled(true);

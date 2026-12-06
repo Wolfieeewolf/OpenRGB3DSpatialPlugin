@@ -69,7 +69,7 @@ Download the files for your system from the [latest release](https://github.com/
 
 ## Getting started
 
-1. **Grid Settings:** enter the size of your room or desk area in millimetres.
+1. **Grid Settings:** enter the size of your room or desk area in millimetres, or press **Wizard...** next to the room picker to measure the room, where you sit and your screens step by step. An empty layout offers the wizard the first time you open the tab.
 2. **Setup:** select devices under **Available Controllers** and choose **Add to 3D scene**.
 3. **3D view:** select each device and move it to its real position with the gizmo, or enter exact values in the side panel.
 4. **Run:** choose an effect in the **Effect Library**, select **Add to stack**, then **Start all**.

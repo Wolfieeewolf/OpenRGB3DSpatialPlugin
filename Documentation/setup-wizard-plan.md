@@ -1,6 +1,11 @@
 # Setup wizard and real-size presets (plan)
 
-Status: plan, nothing built yet. Written 6 December 2026.
+Status: stage 1a built (7 December 2026) on branch `feature/setup-wizard`: the **Wizard...**
+button by the room picker opens Room, Where you sit, Screens and Finish pages, with a top-view
+sketch. It writes the room size, moves or adds your seat point, and updates or adds a display
+plane per screen (matched by capture). Screen sizes come from the OS (`QScreen::physicalSize`,
+EDID on every OS). An empty layout offers the wizard once (`setup_wizard_offered`). Next: stage
+1b (point / line / grid devices, check sweep, Add with wizard). Written 6 December 2026.
 
 ## Goal
 
