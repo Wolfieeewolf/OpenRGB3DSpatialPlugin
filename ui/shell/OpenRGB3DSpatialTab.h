@@ -203,6 +203,8 @@ private slots:
 
     /** Setup wizard (room, where you sit, screens) for the current room. */
     void OpenSetupWizard();
+    /** "Add with wizard" on an Available Controllers card: the Devices page for one device. */
+    void OpenSetupWizardForDevice(int ctrl_idx);
     void createCustomControllerClicked();
     void importCustomControllerClicked();
     /** "My device has no layout": save its info to send in; builds a layout when the device
@@ -301,6 +303,7 @@ private:
 
     void bindUiPanels();
     void RunDeferredStartupTasks();
+    void RunSetupWizard(int only_ctrl_idx);
     void ApplySetupWizard(const struct SetupWizardState& result);
     /** Once, on the first show of an empty layout: offer the setup wizard. */
     void MaybeOfferSetupWizard();

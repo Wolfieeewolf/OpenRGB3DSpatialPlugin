@@ -14,6 +14,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -113,6 +114,18 @@ protected:
             p.setPen(QPen(pal.color(QPalette::Highlight), 4, Qt::SolidLine, Qt::RoundCap));
             p.drawLine(at(screen.x_mm - hx, screen.z_mm - hz), at(screen.x_mm + hx, screen.z_mm + hz));
         }
+        p.setPen(QPen(pal.color(QPalette::Text), 1));
+        p.setBrush(pal.color(QPalette::Button));
+        for(const SetupWizardDevice& device : state_.devices)
+        {
+            if(!device.use)
+            {
+                continue;
+            }
+            const QPointF c = at(device.x_mm, device.z_mm);
+            const qreal half = std::max<qreal>(3.0, device.shape == SetupWizardDevice::GRID ? device.width_mm * s * 0.5 : 3.0);
+            p.drawRect(QRectF(c.x() - half, c.y() - 3, half * 2, 6));
+        }
         p.setPen(Qt::NoPen);
         p.setBrush(pal.color(QPalette::Highlight));
         p.drawEllipse(at(state_.seat_x_mm, state_.seat_z_mm), 6, 6);
@@ -164,7 +177,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     outer->addLayout(body, 1);
 
     steps_ = new QListWidget(this);
-    steps_->addItems({tr("1. Room"), tr("2. Where you sit"), tr("3. Screens"), tr("4. Finish")});
+    steps_->addItems({tr("1. Room"), tr("2. Where you sit"), tr("3. Screens"), tr("4. Devices"), tr("5. Finish")});
     steps_->setSelectionMode(QAbstractItemView::NoSelection);
     steps_->setFocusPolicy(Qt::NoFocus);
     steps_->setFixedWidth(160);
@@ -174,7 +187,17 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     pages_->addWidget(BuildRoomPage());
     pages_->addWidget(BuildSeatPage());
     pages_->addWidget(BuildScreensPage());
+    pages_->addWidget(BuildDevicesPage());
     pages_->addWidget(BuildFinishPage());
+    if(state_.devices_only)
+    {
+        setWindowTitle(tr("Add with wizard"));
+        first_page_ = 3;
+        for(int i = 0; i < first_page_; i++)
+        {
+            steps_->item(i)->setHidden(true);
+        }
+    }
     body->addWidget(pages_, 1);
 
     sketch_ = new RoomSketch(this);
@@ -196,7 +219,16 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
         GoTo(pages_->currentIndex() + 1);
     });
 
-    GoTo(0);
+    GoTo(first_page_);
+}
+
+void SetupWizardDialog::done(int result)
+{
+    if(identify_)
+    {
+        identify_(-1);
+    }
+    QDialog::done(result);
 }
 
 QWidget* SetupWizardDialog::BuildRoomPage()
@@ -315,6 +347,118 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     return scroll;
 }
 
+QWidget* SetupWizardDialog::BuildDevicesPage()
+{
+    QScrollArea* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    QWidget* page = new QWidget(scroll);
+    QVBoxLayout* v = new QVBoxLayout(page);
+    v->addWidget(Wrapped(tr("Tick the devices to place. Identify lights one device with a slow rainbow from its "
+                            "first LED to its last, everything else dark, so you know which one you are measuring. "
+                            "Measure to the middle of the device. Strips that bend round corners come in a later "
+                            "step; for now place them by hand or with the Custom Controller creator."), page));
+    for(size_t i = 0; i < state_.devices.size(); i++)
+    {
+        const SetupWizardDevice& device = state_.devices[i];
+        DeviceUi ui;
+        QString title = tr("%1 (%2 LEDs)").arg(QString::fromStdString(device.name)).arg(device.led_count);
+        if(device.placed)
+        {
+            title += QStringLiteral(" - ") + tr("already in the scene, moved");
+        }
+        QGroupBox* box = new QGroupBox(title, page);
+        QFormLayout* form = new QFormLayout(box);
+        QHBoxLayout* top = new QHBoxLayout();
+        ui.use = new QCheckBox(tr("Place this device"), box);
+        ui.use->setChecked(device.use);
+        ui.identify = new QPushButton(tr("Identify"), box);
+        ui.identify->setCheckable(true);
+        ui.identify->setEnabled(static_cast<bool>(identify_));
+        top->addWidget(ui.use, 1);
+        top->addWidget(ui.identify);
+        form->addRow(top);
+
+        ui.shape = new QComboBox(box);
+        ui.shape->addItem(tr("Point (all LEDs in one spot: mouse, bulb, small light)"));
+        if(device.matrix_cols > 0)
+        {
+            ui.shape->addItem(tr("Grid (%1 x %2, keyboard or panel)").arg(device.matrix_cols).arg(device.matrix_rows));
+        }
+        ui.shape->setCurrentIndex(std::min(device.shape, ui.shape->count() - 1));
+        form->addRow(tr("Shape:"), ui.shape);
+
+        ui.grid_size = new QWidget(box);
+        QHBoxLayout* size = new QHBoxLayout(ui.grid_size);
+        size->setContentsMargins(0, 0, 0, 0);
+        ui.width = MmSpin(ui.grid_size, device.width_mm);
+        ui.height = MmSpin(ui.grid_size, device.height_mm);
+        ui.width->setMinimum(0.0);
+        ui.height->setMinimum(0.0);
+        size->addWidget(ui.width);
+        size->addWidget(new QLabel(QStringLiteral("×"), ui.grid_size));
+        size->addWidget(ui.height);
+        ui.grid_size->setToolTip(tr("First LED column to last, and first row to last"));
+        form->addRow(tr("Grid size:"), ui.grid_size);
+
+        ui.side = new WallDistanceRow(tr("left wall"), tr("right wall"), box);
+        ui.depth = new WallDistanceRow(tr("front wall"), tr("back wall"), box);
+        ui.up = new WallDistanceRow(tr("floor"), tr("ceiling"), box);
+        ui.side->SetPosition(device.x_mm, state_.width_mm);
+        ui.depth->SetPosition(device.z_mm, state_.depth_mm);
+        ui.up->SetPosition(device.y_mm, state_.height_mm);
+        form->addRow(tr("Side to side:"), ui.side);
+        form->addRow(tr("Front to back:"), ui.depth);
+        form->addRow(tr("Height:"), ui.up);
+
+        ui.facing = new QComboBox(box);
+        ui.facing->addItems({tr("Standing, facing where you sit"), tr("Standing, facing the back wall"),
+                             tr("Standing, facing the front wall"), tr("Standing, facing the left wall"),
+                             tr("Standing, facing the right wall"), tr("Lying flat, facing up (top edge away from you)"),
+                             tr("Lying flat, facing down")});
+        ui.facing->setCurrentIndex(device.facing);
+        form->addRow(tr("Facing:"), ui.facing);
+        v->addWidget(box);
+
+        auto changed = [this]() { UpdateSketch(); };
+        QWidget* grid_size = ui.grid_size;
+        grid_size->setVisible(ui.shape->currentIndex() == SetupWizardDevice::GRID);
+        connect(ui.shape, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, grid_size](int index) {
+            grid_size->setVisible(index == SetupWizardDevice::GRID);
+            UpdateSketch();
+        });
+        connect(ui.use, &QCheckBox::toggled, this, changed);
+        connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
+        for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
+        {
+            row->OnChange(this, changed);
+        }
+        const int ctrl_idx = device.ctrl_idx;
+        connect(ui.identify, &QPushButton::toggled, this, [this, i, ctrl_idx](bool on) {
+            for(size_t j = 0; j < device_ui_.size(); j++)
+            {
+                if(j != i && device_ui_[j].identify->isChecked())
+                {
+                    QSignalBlocker block(device_ui_[j].identify);
+                    device_ui_[j].identify->setChecked(false);
+                }
+            }
+            if(identify_)
+            {
+                identify_(on ? ctrl_idx : -1);
+            }
+        });
+        device_ui_.push_back(ui);
+    }
+    if(state_.devices.empty())
+    {
+        v->addWidget(Wrapped(tr("OpenRGB has no devices right now."), page));
+    }
+    v->addStretch(1);
+    scroll->setWidget(page);
+    return scroll;
+}
+
 QWidget* SetupWizardDialog::BuildFinishPage()
 {
     QWidget* page = new QWidget(this);
@@ -327,7 +471,7 @@ QWidget* SetupWizardDialog::BuildFinishPage()
 
 void SetupWizardDialog::GoTo(int page)
 {
-    page = std::clamp(page, 0, pages_->count() - 1);
+    page = std::clamp(page, first_page_, pages_->count() - 1);
     pages_->setCurrentIndex(page);
     for(int i = 0; i < steps_->count(); i++)
     {
@@ -335,7 +479,7 @@ void SetupWizardDialog::GoTo(int page)
         font.setBold(i == page);
         steps_->item(i)->setFont(font);
     }
-    back_->setEnabled(page > 0);
+    back_->setEnabled(page > first_page_);
     next_->setText(page == pages_->count() - 1 ? tr("Finish") : tr("Next"));
     if(page == pages_->count() - 1)
     {
@@ -368,6 +512,16 @@ void SetupWizardDialog::RefreshSummary()
                                                .arg(QString::fromStdString(screen.name))
                                                .arg(screen.width_mm, 0, 'f', 0).arg(screen.height_mm, 0, 'f', 0)
                                                .arg(screen.yaw_deg, 0, 'f', 0);
+        }
+    }
+    for(const SetupWizardDevice& device : r.devices)
+    {
+        if(device.use)
+        {
+            text += QStringLiteral("\n") + tr("%1: %2 mm from the left wall, %3 mm from the front wall, %4 mm up")
+                                               .arg(QString::fromStdString(device.name))
+                                               .arg(device.x_mm, 0, 'f', 0).arg(device.z_mm, 0, 'f', 0)
+                                               .arg(device.y_mm, 0, 'f', 0);
         }
     }
     text += QStringLiteral("\n\n") + tr("A screen already linked to the same capture is updated rather than added "
@@ -410,6 +564,52 @@ SetupWizardState SetupWizardDialog::Result() const
         screen.yaw_deg = ui.face_seat->isChecked()
                              ? std::atan2(r.seat_x_mm - screen.x_mm, r.seat_z_mm - screen.z_mm) * 180.0f / 3.14159265f
                              : ui.keep_yaw;
+    }
+    for(size_t i = 0; i < device_ui_.size() && i < r.devices.size(); i++)
+    {
+        const DeviceUi& ui = device_ui_[i];
+        SetupWizardDevice& device = r.devices[i];
+        device.use = ui.use->isChecked();
+        device.shape = ui.shape->currentIndex();
+        device.facing = ui.facing->currentIndex();
+        device.width_mm = static_cast<float>(ui.width->value());
+        device.height_mm = static_cast<float>(ui.height->value());
+        device.x_mm = ui.side->Position(r.width_mm);
+        device.z_mm = ui.depth->Position(r.depth_mm);
+        device.y_mm = ui.up->Position(r.height_mm);
+
+        /* Layouts are drawn rows-down (row 0 at local y = 0), face towards local -Z; the plugin
+           turns them Rx * Ry * Rz. Standing: Rz 180 puts row 0 on top, Ry turns it round.
+           Flat: Rx 90 lays it down with row 0 away from you, Rz turns it on the desk. */
+        const float to_seat = std::atan2(r.seat_x_mm - device.x_mm, r.seat_z_mm - device.z_mm) * 180.0f / 3.14159265f;
+        float yaw = 0.0f;
+        switch(device.facing)
+        {
+        case SetupWizardDevice::FACE_SEAT:       yaw = to_seat; break;
+        case SetupWizardDevice::FACE_BACK_WALL:  yaw = 0.0f;    break;
+        case SetupWizardDevice::FACE_FRONT_WALL: yaw = 180.0f;  break;
+        case SetupWizardDevice::FACE_LEFT_WALL:  yaw = -90.0f;  break;
+        case SetupWizardDevice::FACE_RIGHT_WALL: yaw = 90.0f;   break;
+        default: break;
+        }
+        if(device.facing == SetupWizardDevice::FLAT_UP)
+        {
+            device.rot_x = 90.0f;
+            device.rot_y = 0.0f;
+            device.rot_z = -to_seat;
+        }
+        else if(device.facing == SetupWizardDevice::FLAT_DOWN)
+        {
+            device.rot_x = -90.0f;
+            device.rot_y = 0.0f;
+            device.rot_z = 0.0f;
+        }
+        else
+        {
+            device.rot_x = 0.0f;
+            device.rot_y = std::remainder(yaw + 180.0f, 360.0f);
+            device.rot_z = 180.0f;
+        }
     }
     return r;
 }

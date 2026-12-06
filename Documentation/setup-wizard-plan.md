@@ -1,11 +1,24 @@
 # Setup wizard and real-size presets (plan)
 
-Status: stage 1a built (7 December 2026) on branch `feature/setup-wizard`: the **Wizard...**
-button by the room picker opens Room, Where you sit, Screens and Finish pages, with a top-view
-sketch. It writes the room size, moves or adds your seat point, and updates or adds a display
-plane per screen (matched by capture). Screen sizes come from the OS (`QScreen::physicalSize`,
-EDID on every OS). An empty layout offers the wizard once (`setup_wizard_offered`). Next: stage
-1b (point / line / grid devices, check sweep, Add with wizard). Written 6 December 2026.
+Status (7 December 2026, branch `feature/setup-wizard`):
+
+- **Stage 1a built:** the **Wizard...** button by the room picker opens Room, Where you sit,
+  Screens, Devices and Finish pages, with a top-view sketch. It writes the room size, moves or
+  adds your seat point, and updates or adds a display plane per screen (matched by capture),
+  all put in the 3D scene. Screen sizes come from the OS (`QScreen::physicalSize`, EDID on
+  every OS). An empty layout offers the wizard once (`setup_wizard_offered`).
+- **Stage 1b, first part built:** the Devices page places OpenRGB devices as a **Point** (every
+  LED in one spot) or a **Grid** (OpenRGB's matrix map spread over a measured width x height;
+  keyboards default to the 19.05 mm key pitch), by the centre to three walls and a facing
+  (standing towards you or a wall, or lying flat). **Identify** lights one device with a steady
+  rainbow from its first LED to its last, the rest dark, and puts every colour and mode back
+  afterwards; running effects pause while it is used. A device already in the scene is moved,
+  not added again. **Add with wizard** (marker button on Available Controllers device cards)
+  opens just this page for that device.
+- **Next:** stage 1c, strips as a line with corners (custom controller from runs); stage 1d,
+  the check sweep.
+
+Written 6 December 2026.
 
 ## Goal
 

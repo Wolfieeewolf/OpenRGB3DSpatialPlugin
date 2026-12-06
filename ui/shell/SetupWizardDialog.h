@@ -38,8 +38,36 @@ struct SetupWizardScreen
     float       yaw_deg = 0.0f;
 };
 
+/* An OpenRGB device placed by the wizard. Point: every LED at the centre (mouse, bulb).
+   Grid: OpenRGB's matrix map spread over width x height (keyboard, panel). */
+struct SetupWizardDevice
+{
+    enum Shape { POINT = 0, GRID = 1 };
+    enum Facing { FACE_SEAT = 0, FACE_BACK_WALL, FACE_FRONT_WALL, FACE_LEFT_WALL, FACE_RIGHT_WALL,
+                  FLAT_UP, FLAT_DOWN };
+
+    bool        use = false;
+    bool        placed = false;     /* already in the scene: moved, not added again */
+    int         ctrl_idx = -1;      /* index in OpenRGB's device list */
+    std::string name;
+    int         led_count = 0;
+    int         matrix_cols = 0;    /* largest matrix zone; 0 = no matrix, point only */
+    int         matrix_rows = 0;
+    int         shape = POINT;
+    int         facing = FACE_SEAT;
+    float       width_mm = 0.0f;    /* grid: first column to last */
+    float       height_mm = 0.0f;   /* grid: first row to last */
+    float       x_mm = 0.0f;        /* centre */
+    float       y_mm = 0.0f;
+    float       z_mm = 0.0f;
+    float       rot_x = 0.0f;       /* worked out from facing by Result() */
+    float       rot_y = 0.0f;
+    float       rot_z = 0.0f;
+};
+
 struct SetupWizardState
 {
+    bool        devices_only = false;  /* "Add with wizard": just the Devices page */
     std::string room_name;
     float width_mm = 3000.0f;   /* left wall to right wall */
     float depth_mm = 3000.0f;   /* front wall to back wall */
@@ -48,6 +76,7 @@ struct SetupWizardState
     float seat_y_mm = 1150.0f;
     float seat_z_mm = 900.0f;
     std::vector<SetupWizardScreen> screens;
+    std::vector<SetupWizardDevice> devices;
 };
 
 class SetupWizardDialog : public QDialog
@@ -64,12 +93,19 @@ public:
 
     SetupWizardState Result() const;
 
+    /* Lights device ctrl_idx (rainbow, first LED to last, others dark); -1 puts everything back. */
+    void SetIdentify(std::function<void(int)> identify) { identify_ = std::move(identify); }
+
+protected:
+    void done(int result) override;
+
 private:
     void GoTo(int page);
     void UpdateSketch();
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
     QWidget* BuildScreensPage();
+    QWidget* BuildDevicesPage();
     QWidget* BuildFinishPage();
     void RefreshSummary();
 
@@ -106,6 +142,23 @@ private:
         std::string      name;
     };
     std::vector<ScreenUi> screen_ui_;
+
+    struct DeviceUi
+    {
+        class QCheckBox*   use = nullptr;
+        class QPushButton* identify = nullptr;
+        QComboBox*         shape = nullptr;
+        QComboBox*         facing = nullptr;
+        QWidget*           grid_size = nullptr;
+        QDoubleSpinBox*    width = nullptr;
+        QDoubleSpinBox*    height = nullptr;
+        WallDistanceRow*   side = nullptr;
+        WallDistanceRow*   depth = nullptr;
+        WallDistanceRow*   up = nullptr;
+    };
+    std::vector<DeviceUi> device_ui_;
+    std::function<void(int)> identify_;
+    int first_page_ = 0;
     QLabel* summary_ = nullptr;
 };
 
