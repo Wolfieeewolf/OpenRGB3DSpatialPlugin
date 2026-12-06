@@ -82,6 +82,15 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
         if(panel && panel->layout())
         {
             panel->layout()->setContentsMargins(0, 0, 0, 0);
+            /* Like TilePage: spacers go, or they take the card's spare height as a gap under the buttons. */
+            QLayout* layout = panel->layout();
+            for(int i = layout->count() - 1; i >= 0; --i)
+            {
+                if(layout->itemAt(i)->spacerItem())
+                {
+                    delete layout->takeAt(i);
+                }
+            }
         }
         /* The tile already names the page: no second "Zones" / "Triggers" heading inside it. */
         if(QGroupBox* box = qobject_cast<QGroupBox*>(panel))
