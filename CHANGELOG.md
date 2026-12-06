@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.0 (6 December 2026)
+
+### New card UI
+- **Effect layers as cards:** one-line layer rows with an icon, status dot, blend badge and eye
+  toggle; a real **Add layer** picker; + and - buttons under the list. Layers that target the
+  same zone share a small card headed with the zone name ("All controllers", a zone, or a
+  controller), so it is easy to see which zone has which effects. Right-click a layer for a
+  **Zone** menu; dropping a layer among another zone's layers moves it to that zone.
+- **Effect settings:** tabs and open tiles instead of folding sections, help behind an (i),
+  one-line slider rows. A **Placement** tile with Move / Size / Turn that follows the 3D box
+  (in centimetres).
+- **Setup tab:** the Room, Grid and Scene object panels use the same tiles.
+- **Controller cards:** plain bold name with a muted line under it ("Custom controller",
+  "2 zones · 40 LEDs free"), flat icon buttons (+ add, - remove, pencil edit). Click anywhere
+  on a card to select it; picking one from a card replaces the 3D selection. The lists fill
+  their boxes.
+- **Object Creator:** one card with tabs (Layouts, Points, Displays, Props, Zones, Actions,
+  Triggers) that wrap onto a second line in a narrow panel. Every page has the same layout:
+  list, a full-width New button, then Edit / Delete.
+- **Fewer pop-ups:** reference points, display planes, scene props, zones and triggers open
+  their create / edit form in a tile under the list. New zone is one form (name and
+  controllers) instead of three pop-ups.
+- **Custom Controller editor:** settings in tiles on the right, a window that fits its
+  contents, and minimise / maximise buttons.
+- Painted from the OpenRGB theme (no style sheets), in light and dark themes.
+
+### 3D view
+- **Tool strip** on the left (Move, Turn, Size, Skew, Free move, Grid snap), **view buttons**
+  on the right (Frame selection, Reset view, Keys and mouse) and a one-line mouse hint replace
+  the paragraph of help above the view. Each can be turned off in Grid settings.
+- **Grid spacing** only changes the floor grid and snap (1-1000 mm). The world unit stays
+  10 mm, so changing it no longer moves or resizes anything in the room, and the gizmo keeps
+  its size. Layouts saved with another scale are converted once on load.
+
+### Clearer names
+- "LED spacing" is now **Distance between LEDs** ("LED gap" on the controller cards).
+- The effect's "Size" is now **Pattern size** (how big the pattern's details are; where the
+  layer lights is set in Placement).
+
 ## 0.3.0 (5 December 2026)
 
 ### Movie Sync with streaming services
