@@ -111,6 +111,22 @@ public:
     void OnProfileLoad(const nlohmann::json& profile_data);
     nlohmann::json OnProfileSave();
 
+    /* Rooms: named scene layouts (room, devices, screens, points, props, zones) saved by the
+       plugin and shared by OpenRGB profiles. A profile stores which room it uses plus a copy
+       of the layout as a fallback. Empty current room = the profile's own copy. */
+    static const char* DefaultRoomName() { return "My room"; }
+    std::vector<std::string> ListRooms() const;
+    bool ReadRoom(const std::string& name, nlohmann::json& layout_out) const;
+    bool WriteRoom(const std::string& name, const nlohmann::json& layout) const;
+    bool DeleteRoom(const std::string& name) const;
+    const std::string& CurrentRoom() const { return current_room_; }
+    /** Loads a saved room into the scene and links the current profile to it. */
+    bool SwitchToRoom(const std::string& name);
+    /** Saves the current scene as a new room and links the current profile to it. */
+    bool SaveSceneAsRoom(const std::string& name);
+    /** Fired when the room list or the current room changes (for the room picker). */
+    std::function<void()> on_rooms_changed;
+
     double EffectiveGridScaleMm() const;
     void SetScenePositionControlsMm(double x_mm, double y_mm, double z_mm);
     void ApplyScenePositionAbsoluteMm(int axis, double value_mm);
@@ -653,6 +669,8 @@ private slots:
 private:
     bool layout_dirty = false;
     nlohmann::json cached_profile_layout_;
+    std::string current_room_;
+    void NotifyRoomsChanged();
     QLabel* profile_unsaved_banner_ = nullptr;
 
     int                       scene_object_edit_tab_index_ = -1;

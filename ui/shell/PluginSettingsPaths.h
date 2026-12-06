@@ -107,6 +107,12 @@ inline filesystem::path ControllersDir(OpenRGBPluginAPIInterface* rm)
     return PluginRoot(rm) / "controllers";
 }
 
+/** Rooms: named scene layouts that OpenRGB profiles share (one JSON file per room). */
+inline filesystem::path RoomsDir(OpenRGBPluginAPIInterface* rm)
+{
+    return PluginRoot(rm) / "rooms";
+}
+
 inline filesystem::path MeshesDir(OpenRGBPluginAPIInterface* rm)
 {
     return PluginRoot(rm) / "meshes";

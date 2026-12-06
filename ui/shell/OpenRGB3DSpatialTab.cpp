@@ -2201,8 +2201,43 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
 
         LoadCustomControllers();
 
-        cached_profile_layout_ = profile_data["layout"];
-        LoadLayoutFromJSON(profile_data["layout"]);
+        /* Rooms: a profile names the room it uses and keeps a copy of its layout. The saved
+           room wins (so editing a room updates every profile using it); when the room is gone
+           (deleted, or the profile came from another PC) the profile uses its own copy. */
+        nlohmann::json layout = profile_data["layout"];
+        std::string room;
+        bool migrated_to_room = false;
+        if(profile_data.contains("room") && profile_data["room"].is_string())
+        {
+            room = profile_data["room"].get<std::string>();
+        }
+        if(!room.empty())
+        {
+            nlohmann::json saved;
+            if(ReadRoom(room, saved))
+            {
+                layout = saved;
+            }
+            else
+            {
+                LOG_INFO("[OpenRGB3DSpatialPlugin] Room \"%s\" not found; using the profile's own layout", room.c_str());
+                room.clear();
+            }
+        }
+        else if(ListRooms().empty())
+        {
+            /* First profile from before rooms: its layout becomes the default room. */
+            room = DefaultRoomName();
+            migrated_to_room = WriteRoom(room, layout);
+            if(!migrated_to_room)
+            {
+                room.clear();
+            }
+        }
+        current_room_ = room;
+
+        cached_profile_layout_ = layout;
+        LoadLayoutFromJSON(layout);
 
         if(!ApplyEffectProfileJson(profile_data["effects"]))
         {
@@ -2213,6 +2248,12 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
 
         ClearLayoutDirty();
         last_good_profile_payload_ = profile_data;
+        if(migrated_to_room)
+        {
+            /* The profile doesn't name the room yet: saving it makes the link. */
+            SetLayoutDirty();
+        }
+        NotifyRoomsChanged();
 
         /* After OpenRGB finishes loading: start now, or when devices attach. */
         QTimer::singleShot(0, this, [this]() { TryResumeProfilePlayback(); });
@@ -2231,6 +2272,12 @@ nlohmann::json OpenRGB3DSpatialTab::OnProfileSave()
         payload["profile_version"] = 1;
         payload["layout"] = BuildLayoutJson();
         payload["effects"] = BuildEffectProfileJson();
+        if(!current_room_.empty())
+        {
+            /* Version stays 1: older plugin builds ignore "room" and use the layout copy. */
+            payload["room"] = current_room_;
+            WriteRoom(current_room_, payload["layout"]);
+        }
         ClearLayoutDirty();
         last_good_profile_payload_ = payload;
         return payload;

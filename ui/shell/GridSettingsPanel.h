@@ -10,6 +10,8 @@ class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QSlider;
+class QComboBox;
+class QToolButton;
 
 namespace Ui {
 class GridSettingsPanel;
@@ -65,6 +67,20 @@ private:
     EffectSliderRow* room_exposure_row_ = nullptr;
     QSlider* room_exposure_slider_ = nullptr;
     void syncOverlayModeUi();
+
+    /* Room picker (rooms shared by OpenRGB profiles). */
+    QComboBox*   room_combo_ = nullptr;
+    QToolButton* room_add_button_ = nullptr;
+    QToolButton* room_remove_button_ = nullptr;
+    void setupRoomPicker();
+    void refreshRoomPicker();
+    void updateRoomIcons();
+    void onRoomPicked(int index);
+    void onAddRoom();
+    void onRemoveRoom();
+
+protected:
+    void changeEvent(QEvent* event) override;
 };
 
 #endif

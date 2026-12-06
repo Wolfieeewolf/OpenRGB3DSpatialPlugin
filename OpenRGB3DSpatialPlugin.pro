@@ -496,6 +496,7 @@ SOURCES += \
     ui/shell/OpenRGB3DSpatialTab_SetupSceneProps.cpp \
     ui/shell/OpenRGB3DSpatialTab_Layout.cpp \
     ui/shell/OpenRGB3DSpatialTab_LayoutCustomControllers.cpp \
+    ui/shell/OpenRGB3DSpatialTab_Rooms.cpp \
     ui/shell/OpenRGB3DSpatialTab_Scene.cpp \
     ui/controllers/ZoneControllerPickerDialog.cpp \
     ui/shell/OpenRGB3DSpatialTab_Effects.cpp \

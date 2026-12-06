@@ -9,6 +9,11 @@
 #include "ui_GridSettingsPanel.h"
 
 #include <QComboBox>
+#include <QEvent>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QToolButton>
+#include "PluginTheme.h"
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QFont>
@@ -49,6 +54,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     }
 
     host_tab_ = tab;
+    setupRoomPicker();
 
     ui->gridScaleSpin->setRange(1.0, 1000.0);
     ui->gridScaleSpin->setSingleStep(5.0);
@@ -495,3 +501,159 @@ QDoubleSpinBox* GridSettingsPanel::roomHeightSpin() const { return ui->roomHeigh
 QDoubleSpinBox* GridSettingsPanel::roomDepthSpin() const { return ui->roomDepthSpin; }
 QCheckBox* GridSettingsPanel::roomGridOverlayCheckbox() const { return ui->roomGridOverlayCheckbox; }
 QCheckBox* GridSettingsPanel::roomGuideLabelsCheckbox() const { return ui->roomGuideLabelsCheckbox; }
+
+void GridSettingsPanel::setupRoomPicker()
+{
+    if(room_combo_ || !host_tab_)
+    {
+        return;
+    }
+    room_combo_ = new QComboBox(this);
+    room_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    room_combo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    room_combo_->setMinimumContentsLength(6);
+    room_combo_->setToolTip(tr("The room this OpenRGB profile uses. Profiles that use the same room share "
+                               "its layout, so editing it updates all of them. Save the profile to keep a change of room."));
+    room_add_button_ = new QToolButton(this);
+    room_add_button_->setAutoRaise(true);
+    room_add_button_->setFixedSize(28, 28);
+    room_add_button_->setToolTip(tr("Save this layout as a new room"));
+    room_remove_button_ = new QToolButton(this);
+    room_remove_button_->setAutoRaise(true);
+    room_remove_button_->setFixedSize(28, 28);
+    room_remove_button_->setToolTip(tr("Delete this room (profiles using it keep their own copy)"));
+    ui->roomPickerRow->addWidget(room_combo_, 1);
+    ui->roomPickerRow->addWidget(room_add_button_);
+    ui->roomPickerRow->addWidget(room_remove_button_);
+    updateRoomIcons();
+
+    connect(room_combo_, QOverload<int>::of(&QComboBox::activated), this, &GridSettingsPanel::onRoomPicked);
+    connect(room_add_button_, &QToolButton::clicked, this, &GridSettingsPanel::onAddRoom);
+    connect(room_remove_button_, &QToolButton::clicked, this, &GridSettingsPanel::onRemoveRoom);
+    host_tab_->on_rooms_changed = [this]() { refreshRoomPicker(); };
+    refreshRoomPicker();
+}
+
+void GridSettingsPanel::updateRoomIcons()
+{
+    if(room_add_button_)
+    {
+        room_add_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Add, palette(), 16));
+        room_remove_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Remove, palette(), 16));
+    }
+}
+
+void GridSettingsPanel::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if(event->type() == QEvent::PaletteChange)
+    {
+        updateRoomIcons();
+    }
+}
+
+void GridSettingsPanel::refreshRoomPicker()
+{
+    if(!room_combo_ || !host_tab_)
+    {
+        return;
+    }
+    const QSignalBlocker block(room_combo_);
+    room_combo_->clear();
+    const std::string& current = host_tab_->CurrentRoom();
+    if(current.empty())
+    {
+        room_combo_->addItem(tr("This profile's own layout"), QString());
+    }
+    for(const std::string& name : host_tab_->ListRooms())
+    {
+        room_combo_->addItem(QString::fromStdString(name), QString::fromStdString(name));
+    }
+    const int index = room_combo_->findData(QString::fromStdString(current));
+    room_combo_->setCurrentIndex(index >= 0 ? index : 0);
+    room_remove_button_->setEnabled(!current.empty());
+}
+
+void GridSettingsPanel::onRoomPicked(int index)
+{
+    if(!host_tab_ || index < 0)
+    {
+        return;
+    }
+    const std::string name = room_combo_->itemData(index).toString().toStdString();
+    if(name.empty() || name == host_tab_->CurrentRoom())
+    {
+        return;
+    }
+    if(host_tab_->layout_dirty)
+    {
+        const QMessageBox::StandardButton answer = QMessageBox::question(
+            this, tr("Switch room"),
+            tr("This layout has unsaved changes. Switching to \"%1\" replaces the scene with that room.\n\n"
+               "Switch anyway?").arg(QString::fromStdString(name)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if(answer != QMessageBox::Yes)
+        {
+            refreshRoomPicker();
+            return;
+        }
+    }
+    if(!host_tab_->SwitchToRoom(name))
+    {
+        QMessageBox::warning(this, tr("Switch room"), tr("Could not load the room \"%1\".").arg(QString::fromStdString(name)));
+    }
+    refreshRoomPicker();
+}
+
+void GridSettingsPanel::onAddRoom()
+{
+    if(!host_tab_)
+    {
+        return;
+    }
+    const std::vector<std::string> rooms = host_tab_->ListRooms();
+    QString suggestion = QString::fromLatin1(OpenRGB3DSpatialTab::DefaultRoomName());
+    for(int n = 2; std::find(rooms.begin(), rooms.end(), suggestion.toStdString()) != rooms.end(); n++)
+    {
+        suggestion = tr("Room %1").arg(n);
+    }
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, tr("New room"),
+                                               tr("Save the current layout as a room named:"),
+                                               QLineEdit::Normal, suggestion, &ok).trimmed();
+    if(!ok || name.isEmpty())
+    {
+        return;
+    }
+    if(std::find(rooms.begin(), rooms.end(), name.toStdString()) != rooms.end())
+    {
+        QMessageBox::warning(this, tr("New room"), tr("A room named \"%1\" already exists.").arg(name));
+        return;
+    }
+    if(!host_tab_->SaveSceneAsRoom(name.toStdString()))
+    {
+        QMessageBox::warning(this, tr("New room"), tr("Could not save the room \"%1\".").arg(name));
+    }
+}
+
+void GridSettingsPanel::onRemoveRoom()
+{
+    if(!host_tab_ || host_tab_->CurrentRoom().empty())
+    {
+        return;
+    }
+    const QString name = QString::fromStdString(host_tab_->CurrentRoom());
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Delete room"),
+        tr("Delete the room \"%1\"? This can't be undone.\n\n"
+           "The scene stays as it is, and profiles that used this room keep their own copy of it.").arg(name),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if(answer != QMessageBox::Yes)
+    {
+        return;
+    }
+    host_tab_->DeleteRoom(name.toStdString());
+    host_tab_->current_room_.clear();
+    host_tab_->SetLayoutDirty();
+    refreshRoomPicker();
+}

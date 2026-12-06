@@ -40,8 +40,12 @@ gets set up once per profile, and fixing it in one leaves the others out of date
 
 Plan: split the room from the lighting.
 
-- **Named layouts** are saved by the plugin (e.g. "My room", "Gaming corner"). A layout is the
-  room, devices, screens, reference points, props and zones.
+- **Rooms** (named layouts; "Layouts" already means custom controller layouts) are saved by the
+  plugin in `rooms/<name>.json` (e.g. "My room", "Gaming corner"). A room is the room size,
+  devices, screens, reference points, props and zones. Built: picker in the Room setup tile
+  (+ saves the scene as a new room, - deletes one); profiles store `"room"` next to the layout
+  copy, `profile_version` stays 1 so older builds still load them. A profile whose room is
+  gone loads its own copy.
 - A profile stores **which layout it uses** (by name) plus its effects. It also keeps a copy
   of the layout as a fallback, for a profile moved to another PC or a layout that was deleted.
 - **Default:** every profile uses the one layout, "My room". Users who don't know about
