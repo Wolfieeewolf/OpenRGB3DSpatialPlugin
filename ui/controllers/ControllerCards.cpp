@@ -14,6 +14,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QShowEvent>
@@ -81,7 +82,8 @@ SpatialControllerCardWidget::SpatialControllerCardWidget(Mode mode,
     QFont name_font = ui->nameLabel->font();
     name_font.setBold(true);
     ui->nameLabel->setFont(name_font);
-    connect(ui->nameLabel, &PluginClickableLabel::clicked, this, &SpatialControllerCardWidget::nameClicked);
+    /* The whole card is the click target (mousePressEvent), not just the name text. */
+    ui->nameLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     if(ui->subtitleLabel)
     {
@@ -170,6 +172,18 @@ void SpatialControllerCardWidget::showEvent(QShowEvent* event)
     QWidget::showEvent(event);
     PluginUiApplyControllerCardChrome(ui->cardFrame, row_selected_);
     updateActionIcon();   /* icons follow the current theme */
+}
+
+void SpatialControllerCardWidget::mousePressEvent(QMouseEvent* event)
+{
+    /* Presses on labels and empty card space land here; buttons, combos and spin boxes keep theirs. */
+    if(event->button() == Qt::LeftButton)
+    {
+        emit cardActivated(key_);
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
 }
 
 void SpatialControllerCardWidget::applyColumnStretches()

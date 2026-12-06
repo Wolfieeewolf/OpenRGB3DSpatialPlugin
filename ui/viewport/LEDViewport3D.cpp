@@ -370,10 +370,9 @@ void LEDViewport3D::SelectController(int index)
         selected_ref_point_idx = -1;
         selected_controller_idx = index;
 
-        if(!IsControllerSelected(index))
-        {
-            AddControllerToSelection(index);
-        }
+        /* Selecting one controller replaces the selection (Ctrl+click in the view adds instead). */
+        selected_controller_indices.clear();
+        AddControllerToSelection(index);
 
         gizmo.SetTarget(ctrl);
         gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());

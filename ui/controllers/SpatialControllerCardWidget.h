@@ -61,6 +61,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
 
 signals:
     void cardActivated(const SpatialControllerEntryKey& key);
