@@ -42,8 +42,6 @@ public:
                        bool recenter_transform = true);
 
     void RefreshPreviewFromEditor();
-    /* Shown inside the editor (swapped with the grid), not as its own window. */
-    void SetEmbedded();
     void RefreshPreviewColors();
 
 protected:

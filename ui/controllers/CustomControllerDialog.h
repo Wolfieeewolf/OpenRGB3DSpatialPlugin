@@ -338,8 +338,6 @@ private:
 
     QTimer*         color_refresh_timer;
     CustomControllerPreviewDialog* preview_dialog;
-    class QStackedWidget* view_stack_ = nullptr;   /* page 0: layer grid, page 1: 3D view */
-    bool preview_centered_ = false;
 
     std::vector<GridLEDMapping> led_mappings;
     std::map<std::pair<RGBControllerInterface*, unsigned int>, RGBColor> identified_leds;

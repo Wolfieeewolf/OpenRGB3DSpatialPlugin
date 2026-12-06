@@ -401,12 +401,6 @@ void CustomControllerPreviewDialog::UpdatePreview(CustomControllerDialog* editor
                         recenter_transform);
 }
 
-void CustomControllerPreviewDialog::SetEmbedded()
-{
-    setWindowFlags(Qt::Widget);
-    ui->closeButton->hide();
-}
-
 void CustomControllerPreviewDialog::RefreshPreviewColors()
 {
     if(!viewport)
