@@ -21,58 +21,8 @@
    <property name="bottomMargin">
     <number>4</number>
    </property>
-   <item>
-    <widget class="QLabel" name="objectTypeLabel">
-     <property name="text">
-      <string>Object Type:</string>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QComboBox" name="objectTypeCombo">
-     <property name="minimumSize">
-      <size>
-       <width>240</width>
-       <height>0</height>
-      </size>
-     </property>
-     <item>
-      <property name="text">
-       <string>Select to Create...</string>
-      </property>
-     </item>
-     <item>
-      <property name="text">
-       <string>Custom Controller</string>
-      </property>
-     </item>
-     <item>
-      <property name="text">
-       <string>Reference Point</string>
-      </property>
-     </item>
-     <item>
-      <property name="text">
-       <string>Display Plane</string>
-      </property>
-     </item>
-     <item>
-      <property name="text">
-       <string>Zone</string>
-      </property>
-     </item>
-     <item>
-      <property name="text">
-       <string>Actions</string>
-      </property>
-     </item>
-     <item>
-      <property name="text">
-       <string>Triggers</string>
-      </property>
-     </item>
-    </widget>
-   </item>
+   
+   
    <item>
     <widget class="QLabel" name="statusLabel">
      <property name="visible">
@@ -94,26 +44,7 @@
    </item>
    <item>
     <widget class="QStackedWidget" name="contentStack">
-     <widget class="QWidget" name="emptyPage">
-      <layout class="QVBoxLayout" name="emptyPageLayout">
-       <item>
-        <widget class="EffectInfoLabel" name="emptyHelpLabel" native="true" />
-       </item>
-       <item>
-        <spacer name="emptyPageSpacer">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
-     </widget>
+     
      <widget class="QWidget" name="customPage">
       <layout class="QVBoxLayout" name="customPageLayout">
        <property name="spacing">
@@ -142,7 +73,7 @@
        <item>
         <widget class="EffectInfoLabel" name="customControllersEmptyLabel" native="true">
          <property name="text">
-          <string>No controllers yet. Import .json layouts, copy files into the controllers folder, or create one.</string>
+          <string>No layouts yet. Press New layout, or Import a .json layout.</string>
          </property>
          <property name="alignment">
           <set>Qt::AlignHCenter</set>
@@ -152,29 +83,12 @@
        <item>
         <widget class="QPushButton" name="createCustomControllerButton">
          <property name="text">
-          <string>Create New Custom Controller</string>
+          <string>New layout</string>
          </property>
         </widget>
        </item>
        <item>
         <layout class="QHBoxLayout" name="customIoLayout">
-         <item>
-          <widget class="QPushButton" name="importCustomControllerButton">
-           <property name="text">
-            <string>Import…</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="exportCustomControllerButton">
-           <property name="text">
-            <string>Export</string>
-           </property>
-           <property name="enabled">
-            <bool>false</bool>
-           </property>
-          </widget>
-         </item>
          <item>
           <widget class="QPushButton" name="editCustomControllerButton">
            <property name="text">
@@ -189,6 +103,23 @@
           <widget class="QPushButton" name="deleteCustomControllerButton">
            <property name="text">
             <string>Delete</string>
+           </property>
+           <property name="enabled">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="importCustomControllerButton">
+           <property name="text">
+            <string>Import…</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="exportCustomControllerButton">
+           <property name="text">
+            <string>Export</string>
            </property>
            <property name="enabled">
             <bool>false</bool>
@@ -220,7 +151,7 @@
        <item>
         <widget class="EffectInfoLabel" name="refSubtitleLabel" native="true">
          <property name="text">
-          <string>Mark positions in the 3D room (e.g. monitor center). Add to the 3D view from Available Controllers.</string>
+          <string>Mark positions in the 3D room (e.g. monitor center). Add one to the 3D view from Available Controllers, then place it with the gizmo. Edit changes name, type and colour.</string>
          </property>
         </widget>
        </item>
@@ -237,7 +168,7 @@
        <item>
         <widget class="EffectInfoLabel" name="refPointsEmptyLabel" native="true">
          <property name="text">
-          <string>No reference points yet. Click Create New Reference Point to create one.</string>
+          <string>No reference points yet. Press New reference point to add one.</string>
          </property>
          <property name="alignment">
           <set>Qt::AlignHCenter</set>
@@ -245,16 +176,9 @@
         </widget>
        </item>
        <item>
-        <widget class="EffectInfoLabel" name="refHelpLabel" native="true">
-         <property name="text">
-          <string>Select a reference point to position it with the Scene object tab and 3D gizmo. Use Edit to change name, type, and color.</string>
-         </property>
-        </widget>
-       </item>
-       <item>
         <widget class="QPushButton" name="createReferencePointButton">
          <property name="text">
-          <string>Create New Reference Point</string>
+          <string>New reference point</string>
          </property>
         </widget>
        </item>
@@ -331,12 +255,43 @@
        <item>
         <widget class="EffectInfoLabel" name="displayPlanesEmptyLabel" native="true">
          <property name="text">
-          <string>No display planes yet. Click Create New Display Plane to create one.</string>
+          <string>No display planes yet. Press New display plane to add one.</string>
          </property>
          <property name="alignment">
           <set>Qt::AlignHCenter</set>
          </property>
         </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="createDisplayPlaneButton">
+         <property name="text">
+          <string>New display plane</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="displayButtonsRow">
+         <item>
+          <widget class="QPushButton" name="editDisplayPlaneButton">
+           <property name="text">
+            <string>Edit</string>
+           </property>
+           <property name="enabled">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="removeDisplayPlaneButton">
+           <property name="text">
+            <string>Delete</string>
+           </property>
+           <property name="enabled">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </item>
        <item>
         <layout class="QHBoxLayout" name="displayCaptureRow">
@@ -367,37 +322,6 @@
            </property>
            <property name="toolTip">
             <string />
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <widget class="QPushButton" name="createDisplayPlaneButton">
-         <property name="text">
-          <string>Create New Display Plane</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="displayButtonsRow">
-         <item>
-          <widget class="QPushButton" name="editDisplayPlaneButton">
-           <property name="text">
-            <string>Edit</string>
-           </property>
-           <property name="enabled">
-            <bool>false</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="removeDisplayPlaneButton">
-           <property name="text">
-            <string>Delete</string>
-           </property>
-           <property name="enabled">
-            <bool>false</bool>
            </property>
           </widget>
          </item>
@@ -512,19 +436,7 @@
      </widget>
     </widget>
    </item>
-   <item>
-    <spacer name="mainBottomSpacer">
-     <property name="orientation">
-      <enum>Qt::Vertical</enum>
-     </property>
-     <property name="sizeHint" stdset="0">
-      <size>
-       <width>20</width>
-       <height>40</height>
-      </size>
-     </property>
-    </spacer>
-   </item>
+   
   </layout>
  </widget>
  <customwidgets>

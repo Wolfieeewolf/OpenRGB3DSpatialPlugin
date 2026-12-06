@@ -536,6 +536,8 @@ SpatialControllerCardList::SpatialControllerCardList(SpatialControllerCardWidget
     if(scroll_area_)
     {
         scroll_area_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        /* No frame: the cards are the boxes, a line round the list only clutters the heading. */
+        scroll_area_->setFrameShape(QFrame::NoFrame);
     }
     if(content_layout_)
     {

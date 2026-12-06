@@ -10,16 +10,6 @@
     <number>4</number>
    </property>
    <item>
-    <widget class="QListWidget" name="zonesList">
-     <property name="minimumSize">
-      <size>
-       <width>0</width>
-       <height>200</height>
-      </size>
-     </property>
-    </widget>
-   </item>
-   <item>
     <widget class="EffectInfoLabel" name="helpLabel" native="true">
      <property name="text">
       <string>Zones are groups of controllers for targeting effects.
@@ -29,14 +19,24 @@ Create zones like 'Desk', 'Front Wall', 'Ceiling', etc., then select them when c
     </widget>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="buttonRow">
+    <widget class="QListWidget" name="zonesList">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>200</height>
+      </size>
+     </property>
+    </widget>
+   </item>
      <item>
       <widget class="QPushButton" name="createZoneButton">
        <property name="text">
-        <string>Create Zone</string>
+        <string>New zone</string>
        </property>
       </widget>
      </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonRow">
      <item>
       <widget class="QPushButton" name="editZoneButton">
        <property name="enabled">

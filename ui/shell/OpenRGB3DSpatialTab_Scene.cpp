@@ -8,7 +8,6 @@
 #include "ObjectCreatorTabPanel.h"
 #include "ReferencePointDialog.h"
 #include "ZoneControllerPickerDialog.h"
-#include <QInputDialog>
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QVariant>
@@ -61,36 +60,6 @@ static std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries
     return entries;
 }
 
-static bool RunZoneControllerPicker(QWidget* parent,
-                             const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                             const QString& window_title,
-                             const QString& prompt,
-                             Zone3D* zone)
-{
-    if(!parent || !zone)
-    {
-        return false;
-    }
-
-    const std::vector<ZoneControllerPickerDialog::Entry> entries =
-        BuildZoneControllerEntries(controller_transforms, zone);
-    std::vector<bool> checked;
-    if(!ZoneControllerPickerDialog::run(parent, window_title, prompt, entries, checked))
-    {
-        return false;
-    }
-
-    zone->ClearControllers();
-    for(size_t i = 0; i < checked.size(); i++)
-    {
-        if(checked[i])
-        {
-            zone->AddController((int)i);
-        }
-    }
-    return true;
-}
-
 void OpenRGB3DSpatialTab::createZoneClicked()
 {
     if(!zone_manager)
@@ -98,53 +67,40 @@ void OpenRGB3DSpatialTab::createZoneClicked()
         return;
     }
     UpdateDeviceList();
-    bool ok;
-    QString zone_name = QInputDialog::getText(this, "Create Zone",
-                                              "Zone name:", QLineEdit::Normal,
-                                              "", &ok);
-
-    if(!ok || zone_name.isEmpty())
-    {
-        return;
-    }
-
-    if(zone_manager->ZoneExists(zone_name.toStdString()))
-    {
-        QMessageBox::warning(this, "Zone Exists", "A zone with this name already exists.");
-        return;
-    }
-
-    Zone3D* zone = zone_manager->CreateZone(zone_name.toStdString());
-
-    const QString prompt = QString("Select controllers to add to zone '%1':").arg(zone_name);
-    const std::vector<ZoneControllerPickerDialog::Entry> entries =
-        BuildZoneControllerEntries(controller_transforms, nullptr);
-    std::vector<bool> checked;
-    if(ZoneControllerPickerDialog::run(this,
-                                       tr("Select Controllers for Zone"),
-                                       prompt,
-                                       entries,
-                                       checked))
-    {
-        for(size_t i = 0; i < checked.size(); i++)
+    ZoneControllerPickerDialog* form = new ZoneControllerPickerDialog(this);
+    form->setWindowTitleText(tr("New zone"));
+    form->setPromptText(tr("Controllers in this zone:"));
+    form->setEntries(BuildZoneControllerEntries(controller_transforms, nullptr));
+    form->addNameField(QString(), [this](const QString& name) {
+        if(name.isEmpty())
+        {
+            return tr("Give the zone a name.");
+        }
+        if(zone_manager && zone_manager->ZoneExists(name.toStdString()))
+        {
+            return tr("A zone with this name already exists.");
+        }
+        return QString();
+    });
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showZoneSection(); }, [this](QDialog* d) {
+        ZoneControllerPickerDialog* dialog = static_cast<ZoneControllerPickerDialog*>(d);
+        const std::string name = dialog->name().toStdString();
+        if(!zone_manager || name.empty() || zone_manager->ZoneExists(name))
+        {
+            return;
+        }
+        Zone3D* zone = zone_manager->CreateZone(name);
+        const std::vector<bool> checked = dialog->checkedStates();
+        for(size_t i = 0; i < checked.size() && i < controller_transforms.size(); i++)
         {
             if(checked[i])
             {
                 zone->AddController((int)i);
             }
         }
-
         UpdateZonesList();
         SetLayoutDirty();
-
-        QMessageBox::information(this, "Zone Created",
-                                QString("Zone '%1' created with %2 controller(s).")
-                                .arg(zone_name).arg(zone->GetControllerCount()));
-    }
-    else
-    {
-        zone_manager->DeleteZone(zone_name.toStdString());
-    }
+    });
 }
 
 void OpenRGB3DSpatialTab::editZoneClicked()
@@ -155,33 +111,44 @@ void OpenRGB3DSpatialTab::editZoneClicked()
         return;
     }
     UpdateDeviceList();
-    int selected_idx = list->currentRow();
+    const int selected_idx = list->currentRow();
     if(selected_idx < 0 || selected_idx >= zone_manager->GetZoneCount())
     {
         return;
     }
-
     Zone3D* zone = zone_manager->GetZone(selected_idx);
     if(!zone)
     {
         return;
     }
 
-    QString zone_name = QString::fromStdString(zone->GetName());
-    const QString prompt = QString("Select controllers for zone '%1':").arg(zone_name);
-    if(RunZoneControllerPicker(this,
-                               controller_transforms,
-                               QString("Edit Zone: %1").arg(zone_name),
-                               prompt,
-                               zone))
-    {
+    ZoneControllerPickerDialog* form = new ZoneControllerPickerDialog(this);
+    form->setWindowTitleText(tr("Edit zone: %1").arg(QString::fromStdString(zone->GetName())));
+    form->setPromptText(tr("Controllers in this zone:"));
+    form->setEntries(BuildZoneControllerEntries(controller_transforms, zone));
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showZoneSection(); }, [this, zone](QDialog* d) {
+        /* The zone may have been deleted while the form was open. */
+        bool still_there = false;
+        for(int i = 0; zone_manager && i < zone_manager->GetZoneCount(); i++)
+        {
+            still_there = still_there || zone_manager->GetZone(i) == zone;
+        }
+        if(!still_there)
+        {
+            return;
+        }
+        const std::vector<bool> checked = static_cast<ZoneControllerPickerDialog*>(d)->checkedStates();
+        zone->ClearControllers();
+        for(size_t i = 0; i < checked.size() && i < controller_transforms.size(); i++)
+        {
+            if(checked[i])
+            {
+                zone->AddController((int)i);
+            }
+        }
         UpdateZonesList();
         SetLayoutDirty();
-
-        QMessageBox::information(this, "Zone Updated",
-                                QString("Zone '%1' now has %2 controller(s).")
-                                .arg(zone_name).arg(zone->GetControllerCount()));
-    }
+    });
 }
 
 void OpenRGB3DSpatialTab::deleteZoneClicked()

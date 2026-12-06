@@ -44,7 +44,8 @@ private:
     void populateList();
     void setStatus(const QString& text);
     void clearPreviewIfIdle();
-    bool editBindingDialog(Trigger::Binding* binding);
+    /** Add (empty id) or edit form for a binding, shown in the Object Creator edit tile. */
+    void openBindingEditor(const std::string& binding_id);
     filesystem::path bindingsPath() const;
     filesystem::path triggerEffectsDir() const;
     filesystem::path triggersDir() const;

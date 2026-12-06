@@ -26,15 +26,15 @@
      </property>
     </widget>
    </item>
-   <item>
-    <layout class="QHBoxLayout" name="buttonRow">
      <item>
       <widget class="QPushButton" name="addButton">
        <property name="text">
-        <string>Add</string>
+        <string>New trigger</string>
        </property>
       </widget>
      </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonRow">
      <item>
       <widget class="QPushButton" name="editButton">
        <property name="enabled">

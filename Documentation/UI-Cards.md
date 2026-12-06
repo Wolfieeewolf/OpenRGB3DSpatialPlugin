@@ -14,11 +14,12 @@ rest of the plugin gets the same look through shared helpers:
   (Custom controller, Scene prop, Action editor). `OpenRGB3DSpatialTab::ApplyCardStyle` runs them on
   the Run / Setup columns and the Setup tabs, and again each second on the Setup tabs so editors
   that appear later are covered.
-- Object Creator pages each sit in one tile named after the page (Controller layouts, Reference
-  points, Display planes, Scene props, Zones, Actions, Triggers).
+- The Object Creator is one card with a tab per object type (Layouts, Points, Displays, Props,
+  Zones, Actions, Triggers). Each page sits in one tile named after it and follows one order: help
+  in the (i), the list, a full-width "New ..." button, then Edit / Delete, then any extra buttons.
 - Small create / edit forms open in place, not as pop-ups: `PluginInlineEditor` is a tile under the
   list that hosts an existing `QDialog` form as it is (its OK / Cancel become the tile's buttons, Esc
-  cancels). Reference points, display planes and scene props use it through
+  cancels). Reference points, display planes, scene props, zones and triggers use it through
   `OpenRGB3DSpatialTab::OpenObjectEditor`. Large editors (Custom controller, Action editor) stay
   dialogs; their controls sit in a right-hand column of tiles beside the canvas.
 

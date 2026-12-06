@@ -14,6 +14,7 @@ class ZonesPanel;
 class ActionsPanel;
 class TriggersPanel;
 class PluginInlineEditor;
+class PluginTabBar;
 
 namespace Ui {
 class ObjectCreatorTabPanel;
@@ -76,7 +77,6 @@ private slots:
 private:
     enum ObjectTypeIndex
     {
-        ObjectTypeSelect = 0,
         ObjectTypeCustomController = 1,
         ObjectTypeReferencePoint = 2,
         ObjectTypeDisplayPlane = 3,
@@ -101,6 +101,7 @@ private:
     QPushButton*    edit_scene_prop_button_ = nullptr;
     QPushButton*    remove_scene_prop_button_ = nullptr;
     PluginInlineEditor* inline_editor_ = nullptr;
+    PluginTabBar*       tab_bar_ = nullptr;
 };
 
 #endif

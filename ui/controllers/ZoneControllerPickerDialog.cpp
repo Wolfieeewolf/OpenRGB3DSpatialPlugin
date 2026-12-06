@@ -4,6 +4,10 @@
 #include "ui_ZoneControllerPickerDialog.h"
 
 #include <QCheckBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 ZoneControllerPickerDialog::ZoneControllerPickerDialog(QWidget* parent)
@@ -65,20 +69,40 @@ std::vector<bool> ZoneControllerPickerDialog::checkedStates() const
     return out;
 }
 
-bool ZoneControllerPickerDialog::run(QWidget* parent,
-                                     const QString& window_title,
-                                     const QString& prompt,
-                                     const std::vector<Entry>& entries_in,
-                                     std::vector<bool>& checked_out)
+void ZoneControllerPickerDialog::addNameField(const QString& initial, std::function<QString(const QString&)> check)
 {
-    ZoneControllerPickerDialog dialog(parent);
-    dialog.setWindowTitleText(window_title);
-    dialog.setPromptText(prompt);
-    dialog.setEntries(entries_in);
-    if(dialog.exec() != QDialog::Accepted)
+    if(name_edit_)
     {
-        return false;
+        return;
     }
-    checked_out = dialog.checkedStates();
-    return checked_out.size() == entries_in.size();
+    QWidget* row = new QWidget(this);
+    QFormLayout* form = new QFormLayout(row);
+    form->setContentsMargins(0, 0, 0, 0);
+    name_edit_ = new QLineEdit(initial, row);
+    name_edit_->setPlaceholderText(tr("e.g. Gaming desk"));
+    form->addRow(tr("Name:"), name_edit_);
+    name_error_ = new QLabel(row);
+    name_error_->setWordWrap(true);
+    name_error_->hide();
+    form->addRow(QString(), name_error_);
+    ui->mainLayout->insertWidget(0, row);
+
+    disconnect(ui->okButton, nullptr, this, nullptr);
+    connect(ui->okButton, &QPushButton::clicked, this, [this, check]() {
+        const QString error = check ? check(name()) : QString();
+        if(!error.isEmpty())
+        {
+            name_error_->setText(error);
+            name_error_->show();
+            name_edit_->setFocus();
+            return;
+        }
+        accept();
+    });
+    ui->okButton->setDefault(true);
+}
+
+QString ZoneControllerPickerDialog::name() const
+{
+    return name_edit_ ? name_edit_->text().trimmed() : QString();
 }

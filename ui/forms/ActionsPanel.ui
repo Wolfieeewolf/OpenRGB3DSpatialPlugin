@@ -53,47 +53,19 @@
      </property>
     </widget>
    </item>
-   <item>
-    <layout class="QHBoxLayout" name="buttonRow">
-     <item>
-      <widget class="QPushButton" name="refreshButton">
-       <property name="text">
-        <string>Refresh</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="previewButton">
-       <property name="text">
-        <string>Preview</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="stopButton">
-       <property name="text">
-        <string>Stop</string>
-       </property>
-       <property name="enabled">
-        <bool>false</bool>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="editRow">
      <item>
       <widget class="QPushButton" name="newButton">
        <property name="text">
-        <string>New…</string>
+        <string>New action</string>
        </property>
       </widget>
      </item>
+   <item>
+    <layout class="QHBoxLayout" name="editRow">
      <item>
       <widget class="QPushButton" name="editButton">
        <property name="text">
-        <string>Edit…</string>
+        <string>Edit</string>
        </property>
       </widget>
      </item>
@@ -124,6 +96,34 @@
        </property>
        <property name="toolTip">
         <string>Save the selected action somewhere you can share</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonRow">
+     <item>
+      <widget class="QPushButton" name="refreshButton">
+       <property name="text">
+        <string>Refresh</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="previewButton">
+       <property name="text">
+        <string>Preview</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="stopButton">
+       <property name="text">
+        <string>Stop</string>
+       </property>
+       <property name="enabled">
+        <bool>false</bool>
        </property>
       </widget>
      </item>

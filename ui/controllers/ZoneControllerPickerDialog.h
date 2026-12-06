@@ -5,9 +5,12 @@
 
 #include <QDialog>
 #include <QString>
+#include <functional>
 #include <vector>
 
 class QCheckBox;
+class QLabel;
+class QLineEdit;
 
 namespace Ui {
 class ZoneControllerPickerDialog;
@@ -33,15 +36,16 @@ public:
 
     std::vector<bool> checkedStates() const;
 
-    static bool run(QWidget* parent,
-                    const QString& window_title,
-                    const QString& prompt,
-                    const std::vector<Entry>& entries_in,
-                    std::vector<bool>& checked_out);
+    /** Adds a name field above the list. check returns an error to show under it, or an empty
+        string to let OK through. */
+    void addNameField(const QString& initial, std::function<QString(const QString&)> check);
+    QString name() const;
 
 private:
     Ui::ZoneControllerPickerDialog* ui = nullptr;
     std::vector<QCheckBox*>         checkboxes_;
+    QLineEdit*                      name_edit_ = nullptr;
+    QLabel*                         name_error_ = nullptr;
 };
 
 #endif

@@ -8,8 +8,10 @@
 #include "EffectInfoLabel.h"
 #include "TriggersPanel.h"
 #include "OpenRGB3DSpatialTab.h"
+#include "PluginCard.h"
 #include "PluginCardSection.h"
 #include "PluginInlineEditor.h"
+#include "PluginTabBar.h"
 #include "PluginUiUtils.h"
 #include "ZonesPanel.h"
 #include "ui_ObjectCreatorTabPanel.h"
@@ -81,9 +83,41 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
             panel->layout()->setContentsMargins(0, 0, 0, 0);
         }
     }
+
+    /* One card: a tab per object type over its page, the status line under it. */
+    PluginCard* card = new PluginCard(this);
+    card->setTitle(tr("Object Creator"));
+    tab_bar_ = new PluginTabBar(card);
+    const struct
+    {
+        const char* label;
+        const char* tip;
+        int         type;
+    } tabs[] = {{QT_TR_NOOP("Layouts"), QT_TR_NOOP("Custom controller layouts"), ObjectTypeCustomController},
+                {QT_TR_NOOP("Points"), QT_TR_NOOP("Reference points"), ObjectTypeReferencePoint},
+                {QT_TR_NOOP("Displays"), QT_TR_NOOP("Display planes (screens)"), ObjectTypeDisplayPlane},
+                {QT_TR_NOOP("Props"), QT_TR_NOOP("Scene props"), ObjectTypeSceneProp},
+                {QT_TR_NOOP("Zones"), QT_TR_NOOP("Zones"), ObjectTypeZone},
+                {QT_TR_NOOP("Actions"), QT_TR_NOOP("Trigger actions"), ObjectTypeActions},
+                {QT_TR_NOOP("Triggers"), QT_TR_NOOP("Triggers"), ObjectTypeTriggers}};
+    for(const auto& tab : tabs)
+    {
+        const int i = tab_bar_->addTab(tr(tab.label));
+        tab_bar_->setTabData(i, tab.type);
+        tab_bar_->setTabToolTip(i, tr(tab.tip));
+    }
+    ui->mainLayout->removeWidget(ui->statusLabel);
+    ui->mainLayout->removeWidget(ui->contentStack);
+    card->body()->addWidget(tab_bar_);
+    card->body()->addWidget(ui->contentStack);
+    card->body()->addWidget(ui->statusLabel);
+    ui->mainLayout->addWidget(card);
+
+    /* Edit forms open in a second card under it, not as pop-ups. */
     inline_editor_ = new PluginInlineEditor(this);
-    ui->mainLayout->insertWidget(ui->mainLayout->indexOf(ui->contentStack) + 1, inline_editor_);
-    ui->contentStack->setCurrentWidget(ui->emptyPage);
+    ui->mainLayout->addWidget(inline_editor_);
+    ui->mainLayout->addStretch(1);
+    ui->contentStack->setCurrentWidget(ui->customPage);
     applyVisualStyles();
 }
 
@@ -94,18 +128,6 @@ ObjectCreatorTabPanel::~ObjectCreatorTabPanel()
 
 void ObjectCreatorTabPanel::applyVisualStyles()
 {
-    QFont bold = ui->objectTypeLabel->font();
-    bold.setBold(true);
-    ui->objectTypeLabel->setFont(bold);
-
-
-    ui->emptyHelpLabel->setText(QStringLiteral(
-        "Choose Custom Controller, Reference Point, Display Plane, Zone, Actions, Triggers, or Scene Prop above."));
-    PluginUiApplyMutedSecondaryLabel(ui->emptyHelpLabel->label());
-    QFont empty_font = ui->emptyHelpLabel->label()->font();
-    empty_font.setItalic(true);
-    ui->emptyHelpLabel->label()->setFont(empty_font);
-
     PluginUiApplyMutedSecondaryLabel(ui->customSubtitleLabel->label());
     PluginUiApplyItalicSecondaryLabel(ui->customControllersEmptyLabel->label());
     ui->customControllersEmptyLabel->label()->setAlignment(Qt::AlignHCenter);
@@ -117,7 +139,6 @@ void ObjectCreatorTabPanel::applyVisualStyles()
     PluginUiApplyMutedSecondaryLabel(ui->displaySubtitleLabel->label());
     PluginUiApplyItalicSecondaryLabel(ui->displayPlanesEmptyLabel->label());
     ui->displayPlanesEmptyLabel->label()->setAlignment(Qt::AlignHCenter);
-    PluginUiApplyMutedSecondaryLabel(ui->refHelpLabel->label());
 
     if(scene_props_empty_label_)
     {
@@ -244,10 +265,10 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
             tr("Delete selected scene prop."));
     }
 
-    connect(ui->objectTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &ObjectCreatorTabPanel::onObjectTypeChanged);
-
-    ui->objectTypeCombo->setCurrentIndex(ObjectTypeSelect);
+    connect(tab_bar_, &QTabBar::currentChanged, this, [this](int i) {
+        onObjectTypeChanged(tab_bar_->tabData(i).toInt());
+    });
+    onObjectTypeChanged(tab_bar_->tabData(tab_bar_->currentIndex()).toInt());
 }
 
 void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
@@ -288,22 +309,27 @@ void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
         case ObjectTypeTriggers:
             ui->contentStack->setCurrentWidget(ui->triggersPage);
             break;
-        case ObjectTypeSelect:
         default:
-            ui->contentStack->setCurrentWidget(ui->emptyPage);
             break;
     }
 }
 
 void ObjectCreatorTabPanel::setObjectTypeIndex(int index)
 {
-    if(ui->objectTypeCombo->currentIndex() != index)
+    for(int i = 0; i < tab_bar_->count(); ++i)
     {
-        ui->objectTypeCombo->setCurrentIndex(index);
-    }
-    else
-    {
-        onObjectTypeChanged(index);
+        if(tab_bar_->tabData(i).toInt() == index)
+        {
+            if(tab_bar_->currentIndex() != i)
+            {
+                tab_bar_->setCurrentIndex(i);   /* currentChanged shows the page */
+            }
+            else
+            {
+                onObjectTypeChanged(index);
+            }
+            return;
+        }
     }
 }
 
@@ -353,7 +379,6 @@ void ObjectCreatorTabPanel::onReferencePointListRowChanged(int list_row)
 
 void ObjectCreatorTabPanel::buildScenePropsPage()
 {
-    ui->objectTypeCombo->addItem(tr("Scene Prop"));
 
     scene_props_page_ = new QWidget(ui->contentStack);
     QVBoxLayout* layout = new QVBoxLayout(scene_props_page_);
@@ -364,7 +389,7 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
     subtitle->setText(tr(
         "Non-RGB meshes and shapes for the room (decor / blockers). "
         "Create one here, then add it to the 3D view from Available Controllers. "
-        "Use Edit for mesh, colours, and faces; the Scene object panel positions it with the gizmo."));
+        "Place it with the gizmo; Edit changes mesh, colours and faces."));
     PluginUiApplyMutedSecondaryLabel(subtitle->label());
     layout->addWidget(subtitle);
 
@@ -374,18 +399,11 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
 
     scene_props_empty_label_ = new EffectInfoLabel(scene_props_page_);
     scene_props_empty_label_->setText(
-        tr("No scene props yet. Click Create New Scene Prop to create one."));
+        tr("No scene props yet. Press New scene prop to add one."));
     scene_props_empty_label_->label()->setWordWrap(true);
     layout->addWidget(scene_props_empty_label_);
 
-    EffectInfoLabel* help = new EffectInfoLabel(scene_props_page_);
-    help->setText(tr(
-        "Select a scene prop in the 3D view or list to position it with the Scene object tab and gizmo. "
-        "Edit opens mesh / colour / face settings."));
-    PluginUiApplyMutedSecondaryLabel(help->label());
-    layout->addWidget(help);
-
-    create_scene_prop_button_ = new QPushButton(tr("Create New Scene Prop"), scene_props_page_);
+    create_scene_prop_button_ = new QPushButton(tr("New scene prop"), scene_props_page_);
     layout->addWidget(create_scene_prop_button_);
 
     QWidget* row = new QWidget(scene_props_page_);
