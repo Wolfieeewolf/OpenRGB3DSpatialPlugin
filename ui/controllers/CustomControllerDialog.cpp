@@ -44,6 +44,7 @@
 #include <QFrame>
 #include <QInputDialog>
 #include <QTabBar>
+#include "PluginTabBar.h"
 #include <QKeySequence>
 
 #include <algorithm>
@@ -278,6 +279,8 @@ void CustomControllerDialog::SetupUI()
 
     PluginUiApplyBoldLabel(ui->canvasHeading);
     layer_tabs = ui->layerTabs;
+    /* Flat tab bar now, so the double-click below is connected to the bar that stays. */
+    PluginTabWidgetAccess::Adopt(layer_tabs);
     connect(layer_tabs, QOverload<int>::of(&QTabWidget::currentChanged), this, &CustomControllerDialog::layerTabChanged);
     connect(layer_tabs->tabBar(), &QTabBar::tabBarDoubleClicked, this, &CustomControllerDialog::layerTabDoubleClicked);
     layer_tabs->setToolTip(tr("Double-click a layer tab to rename it."));
