@@ -196,6 +196,14 @@ everything else gives outside sizes, so LED spots otherwise come from a photo or
   team before converting them into shipped presets.
 - **QMK `info.json`** (GPL-2.0, same family as the plugin): key positions in key units
   (1 u = 19.05 mm) for thousands of mostly custom keyboards.
+- **VIA keyboard definitions** (github.com/the-via/keyboards, GPL-3.0): KLE layouts for
+  thousands of keyboards, same use as QMK.
+- **Noctua 3D CAD** (noctua.at/en/3d-cad-models): official STEP models of every Noctua fan
+  (exact sizes; check the terms before shipping meshes made from them).
+- **Fill-in props:** no free IKEA size dataset (the Hugging Face IKEA set is non-commercial,
+  the rest are paid scrapers); product pages typed in by the user stay the route.
+- **Cases:** no open dataset with fan mounts; BuildCores OpenDB has outside sizes, spec pages
+  have the mounts.
 - **SignalRGB components:** LED positions on a small pixel grid, not mm; licence to check.
 - **EloShapes** (1,400+ mice) and **RTINGS**: mouse length, width, height.
 - **TechPowerUp GPU database**, **displayspecifications.com**: card length and slots; screen
