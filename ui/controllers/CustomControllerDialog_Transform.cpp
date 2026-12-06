@@ -152,6 +152,7 @@ void CustomControllerDialog::showPreview3dClicked()
         {
             preview_dialog->windowHandle()->setTransientParent(window()->windowHandle());
         }
+        preview_dialog->move(window()->frameGeometry().center() - preview_dialog->rect().center());
     }
 
     preview_dialog->UpdatePreview(

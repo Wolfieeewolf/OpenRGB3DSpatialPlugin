@@ -268,7 +268,7 @@ CustomControllerPreviewDialog::CustomControllerPreviewDialog(QWidget* parent)
 {
     ui->setupUi(this);
     setWindowFlags(windowFlags() | Qt::Tool);
-    resize(640, 520);
+    resize(860, 640);
     PluginUiApplyMutedSecondaryLabel(ui->hintLabel);
     ui->mainLayout->setStretch(1, 1);
 
@@ -515,17 +515,13 @@ void CustomControllerPreviewDialog::RebuildPreviewScene(const std::string& name,
     viewport->SetGridScaleMM(grid_scale_mm);
     viewport->SetGridSnapEnabled(false);
     viewport->SetControllerTransforms(&transforms);
-    viewport->SelectController(0);
-    viewport->UpdateGizmoPosition();
+    viewport->ClearSelection(); /* no gizmo until an LED is clicked */
     RefreshPreviewColors();
     FrameCameraOnLayout();
 
-    ui->hintLabel->setText(tr("%1 · %2 LED(s) · %3×%4×%5 preview grid · G gizmo · Drag to move · Orbit · Right pan · Wheel zoom")
+    ui->hintLabel->setText(tr("%1 · %2 LED(s) · Drag to orbit · Right-drag to pan · Wheel to zoom")
                             .arg(QString::fromStdString(display_name))
-                            .arg(static_cast<int>(mappings.size()))
-                            .arg(preview_grid_x)
-                            .arg(preview_grid_y)
-                            .arg(preview_grid_z));
+                            .arg(static_cast<int>(mappings.size())));
 }
 
 void CustomControllerPreviewDialog::ClampTransformToPreviewGrid()
@@ -540,36 +536,23 @@ void CustomControllerPreviewDialog::ClampTransformToPreviewGrid()
 
 void CustomControllerPreviewDialog::FrameCameraOnLayout()
 {
-    const Vector3D grid_center =
-        ComputePreviewGridCenter(preview_grid_x, preview_grid_y, preview_grid_z);
-
-    float extent_units = static_cast<float>(std::max({preview_grid_x, preview_grid_y, preview_grid_z, 1}));
-
+    /* Look at the LEDs themselves (not the padded preview grid) from a distance that fits them. */
+    Vector3D target = ComputePreviewGridCenter(preview_grid_x, preview_grid_y, preview_grid_z);
+    float extent_units = 4.0f;
     if(!transforms.empty() && transforms[0] && !transforms[0]->led_positions.empty())
     {
         const ControllerTransform* transform = transforms[0].get();
-        float min_x = transform->led_positions[0].world_position.x;
-        float max_x = min_x;
-        float min_y = transform->led_positions[0].world_position.y;
-        float max_y = min_y;
-        float min_z = transform->led_positions[0].world_position.z;
-        float max_z = min_z;
-
-        for(unsigned int i = 1; i < transform->led_positions.size(); i++)
+        Vector3D lo = transform->led_positions[0].world_position;
+        Vector3D hi = lo;
+        for(const LEDPosition3D& led : transform->led_positions)
         {
-            const Vector3D& p = transform->led_positions[i].world_position;
-            min_x = std::min(min_x, p.x);
-            max_x = std::max(max_x, p.x);
-            min_y = std::min(min_y, p.y);
-            max_y = std::max(max_y, p.y);
-            min_z = std::min(min_z, p.z);
-            max_z = std::max(max_z, p.z);
+            const Vector3D& p = led.world_position;
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
         }
-
-        const float led_extent = std::max({max_x - min_x, max_y - min_y, max_z - min_z, 1.0f});
-        extent_units = std::max(extent_units, led_extent);
+        target = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+        extent_units = std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1.0f});
     }
-
-    const float distance = std::max(12.0f, extent_units * 2.0f);
-    viewport->SetCamera(distance, 45.0f, 28.0f, grid_center.x, grid_center.y, grid_center.z);
+    const float distance = std::max(3.0f, extent_units * 2.4f);
+    viewport->SetCamera(distance, 45.0f, 28.0f, target.x, target.y, target.z);
 }
