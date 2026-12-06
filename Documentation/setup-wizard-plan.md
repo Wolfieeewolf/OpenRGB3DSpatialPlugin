@@ -301,13 +301,26 @@ in this order:
    correct. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
    so there it's the wizard only.
 
+## Linked LEDs
+
+One OpenRGB LED can drive several physical lights (12 V strips with one chip per 3 LEDs, fans
+with several LEDs on one channel, the G560's front and back light). A linked LED is one
+OpenRGB LED placed at several spots:
+
+- The custom controller (and the wizard: "this LED also lights here") allows the same LED in
+  more than one cell.
+- Effects sample every spot where it really is; the LED gets the average colour, so a wave
+  shows as it passes either end, not only at the middle.
+- The 3D view draws every spot in the LED's colour; each spot has its own light path for
+  blockers.
+
 ### Example: Logitech G560
 
 Per speaker (spec 166 × 148 × 118 mm; LampArray reports 4 lamps, 2 per speaker): the LEDs
 sit in a channel along the bottom that runs front to back. Most light leaves through the big
 round opening at the back (wall washer), some under the front grille. Preset: box as a
-blocker with an open bottom channel front to back, both LEDs "through", near the bottom
-centre; the exact spot of each LED from a photo or Identify (which end is brighter).
+blocker with an open bottom channel front to back, each speaker's light one linked LED at two spots, the front and
+back ends of the bottom channel (the two physical LEDs share one colour).
 
 ## Fill-in props
 
