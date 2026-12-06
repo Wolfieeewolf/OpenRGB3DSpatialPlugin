@@ -81,11 +81,22 @@
         </widget>
        </item>
        <item>
-        <widget class="QPushButton" name="createCustomControllerButton">
-         <property name="text">
-          <string>New layout</string>
-         </property>
-        </widget>
+        <layout class="QHBoxLayout" name="customCreateLayout">
+         <item>
+          <widget class="QPushButton" name="createCustomControllerButton">
+           <property name="text">
+            <string>New layout</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="fromDeviceCustomControllerButton">
+           <property name="text">
+            <string>From device</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </item>
        <item>
         <layout class="QHBoxLayout" name="customIoLayout">
@@ -106,13 +117,6 @@
            </property>
            <property name="enabled">
             <bool>false</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="fromDeviceCustomControllerButton">
-           <property name="text">
-            <string>From device</string>
            </property>
           </widget>
          </item>
