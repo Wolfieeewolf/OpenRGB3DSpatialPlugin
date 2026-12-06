@@ -30,6 +30,31 @@ The wizard is its own window (steps down the side, one step per page, Back / Nex
 from the Setup tab and on first run when the layout is empty. It writes the same layout the
 Setup tab edits.
 
+## Layouts and OpenRGB profiles
+
+Today each OpenRGB profile stores a full copy of the layout next to its effects. People use
+profiles mostly as lighting setups (rainbow, gaming, work) that share one room, so the room
+gets set up once per profile, and fixing it in one leaves the others out of date.
+
+Plan: split the room from the lighting.
+
+- **Named layouts** are saved by the plugin (e.g. "My room", "Gaming corner"). A layout is the
+  room, devices, screens, reference points, props and zones.
+- A profile stores **which layout it uses** (by name) plus its effects. It also keeps a copy
+  of the layout as a fallback, for a profile moved to another PC or a layout that was deleted.
+- **Default:** every profile uses the one layout, "My room". Users who don't know about
+  profiles never see any of this; editing the room updates every lighting profile at once.
+- **Advanced:** a "Layout" picker in the plugin (Setup tab) chooses the layout for the
+  current profile, or makes a new one ("New layout from this one"). A gaming-room profile can
+  use its own layout while the lighting profiles share "My room".
+- **Old profiles** (layout copy, no name): the first one loaded becomes "My room" if no named
+  layout exists yet; others load their own copy as before until the user picks a layout.
+- Saved through the plugin's existing profile save and load (`OnProfileSave` /
+  `OnProfileLoad`); no change to OpenRGB.
+
+The wizard always edits the current layout and adds to it: what is already there stays,
+and the steps the user goes through add or replace those parts.
+
 ## Placing things: distance to three walls
 
 Any object or device is placed by three distances, one per axis, each to whichever wall is
@@ -164,6 +189,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 
 ## Stages
 
+0. **Named layouts** shared by OpenRGB profiles (see Layouts and OpenRGB profiles). Built
+   first: the wizard needs one layout to write to.
 1. **Wizard core:** room, seat, screens (with EDID pre-fill), point / line / grid devices,
    check sweep, Add with wizard.
 2. **Rings, boxes and fill-in props.**
@@ -179,5 +206,7 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 - Preset shapes convert to the custom controller grid on load (few mm accuracy is enough).
 - LED depth comes from the face a shape is on, not from measuring.
 - The wizard is built on its own branch and merged when it works.
+- The wizard adds to the current layout; it never starts a new one by itself.
+- Profiles share named layouts; "My room" is the default for every profile.
 - Positions are measured as distances to three walls (one per axis, any wall), from the
   object's facing edge when its size is known, else from its centre.
