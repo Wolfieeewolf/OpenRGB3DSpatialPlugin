@@ -93,6 +93,9 @@ void ReadOnThisThread(std::vector<LampArrayLayout>& out)
             {
                 c = (char)std::toupper((unsigned char)c);
             }
+            /* Virtual HID Framework: the maker's driver presents the LampArray, so the layout is
+               its sketch and only exists on Windows (e.g. Logitech G560). */
+            layout.is_virtual = upper.find("HID_DEVICE_SYSTEM_VHF") != std::string::npos;
             layout.vendor_id = lamp_array.HardwareVendorId();
             layout.product_id = lamp_array.HardwareProductId();
             if(layout.vendor_id == 0)

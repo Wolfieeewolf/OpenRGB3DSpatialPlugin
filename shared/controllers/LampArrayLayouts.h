@@ -33,7 +33,8 @@ struct LampArrayLamp
 struct LampArrayLayout
 {
     std::string device_name;
-    std::string device_id;      /* Windows device ID (contains VID_xxxx&PID_yyyy) */
+    std::string device_id;      /* Windows device ID (contains VID_xxxx&PID_yyyy); private, never saved */
+    bool is_virtual = false;    /* made up by the maker's Windows driver, not reported by the device */
     unsigned int vendor_id = 0;
     unsigned int product_id = 0;
     int kind = 0;               /* Windows LampArrayKind */

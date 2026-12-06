@@ -15,12 +15,28 @@ Lighting) is a **research tool and stopgap**:
 
 - It never sends anything to the device. Windows read the layout when the device was plugged
   in.
-- **From device** saves a full report per device to `<plugin settings>/lamparray/<name>_<vid>_<pid>.json`.
-  Each report has three parts:
-  - `hid`: what the HID standard gives. This is the same on every OS.
-  - `windows_only`: what Windows adds on top.
-  - `openrgb`: what plugins get from OpenRGB today.
+- It feeds the **Device info** button (Object Creator > Layouts), described below.
 - Layouts it makes are plain custom-controller JSON. They export and import on any OS.
+
+## Device info ("my device has no layout")
+
+This works on every OS, like OpenRGB asking for a Wireshark capture: the person with the
+device collects the data, and the preset gets built from it.
+
+The user picks an OpenRGB device, adds what only they know, and saves. The plugin writes
+`<plugin settings>/device-info/<name>/device-info.json` (plus `photo.*`), opens the folder,
+and offers the presets repo's new-issue page. Nothing is sent automatically. The file holds:
+
+- `openrgb`: what plugins get today: name, vendor, type, USB VID:PID, zones, LED names and
+  matrix maps. Serial numbers and location paths are left out because they're private.
+- `lamparray`: the HID LampArray data (Windows only for now): `source` (native or virtual),
+  kind, size, update interval, and per lamp the position, purposes, levels, fixed colour,
+  latency and keys. It is `null` when the device has none.
+- `user`: size W x H x D in mm, notes on where the LEDs are, and an optional photo.
+- `system`: OS and Qt version.
+
+**Build layout** in the same window makes a layout straight away, but only from **native**
+LampArray data. Virtual data is saved with the info and is too rough to build from.
 
 No feature may depend on the Windows reader alone. A feature built on LampArray data waits
 for OpenRGB to pass that data on, or it reads the data from a saved layout or preset.
@@ -34,9 +50,10 @@ HIDLampArray.
 
 - For a **native** device, the layout comes from the device itself, so OpenRGB can pass it on
   on every OS (the ask below).
-- For a **virtual** device, the layout only exists on Windows. The cross-platform route is a
-  **preset**: make the layout once on Windows with From device, check it, and ship it as
-  custom-controller JSON.
+- For a **virtual** device, the layout only exists on Windows, and it is the driver's rough
+  sketch. The G560's driver puts both speakers in one 166 mm box, with the front and rear
+  LEDs 7 mm apart. It can't be used to build a layout; the device gets a hand-made
+  **preset** (built from Device info) instead.
 
 ## Field by field
 
@@ -81,8 +98,10 @@ For example:
 - **Each LED:** an optional 3D position in mm, a purpose, level counts (or a programmable
   flag) and a latency.
 
-Then every OS gets real layouts, and the plugin's From device works on Linux and macOS with no
+Then every OS gets real layouts, and Build layout works on Linux and macOS with no
 Windows code.
 
-To build the case, run From device on as many LampArray devices as possible and keep the
-reports. Each report shows, side by side, what the device says and what OpenRGB passes on.
+To build the case, collect Device info files from LampArray devices (users can send them in).
+Each one shows, side by side, what the device says and what OpenRGB passes on. **Build
+layout** on native data hasn't been tested on real hardware yet. The only device tested so far
+is the G560, which is virtual.

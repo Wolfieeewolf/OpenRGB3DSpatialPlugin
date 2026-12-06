@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-/* "From device": builds custom controller layouts from the physical layout HID LampArray
-   devices report (Windows Dynamic Lighting). OpenRGB keeps driving the device; only the
-   positions come from Windows. Once OpenRGB passes positions through RGBController, this
-   can read them from there instead (and work on every system). */
+/* "Device info": for a device with no layout, saves what OpenRGB (and, on Windows, HID
+   LampArray) knows about it plus the user's notes, to send in so a preset can be made.
+   Works on every OS; the LampArray part is Windows-only until OpenRGB passes it on
+   (Documentation/lamparray-data.md). Devices that report their own LED positions natively
+   can also build a layout straight away; virtual ones (the maker's driver's sketch) cannot. */
 
 #include "OpenRGB3DSpatialTab.h"
 #include "LampArrayLayouts.h"
@@ -13,7 +14,17 @@
 
 #include <fstream>
 
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QSysInfo>
+#include <QUrl>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -201,27 +212,78 @@ std::string BrandForVendor(unsigned int vendor_id)
     }
 }
 
-/* Everything the device reports, sorted for the OpenRGB ask (Documentation/lamparray-data.md):
-   "hid" is the HID LampArray data, the same on every OS once OpenRGB passes it on;
-   "windows_only" is what Windows adds on top; "openrgb" is what plugins get today. */
-void WriteLampArrayReport(OpenRGBPluginAPIInterface* rm, const LampArrayLayout& layout,
-                          RGBControllerInterface* device)
+int CellCount(float size_mm, float cell)
+{
+    return std::max(1, (int)std::ceil(size_mm / cell - 0.001f));
+}
+
+const char* const kPresetIssuesUrl = "https://gitlab.com/Wolfieeewolf/OpenRGB3DSpatialPresets/-/issues/new";
+
+/* What OpenRGB tells plugins today. No serial or location path (private); only VID/PID. */
+nlohmann::json OpenRgbInfo(RGBControllerInterface* device)
+{
+    nlohmann::json info;
+    info["name"] = device->GetName();
+    info["vendor"] = device->GetVendor();
+    info["description"] = device->GetDescription();
+    info["device_type"] = (int)device->GetDeviceType();
+    const std::string location = Upper(device->GetLocation());
+    const size_t vid = location.find("VID_");
+    const size_t pid = location.find("PID_");
+    if(vid != std::string::npos && pid != std::string::npos)
+    {
+        info["usb_id"] = location.substr(vid + 4, 4) + ":" + location.substr(pid + 4, 4);
+    }
+    info["led_count"] = device->GetLEDCount();
+    nlohmann::json zones = nlohmann::json::array();
+    for(unsigned int z = 0; z < device->GetZoneCount(); z++)
+    {
+        nlohmann::json zone;
+        zone["name"] = device->GetZoneName(z);
+        zone["type"] = (int)device->GetZoneType(z);
+        zone["leds"] = device->GetLEDsInZone(z);
+        const unsigned int w = device->GetZoneMatrixMapWidth(z);
+        const unsigned int h = device->GetZoneMatrixMapHeight(z);
+        const unsigned int* map = device->GetZoneMatrixMapData(z);
+        if(w > 0 && h > 0 && map)
+        {
+            nlohmann::json rows = nlohmann::json::array();
+            for(unsigned int y = 0; y < h; y++)
+            {
+                rows.push_back(std::vector<unsigned int>(map + y * w, map + (y + 1) * w));
+            }
+            zone["matrix"] = rows;
+        }
+        nlohmann::json names = nlohmann::json::array();
+        const unsigned int start = device->GetZoneStartIndex(z);
+        for(unsigned int l = 0; l < device->GetLEDsInZone(z); l++)
+        {
+            names.push_back(device->GetLEDName(start + l));
+        }
+        zone["led_names"] = names;
+        zones.push_back(zone);
+    }
+    info["zones"] = zones;
+    return info;
+}
+
+/* The HID LampArray data: the same on every OS once OpenRGB passes it on. */
+nlohmann::json LampArrayInfo(const LampArrayLayout& layout)
 {
     nlohmann::json hid;
+    hid["source"] = layout.is_virtual ? "virtual (maker's Windows driver)" : "native (the device)";
     hid["kind"] = LampArrayKindName(layout.kind);
-    hid["vendor_id"] = layout.vendor_id;
-    hid["product_id"] = layout.product_id;
     hid["hardware_version"] = layout.hardware_version;
     hid["bounding_box_mm"] = {layout.width_mm, layout.height_mm, layout.depth_mm};
     hid["min_update_interval_ms"] = layout.min_update_interval_ms;
-    hid["lamp_count"] = layout.lamps.size();
     nlohmann::json lamps = nlohmann::json::array();
     for(size_t i = 0; i < layout.lamps.size(); i++)
     {
         const LampArrayLamp& lamp = layout.lamps[i];
         nlohmann::json entry;
         entry["id"] = i;
-        entry["position_mm"] = {lamp.x_mm, lamp.y_mm, lamp.z_mm};
+        entry["position_mm"] = {std::round(lamp.x_mm * 10.0f) / 10.0f, std::round(lamp.y_mm * 10.0f) / 10.0f,
+                                std::round(lamp.z_mm * 10.0f) / 10.0f};
         entry["purposes"] = LampPurposesText(lamp.purposes);
         entry["levels_rgb_gain"] = {lamp.red_levels, lamp.green_levels, lamp.blue_levels, lamp.gain_levels};
         entry["programmable"] = !lamp.has_fixed_color;
@@ -239,233 +301,314 @@ void WriteLampArrayReport(OpenRGBPluginAPIInterface* rm, const LampArrayLayout& 
         lamps.push_back(entry);
     }
     hid["lamps"] = lamps;
+    return hid;
+}
 
-    nlohmann::json windows_only;
-    windows_only["device_name"] = layout.device_name;
-    windows_only["device_id"] = layout.device_id;
-    windows_only["dynamic_lighting_enabled"] = layout.is_enabled;
-    windows_only["connected"] = layout.is_connected;
-    windows_only["brightness_level"] = layout.brightness_level;
-    windows_only["supports_virtual_keys"] = layout.supports_virtual_keys;
-
-    nlohmann::json openrgb = nullptr;
-    if(device)
-    {
-        openrgb = nlohmann::json::object();
-        openrgb["name"] = device->GetName();
-        openrgb["vendor"] = device->GetVendor();
-        openrgb["description"] = device->GetDescription();
-        openrgb["device_type"] = (int)device->GetDeviceType();
-        openrgb["led_count"] = device->GetLEDCount();
-        nlohmann::json zones = nlohmann::json::array();
-        for(unsigned int z = 0; z < device->GetZoneCount(); z++)
-        {
-            nlohmann::json zone;
-            zone["name"] = device->GetZoneName(z);
-            zone["type"] = (int)device->GetZoneType(z);
-            zone["leds"] = device->GetLEDsInZone(z);
-            if(device->GetZoneMatrixMapWidth(z) > 0)
-            {
-                zone["matrix_wh"] = {device->GetZoneMatrixMapWidth(z), device->GetZoneMatrixMapHeight(z)};
-            }
-            nlohmann::json names = nlohmann::json::array();
-            const unsigned int start = device->GetZoneStartIndex(z);
-            for(unsigned int l = 0; l < device->GetLEDsInZone(z); l++)
-            {
-                names.push_back(device->GetLEDName(start + l));
-            }
-            zone["led_names"] = names;
-            zones.push_back(zone);
-        }
-        openrgb["zones"] = zones;
-    }
-
-    nlohmann::json report;
-    report["hid"] = hid;
-    report["windows_only"] = windows_only;
-    report["openrgb"] = openrgb;
-
-    const filesystem::path dir = PluginSettingsPaths::PluginRoot(rm) / "lamparray";
+std::string FileStem(const std::string& name)
+{
     std::string stem;
-    for(const char c : layout.device_name)
+    for(const char c : name)
     {
         stem += std::isalnum((unsigned char)c) ? (char)std::tolower((unsigned char)c) : '_';
     }
-    char ids[24];
-    std::snprintf(ids, sizeof(ids), "_%04x_%04x", layout.vendor_id, layout.product_id);
-    stem += ids;
-    if(!PluginSettingsPaths::IsSafePathLeaf(stem + ".json"))
-    {
-        return;
-    }
-    std::error_code ec;
-    filesystem::create_directories(dir, ec);
-    std::ofstream file(dir / (stem + ".json"));
-    if(file)
-    {
-        file << report.dump(2);
-        LOG_INFO("[OpenRGB3DSpatialPlugin] LampArray report saved: %s", (dir / (stem + ".json")).string().c_str());
-    }
-}
-
-int CellCount(float size_mm, float cell)
-{
-    return std::max(1, (int)std::ceil(size_mm / cell - 0.001f));
+    return stem.empty() ? std::string("device") : stem;
 }
 }
 
-void OpenRGB3DSpatialTab::createLayoutFromDeviceClicked()
+bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device,
+                                                   QString& line)
 {
-#ifndef _WIN32
-    QMessageBox::information(this, tr("From device"),
-                             tr("Reading layouts from devices uses Windows Dynamic Lighting, so it only works on Windows."));
-#else
+    const unsigned int led_count = device->GetLEDCount();
+    if(led_count == 0 || layout.lamps.empty())
+    {
+        return false;
+    }
+    const float cell = PickCellMm(layout);
+    const int width = CellCount(layout.width_mm, cell);
+    const int height = CellCount(layout.height_mm, cell);
+    const int depth = CellCount(layout.depth_mm, cell);
+
+    std::vector<GridLEDMapping> mappings;
+    const unsigned int count = std::min<unsigned int>(led_count, (unsigned int)layout.lamps.size());
+    const std::vector<unsigned int> lamp_for_led = MatchLampsToLeds(device, layout, count);
+    for(unsigned int i = 0; i < count; i++)
+    {
+        const LampArrayLamp& lamp = layout.lamps[lamp_for_led[i]];
+        GridLEDMapping mapping{};
+        mapping.x = std::clamp((int)std::floor(lamp.x_mm / cell), 0, width - 1);
+        mapping.y = std::clamp((int)std::floor(lamp.y_mm / cell), 0, height - 1);
+        mapping.z = std::clamp((int)std::floor(lamp.z_mm / cell), 0, depth - 1);
+        mapping.controller = device;
+        mapping.granularity = 2;
+        for(unsigned int zone = 0; zone < device->GetZoneCount(); zone++)
+        {
+            const unsigned int start = device->GetZoneStartIndex(zone);
+            if(i >= start && i < start + device->GetLEDsInZone(zone))
+            {
+                mapping.zone_idx = zone;
+                mapping.led_idx = i - start;
+            }
+        }
+        mapping.controller_name = device->GetName();
+        mapping.controller_location = device->GetLocation();
+        mappings.push_back(mapping);
+    }
+
+    std::string name = device->GetName() + " (from device)";
+    for(int n = 2; std::any_of(virtual_controllers.begin(), virtual_controllers.end(),
+                               [&name](const std::unique_ptr<VirtualController3D>& v) { return v && v->GetName() == name; });
+        n++)
+    {
+        name = device->GetName() + " (from device " + std::to_string(n) + ")";
+    }
+
+    /* Depth: keep a layer only where LEDs are; each run of empty depth becomes one layer
+       of the same total depth (a 180 mm speaker with LEDs at 55-63 mm gets 4 layers, not 18). */
+    std::vector<bool> used(depth, false);
+    for(const GridLEDMapping& m : mappings)
+    {
+        used[(size_t)m.z] = true;
+    }
+    std::vector<int> layer_of_cell(depth, 0);
+    std::vector<float> layer_depths;
+    std::vector<std::string> layer_names;
+    float front_mm = 0.0f;
+    for(int z = 0; z < depth; z++)
+    {
+        const float this_cell = (z == depth - 1) ? std::max(cell, layout.depth_mm - z * cell) : cell;
+        const bool start_new = used[z] || layer_depths.empty() || used[z - 1];
+        if(start_new)
+        {
+            layer_depths.push_back(0.0f);
+            char label[64];
+            std::snprintf(label, sizeof(label), used[z] ? "LEDs at %.0f mm" : "Empty from %.0f mm", front_mm);
+            layer_names.push_back(label);
+        }
+        layer_of_cell[z] = (int)layer_depths.size() - 1;
+        layer_depths.back() += this_cell;
+        front_mm += this_cell;
+    }
+    for(GridLEDMapping& m : mappings)
+    {
+        m.z = layer_of_cell[(size_t)m.z];
+    }
+
+    std::unique_ptr<VirtualController3D> layout_ctrl = std::make_unique<VirtualController3D>(
+        name, width, height, (int)layer_depths.size(), mappings, cell, cell, cell,
+        std::vector<CustomControllerLightBlocker>(), std::vector<float>(), std::vector<float>(),
+        layer_depths, layer_names);
+    layout_ctrl->SetCategory(CategoryForKind(layout.kind));
+    layout_ctrl->SetBrand(BrandForVendor(layout.vendor_id));
+    layout_ctrl->SetModel(layout.device_name);
+    const int last_index = (int)virtual_controllers.size();
+    virtual_controllers.push_back(std::move(layout_ctrl));
+    virtual_controller_json_files.push_back(std::string());
+    SaveCustomController((unsigned int)last_index);
+
+    line = tr("%1: %2 LEDs, %3 x %4 x %5 mm (%6 mm cells, %7 layers)")
+                       .arg(QString::fromStdString(name)).arg(count)
+                       .arg(layout.width_mm, 0, 'f', 0).arg(layout.height_mm, 0, 'f', 0)
+                       .arg(layout.depth_mm, 0, 'f', 0).arg(cell, 0, 'f', 0).arg(layer_depths.size());
+    if(led_count != layout.lamps.size())
+    {
+        line += tr(" (OpenRGB has %1 LEDs, the device reports %2 lamps: check the order)")
+                    .arg(led_count).arg(layout.lamps.size());
+    }
+    LOG_INFO("[OpenRGB3DSpatialPlugin] Layout from device: %s", line.toStdString().c_str());
+    UpdateCustomControllersList();
+    UpdateAvailableControllersList();
+    SelectAvailableControllerEntry(-1, last_index);
+    return true;
+}
+
+void OpenRGB3DSpatialTab::deviceInfoClicked()
+{
     if(!resource_manager)
     {
         return;
     }
-    const std::vector<LampArrayLayout> layouts = ReadLampArrayLayouts();
-    if(layouts.empty())
+    std::vector<RGBControllerInterface*> devices;
+    for(RGBControllerInterface* c : resource_manager->GetRGBControllers())
     {
-        QMessageBox::information(this, tr("From device"),
-                                 tr("No device reports its own layout. Only devices that support Windows "
-                                    "Dynamic Lighting (HID LampArray) do."));
+        if(c)
+        {
+            devices.push_back(c);
+        }
+    }
+    if(devices.empty())
+    {
+        QMessageBox::information(this, tr("Device info"), tr("OpenRGB has no devices yet."));
         return;
     }
 
-    const std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-    QStringList made;
-    QStringList skipped;
-    int last_index = -1;
-    for(const LampArrayLayout& layout : layouts)
+    /* Which OpenRGB devices also report a layout through HID LampArray (Windows only for now). */
+    const std::vector<LampArrayLayout> layouts = ReadLampArrayLayouts();
+    std::vector<int> layout_for(devices.size(), -1);
+    for(size_t i = 0; i < layouts.size(); i++)
     {
-        const QString device_label = QString::fromStdString(layout.device_name);
-        RGBControllerInterface* device = FindOpenRgbDevice(controllers, layout);
-        WriteLampArrayReport(resource_manager, layout, device);
-        if(!device)
+        RGBControllerInterface* match = FindOpenRgbDevice(devices, layouts[i]);
+        for(size_t d = 0; d < devices.size(); d++)
         {
-            skipped << tr("%1: not found in OpenRGB").arg(device_label);
-            continue;
-        }
-        const unsigned int led_count = device->GetLEDCount();
-        if(led_count == 0 || layout.lamps.empty())
-        {
-            skipped << tr("%1: no LEDs").arg(device_label);
-            continue;
-        }
-
-        const float cell = PickCellMm(layout);
-        const int width = CellCount(layout.width_mm, cell);
-        const int height = CellCount(layout.height_mm, cell);
-        const int depth = CellCount(layout.depth_mm, cell);
-
-        std::vector<GridLEDMapping> mappings;
-        const unsigned int count = std::min<unsigned int>(led_count, (unsigned int)layout.lamps.size());
-        const std::vector<unsigned int> lamp_for_led = MatchLampsToLeds(device, layout, count);
-        for(unsigned int i = 0; i < count; i++)
-        {
-            const LampArrayLamp& lamp = layout.lamps[lamp_for_led[i]];
-            GridLEDMapping mapping{};
-            mapping.x = std::clamp((int)std::floor(lamp.x_mm / cell), 0, width - 1);
-            mapping.y = std::clamp((int)std::floor(lamp.y_mm / cell), 0, height - 1);
-            mapping.z = std::clamp((int)std::floor(lamp.z_mm / cell), 0, depth - 1);
-            mapping.controller = device;
-            mapping.granularity = 2;
-            for(unsigned int zone = 0; zone < device->GetZoneCount(); zone++)
+            if(devices[d] == match)
             {
-                const unsigned int start = device->GetZoneStartIndex(zone);
-                if(i >= start && i < start + device->GetLEDsInZone(zone))
-                {
-                    mapping.zone_idx = zone;
-                    mapping.led_idx = i - start;
-                }
+                layout_for[d] = (int)i;
             }
-            mapping.controller_name = device->GetName();
-            mapping.controller_location = device->GetLocation();
-            mappings.push_back(mapping);
         }
-
-        std::string name = device->GetName() + " (from device)";
-        for(int n = 2; std::any_of(virtual_controllers.begin(), virtual_controllers.end(),
-                                   [&name](const std::unique_ptr<VirtualController3D>& v) { return v && v->GetName() == name; });
-            n++)
-        {
-            name = device->GetName() + " (from device " + std::to_string(n) + ")";
-        }
-
-        /* Depth: keep a layer only where LEDs are; each run of empty depth becomes one layer
-           of the same total depth (a 180 mm speaker with LEDs at 55-63 mm gets 4 layers, not 18). */
-        std::vector<bool> used(depth, false);
-        for(const GridLEDMapping& m : mappings)
-        {
-            used[(size_t)m.z] = true;
-        }
-        std::vector<int> layer_of_cell(depth, 0);
-        std::vector<float> layer_depths;
-        std::vector<std::string> layer_names;
-        float front_mm = 0.0f;
-        for(int z = 0; z < depth; z++)
-        {
-            const float this_cell = (z == depth - 1) ? std::max(cell, layout.depth_mm - z * cell) : cell;
-            const bool start_new = used[z] || layer_depths.empty() || used[z - 1];
-            if(start_new)
-            {
-                layer_depths.push_back(0.0f);
-                char label[64];
-                std::snprintf(label, sizeof(label), used[z] ? "LEDs at %.0f mm" : "Empty from %.0f mm", front_mm);
-                layer_names.push_back(label);
-            }
-            layer_of_cell[z] = (int)layer_depths.size() - 1;
-            layer_depths.back() += this_cell;
-            front_mm += this_cell;
-        }
-        for(GridLEDMapping& m : mappings)
-        {
-            m.z = layer_of_cell[(size_t)m.z];
-        }
-
-        std::unique_ptr<VirtualController3D> layout_ctrl = std::make_unique<VirtualController3D>(
-            name, width, height, (int)layer_depths.size(), mappings, cell, cell, cell,
-            std::vector<CustomControllerLightBlocker>(), std::vector<float>(), std::vector<float>(),
-            layer_depths, layer_names);
-        layout_ctrl->SetCategory(CategoryForKind(layout.kind));
-        layout_ctrl->SetBrand(BrandForVendor(layout.vendor_id));
-        layout_ctrl->SetModel(layout.device_name);
-        last_index = (int)virtual_controllers.size();
-        virtual_controllers.push_back(std::move(layout_ctrl));
-        virtual_controller_json_files.push_back(std::string());
-        SaveCustomController((unsigned int)last_index);
-
-        QString line = tr("%1: %2 LEDs, %3 x %4 x %5 mm (%6 mm cells, %7 layers)")
-                           .arg(QString::fromStdString(name)).arg(count)
-                           .arg(layout.width_mm, 0, 'f', 0).arg(layout.height_mm, 0, 'f', 0)
-                           .arg(layout.depth_mm, 0, 'f', 0).arg(cell, 0, 'f', 0).arg(layer_depths.size());
-        if(led_count != layout.lamps.size())
-        {
-            line += tr(" (OpenRGB has %1 LEDs, the device reports %2 lamps: check the order)")
-                        .arg(led_count).arg(layout.lamps.size());
-        }
-        made << line;
-        LOG_INFO("[OpenRGB3DSpatialPlugin] Layout from device: %s", line.toStdString().c_str());
     }
 
-    if(last_index >= 0)
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Device info"));
+    QVBoxLayout* outer = new QVBoxLayout(&dialog);
+    QLabel* intro = new QLabel(tr("No layout for your device? Save its info and send it in, and a preset can be "
+                                  "made for everyone. Nothing is sent from here: you attach the file yourself."));
+    intro->setWordWrap(true);
+    outer->addWidget(intro);
+
+    QFormLayout* form = new QFormLayout();
+    QComboBox* device_combo = new QComboBox();
+    for(RGBControllerInterface* c : devices)
     {
-        UpdateCustomControllersList();
-        UpdateAvailableControllersList();
-        SelectAvailableControllerEntry(-1, last_index);
+        device_combo->addItem(QString::fromStdString(c->GetName()));
     }
-    QString message;
-    if(!made.isEmpty())
+    form->addRow(tr("Device:"), device_combo);
+    QLabel* source_label = new QLabel();
+    source_label->setWordWrap(true);
+    form->addRow(tr("Layout data:"), source_label);
+
+    QHBoxLayout* size_row = new QHBoxLayout();
+    QDoubleSpinBox* size_spins[3];
+    for(QDoubleSpinBox*& spin : size_spins)
     {
-        message += tr("Full device reports are saved in the plugin's lamparray folder.\n\n");
-        message += tr("Made from what the device reports (a starting point; positions can be a sketch, "
-                      "check them with Edit):\n\n") + made.join("\n");
+        spin = new QDoubleSpinBox();
+        spin->setRange(0.0, 10000.0);
+        spin->setDecimals(0);
+        spin->setSuffix(tr(" mm"));
+        spin->setSpecialValueText(tr("unknown"));
+        size_row->addWidget(spin);
     }
-    if(!skipped.isEmpty())
+    size_spins[0]->setToolTip(tr("Width"));
+    size_spins[1]->setToolTip(tr("Height"));
+    size_spins[2]->setToolTip(tr("Depth"));
+    form->addRow(tr("Size (W x H x D):"), size_row);
+
+    QPlainTextEdit* notes = new QPlainTextEdit();
+    notes->setPlaceholderText(tr("Where are the LEDs? For example: a ring on the front, a strip along the top edge, "
+                                 "two speakers with one light each that shines through front and back."));
+    notes->setMaximumHeight(90);
+    form->addRow(tr("LEDs:"), notes);
+
+    QHBoxLayout* photo_row = new QHBoxLayout();
+    QLabel* photo_label = new QLabel(tr("None"));
+    QPushButton* photo_button = new QPushButton(tr("Add photo…"));
+    photo_row->addWidget(photo_label, 1);
+    photo_row->addWidget(photo_button);
+    form->addRow(tr("Photo:"), photo_row);
+    outer->addLayout(form);
+
+    QString photo_path;
+    connect(photo_button, &QPushButton::clicked, &dialog, [&]() {
+        const QString picked = QFileDialog::getOpenFileName(&dialog, tr("Photo of the device"), QString(),
+                                                            tr("Images (*.png *.jpg *.jpeg *.webp)"));
+        if(!picked.isEmpty())
+        {
+            photo_path = picked;
+            photo_label->setText(QFileInfo(picked).fileName());
+        }
+    });
+
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    QPushButton* save_button = buttons->addButton(tr("Save device info"), QDialogButtonBox::AcceptRole);
+    QPushButton* build_button = buttons->addButton(tr("Build layout"), QDialogButtonBox::ActionRole);
+    build_button->setToolTip(tr("Make a layout from the LED positions the device reports itself"));
+    outer->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(save_button, &QPushButton::clicked, &dialog, &QDialog::accept);
+
+    auto refresh = [&]() {
+        const int index = layout_for[(size_t)std::max(0, device_combo->currentIndex())];
+        build_button->setEnabled(index >= 0 && !layouts[(size_t)index].is_virtual);
+        if(index < 0)
+        {
+            source_label->setText(tr("None: the device doesn't report its own layout"));
+            return;
+        }
+        const LampArrayLayout& layout = layouts[(size_t)index];
+        source_label->setText(layout.is_virtual
+                                  ? tr("Rough sketch from the maker's Windows driver (%1 lamps). Saved with the info, "
+                                       "but too rough to build a layout from.").arg(layout.lamps.size())
+                                  : tr("Reported by the device itself (%1 lamps): Build layout can use it.")
+                                        .arg(layout.lamps.size()));
+        if(size_spins[0]->value() == 0.0 && size_spins[1]->value() == 0.0 && size_spins[2]->value() == 0.0
+           && !layout.is_virtual)
+        {
+            size_spins[0]->setValue(layout.width_mm);
+            size_spins[1]->setValue(layout.height_mm);
+            size_spins[2]->setValue(layout.depth_mm);
+        }
+    };
+    connect(device_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, refresh);
+    refresh();
+
+    connect(build_button, &QPushButton::clicked, &dialog, [&]() {
+        const size_t d = (size_t)device_combo->currentIndex();
+        QString line;
+        if(layout_for[d] >= 0 && BuildLayoutFromLampArray(layouts[(size_t)layout_for[d]], devices[d], line))
+        {
+            QMessageBox::information(&dialog, tr("Build layout"),
+                                     tr("Made from what the device reports. Check it with Edit.\n\n") + line);
+        }
+    });
+
+    if(dialog.exec() != QDialog::Accepted)
     {
-        message += (message.isEmpty() ? QString() : QStringLiteral("\n\n")) + tr("Skipped:\n") + skipped.join("\n");
+        return;
     }
-    QMessageBox::information(this, tr("From device"), message);
-#endif
+
+    const size_t d = (size_t)device_combo->currentIndex();
+    RGBControllerInterface* device = devices[d];
+    nlohmann::json info;
+    info["format"] = "OpenRGB3DSpatialDeviceInfo";
+    info["version"] = 1;
+    info["system"] = {{"os", QSysInfo::prettyProductName().toStdString()}, {"qt", qVersion()}};
+    info["openrgb"] = OpenRgbInfo(device);
+    info["lamparray"] = layout_for[d] >= 0 ? LampArrayInfo(layouts[(size_t)layout_for[d]]) : nlohmann::json(nullptr);
+    nlohmann::json user;
+    user["size_mm"] = {size_spins[0]->value(), size_spins[1]->value(), size_spins[2]->value()};
+    user["leds"] = notes->toPlainText().toStdString();
+
+    const std::string stem = FileStem(device->GetName());
+    const filesystem::path dir = PluginSettingsPaths::PluginRoot(resource_manager) / "device-info" / stem;
+    std::error_code ec;
+    filesystem::create_directories(dir, ec);
+    if(!photo_path.isEmpty())
+    {
+        const QString photo_name = QStringLiteral("photo.") + QFileInfo(photo_path).suffix().toLower();
+        const QString target = QString::fromStdString((dir / photo_name.toStdString()).string());
+        QFile::remove(target);
+        if(QFile::copy(photo_path, target))
+        {
+            user["photo"] = photo_name.toStdString();
+        }
+    }
+    info["user"] = user;
+
+    std::ofstream file(dir / "device-info.json");
+    if(!file || !(file << info.dump(2)))
+    {
+        QMessageBox::warning(this, tr("Device info"), tr("Couldn't save the device info."));
+        return;
+    }
+    file.close();
+    LOG_INFO("[OpenRGB3DSpatialPlugin] Device info saved: %s", dir.string().c_str());
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
+    QMessageBox box(QMessageBox::Information, tr("Device info"),
+                    tr("Saved, and the folder is open. To send it in, open a new issue on the presets page "
+                       "and attach the files from that folder."),
+                    QMessageBox::Close, this);
+    QPushButton* open_issue = box.addButton(tr("Open presets page"), QMessageBox::ActionRole);
+    box.exec();
+    if(box.clickedButton() == open_issue)
+    {
+        QDesktopServices::openUrl(QUrl(QString::fromLatin1(kPresetIssuesUrl)));
+    }
 }

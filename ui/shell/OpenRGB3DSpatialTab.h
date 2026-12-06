@@ -41,6 +41,7 @@ class QTabBar;
 class QHideEvent;
 class QShowEvent;
 class QStackedWidget;
+struct LampArrayLayout;
 
 namespace Action
 {
@@ -202,8 +203,9 @@ private slots:
 
     void createCustomControllerClicked();
     void importCustomControllerClicked();
-    /** Custom controller layouts from devices that report their own (Windows Dynamic Lighting). */
-    void createLayoutFromDeviceClicked();
+    /** "My device has no layout": save its info to send in; builds a layout when the device
+        reports its own (native HID LampArray). */
+    void deviceInfoClicked();
     void exportCustomControllerClicked();
     void editCustomControllerClicked();
     void deleteCustomControllerClicked();
@@ -675,6 +677,7 @@ private:
     nlohmann::json cached_profile_layout_;
     std::string current_room_;
     void NotifyRoomsChanged();
+    bool BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device, QString& summary);
     QLabel* profile_unsaved_banner_ = nullptr;
 
     int                       scene_object_edit_tab_index_ = -1;
