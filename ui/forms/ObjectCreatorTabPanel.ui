@@ -110,6 +110,13 @@
           </widget>
          </item>
          <item>
+          <widget class="QPushButton" name="fromDeviceCustomControllerButton">
+           <property name="text">
+            <string>From device</string>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QPushButton" name="importCustomControllerButton">
            <property name="text">
             <string>Import…</string>

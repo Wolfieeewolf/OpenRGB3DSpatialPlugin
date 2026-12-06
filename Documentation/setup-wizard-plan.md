@@ -305,7 +305,9 @@ in this order:
    colour (so Dynamic Lighting doesn't take the device). Match to the OpenRGB controller by
    USB VID / PID in the device ID and OpenRGB's location string. Used by the wizard and the
    Custom Controller dialog as "Import layout from device", as a starting preset the user can
-   correct. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
+   correct. Built: **From device** button in Object Creator > Layouts
+   (`LampArrayLayouts.cpp`, `OpenRGB3DSpatialTab_LampArray.cpp`); lamp i -> OpenRGB LED i,
+   cells 10 / 5 / 2 / 1 mm (largest that keeps lamps apart), layers front to back. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
    so there it's the wizard only.
 
 ## Linked LEDs

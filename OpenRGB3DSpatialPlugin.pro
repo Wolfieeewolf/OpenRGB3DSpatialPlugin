@@ -162,6 +162,7 @@ HEADERS += \
     shared/effects/StackPreset3D.h \
     shared/controllers/VirtualController3D.h \
     shared/controllers/DeviceLedSender.h \
+    shared/controllers/LampArrayLayouts.h \
     shared/scene/VirtualReferencePoint3D.h \
     shared/zones/Zone3D.h \
     shared/zones/ZoneManager3D.h \
@@ -400,6 +401,7 @@ SOURCES += \
     shared/effects/StackPreset3D.cpp \
     shared/controllers/VirtualController3D.cpp \
     shared/controllers/DeviceLedSender.cpp \
+    shared/controllers/LampArrayLayouts.cpp \
     shared/scene/VirtualReferencePoint3D.cpp \
     shared/zones/Zone3D.cpp \
     shared/zones/ZoneManager3D.cpp \
@@ -496,6 +498,7 @@ SOURCES += \
     ui/shell/OpenRGB3DSpatialTab_SetupSceneProps.cpp \
     ui/shell/OpenRGB3DSpatialTab_Layout.cpp \
     ui/shell/OpenRGB3DSpatialTab_LayoutCustomControllers.cpp \
+    ui/shell/OpenRGB3DSpatialTab_LampArray.cpp \
     ui/shell/OpenRGB3DSpatialTab_Rooms.cpp \
     ui/shell/OpenRGB3DSpatialTab_Scene.cpp \
     ui/controllers/ZoneControllerPickerDialog.cpp \

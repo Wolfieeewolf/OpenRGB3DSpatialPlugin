@@ -198,6 +198,14 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
             &OpenRGB3DSpatialTab::createCustomControllerClicked);
     connect(ui->importCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::importCustomControllerClicked);
+    ui->fromDeviceCustomControllerButton->setToolTip(
+        tr("Make layouts from devices that report their own size and LED positions "
+           "(Windows Dynamic Lighting). A starting point to check and correct with Edit."));
+    connect(ui->fromDeviceCustomControllerButton, &QPushButton::clicked, tab,
+            &OpenRGB3DSpatialTab::createLayoutFromDeviceClicked);
+#ifndef _WIN32
+    ui->fromDeviceCustomControllerButton->hide();
+#endif
     connect(ui->exportCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::exportCustomControllerClicked);
     connect(ui->editCustomControllerButton, &QPushButton::clicked, tab,

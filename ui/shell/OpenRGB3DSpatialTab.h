@@ -202,6 +202,8 @@ private slots:
 
     void createCustomControllerClicked();
     void importCustomControllerClicked();
+    /** Custom controller layouts from devices that report their own (Windows Dynamic Lighting). */
+    void createLayoutFromDeviceClicked();
     void exportCustomControllerClicked();
     void editCustomControllerClicked();
     void deleteCustomControllerClicked();
