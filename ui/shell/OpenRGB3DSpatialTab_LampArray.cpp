@@ -77,6 +77,39 @@ float PickCellMm(const LampArrayLayout& layout)
     return 1.0f;
 }
 
+/* Preset category for a LampArrayKind (the Custom Controller editor's category ids). */
+const char* CategoryForKind(int kind)
+{
+    switch(kind)
+    {
+        case 1: return "keyboards";
+        case 2: return "mouses";
+        case 7: return "cases";
+        case 11: return "headsets";
+        case 13: return "speakers";
+        default: return "other";
+    }
+}
+
+/* Brand from the USB vendor ID, for the common RGB makers; empty if unknown. */
+std::string BrandForVendor(unsigned int vendor_id)
+{
+    switch(vendor_id)
+    {
+        case 0x046D: return "Logitech";
+        case 0x1532: return "Razer";
+        case 0x1B1C: return "Corsair";
+        case 0x0B05: return "ASUS";
+        case 0x045E: return "Microsoft";
+        case 0x1038: return "SteelSeries";
+        case 0x0951: case 0x03F0: return "HyperX";
+        case 0x3434: return "Keychron";
+        case 0x1E7D: return "ROCCAT";
+        case 0x2516: return "Cooler Master";
+        default: return std::string();
+    }
+}
+
 int CellCount(float size_mm, float cell)
 {
     return std::max(1, (int)std::ceil(size_mm / cell - 0.001f));
@@ -161,19 +194,53 @@ void OpenRGB3DSpatialTab::createLayoutFromDeviceClicked()
             name = device->GetName() + " (from device " + std::to_string(n) + ")";
         }
 
+        /* Depth: keep a layer only where LEDs are; each run of empty depth becomes one layer
+           of the same total depth (a 180 mm speaker with LEDs at 55-63 mm gets 4 layers, not 18). */
+        std::vector<bool> used(depth, false);
+        for(const GridLEDMapping& m : mappings)
+        {
+            used[(size_t)m.z] = true;
+        }
+        std::vector<int> layer_of_cell(depth, 0);
+        std::vector<float> layer_depths;
+        std::vector<std::string> layer_names;
+        float front_mm = 0.0f;
+        for(int z = 0; z < depth; z++)
+        {
+            const float this_cell = (z == depth - 1) ? std::max(cell, layout.depth_mm - z * cell) : cell;
+            const bool start_new = used[z] || layer_depths.empty() || used[z - 1];
+            if(start_new)
+            {
+                layer_depths.push_back(0.0f);
+                char label[64];
+                std::snprintf(label, sizeof(label), used[z] ? "LEDs at %.0f mm" : "Empty from %.0f mm", front_mm);
+                layer_names.push_back(label);
+            }
+            layer_of_cell[z] = (int)layer_depths.size() - 1;
+            layer_depths.back() += this_cell;
+            front_mm += this_cell;
+        }
+        for(GridLEDMapping& m : mappings)
+        {
+            m.z = layer_of_cell[(size_t)m.z];
+        }
+
         std::unique_ptr<VirtualController3D> layout_ctrl = std::make_unique<VirtualController3D>(
-            name, width, height, depth, mappings, cell, cell, cell);
-        layout_ctrl->SetCategory(Upper(LampArrayKindName(layout.kind)) == "KEYBOARD" ? "keyboards" : "");
+            name, width, height, (int)layer_depths.size(), mappings, cell, cell, cell,
+            std::vector<CustomControllerLightBlocker>(), std::vector<float>(), std::vector<float>(),
+            layer_depths, layer_names);
+        layout_ctrl->SetCategory(CategoryForKind(layout.kind));
+        layout_ctrl->SetBrand(BrandForVendor(layout.vendor_id));
         layout_ctrl->SetModel(layout.device_name);
         last_index = (int)virtual_controllers.size();
         virtual_controllers.push_back(std::move(layout_ctrl));
         virtual_controller_json_files.push_back(std::string());
         SaveCustomController((unsigned int)last_index);
 
-        QString line = tr("%1: %2 LEDs, %3 x %4 x %5 mm (%6 mm cells)")
+        QString line = tr("%1: %2 LEDs, %3 x %4 x %5 mm (%6 mm cells, %7 layers)")
                            .arg(QString::fromStdString(name)).arg(count)
                            .arg(layout.width_mm, 0, 'f', 0).arg(layout.height_mm, 0, 'f', 0)
-                           .arg(layout.depth_mm, 0, 'f', 0).arg(cell, 0, 'f', 0);
+                           .arg(layout.depth_mm, 0, 'f', 0).arg(cell, 0, 'f', 0).arg(layer_depths.size());
         if(led_count != layout.lamps.size())
         {
             line += tr(" (OpenRGB has %1 LEDs, the device reports %2 lamps: check the order)")
