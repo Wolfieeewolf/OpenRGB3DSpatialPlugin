@@ -16,7 +16,9 @@ makes stays editable.
 - **Few numbers per thing.** Devices are built from a handful of shapes, so most need two or
   three measurements.
 - **Identify before measuring.** The wizard lights the device or zone (Identify) so the user
-  knows which one they are measuring.
+  knows which one they are measuring: a slow rainbow running from its first LED to its last
+  (it also shows which end is the start), every other device dark. Nothing blinks or flashes
+  anywhere in the wizard (photosensitivity).
 - **Check at the end.** A sweep shows whether the layout is right; fixes are one click.
 - **Public OpenRGB API only.** Device and zone names, LED counts and matrix maps come from
   OpenRGB as it reports them.
@@ -107,7 +109,7 @@ An **Add with wizard** button on Available Controllers cards runs step 5 for one
 | Shape | Used for | User gives |
 |---|---|---|
 | Point | Mouse, bulb, headset stand | Centre |
-| Line | LED strips, light bars, TV backlights | First LED and last LED; LEDs spaced evenly between |
+| Line | LED strips, light bars, TV backlights | Start, then one or more straight runs (see LED strips) |
 | Grid | Keyboards, matrix panels | Centre and facing; layout from OpenRGB's matrix map |
 | Ring | Fans, fan rings | Centre, facing, size (120 / 140 mm or diameter) |
 | Box | Device body or prop | Size and one corner or centre |
@@ -115,6 +117,30 @@ An **Add with wizard** button on Available Controllers cards runs step 5 for one
 A device can be several shapes on one box: the Intel Arc A770 Limited Edition is two rings
 (fans), a ring zone, a line (back strip) and a point (logo) on a 268.6 × 98.4 × 40.8 mm box.
 LED counts per zone come from OpenRGB.
+
+## LED strips
+
+Strips are mostly custom: cut to length, any LED density, often bent round corners (a
+ceiling or floor strip going round the room). The wizard never asks for LED density or
+spacing; it comes out of the numbers below.
+
+A strip is a **start point plus straight runs**, each run ending at a bend:
+
+1. **Start:** measure the first LED to three walls (the rainbow shows which end is first).
+2. **Find the corners, no counting:** the wizard lights one LED steady white on a dim strip;
+   the user moves it with buttons (+1 / -1, +10 / -10) or a slider until it sits on the
+   LED at the bend, then presses "Corner here". Repeat for each bend; the last run ends at the
+   strip's last LED. Users who already counted can type the number instead.
+3. **Each run:** pick its direction (along the left wall, towards the back wall, up, etc.)
+   and its length. Length can be typed, or taken from the room: a run "to the corner" along a
+   wall uses the room size minus the start distance, so a strip round the ceiling edge needs
+   no tape at all.
+4. LEDs are spaced evenly along each run (run length / LEDs in the run).
+
+"Around the room edge" is offered as a quick pick: height (floor, ceiling or a number), gap
+from the wall, which corner and direction it starts in; the corners are then found as in
+step 2. Odd angles: "measure the end instead" swaps a run's direction and length for a
+second three-wall measurement.
 
 ## Depth: which face
 
@@ -207,6 +233,10 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 - LED depth comes from the face a shape is on, not from measuring.
 - The wizard is built on its own branch and merged when it works.
 - The wizard adds to the current layout; it never starts a new one by itself.
+- Identify is a slow rainbow on the chosen device or zone with everything else dark; no
+  blinking anywhere in the wizard.
+- Strips are a start plus straight runs; bends are found by moving a lit LED, not by
+  counting, and spacing is worked out, never asked.
 - Profiles share named layouts; "My room" is the default for every profile.
 - Positions are measured as distances to three walls (one per axis, any wall), from the
   object's facing edge when its size is known, else from its centre.
