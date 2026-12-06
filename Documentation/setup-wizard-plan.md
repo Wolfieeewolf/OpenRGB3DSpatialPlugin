@@ -245,11 +245,17 @@ wizard falls back to Identify and asks.
 Thousands of hand-made presets is not realistic. Most devices can be covered without one,
 in this order:
 
-1. **Generic presets by type, made at run time.** OpenRGB already gives device type, zone
-   types, LED counts and keyboard matrix maps. Add a size by type and most devices are done:
-   keyboards from the matrix width (full / TKL / 60 %, 19.05 mm key pitch), 120 / 140 mm fan
-   rings, RAM sticks (133.35 mm), mice, mousepads, strips, GPUs (box from length and slots),
-   motherboards (ATX sizes). The wizard asks only what the type can't know (a size, a face).
+1. **Generic starting shapes, made at run time.** OpenRGB gives only device type, zone names,
+   LED counts, zone type (single / linear / matrix) and, mostly for keyboards, matrix maps:
+   nothing in mm, and matrix maps are not always right. So generic is only a first guess the
+   wizard then corrects with the user:
+   - Works fairly well: strips (a line, user gives runs), RAM sticks (a line on a 133.35 mm
+     stick), fans when the user picks 120 / 140 mm (zone LEDs spread round a ring).
+   - Rough: keyboards from the matrix map (19.05 mm key pitch) until a QMK / VIA / Artemis
+     layout replaces it; mice and mousepads as a box with the LEDs spread out.
+   - Not good enough: GPUs, motherboards, coolers, AIO pumps, cases, speakers. A zone is only
+     a list of LEDs, so the shape is unknown; these need a preset or the wizard's shapes
+     (ring, line, point on a box) with Identify to place each zone.
 2. **Bulk conversion** from licence-compatible sources by script: QMK `info.json` keyboards
    (GPL-2.0); Artemis / RGB.NET layouts if the Artemis team agrees (about 165 devices).
 3. **Hand-made presets for popular devices** where generic is clearly wrong (unusual shapes:
