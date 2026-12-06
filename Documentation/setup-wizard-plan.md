@@ -314,6 +314,11 @@ OpenRGB LED placed at several spots:
 - The 3D view draws every spot in the LED's colour; each spot has its own light path for
   blockers.
 
+**Light strength:** nothing reports lumens (LampArray only gives colour steps: the G560 says
+255 levels per colour, no gain). Presets get an optional strength (small LED, light bar, wall
+washer) so room effects can weigh a big wall washer above a keyboard key; the user can change
+it in the wizard.
+
 ### Example: Logitech G560
 
 Per speaker (spec 166 × 148 × 118 mm; LampArray reports 4 lamps, 2 per speaker): the LEDs
