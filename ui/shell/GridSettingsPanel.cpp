@@ -10,7 +10,12 @@
 
 #include <QComboBox>
 #include <QEvent>
-#include <QInputDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QRadioButton>
+#include <QVBoxLayout>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QToolButton>
@@ -613,53 +618,76 @@ void GridSettingsPanel::onAddRoom()
         return;
     }
     const std::vector<std::string> rooms = host_tab_->ListRooms();
+    const auto exists = [&rooms](const QString& name) {
+        return std::find(rooms.begin(), rooms.end(), name.toStdString()) != rooms.end();
+    };
     QString suggestion = QString::fromLatin1(OpenRGB3DSpatialTab::DefaultRoomName());
-    for(int n = 2; std::find(rooms.begin(), rooms.end(), suggestion.toStdString()) != rooms.end(); n++)
+    for(int n = 2; exists(suggestion); n++)
     {
         suggestion = tr("Room %1").arg(n);
     }
-    bool ok = false;
-    const QString name = QInputDialog::getText(this, tr("New room"),
-                                               tr("Save the current layout as a room named:"),
-                                               QLineEdit::Normal, suggestion, &ok).trimmed();
-    if(!ok || name.isEmpty())
-    {
-        return;
-    }
-    if(std::find(rooms.begin(), rooms.end(), name.toStdString()) != rooms.end())
-    {
-        QMessageBox::warning(this, tr("New room"), tr("A room named \"%1\" already exists.").arg(name));
-        return;
-    }
-    QMessageBox choice(QMessageBox::Question, tr("New room"),
-                       tr("Start \"%1\" from this layout, or with an empty grid?").arg(name),
-                       QMessageBox::Cancel, this);
-    choice.setInformativeText(tr("An empty room keeps the room size and grid settings; nothing is placed in it."));
-    QPushButton* copy_button = choice.addButton(tr("Copy this layout"), QMessageBox::AcceptRole);
-    QPushButton* empty_button = choice.addButton(tr("Start empty"), QMessageBox::AcceptRole);
-    choice.setDefaultButton(copy_button);
-    choice.exec();
-    bool saved = false;
-    if(choice.clickedButton() == copy_button)
-    {
-        saved = host_tab_->SaveSceneAsRoom(name.toStdString());
-    }
-    else if(choice.clickedButton() == empty_button)
-    {
-        if(host_tab_->layout_dirty
-           && QMessageBox::question(this, tr("New room"),
-                                    tr("This layout has unsaved changes. Starting an empty room replaces the scene.\n\n"
-                                       "Continue?"),
-                                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+
+    /* One window: name, start from this layout or empty, OK / Cancel. */
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("New room"));
+    QVBoxLayout* layout = new QVBoxLayout(&dialog);
+    QFormLayout* form = new QFormLayout();
+    QLineEdit* name_edit = new QLineEdit(suggestion, &dialog);
+    name_edit->selectAll();
+    form->addRow(tr("Name:"), name_edit);
+    layout->addLayout(form);
+    QLabel* name_error = new QLabel(&dialog);
+    name_error->setWordWrap(true);
+    name_error->hide();
+    layout->addWidget(name_error);
+    QRadioButton* copy_radio = new QRadioButton(tr("Copy this layout"), &dialog);
+    QRadioButton* empty_radio = new QRadioButton(tr("Start empty (same room size and grid, nothing placed)"), &dialog);
+    copy_radio->setChecked(true);
+    layout->addWidget(copy_radio);
+    layout->addWidget(empty_radio);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+        const QString name = name_edit->text().trimmed();
+        QString error;
+        if(name.isEmpty())
         {
+            error = tr("Type a name for the room.");
+        }
+        else if(exists(name))
+        {
+            error = tr("A room named \"%1\" already exists.").arg(name);
+        }
+        else if(empty_radio->isChecked() && host_tab_->layout_dirty)
+        {
+            if(!name_error->property("warnedDirty").toBool())
+            {
+                name_error->setProperty("warnedDirty", true);
+                error = tr("This layout has unsaved changes; an empty room replaces the scene. Press OK again to continue.");
+            }
+        }
+        if(!error.isEmpty())
+        {
+            name_error->setText(error);
+            name_error->show();
+            name_edit->setFocus();
             return;
         }
-        saved = host_tab_->StartEmptyRoom(name.toStdString());
-    }
-    else
+        dialog.accept();
+    });
+    connect(empty_radio, &QRadioButton::toggled, name_error, [name_error]() {
+        name_error->setProperty("warnedDirty", false);
+        name_error->hide();
+    });
+    if(dialog.exec() != QDialog::Accepted)
     {
         return;
     }
+
+    const QString name = name_edit->text().trimmed();
+    const bool saved = empty_radio->isChecked() ? host_tab_->StartEmptyRoom(name.toStdString())
+                                                : host_tab_->SaveSceneAsRoom(name.toStdString());
     if(!saved)
     {
         QMessageBox::warning(this, tr("New room"), tr("Could not save the room \"%1\".").arg(name));
