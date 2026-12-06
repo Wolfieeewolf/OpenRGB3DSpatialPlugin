@@ -3,6 +3,7 @@
 #include "LampArrayLayouts.h"
 #include "PluginLog.h"
 
+#include <chrono>
 #include <thread>
 
 #ifdef _WIN32
@@ -16,6 +17,8 @@
 #include <winrt/Windows.Foundation.Numerics.h>
 #include <winrt/Windows.Devices.Enumeration.h>
 #include <winrt/Windows.Devices.Lights.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.h>
 #endif
 
 const char* LampArrayKindName(int kind)
@@ -24,6 +27,21 @@ const char* LampArrayKindName(int kind)
                                         "Scene", "Notification", "Chassis", "Wearable", "Furniture", "Art",
                                         "Headset", "Microphone", "Speaker"};
     return (kind >= 0 && kind < (int)(sizeof(names) / sizeof(names[0]))) ? names[kind] : "Device";
+}
+
+std::string LampPurposesText(unsigned int purposes)
+{
+    static const char* const names[] = {"Control", "Accent", "Branding", "Status", "Illumination", "Presentation"};
+    std::string text;
+    for(int bit = 0; bit < 6; bit++)
+    {
+        if(purposes & (1u << bit))
+        {
+            text += (text.empty() ? "" : ", ");
+            text += names[bit];
+        }
+    }
+    return text.empty() ? std::string("Undefined") : text;
 }
 
 #ifdef _WIN32
@@ -83,6 +101,13 @@ void ReadOnThisThread(std::vector<LampArrayLayout>& out)
                 layout.product_id = HexAfter(upper, "PID_");
             }
             layout.kind = (int)lamp_array.LampArrayKind();
+            layout.hardware_version = lamp_array.HardwareVersion();
+            layout.min_update_interval_ms =
+                std::chrono::duration<double, std::milli>(lamp_array.MinUpdateInterval()).count();
+            layout.is_enabled = lamp_array.IsEnabled();
+            layout.is_connected = lamp_array.IsConnected();
+            layout.brightness_level = lamp_array.BrightnessLevel();
+            layout.supports_virtual_keys = lamp_array.SupportsVirtualKeys();
             const winrt::Windows::Foundation::Numerics::float3 box = lamp_array.BoundingBox();
             layout.width_mm = box.x * 1000.0f;
             layout.height_mm = box.y * 1000.0f;
@@ -97,7 +122,32 @@ void ReadOnThisThread(std::vector<LampArrayLayout>& out)
                 entry.y_mm = p.y * 1000.0f;
                 entry.z_mm = p.z * 1000.0f;
                 entry.purposes = (unsigned int)lamp.Purposes();
+                entry.red_levels = lamp.RedLevelCount();
+                entry.green_levels = lamp.GreenLevelCount();
+                entry.blue_levels = lamp.BlueLevelCount();
+                entry.gain_levels = lamp.GainLevelCount();
+                const auto fixed = lamp.FixedColor();
+                if(fixed)
+                {
+                    const winrt::Windows::UI::Color c = fixed.Value();
+                    entry.has_fixed_color = true;
+                    entry.fixed_color = ((unsigned int)c.R << 16) | ((unsigned int)c.G << 8) | c.B;
+                }
+                entry.update_latency_ms = std::chrono::duration<double, std::milli>(lamp.UpdateLatency()).count();
                 layout.lamps.push_back(entry);
+            }
+            if(layout.supports_virtual_keys)
+            {
+                for(int vk = 1; vk < 255; vk++)
+                {
+                    for(const int index : lamp_array.GetIndicesForKey((winrt::Windows::System::VirtualKey)vk))
+                    {
+                        if(index >= 0 && index < (int)layout.lamps.size())
+                        {
+                            layout.lamps[(size_t)index].virtual_keys.push_back(vk);
+                        }
+                    }
+                }
             }
             out.push_back(std::move(layout));
         }

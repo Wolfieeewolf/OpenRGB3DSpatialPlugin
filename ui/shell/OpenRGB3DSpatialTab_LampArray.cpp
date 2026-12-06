@@ -9,6 +9,9 @@
 #include "LampArrayLayouts.h"
 #include "VirtualController3D.h"
 #include "PluginLog.h"
+#include "PluginSettingsPaths.h"
+
+#include <fstream>
 
 #include <QMessageBox>
 #include <algorithm>
@@ -198,6 +201,113 @@ std::string BrandForVendor(unsigned int vendor_id)
     }
 }
 
+/* Everything the device reports, sorted for the OpenRGB ask (Documentation/lamparray-data.md):
+   "hid" is the HID LampArray data, the same on every OS once OpenRGB passes it on;
+   "windows_only" is what Windows adds on top; "openrgb" is what plugins get today. */
+void WriteLampArrayReport(OpenRGBPluginAPIInterface* rm, const LampArrayLayout& layout,
+                          RGBControllerInterface* device)
+{
+    nlohmann::json hid;
+    hid["kind"] = LampArrayKindName(layout.kind);
+    hid["vendor_id"] = layout.vendor_id;
+    hid["product_id"] = layout.product_id;
+    hid["hardware_version"] = layout.hardware_version;
+    hid["bounding_box_mm"] = {layout.width_mm, layout.height_mm, layout.depth_mm};
+    hid["min_update_interval_ms"] = layout.min_update_interval_ms;
+    hid["lamp_count"] = layout.lamps.size();
+    nlohmann::json lamps = nlohmann::json::array();
+    for(size_t i = 0; i < layout.lamps.size(); i++)
+    {
+        const LampArrayLamp& lamp = layout.lamps[i];
+        nlohmann::json entry;
+        entry["id"] = i;
+        entry["position_mm"] = {lamp.x_mm, lamp.y_mm, lamp.z_mm};
+        entry["purposes"] = LampPurposesText(lamp.purposes);
+        entry["levels_rgb_gain"] = {lamp.red_levels, lamp.green_levels, lamp.blue_levels, lamp.gain_levels};
+        entry["programmable"] = !lamp.has_fixed_color;
+        if(lamp.has_fixed_color)
+        {
+            char hex[8];
+            std::snprintf(hex, sizeof(hex), "#%06X", lamp.fixed_color);
+            entry["fixed_color"] = hex;
+        }
+        entry["update_latency_ms"] = lamp.update_latency_ms;
+        if(!lamp.virtual_keys.empty())
+        {
+            entry["keys_windows_vk"] = lamp.virtual_keys;
+        }
+        lamps.push_back(entry);
+    }
+    hid["lamps"] = lamps;
+
+    nlohmann::json windows_only;
+    windows_only["device_name"] = layout.device_name;
+    windows_only["device_id"] = layout.device_id;
+    windows_only["dynamic_lighting_enabled"] = layout.is_enabled;
+    windows_only["connected"] = layout.is_connected;
+    windows_only["brightness_level"] = layout.brightness_level;
+    windows_only["supports_virtual_keys"] = layout.supports_virtual_keys;
+
+    nlohmann::json openrgb = nullptr;
+    if(device)
+    {
+        openrgb = nlohmann::json::object();
+        openrgb["name"] = device->GetName();
+        openrgb["vendor"] = device->GetVendor();
+        openrgb["description"] = device->GetDescription();
+        openrgb["device_type"] = (int)device->GetDeviceType();
+        openrgb["led_count"] = device->GetLEDCount();
+        nlohmann::json zones = nlohmann::json::array();
+        for(unsigned int z = 0; z < device->GetZoneCount(); z++)
+        {
+            nlohmann::json zone;
+            zone["name"] = device->GetZoneName(z);
+            zone["type"] = (int)device->GetZoneType(z);
+            zone["leds"] = device->GetLEDsInZone(z);
+            if(device->GetZoneMatrixMapWidth(z) > 0)
+            {
+                zone["matrix_wh"] = {device->GetZoneMatrixMapWidth(z), device->GetZoneMatrixMapHeight(z)};
+            }
+            nlohmann::json names = nlohmann::json::array();
+            const unsigned int start = device->GetZoneStartIndex(z);
+            for(unsigned int l = 0; l < device->GetLEDsInZone(z); l++)
+            {
+                names.push_back(device->GetLEDName(start + l));
+            }
+            zone["led_names"] = names;
+            zones.push_back(zone);
+        }
+        openrgb["zones"] = zones;
+    }
+
+    nlohmann::json report;
+    report["hid"] = hid;
+    report["windows_only"] = windows_only;
+    report["openrgb"] = openrgb;
+
+    const filesystem::path dir = PluginSettingsPaths::PluginRoot(rm) / "lamparray";
+    std::string stem;
+    for(const char c : layout.device_name)
+    {
+        stem += std::isalnum((unsigned char)c) ? (char)std::tolower((unsigned char)c) : '_';
+    }
+    char ids[24];
+    std::snprintf(ids, sizeof(ids), "_%04x_%04x", layout.vendor_id, layout.product_id);
+    stem += ids;
+    if(!PluginSettingsPaths::IsSafePathLeaf(stem + ".json"))
+    {
+        return;
+    }
+    std::error_code ec;
+    filesystem::create_directories(dir, ec);
+    std::ofstream file(dir / (stem + ".json"));
+    if(file)
+    {
+        file << report.dump(2);
+        LOG_INFO("[OpenRGB3DSpatialPlugin] LampArray report saved: %s", (dir / (stem + ".json")).string().c_str());
+    }
+}
+
 int CellCount(float size_mm, float cell)
 {
     return std::max(1, (int)std::ceil(size_mm / cell - 0.001f));
@@ -231,6 +341,7 @@ void OpenRGB3DSpatialTab::createLayoutFromDeviceClicked()
     {
         const QString device_label = QString::fromStdString(layout.device_name);
         RGBControllerInterface* device = FindOpenRgbDevice(controllers, layout);
+        WriteLampArrayReport(resource_manager, layout, device);
         if(!device)
         {
             skipped << tr("%1: not found in OpenRGB").arg(device_label);
@@ -347,6 +458,7 @@ void OpenRGB3DSpatialTab::createLayoutFromDeviceClicked()
     QString message;
     if(!made.isEmpty())
     {
+        message += tr("Full device reports are saved in the plugin's lamparray folder.\n\n");
         message += tr("Made from what the device reports (a starting point; positions can be a sketch, "
                       "check them with Edit):\n\n") + made.join("\n");
     }

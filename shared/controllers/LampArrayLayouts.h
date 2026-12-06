@@ -20,6 +20,14 @@ struct LampArrayLamp
     float y_mm = 0.0f;  /* from the box's top edge, downwards */
     float z_mm = 0.0f;  /* from the box's front, backwards */
     unsigned int purposes = 0;  /* Windows LampPurposes flags (control, accent, branding, ...) */
+    int red_levels = 0;
+    int green_levels = 0;
+    int blue_levels = 0;
+    int gain_levels = 0;
+    bool has_fixed_color = false;   /* lamp can only show one colour */
+    unsigned int fixed_color = 0;   /* 0xRRGGBB */
+    double update_latency_ms = 0.0;
+    std::vector<int> virtual_keys;  /* Windows virtual-key codes bound to this lamp */
 };
 
 struct LampArrayLayout
@@ -32,6 +40,12 @@ struct LampArrayLayout
     float width_mm = 0.0f;
     float height_mm = 0.0f;
     float depth_mm = 0.0f;
+    unsigned int hardware_version = 0;
+    double min_update_interval_ms = 0.0;
+    bool is_enabled = false;        /* Dynamic Lighting on for this device */
+    bool is_connected = false;
+    double brightness_level = 1.0;  /* Dynamic Lighting brightness, 0..1 */
+    bool supports_virtual_keys = false;
     std::vector<LampArrayLamp> lamps;
 };
 
@@ -40,5 +54,8 @@ std::vector<LampArrayLayout> ReadLampArrayLayouts();
 
 /* "Keyboard", "Speaker", ... for a LampArrayKind value. */
 const char* LampArrayKindName(int kind);
+
+/* "Control, Accent" ... for a LampPurposes flags value. */
+std::string LampPurposesText(unsigned int purposes);
 
 #endif
