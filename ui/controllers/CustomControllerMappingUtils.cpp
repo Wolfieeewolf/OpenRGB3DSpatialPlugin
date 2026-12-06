@@ -76,7 +76,7 @@ static bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerIn
     {
         return true;
     }
-    return mapping.led_idx < controller->GetZoneLEDsCount(mapping.zone_idx);
+    return mapping.led_idx < controller->GetLEDsInZone(mapping.zone_idx);
 }
 
 static bool ControllerSupportsMappings(RGBControllerInterface* controller,

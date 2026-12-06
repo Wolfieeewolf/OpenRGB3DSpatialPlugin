@@ -70,7 +70,7 @@ inline bool TryGetDialogGlobalLedIndex(RGBControllerInterface* controller,
     {
         return false;
     }
-    if(led_idx >= controller->GetZoneLEDsCount(zone_idx))
+    if(led_idx >= controller->GetLEDsInZone(zone_idx))
     {
         return false;
     }
@@ -404,7 +404,7 @@ inline bool MappingHasZoneLed(const GridLEDMapping& mapping)
         return false;
     }
 
-    return mapping.led_idx < mapping.controller->GetZoneLEDsCount(mapping.zone_idx);
+    return mapping.led_idx < mapping.controller->GetLEDsInZone(mapping.zone_idx);
 }
 
 inline bool TryResolveZoneLedFromMatrixValue(const zone* current_zone,

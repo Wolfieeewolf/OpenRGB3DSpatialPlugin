@@ -205,6 +205,15 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBContr
     for(unsigned int zone_idx = 0; zone_idx < controller->GetZoneCount(); zone_idx++)
     {
         zone current_zone_data = controller->GetZone(zone_idx);
+        /* Effects-only zones (ZONE_FLAG_MANUALLY_CONFIGURABLE_SIZE_EFFECTS_ONLY) count as 0 or 1
+           LEDs for per-LED control; OpenRGB's GetLEDsInZone() says how many we may address. */
+        const unsigned int addressable_leds = controller->GetLEDsInZone(zone_idx);
+        if(addressable_leds < current_zone_data.leds_count)
+        {
+            current_zone_data.leds_count = addressable_leds;
+            current_zone_data.segments.clear();
+            current_zone_data.matrix_map = matrix_map_type();
+        }
         const zone* current_zone = &current_zone_data;
         std::vector<LEDPosition3D> zone_positions;
         float zone_max_y = zone_stack_y;

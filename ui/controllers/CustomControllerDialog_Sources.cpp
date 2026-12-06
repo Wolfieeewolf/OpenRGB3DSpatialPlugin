@@ -840,7 +840,7 @@ bool CustomControllerDialog::PlaceProfileLayout(RGBControllerInterface* controll
 
         for(unsigned int z = 0; z < controller->GetZoneCount(); z++)
         {
-            if(ZoneHasOpenRgbMatrixMap(controller, z) || controller->GetZoneLEDsCount(z) == 0)
+            if(ZoneHasOpenRgbMatrixMap(controller, z) || controller->GetLEDsInZone(z) == 0)
             {
                 continue;
             }
@@ -1568,7 +1568,7 @@ QColor CustomControllerDialog::GetAverageZoneColor(RGBControllerInterface* contr
     }
 
     const unsigned int zone_start = controller->GetZoneStartIndex(zone_idx);
-    const unsigned int zone_leds = controller->GetZoneLEDsCount(zone_idx);
+    const unsigned int zone_leds = controller->GetLEDsInZone(zone_idx);
     if(zone_leds == 0)
     {
         return QColor(128, 128, 128);

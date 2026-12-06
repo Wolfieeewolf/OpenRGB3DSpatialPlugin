@@ -43,7 +43,7 @@ ZoneLayout ReadLayout(RGBControllerInterface* c)
     for(unsigned int z = 0; z < zones; z++)
     {
         l.start[z] = c->GetZoneStartIndex(z);
-        l.count[z] = c->GetZoneLEDsCount(z);
+        l.count[z] = c->GetLEDsInZone(z);
     }
     l.led_count = c->GetLEDCount();
     return l;

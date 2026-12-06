@@ -314,7 +314,7 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
             }
             const unsigned int zi = z.first.second;
             const unsigned int start = c->GetZoneStartIndex(zi);
-            const unsigned int zone_leds = c->GetZoneLEDsCount(zi);
+            const unsigned int zone_leds = c->GetLEDsInZone(zi);
             Section s;
             if(first && several)
             {

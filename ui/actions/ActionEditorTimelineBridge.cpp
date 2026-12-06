@@ -70,7 +70,7 @@ static bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx
     {
         return false;
     }
-    if(led_idx >= rgb->GetZoneLEDsCount(zone_idx))
+    if(led_idx >= rgb->GetLEDsInZone(zone_idx))
     {
         return false;
     }

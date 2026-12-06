@@ -1185,7 +1185,7 @@ bool OpenRGB3DSpatialTab::IsItemInScene(RGBControllerInterface* controller, int 
             return true;
         }
         const zone selected_zone = controller->GetZone((unsigned int)item_idx);
-        for(unsigned int led_idx = 0; led_idx < selected_zone.leds_count; led_idx++)
+        for(unsigned int led_idx = 0; led_idx < controller->GetLEDsInZone((unsigned int)item_idx); led_idx++)
         {
             unsigned int global_led_idx = selected_zone.start_idx + led_idx;
             if(!IsAssignableControllerLed(controller, global_led_idx))
@@ -1232,7 +1232,7 @@ int OpenRGB3DSpatialTab::GetUnassignedZoneCount(RGBControllerInterface* controll
     {
         const zone z = controller->GetZone(zone_idx);
         bool zone_has_free_led = false;
-        for(unsigned int led_idx = 0; led_idx < z.leds_count; led_idx++)
+        for(unsigned int led_idx = 0; led_idx < controller->GetLEDsInZone(zone_idx); led_idx++)
         {
             unsigned int global_led_idx = z.start_idx + led_idx;
             if(!IsAssignableControllerLed(controller, global_led_idx))

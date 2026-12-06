@@ -15,7 +15,7 @@ bool TryGetObjectCreatorGlobalLedIndex(RGBControllerInterface* controller,
     {
         return false;
     }
-    if(led_idx >= controller->GetZoneLEDsCount(zone_idx))
+    if(led_idx >= controller->GetLEDsInZone(zone_idx))
     {
         return false;
     }
