@@ -162,6 +162,11 @@ private slots:
 
 private:
     void SetupUI();
+    /* Basic hides layers, blockers, clipboard and viewport-only tools so beginners see a plain
+       grid; Advanced shows everything. Hiding never removes data. */
+    void ApplyEditorMode(bool advanced);
+    class QCheckBox* advanced_check_ = nullptr;
+    bool editor_mode_checked_ = false;
     CustomControllerHistorySnapshot CaptureHistorySnapshot() const;
     void ApplyHistorySnapshot(const CustomControllerHistorySnapshot& snapshot);
     void RecordUndoPoint();

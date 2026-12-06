@@ -21,6 +21,7 @@
 #include <QCloseEvent>
 #include <QHideEvent>
 #include <QShowEvent>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSignalBlocker>
@@ -125,10 +126,48 @@ void CustomControllerDialog::showEvent(QShowEvent* event)
     EnsureGridAnchorSelected();
     refreshDeviceList();
 
+    if(!editor_mode_checked_ && advanced_check_)
+    {
+        /* A layout that already uses layers or blockers opens in Advanced (not saved as the
+           user's choice), so nothing it holds is hidden. */
+        editor_mode_checked_ = true;
+        if(depth_spin && (depth_spin->value() > 1 || !light_blocker_cells_.empty()))
+        {
+            const QSignalBlocker block(advanced_check_);
+            advanced_check_->setChecked(true);
+        }
+        ApplyEditorMode(advanced_check_->isChecked());
+    }
+
     if(color_refresh_timer && !color_refresh_timer->isActive())
     {
         refresh_colors();
         color_refresh_timer->start();
+    }
+}
+
+void CustomControllerDialog::ApplyEditorMode(bool advanced)
+{
+    if(!ui)
+    {
+        return;
+    }
+    QWidget* const advanced_only[] = {
+        ui->depthCaption, ui->depthSpin, ui->layerDepthCaption, ui->layerDepthSpin,
+        ui->addLayerButton, ui->removeLayerButton,
+        ui->copyButton, ui->cutButton, ui->pasteButton, ui->addLightBlockerButton,
+        ui->ledsPerClusterCaption, ui->ledsPerSectionCombo,
+    };
+    for(QWidget* widget : advanced_only)
+    {
+        if(widget)
+        {
+            widget->setVisible(advanced);
+        }
+    }
+    if(layer_tabs && layer_tabs->tabBar())
+    {
+        layer_tabs->tabBar()->setVisible(advanced);
     }
 }
 
@@ -171,6 +210,36 @@ void CustomControllerDialog::SetupUI()
     PluginCardSection::ApplyCardStyleOnShow(this);
 
     PluginUiApplyBoldLabel(ui->titleLabel);
+    {
+        /* Title row: title on the left, Basic / Advanced switch on the right. */
+        const int title_index = ui->mainLayout->indexOf(ui->titleLabel);
+        ui->mainLayout->removeWidget(ui->titleLabel);
+        QHBoxLayout* title_row = new QHBoxLayout();
+        title_row->addWidget(ui->titleLabel);
+        title_row->addStretch(1);
+        advanced_check_ = new QCheckBox(tr("Advanced tools"), this);
+        advanced_check_->setToolTip(tr("Show layers, light blockers, copy and paste, and viewport options. "
+                                       "Basic keeps only what a simple layout needs; nothing is removed when "
+                                       "tools are hidden."));
+        title_row->addWidget(advanced_check_);
+        ui->mainLayout->insertLayout(title_index, title_row);
+        nlohmann::json settings = resource_manager->GetSettings("3DSpatialPlugin");
+        const bool advanced = settings.is_object() && settings.contains("custom_controller_advanced")
+                              && settings["custom_controller_advanced"].is_boolean()
+                              && settings["custom_controller_advanced"].get<bool>();
+        advanced_check_->setChecked(advanced);
+        connect(advanced_check_, &QCheckBox::toggled, this, [this](bool on) {
+            ApplyEditorMode(on);
+            nlohmann::json saved = resource_manager->GetSettings("3DSpatialPlugin");
+            if(!saved.is_object())
+            {
+                saved = nlohmann::json::object();
+            }
+            saved["custom_controller_advanced"] = on;
+            resource_manager->SetSettings("3DSpatialPlugin", saved);
+            resource_manager->SaveSettings();
+        });
+    }
     summary_label = ui->summaryLabel;
     PluginUiApplyBoldLabel(summary_label);
     PluginUiApplyMutedSecondaryLabel(ui->helpLabel->label());
