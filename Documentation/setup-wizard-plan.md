@@ -186,6 +186,18 @@ blocker cells can still be painted by hand.
 | Furniture | Product pages (IKEA and most shops list width, depth, height) |
 | Room | Tape measure |
 
+Databases checked (December 2026): none has LED positions, so those always come from a
+photo or a ruler.
+
+- **BuildCores OpenDB** (github.com/buildcores/buildcores-open-db): tens of thousands of
+  parts in JSON, with outside sizes for speakers, desks, GPUs (length, slots, fan size) and
+  more. Licence CC BY-NC-SA 4.0: use it to find a size and credit it in the preset's
+  `source`; don't copy the database into the plugin.
+- **BuildCores 3D models / API:** sign-up only; terms forbid reusing models or data.
+- **pc-anatomy** (MIT): original, generic 3D models of PC parts, only a few real cards. A good
+  example of recording sources, not a device library.
+- **Games (e.g. PC Building Simulator):** not used, as in Principles.
+
 Not in the library: the wizard says "look up the size on the product page" and takes the
 numbers.
 
