@@ -417,31 +417,40 @@ private:
         for(size_t k = 0; k < runs_.size(); k++)
         {
             const int last = (k + 1 == runs_.size()) ? LedCount() - 1 : runs_[k].end_led;
-            QWidget* row = new QWidget(this);
-            QHBoxLayout* h = new QHBoxLayout(row);
-            h->setContentsMargins(0, 0, 0, 0);
-            h->addWidget(new QLabel(QObject::tr("Run %1: LEDs %2 to %3, goes").arg(k + 1).arg(first).arg(last), row));
+            /* A slider row like the others: caption, direction, length slider and box, then buttons. */
+            EffectDoubleSliderRow* row = MmRow(this, QObject::tr("Run %1").arg(k + 1), 0.0, 10000.0,
+                                               runs_[k].length_mm);
+            row->setToolTip(QObject::tr("LEDs %1 to %2").arg(first).arg(last));
+            QHBoxLayout* h = qobject_cast<QHBoxLayout*>(row->layout());
             RunUi ui;
             ui.direction = new QComboBox(row);
             ui.direction->addItems({QObject::tr("towards the right wall"), QObject::tr("towards the left wall"),
                                     QObject::tr("towards the back wall"), QObject::tr("towards the front wall"),
                                     QObject::tr("up"), QObject::tr("down")});
             ui.direction->setCurrentIndex(runs_[k].direction);
-            ui.length = new QDoubleSpinBox(row);
-            ui.length->setRange(0.0, 20000.0);
-            ui.length->setDecimals(0);
-            ui.length->setSingleStep(10.0);
-            ui.length->setSuffix(QObject::tr(" mm"));
-            ui.length->setValue(runs_[k].length_mm);
+            ui.direction->setToolTip(QObject::tr("Which way this run goes"));
+            ui.length = row->spinBox();
             QPushButton* to_wall = new QPushButton(QObject::tr("To the wall"), row);
             to_wall->setToolTip(QObject::tr("Length from where this run starts to the wall it is heading for"));
-            h->addWidget(ui.direction);
-            h->addWidget(ui.length);
-            h->addWidget(to_wall);
+            QPushButton* merge = new QPushButton(QObject::tr("No bend here"), row);
+            merge->setToolTip(QObject::tr("Join this run to the one before"));
+            /* The first run has nothing to join: its button keeps its space, so the rows stay in line. */
+            QSizePolicy keep = merge->sizePolicy();
+            keep.setRetainSizeWhenHidden(true);
+            merge->setSizePolicy(keep);
+            merge->setVisible(k > 0);
+            QLabel* leds = new QLabel(QObject::tr("LEDs %1–%2").arg(first).arg(last), row);
+            PluginUiApplyMutedSecondaryLabel(leds);
+            leds->setMinimumWidth(leds->fontMetrics().horizontalAdvance(QStringLiteral("LEDs 0000–0000")));
+            if(h)
+            {
+                h->insertWidget(1, ui.direction);
+                h->addWidget(to_wall);
+                h->addWidget(merge);
+                h->addWidget(leds);
+            }
             if(k > 0)
             {
-                QPushButton* merge = new QPushButton(QObject::tr("No bend here"), row);
-                merge->setToolTip(QObject::tr("Join this run to the one before"));
                 QObject::connect(merge, &QPushButton::clicked, this, [this, k]() {
                     SyncRuns();
                     runs_[k - 1].end_led = runs_[k].end_led;
@@ -450,9 +459,7 @@ private:
                     RebuildRuns();
                     dialog_->UpdateSketch();
                 });
-                h->addWidget(merge);
             }
-            h->addStretch(1);
             QObject::connect(to_wall, &QPushButton::clicked, this, [this, k]() {
                 SyncRuns();
                 const SetupWizardPoint at = RunStart(k);
