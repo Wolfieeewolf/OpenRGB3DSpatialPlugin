@@ -711,9 +711,11 @@ QWidget* SetupWizardDialog::BuildRoomPage()
     PluginCard* card = new PluginCard(page);
     card->setTitle(tr("Room size"));
     card->setSubtitle(tr("Wall to wall along the floor, and floor to ceiling"));
-    EffectDoubleSliderRow* w = MmRow(card, tr("Width"), 500.0, 15000.0, state_.width_mm);
-    EffectDoubleSliderRow* d = MmRow(card, tr("Depth"), 500.0, 15000.0, state_.depth_mm);
-    EffectDoubleSliderRow* h = MmRow(card, tr("Height"), 500.0, 6000.0, state_.height_mm);
+    /* One scale for all three, so the sliders compare: a longer wall sits further along. */
+    const double room_max = 10000.0;
+    EffectDoubleSliderRow* w = MmRow(card, tr("Width"), 100.0, room_max, state_.width_mm);
+    EffectDoubleSliderRow* d = MmRow(card, tr("Depth"), 100.0, room_max, state_.depth_mm);
+    EffectDoubleSliderRow* h = MmRow(card, tr("Height"), 100.0, room_max, state_.height_mm);
     w->spinBox()->setToolTip(tr("Left wall to right wall"));
     d->spinBox()->setToolTip(tr("Front wall to back wall"));
     h->spinBox()->setToolTip(tr("Floor to ceiling"));
@@ -790,7 +792,7 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         }
         picture->body()->addWidget(CaptionRow(tr("Capture"), ui.capture, picture));
         EffectDoubleSliderRow* width = MmRow(picture, tr("Width"), 100.0, 3000.0, screen.width_mm);
-        EffectDoubleSliderRow* height = MmRow(picture, tr("Height"), 50.0, 2000.0, screen.height_mm);
+        EffectDoubleSliderRow* height = MmRow(picture, tr("Height"), 100.0, 3000.0, screen.height_mm);
         ui.width = width->spinBox();
         ui.height = height->spinBox();
         picture->body()->addWidget(width);
