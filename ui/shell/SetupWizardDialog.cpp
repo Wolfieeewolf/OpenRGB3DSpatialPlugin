@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFontMetricsF>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -105,54 +106,175 @@ std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip
     return leds;
 }
 
-/* Top view of the room: front wall at the top, seat and screens drawn in. Theme palette only. */
+/* Room drawing beside the wizard pages: the room from above and from the side, a 1 m grid,
+   wall names and sizes, and everything entered so far. What the current page is about is drawn
+   in the highlight colour, the rest muted. Theme palette only. */
 class RoomSketch : public QWidget
 {
 public:
-    explicit RoomSketch(QWidget* parent) : QWidget(parent) { setMinimumSize(240, 220); }
+    explicit RoomSketch(QWidget* parent) : QWidget(parent)
+    {
+        setMinimumWidth(340);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    }
 
-    void SetState(const SetupWizardState& state)
+    void SetState(const SetupWizardState& state, int page)
     {
         state_ = state;
+        page_ = page;
         update();
     }
 
 protected:
+    enum Page { ROOM = 0, SEAT, SCREENS, DEVICES, STRIPS };
+
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const QPalette pal = palette();
-        const QRectF area = QRectF(rect()).adjusted(16, 26, -16, -26);
+        QFont small = font();
+        small.setPointSizeF(std::max(7.0, small.pointSizeF() * 0.85));
+        p.setFont(small);
+        const qreal line_h = QFontMetricsF(small).height();
+
+        const QRectF all = QRectF(rect()).adjusted(4, 4, -4, -4);
         const float w = std::max(1.0f, state_.width_mm);
         const float d = std::max(1.0f, state_.depth_mm);
-        const qreal s = std::min(area.width() / w, area.height() / d);
-        const QRectF room(area.center().x() - w * s / 2, area.center().y() - d * s / 2, w * s, d * s);
-        auto at = [&](float x, float z) { return QPointF(room.left() + x * s, room.top() + z * s); };
+        const float h = std::max(1.0f, state_.height_mm);
 
-        p.setPen(QPen(pal.color(QPalette::Mid), 2));
-        p.setBrush(pal.color(QPalette::Base));
-        p.drawRect(room);
+        /* Split the height between the two views by how tall each drawing wants to be. */
+        const qreal pad = line_h * 1.6;
+        const qreal top_want = d / w;
+        const qreal side_want = h / d;
+        const qreal views_h = all.height() - 4 * pad - 2 * line_h;
+        const qreal top_h = views_h * top_want / (top_want + side_want);
+        const QRectF top_box(all.left() + pad, all.top() + line_h + pad, all.width() - 2 * pad, top_h);
+        const QRectF side_box(all.left() + pad, top_box.bottom() + 2 * pad + line_h, all.width() - 2 * pad,
+                              views_h - top_h);
+
+        DrawTop(p, top_box, w, d, line_h);
+        DrawSide(p, side_box, d, h, line_h);
+    }
+
+private:
+    QColor Role(bool focus) const
+    {
+        return palette().color(focus ? QPalette::Highlight : QPalette::Text);
+    }
+    QColor Muted() const
+    {
+        QColor c = palette().color(QPalette::Text);
+        c.setAlphaF(0.35f);
+        return c;
+    }
+
+    static QRectF Fit(const QRectF& box, float a, float b)
+    {
+        const qreal s = std::min(box.width() / a, box.height() / b);
+        return QRectF(box.center().x() - a * s / 2, box.center().y() - b * s / 2, a * s, b * s);
+    }
+
+    void Grid(QPainter& p, const QRectF& r, float a_mm, float b_mm) const
+    {
+        QPen pen(Muted(), 1, Qt::DotLine);
+        p.setPen(pen);
+        for(float m = 1000.0f; m < a_mm; m += 1000.0f)
+        {
+            const qreal x = r.left() + r.width() * m / a_mm;
+            p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
+        }
+        for(float m = 1000.0f; m < b_mm; m += 1000.0f)
+        {
+            const qreal y = r.top() + r.height() * m / b_mm;
+            p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
+        }
+    }
+
+    void Walls(QPainter& p, const QRectF& r) const
+    {
+        p.setPen(QPen(Role(page_ == ROOM), page_ == ROOM ? 2.5 : 1.5));
+        p.setBrush(palette().color(QPalette::Base));
+        p.drawRect(r);
+    }
+
+    static QString Mm(float v) { return QObject::tr("%1 m").arg(v / 1000.0f, 0, 'f', 2); }
+
+    void Caption(QPainter& p, const QRectF& r, qreal line_h, const QString& text) const
+    {
+        QFont bold = p.font();
+        bold.setBold(true);
+        p.save();
+        p.setFont(bold);
+        p.setPen(palette().color(QPalette::Text));
+        p.drawText(QRectF(r.left() - 40, r.top() - 2 * line_h - 4, r.width() + 80, line_h), Qt::AlignLeft | Qt::AlignVCenter, text);
+        p.restore();
+    }
+
+    void Seat(QPainter& p, const QPointF& c, const QPointF& look) const
+    {
+        const bool focus = page_ == SEAT;
+        p.setPen(Qt::NoPen);
+        p.setBrush(Role(focus));
+        p.drawEllipse(c, 6, 6);
+        p.setPen(QPen(Role(focus), 2, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(c, c + look * 14);
+        p.setPen(palette().color(QPalette::Text));
+        p.drawText(c + QPointF(9, 12), QObject::tr("You"));
+    }
+
+    void DrawTop(QPainter& p, const QRectF& box, float w, float d, qreal line_h) const
+    {
+        const QRectF r = Fit(box, w, d);
+        const qreal s = r.width() / w;
+        auto at = [&](float x, float z) { return QPointF(r.left() + x * s, r.top() + z * s); };
+        Caption(p, QRectF(r.left(), r.top() - line_h, r.width(), line_h), line_h, QObject::tr("From above"));
+
+        Walls(p, r);
+        Grid(p, r, w, d);
+        const QPalette pal = palette();
         p.setPen(pal.color(QPalette::Text));
-        p.drawText(QRectF(room.left(), room.top() - 22, room.width(), 20), Qt::AlignCenter,
-                   QObject::tr("Front wall (you face it)"));
-        p.drawText(QRectF(room.left(), room.bottom() + 2, room.width(), 20), Qt::AlignCenter, QObject::tr("Back wall"));
-        p.setBrush(pal.color(QPalette::Text));
-        p.drawEllipse(room.topLeft(), 3, 3); /* 0,0,0: front-left corner on the floor */
+        p.drawText(QRectF(r.left(), r.top() - line_h - 2, r.width(), line_h), Qt::AlignCenter,
+                   QObject::tr("Front wall · %1").arg(Mm(w)));
+        p.drawText(QRectF(r.left(), r.bottom() + 2, r.width(), line_h), Qt::AlignCenter, QObject::tr("Back wall"));
+        p.save();
+        p.translate(r.left() - 3, r.center().y());
+        p.rotate(-90);
+        p.drawText(QRectF(-r.height() / 2, -line_h, r.height(), line_h), Qt::AlignCenter,
+                   QObject::tr("Left · %1").arg(Mm(d)));
+        p.restore();
+        p.save();
+        p.translate(r.right() + 3, r.center().y());
+        p.rotate(90);
+        p.drawText(QRectF(-r.height() / 2, -line_h, r.height(), line_h), Qt::AlignCenter, QObject::tr("Right"));
+        p.restore();
+        p.setPen(Qt::NoPen);
+        p.setBrush(Role(page_ == ROOM));
+        p.drawEllipse(r.topLeft(), 4, 4);
+        p.setPen(pal.color(QPalette::Text));
+        p.drawText(r.topLeft() + QPointF(6, line_h), QStringLiteral("0,0,0"));
 
+        int number = 1;
         for(const SetupWizardScreen& screen : state_.screens)
         {
             if(!screen.use)
             {
+                number++;
                 continue;
             }
             const float yaw = screen.yaw_deg * 3.14159265f / 180.0f;
             const float hx = std::cos(yaw) * screen.width_mm * 0.5f;
             const float hz = -std::sin(yaw) * screen.width_mm * 0.5f;
-            p.setPen(QPen(pal.color(QPalette::Highlight), 4, Qt::SolidLine, Qt::RoundCap));
+            p.setPen(QPen(Role(page_ == SCREENS), 5, Qt::SolidLine, Qt::FlatCap));
             p.drawLine(at(screen.x_mm - hx, screen.z_mm - hz), at(screen.x_mm + hx, screen.z_mm + hz));
+            p.setPen(pal.color(QPalette::Text));
+            /* Number on the side away from the seat's view, just behind the screen. */
+            const QPointF c = at(screen.x_mm, screen.z_mm);
+            const QPointF back(-std::sin(yaw) * (line_h * 0.6 + 4), -std::cos(yaw) * (line_h * 0.6 + 4));
+            p.drawText(QRectF(c.x() + back.x() - 8, c.y() + back.y() - line_h / 2, 16, line_h), Qt::AlignCenter,
+                       QString::number(number++));
         }
-        p.setPen(QPen(pal.color(QPalette::Text), 1));
+
+        p.setPen(QPen(Role(page_ == DEVICES), 1.5));
         p.setBrush(pal.color(QPalette::Button));
         for(const SetupWizardDevice& device : state_.devices)
         {
@@ -161,9 +283,70 @@ protected:
                 continue;
             }
             const QPointF c = at(device.x_mm, device.z_mm);
-            const qreal half = std::max<qreal>(3.0, device.shape == SetupWizardDevice::GRID ? device.width_mm * s * 0.5 : 3.0);
-            p.drawRect(QRectF(c.x() - half, c.y() - 3, half * 2, 6));
+            const qreal half = std::max<qreal>(4.0, device.shape == SetupWizardDevice::GRID ? device.width_mm * s * 0.5 : 4.0);
+            p.drawRect(QRectF(c.x() - half, c.y() - 4, half * 2, 8));
         }
+        DrawStrips(p, [&](const SetupWizardPoint& led) { return at(led.x, led.z); });
+
+        Seat(p, at(state_.seat_x_mm, state_.seat_z_mm), QPointF(0, -1));
+    }
+
+    /* Looking from the right wall: the front wall on the left, floor at the bottom. */
+    void DrawSide(QPainter& p, const QRectF& box, float d, float h, qreal line_h) const
+    {
+        const QRectF r = Fit(box, d, h);
+        const qreal s = r.width() / d;
+        auto at = [&](float z, float y) { return QPointF(r.left() + z * s, r.bottom() - y * s); };
+        Caption(p, QRectF(r.left(), r.top() - line_h, r.width(), line_h), line_h, QObject::tr("From the side"));
+
+        Walls(p, r);
+        Grid(p, r, d, h);
+        const QPalette pal = palette();
+        p.setPen(pal.color(QPalette::Text));
+        p.drawText(QRectF(r.left(), r.top() - line_h - 2, r.width(), line_h), Qt::AlignCenter,
+                   QObject::tr("Ceiling · %1 up").arg(Mm(h)));
+        p.drawText(QRectF(r.left(), r.bottom() + 2, r.width(), line_h), Qt::AlignCenter, QObject::tr("Floor"));
+        p.save();
+        p.translate(r.left() - 3, r.center().y());
+        p.rotate(-90);
+        p.drawText(QRectF(-r.height() / 2, -line_h, r.height(), line_h), Qt::AlignCenter, QObject::tr("Front"));
+        p.restore();
+        p.save();
+        p.translate(r.right() + 3, r.center().y());
+        p.rotate(90);
+        p.drawText(QRectF(-r.height() / 2, -line_h, r.height(), line_h), Qt::AlignCenter, QObject::tr("Back"));
+        p.restore();
+
+        for(const SetupWizardScreen& screen : state_.screens)
+        {
+            if(!screen.use)
+            {
+                continue;
+            }
+            const float half = screen.height_mm * 0.5f;
+            p.setPen(QPen(Role(page_ == SCREENS), 5, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(at(screen.z_mm, screen.y_mm - half), at(screen.z_mm, screen.y_mm + half));
+        }
+        p.setPen(QPen(Role(page_ == DEVICES), 1.5));
+        p.setBrush(pal.color(QPalette::Button));
+        for(const SetupWizardDevice& device : state_.devices)
+        {
+            if(device.use)
+            {
+                p.drawRect(QRectF(at(device.z_mm, device.y_mm) - QPointF(4, 4), QSizeF(8, 8)));
+            }
+        }
+        DrawStrips(p, [&](const SetupWizardPoint& led) { return at(led.z, led.y); });
+
+        /* Head height: a dashed line from the floor shows how high you sit. */
+        const QPointF head = at(state_.seat_z_mm, state_.seat_y_mm);
+        p.setPen(QPen(Muted(), 1, Qt::DashLine));
+        p.drawLine(head, at(state_.seat_z_mm, 0.0f));
+        Seat(p, head, QPointF(-1, 0));
+    }
+
+    template<typename F> void DrawStrips(QPainter& p, F project) const
+    {
         for(const SetupWizardStrip& strip : state_.strips)
         {
             if(strip.zone < 0 || strip.zone >= (int)state_.zones.size())
@@ -174,26 +357,22 @@ protected:
             QPolygonF line;
             for(const SetupWizardPoint& led : leds)
             {
-                line << at(led.x, led.z);
+                line << project(led);
             }
-            p.setPen(QPen(pal.color(QPalette::Highlight), 2));
+            p.setPen(QPen(Role(page_ == STRIPS), 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.setBrush(Qt::NoBrush);
             p.drawPolyline(line);
             if(!line.isEmpty())
             {
-                p.setBrush(pal.color(QPalette::Highlight));
-                p.drawEllipse(line.first(), 3, 3);
+                p.setPen(Qt::NoPen);
+                p.setBrush(Role(page_ == STRIPS));
+                p.drawEllipse(line.first(), 4, 4);
             }
         }
-        p.setPen(Qt::NoPen);
-        p.setBrush(pal.color(QPalette::Highlight));
-        p.drawEllipse(at(state_.seat_x_mm, state_.seat_z_mm), 6, 6);
-        p.setPen(pal.color(QPalette::Text));
-        p.drawText(at(state_.seat_x_mm, state_.seat_z_mm) + QPointF(9, 4), QObject::tr("You"));
     }
 
-private:
     SetupWizardState state_;
+    int              page_ = 0;
 };
 
 
@@ -546,7 +725,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     , capture_label_of_(std::move(capture_label_of))
 {
     setWindowTitle(tr("Setup wizard"));
-    resize(900, 600);
+    resize(1080, 700);
 
     QVBoxLayout* outer = new QVBoxLayout(this);
     QHBoxLayout* body = new QHBoxLayout();
@@ -957,7 +1136,7 @@ void SetupWizardDialog::UpdateSketch()
 {
     if(sketch_)
     {
-        sketch_->SetState(Result());
+        sketch_->SetState(Result(), pages_ ? pages_->currentIndex() : 0);
     }
 }
 
