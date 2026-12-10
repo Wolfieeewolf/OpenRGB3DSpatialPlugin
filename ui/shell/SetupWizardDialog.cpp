@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SetupWizardDialog.h"
+#include "EffectDoubleSliderRow.h"
+#include "PluginCard.h"
+#include "PluginCardSection.h"
+#include "PluginUiUtils.h"
 #include "ControllerLayout3D.h"
 #include "DisplayPlane3D.h"
 #include "GridSpaceUtils.h"
@@ -12,8 +16,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -29,52 +31,90 @@
 #include <algorithm>
 #include <cmath>
 
-/* One axis of "distance to a wall": which wall, and how far from it. */
-class WallDistanceRow : public QWidget
+/* One axis of "distance to a wall": a slider row (caption, which wall, slider, mm box). The
+   slider spans the room along that axis, so it follows the Room page's size. */
+class WallDistanceRow : public EffectDoubleSliderRow
 {
 public:
-    WallDistanceRow(const QString& near_wall, const QString& far_wall, QWidget* parent)
-        : QWidget(parent)
+    WallDistanceRow(const QString& caption, const QString& near_wall, const QString& far_wall, QWidget* parent)
+        : EffectDoubleSliderRow(parent)
     {
-        QHBoxLayout* row = new QHBoxLayout(this);
-        row->setContentsMargins(0, 0, 0, 0);
+        setCaptionText(caption);
         wall_ = new QComboBox(this);
-        wall_->addItem(near_wall);
-        wall_->addItem(far_wall);
-        distance_ = new QDoubleSpinBox(this);
-        distance_->setRange(0.0, 20000.0);
-        distance_->setDecimals(0);
-        distance_->setSingleStep(10.0);
-        distance_->setSuffix(QObject::tr(" mm"));
-        row->addWidget(new QLabel(QObject::tr("from"), this));
-        row->addWidget(wall_);
-        row->addWidget(distance_, 1);
+        wall_->addItem(QObject::tr("from %1").arg(near_wall));
+        wall_->addItem(QObject::tr("from %1").arg(far_wall));
+        if(QHBoxLayout* row = qobject_cast<QHBoxLayout*>(layout()))
+        {
+            row->insertWidget(1, wall_);
+        }
+        setSuffix(QObject::tr(" mm"));
+        SetRoom(3000.0f);
+    }
+
+    /* The far end of the slider is the far wall. */
+    void SetRoom(float room_mm)
+    {
+        configure(0.0, std::max(100.0f, room_mm), spinBox()->value(), 0, 10.0);
     }
 
     /* Start on the nearer wall, as the plan says (one click switches). */
     void SetPosition(float pos_mm, float room_mm)
     {
+        SetRoom(room_mm);
         const bool far = pos_mm > room_mm * 0.5f;
         wall_->setCurrentIndex(far ? 1 : 0);
-        distance_->setValue(far ? room_mm - pos_mm : pos_mm);
+        spinBox()->setValue(far ? room_mm - pos_mm : pos_mm);
     }
 
     float Position(float room_mm) const
     {
-        const float d = static_cast<float>(distance_->value());
+        const float d = static_cast<float>(spinBox()->value());
         return wall_->currentIndex() == 1 ? room_mm - d : d;
     }
 
     template<typename F> void OnChange(QObject* ctx, F f)
     {
         QObject::connect(wall_, QOverload<int>::of(&QComboBox::currentIndexChanged), ctx, f);
-        QObject::connect(distance_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), ctx, f);
+        QObject::connect(spinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), ctx, f);
     }
 
 private:
-    QComboBox*      wall_ = nullptr;
-    QDoubleSpinBox* distance_ = nullptr;
+    QComboBox* wall_ = nullptr;
 };
+
+/* A slider row for a size in mm. */
+EffectDoubleSliderRow* MmRow(QWidget* parent, const QString& caption, double min, double max, double value)
+{
+    EffectDoubleSliderRow* row = new EffectDoubleSliderRow(parent);
+    row->setCaptionText(caption);
+    row->setSuffix(QObject::tr(" mm"));
+    row->configure(min, max, value, 0, 10.0);
+    return row;
+}
+
+/* A caption and a field lined up with the slider rows. */
+QWidget* CaptionRow(const QString& caption, QWidget* field, QWidget* parent)
+{
+    QWidget* row = new QWidget(parent);
+    QHBoxLayout* h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(6);
+    QLabel* label = new QLabel(caption, row);
+    label->setMinimumWidth(96);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    h->addWidget(label);
+    field->setParent(row);
+    h->addWidget(field, 1);
+    return row;
+}
+
+/* The three wall rows of a "where is it" tile. */
+void AddWallRows(QVBoxLayout* into, WallDistanceRow* side, WallDistanceRow* depth, WallDistanceRow* up)
+{
+    into->addWidget(side);
+    into->addWidget(depth);
+    into->addWidget(up);
+}
 
 std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count)
 {
@@ -114,47 +154,52 @@ std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip
 
 /* One strip on the Strips page: which zone, where its first LED is, and its straight runs.
    Bends are found by lighting one LED and stepping it to the corner. */
-class StripEditor : public QGroupBox
+class StripEditor : public PluginCard
 {
 public:
     StripEditor(SetupWizardDialog* dialog, const SetupWizardStrip& strip, QWidget* parent)
-        : QGroupBox(parent), dialog_(dialog), runs_(strip.runs)
+        : PluginCard(parent), dialog_(dialog), runs_(strip.runs)
     {
-        QFormLayout* form = new QFormLayout(this);
+        setTitle(QObject::tr("Strip"));
+        PluginCardSection* which = new PluginCardSection(QObject::tr("Which strip"), this);
+        body()->addWidget(which);
+        QVBoxLayout* form = which->body();
 
-        QHBoxLayout* top = new QHBoxLayout();
         zone_ = new QComboBox(this);
         for(const SetupWizardZone& z : dialog_->Zones())
         {
             zone_->addItem(QObject::tr("%1 (%2 LEDs)").arg(QString::fromStdString(z.name)).arg(z.led_count));
         }
         zone_->setCurrentIndex(std::max(0, strip.zone));
-        identify_ = new QPushButton(QObject::tr("Identify"), this);
+        QWidget* buttons = new QWidget(this);
+        QHBoxLayout* buttons_h = new QHBoxLayout(buttons);
+        buttons_h->setContentsMargins(0, 0, 0, 0);
+        identify_ = new QPushButton(QObject::tr("Identify"), buttons);
         identify_->setCheckable(true);
-        remove_ = new QPushButton(QObject::tr("Remove"), this);
-        top->addWidget(zone_, 1);
-        top->addWidget(identify_);
-        top->addWidget(remove_);
-        form->addRow(QObject::tr("Strip:"), top);
-
+        remove_ = new QPushButton(QObject::tr("Remove"), buttons);
+        buttons_h->addWidget(identify_);
+        buttons_h->addWidget(remove_);
+        setHeaderWidget(buttons);
+        form->addWidget(CaptionRow(QObject::tr("Zone"), zone_, which));
         name_ = new QLineEdit(QString::fromStdString(strip.name), this);
-        form->addRow(QObject::tr("Name:"), name_);
+        form->addWidget(CaptionRow(QObject::tr("Name"), name_, which));
 
-        side_ = new WallDistanceRow(QObject::tr("left wall"), QObject::tr("right wall"), this);
-        depth_ = new WallDistanceRow(QObject::tr("front wall"), QObject::tr("back wall"), this);
-        up_ = new WallDistanceRow(QObject::tr("floor"), QObject::tr("ceiling"), this);
+        PluginCardSection* first = new PluginCardSection(QObject::tr("First LED"), this);
+        first->addHelp(QObject::tr("Where the strip starts. Identify shows it: the red end."));
+        body()->addWidget(first);
+        side_ = dialog_->MakeWallRow(0, first);
+        depth_ = dialog_->MakeWallRow(2, first);
+        up_ = dialog_->MakeWallRow(1, first);
         side_->SetPosition(strip.x_mm, dialog_->RoomWidth());
         depth_->SetPosition(strip.z_mm, dialog_->RoomDepth());
         up_->SetPosition(strip.y_mm, dialog_->RoomHeight());
-        form->addRow(new QLabel(QObject::tr("First LED (Identify shows it: the red end):"), this));
-        form->addRow(QObject::tr("Side to side:"), side_);
-        form->addRow(QObject::tr("Front to back:"), depth_);
-        form->addRow(QObject::tr("Height:"), up_);
+        AddWallRows(first->body(), side_, depth_, up_);
 
-        QLabel* finder_help = new QLabel(QObject::tr("Bends: light one LED, step it to the LED at the bend, then press "
-                                                     "Corner here. Repeat for each bend."), this);
-        finder_help->setWordWrap(true);
-        form->addRow(finder_help);
+        PluginCardSection* bends = new PluginCardSection(QObject::tr("Runs and bends"), this);
+        bends->addHelp(QObject::tr("Light one LED, step it to the LED at the bend, then press Corner here. "
+                                   "Repeat for each bend."));
+        body()->addWidget(bends);
+        form = bends->body();
         QHBoxLayout* finder = new QHBoxLayout();
         finder_show_ = new QPushButton(QObject::tr("Light this LED"), this);
         finder_show_->setCheckable(true);
@@ -176,10 +221,10 @@ public:
         corner_ = new QPushButton(QObject::tr("Corner here"), this);
         finder->addWidget(corner_);
         finder->addStretch(1);
-        form->addRow(finder);
+        form->addLayout(finder);
 
         runs_layout_ = new QVBoxLayout();
-        form->addRow(runs_layout_);
+        form->addLayout(runs_layout_);
 
         if(runs_.empty())
         {
@@ -430,17 +475,6 @@ private:
 
 namespace
 {
-QDoubleSpinBox* MmSpin(QWidget* parent, double value)
-{
-    QDoubleSpinBox* spin = new QDoubleSpinBox(parent);
-    spin->setRange(100.0, 20000.0);
-    spin->setDecimals(0);
-    spin->setSingleStep(10.0);
-    spin->setSuffix(QObject::tr(" mm"));
-    spin->setValue(value);
-    return spin;
-}
-
 QLabel* Wrapped(const QString& text, QWidget* parent)
 {
     QLabel* label = new QLabel(text, parent);
@@ -637,6 +671,30 @@ float SetupWizardDialog::RoomWidth() const  { return room_w_ ? (float)room_w_->v
 float SetupWizardDialog::RoomDepth() const  { return room_d_ ? (float)room_d_->value() : state_.depth_mm; }
 float SetupWizardDialog::RoomHeight() const { return room_h_ ? (float)room_h_->value() : state_.height_mm; }
 
+WallDistanceRow* SetupWizardDialog::MakeWallRow(int axis, QWidget* parent)
+{
+    static const char* const captions[] = {QT_TR_NOOP("Side to side"), QT_TR_NOOP("Height"), QT_TR_NOOP("Front to back")};
+    static const char* const near_walls[] = {QT_TR_NOOP("left wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("front wall")};
+    static const char* const far_walls[] = {QT_TR_NOOP("right wall"), QT_TR_NOOP("ceiling"), QT_TR_NOOP("back wall")};
+    axis = std::clamp(axis, 0, 2);
+    WallDistanceRow* row = new WallDistanceRow(tr(captions[axis]), tr(near_walls[axis]), tr(far_walls[axis]), parent);
+    wall_rows_.push_back({QPointer<QWidget>(row), axis});
+    return row;
+}
+
+/* Wall sliders span the room: when its size changes, so do they. */
+void SetupWizardDialog::UpdateWallRows()
+{
+    const float room[3] = {RoomWidth(), RoomHeight(), RoomDepth()};
+    for(const std::pair<QPointer<QWidget>, int>& entry : wall_rows_)
+    {
+        if(WallDistanceRow* row = static_cast<WallDistanceRow*>(entry.first.data()))
+        {
+            row->SetRoom(room[entry.second]);
+        }
+    }
+}
+
 QWidget* SetupWizardDialog::BuildRoomPage()
 {
     QWidget* page = new QWidget(this);
@@ -650,18 +708,29 @@ QWidget* SetupWizardDialog::BuildRoomPage()
                              : tr("This sets up room \"%1\". Nothing changes until you press Finish.")
                                    .arg(QString::fromStdString(state_.room_name)),
                          page));
-    QFormLayout* form = new QFormLayout();
-    room_w_ = MmSpin(page, state_.width_mm);
-    room_d_ = MmSpin(page, state_.depth_mm);
-    room_h_ = MmSpin(page, state_.height_mm);
-    form->addRow(tr("Left wall to right wall:"), room_w_);
-    form->addRow(tr("Front wall to back wall:"), room_d_);
-    form->addRow(tr("Floor to ceiling:"), room_h_);
-    v->addLayout(form);
+    PluginCard* card = new PluginCard(page);
+    card->setTitle(tr("Room size"));
+    card->setSubtitle(tr("Wall to wall along the floor, and floor to ceiling"));
+    EffectDoubleSliderRow* w = MmRow(card, tr("Width"), 500.0, 15000.0, state_.width_mm);
+    EffectDoubleSliderRow* d = MmRow(card, tr("Depth"), 500.0, 15000.0, state_.depth_mm);
+    EffectDoubleSliderRow* h = MmRow(card, tr("Height"), 500.0, 6000.0, state_.height_mm);
+    w->spinBox()->setToolTip(tr("Left wall to right wall"));
+    d->spinBox()->setToolTip(tr("Front wall to back wall"));
+    h->spinBox()->setToolTip(tr("Floor to ceiling"));
+    room_w_ = w->spinBox();
+    room_d_ = d->spinBox();
+    room_h_ = h->spinBox();
+    card->body()->addWidget(w);
+    card->body()->addWidget(d);
+    card->body()->addWidget(h);
+    v->addWidget(card);
     v->addStretch(1);
     for(QDoubleSpinBox* spin : {room_w_, room_d_, room_h_})
     {
-        connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this]() { UpdateSketch(); });
+        connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this]() {
+            UpdateWallRows();
+            UpdateSketch();
+        });
     }
     return page;
 }
@@ -672,17 +741,17 @@ QWidget* SetupWizardDialog::BuildSeatPage()
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Wrapped(tr("Sit the way you normally do. Measure to the middle of your head (between your eyes), "
                             "from whichever wall is easiest to reach on each line."), page));
-    QFormLayout* form = new QFormLayout();
-    seat_side_ = new WallDistanceRow(tr("left wall"), tr("right wall"), page);
-    seat_depth_ = new WallDistanceRow(tr("front wall"), tr("back wall"), page);
-    seat_height_ = new WallDistanceRow(tr("floor"), tr("ceiling"), page);
+    PluginCard* card = new PluginCard(page);
+    card->setTitle(tr("Your head"));
+    card->setSubtitle(tr("The middle of your head, between your eyes"));
+    seat_side_ = MakeWallRow(0, card);
+    seat_depth_ = MakeWallRow(2, card);
+    seat_height_ = MakeWallRow(1, card);
     seat_side_->SetPosition(state_.seat_x_mm, state_.width_mm);
     seat_depth_->SetPosition(state_.seat_z_mm, state_.depth_mm);
     seat_height_->SetPosition(state_.seat_y_mm, state_.height_mm);
-    form->addRow(tr("Side to side:"), seat_side_);
-    form->addRow(tr("Front to back:"), seat_depth_);
-    form->addRow(tr("Height:"), seat_height_);
-    v->addLayout(form);
+    AddWallRows(card->body(), seat_side_, seat_depth_, seat_height_);
+    v->addWidget(card);
     v->addStretch(1);
     for(WallDistanceRow* row : {seat_side_, seat_depth_, seat_height_})
     {
@@ -698,45 +767,55 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Each screen becomes a display plane for Screen Mirror (Ambilight). The size comes from "
-                            "the monitor itself; check it against the picture area. Measure to the middle of the "
-                            "screen."), page));
+    v->addWidget(Wrapped(tr("Each screen you add becomes a display plane for Screen Mirror (Ambilight)."), page));
     for(const SetupWizardScreen& screen : state_.screens)
     {
         ScreenUi ui;
         ui.name = screen.name;
         ui.keep_yaw = screen.yaw_deg;
-        QGroupBox* box = new QGroupBox(QString::fromStdString(screen.name), page);
-        QFormLayout* form = new QFormLayout(box);
-        ui.use = new QCheckBox(tr("Add this screen"), box);
+        PluginCard* card = new PluginCard(page);
+        card->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Ambilight, palette(), 16));
+        card->setTitle(QString::fromStdString(screen.name));
+        ui.use = new QCheckBox(tr("Add"), card);
         ui.use->setChecked(screen.use);
-        form->addRow(ui.use);
-        ui.capture = new QComboBox(box);
+        card->setHeaderWidget(ui.use);
+
+        PluginCardSection* picture = new PluginCardSection(tr("Picture"), card);
+        picture->addHelp(tr("The size comes from the monitor itself; check it against the lit picture area."));
+        card->body()->addWidget(picture);
+        ui.capture = new QComboBox(card);
         if(fill_capture_)
         {
             fill_capture_(ui.capture, screen.capture_id);
         }
-        form->addRow(tr("Capture:"), ui.capture);
-        QHBoxLayout* size = new QHBoxLayout();
-        ui.width = MmSpin(box, screen.width_mm);
-        ui.height = MmSpin(box, screen.height_mm);
-        size->addWidget(ui.width);
-        size->addWidget(new QLabel(QStringLiteral("×"), box));
-        size->addWidget(ui.height);
-        form->addRow(tr("Picture size:"), size);
-        ui.side = new WallDistanceRow(tr("left wall"), tr("right wall"), box);
-        ui.depth = new WallDistanceRow(tr("front wall"), tr("back wall"), box);
-        ui.up = new WallDistanceRow(tr("floor"), tr("ceiling"), box);
+        picture->body()->addWidget(CaptionRow(tr("Capture"), ui.capture, picture));
+        EffectDoubleSliderRow* width = MmRow(picture, tr("Width"), 100.0, 3000.0, screen.width_mm);
+        EffectDoubleSliderRow* height = MmRow(picture, tr("Height"), 50.0, 2000.0, screen.height_mm);
+        ui.width = width->spinBox();
+        ui.height = height->spinBox();
+        picture->body()->addWidget(width);
+        picture->body()->addWidget(height);
+
+        PluginCardSection* where = new PluginCardSection(tr("Where it is"), card);
+        where->addHelp(tr("Measure to the middle of the screen."));
+        card->body()->addWidget(where);
+        ui.side = MakeWallRow(0, where);
+        ui.depth = MakeWallRow(2, where);
+        ui.up = MakeWallRow(1, where);
         ui.side->SetPosition(screen.x_mm, state_.width_mm);
         ui.depth->SetPosition(screen.z_mm, state_.depth_mm);
         ui.up->SetPosition(screen.y_mm, state_.height_mm);
-        form->addRow(tr("Side to side:"), ui.side);
-        form->addRow(tr("Front to back:"), ui.depth);
-        form->addRow(tr("Height:"), ui.up);
-        ui.face_seat = new QCheckBox(tr("Turn it to face where you sit"), box);
+        AddWallRows(where->body(), ui.side, ui.depth, ui.up);
+        ui.face_seat = new QCheckBox(tr("Turn it to face where you sit"), where);
         ui.face_seat->setChecked(true);
-        form->addRow(ui.face_seat);
-        v->addWidget(box);
+        where->body()->addWidget(ui.face_seat);
+        v->addWidget(card);
+        auto enable = [picture, where](bool on) {
+            picture->setEnabled(on);
+            where->setEnabled(on);
+        };
+        enable(screen.use);
+        connect(ui.use, &QCheckBox::toggled, this, enable);
 
         auto changed = [this]() { UpdateSketch(); };
         connect(ui.use, &QCheckBox::toggled, this, changed);
@@ -772,63 +851,70 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     {
         const SetupWizardDevice& device = state_.devices[i];
         DeviceUi ui;
-        QString title = tr("%1 (%2 LEDs)").arg(QString::fromStdString(device.name)).arg(device.led_count);
-        if(device.placed)
-        {
-            title += QStringLiteral(" - ") + tr("where it was in the saved room");
-        }
-        QGroupBox* box = new QGroupBox(title, page);
-        QFormLayout* form = new QFormLayout(box);
-        QHBoxLayout* top = new QHBoxLayout();
-        ui.use = new QCheckBox(tr("Place this device"), box);
-        ui.use->setChecked(device.use);
-        ui.identify = new QPushButton(tr("Identify"), box);
+        PluginCard* card = new PluginCard(page);
+        card->setTitle(QString::fromStdString(device.name));
+        card->setSubtitle(device.placed ? tr("%1 LEDs, already placed").arg(device.led_count)
+                                        : tr("%1 LEDs").arg(device.led_count));
+        QWidget* header = new QWidget(card);
+        QHBoxLayout* top = new QHBoxLayout(header);
+        top->setContentsMargins(0, 0, 0, 0);
+        ui.identify = new QPushButton(tr("Identify"), header);
         ui.identify->setCheckable(true);
         ui.identify->setEnabled(static_cast<bool>(light_));
-        top->addWidget(ui.use, 1);
+        ui.use = new QCheckBox(tr("Place"), header);
+        ui.use->setChecked(device.use);
         top->addWidget(ui.identify);
-        form->addRow(top);
+        top->addWidget(ui.use);
+        card->setHeaderWidget(header);
 
-        ui.shape = new QComboBox(box);
+        PluginCardSection* shape = new PluginCardSection(tr("Shape"), card);
+        card->body()->addWidget(shape);
+        ui.shape = new QComboBox(card);
         ui.shape->addItem(tr("Point (all LEDs in one spot: mouse, bulb, small light)"));
         if(device.matrix_cols > 0)
         {
             ui.shape->addItem(tr("Grid (%1 x %2, keyboard or panel)").arg(device.matrix_cols).arg(device.matrix_rows));
         }
         ui.shape->setCurrentIndex(std::min(device.shape, ui.shape->count() - 1));
-        form->addRow(tr("Shape:"), ui.shape);
+        shape->body()->addWidget(CaptionRow(tr("Shape"), ui.shape, shape));
 
-        ui.grid_size = new QWidget(box);
-        QHBoxLayout* size = new QHBoxLayout(ui.grid_size);
+        ui.grid_size = new QWidget(shape);
+        QVBoxLayout* size = new QVBoxLayout(ui.grid_size);
         size->setContentsMargins(0, 0, 0, 0);
-        ui.width = MmSpin(ui.grid_size, device.width_mm);
-        ui.height = MmSpin(ui.grid_size, device.height_mm);
-        ui.width->setMinimum(0.0);
-        ui.height->setMinimum(0.0);
-        size->addWidget(ui.width);
-        size->addWidget(new QLabel(QStringLiteral("×"), ui.grid_size));
-        size->addWidget(ui.height);
+        EffectDoubleSliderRow* width = MmRow(ui.grid_size, tr("Grid width"), 0.0, 3000.0, device.width_mm);
+        EffectDoubleSliderRow* height = MmRow(ui.grid_size, tr("Grid height"), 0.0, 3000.0, device.height_mm);
+        ui.width = width->spinBox();
+        ui.height = height->spinBox();
+        size->addWidget(width);
+        size->addWidget(height);
         ui.grid_size->setToolTip(tr("First LED column to last, and first row to last"));
-        form->addRow(tr("Grid size:"), ui.grid_size);
+        shape->body()->addWidget(ui.grid_size);
 
-        ui.side = new WallDistanceRow(tr("left wall"), tr("right wall"), box);
-        ui.depth = new WallDistanceRow(tr("front wall"), tr("back wall"), box);
-        ui.up = new WallDistanceRow(tr("floor"), tr("ceiling"), box);
+        PluginCardSection* where = new PluginCardSection(tr("Where it is"), card);
+        where->addHelp(tr("Measure to the middle of the device."));
+        card->body()->addWidget(where);
+        ui.side = MakeWallRow(0, where);
+        ui.depth = MakeWallRow(2, where);
+        ui.up = MakeWallRow(1, where);
         ui.side->SetPosition(device.x_mm, state_.width_mm);
         ui.depth->SetPosition(device.z_mm, state_.depth_mm);
         ui.up->SetPosition(device.y_mm, state_.height_mm);
-        form->addRow(tr("Side to side:"), ui.side);
-        form->addRow(tr("Front to back:"), ui.depth);
-        form->addRow(tr("Height:"), ui.up);
+        AddWallRows(where->body(), ui.side, ui.depth, ui.up);
 
-        ui.facing = new QComboBox(box);
+        ui.facing = new QComboBox(card);
         ui.facing->addItems({tr("Standing, facing where you sit"), tr("Standing, facing the back wall"),
                              tr("Standing, facing the front wall"), tr("Standing, facing the left wall"),
                              tr("Standing, facing the right wall"), tr("Lying flat, facing up (top edge away from you)"),
                              tr("Lying flat, facing down")});
         ui.facing->setCurrentIndex(device.facing);
-        form->addRow(tr("Facing:"), ui.facing);
-        v->addWidget(box);
+        where->body()->addWidget(CaptionRow(tr("Facing"), ui.facing, where));
+        v->addWidget(card);
+        auto enable = [shape, where](bool on) {
+            shape->setEnabled(on);
+            where->setEnabled(on);
+        };
+        enable(device.use);
+        connect(ui.use, &QCheckBox::toggled, this, enable);
 
         auto changed = [this]() { UpdateSketch(); };
         QWidget* grid_size = ui.grid_size;

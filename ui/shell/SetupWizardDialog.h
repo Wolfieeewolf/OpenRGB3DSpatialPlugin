@@ -23,6 +23,7 @@ class VirtualReferencePoint3D;
 class DisplayPlane3D;
 struct ControllerTransform;
 #include <memory>
+#include <QPointer>
 
 /* Setup wizard, stage 1a (Documentation/setup-wizard-plan.md): room, where you sit, screens.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
@@ -156,6 +157,8 @@ public:
     float RoomDepth() const;
     float RoomHeight() const;
     const std::vector<SetupWizardZone>& Zones() const { return state_.zones; }
+    /* A wall-distance row; axis 0 = side to side, 1 = height, 2 = front to back. Its slider spans the room. */
+    WallDistanceRow* MakeWallRow(int axis, QWidget* parent);
     void UpdateSketch();
 
 protected:
@@ -234,6 +237,8 @@ private:
     std::function<void(int, int, int)> light_;
     class QPushButton* light_owner_ = nullptr;
     int first_page_ = 0;
+    void UpdateWallRows();
+    std::vector<std::pair<QPointer<QWidget>, int>> wall_rows_;
     int reached_ = 0;               /* furthest step so far: the 3D view shows up to here */
     QLabel* summary_ = nullptr;
 };
