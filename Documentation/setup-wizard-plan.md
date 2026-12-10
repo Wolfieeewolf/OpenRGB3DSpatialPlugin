@@ -12,6 +12,11 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   screens and where the devices are. A small 3D view beside the pages builds up one step at a
   time: the room first, then you, screens, devices and strips, each as you reach its page.
   It works on copies; nothing in the scene changes until Finish.
+- **New room window built:** **+** by the room picker asks how to start: the setup wizard (fresh,
+  no Start page; the room is only made when Finish is pressed), copy a layout (which room, when
+  there is more than one, and which parts: room size, reference points, screens, devices and
+  zones, props; shared reference points are kept and renumbered), or by hand (a plain 3 x 3 m
+  room). The name is asked on the second page.
 - **Stage 1b, first part built:** the Devices page places OpenRGB devices as a **Point** (every
   LED in one spot) or a **Grid** (OpenRGB's matrix map spread over a measured width x height;
   keyboards default to the 19.05 mm key pitch), by the centre to three walls and a facing

@@ -14,7 +14,8 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLineEdit>
-#include <QRadioButton>
+#include <QCheckBox>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QMessageBox>
 #include <QPushButton>
@@ -523,7 +524,7 @@ void GridSettingsPanel::setupRoomPicker()
     room_add_button_ = new QToolButton(this);
     room_add_button_->setAutoRaise(true);
     room_add_button_->setFixedSize(28, 28);
-    room_add_button_->setToolTip(tr("Save this layout as a new room"));
+    room_add_button_->setToolTip(tr("New room: with the setup wizard, a copy of a layout, or by hand"));
     room_remove_button_ = new QToolButton(this);
     room_remove_button_->setAutoRaise(true);
     room_remove_button_->setFixedSize(28, 28);
@@ -615,6 +616,8 @@ void GridSettingsPanel::onRoomPicked(int index)
     refreshRoomPicker();
 }
 
+/* New room: first pick how (wizard, copy a layout, or set it up by hand), then a second page
+   asks for the name, and for a copy which layout and what to take from it. */
 void GridSettingsPanel::onAddRoom()
 {
     if(!host_tab_)
@@ -631,29 +634,142 @@ void GridSettingsPanel::onAddRoom()
         suggestion = tr("Room %1").arg(n);
     }
 
-    /* One window: name, start from this layout or empty, OK / Cancel. */
+    /* Layouts to copy: the saved rooms, plus this scene when it is not saved as a room. */
+    QStringList sources;
+    if(host_tab_->CurrentRoom().empty() && host_tab_->LayoutHasItems())
+    {
+        sources << tr("This layout");
+    }
+    for(const std::string& room : rooms)
+    {
+        sources << QString::fromStdString(room);
+    }
+
+    enum Way { WIZARD, COPY, MANUAL };
+    int way = WIZARD;
+
     QDialog dialog(this);
     dialog.setWindowTitle(tr("New room"));
     QVBoxLayout* layout = new QVBoxLayout(&dialog);
+    QStackedWidget* pages = new QStackedWidget(&dialog);
+    layout->addWidget(pages);
+
+    /* Page 1: how to start. */
+    QWidget* choose = new QWidget(pages);
+    QVBoxLayout* choose_v = new QVBoxLayout(choose);
+    choose_v->setContentsMargins(0, 0, 0, 0);
+    struct Choice { int way; QString title; QString text; };
+    const std::vector<Choice> choices = {
+        {WIZARD, tr("Use the setup wizard"),
+         tr("Measure the room, where you sit, your screens, devices and strips step by step.")},
+        {COPY, tr("Copy a layout"), tr("Start from a room you already have, all of it or just some parts.")},
+        {MANUAL, tr("Set it up by hand"), tr("A plain 3 x 3 m room with nothing in it; place everything yourself.")},
+    };
+
+    /* Page 2: name, and for a copy which layout and what to take. */
+    QWidget* details = new QWidget(pages);
+    QVBoxLayout* details_v = new QVBoxLayout(details);
+    details_v->setContentsMargins(0, 0, 0, 0);
+    QLabel* details_title = new QLabel(details);
+    QFont title_font = details_title->font();
+    title_font.setBold(true);
+    details_title->setFont(title_font);
+    details_v->addWidget(details_title);
     QFormLayout* form = new QFormLayout();
-    QLineEdit* name_edit = new QLineEdit(suggestion, &dialog);
-    name_edit->selectAll();
+    QComboBox* source_combo = new QComboBox(details);
+    source_combo->addItems(sources);
+    QLabel* source_label = new QLabel(tr("Copy from:"), details);
+    form->addRow(source_label, source_combo);
+    QLineEdit* name_edit = new QLineEdit(suggestion, details);
     form->addRow(tr("Name:"), name_edit);
-    layout->addLayout(form);
-    QLabel* name_error = new QLabel(&dialog);
+    details_v->addLayout(form);
+    QWidget* parts = new QWidget(details);
+    QVBoxLayout* parts_v = new QVBoxLayout(parts);
+    parts_v->setContentsMargins(0, 0, 0, 0);
+    parts_v->addWidget(new QLabel(tr("What to copy:"), parts));
+    std::vector<std::pair<QCheckBox*, int>> part_boxes;
+    const std::pair<QString, int> part_list[] = {
+        {tr("Room size and grid"), OpenRGB3DSpatialTab::ROOM_COPY_SIZE},
+        {tr("Where you sit and other reference points"), OpenRGB3DSpatialTab::ROOM_COPY_MARKERS},
+        {tr("Screens"), OpenRGB3DSpatialTab::ROOM_COPY_SCREENS},
+        {tr("Devices, strips and zones"), OpenRGB3DSpatialTab::ROOM_COPY_DEVICES},
+        {tr("Props"), OpenRGB3DSpatialTab::ROOM_COPY_PROPS},
+    };
+    for(const std::pair<QString, int>& part : part_list)
+    {
+        QCheckBox* box = new QCheckBox(part.first, parts);
+        box->setChecked(true);
+        parts_v->addWidget(box);
+        part_boxes.push_back({box, part.second});
+    }
+    details_v->addWidget(parts);
+    QLabel* name_error = new QLabel(details);
     name_error->setWordWrap(true);
     name_error->hide();
-    layout->addWidget(name_error);
-    QRadioButton* copy_radio = new QRadioButton(tr("Copy this layout"), &dialog);
-    QRadioButton* empty_radio = new QRadioButton(tr("Start empty (same room size and grid, nothing placed)"), &dialog);
-    copy_radio->setChecked(true);
-    layout->addWidget(copy_radio);
-    layout->addWidget(empty_radio);
-    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    details_v->addWidget(name_error);
+    details_v->addStretch(1);
+
+    QDialogButtonBox* buttons = new QDialogButtonBox(&dialog);
+    QPushButton* back = buttons->addButton(tr("Back"), QDialogButtonBox::ActionRole);
+    QPushButton* go = buttons->addButton(tr("Create"), QDialogButtonBox::AcceptRole);
+    buttons->addButton(QDialogButtonBox::Cancel);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+
+    auto show_details = [&](int chosen) {
+        way = chosen;
+        details_title->setText(choices[chosen].title);
+        const bool copy = chosen == COPY;
+        source_label->setVisible(copy && sources.size() > 1);
+        source_combo->setVisible(copy && sources.size() > 1);
+        parts->setVisible(copy);
+        go->setText(chosen == WIZARD ? tr("Start wizard") : tr("Create"));
+        name_error->hide();
+        name_error->setProperty("warnedDirty", false);
+        pages->setCurrentWidget(details);
+        back->show();
+        go->show();
+        name_edit->setFocus();
+        name_edit->selectAll();
+    };
+    for(const Choice& choice : choices)
+    {
+        if(choice.way == COPY && sources.isEmpty())
+        {
+            continue;
+        }
+        QPushButton* button = new QPushButton(choice.title, choose);
+        QFont bold = button->font();
+        bold.setBold(true);
+        button->setFont(bold);
+        button->setMinimumHeight(36);
+        QLabel* text = new QLabel(choice.text, choose);
+        text->setWordWrap(true);
+        PluginUiApplyMutedSecondaryLabel(text);
+        choose_v->addWidget(button);
+        choose_v->addWidget(text);
+        choose_v->addSpacing(6);
+        const int chosen = choice.way;
+        connect(button, &QPushButton::clicked, &dialog, [&show_details, chosen]() { show_details(chosen); });
+    }
+    choose_v->addStretch(1);
+    pages->addWidget(choose);
+    pages->addWidget(details);
+    pages->setCurrentWidget(choose);
+    back->hide();
+    go->hide();
+    connect(back, &QPushButton::clicked, &dialog, [&]() {
+        pages->setCurrentWidget(choose);
+        back->hide();
+        go->hide();
+    });
+
+    connect(go, &QPushButton::clicked, &dialog, [&]() {
         const QString name = name_edit->text().trimmed();
+        /* Copying the room on screen carries its unsaved changes along, so no warning then. */
+        const bool keeps_scene = way == COPY
+            && ((source_combo->currentIndex() == 0 && sources.first() == tr("This layout"))
+                || source_combo->currentText().toStdString() == host_tab_->CurrentRoom());
         QString error;
         if(name.isEmpty())
         {
@@ -663,13 +779,11 @@ void GridSettingsPanel::onAddRoom()
         {
             error = tr("A room named \"%1\" already exists.").arg(name);
         }
-        else if(empty_radio->isChecked() && host_tab_->layout_dirty)
+        else if(host_tab_->layout_dirty && !keeps_scene && !name_error->property("warnedDirty").toBool())
         {
-            if(!name_error->property("warnedDirty").toBool())
-            {
-                name_error->setProperty("warnedDirty", true);
-                error = tr("This layout has unsaved changes; an empty room replaces the scene. Press OK again to continue.");
-            }
+            name_error->setProperty("warnedDirty", true);
+            error = tr("This layout has unsaved changes; the new room replaces the scene. Press %1 again to continue.")
+                        .arg(go->text());
         }
         if(!error.isEmpty())
         {
@@ -680,21 +794,36 @@ void GridSettingsPanel::onAddRoom()
         }
         dialog.accept();
     });
-    connect(empty_radio, &QRadioButton::toggled, name_error, [name_error]() {
-        name_error->setProperty("warnedDirty", false);
-        name_error->hide();
-    });
     if(dialog.exec() != QDialog::Accepted)
     {
         return;
     }
 
-    const QString name = name_edit->text().trimmed();
-    const bool saved = empty_radio->isChecked() ? host_tab_->StartEmptyRoom(name.toStdString())
-                                                : host_tab_->SaveSceneAsRoom(name.toStdString());
+    const std::string name = name_edit->text().trimmed().toStdString();
+    bool saved = true;
+    if(way == WIZARD)
+    {
+        /* The wizard makes the room when Finish is pressed; Cancel there leaves no room behind. */
+        host_tab_->OpenSetupWizardForNewRoom(name);
+    }
+    else if(way == COPY)
+    {
+        int copy_parts = 0;
+        for(const std::pair<QCheckBox*, int>& part : part_boxes)
+        {
+            copy_parts |= part.first->isChecked() ? part.second : 0;
+        }
+        const bool this_layout = sources.first() == tr("This layout") && source_combo->currentIndex() == 0;
+        const std::string source = this_layout ? std::string() : source_combo->currentText().toStdString();
+        saved = host_tab_->CopyRoom(source, name, copy_parts);
+    }
+    else
+    {
+        saved = host_tab_->StartEmptyRoom(name);
+    }
     if(!saved)
     {
-        QMessageBox::warning(this, tr("New room"), tr("Could not save the room \"%1\".").arg(name));
+        QMessageBox::warning(this, tr("New room"), tr("Could not save the room \"%1\".").arg(QString::fromStdString(name)));
     }
 }
 

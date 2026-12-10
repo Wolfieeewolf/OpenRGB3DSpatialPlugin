@@ -469,8 +469,9 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     outer->addLayout(body, 1);
 
     steps_ = new QListWidget(this);
-    steps_->addItems({tr("1. Start"), tr("2. Room"), tr("3. Where you sit"), tr("4. Screens"), tr("5. Devices"),
-                      tr("6. Strips"), tr("7. Finish")});
+    const QStringList step_names = {tr("Start"), tr("Room"), tr("Where you sit"), tr("Screens"),
+                                    tr("Devices"), tr("Strips"), tr("Finish")};
+    steps_->addItems(step_names);
     steps_->setSelectionMode(QAbstractItemView::NoSelection);
     steps_->setFocusPolicy(Qt::NoFocus);
     steps_->setFixedWidth(160);
@@ -492,6 +493,19 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
         for(int i = 0; i < first_page_; i++)
         {
             steps_->item(i)->setHidden(true);
+        }
+    }
+    else if(state_.new_room)
+    {
+        setWindowTitle(tr("Set up room \"%1\"").arg(QString::fromStdString(state_.room_name)));
+        first_page_ = PAGE_ROOM;
+        steps_->item(PAGE_START)->setHidden(true);
+    }
+    for(int i = 0, n = 1; i < steps_->count(); i++)
+    {
+        if(!steps_->item(i)->isHidden())
+        {
+            steps_->item(i)->setText(QStringLiteral("%1. %2").arg(n++).arg(step_names[i]));
         }
     }
     body->addWidget(pages_, 1);

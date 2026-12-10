@@ -204,6 +204,11 @@ void OpenRGB3DSpatialTab::OpenSetupWizard()
     RunSetupWizard(-1);
 }
 
+void OpenRGB3DSpatialTab::OpenSetupWizardForNewRoom(const std::string& name)
+{
+    RunSetupWizard(-1, name);
+}
+
 void OpenRGB3DSpatialTab::OpenSetupWizardForDevice(int ctrl_idx)
 {
     RunSetupWizard(ctrl_idx);
@@ -401,13 +406,18 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const 
     return start;
 }
 
-void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
+void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& new_room)
 {
     /* "Add with wizard" works on the room as it is; the full wizard starts fresh until the
-       Start page says to copy. */
+       Start page says to copy; a new room always starts fresh and skips the Start page. */
     const int all = SETUP_COPY_ROOM | SETUP_COPY_SEAT | SETUP_COPY_SCREENS | SETUP_COPY_DEVICES;
-    const SetupWizardState start = only_ctrl_idx >= 0 ? SetupWizardStart(only_ctrl_idx, CurrentRoom(), all)
-                                                      : SetupWizardStart(-1, std::string(), 0);
+    SetupWizardState start = only_ctrl_idx >= 0 ? SetupWizardStart(only_ctrl_idx, CurrentRoom(), all)
+                                                : SetupWizardStart(-1, std::string(), 0);
+    if(!new_room.empty())
+    {
+        start.room_name = new_room;
+        start.new_room = true;
+    }
     SetupWizardDialog wizard(
         start,
         [this](QComboBox* combo, const std::string& prefer) { FillDisplayPlaneCaptureCombo(combo, prefer, true); },
@@ -427,9 +437,15 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
         }
         lights->Show(ctrl_idx, zone_idx, led);
     });
-    const bool accepted = wizard.exec() == QDialog::Accepted;
+    bool accepted = wizard.exec() == QDialog::Accepted;
     lights->Restore();
     int measure_again = -1;
+    if(accepted && !new_room.empty() && !StartEmptyRoom(new_room))
+    {
+        QMessageBox::warning(this, tr("New room"),
+                             tr("Could not save the room \"%1\".").arg(QString::fromStdString(new_room)));
+        accepted = false;
+    }
     if(accepted)
     {
         const std::vector<ControllerTransform*> placed = ApplySetupWizard(wizard.Result());

@@ -125,8 +125,22 @@ public:
     bool SwitchToRoom(const std::string& name);
     /** Saves the current scene as a new room and links the current profile to it. */
     bool SaveSceneAsRoom(const std::string& name);
-    /** Creates an empty room (same room size and grid, nothing placed) and switches to it. */
+    /** Creates an empty room (default 3 x 3 m room, same grid, nothing placed) and switches to it. */
     bool StartEmptyRoom(const std::string& name);
+    /** What CopyRoom takes from the source room; anything left out starts empty. */
+    enum RoomCopyPart
+    {
+        ROOM_COPY_SIZE    = 1,   /* room size and grid */
+        ROOM_COPY_MARKERS = 2,   /* where you sit and other reference points */
+        ROOM_COPY_SCREENS = 4,
+        ROOM_COPY_DEVICES = 8,   /* devices, strips, custom controllers and zones */
+        ROOM_COPY_PROPS   = 16,
+        ROOM_COPY_ALL     = 31,
+    };
+    /** Saves a copy of a room (empty source = this scene) under a new name and switches to it. */
+    bool CopyRoom(const std::string& source, const std::string& name, int parts);
+    /** True when the scene has anything placed (the New room window offers to copy it). */
+    bool LayoutHasItems() const;
     /** Fired when the room list or the current room changes (for the room picker). */
     std::function<void()> on_rooms_changed;
 
@@ -203,6 +217,8 @@ private slots:
 
     /** Setup wizard (room, where you sit, screens) for the current room. */
     void OpenSetupWizard();
+    /** The wizard for a room that does not exist yet: it is made, empty, when Finish is pressed. */
+    void OpenSetupWizardForNewRoom(const std::string& name);
     /** "Add with wizard" on an Available Controllers card: the Devices page for one device. */
     void OpenSetupWizardForDevice(int ctrl_idx);
     void createCustomControllerClicked();
@@ -303,7 +319,7 @@ private:
 
     void bindUiPanels();
     void RunDeferredStartupTasks();
-    void RunSetupWizard(int only_ctrl_idx);
+    void RunSetupWizard(int only_ctrl_idx, const std::string& new_room = std::string());
     struct SetupWizardState SetupWizardStart(int only_ctrl_idx, const std::string& copy_room, int parts);
     std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result);
     int  RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, class WizardLights& lights);

@@ -114,6 +114,7 @@ std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip
 
 struct SetupWizardState
 {
+    bool        new_room = false;      /* the room is made at Finish: no Start page */
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
     float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
     std::vector<std::string> saved_rooms;  /* rooms the Start page can copy from */

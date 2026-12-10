@@ -201,13 +201,98 @@ bool OpenRGB3DSpatialTab::SaveSceneAsRoom(const std::string& name)
 
 bool OpenRGB3DSpatialTab::StartEmptyRoom(const std::string& name)
 {
-    nlohmann::json layout = BuildLayoutJson();
-    layout["controllers"] = nlohmann::json::array();
-    layout["reference_points"] = nlohmann::json::array();
-    layout["display_planes"] = nlohmann::json::array();
-    layout["scene_props"] = nlohmann::json::array();
-    layout["zones"] = nlohmann::json::object();
-    if(name.empty() || !WriteRoom(name, layout))
+    return CopyRoom(std::string(), name, 0);
+}
+
+bool OpenRGB3DSpatialTab::LayoutHasItems() const
+{
+    return !controller_transforms.empty() || !reference_points.empty() || !display_planes.empty()
+        || !scene_props_.empty();
+}
+
+/* Reference points are shared by index: devices, screens and props can each be tied to one.
+   Keep the ones a kept item uses (plus the rest when markers are copied) and renumber. */
+bool OpenRGB3DSpatialTab::CopyRoom(const std::string& source, const std::string& name, int parts)
+{
+    if(name.empty())
+    {
+        return false;
+    }
+    nlohmann::json layout;
+    if(source.empty() || source == current_room_)
+    {
+        layout = BuildLayoutJson();
+    }
+    else if(!ReadRoom(source, layout))
+    {
+        return false;
+    }
+    auto list = [&layout](const char* key) -> nlohmann::json& {
+        if(!layout.contains(key) || !layout[key].is_array())
+        {
+            layout[key] = nlohmann::json::array();
+        }
+        return layout[key];
+    };
+    if(!(parts & ROOM_COPY_SIZE))
+    {
+        layout["room"]["width"] = 3000.0f;
+        layout["room"]["depth"] = 3000.0f;
+        layout["room"]["height"] = 2500.0f;
+    }
+
+    struct Linked { const char* list; const char* key; int part; };
+    const Linked linked[] = {
+        {"controllers", "linked_reference_point_index", ROOM_COPY_DEVICES},
+        {"display_planes", "reference_point_index", ROOM_COPY_SCREENS},
+        {"scene_props", "reference_point_index", ROOM_COPY_PROPS},
+    };
+    nlohmann::json& points = list("reference_points");
+    std::vector<int> used_by_kept(points.size(), 0);
+    std::vector<int> used_by_dropped(points.size(), 0);
+    for(const Linked& l : linked)
+    {
+        for(const nlohmann::json& item : list(l.list))
+        {
+            const int ref = item.value(l.key, -1);
+            if(ref >= 0 && ref < (int)points.size())
+            {
+                ((parts & l.part) ? used_by_kept : used_by_dropped)[ref] = 1;
+            }
+        }
+        if(!(parts & l.part))
+        {
+            list(l.list) = nlohmann::json::array();
+        }
+    }
+    std::vector<int> new_index(points.size(), -1);
+    nlohmann::json kept_points = nlohmann::json::array();
+    for(size_t i = 0; i < points.size(); i++)
+    {
+        if(used_by_kept[i] || ((parts & ROOM_COPY_MARKERS) && !used_by_dropped[i]))
+        {
+            new_index[i] = (int)kept_points.size();
+            kept_points.push_back(points[i]);
+        }
+    }
+    points = kept_points;
+    for(const Linked& l : linked)
+    {
+        for(nlohmann::json& item : list(l.list))
+        {
+            const int ref = item.value(l.key, -1);
+            if(item.contains(l.key))
+            {
+                item[l.key] = (ref >= 0 && ref < (int)new_index.size()) ? new_index[ref] : -1;
+            }
+        }
+    }
+    if(!(parts & ROOM_COPY_DEVICES))
+    {
+        layout["zones"] = nlohmann::json::object();
+    }
+
+    if(!WriteRoom(name, layout))
     {
         return false;
     }
