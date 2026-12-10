@@ -17,6 +17,12 @@ class QStackedWidget;
 class QVBoxLayout;
 class QWidget;
 class WallDistanceRow;
+class LEDViewport3D;
+class RGBControllerInterface;
+class VirtualReferencePoint3D;
+class DisplayPlane3D;
+struct ControllerTransform;
+#include <memory>
 
 /* Setup wizard, stage 1a (Documentation/setup-wizard-plan.md): room, where you sit, screens.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
@@ -48,6 +54,7 @@ struct SetupWizardDevice
     bool        use = false;
     bool        placed = false;     /* already in the scene: moved, not added again */
     int         ctrl_idx = -1;      /* index in OpenRGB's device list */
+    RGBControllerInterface* controller = nullptr; /* for the 3D view */
     std::string name;
     int         led_count = 0;
     int         matrix_cols = 0;    /* largest matrix zone; 0 = no matrix, point only */
@@ -67,6 +74,7 @@ struct SetupWizardDevice
 /* An OpenRGB zone the wizard can lay out as a strip. */
 struct SetupWizardZone
 {
+    RGBControllerInterface* controller = nullptr;
     int         ctrl_idx = -1;
     int         zone_idx = -1;
     std::string name;
@@ -107,6 +115,8 @@ std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip
 struct SetupWizardState
 {
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
+    float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
+    std::vector<std::string> saved_rooms;  /* rooms the Start page can copy from */
     std::string room_name;
     float width_mm = 3000.0f;   /* left wall to right wall */
     float depth_mm = 3000.0f;   /* front wall to back wall */
@@ -120,6 +130,15 @@ struct SetupWizardState
     std::vector<SetupWizardStrip>  strips;
 };
 
+/* What the Start page copies from a saved room; the rest starts fresh. */
+enum SetupWizardCopy
+{
+    SETUP_COPY_ROOM    = 1,
+    SETUP_COPY_SEAT    = 2,
+    SETUP_COPY_SCREENS = 4,
+    SETUP_COPY_DEVICES = 8,
+};
+
 class SetupWizardDialog : public QDialog
 {
     Q_OBJECT
@@ -131,6 +150,7 @@ public:
                       std::function<std::string(const QComboBox*)> capture_id_of,
                       std::function<std::string(const QComboBox*)> capture_label_of,
                       QWidget* parent = nullptr);
+    ~SetupWizardDialog() override;
 
     SetupWizardState Result() const;
 
@@ -139,18 +159,30 @@ public:
        ctrl -1 puts everything back. Steady colours only, never blinking. */
     void SetLight(std::function<void(int, int, int)> light) { light_ = std::move(light); }
 
+    /* start_from(room, parts): the start values, fresh ("" room) or with parts copied from a saved room. */
+    void SetStartFrom(std::function<SetupWizardState(const std::string&, int)> start_from)
+    {
+        start_from_ = std::move(start_from);
+    }
+
     /* The one button whose light is showing is checked; pressing another hands it over. */
     void Light(class QPushButton* owner, bool on, int ctrl, int zone, int led);
     float RoomWidth() const;
     float RoomDepth() const;
     float RoomHeight() const;
     const std::vector<SetupWizardZone>& Zones() const { return state_.zones; }
+    void UpdateSketch();
 
 protected:
     void done(int result) override;
+    void showEvent(class QShowEvent* event) override;
+    void hideEvent(class QHideEvent* event) override;
 
 private:
+    enum Page { PAGE_START = 0, PAGE_ROOM, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_FINISH };
     void GoTo(int page);
+    QWidget* BuildStartPage();
+    void     ApplyStart();          /* refills the pages from the Start page's choice */
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
     QWidget* BuildScreensPage();
@@ -169,6 +201,13 @@ private:
     QStackedWidget* pages_ = nullptr;
     QPushButton*    back_ = nullptr;
     QPushButton*    next_ = nullptr;
+    /* Live 3D view of what is entered so far; owns its own copies, nothing in the scene changes. */
+    void FrameRoom();
+    LEDViewport3D*  view_ = nullptr;
+    std::vector<std::unique_ptr<ControllerTransform>>     view_items_;
+    std::vector<std::unique_ptr<VirtualReferencePoint3D>> view_points_;
+    std::vector<std::unique_ptr<DisplayPlane3D>>          view_planes_;
+    float           framed_size_[3] = {0.0f, 0.0f, 0.0f};
 
     QDoubleSpinBox* room_w_ = nullptr;
     QDoubleSpinBox* room_d_ = nullptr;
@@ -212,6 +251,12 @@ private:
     std::function<void(int, int, int)> light_;
     class QPushButton* light_owner_ = nullptr;
     int first_page_ = 0;
+    int reached_ = 0;               /* furthest step so far: the 3D view shows up to here */
+    std::function<SetupWizardState(const std::string&, int)> start_from_;
+    class QRadioButton* start_fresh_ = nullptr;
+    QComboBox*          start_room_ = nullptr;
+    std::vector<std::pair<class QCheckBox*, int>> start_parts_;
+    std::string         applied_start_;   /* the choice the pages were last filled from */
     QLabel* summary_ = nullptr;
 };
 

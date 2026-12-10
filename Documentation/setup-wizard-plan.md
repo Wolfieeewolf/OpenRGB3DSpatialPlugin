@@ -7,6 +7,11 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   adds your seat point, and updates or adds a display plane per screen (matched by capture),
   all put in the 3D scene. Screen sizes come from the OS (`QScreen::physicalSize`, EDID on
   every OS). An empty layout offers the wizard once (`setup_wizard_offered`).
+- **Start page and live 3D view built:** the wizard starts fresh (default room, nothing placed)
+  unless the Start page copies from a saved room, with a choice of room size, where you sit,
+  screens and where the devices are. A small 3D view beside the pages builds up one step at a
+  time: the room first, then you, screens, devices and strips, each as you reach its page.
+  It works on copies; nothing in the scene changes until Finish.
 - **Stage 1b, first part built:** the Devices page places OpenRGB devices as a **Point** (every
   LED in one spot) or a **Grid** (OpenRGB's matrix map spread over a measured width x height;
   keyboards default to the 19.05 mm key pitch), by the centre to three walls and a facing
@@ -124,7 +129,7 @@ wall, etc., or a turn in degrees). The room itself is measured wall to wall once
 
 ## Wizard steps
 
-1. **Room.** Width, depth, height, and which corner is 0,0,0. The text says how to measure
+1. **Room.** Width, depth, height, and which corner is 0,0,0. The 3D view shows the room as you type; the text says how to measure
    (tape from that corner, along the floor, up the wall).
 2. **Where you sit.** Head position, saved as a reference point. Placement, ambilight and
    facing effects use it.

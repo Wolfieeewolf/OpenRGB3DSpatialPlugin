@@ -304,6 +304,7 @@ private:
     void bindUiPanels();
     void RunDeferredStartupTasks();
     void RunSetupWizard(int only_ctrl_idx);
+    struct SetupWizardState SetupWizardStart(int only_ctrl_idx, const std::string& copy_room, int parts);
     std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result);
     int  RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, class WizardLights& lights);
     ControllerTransform* AddWizardStrip(const struct SetupWizardStrip& strip, const struct SetupWizardZone& zone_info,

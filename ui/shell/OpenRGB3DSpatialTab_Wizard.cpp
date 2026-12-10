@@ -10,6 +10,9 @@
 #include "DeviceLedSender.h"
 #include "VirtualController3D.h"
 #include "CustomControllerMappingUtils.h"
+#include "DisplayPlane3D.h"
+#include "TransformJson.h"
+#include "VirtualReferencePoint3D.h"
 #include <QColor>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -206,31 +209,77 @@ void OpenRGB3DSpatialTab::OpenSetupWizardForDevice(int ctrl_idx)
     RunSetupWizard(ctrl_idx);
 }
 
-void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
+/* The wizard's start values: fresh defaults, with the chosen parts copied from a saved room's
+   layout (the current room is read from the scene as it is now). */
+SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const std::string& copy_room, int parts)
 {
-    const float scale = static_cast<float>(EffectiveGridScaleMm());
+    nlohmann::json layout;
+    if(!copy_room.empty())
+    {
+        if(copy_room == CurrentRoom())
+        {
+            layout = BuildLayoutJson();
+        }
+        else if(!ReadRoom(copy_room, layout))
+        {
+            parts = 0;
+        }
+    }
+    float scale = static_cast<float>(EffectiveGridScaleMm());
+    if(layout.contains("grid") && layout["grid"].contains("scale_mm") && layout["grid"]["scale_mm"].is_number())
+    {
+        scale = SafeGridScaleMm(layout["grid"]["scale_mm"].get<float>());
+    }
     auto to_mm = [scale](float units) { return GridUnitsToMM(units, scale); };
+    auto list = [&layout](const char* key) {
+        return (layout.contains(key) && layout[key].is_array()) ? layout[key] : nlohmann::json::array();
+    };
 
     SetupWizardState start;
     start.room_name = CurrentRoom();
-    if(roomWidthSpin())  start.width_mm = static_cast<float>(roomWidthSpin()->value());
-    if(roomDepthSpin())  start.depth_mm = static_cast<float>(roomDepthSpin()->value());
-    if(roomHeightSpin()) start.height_mm = static_cast<float>(roomHeightSpin()->value());
+    start.grid_scale_mm = static_cast<float>(EffectiveGridScaleMm());
+    start.saved_rooms = ListRooms();
+    if(std::find(start.saved_rooms.begin(), start.saved_rooms.end(), start.room_name) == start.saved_rooms.end())
+    {
+        start.saved_rooms.insert(start.saved_rooms.begin(), start.room_name);
+    }
+    if((parts & SETUP_COPY_ROOM) && layout.contains("room") && layout["room"].is_object())
+    {
+        const nlohmann::json& room = layout["room"];
+        start.width_mm = room.value("width", start.width_mm);
+        start.depth_mm = room.value("depth", start.depth_mm);
+        start.height_mm = room.value("height", start.height_mm);
+    }
     start.seat_x_mm = start.width_mm * 0.5f;
     start.seat_z_mm = std::min(900.0f, start.depth_mm * 0.5f);
-    for(const std::unique_ptr<VirtualReferencePoint3D>& point : reference_points)
+    if(parts & SETUP_COPY_SEAT)
     {
-        if(point && point->GetType() == REF_POINT_USER)
+        for(const nlohmann::json& point_json : list("reference_points"))
         {
-            const Vector3D p = point->GetPosition();
-            start.seat_x_mm = to_mm(p.x);
-            start.seat_y_mm = to_mm(p.y);
-            start.seat_z_mm = to_mm(p.z);
-            break;
+            std::unique_ptr<VirtualReferencePoint3D> point = VirtualReferencePoint3D::FromJson(point_json);
+            if(point && point->GetType() == REF_POINT_USER)
+            {
+                const Vector3D p = point->GetPosition();
+                start.seat_x_mm = to_mm(p.x);
+                start.seat_y_mm = to_mm(p.y);
+                start.seat_z_mm = to_mm(p.z);
+                break;
+            }
         }
     }
 
-    /* One entry per screen the OS reports; a display plane already on that capture fills it in. */
+    /* One entry per screen the OS reports; a display plane on that capture fills it in. */
+    std::vector<std::unique_ptr<DisplayPlane3D>> planes;
+    if(parts & SETUP_COPY_SCREENS)
+    {
+        for(const nlohmann::json& plane_json : list("display_planes"))
+        {
+            if(std::unique_ptr<DisplayPlane3D> plane = DisplayPlane3D::FromJson(plane_json))
+            {
+                planes.push_back(std::move(plane));
+            }
+        }
+    }
     const QList<QScreen*> screens = QGuiApplication::screens();
     const float gap_mm = 50.0f;
     for(int i = 0; i < screens.size(); i++)
@@ -252,9 +301,9 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
         screen.x_mm = std::clamp(start.seat_x_mm + offset, 0.0f, start.width_mm);
         screen.y_mm = std::min(1000.0f, start.height_mm);
         screen.z_mm = std::min(200.0f, start.depth_mm);
-        for(const std::unique_ptr<DisplayPlane3D>& plane : display_planes)
+        for(const std::unique_ptr<DisplayPlane3D>& plane : planes)
         {
-            if(plane && plane->GetCaptureSourceId() == screen.capture_id)
+            if(plane->GetCaptureSourceId() == screen.capture_id)
             {
                 const Transform3D& t = plane->GetTransform();
                 screen.width_mm = plane->GetWidthMM();
@@ -274,6 +323,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
     const std::vector<RGBControllerInterface*> controllers =
         (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
                                                            : std::vector<RGBControllerInterface*>();
+    const nlohmann::json saved_controllers = (parts & SETUP_COPY_DEVICES) ? list("controllers") : nlohmann::json::array();
     for(int i = 0; i < (int)controllers.size(); i++)
     {
         RGBControllerInterface* controller = controllers[i];
@@ -283,6 +333,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
         }
         SetupWizardDevice device;
         device.ctrl_idx = i;
+        device.controller = controller;
         device.use = start.devices_only;
         device.name = ControllerDisplay::FormatRgbControllerTitle(controller).toStdString();
         device.led_count = (int)controller->GetLEDCount();
@@ -296,26 +347,36 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
         device.x_mm = start.seat_x_mm;
         device.y_mm = std::min(750.0f, start.height_mm);
         device.z_mm = std::max(0.0f, start.seat_z_mm - 400.0f);
-        for(const std::unique_ptr<ControllerTransform>& ct : controller_transforms)
+        for(const nlohmann::json& saved : saved_controllers)
         {
-            if(ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == 0)
+            if(saved.value("type", std::string()) != "physical" || saved.value("granularity", 0) != 0
+               || saved.value("location", std::string()) != controller->GetLocation()
+               || saved.value("name", std::string()) != controller->GetName())
             {
-                device.placed = true;
-                device.x_mm = to_mm(ct->transform.position.x);
-                device.y_mm = to_mm(ct->transform.position.y);
-                device.z_mm = to_mm(ct->transform.position.z);
-                if(ct->led_spacing_mm_x <= 0.1f)
-                {
-                    device.shape = SetupWizardDevice::POINT;
-                }
-                else if(device.matrix_cols > 0)
-                {
-                    device.width_mm = ct->led_spacing_mm_x * std::max(0, device.matrix_cols - 1);
-                    device.height_mm = ct->led_spacing_mm_y * std::max(0, device.matrix_rows - 1);
-                }
-                break;
+                continue;
             }
+            Transform3D t;
+            TransformJson::ReadTransform(saved, t);
+            device.placed = true;
+            device.x_mm = to_mm(t.position.x);
+            device.y_mm = to_mm(t.position.y);
+            device.z_mm = to_mm(t.position.z);
+            const float spacing_x = (saved.contains("led_spacing_mm") && saved["led_spacing_mm"].is_object())
+                                        ? saved["led_spacing_mm"].value("x", 10.0f) : 10.0f;
+            const float spacing_y = (saved.contains("led_spacing_mm") && saved["led_spacing_mm"].is_object())
+                                        ? saved["led_spacing_mm"].value("y", 10.0f) : 10.0f;
+            if(spacing_x <= 0.1f)
+            {
+                device.shape = SetupWizardDevice::POINT;
+            }
+            else if(device.matrix_cols > 0)
+            {
+                device.width_mm = spacing_x * std::max(0, device.matrix_cols - 1);
+                device.height_mm = spacing_y * std::max(0, device.matrix_rows - 1);
+            }
+            break;
         }
+        device.use = device.use || device.placed;
         start.devices.push_back(device);
 
         /* Strips: linear zones the user may lay out with runs. */
@@ -329,6 +390,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
             }
             SetupWizardZone strip_zone;
             strip_zone.ctrl_idx = i;
+            strip_zone.controller = controller;
             strip_zone.zone_idx = (int)z;
             strip_zone.led_count = (int)leds;
             strip_zone.name = device.name + " - " + zone_data.name;
@@ -336,12 +398,23 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
         }
     }
 
+    return start;
+}
+
+void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
+{
+    /* "Add with wizard" works on the room as it is; the full wizard starts fresh until the
+       Start page says to copy. */
+    const int all = SETUP_COPY_ROOM | SETUP_COPY_SEAT | SETUP_COPY_SCREENS | SETUP_COPY_DEVICES;
+    const SetupWizardState start = only_ctrl_idx >= 0 ? SetupWizardStart(only_ctrl_idx, CurrentRoom(), all)
+                                                      : SetupWizardStart(-1, std::string(), 0);
     SetupWizardDialog wizard(
         start,
         [this](QComboBox* combo, const std::string& prefer) { FillDisplayPlaneCaptureCombo(combo, prefer, true); },
         [](const QComboBox* combo) { return CaptureComboSourceId(combo); },
         [](const QComboBox* combo) { return CaptureComboSourceLabel(combo); },
         this);
+    wizard.SetStartFrom([this](const std::string& room, int parts) { return SetupWizardStart(-1, room, parts); });
 
     /* Identify needs the LEDs to itself: effects pause while it is in use and start again after. */
     std::shared_ptr<WizardLights> lights = std::make_shared<WizardLights>(resource_manager);
