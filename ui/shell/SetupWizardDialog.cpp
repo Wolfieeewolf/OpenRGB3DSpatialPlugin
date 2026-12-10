@@ -31,6 +31,12 @@
 #include <algorithm>
 #include <cmath>
 
+/* Every mm box the same width (room for "15000 mm"), so slider ends line up too. */
+void FixValueWidth(QDoubleSpinBox* spin)
+{
+    spin->setFixedWidth(spin->fontMetrics().horizontalAdvance(QStringLiteral("15000 mm")) + 12);
+}
+
 /* One axis of "distance to a wall": a slider row (caption, which wall, slider, mm box). The
    slider spans the room along that axis, so it follows the Room page's size. */
 class WallDistanceRow : public EffectDoubleSliderRow
@@ -43,12 +49,26 @@ public:
         wall_ = new QComboBox(this);
         wall_->addItem(QObject::tr("from %1").arg(near_wall));
         wall_->addItem(QObject::tr("from %1").arg(far_wall));
+        /* Every wall picker as wide as the widest, so the sliders after them start in line. */
+        static int picker_width = 0;
+        if(picker_width == 0)
+        {
+            QComboBox probe;
+            for(const char* wall : {QT_TR_NOOP("left wall"), QT_TR_NOOP("right wall"), QT_TR_NOOP("front wall"),
+                                    QT_TR_NOOP("back wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("ceiling")})
+            {
+                probe.addItem(QObject::tr("from %1").arg(QObject::tr(wall)));
+            }
+            picker_width = probe.sizeHint().width();
+        }
+        wall_->setFixedWidth(picker_width);
         if(QHBoxLayout* row = qobject_cast<QHBoxLayout*>(layout()))
         {
             row->insertWidget(1, wall_);
         }
         setSuffix(QObject::tr(" mm"));
         SetRoom(3000.0f);
+        FixValueWidth(spinBox());
     }
 
     /* The far end of the slider is the far wall. */
@@ -89,6 +109,7 @@ EffectDoubleSliderRow* MmRow(QWidget* parent, const QString& caption, double min
     row->setCaptionText(caption);
     row->setSuffix(QObject::tr(" mm"));
     row->configure(min, max, value, 0, 10.0);
+    FixValueWidth(row->spinBox());
     return row;
 }
 
