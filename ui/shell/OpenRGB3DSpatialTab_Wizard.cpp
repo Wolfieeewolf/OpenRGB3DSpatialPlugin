@@ -214,22 +214,10 @@ void OpenRGB3DSpatialTab::OpenSetupWizardForDevice(int ctrl_idx)
     RunSetupWizard(ctrl_idx);
 }
 
-/* The wizard's start values: fresh defaults, with the chosen parts copied from a saved room's
-   layout (the current room is read from the scene as it is now). */
-SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const std::string& copy_room, int parts)
+/* The wizard's start values: the room as it is now (from_scene), or fresh defaults for a new room. */
+SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool from_scene)
 {
-    nlohmann::json layout;
-    if(!copy_room.empty())
-    {
-        if(copy_room == CurrentRoom())
-        {
-            layout = BuildLayoutJson();
-        }
-        else if(!ReadRoom(copy_room, layout))
-        {
-            parts = 0;
-        }
-    }
+    const nlohmann::json layout = from_scene ? BuildLayoutJson() : nlohmann::json::object();
     float scale = static_cast<float>(EffectiveGridScaleMm());
     if(layout.contains("grid") && layout["grid"].contains("scale_mm") && layout["grid"]["scale_mm"].is_number())
     {
@@ -243,12 +231,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const 
     SetupWizardState start;
     start.room_name = CurrentRoom();
     start.grid_scale_mm = static_cast<float>(EffectiveGridScaleMm());
-    start.saved_rooms = ListRooms();
-    if(std::find(start.saved_rooms.begin(), start.saved_rooms.end(), start.room_name) == start.saved_rooms.end())
-    {
-        start.saved_rooms.insert(start.saved_rooms.begin(), start.room_name);
-    }
-    if((parts & SETUP_COPY_ROOM) && layout.contains("room") && layout["room"].is_object())
+    if(layout.contains("room") && layout["room"].is_object())
     {
         const nlohmann::json& room = layout["room"];
         start.width_mm = room.value("width", start.width_mm);
@@ -257,7 +240,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const 
     }
     start.seat_x_mm = start.width_mm * 0.5f;
     start.seat_z_mm = std::min(900.0f, start.depth_mm * 0.5f);
-    if(parts & SETUP_COPY_SEAT)
+    if(from_scene)
     {
         for(const nlohmann::json& point_json : list("reference_points"))
         {
@@ -275,7 +258,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const 
 
     /* One entry per screen the OS reports; a display plane on that capture fills it in. */
     std::vector<std::unique_ptr<DisplayPlane3D>> planes;
-    if(parts & SETUP_COPY_SCREENS)
+    if(from_scene)
     {
         for(const nlohmann::json& plane_json : list("display_planes"))
         {
@@ -328,7 +311,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const 
     const std::vector<RGBControllerInterface*> controllers =
         (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
                                                            : std::vector<RGBControllerInterface*>();
-    const nlohmann::json saved_controllers = (parts & SETUP_COPY_DEVICES) ? list("controllers") : nlohmann::json::array();
+    const nlohmann::json saved_controllers = from_scene ? list("controllers") : nlohmann::json::array();
     for(int i = 0; i < (int)controllers.size(); i++)
     {
         RGBControllerInterface* controller = controllers[i];
@@ -408,11 +391,8 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, const 
 
 void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& new_room)
 {
-    /* "Add with wizard" works on the room as it is; the full wizard starts fresh until the
-       Start page says to copy; a new room always starts fresh and skips the Start page. */
-    const int all = SETUP_COPY_ROOM | SETUP_COPY_SEAT | SETUP_COPY_SCREENS | SETUP_COPY_DEVICES;
-    SetupWizardState start = only_ctrl_idx >= 0 ? SetupWizardStart(only_ctrl_idx, CurrentRoom(), all)
-                                                : SetupWizardStart(-1, std::string(), 0);
+    /* The room as it is now; a new room starts fresh. */
+    SetupWizardState start = SetupWizardStart(only_ctrl_idx, new_room.empty());
     if(!new_room.empty())
     {
         start.room_name = new_room;
@@ -424,7 +404,6 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         [](const QComboBox* combo) { return CaptureComboSourceId(combo); },
         [](const QComboBox* combo) { return CaptureComboSourceLabel(combo); },
         this);
-    wizard.SetStartFrom([this](const std::string& room, int parts) { return SetupWizardStart(-1, room, parts); });
 
     /* Identify needs the LEDs to itself: effects pause while it is in use and start again after. */
     std::shared_ptr<WizardLights> lights = std::make_shared<WizardLights>(resource_manager);

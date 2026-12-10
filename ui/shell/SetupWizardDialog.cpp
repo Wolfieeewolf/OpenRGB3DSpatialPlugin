@@ -20,7 +20,6 @@
 #include <QListWidget>
 #include <QHideEvent>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QShowEvent>
 #include <QScrollArea>
 #include <QSpinBox>
@@ -469,7 +468,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     outer->addLayout(body, 1);
 
     steps_ = new QListWidget(this);
-    const QStringList step_names = {tr("Start"), tr("Room"), tr("Where you sit"), tr("Screens"),
+    const QStringList step_names = {tr("Room"), tr("Where you sit"), tr("Screens"),
                                     tr("Devices"), tr("Strips"), tr("Finish")};
     steps_->addItems(step_names);
     steps_->setSelectionMode(QAbstractItemView::NoSelection);
@@ -478,7 +477,6 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     body->addWidget(steps_);
 
     pages_ = new QStackedWidget(this);
-    pages_->addWidget(BuildStartPage());
     pages_->addWidget(BuildRoomPage());
     pages_->addWidget(BuildSeatPage());
     pages_->addWidget(BuildScreensPage());
@@ -498,8 +496,6 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     else if(state_.new_room)
     {
         setWindowTitle(tr("Set up room \"%1\"").arg(QString::fromStdString(state_.room_name)));
-        first_page_ = PAGE_ROOM;
-        steps_->item(PAGE_START)->setHidden(true);
     }
     for(int i = 0, n = 1; i < steps_->count(); i++)
     {
@@ -549,10 +545,6 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
         {
             accept();
             return;
-        }
-        if(pages_->currentIndex() == PAGE_START)
-        {
-            ApplyStart();
         }
         step(1);
     });
@@ -645,110 +637,6 @@ float SetupWizardDialog::RoomWidth() const  { return room_w_ ? (float)room_w_->v
 float SetupWizardDialog::RoomDepth() const  { return room_d_ ? (float)room_d_->value() : state_.depth_mm; }
 float SetupWizardDialog::RoomHeight() const { return room_h_ ? (float)room_h_->value() : state_.height_mm; }
 
-QWidget* SetupWizardDialog::BuildStartPage()
-{
-    QWidget* page = new QWidget(this);
-    QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Set up room \"%1\" step by step. The 3D view beside the pages builds up as you go: "
-                            "first the room, then where you sit, your screens, devices and strips.")
-                             .arg(QString::fromStdString(state_.room_name)), page));
-    start_fresh_ = new QRadioButton(tr("Start fresh: a default room with nothing in it yet"), page);
-    QRadioButton* copy = new QRadioButton(tr("Copy from a saved room:"), page);
-    start_fresh_->setChecked(true);
-    v->addWidget(start_fresh_);
-    QHBoxLayout* room_row = new QHBoxLayout();
-    room_row->addWidget(copy);
-    start_room_ = new QComboBox(page);
-    for(const std::string& room : state_.saved_rooms)
-    {
-        start_room_->addItem(QString::fromStdString(room));
-    }
-    start_room_->setCurrentIndex(std::max(0, start_room_->findText(QString::fromStdString(state_.room_name))));
-    room_row->addWidget(start_room_, 1);
-    v->addLayout(room_row);
-
-    QWidget* parts = new QWidget(page);
-    QVBoxLayout* parts_v = new QVBoxLayout(parts);
-    parts_v->setContentsMargins(24, 0, 0, 0);
-    const std::pair<QString, int> part_list[] = {
-        {tr("Room size"), SETUP_COPY_ROOM},
-        {tr("Where you sit"), SETUP_COPY_SEAT},
-        {tr("Screens"), SETUP_COPY_SCREENS},
-        {tr("Where the devices are"), SETUP_COPY_DEVICES},
-    };
-    for(const std::pair<QString, int>& part : part_list)
-    {
-        QCheckBox* box = new QCheckBox(part.first, parts);
-        box->setChecked(true);
-        parts_v->addWidget(box);
-        start_parts_.push_back({box, part.second});
-    }
-    v->addWidget(parts);
-    v->addWidget(Wrapped(tr("Anything not copied starts fresh. Nothing changes until you press Finish."), page));
-    v->addStretch(1);
-
-    const bool have_rooms = start_room_->count() > 0;
-    copy->setEnabled(have_rooms);
-    auto sync = [this, parts, have_rooms]() {
-        const bool copying = have_rooms && !start_fresh_->isChecked();
-        start_room_->setEnabled(copying);
-        parts->setEnabled(copying);
-    };
-    connect(start_fresh_, &QRadioButton::toggled, this, sync);
-    sync();
-    return page;
-}
-
-/* Fills the Room to Strips pages again from the Start choice; only when the choice changed, so
-   going back to Start and on again keeps what was typed. */
-void SetupWizardDialog::ApplyStart()
-{
-    if(!start_from_)
-    {
-        return;
-    }
-    std::string room;
-    int parts = 0;
-    if(!start_fresh_->isChecked())
-    {
-        room = start_room_->currentText().toStdString();
-        for(const std::pair<QCheckBox*, int>& part : start_parts_)
-        {
-            parts |= part.first->isChecked() ? part.second : 0;
-        }
-    }
-    const std::string choice = room + "|" + std::to_string(parts);
-    if(choice == applied_start_)
-    {
-        return;
-    }
-    applied_start_ = choice;
-    if(light_owner_)
-    {
-        Light(light_owner_, false, -1, -1, -1);
-    }
-
-    const std::vector<std::string> saved_rooms = state_.saved_rooms;
-    state_ = start_from_(room, parts);
-    state_.saved_rooms = saved_rooms;
-    screen_ui_.clear();
-    device_ui_.clear();
-    strip_editors_.clear();
-    for(int i = PAGE_STRIPS; i >= PAGE_ROOM; i--)
-    {
-        QWidget* old = pages_->widget(i);
-        pages_->removeWidget(old);
-        old->deleteLater();
-    }
-    pages_->insertWidget(PAGE_ROOM, BuildRoomPage());
-    pages_->insertWidget(PAGE_SEAT, BuildSeatPage());
-    pages_->insertWidget(PAGE_SCREENS, BuildScreensPage());
-    pages_->insertWidget(PAGE_DEVICES, BuildDevicesPage());
-    pages_->insertWidget(PAGE_STRIPS, BuildStripsPage());
-    reached_ = PAGE_START;
-    view_items_.clear();
-}
-
 QWidget* SetupWizardDialog::BuildRoomPage()
 {
     QWidget* page = new QWidget(this);
@@ -756,6 +644,12 @@ QWidget* SetupWizardDialog::BuildRoomPage()
     v->addWidget(Wrapped(tr("Measure the room wall to wall along the floor. The front wall is the one you face when "
                             "you sit at your screen; the corner where it meets the left wall, on the floor, is 0,0,0. "
                             "A laser measure makes this easy."), page));
+    v->addWidget(Wrapped(state_.new_room
+                             ? tr("This sets up the new room \"%1\". It is made when you press Finish.")
+                                   .arg(QString::fromStdString(state_.room_name))
+                             : tr("This sets up room \"%1\". Nothing changes until you press Finish.")
+                                   .arg(QString::fromStdString(state_.room_name)),
+                         page));
     QFormLayout* form = new QFormLayout();
     room_w_ = MmSpin(page, state_.width_mm);
     room_d_ = MmSpin(page, state_.depth_mm);

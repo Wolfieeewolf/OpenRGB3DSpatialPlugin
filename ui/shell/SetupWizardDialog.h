@@ -114,10 +114,9 @@ std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip
 
 struct SetupWizardState
 {
-    bool        new_room = false;      /* the room is made at Finish: no Start page */
+    bool        new_room = false;      /* the room is only made when Finish is pressed */
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
     float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
-    std::vector<std::string> saved_rooms;  /* rooms the Start page can copy from */
     std::string room_name;
     float width_mm = 3000.0f;   /* left wall to right wall */
     float depth_mm = 3000.0f;   /* front wall to back wall */
@@ -129,15 +128,6 @@ struct SetupWizardState
     std::vector<SetupWizardDevice> devices;
     std::vector<SetupWizardZone>   zones;
     std::vector<SetupWizardStrip>  strips;
-};
-
-/* What the Start page copies from a saved room; the rest starts fresh. */
-enum SetupWizardCopy
-{
-    SETUP_COPY_ROOM    = 1,
-    SETUP_COPY_SEAT    = 2,
-    SETUP_COPY_SCREENS = 4,
-    SETUP_COPY_DEVICES = 8,
 };
 
 class SetupWizardDialog : public QDialog
@@ -160,12 +150,6 @@ public:
        ctrl -1 puts everything back. Steady colours only, never blinking. */
     void SetLight(std::function<void(int, int, int)> light) { light_ = std::move(light); }
 
-    /* start_from(room, parts): the start values, fresh ("" room) or with parts copied from a saved room. */
-    void SetStartFrom(std::function<SetupWizardState(const std::string&, int)> start_from)
-    {
-        start_from_ = std::move(start_from);
-    }
-
     /* The one button whose light is showing is checked; pressing another hands it over. */
     void Light(class QPushButton* owner, bool on, int ctrl, int zone, int led);
     float RoomWidth() const;
@@ -180,10 +164,8 @@ protected:
     void hideEvent(class QHideEvent* event) override;
 
 private:
-    enum Page { PAGE_START = 0, PAGE_ROOM, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_FINISH };
+    enum Page { PAGE_ROOM = 0, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_FINISH };
     void GoTo(int page);
-    QWidget* BuildStartPage();
-    void     ApplyStart();          /* refills the pages from the Start page's choice */
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
     QWidget* BuildScreensPage();
@@ -253,11 +235,6 @@ private:
     class QPushButton* light_owner_ = nullptr;
     int first_page_ = 0;
     int reached_ = 0;               /* furthest step so far: the 3D view shows up to here */
-    std::function<SetupWizardState(const std::string&, int)> start_from_;
-    class QRadioButton* start_fresh_ = nullptr;
-    QComboBox*          start_room_ = nullptr;
-    std::vector<std::pair<class QCheckBox*, int>> start_parts_;
-    std::string         applied_start_;   /* the choice the pages were last filled from */
     QLabel* summary_ = nullptr;
 };
 
