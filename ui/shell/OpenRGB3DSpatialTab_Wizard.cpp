@@ -271,7 +271,6 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
 
     /* Devices: every OpenRGB device, or just the one "Add with wizard" was pressed on. */
     start.devices_only = only_ctrl_idx >= 0;
-    start.grid_scale_mm = EffectiveGridScaleMm();
     const std::vector<RGBControllerInterface*> controllers =
         (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
                                                            : std::vector<RGBControllerInterface*>();
@@ -284,7 +283,6 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
         }
         SetupWizardDevice device;
         device.ctrl_idx = i;
-        device.controller = controller;
         device.use = start.devices_only;
         device.name = ControllerDisplay::FormatRgbControllerTitle(controller).toStdString();
         device.led_count = (int)controller->GetLEDCount();
@@ -331,7 +329,6 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx)
             }
             SetupWizardZone strip_zone;
             strip_zone.ctrl_idx = i;
-            strip_zone.controller = controller;
             strip_zone.zone_idx = (int)z;
             strip_zone.led_count = (int)leds;
             strip_zone.name = device.name + " - " + zone_data.name;

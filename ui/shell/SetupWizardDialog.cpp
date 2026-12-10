@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SetupWizardDialog.h"
-#include "ControllerLayout3D.h"
-#include "DisplayPlane3D.h"
-#include "GridSpaceUtils.h"
-#include "LEDViewport3D.h"
-#include "VirtualReferencePoint3D.h"
-#include "viewport/ViewportGLFormat.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -18,10 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QPainter>
-#include <QHideEvent>
 #include <QPushButton>
-#include <QShowEvent>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QSignalBlocker>
@@ -64,12 +55,6 @@ public:
     {
         const float d = static_cast<float>(distance_->value());
         return wall_->currentIndex() == 1 ? room_mm - d : d;
-    }
-
-    template<typename F> void OnChange(QObject* ctx, F f)
-    {
-        QObject::connect(wall_, QOverload<int>::of(&QComboBox::currentIndexChanged), ctx, f);
-        QObject::connect(distance_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), ctx, f);
     }
 
 private:
@@ -195,7 +180,6 @@ public:
             ResetRuns();
             UpdateLedRange();
             RebuildRuns();
-            dialog_->UpdateSketch();
         });
         QObject::connect(identify_, &QPushButton::toggled, this, [this](bool on) {
             dialog_->Light(identify_, on, Ctrl(), Zone(), -1);
@@ -218,10 +202,6 @@ public:
         });
         QObject::connect(led_, QOverload<int>::of(&QSpinBox::valueChanged), this, show_led);
         QObject::connect(corner_, &QPushButton::clicked, this, [this]() { AddCorner(led_->value()); });
-        for(WallDistanceRow* row : {side_, depth_, up_})
-        {
-            row->OnChange(this, [this]() { dialog_->UpdateSketch(); });
-        }
     }
 
     QPushButton* RemoveButton() const { return remove_; }
@@ -330,8 +310,7 @@ private:
                 runs_[k].end_led = led;
                 runs_.insert(runs_.begin() + (long)k + 1, next);
                 RebuildRuns();
-                dialog_->UpdateSketch();
-                return;
+                    return;
             }
             first = last;
         }
@@ -383,8 +362,7 @@ private:
                     runs_[k - 1].length_mm += runs_[k].length_mm;
                     runs_.erase(runs_.begin() + (long)k);
                     RebuildRuns();
-                    dialog_->UpdateSketch();
-                });
+                        });
                 h->addWidget(merge);
             }
             h->addStretch(1);
@@ -403,10 +381,6 @@ private:
                 }
                 run_ui_[k].length->setValue(std::max(0.0f, length));
             });
-            QObject::connect(ui.direction, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-                             [this]() { dialog_->UpdateSketch(); });
-            QObject::connect(ui.length, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-                             [this]() { dialog_->UpdateSketch(); });
             run_ui_.push_back(ui);
             runs_layout_->addWidget(row);
             first = last;
@@ -462,7 +436,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     , capture_label_of_(std::move(capture_label_of))
 {
     setWindowTitle(tr("Setup wizard"));
-    resize(1080, 700);
+    resize(820, 600);
 
     QVBoxLayout* outer = new QVBoxLayout(this);
     QHBoxLayout* body = new QHBoxLayout();
@@ -494,23 +468,6 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     }
     body->addWidget(pages_, 1);
 
-    QVBoxLayout* view_column = new QVBoxLayout();
-    view_ = new LEDViewport3D(this);
-    ViewportGLFormat::ApplyToWidget(view_);
-    view_->setMinimumSize(380, 300);
-    view_->SetShowRoomGuideLabels(true);
-    view_->SetShowRoomGridOverlay(false);
-    view_->SetGridScaleMM(state_.grid_scale_mm);
-    view_->SetGridLineSpacingMM(500.0f);
-    view_->SetGridSnapEnabled(false);
-    view_->SetReferencePoints(&view_points_);
-    view_->SetDisplayPlanes(&view_planes_);
-    view_->SetControllerTransforms(&view_items_);
-    QLabel* view_hint = new QLabel(tr("Drag to look around · wheel to zoom"), this);
-    view_hint->setAlignment(Qt::AlignCenter);
-    view_column->addWidget(view_, 1);
-    view_column->addWidget(view_hint);
-    body->addLayout(view_column, 1);
 
     QDialogButtonBox* buttons = new QDialogButtonBox(this);
     back_ = buttons->addButton(tr("Back"), QDialogButtonBox::ActionRole);
@@ -538,52 +495,6 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     });
 
     GoTo(first_page_);
-}
-
-SetupWizardDialog::~SetupWizardDialog()
-{
-    if(view_)
-    {
-        view_->SetControllerTransforms(nullptr);
-        view_->SetReferencePoints(nullptr);
-        view_->SetDisplayPlanes(nullptr);
-    }
-}
-
-void SetupWizardDialog::showEvent(QShowEvent* event)
-{
-    QDialog::showEvent(event);
-    if(view_)
-    {
-        view_->SetViewportPaintingEnabled(true);
-        FrameRoom();
-    }
-}
-
-void SetupWizardDialog::hideEvent(QHideEvent* event)
-{
-    QDialog::hideEvent(event);
-    if(view_)
-    {
-        view_->SetViewportPaintingEnabled(false);
-    }
-}
-
-/* Camera behind and above where you sit, looking at the front wall, the whole room in view. */
-void SetupWizardDialog::FrameRoom()
-{
-    const float scale = std::max(0.001f, state_.grid_scale_mm);
-    const float w = RoomWidth() / scale;
-    const float d = RoomDepth() / scale;
-    const float h = RoomHeight() / scale;
-    framed_size_[0] = RoomWidth();
-    framed_size_[1] = RoomDepth();
-    framed_size_[2] = RoomHeight();
-    const float radius = 0.5f * std::sqrt(w * w + d * d + h * h);
-    const float half_fov = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
-    const float aspect = (view_->height() > 0) ? (float)view_->width() / (float)view_->height() : 1.0f;
-    const float distance = radius / std::sin(half_fov) / std::min(1.0f, aspect) * 0.95f;
-    view_->SetCamera(distance, 65.0f, 30.0f, w * 0.5f, h * 0.4f, d * 0.5f);
 }
 
 void SetupWizardDialog::done(int result)
@@ -643,10 +554,6 @@ QWidget* SetupWizardDialog::BuildRoomPage()
     form->addRow(tr("Floor to ceiling:"), room_h_);
     v->addLayout(form);
     v->addStretch(1);
-    for(QDoubleSpinBox* spin : {room_w_, room_d_, room_h_})
-    {
-        connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this]() { UpdateSketch(); });
-    }
     return page;
 }
 
@@ -668,10 +575,6 @@ QWidget* SetupWizardDialog::BuildSeatPage()
     form->addRow(tr("Height:"), seat_height_);
     v->addLayout(form);
     v->addStretch(1);
-    for(WallDistanceRow* row : {seat_side_, seat_depth_, seat_height_})
-    {
-        row->OnChange(this, [this]() { UpdateSketch(); });
-    }
     return page;
 }
 
@@ -722,14 +625,6 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         form->addRow(ui.face_seat);
         v->addWidget(box);
 
-        auto changed = [this]() { UpdateSketch(); };
-        connect(ui.use, &QCheckBox::toggled, this, changed);
-        connect(ui.face_seat, &QCheckBox::toggled, this, changed);
-        connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
-        for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
-        {
-            row->OnChange(this, changed);
-        }
         screen_ui_.push_back(ui);
     }
     if(state_.screens.empty())
@@ -814,19 +709,11 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
         form->addRow(tr("Facing:"), ui.facing);
         v->addWidget(box);
 
-        auto changed = [this]() { UpdateSketch(); };
         QWidget* grid_size = ui.grid_size;
         grid_size->setVisible(ui.shape->currentIndex() == SetupWizardDevice::GRID);
         connect(ui.shape, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, grid_size](int index) {
             grid_size->setVisible(index == SetupWizardDevice::GRID);
-            UpdateSketch();
         });
-        connect(ui.use, &QCheckBox::toggled, this, changed);
-        connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
-        for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
-        {
-            row->OnChange(this, changed);
-        }
         const int ctrl_idx = device.ctrl_idx;
         QPushButton* identify = ui.identify;
         connect(identify, &QPushButton::toggled, this, [this, identify, ctrl_idx](bool on) {
@@ -875,7 +762,6 @@ QWidget* SetupWizardDialog::BuildStripsPage()
         strip.z_mm = 0.0f;
         strip.y_mm = RoomHeight();
         AddStripEditor(strip);
-        UpdateSketch();
     });
     for(const SetupWizardStrip& strip : state_.strips)
     {
@@ -897,7 +783,6 @@ void SetupWizardDialog::AddStripEditor(const SetupWizardStrip& strip)
         }
         strip_editors_.erase(std::remove(strip_editors_.begin(), strip_editors_.end(), editor), strip_editors_.end());
         editor->deleteLater();
-        UpdateSketch();
     });
 }
 
@@ -927,114 +812,6 @@ void SetupWizardDialog::GoTo(int page)
     {
         RefreshSummary();
     }
-    UpdateSketch();
-}
-
-void SetupWizardDialog::UpdateSketch()
-{
-    if(!view_)
-    {
-        return;
-    }
-    const SetupWizardState r = Result();
-    const float scale = std::max(0.001f, r.grid_scale_mm);
-    auto units = [scale](float x, float y, float z) {
-        return Vector3D{MMToGridUnits(x, scale), MMToGridUnits(y, scale), MMToGridUnits(z, scale)};
-    };
-    view_->SetRoomDimensions(r.width_mm, r.depth_mm, r.height_mm, true);
-    if(framed_size_[0] != r.width_mm || framed_size_[1] != r.depth_mm || framed_size_[2] != r.height_mm)
-    {
-        FrameRoom();
-    }
-
-    /* You and the screens: made once (they carry ids), then moved. */
-    if(view_points_.empty())
-    {
-        view_points_.push_back(std::make_unique<VirtualReferencePoint3D>(tr("You").toStdString(), REF_POINT_USER));
-    }
-    view_points_[0]->SetPosition(units(r.seat_x_mm, r.seat_y_mm, r.seat_z_mm));
-    while(view_planes_.size() < r.screens.size())
-    {
-        view_planes_.push_back(std::make_unique<DisplayPlane3D>(r.screens[view_planes_.size()].name));
-    }
-    for(size_t i = 0; i < r.screens.size(); i++)
-    {
-        const SetupWizardScreen& screen = r.screens[i];
-        DisplayPlane3D* plane = view_planes_[i].get();
-        plane->SetVisible(screen.use);
-        plane->SetWidthMM(screen.width_mm);
-        plane->SetHeightMM(screen.height_mm);
-        plane->GetTransform().position = units(screen.x_mm, screen.y_mm, screen.z_mm);
-        plane->GetTransform().rotation = {0.0f, screen.yaw_deg, 0.0f};
-    }
-
-    /* Devices and strips, laid out the way Finish will lay them out. */
-    view_items_.clear();
-    auto add_item = [this](RGBControllerInterface* controller, std::vector<LEDPosition3D> leds,
-                           const Vector3D& position, const Rotation3D& rotation) {
-        std::unique_ptr<ControllerTransform> item = std::make_unique<ControllerTransform>();
-        item->controller = controller;
-        item->virtual_controller = nullptr;
-        item->hidden_by_virtual = false;
-        item->led_spacing_mm_x = item->led_spacing_mm_y = item->led_spacing_mm_z = 10.0f;
-        item->granularity = 0;
-        item->item_idx = 0;
-        item->display_color = palette().color(QPalette::Highlight).rgb() & 0xFFFFFF;
-        for(LEDPosition3D& led : leds)
-        {
-            led.preview_color = ToRGBColor(255, 255, 255);
-        }
-        item->led_positions = std::move(leds);
-        item->transform.position = position;
-        item->transform.rotation = rotation;
-        item->transform.scale = {1.0f, 1.0f, 1.0f};
-        item->world_positions_dirty = true;
-        ControllerLayout3D::UpdateWorldPositions(item.get());
-        view_items_.push_back(std::move(item));
-    };
-    for(const SetupWizardDevice& device : r.devices)
-    {
-        if(!device.use || !device.controller)
-        {
-            continue;
-        }
-        const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
-        const float sx = grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f) : 0.01f;
-        const float sy = grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f) : 0.01f;
-        add_item(device.controller,
-                 ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(device.controller, 10, 10, sx, sy,
-                                                                         grid ? 10.0f : 0.01f, scale),
-                 units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
-    }
-    for(const SetupWizardStrip& strip : r.strips)
-    {
-        if(strip.zone < 0 || strip.zone >= (int)r.zones.size() || !r.zones[strip.zone].controller)
-        {
-            continue;
-        }
-        const SetupWizardZone& zone = r.zones[strip.zone];
-        std::vector<LEDPosition3D> leds;
-        Vector3D lo{0, 0, 0};
-        Vector3D hi{0, 0, 0};
-        const std::vector<SetupWizardPoint> points = SetupWizardStripLeds(strip, zone.led_count);
-        for(size_t i = 0; i < points.size(); i++)
-        {
-            LEDPosition3D led{};
-            led.controller = zone.controller;
-            led.zone_idx = (unsigned int)zone.zone_idx;
-            led.led_idx = (unsigned int)i;
-            led.local_position = units(points[i].x, points[i].y, points[i].z);
-            const Vector3D& p = led.local_position;
-            lo = i ? Vector3D{std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)} : p;
-            hi = i ? Vector3D{std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)} : p;
-            leds.push_back(led);
-        }
-        /* Local positions are already in the room; the transform sits on their centre. */
-        add_item(zone.controller, std::move(leds),
-                 {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f}, {0.0f, 0.0f, 0.0f});
-    }
-    view_->SetControllerTransforms(&view_items_);
-    view_->update();
 }
 
 void SetupWizardDialog::RefreshSummary()

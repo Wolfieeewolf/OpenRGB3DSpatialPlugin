@@ -17,12 +17,6 @@ class QStackedWidget;
 class QVBoxLayout;
 class QWidget;
 class WallDistanceRow;
-class LEDViewport3D;
-class RGBControllerInterface;
-class VirtualReferencePoint3D;
-class DisplayPlane3D;
-struct ControllerTransform;
-#include <memory>
 
 /* Setup wizard, stage 1a (Documentation/setup-wizard-plan.md): room, where you sit, screens.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
@@ -54,7 +48,6 @@ struct SetupWizardDevice
     bool        use = false;
     bool        placed = false;     /* already in the scene: moved, not added again */
     int         ctrl_idx = -1;      /* index in OpenRGB's device list */
-    RGBControllerInterface* controller = nullptr; /* for the 3D view */
     std::string name;
     int         led_count = 0;
     int         matrix_cols = 0;    /* largest matrix zone; 0 = no matrix, point only */
@@ -74,7 +67,6 @@ struct SetupWizardDevice
 /* An OpenRGB zone the wizard can lay out as a strip. */
 struct SetupWizardZone
 {
-    RGBControllerInterface* controller = nullptr;
     int         ctrl_idx = -1;
     int         zone_idx = -1;
     std::string name;
@@ -115,7 +107,6 @@ std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip
 struct SetupWizardState
 {
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
-    float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
     std::string room_name;
     float width_mm = 3000.0f;   /* left wall to right wall */
     float depth_mm = 3000.0f;   /* front wall to back wall */
@@ -140,7 +131,6 @@ public:
                       std::function<std::string(const QComboBox*)> capture_id_of,
                       std::function<std::string(const QComboBox*)> capture_label_of,
                       QWidget* parent = nullptr);
-    ~SetupWizardDialog() override;
 
     SetupWizardState Result() const;
 
@@ -155,12 +145,9 @@ public:
     float RoomDepth() const;
     float RoomHeight() const;
     const std::vector<SetupWizardZone>& Zones() const { return state_.zones; }
-    void UpdateSketch();
 
 protected:
     void done(int result) override;
-    void showEvent(class QShowEvent* event) override;
-    void hideEvent(class QHideEvent* event) override;
 
 private:
     void GoTo(int page);
@@ -182,13 +169,6 @@ private:
     QStackedWidget* pages_ = nullptr;
     QPushButton*    back_ = nullptr;
     QPushButton*    next_ = nullptr;
-    /* Live 3D view of what is entered so far; owns its own copies, nothing in the scene changes. */
-    void FrameRoom();
-    LEDViewport3D*  view_ = nullptr;
-    std::vector<std::unique_ptr<ControllerTransform>>     view_items_;
-    std::vector<std::unique_ptr<VirtualReferencePoint3D>> view_points_;
-    std::vector<std::unique_ptr<DisplayPlane3D>>          view_planes_;
-    float           framed_size_[3] = {0.0f, 0.0f, 0.0f};
 
     QDoubleSpinBox* room_w_ = nullptr;
     QDoubleSpinBox* room_d_ = nullptr;

@@ -3,7 +3,7 @@
 Status (7 December 2026, branch `feature/setup-wizard`):
 
 - **Stage 1a built:** the **Wizard...** button by the room picker opens Room, Where you sit,
-  Screens, Devices and Finish pages, with a top-view sketch. It writes the room size, moves or
+  Screens, Devices and Finish pages. It writes the room size, moves or
   adds your seat point, and updates or adds a display plane per screen (matched by capture),
   all put in the 3D scene. Screen sizes come from the OS (`QScreen::physicalSize`, EDID on
   every OS). An empty layout offers the wizard once (`setup_wizard_offered`).
@@ -124,7 +124,7 @@ wall, etc., or a turn in degrees). The room itself is measured wall to wall once
 
 ## Wizard steps
 
-1. **Room.** Width, depth, height, and which corner is 0,0,0. A picture shows how to measure
+1. **Room.** Width, depth, height, and which corner is 0,0,0. The text says how to measure
    (tape from that corner, along the floor, up the wall).
 2. **Where you sit.** Head position, saved as a reference point. Placement, ambilight and
    facing effects use it.
