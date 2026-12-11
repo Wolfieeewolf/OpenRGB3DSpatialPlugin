@@ -172,25 +172,26 @@ Strips are mostly custom: cut to length, any LED density, often bent round corne
 ceiling or floor strip going round the room). The wizard never asks for LED density or
 spacing; it comes out of the numbers below.
 
-A strip is **drawn as a path on one flat surface**, like a 2D custom controller:
+A strip is **drawn as a path through the room** on to-scale grids, like a 2D custom
+controller seen from each side:
 
-1. **Stuck to:** flat (desk, shelf, floor or ceiling, seen from above with the front wall at
-   the top) or one of the four walls (seen from inside the room). One wall-distance row says
-   where that surface is: the height for flat, the distance out from the wall for a wall (a
-   strip behind a monitor is on the front wall, set out by the monitor's distance).
-2. **Draw it:** on a to-scale grid of that surface, click the start (first LED; Identify's
-   rainbow shows which end is red), then each bend, then the end (last LED). Drag a point to
-   move it, right-click or Remove to drop it. Points snap to 10 mm and line up with the point
-   before or after when nearly straight. Where you sit and the screens show faintly to trace
-   against. Each piece shows its length; typing a length moves that point along the same line
-   and everything after it with it.
-3. **Check the bends, no counting:** each bend shows the LED the lengths put there. "Light the
-   chosen point's LED" shows it steady white on the dimmed strip; the arrows step it one LED
-   until it sits on the real bend, which also corrects the spacing either side.
-4. LEDs are spaced evenly between known corners (length / LEDs); spacing is never asked.
+1. **Views:** tabs for the room from above (front wall at the top) and each of the four
+   walls seen from inside the room. The corners are room points, so every view shows the same
+   strip; a strip can run along the floor, up a wall and over the ceiling.
+2. **Draw it:** click the start (first LED; Identify's rainbow shows which end is red), then
+   each bend, then the end (last LED). A new point starts at the same depth as the last one;
+   switch views to go round a corner of the room. Drag a point to move it in that view's two
+   directions, right-click or Remove to drop it. Points snap to 10 mm and line up with the
+   point before or after when nearly straight. Where you sit and the screens show faintly to
+   trace against. Each run shows its real length.
+3. **Exact mm:** choosing a point (on the drawing or its Start / Bend / End button) shows its
+   three wall rows, in 1 mm steps.
+4. **Check the bends, no counting:** each bend shows the LED the lengths put there. "Light its
+   LED" shows it steady white on the dimmed strip; the arrows step it one LED until it sits on
+   the real bend, which also corrects the spacing either side.
+5. LEDs are spaced evenly between known corners (length / LEDs); spacing is never asked.
 
-Later: "continues onto another surface" for a strip that goes up a wall and along the
-ceiling, and an "around the room edge" quick pick.
+Later: an "around the room edge" quick pick.
 
 ## Multi-part devices
 
@@ -438,14 +439,15 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      a phone measuring app for rough distances, a helper.
    - A Wizard tab in the Setup tab's settings: how-to pages on or off (each how-to page
      also has "Don't show these again"), and units (mm, cm or inches).
-3. **Strips in 3D with view tabs.**
-   - Corners are 3D points; tabs Top, Front, Back, Left, Right. Clicking adds a corner at the
-     last corner's depth; dragging moves it in that view's two axes. The other corners show
-     faintly. Floor to wall to ceiling in one strip.
-   - The list is plain rows: "Bend 1, LED 8, arrows"; lengths sit on the drawing.
-   - The drawing is saved in the strip's custom controller file, the Strips page reopens the
-     strip controllers already made, and Finish updates that controller instead of making a
-     second one.
+3. **Strips in 3D with view tabs.** Built 2026-12-11:
+   - Corners are room points; tabs From above, Front, Back, Left, Right wall. Clicking adds a
+     corner at the last corner's depth; dragging moves it in that view's two axes (snaps to
+     10 mm). Floor to wall to ceiling in one strip. Run lengths sit on the drawing.
+   - Point rows: Start / Bend n / End (click to choose), its LED, arrows for a bend. The
+     chosen point has wall rows to the exact mm and "Light its LED".
+   - Still to do: the drawing saved in the strip's custom controller file, the Strips page
+     reopening the strip controllers already made, and Finish updating that controller
+     instead of making a second one.
 
 ## Later: measuring tools
 

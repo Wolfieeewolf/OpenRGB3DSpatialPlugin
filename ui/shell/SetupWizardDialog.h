@@ -88,25 +88,22 @@ struct SetupWizardZone
     int         led_count = 0;
 };
 
-/* One point of a strip's path, in the two room axes of its surface: flat = x, z; front or
-   back wall = x, y; left or right wall = z, y. */
+/* One corner of a strip: a point in the room (mm). */
 struct SetupWizardStripCorner
 {
-    float a_mm = 0.0f;
-    float b_mm = 0.0f;
+    float x_mm = 0.0f;
+    float y_mm = 0.0f;
+    float z_mm = 0.0f;
     int   led = -1;  /* LED at this corner; -1 = worked out from the lengths */
 };
 
-/* A strip drawn as a path on one flat surface: the start (first LED), each bend, the end (last
-   LED). LEDs are spread evenly between corners; the wizard never asks for LED density. */
+/* A strip drawn as a path through the room: the start (first LED), each bend, the end (last
+   LED). Corners can be anywhere, so one strip can run along the floor, up a wall and across
+   the ceiling. LEDs are spread evenly between corners; the wizard never asks for LED density. */
 struct SetupWizardStrip
 {
-    enum Surface { FLAT = 0, FRONT_WALL, BACK_WALL, LEFT_WALL, RIGHT_WALL };
-
     int         zone = -1;       /* index into SetupWizardState::zones */
     std::string name;
-    int         surface = FLAT;
-    float       plane_mm = 750.0f; /* where the surface is: flat = height, front/back = z, left/right = x */
     std::vector<SetupWizardStripCorner> corners;
 };
 
@@ -117,8 +114,8 @@ struct SetupWizardPoint
     float z = 0.0f;
 };
 
-/* Room position (mm) of one corner of the strip. */
-SetupWizardPoint SetupWizardStripCornerPoint(const SetupWizardStrip& strip, const SetupWizardStripCorner& corner);
+/* Straight-line distance between two corners (mm). */
+float SetupWizardStripSpan(const SetupWizardStripCorner& a, const SetupWizardStripCorner& b);
 /* The LED at each corner: first 0, last led_count - 1, the rest as set or spread by length. */
 std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int led_count);
 /* Room position (mm) of each LED of the strip, LED 0 first. */

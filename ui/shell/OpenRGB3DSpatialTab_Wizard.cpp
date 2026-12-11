@@ -985,9 +985,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     const std::vector<int> corner_leds = SetupWizardStripCornerLeds(strip, zone_info.led_count);
     for(size_t k = 0; k + 1 < strip.corners.size(); k++)
     {
-        const SetupWizardStripCorner& a = strip.corners[k];
-        const SetupWizardStripCorner& b = strip.corners[k + 1];
-        const float length = std::hypot(b.a_mm - a.a_mm, b.b_mm - a.b_mm);
+        const float length = SetupWizardStripSpan(strip.corners[k], strip.corners[k + 1]);
         const int gaps = corner_leds[k + 1] - corner_leds[k];
         if(gaps > 0 && length > 0.0f)
         {

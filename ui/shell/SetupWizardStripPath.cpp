@@ -12,7 +12,7 @@ namespace
 constexpr float kMarginPx = 22.0f;   /* room for the wall names round the edge */
 constexpr float kGrabPx = 9.0f;      /* how near a click must be to take a corner */
 constexpr float kAlignPx = 8.0f;     /* a corner this near a neighbour's line snaps onto it */
-constexpr float kSnapMm = 10.0f;
+constexpr float kSnapMm = 10.0f;     /* dragging snaps to 10 mm; the point rows set exact mm */
 }
 
 SetupWizardStripPath::SetupWizardStripPath(QWidget* parent)
@@ -28,7 +28,6 @@ void SetupWizardStripPath::SetStrip(const SetupWizardStrip& strip)
 {
     strip_ = strip;
     selected_ = std::clamp(selected_, 0, std::max(0, (int)strip_.corners.size() - 1));
-    updateGeometry();
     update();
 }
 
@@ -50,6 +49,13 @@ void SetupWizardStripPath::SetContext(const SetupWizardState& state)
     update();
 }
 
+void SetupWizardStripPath::SetView(int view)
+{
+    view_ = std::clamp(view, (int)TOP, (int)RIGHT);
+    updateGeometry();
+    update();
+}
+
 void SetupWizardStripPath::SetSelected(int corner)
 {
     corner = std::clamp(corner, 0, std::max(0, (int)strip_.corners.size() - 1));
@@ -61,19 +67,14 @@ void SetupWizardStripPath::SetSelected(int corner)
     }
 }
 
-float SetupWizardStripPath::ExtentA() const
+float SetupWizardStripPath::ExtentU() const
 {
-    switch(strip_.surface)
-    {
-    case SetupWizardStrip::LEFT_WALL:
-    case SetupWizardStrip::RIGHT_WALL: return context_.depth_mm;
-    default:                           return context_.width_mm;
-    }
+    return (view_ == LEFT || view_ == RIGHT) ? context_.depth_mm : context_.width_mm;
 }
 
-float SetupWizardStripPath::ExtentB() const
+float SetupWizardStripPath::ExtentV() const
 {
-    return strip_.surface == SetupWizardStrip::FLAT ? context_.depth_mm : context_.height_mm;
+    return view_ == TOP ? context_.depth_mm : context_.height_mm;
 }
 
 QSize SetupWizardStripPath::sizeHint() const
@@ -83,76 +84,75 @@ QSize SetupWizardStripPath::sizeHint() const
 
 int SetupWizardStripPath::heightForWidth(int width) const
 {
-    const float ea = std::max(1.0f, ExtentA());
-    const float eb = std::max(1.0f, ExtentB());
-    const float h = (width - 2.0f * kMarginPx) * eb / ea + 2.0f * kMarginPx;
+    const float eu = std::max(1.0f, ExtentU());
+    const float ev = std::max(1.0f, ExtentV());
+    const float h = (width - 2.0f * kMarginPx) * ev / eu + 2.0f * kMarginPx;
     return std::clamp((int)std::lround(h), 160, 420);
 }
 
 float SetupWizardStripPath::Scale() const
 {
-    const float ea = std::max(1.0f, ExtentA());
-    const float eb = std::max(1.0f, ExtentB());
-    return std::max(0.001f, std::min((width() - 2.0f * kMarginPx) / ea, (height() - 2.0f * kMarginPx) / eb));
+    const float eu = std::max(1.0f, ExtentU());
+    const float ev = std::max(1.0f, ExtentV());
+    return std::max(0.001f, std::min((width() - 2.0f * kMarginPx) / eu, (height() - 2.0f * kMarginPx) / ev));
 }
 
-/* The surface as you see it from inside the room: walls from the middle of the room, the
-   desk or ceiling from above with the front wall at the top. */
-QPointF SetupWizardStripPath::ToPixel(float a, float b) const
+/* The room as you see it from inside: walls from the middle of the room, the floor plan from
+   above with the front wall at the top. */
+void SetupWizardStripPath::ToView(float x, float y, float z, float& u, float& v) const
 {
-    float u = a;
-    float v = context_.height_mm - b;
-    switch(strip_.surface)
+    const float w = context_.width_mm;
+    const float h = context_.height_mm;
+    const float d = context_.depth_mm;
+    switch(view_)
     {
-    case SetupWizardStrip::FLAT:      v = b; break;
-    case SetupWizardStrip::BACK_WALL: u = context_.width_mm - a; break;
-    case SetupWizardStrip::LEFT_WALL: u = context_.depth_mm - a; break;
-    default: break;
+    case TOP:   u = x;     v = z;     break;
+    case FRONT: u = x;     v = h - y; break;
+    case BACK:  u = w - x; v = h - y; break;
+    case LEFT:  u = d - z; v = h - y; break;
+    default:    u = z;     v = h - y; break;
     }
+}
+
+QPointF SetupWizardStripPath::ViewToPixel(float u, float v) const
+{
     const float s = Scale();
-    const float left = (width() - ExtentA() * s) * 0.5f;
-    const float top = (height() - ExtentB() * s) * 0.5f;
+    const float left = (width() - ExtentU() * s) * 0.5f;
+    const float top = (height() - ExtentV() * s) * 0.5f;
     return QPointF(left + u * s, top + v * s);
 }
 
-void SetupWizardStripPath::FromPixel(QPointF pixel, float& a, float& b) const
+QPointF SetupWizardStripPath::ToPixel(float x, float y, float z) const
 {
-    const float s = Scale();
-    const float left = (width() - ExtentA() * s) * 0.5f;
-    const float top = (height() - ExtentB() * s) * 0.5f;
-    const float u = ((float)pixel.x() - left) / s;
-    const float v = ((float)pixel.y() - top) / s;
-    a = u;
-    b = context_.height_mm - v;
-    switch(strip_.surface)
-    {
-    case SetupWizardStrip::FLAT:      b = v; break;
-    case SetupWizardStrip::BACK_WALL: a = context_.width_mm - u; break;
-    case SetupWizardStrip::LEFT_WALL: a = context_.depth_mm - u; break;
-    default: break;
-    }
+    float u = 0.0f;
+    float v = 0.0f;
+    ToView(x, y, z, u, v);
+    return ViewToPixel(u, v);
 }
 
-QPointF SetupWizardStripPath::Project(float x, float y, float z) const
+QPointF SetupWizardStripPath::CornerPixel(const SetupWizardStripCorner& corner) const
 {
-    switch(strip_.surface)
-    {
-    case SetupWizardStrip::FLAT:       return ToPixel(x, z);
-    case SetupWizardStrip::LEFT_WALL:
-    case SetupWizardStrip::RIGHT_WALL: return ToPixel(z, y);
-    default:                           return ToPixel(x, y);
-    }
+    return ToPixel(corner.x_mm, corner.y_mm, corner.z_mm);
 }
 
 int SetupWizardStripPath::CornerAt(QPointF pixel) const
 {
+    /* Corners one behind the other in this view: the chosen one wins, then the first. */
+    if(selected_ >= 0 && selected_ < (int)strip_.corners.size())
+    {
+        const QPointF p = CornerPixel(strip_.corners[(size_t)selected_]);
+        if(std::hypot(p.x() - pixel.x(), p.y() - pixel.y()) <= kGrabPx)
+        {
+            return selected_;
+        }
+    }
     int best = -1;
     float best_d = kGrabPx;
     for(size_t i = 0; i < strip_.corners.size(); i++)
     {
-        const QPointF p = ToPixel(strip_.corners[i].a_mm, strip_.corners[i].b_mm);
+        const QPointF p = CornerPixel(strip_.corners[i]);
         const float d = (float)std::hypot(p.x() - pixel.x(), p.y() - pixel.y());
-        if(d <= best_d)
+        if(d < best_d)
         {
             best = (int)i;
             best_d = d;
@@ -161,33 +161,46 @@ int SetupWizardStripPath::CornerAt(QPointF pixel) const
     return best;
 }
 
+/* Moves a corner in this view's two directions; its depth (the third) stays. */
 void SetupWizardStripPath::PlaceCorner(int corner, QPointF pixel)
 {
-    float a = 0.0f;
-    float b = 0.0f;
-    FromPixel(pixel, a, b);
-    a = std::round(a / kSnapMm) * kSnapMm;
-    b = std::round(b / kSnapMm) * kSnapMm;
+    const float s = Scale();
+    const float left = (width() - ExtentU() * s) * 0.5f;
+    const float top = (height() - ExtentV() * s) * 0.5f;
+    float u = std::clamp(std::round(((float)pixel.x() - left) / s / kSnapMm) * kSnapMm, 0.0f, ExtentU());
+    float v = std::clamp(std::round(((float)pixel.y() - top) / s / kSnapMm) * kSnapMm, 0.0f, ExtentV());
     /* Line up with the corner before or after when nearly straight, so runs come out square. */
-    const float near_mm = kAlignPx / Scale();
+    const float near_mm = kAlignPx / s;
     for(int other : {corner - 1, corner + 1})
     {
         if(other >= 0 && other < (int)strip_.corners.size())
         {
             const SetupWizardStripCorner& o = strip_.corners[(size_t)other];
-            if(std::fabs(a - o.a_mm) < near_mm)
+            float ou = 0.0f;
+            float ov = 0.0f;
+            ToView(o.x_mm, o.y_mm, o.z_mm, ou, ov);
+            if(std::fabs(u - ou) < near_mm)
             {
-                a = o.a_mm;
+                u = ou;
             }
-            if(std::fabs(b - o.b_mm) < near_mm)
+            if(std::fabs(v - ov) < near_mm)
             {
-                b = o.b_mm;
+                v = ov;
             }
         }
     }
+    const float w = context_.width_mm;
+    const float h = context_.height_mm;
+    const float d = context_.depth_mm;
     SetupWizardStripCorner& c = strip_.corners[(size_t)corner];
-    c.a_mm = std::clamp(a, 0.0f, ExtentA());
-    c.b_mm = std::clamp(b, 0.0f, ExtentB());
+    switch(view_)
+    {
+    case TOP:   c.x_mm = u;     c.z_mm = v;     break;
+    case FRONT: c.x_mm = u;     c.y_mm = h - v; break;
+    case BACK:  c.x_mm = w - u; c.y_mm = h - v; break;
+    case LEFT:  c.z_mm = d - u; c.y_mm = h - v; break;
+    default:    c.z_mm = u;     c.y_mm = h - v; break;
+    }
 }
 
 void SetupWizardStripPath::mousePressEvent(QMouseEvent* event)
@@ -216,8 +229,10 @@ void SetupWizardStripPath::mousePressEvent(QMouseEvent* event)
         SetSelected(hit);
         return;
     }
-    /* A new corner after the last one: the old end becomes a bend. */
-    strip_.corners.push_back(SetupWizardStripCorner());
+    /* A new corner after the last one, at the same depth: the old end becomes a bend. */
+    SetupWizardStripCorner next = strip_.corners.empty() ? SetupWizardStripCorner() : strip_.corners.back();
+    next.led = -1;
+    strip_.corners.push_back(next);
     dragging_ = (int)strip_.corners.size() - 1;
     PlaceCorner(dragging_, at);
     update();
@@ -253,10 +268,7 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
     p.setFont(small);
 
     const float s = Scale();
-    const QPointF tl = ToPixel(strip_.surface == SetupWizardStrip::BACK_WALL ? context_.width_mm
-                               : strip_.surface == SetupWizardStrip::LEFT_WALL ? context_.depth_mm : 0.0f,
-                               strip_.surface == SetupWizardStrip::FLAT ? 0.0f : context_.height_mm);
-    const QRectF area(tl, QSizeF(ExtentA() * s, ExtentB() * s));
+    const QRectF area(ViewToPixel(0.0f, 0.0f), QSizeF(ExtentU() * s, ExtentV() * s));
     p.fillRect(area, pal.color(QPalette::Base));
 
     /* Grid: every 100 mm when there is room for it, stronger every metre. */
@@ -270,11 +282,11 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
         QColor line = text;
         line.setAlphaF(major ? 0.22f : 0.08f);
         p.setPen(QPen(line, 1.0));
-        for(float u = step; u < ExtentA(); u += step)
+        for(float u = step; u < ExtentU(); u += step)
         {
             p.drawLine(QPointF(area.left() + u * s, area.top()), QPointF(area.left() + u * s, area.bottom()));
         }
-        for(float v = step; v < ExtentB(); v += step)
+        for(float v = step; v < ExtentV(); v += step)
         {
             p.drawLine(QPointF(area.left(), area.top() + v * s), QPointF(area.right(), area.top() + v * s));
         }
@@ -287,12 +299,12 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
     QString bottom = tr("floor");
     QString left = tr("left wall");
     QString right = tr("right wall");
-    switch(strip_.surface)
+    switch(view_)
     {
-    case SetupWizardStrip::FLAT:       top = tr("front wall (your screen)"); bottom = tr("back wall"); break;
-    case SetupWizardStrip::BACK_WALL:  left = tr("right wall"); right = tr("left wall"); break;
-    case SetupWizardStrip::LEFT_WALL:  left = tr("back wall"); right = tr("front wall"); break;
-    case SetupWizardStrip::RIGHT_WALL: left = tr("front wall"); right = tr("back wall"); break;
+    case TOP:   top = tr("front wall (your screen)"); bottom = tr("back wall"); break;
+    case BACK:  left = tr("right wall"); right = tr("left wall"); break;
+    case LEFT:  left = tr("back wall"); right = tr("front wall"); break;
+    case RIGHT: left = tr("front wall"); right = tr("back wall"); break;
     default: break;
     }
     p.setPen(muted);
@@ -320,19 +332,16 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
         const float yaw = screen.yaw_deg * 3.14159265f / 180.0f;
         const float hx = std::cos(yaw) * screen.width_mm * 0.5f;
         const float hz = -std::sin(yaw) * screen.width_mm * 0.5f;
-        const float hy = screen.height_mm * 0.5f;
-        QPointF label_at;
-        if(strip_.surface == SetupWizardStrip::FLAT)
+        const float hy = view_ == TOP ? 0.0f : screen.height_mm * 0.5f;
+        const QPointF a = ToPixel(screen.x_mm - hx, screen.y_mm - hy, screen.z_mm - hz);
+        const QPointF b = ToPixel(screen.x_mm + hx, screen.y_mm + hy, screen.z_mm + hz);
+        QPointF label_at = (a + b) * 0.5;
+        if(view_ == TOP)
         {
-            const QPointF a = Project(screen.x_mm - hx, 0.0f, screen.z_mm - hz);
-            const QPointF b = Project(screen.x_mm + hx, 0.0f, screen.z_mm + hz);
             p.drawLine(a, b);
-            label_at = (a + b) * 0.5;
         }
         else
         {
-            const QPointF a = Project(screen.x_mm - hx, screen.y_mm - hy, screen.z_mm - hz);
-            const QPointF b = Project(screen.x_mm + hx, screen.y_mm + hy, screen.z_mm + hz);
             const QRectF box = QRectF(a, b).normalized();
             p.drawRect(box.width() < 2.0 ? box.adjusted(-1, 0, 1, 0) : box);
             label_at = box.center();
@@ -340,7 +349,7 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
         p.drawText(QRectF(label_at.x() - 80, label_at.y() + 2, 160, 16), Qt::AlignHCenter | Qt::AlignTop,
                    QString::fromStdString(screen.name));
     }
-    const QPointF seat = Project(context_.seat_x_mm, context_.seat_y_mm, context_.seat_z_mm);
+    const QPointF seat = ToPixel(context_.seat_x_mm, context_.seat_y_mm, context_.seat_z_mm);
     p.setBrush(muted);
     p.drawEllipse(seat, 4.0, 4.0);
     p.setBrush(Qt::NoBrush);
@@ -354,40 +363,53 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
     QPainterPath path;
     for(size_t i = 0; i < strip_.corners.size(); i++)
     {
-        const QPointF c = ToPixel(strip_.corners[i].a_mm, strip_.corners[i].b_mm);
+        const QPointF c = CornerPixel(strip_.corners[i]);
         i ? path.lineTo(c) : path.moveTo(c);
     }
     p.setPen(QPen(accent, 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.drawPath(path);
 
+    /* Lengths beside each run (the real length, even for a run going into the view). */
+    p.setPen(text);
+    for(size_t i = 0; i + 1 < strip_.corners.size(); i++)
+    {
+        const QPointF c = CornerPixel(strip_.corners[i]);
+        const QPointF n = CornerPixel(strip_.corners[i + 1]);
+        const QPointF dir = n - c;
+        const double len = std::hypot(dir.x(), dir.y());
+        if(len > 30.0)
+        {
+            const QPointF normal(-dir.y() / len, dir.x() / len);
+            const QPointF mid = (c + n) * 0.5 + normal * 11.0;
+            p.drawText(QRectF(mid.x() - 50, mid.y() - 8, 100, 16), Qt::AlignCenter,
+                       tr("%1 mm").arg(SetupWizardStripSpan(strip_.corners[i], strip_.corners[i + 1]), 0, 'f', 0));
+        }
+    }
+
+    /* Corners: the chosen one last so it sits on top of any behind it. */
     const std::vector<int> leds = SetupWizardStripCornerLeds(strip_, led_count_);
+    std::vector<size_t> order;
     for(size_t i = 0; i < strip_.corners.size(); i++)
     {
-        const SetupWizardStripCorner& corner = strip_.corners[i];
-        const QPointF c = ToPixel(corner.a_mm, corner.b_mm);
-        if(i + 1 < strip_.corners.size())
+        if((int)i != selected_)
         {
-            const SetupWizardStripCorner& next = strip_.corners[i + 1];
-            const QPointF n = ToPixel(next.a_mm, next.b_mm);
-            const float mm = std::hypot(next.a_mm - corner.a_mm, next.b_mm - corner.b_mm);
-            QPointF dir = n - c;
-            const double len = std::hypot(dir.x(), dir.y());
-            if(len > 30.0)
-            {
-                const QPointF normal(-dir.y() / len, dir.x() / len);
-                const QPointF mid = (c + n) * 0.5 + normal * 11.0;
-                p.setPen(text);
-                p.drawText(QRectF(mid.x() - 50, mid.y() - 8, 100, 16), Qt::AlignCenter,
-                           tr("%1 mm").arg(mm, 0, 'f', 0));
-            }
+            order.push_back(i);
         }
+    }
+    if(selected_ >= 0 && selected_ < (int)strip_.corners.size())
+    {
+        order.push_back((size_t)selected_);
+    }
+    for(size_t i : order)
+    {
+        const QPointF c = CornerPixel(strip_.corners[i]);
         const bool selected = (int)i == selected_;
         const double r = selected ? 7.0 : 5.0;
         p.setPen(QPen(accent, selected ? 3.0 : 2.0));
         p.setBrush(i == 0 ? accent : pal.color(QPalette::Base));
         p.drawEllipse(c, r, r);
         p.setBrush(Qt::NoBrush);
-        const QString label = i == 0 ? tr("start") : (i < leds.size() ? tr("LED %1").arg(leds[i]) : QString());
+        const QString label = i < leds.size() ? tr("LED %1").arg(leds[i]) : QString();
         p.setPen(selected ? text : muted);
         p.drawText(QRectF(c.x() + 9, c.y() - 20, 90, 16), Qt::AlignLeft | Qt::AlignVCenter, label);
     }
