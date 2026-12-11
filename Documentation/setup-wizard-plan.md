@@ -445,9 +445,13 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      10 mm). Floor to wall to ceiling in one strip. Run lengths sit on the drawing.
    - Point rows: Start / Bend n / End (click to choose), its LED, arrows for a bend. The
      chosen point has wall rows to the exact mm and "Light its LED".
-   - Still to do: the drawing saved in the strip's custom controller file, the Strips page
-     reopening the strip controllers already made, and Finish updating that controller
-     instead of making a second one.
+   - Reopening (built 2026-12-11): the drawing is saved in the strip's custom controller file
+     ("wizard_path": room name and corners in room mm, left out of portable presets). The
+     Strips page reopens the strips drawn in this room, and Finish swaps that controller in
+     place (same scene entry) instead of making a second one. Editing it in the Custom
+     Controller creator drops the drawing, so the wizard then treats it as an ordinary custom
+     controller. Reverse LEDs reverses the saved drawing too. Removing a reopened strip only
+     takes it off the page; the controller stays.
 
 ## Later: measuring tools
 

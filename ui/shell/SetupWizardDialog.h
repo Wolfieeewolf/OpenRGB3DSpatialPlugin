@@ -103,6 +103,7 @@ struct SetupWizardStripCorner
 struct SetupWizardStrip
 {
     int         zone = -1;       /* index into SetupWizardState::zones */
+    int         custom_idx = -1; /* custom controller it was made as (reopened): updated, not added */
     std::string name;
     std::vector<SetupWizardStripCorner> corners;
 };

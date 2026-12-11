@@ -83,6 +83,12 @@ public:
 
     int GetLedsPerCluster() const { return leds_per_cluster; }
 
+    /** Setup wizard strip drawing this controller was made from (room name and corners in room
+        mm), so the wizard can reopen it. JSON "wizard_path", optional; null when the controller
+        was not made by the wizard or was edited since. Left out of portable presets. */
+    const json& GetWizardPath() const { return wizard_path; }
+    void SetWizardPath(json path) { wizard_path = std::move(path); }
+
     std::vector<LEDPosition3D> GenerateLEDPositions(float grid_scale_mm = 10.0f);
 
     bool RebindControllerPointers(std::vector<RGBControllerInterface*>& controllers);
@@ -129,6 +135,7 @@ private:
     std::vector<CustomControllerLightBlocker> light_blockers;
     int leds_per_cluster = 1;
     float light_output_lm = 0.0f;
+    json wizard_path;
 };
 
 #endif

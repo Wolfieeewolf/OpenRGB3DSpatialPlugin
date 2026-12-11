@@ -440,13 +440,44 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         }
     }
 
-    /* Custom controllers: moved and turned as a whole, their layout kept. */
+    /* Custom controllers: strips drawn in this room before reopen on the Strips page; the rest
+       are moved and turned as a whole, their layout kept. */
     for(int i = 0; i < (int)virtual_controllers.size() && !start.devices_only; i++)
     {
         VirtualController3D* vc = virtual_controllers[i].get();
         if(!vc || vc->GetMappings().empty())
         {
             continue;
+        }
+        const nlohmann::json& path = vc->GetWizardPath();
+        if(path.is_object() && path.value("room", std::string()) == start.room_name
+           && path.contains("corners") && path["corners"].is_array() && path["corners"].size() >= 2)
+        {
+            const GridLEDMapping& first = vc->GetMappings().front();
+            int zone = -1;
+            for(int z = 0; z < (int)start.zones.size() && zone < 0; z++)
+            {
+                zone = (start.zones[z].controller == first.controller
+                        && start.zones[z].zone_idx == (int)first.zone_idx) ? z : -1;
+            }
+            if(zone >= 0)
+            {
+                SetupWizardStrip strip;
+                strip.zone = zone;
+                strip.custom_idx = i;
+                strip.name = vc->GetName();
+                for(const nlohmann::json& c : path["corners"])
+                {
+                    SetupWizardStripCorner corner;
+                    corner.x_mm = c.value("x", 0.0f);
+                    corner.y_mm = c.value("y", 0.0f);
+                    corner.z_mm = c.value("z", 0.0f);
+                    corner.led = c.value("led", -1);
+                    strip.corners.push_back(corner);
+                }
+                start.strips.push_back(strip);
+                continue;
+            }
         }
         SetupWizardDevice device;
         device.custom_idx = i;
@@ -633,6 +664,22 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
                     CustomControllerMapping::FinalizeMapping(m);
                 }
                 vc->SetMappings(mappings);
+                /* The drawing now starts at the other end. */
+                nlohmann::json path = vc->GetWizardPath();
+                if(path.is_object() && path.contains("corners") && path["corners"].is_array())
+                {
+                    const int last_led = (int)mappings.size() - 1;
+                    nlohmann::json reversed = nlohmann::json::array();
+                    for(auto it = path["corners"].rbegin(); it != path["corners"].rend(); ++it)
+                    {
+                        nlohmann::json corner = *it;
+                        const int led = corner.value("led", -1);
+                        corner["led"] = led >= 0 ? last_led - led : -1;
+                        reversed.push_back(corner);
+                    }
+                    path["corners"] = reversed;
+                    vc->SetWizardPath(path);
+                }
                 ct->led_positions = vc->GenerateLEDPositions(grid_scale_mm);
                 ControllerLayout3D::MarkWorldPositionsDirty(ct);
                 ControllerLayout3D::UpdateWorldPositions(ct);
@@ -1052,14 +1099,17 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
         mappings.push_back(mapping);
     }
 
+    /* A reopened strip updates the custom controller it was made as; a new one gets its own. */
+    const int reopened = (strip.custom_idx >= 0 && strip.custom_idx < (int)virtual_controllers.size()
+                          && virtual_controllers[strip.custom_idx]) ? strip.custom_idx : -1;
     std::string name = strip.name.empty() ? zone_info.name : strip.name;
     const std::string base = name;
     for(int n = 2;; n++)
     {
         bool taken = false;
-        for(const std::unique_ptr<VirtualController3D>& vc : virtual_controllers)
+        for(int i = 0; i < (int)virtual_controllers.size(); i++)
         {
-            taken = taken || (vc && vc->GetName() == name);
+            taken = taken || (i != reopened && virtual_controllers[i] && virtual_controllers[i]->GetName() == name);
         }
         if(!taken)
         {
@@ -1068,29 +1118,75 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
         name = base + " " + std::to_string(n);
     }
 
+    /* The drawing goes in the controller's file so the wizard can reopen it in this room. */
+    nlohmann::json path;
+    path["room"] = CurrentRoom();
+    path["corners"] = nlohmann::json::array();
+    for(const SetupWizardStripCorner& corner : strip.corners)
+    {
+        path["corners"].push_back({{"x", corner.x_mm}, {"y", corner.y_mm}, {"z", corner.z_mm}, {"led", corner.led}});
+    }
+
     std::unique_ptr<VirtualController3D> virtual_ctrl =
         std::make_unique<VirtualController3D>(name, w, h, d, mappings, cell, cell, cell);
     virtual_ctrl->SetCategory(VirtualController3D::InferCategoryFromDevice(controller));
     virtual_ctrl->SetBrand(VirtualController3D::InferBrandFromDevice(controller));
     virtual_ctrl->SetModel(VirtualController3D::InferModelFromDevice(controller));
-    const int index = (int)virtual_controllers.size();
-    virtual_controllers.push_back(std::move(virtual_ctrl));
-    virtual_controller_json_files.push_back(std::string());
+    virtual_ctrl->SetWizardPath(path);
+
+    int index = -1;
+    int transform_index = -1;
+    if(reopened >= 0)
+    {
+        /* Swap it in place: the scene entries that showed the old one now show the new one. */
+        const VirtualController3D* old_ptr = virtual_controllers[reopened].get();
+        virtual_controllers[reopened] = std::move(virtual_ctrl);
+        VirtualController3D* new_ptr = virtual_controllers[reopened].get();
+        for(int i = 0; i < (int)controller_transforms.size(); i++)
+        {
+            ControllerTransform* t = controller_transforms[i].get();
+            if(t && t->virtual_controller == old_ptr)
+            {
+                t->virtual_controller = new_ptr;
+                t->led_spacing_mm_x = new_ptr->GetSpacingX();
+                t->led_spacing_mm_y = new_ptr->GetSpacingY();
+                t->led_spacing_mm_z = new_ptr->GetSpacingZ();
+                t->led_positions = new_ptr->GenerateLEDPositions(grid_scale_mm);
+                const int row = TransformIndexToControllerListRow(i);
+                if(row >= 0)
+                {
+                    scene_controllers_.setTextAt(row, QString("[Custom] ") + QString::fromStdString(name));
+                }
+                transform_index = transform_index < 0 ? i : transform_index;
+            }
+        }
+        index = reopened;
+    }
+    else
+    {
+        index = (int)virtual_controllers.size();
+        virtual_controllers.push_back(std::move(virtual_ctrl));
+        virtual_controller_json_files.push_back(std::string());
+    }
     SaveCustomController(static_cast<unsigned int>(index));
     UpdateCustomControllersList();
 
-    const size_t before = controller_transforms.size();
-    if(!AddCustomControllerToScene(index) || controller_transforms.size() == before)
+    if(transform_index < 0)
     {
-        return nullptr;
+        const size_t before = controller_transforms.size();
+        if(!AddCustomControllerToScene(index) || controller_transforms.size() == before)
+        {
+            return nullptr;
+        }
+        transform_index = (int)controller_transforms.size() - 1;
     }
-    ControllerTransform* ct = controller_transforms.back().get();
+    ControllerTransform* ct = controller_transforms[transform_index].get();
     const float scale = static_cast<float>(EffectiveGridScaleMm());
     ct->transform.position = {MMToGridUnits((lo.x + hi.x) * 0.5f, scale), MMToGridUnits((lo.y + hi.y) * 0.5f, scale),
                               MMToGridUnits((lo.z + hi.z) * 0.5f, scale)};
     ct->transform.rotation = {layout == LAYER_Y ? 90.0f : 0.0f, layout == LAYER_X ? 90.0f : 0.0f, 0.0f};
     ControllerLayout3D::MarkWorldPositionsDirty(ct);
     ControllerLayout3D::UpdateWorldPositions(ct);
-    SyncControllerLinkedReferencePoint((int)controller_transforms.size() - 1);
+    SyncControllerLinkedReferencePoint(transform_index);
     return ct;
 }

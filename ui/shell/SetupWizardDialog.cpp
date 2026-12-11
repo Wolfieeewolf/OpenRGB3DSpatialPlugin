@@ -254,6 +254,12 @@ public:
         identify_->setCheckable(true);
         identify_->setToolTip(QObject::tr("Light the strip as a rainbow: red is the first LED"));
         remove_ = new QPushButton(QObject::tr("Remove"), buttons);
+        if(strip.custom_idx >= 0)
+        {
+            setSubtitle(QObject::tr("Drawn before: Finish updates its custom controller"));
+            remove_->setToolTip(QObject::tr("Takes it off this page only: its custom controller stays as it is "
+                                            "(delete that in the Custom Controllers list)"));
+        }
         buttons_h->addWidget(identify_);
         buttons_h->addWidget(remove_);
         setHeaderWidget(buttons);

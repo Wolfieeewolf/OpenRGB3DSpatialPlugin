@@ -592,6 +592,10 @@ json VirtualController3D::ToJson() const
     {
         j["light_output_lm"] = light_output_lm;
     }
+    if(wizard_path.is_object())
+    {
+        j["wizard_path"] = wizard_path;
+    }
 
     return j;
 }
@@ -599,6 +603,7 @@ json VirtualController3D::ToJson() const
 json VirtualController3D::ToPortablePresetJson() const
 {
     json j = ToJson();
+    j.erase("wizard_path"); /* room-specific */
 
     for(json& mapping : j["mappings"])
     {
@@ -853,6 +858,10 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
     if(controller && j.contains("light_output_lm") && j["light_output_lm"].is_number())
     {
         controller->SetLightOutputLm(j["light_output_lm"].get<float>());
+    }
+    if(controller && j.contains("wizard_path") && j["wizard_path"].is_object())
+    {
+        controller->SetWizardPath(j["wizard_path"]);
     }
     return controller;
 }
