@@ -447,6 +447,13 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
    - Device facings are all fixed to the room (back, front, left, right wall; flat up with
      its top edge towards the front wall; flat down; as it is now). Nothing turns towards
      where you sit any more, so moving a device with the sliders never turns it.
+   - Devices in parts (2026-12-12): each device card has "What to place" (the whole device,
+     one zone or one LED, the scene's granularity 0 / 1 / 2) and "Add another part", so a
+     speaker pair can be placed as its left and right zones, each with its own position and
+     facing. The card says what is placed and what is left; zones and LEDs another part
+     already covers can't be picked again, and the whole device can't share a card with
+     parts. Zones and LEDs already in the scene come back as parts. A device placed whole
+     must be removed in the Setup tab before it can be split.
 3. **Strips in 3D with view tabs.** Built 2026-12-11:
    - Corners are room points; tabs From above, Front, Back, Left, Right wall. Clicking adds a
      corner at the last corner's depth; dragging moves it in that view's two axes (snaps to

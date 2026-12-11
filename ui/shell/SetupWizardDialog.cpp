@@ -32,6 +32,7 @@
 #include <QSplitter>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QStandardItemModel>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -1101,22 +1102,93 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     return scroll;
 }
 
-QWidget* SetupWizardDialog::BuildDevicesPage()
+std::vector<LEDPosition3D> SetupWizardPartLeds(RGBControllerInterface* controller, const std::vector<LEDPosition3D>& all_leds,
+                                               int part, int item)
 {
-    QScrollArea* scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    QWidget* page = new QWidget(scroll);
-    QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Tick the devices to place. Identify lights one device with a slow rainbow from its "
-                            "first LED to its last, everything else dark, so you know which one you are measuring. "
-                            "Measure to the middle of the device. Each device keeps its own LED layout unless you pick another "
-                            "shape; custom controllers are moved as a whole. LED strips are drawn on the next page."), page));
-    for(size_t i = 0; i < state_.devices.size(); i++)
+    if(!controller || part == SetupWizardDevice::WHOLE)
     {
-        const SetupWizardDevice& device = state_.devices[i];
-        DeviceUi ui;
-        PluginCard* card = new PluginCard(page);
+        return all_leds;
+    }
+    std::vector<LEDPosition3D> leds;
+    for(const LEDPosition3D& led : all_leds)
+    {
+        if(part == SetupWizardDevice::ZONE ? (int)led.zone_idx == item
+                                           : (led.zone_idx < controller->GetZoneCount()
+                                              && (int)(controller->GetZoneStartIndex(led.zone_idx) + led.led_idx) == item))
+        {
+            leds.push_back(led);
+        }
+    }
+    return leds;
+}
+
+std::string SetupWizardPartName(const SetupWizardDevice& device)
+{
+    RGBControllerInterface* c = device.controller;
+    if(!c || device.part == SetupWizardDevice::WHOLE)
+    {
+        return std::string();
+    }
+    if(device.part == SetupWizardDevice::ZONE)
+    {
+        return device.item >= 0 && device.item < (int)c->GetZoneCount() ? c->GetZoneName(device.item) : std::string();
+    }
+    const std::string led = device.item >= 0 && device.item < (int)c->GetLEDCount() ? c->GetLEDName(device.item)
+                                                                                    : std::string();
+    return QObject::tr("LED %1").arg(device.item + 1).toStdString() + (led.empty() ? std::string() : ": " + led);
+}
+
+namespace
+{
+/* Global LED range of a zone. */
+void ZoneLeds(RGBControllerInterface* c, int zone, unsigned int* first, unsigned int* count)
+{
+    *first = 0;
+    *count = 0;
+    if(c && zone >= 0 && zone < (int)c->GetZoneCount())
+    {
+        *first = c->GetZoneStartIndex(zone);
+        *count = c->GetZoneLEDsCount(zone);
+    }
+}
+}
+
+bool SetupWizardDialog::PartCovers(size_t index, unsigned int led) const
+{
+    const DeviceUi& ui = device_ui_[index];
+    RGBControllerInterface* c = state_.devices[index].controller;
+    const int part = ui.part ? ui.part->currentData().toInt() : SetupWizardDevice::WHOLE;
+    const int item = ui.item ? ui.item->currentData().toInt() : 0;
+    if(part == SetupWizardDevice::WHOLE)
+    {
+        return true;
+    }
+    if(part == SetupWizardDevice::ZONE)
+    {
+        unsigned int first = 0;
+        unsigned int count = 0;
+        ZoneLeds(c, item, &first, &count);
+        return led >= first && led < first + count;
+    }
+    return (int)led == item;
+}
+
+void SetupWizardDialog::AddDevicePart(size_t index)
+{
+    const SetupWizardDevice& device = state_.devices[index];
+    RGBControllerInterface* controller = device.controller;
+    int card_idx = -1;
+    for(int c = 0; c < (int)device_cards_.size() && device.ctrl_idx >= 0; c++)
+    {
+        card_idx = device_cards_[c].ctrl_idx == device.ctrl_idx ? c : card_idx;
+    }
+    if(card_idx < 0)
+    {
+        /* The device's card: its name, Identify for the whole device, Place, then its parts. */
+        DeviceCardUi made;
+        made.ctrl_idx = device.ctrl_idx;
+        PluginCard* card = new PluginCard(devices_page_layout_->parentWidget());
+        made.card = card;
         card->setTitle(QString::fromStdString(device.name));
         QString subtitle = device.custom_idx >= 0 ? tr("Custom controller, %1 LEDs").arg(device.led_count)
                                                   : tr("%1 LEDs").arg(device.led_count);
@@ -1133,94 +1205,463 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
         QWidget* header = new QWidget(card);
         QHBoxLayout* top = new QHBoxLayout(header);
         top->setContentsMargins(0, 0, 0, 0);
-        ui.identify = new QPushButton(tr("Identify"), header);
-        ui.identify->setCheckable(true);
-        ui.identify->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
-        ui.use = new QCheckBox(tr("Place"), header);
-        ui.use->setChecked(device.use);
-        ui.use->setEnabled(device.in_custom.empty());
-        top->addWidget(ui.identify);
-        top->addWidget(ui.use);
+        QPushButton* identify = new QPushButton(tr("Identify"), header);
+        identify->setCheckable(true);
+        identify->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
+        identify->setToolTip(tr("Light the whole device"));
+        made.use = new QCheckBox(tr("Place"), header);
+        made.use->setChecked(device.use);
+        made.use->setEnabled(device.in_custom.empty());
+        top->addWidget(identify);
+        top->addWidget(made.use);
         card->setHeaderWidget(header);
+        made.parts = new QVBoxLayout();
+        made.parts->setContentsMargins(0, 0, 0, 0);
+        card->body()->addLayout(made.parts);
+        QWidget* footer = new QWidget(card);
+        QHBoxLayout* foot = new QHBoxLayout(footer);
+        foot->setContentsMargins(0, 0, 0, 0);
+        made.status = new QLabel(footer);
+        made.status->setWordWrap(true);
+        made.add = new QPushButton(tr("Add another part"), footer);
+        made.add->setToolTip(tr("Place another zone or LED of this device somewhere else, with its own position"));
+        foot->addWidget(made.status, 1);
+        foot->addWidget(made.add, 0, Qt::AlignTop);
+        card->body()->addWidget(footer);
+        const bool splittable = controller && device.custom_idx < 0
+                                && (controller->GetZoneCount() > 1 || controller->GetLEDCount() > 1);
+        footer->setVisible(splittable);
+        devices_page_layout_->addWidget(card);
+        device_cards_.push_back(made);
+        card_idx = (int)device_cards_.size() - 1;
 
-        PluginCardSection* shape = new PluginCardSection(tr("Shape"), card);
-        card->body()->addWidget(shape);
-        ui.shape = new QComboBox(card);
-        ui.shape->addItem(device.placed ? tr("Its own layout (as it is in the scene now)")
-                                        : tr("Its own layout (OpenRGB's zones: lines, rings, matrix maps)"));
-        ui.shape->addItem(tr("Point (all LEDs in one spot: mouse, bulb, small light)"));
-        if(device.matrix_cols > 0)
-        {
-            ui.shape->addItem(tr("Grid (%1 x %2, keyboard or panel)").arg(device.matrix_cols).arg(device.matrix_rows));
-        }
-        ui.shape->setCurrentIndex(std::min(device.shape, ui.shape->count() - 1));
-        shape->body()->addWidget(CaptionRow(tr("Shape"), ui.shape, shape));
-        shape->setVisible(device.custom_idx < 0);
-
-        ui.grid_size = new QWidget(shape);
-        QVBoxLayout* size = new QVBoxLayout(ui.grid_size);
-        size->setContentsMargins(0, 0, 0, 0);
-        EffectDoubleSliderRow* width = MmRow(ui.grid_size, tr("Grid width"), 0.0, 3000.0, device.width_mm);
-        EffectDoubleSliderRow* height = MmRow(ui.grid_size, tr("Grid height"), 0.0, 3000.0, device.height_mm);
-        ui.width = width->spinBox();
-        ui.height = height->spinBox();
-        size->addWidget(width);
-        size->addWidget(height);
-        ui.grid_size->setToolTip(tr("First LED column to last, and first row to last"));
-        shape->body()->addWidget(ui.grid_size);
-
-        PluginCardSection* where = new PluginCardSection(tr("Where it is"), card);
-        where->addHelp(tr("Measure to the middle of the device."));
-        card->body()->addWidget(where);
-        ui.side = MakeWallRow(0, where);
-        ui.depth = MakeWallRow(2, where);
-        ui.up = MakeWallRow(1, where);
-        ui.side->SetPosition(device.x_mm, state_.width_mm);
-        ui.depth->SetPosition(device.z_mm, state_.depth_mm);
-        ui.up->SetPosition(device.y_mm, state_.height_mm);
-        AddWallRows(where->body(), ui.side, ui.depth, ui.up);
-
-        ui.facing = new QComboBox(card);
-        ui.facing->addItems({tr("Standing, facing the back wall"),
-                             tr("Standing, facing the front wall"), tr("Standing, facing the left wall"),
-                             tr("Standing, facing the right wall"),
-                             tr("Lying flat, facing up (top edge towards the front wall)"),
-                             tr("Lying flat, facing down")});
-        if(device.placed)
-        {
-            ui.facing->addItem(tr("Turned as it is now"));
-        }
-        ui.facing->setCurrentIndex(device.facing);
-        where->body()->addWidget(CaptionRow(tr("Facing"), ui.facing, where));
-        v->addWidget(card);
-        auto enable = [shape, where](bool on) {
-            shape->setEnabled(on);
-            where->setEnabled(on);
-        };
-        enable(device.use);
-        connect(ui.use, &QCheckBox::toggled, this, enable);
-
-        auto changed = [this]() { UpdateSketch(); };
-        QWidget* grid_size = ui.grid_size;
-        grid_size->setVisible(ui.shape->currentIndex() == SetupWizardDevice::GRID);
-        connect(ui.shape, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, grid_size](int index) {
-            grid_size->setVisible(index == SetupWizardDevice::GRID);
-            UpdateSketch();
-        });
-        connect(ui.use, &QCheckBox::toggled, this, changed);
-        connect(ui.facing, QOverload<int>::of(&QComboBox::currentIndexChanged), this, changed);
-        connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
-        connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
-        for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
-        {
-            row->OnChange(this, changed);
-        }
         const int ctrl_idx = device.ctrl_idx;
-        QPushButton* identify = ui.identify;
         connect(identify, &QPushButton::toggled, this, [this, identify, ctrl_idx](bool on) {
             Light(identify, on, ctrl_idx, -1, -1);
         });
-        device_ui_.push_back(ui);
+        connect(made.use, &QCheckBox::toggled, this, [this, card_idx](bool on) {
+            for(size_t u : device_cards_[card_idx].uis)
+            {
+                device_ui_[u].box->setEnabled(on);
+            }
+            RefreshDeviceCard(card_idx);
+            UpdateSketch();
+        });
+        connect(made.add, &QPushButton::clicked, this, [this, card_idx]() {
+            const DeviceCardUi& c = device_cards_[card_idx];
+            RGBControllerInterface* ctrl = state_.devices[c.uis.front()].controller;
+            if(!ctrl)
+            {
+                return;
+            }
+            auto covered = [this, &c](unsigned int led) {
+                for(size_t u : c.uis)
+                {
+                    if(!device_ui_[u].removed && PartCovers(u, led))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            /* The next part: the first zone with nothing placed, else the first LED left. */
+            int part = -1;
+            int item = 0;
+            for(unsigned int z = 0; z < ctrl->GetZoneCount() && part < 0 && ctrl->GetZoneCount() > 1; z++)
+            {
+                unsigned int first = 0;
+                unsigned int count = 0;
+                ZoneLeds(ctrl, (int)z, &first, &count);
+                bool any = count == 0;
+                for(unsigned int l = first; l < first + count && !any; l++)
+                {
+                    any = covered(l);
+                }
+                if(!any)
+                {
+                    part = SetupWizardDevice::ZONE;
+                    item = (int)z;
+                }
+            }
+            for(unsigned int l = 0; l < ctrl->GetLEDCount() && part < 0; l++)
+            {
+                if(!covered(l))
+                {
+                    part = SetupWizardDevice::ONE_LED;
+                    item = (int)l;
+                }
+            }
+            if(part < 0)
+            {
+                return;
+            }
+            SetupWizardDevice added = state_.devices[c.uis.front()];
+            added.placed = false;
+            added.use = true;
+            added.part = part;
+            added.item = item;
+            added.shape = SetupWizardDevice::OWN_LAYOUT;
+            if(added.facing == SetupWizardDevice::KEEP_TURN)
+            {
+                added.facing = SetupWizardDevice::FACE_BACK_WALL;
+            }
+            const SetupWizardState now = Result();
+            const SetupWizardDevice& from = now.devices[c.uis.back()];
+            added.x_mm = from.x_mm;
+            added.y_mm = from.y_mm;
+            added.z_mm = from.z_mm;
+            state_.devices.push_back(added);
+            AddDevicePart(state_.devices.size() - 1);
+            RefreshDeviceCard(card_idx);
+            UpdateSketch();
+        });
+    }
+    DeviceCardUi& card_ui = device_cards_[card_idx];
+    PluginCard* card = card_ui.card;
+    const bool first_part = card_ui.uis.empty();
+
+    DeviceUi ui;
+    ui.card = card_idx;
+    ui.use = card_ui.use;
+    ui.box = new QWidget(card);
+    QVBoxLayout* box = new QVBoxLayout(ui.box);
+    box->setContentsMargins(0, 0, 0, 0);
+    ui.box->setEnabled(card_ui.use->isChecked());
+
+    /* What to place: the whole device, one zone or one LED. */
+    ui.part_tile = new PluginCardSection(tr("What to place"), ui.box);
+    box->addWidget(ui.part_tile);
+    ui.part = new QComboBox(ui.part_tile);
+    ui.part->addItem(tr("The whole device"), (int)SetupWizardDevice::WHOLE);
+    if(controller && controller->GetZoneCount() > 1)
+    {
+        ui.part->addItem(tr("One zone"), (int)SetupWizardDevice::ZONE);
+    }
+    if(controller && controller->GetLEDCount() > 1)
+    {
+        ui.part->addItem(tr("One LED"), (int)SetupWizardDevice::ONE_LED);
+    }
+    ui.part->setCurrentIndex(std::max(0, ui.part->findData(device.part)));
+    ui.item = new QComboBox(ui.part_tile);
+    ui.part_identify = new QPushButton(tr("Identify"), ui.part_tile);
+    ui.part_identify->setCheckable(true);
+    ui.part_identify->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
+    ui.part_identify->setToolTip(tr("Light just this part"));
+    ui.remove = new QPushButton(tr("Remove"), ui.part_tile);
+    ui.remove->setToolTip(tr("Take this part out again"));
+    QWidget* which = new QWidget(ui.part_tile);
+    QHBoxLayout* which_row = new QHBoxLayout(which);
+    which_row->setContentsMargins(0, 0, 0, 0);
+    which_row->addWidget(ui.item, 1);
+    which_row->addWidget(ui.part_identify);
+    which_row->addWidget(ui.remove);
+    ui.part_tile->body()->addWidget(CaptionRow(tr("Place"), ui.part, ui.part_tile));
+    ui.part_tile->body()->addWidget(CaptionRow(tr("Which"), which, ui.part_tile));
+    ui.part_tile->setVisible(device.custom_idx < 0 && ui.part->count() > 1);
+    /* A part already in the scene stays that part; it is only moved and turned. */
+    ui.part->setEnabled(!device.placed);
+    ui.item->setEnabled(!device.placed);
+
+    ui.shape_tile = new PluginCardSection(tr("Shape"), ui.box);
+    box->addWidget(ui.shape_tile);
+    ui.shape = new QComboBox(ui.shape_tile);
+    ui.shape->addItem(device.placed ? tr("Its own layout (as it is in the scene now)")
+                                    : tr("Its own layout (OpenRGB's zones: lines, rings, matrix maps)"));
+    ui.shape->addItem(tr("Point (all LEDs in one spot: mouse, bulb, small light)"));
+    if(device.matrix_cols > 0)
+    {
+        ui.shape->addItem(tr("Grid (%1 x %2, keyboard or panel)").arg(device.matrix_cols).arg(device.matrix_rows));
+    }
+    ui.shape->setCurrentIndex(std::min(device.shape, ui.shape->count() - 1));
+    ui.shape_tile->body()->addWidget(CaptionRow(tr("Shape"), ui.shape, ui.shape_tile));
+
+    ui.grid_size = new QWidget(ui.shape_tile);
+    QVBoxLayout* size = new QVBoxLayout(ui.grid_size);
+    size->setContentsMargins(0, 0, 0, 0);
+    EffectDoubleSliderRow* width = MmRow(ui.grid_size, tr("Grid width"), 0.0, 3000.0, device.width_mm);
+    EffectDoubleSliderRow* height = MmRow(ui.grid_size, tr("Grid height"), 0.0, 3000.0, device.height_mm);
+    ui.width = width->spinBox();
+    ui.height = height->spinBox();
+    size->addWidget(width);
+    size->addWidget(height);
+    ui.grid_size->setToolTip(tr("First LED column to last, and first row to last"));
+    ui.shape_tile->body()->addWidget(ui.grid_size);
+
+    PluginCardSection* where = new PluginCardSection(tr("Where it is"), ui.box);
+    where->addHelp(tr("Measure to the middle of the device, or of the part you are placing."));
+    box->addWidget(where);
+    ui.side = MakeWallRow(0, where);
+    ui.depth = MakeWallRow(2, where);
+    ui.up = MakeWallRow(1, where);
+    ui.side->SetPosition(device.x_mm, state_.width_mm);
+    ui.depth->SetPosition(device.z_mm, state_.depth_mm);
+    ui.up->SetPosition(device.y_mm, state_.height_mm);
+    AddWallRows(where->body(), ui.side, ui.depth, ui.up);
+
+    ui.facing = new QComboBox(where);
+    ui.facing->addItems({tr("Standing, facing the back wall"),
+                         tr("Standing, facing the front wall"), tr("Standing, facing the left wall"),
+                         tr("Standing, facing the right wall"),
+                         tr("Lying flat, facing up (top edge towards the front wall)"),
+                         tr("Lying flat, facing down")});
+    if(device.placed)
+    {
+        ui.facing->addItem(tr("Turned as it is now"));
+    }
+    ui.facing->setCurrentIndex(device.facing);
+    where->body()->addWidget(CaptionRow(tr("Facing"), ui.facing, where));
+    card_ui.parts->addWidget(ui.box);
+    (void)first_part;
+
+    const size_t index_ui = device_ui_.size();
+    auto fill_items = [this, index_ui, controller]() {
+        DeviceUi& u = device_ui_[index_ui];
+        const int part = u.part->currentData().toInt();
+        const int keep = u.item->currentData().isValid() ? u.item->currentData().toInt() : state_.devices[index_ui].item;
+        QSignalBlocker block(u.item);
+        u.item->clear();
+        if(!controller || part == SetupWizardDevice::WHOLE)
+        {
+            u.item->addItem(tr("All %1 LEDs").arg(controller ? controller->GetLEDCount() : 0), 0);
+        }
+        else if(part == SetupWizardDevice::ZONE)
+        {
+            for(unsigned int z = 0; z < controller->GetZoneCount(); z++)
+            {
+                u.item->addItem(tr("%1 (%2 LEDs)").arg(QString::fromStdString(controller->GetZoneName(z)))
+                                    .arg(controller->GetZoneLEDsCount(z)), (int)z);
+            }
+        }
+        else
+        {
+            for(unsigned int l = 0; l < controller->GetLEDCount(); l++)
+            {
+                const QString name = QString::fromStdString(controller->GetLEDName(l));
+                u.item->addItem(name.isEmpty() ? tr("LED %1").arg(l + 1) : tr("LED %1: %2").arg(l + 1).arg(name), (int)l);
+            }
+        }
+        const int at = u.item->findData(keep);
+        u.item->setCurrentIndex(std::max(0, at));
+    };
+    device_ui_.push_back(ui);
+    card_ui.uis.push_back(index_ui);
+    fill_items();
+
+    auto changed = [this]() { UpdateSketch(); };
+    QWidget* grid_size = ui.grid_size;
+    grid_size->setVisible(ui.shape->currentIndex() == SetupWizardDevice::GRID);
+    connect(ui.shape, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, grid_size](int index) {
+        grid_size->setVisible(index == SetupWizardDevice::GRID);
+        UpdateSketch();
+    });
+    connect(ui.part, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, fill_items, card_idx, index_ui]() {
+        fill_items();
+        /* Start on something nothing else covers. */
+        DeviceUi& u = device_ui_[index_ui];
+        if(QStandardItemModel* model = qobject_cast<QStandardItemModel*>(u.item->model()))
+        {
+            RefreshDeviceCard(card_idx);
+            for(int r = 0; r < u.item->count(); r++)
+            {
+                if(model->item(r) && model->item(r)->isEnabled())
+                {
+                    u.item->setCurrentIndex(r);
+                    break;
+                }
+            }
+        }
+        RefreshDeviceCard(card_idx);
+        UpdateSketch();
+    });
+    connect(ui.item, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, card_idx, index_ui]() {
+        DeviceUi& u = device_ui_[index_ui];
+        if(u.part_identify->isChecked())
+        {
+            u.part_identify->setChecked(false);
+        }
+        RefreshDeviceCard(card_idx);
+        UpdateSketch();
+    });
+    const int ctrl_idx = device.ctrl_idx;
+    QPushButton* part_identify = ui.part_identify;
+    connect(part_identify, &QPushButton::toggled, this, [this, part_identify, ctrl_idx, index_ui](bool on) {
+        const DeviceUi& u = device_ui_[index_ui];
+        const int part = u.part->currentData().toInt();
+        const int item = u.item->currentData().toInt();
+        Light(part_identify, on, ctrl_idx, part == SetupWizardDevice::ZONE ? item : -1,
+              part == SetupWizardDevice::ONE_LED ? item : -1);
+    });
+    connect(ui.remove, &QPushButton::clicked, this, [this, card_idx, index_ui]() {
+        DeviceUi& u = device_ui_[index_ui];
+        if(light_owner_ && u.box->isAncestorOf(light_owner_))
+        {
+            Light(light_owner_, false, -1, -1, -1);
+        }
+        u.removed = true;
+        u.box->hide();
+        RefreshDeviceCard(card_idx);
+        UpdateSketch();
+    });
+    connect(ui.facing, QOverload<int>::of(&QComboBox::currentIndexChanged), this, changed);
+    connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
+    connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
+    for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
+    {
+        row->OnChange(this, changed);
+    }
+}
+
+void SetupWizardDialog::RefreshDeviceCard(int card_idx)
+{
+    if(card_idx < 0 || card_idx >= (int)device_cards_.size())
+    {
+        return;
+    }
+    const DeviceCardUi& card = device_cards_[card_idx];
+    RGBControllerInterface* c = state_.devices[card.uis.front()].controller;
+    std::vector<size_t> live;
+    for(size_t u : card.uis)
+    {
+        if(!device_ui_[u].removed)
+        {
+            live.push_back(u);
+        }
+    }
+    auto covered_by_others = [this, &live](size_t self, unsigned int led) {
+        for(size_t u : live)
+        {
+            if(u != self && PartCovers(u, led))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    bool any_whole = false;
+    for(size_t n = 0; n < live.size(); n++)
+    {
+        DeviceUi& u = device_ui_[live[n]];
+        const int part = u.part->currentData().toInt();
+        any_whole = any_whole || part == SetupWizardDevice::WHOLE;
+        u.part_tile->setTitle(live.size() > 1 ? tr("Part %1").arg(n + 1) : tr("What to place"));
+        /* "Which" (the zone or LED, Identify, Remove) is only for a part. */
+        u.item->parentWidget()->parentWidget()->setVisible(part != SetupWizardDevice::WHOLE);
+        u.remove->setVisible(n > 0 && !state_.devices[live[n]].placed);
+        u.shape_tile->setVisible(state_.devices[live[n]].custom_idx < 0 && part != SetupWizardDevice::ONE_LED);
+        /* The whole device can't share the card with other parts; zones and LEDs other parts
+           already place can't be picked again. */
+        if(QStandardItemModel* model = qobject_cast<QStandardItemModel*>(u.part->model()))
+        {
+            const int whole = u.part->findData((int)SetupWizardDevice::WHOLE);
+            if(whole >= 0 && model->item(whole))
+            {
+                model->item(whole)->setEnabled(live.size() == 1);
+            }
+        }
+        QStandardItemModel* items = qobject_cast<QStandardItemModel*>(u.item->model());
+        for(int r = 0; items && c && r < u.item->count(); r++)
+        {
+            const int item = u.item->itemData(r).toInt();
+            bool taken = false;
+            if(part == SetupWizardDevice::ZONE)
+            {
+                unsigned int first = 0;
+                unsigned int count = 0;
+                ZoneLeds(c, item, &first, &count);
+                for(unsigned int l = first; l < first + count && !taken; l++)
+                {
+                    taken = covered_by_others(live[n], l);
+                }
+            }
+            else if(part == SetupWizardDevice::ONE_LED)
+            {
+                taken = covered_by_others(live[n], (unsigned int)item);
+            }
+            if(items->item(r))
+            {
+                items->item(r)->setEnabled(!taken);
+            }
+        }
+    }
+
+    /* What is placed and what is left. */
+    if(!c || !card.status->parentWidget()->isVisibleTo(card.card))
+    {
+        return;
+    }
+    const unsigned int total = c->GetLEDCount();
+    unsigned int placed = 0;
+    for(unsigned int l = 0; l < total; l++)
+    {
+        placed += covered_by_others((size_t)-1, l) ? 1 : 0;
+    }
+    QStringList left;
+    unsigned int left_leds = 0;
+    for(unsigned int z = 0; z < c->GetZoneCount(); z++)
+    {
+        unsigned int first = 0;
+        unsigned int count = 0;
+        ZoneLeds(c, (int)z, &first, &count);
+        unsigned int open = 0;
+        for(unsigned int l = first; l < first + count; l++)
+        {
+            open += covered_by_others((size_t)-1, l) ? 0 : 1;
+        }
+        if(open == count && count > 0)
+        {
+            left << QString::fromStdString(c->GetZoneName(z));
+        }
+        else if(open > 0)
+        {
+            left_leds += open;
+        }
+    }
+    if(left_leds > 0)
+    {
+        left << tr("%n more LED(s)", "", (int)left_leds);
+    }
+    QString status;
+    if(!card.use->isChecked())
+    {
+        status = tr("Not placed.");
+    }
+    else if(placed >= total)
+    {
+        status = any_whole ? tr("Placed as one piece.") : tr("Every part is placed.");
+    }
+    else
+    {
+        status = tr("%1 of %2 LEDs placed. Still to place: %3.").arg(placed).arg(total).arg(left.join(QStringLiteral(", ")));
+    }
+    if(any_whole && card.use->isChecked() && state_.devices[card.uis.front()].placed)
+    {
+        status += QStringLiteral(" ") + tr("To place it in parts, remove it from the scene in the Setup tab first.");
+    }
+    card.status->setText(status);
+    card.add->setEnabled(card.use->isChecked() && !any_whole && placed < total);
+}
+
+QWidget* SetupWizardDialog::BuildDevicesPage()
+{
+    QScrollArea* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    QWidget* page = new QWidget(scroll);
+    QVBoxLayout* v = new QVBoxLayout(page);
+    v->addWidget(Wrapped(tr("Tick the devices to place. Identify lights one device with a slow rainbow from its "
+                            "first LED to its last, everything else dark, so you know which one you are measuring. "
+                            "Measure to the middle of the device. Each device keeps its own LED layout unless you pick another "
+                            "shape; custom controllers are moved as a whole. A device made of separate pieces (a pair "
+                            "of speakers, a case and its fans) can be placed a zone or an LED at a time: pick what to "
+                            "place, then Add another part for the rest. LED strips are drawn on the next page."), page));
+    devices_page_layout_ = v;
+    for(size_t i = 0; i < state_.devices.size(); i++)
+    {
+        AddDevicePart(i);
+    }
+    for(int c = 0; c < (int)device_cards_.size(); c++)
+    {
+        RefreshDeviceCard(c);
     }
     if(state_.devices.empty())
     {
@@ -1412,9 +1853,11 @@ void SetupWizardDialog::UpdateSketch()
         const float sy = grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f) : 0.01f;
         const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT || device.custom_idx >= 0;
         add_item(device.controller,
-                 own ? device.layout
-                     : ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(device.controller, 10, 10, sx, sy,
-                                                                               grid ? 10.0f : 0.01f, scale),
+                 SetupWizardPartLeds(device.controller,
+                                     own ? device.layout
+                                         : ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
+                                               device.controller, 10, 10, sx, sy, grid ? 10.0f : 0.01f, scale),
+                                     device.part, device.item),
                  units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
     }
     for(const SetupWizardStrip& strip : r.strips)
@@ -1473,8 +1916,11 @@ void SetupWizardDialog::RefreshSummary()
     {
         if(device.use)
         {
+            const std::string part = SetupWizardPartName(device);
             text += QStringLiteral("\n") + tr("%1: %2 from the left wall, %3 from the front wall, %4 up")
-                                               .arg(QString::fromStdString(device.name), SetupWizardLengthText(device.x_mm),
+                                               .arg(QString::fromStdString(part.empty() ? device.name
+                                                                                        : device.name + " - " + part),
+                                                    SetupWizardLengthText(device.x_mm),
                                                     SetupWizardLengthText(device.z_mm), SetupWizardLengthText(device.y_mm));
         }
     }
@@ -1534,7 +1980,9 @@ SetupWizardState SetupWizardDialog::Result() const
     {
         const DeviceUi& ui = device_ui_[i];
         SetupWizardDevice& device = r.devices[i];
-        device.use = ui.use->isChecked() && device.in_custom.empty();
+        device.use = ui.use->isChecked() && !ui.removed && device.in_custom.empty();
+        device.part = device.custom_idx >= 0 ? (int)SetupWizardDevice::WHOLE : ui.part->currentData().toInt();
+        device.item = device.part == SetupWizardDevice::WHOLE ? 0 : ui.item->currentData().toInt();
         device.shape = device.custom_idx >= 0 ? SetupWizardDevice::OWN_LAYOUT : ui.shape->currentIndex();
         device.facing = ui.facing->currentIndex();
         device.width_mm = static_cast<float>(ui.width->value());

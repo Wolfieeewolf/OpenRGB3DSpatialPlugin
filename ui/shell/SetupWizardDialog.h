@@ -56,8 +56,15 @@ struct SetupWizardDevice
     enum Facing { FACE_BACK_WALL = 0, FACE_FRONT_WALL, FACE_LEFT_WALL, FACE_RIGHT_WALL,
                   FLAT_UP, FLAT_DOWN, KEEP_TURN };
 
+    /* What is placed: the whole device, one zone or one LED (the scene's granularity numbers).
+       A device can be placed in several parts (a speaker pair: left zone, right zone), one
+       entry per part, all with the same ctrl_idx. */
+    enum Part { WHOLE = 0, ZONE = 1, ONE_LED = 2 };
+
     bool        use = false;
     bool        placed = false;     /* already in the scene: moved, not added again */
+    int         part = WHOLE;
+    int         item = 0;           /* zone index for ZONE, device LED index for ONE_LED */
     int         ctrl_idx = -1;      /* index in OpenRGB's device list; -1 for a custom controller */
     int         custom_idx = -1;    /* index in the custom controller list */
     RGBControllerInterface* controller = nullptr; /* for the 3D view */
@@ -78,6 +85,12 @@ struct SetupWizardDevice
     float       rot_y = 0.0f;
     float       rot_z = 0.0f;
 };
+
+/* The LEDs of all_leds (a whole-device layout) that belong to the device's part. */
+std::vector<LEDPosition3D> SetupWizardPartLeds(RGBControllerInterface* controller, const std::vector<LEDPosition3D>& all_leds,
+                                               int part, int item);
+/* "Left speaker", "LED 3: Logo"; empty for the whole device. */
+std::string SetupWizardPartName(const SetupWizardDevice& device);
 
 /* An OpenRGB zone the wizard can lay out as a strip. */
 struct SetupWizardZone
@@ -247,6 +260,15 @@ private:
 
     struct DeviceUi
     {
+        int                card = -1;       /* index in device_cards_ */
+        bool               removed = false; /* an added part taken out again */
+        QWidget*           box = nullptr;   /* this part's tiles */
+        QComboBox*         part = nullptr;
+        QComboBox*         item = nullptr;
+        class QPushButton* part_identify = nullptr;
+        class QPushButton* remove = nullptr;
+        class PluginCardSection* part_tile = nullptr;
+        class PluginCardSection* shape_tile = nullptr;
         class QCheckBox*   use = nullptr;
         class QPushButton* identify = nullptr;
         QComboBox*         shape = nullptr;
@@ -259,6 +281,22 @@ private:
         WallDistanceRow*   up = nullptr;
     };
     std::vector<DeviceUi> device_ui_;
+    /* One card per device; its parts each have a DeviceUi. */
+    struct DeviceCardUi
+    {
+        class PluginCard*  card = nullptr;
+        class QCheckBox*   use = nullptr;
+        QLabel*            status = nullptr;
+        class QPushButton* add = nullptr;
+        class QVBoxLayout* parts = nullptr;
+        int                ctrl_idx = -1;
+        std::vector<size_t> uis;
+    };
+    std::vector<DeviceCardUi> device_cards_;
+    class QVBoxLayout* devices_page_layout_ = nullptr;
+    void AddDevicePart(size_t index);
+    void RefreshDeviceCard(int card);
+    bool PartCovers(size_t ui, unsigned int led) const;
     std::vector<class StripEditor*> strip_editors_;
     class QVBoxLayout* strips_layout_ = nullptr;
     std::function<void(int, int, int)> light_;
