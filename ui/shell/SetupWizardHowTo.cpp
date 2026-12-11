@@ -742,7 +742,7 @@ private:
             Measure(p, middle, QPointF(70, cy), grow, tr("to the wall"), 1100, QPointF(-20, -20));
             return {phase, 4, tr("Middle of the picture to the nearer side wall")};
         case 1:
-            Measure(p, middle, QPointF(cx, kFloor), grow, tr("up from the floor"), 1120, QPointF(86, 0));
+            Measure(p, middle, QPointF(cx, kFloor), grow, tr("up from the floor"), 1100, QPointF(86, 0));
             return {phase, 4, tr("Middle of the picture up from the floor")};
         case 2:
             Measure(p, QPointF(picture.left(), picture.top() - 20), QPointF(picture.right(), picture.top() - 20), grow,
@@ -1071,18 +1071,18 @@ private:
             return {0, 2, tr("Click the start (its first LED), each bend, then the end")};
         }
 
-        /* A lit LED stepping back onto the first bend, LED 12 to 15. */
+        /* A lit LED stepping up the left side onto the first bend, LED 12 to 15. */
         const float t = Ease((cycle - kPhaseS) / (kPhaseS * 0.7f));
-        const QPointF lit = Along(corners[1], corners[2], 0.12f - 0.12f * t);
+        const QPointF lit = Along(corners[0], corners[1], 0.7f + 0.3f * t);
         Pool(p, lit, 40, QColor(255, 255, 255, 64));
         p.setPen(QPen(Plastic(0.3f), 1.0));
         p.setBrush(QColor(Qt::white));
         p.drawEllipse(lit, 5.0, 5.0);
-        Pill(p, lit + QPointF(30, 26), tr("LED %1").arg(12 + (int)std::lround(t * 3.0f)));
+        Pill(p, lit + QPointF(-50, 18), tr("LED %1").arg(12 + (int)std::lround(t * 3.0f)));
         for(int i = 0; i < 2; i++)
         {
             /* The arrow being pressed stays lit while the LED moves; it never flashes. */
-            const bool pressed = i == 0 && t < 0.98f;
+            const bool pressed = i == 1 && t < 0.98f;
             const QRectF button(472 + i * 34, 312, 28, 22);
             p.setPen(QPen(pressed ? Accent() : Shade(0.35f), 1.0));
             p.setBrush(pressed ? Mix(Shade(0.12f), Accent(), 0.35f) : Shade(0.12f));
@@ -1174,16 +1174,16 @@ void SetupWizardHowTo::SetKind(int kind)
                           "you're measuring. Measure to its middle from a side wall, the front wall and the floor, "
                           "then pick which way it faces. Something in separate pieces, like a pair of speakers, can "
                           "be placed one zone at a time."));
-        example_->setText(tr("Example: a PC case on the floor, middle %1 up, %2 from the right wall, %3 from the "
-                             "front wall.").arg(L(250), L(400), L(500)));
+        example_->setText(tr("Example: a PC case on the desk, middle %1 up, %2 from the left wall, %3 from the "
+                             "front wall.").arg(L(970), L(340), L(450)));
         break;
     default:
         title_->setText(tr("Drawing strips"));
         text_->setText(tr("Click where the strip starts (its first LED), each bend, and where it ends. Use the view "
                           "tabs to follow it up a wall or over the ceiling. Then light each bend's LED on the real "
                           "strip and nudge it with the arrows until it sits on the bend."));
-        example_->setText(tr("Example: under the desk edge, starting %1 from the left wall, %2 to the right, then "
-                             "%3 towards you.").arg(L(900), L(1200), L(600)));
+        example_->setText(tr("Example: round the back of the desk, %1 up the left side, %2 along the back, then "
+                             "%3 down the right side.").arg(L(600), L(1600), L(600)));
         break;
     }
 }

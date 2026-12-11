@@ -1138,8 +1138,8 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
 
     if(QMessageBox::question(this, tr("Set up your room"),
                              tr("This room is empty. Run the setup wizard to measure the room, where you sit "
-                                "and your screens? You can run it any time from the Wizard button next to the "
-                                "room picker.")) == QMessageBox::Yes)
+                                "and your screens? You can also run it for a new room from the + button next to "
+                                "the room picker.")) == QMessageBox::Yes)
     {
         OpenSetupWizard();
     }

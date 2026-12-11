@@ -2,15 +2,17 @@
 
 Status (7 December 2026, branch `feature/setup-wizard`):
 
-- **Stage 1a built:** the **Wizard...** button by the room picker opens Room, Where you sit,
+- **Stage 1a built:** the wizard opens Room, Where you sit,
   Screens, Devices and Finish pages. It writes the room size, moves or
   adds your seat point, and updates or adds a display plane per screen (matched by capture),
   all put in the 3D scene. Screen sizes come from the OS (`QScreen::physicalSize`, EDID on
   every OS). An empty layout offers the wizard once (`setup_wizard_offered`).
-- **Live 3D view built:** **Wizard...** starts from the room as it is; a new room's wizard
+- **Live 3D view built:** the empty-layout offer starts from the room as it is; a new room's wizard
   starts fresh (default room, nothing placed). A small 3D view beside the pages builds up one step at a
   time: the room first, then you, screens, devices and strips, each as you reach its page.
   It works on copies; nothing in the scene changes until Finish.
+- **Wizard button removed (12 December 2026):** the wizard is reached from **+** (new room),
+  a device card's measure button, or the empty-layout offer.
 - **New room window built:** **+** by the room picker asks how to start: the setup wizard (fresh;
   the room is only made when Finish is pressed), copy a layout (which room, when
   there is more than one, and which parts: room size, reference points, screens, devices and
