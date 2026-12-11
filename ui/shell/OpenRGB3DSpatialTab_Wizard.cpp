@@ -857,15 +857,17 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     const std::vector<SetupWizardPoint> leds = SetupWizardStripLeds(strip, zone_info.led_count);
 
     float pitch = 10.0f;
-    int first = 0;
-    for(size_t k = 0; k < strip.runs.size(); k++)
+    const std::vector<int> corner_leds = SetupWizardStripCornerLeds(strip, zone_info.led_count);
+    for(size_t k = 0; k + 1 < strip.corners.size(); k++)
     {
-        const int last = (k + 1 == strip.runs.size()) ? zone_info.led_count - 1 : strip.runs[k].end_led;
-        if(last > first && strip.runs[k].length_mm > 0.0f)
+        const SetupWizardStripCorner& a = strip.corners[k];
+        const SetupWizardStripCorner& b = strip.corners[k + 1];
+        const float length = std::hypot(b.a_mm - a.a_mm, b.b_mm - a.b_mm);
+        const int gaps = corner_leds[k + 1] - corner_leds[k];
+        if(gaps > 0 && length > 0.0f)
         {
-            pitch = std::min(pitch, strip.runs[k].length_mm / (float)(last - first));
+            pitch = std::min(pitch, length / (float)gaps);
         }
-        first = last;
     }
     const float cell = std::clamp(std::floor(pitch), 1.0f, 10.0f);
 

@@ -82,25 +82,26 @@ struct SetupWizardZone
     int         led_count = 0;
 };
 
-/* One straight piece of a strip, ending at a bend (or the last LED). */
-struct SetupWizardStripRun
+/* One point of a strip's path, in the two room axes of its surface: flat = x, z; front or
+   back wall = x, y; left or right wall = z, y. */
+struct SetupWizardStripCorner
 {
-    enum Direction { RIGHT = 0, LEFT, BACK, FRONT, UP, DOWN };
-    int   direction = RIGHT;
-    float length_mm = 1000.0f;
-    int   end_led = 0;           /* LED at the end of this run (zone LED index) */
+    float a_mm = 0.0f;
+    float b_mm = 0.0f;
+    int   led = -1;  /* LED at this corner; -1 = worked out from the lengths */
 };
 
-/* A strip: first LED measured to three walls, then straight runs. LEDs are spread evenly
-   along each run; the wizard never asks for LED density. */
+/* A strip drawn as a path on one flat surface: the start (first LED), each bend, the end (last
+   LED). LEDs are spread evenly between corners; the wizard never asks for LED density. */
 struct SetupWizardStrip
 {
+    enum Surface { FLAT = 0, FRONT_WALL, BACK_WALL, LEFT_WALL, RIGHT_WALL };
+
     int         zone = -1;       /* index into SetupWizardState::zones */
     std::string name;
-    float       x_mm = 0.0f;     /* first LED */
-    float       y_mm = 0.0f;
-    float       z_mm = 0.0f;
-    std::vector<SetupWizardStripRun> runs;
+    int         surface = FLAT;
+    float       plane_mm = 750.0f; /* where the surface is: flat = height, front/back = z, left/right = x */
+    std::vector<SetupWizardStripCorner> corners;
 };
 
 struct SetupWizardPoint
@@ -110,6 +111,10 @@ struct SetupWizardPoint
     float z = 0.0f;
 };
 
+/* Room position (mm) of one corner of the strip. */
+SetupWizardPoint SetupWizardStripCornerPoint(const SetupWizardStrip& strip, const SetupWizardStripCorner& corner);
+/* The LED at each corner: first 0, last led_count - 1, the rest as set or spread by length. */
+std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int led_count);
 /* Room position (mm) of each LED of the strip, LED 0 first. */
 std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count);
 

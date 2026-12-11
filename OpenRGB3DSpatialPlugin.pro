@@ -283,6 +283,7 @@ HEADERS += \
     ui/controllers/CustomControllerDialog_Internal.h \
     ui/shell/ReferencePointDialog.h \
     ui/shell/SetupWizardDialog.h \
+    ui/shell/SetupWizardStripPath.h \
     ui/screen/DisplayPlaneDialog.h \
     ui/viewport/ScenePropDialog.h \
     ui/viewport/ScenePropPreviewWidget.h \
@@ -524,6 +525,7 @@ SOURCES += \
     ui/controllers/CustomControllerMappingUtils.cpp \
     ui/shell/ReferencePointDialog.cpp \
     ui/shell/SetupWizardDialog.cpp \
+    ui/shell/SetupWizardStripPath.cpp \
     ui/screen/DisplayPlaneDialog.cpp \
     ui/viewport/ScenePropDialog.cpp \
     ui/viewport/ScenePropPreviewWidget.cpp \

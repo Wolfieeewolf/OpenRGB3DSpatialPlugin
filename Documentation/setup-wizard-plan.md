@@ -171,23 +171,25 @@ Strips are mostly custom: cut to length, any LED density, often bent round corne
 ceiling or floor strip going round the room). The wizard never asks for LED density or
 spacing; it comes out of the numbers below.
 
-A strip is a **start point plus straight runs**, each run ending at a bend:
+A strip is **drawn as a path on one flat surface**, like a 2D custom controller:
 
-1. **Start:** measure the first LED to three walls (the rainbow shows which end is first).
-2. **Find the corners, no counting:** the wizard lights one LED steady white on a dim strip;
-   the user moves it with buttons (+1 / -1, +10 / -10) or a slider until it sits on the
-   LED at the bend, then presses "Corner here". Repeat for each bend; the last run ends at the
-   strip's last LED. Users who already counted can type the number instead.
-3. **Each run:** pick its direction (along the left wall, towards the back wall, up, etc.)
-   and its length. Length can be typed, or taken from the room: a run "to the corner" along a
-   wall uses the room size minus the start distance, so a strip round the ceiling edge needs
-   no tape at all.
-4. LEDs are spaced evenly along each run (run length / LEDs in the run).
+1. **Stuck to:** flat (desk, shelf, floor or ceiling, seen from above with the front wall at
+   the top) or one of the four walls (seen from inside the room). One wall-distance row says
+   where that surface is: the height for flat, the distance out from the wall for a wall (a
+   strip behind a monitor is on the front wall, set out by the monitor's distance).
+2. **Draw it:** on a to-scale grid of that surface, click the start (first LED; Identify's
+   rainbow shows which end is red), then each bend, then the end (last LED). Drag a point to
+   move it, right-click or Remove to drop it. Points snap to 10 mm and line up with the point
+   before or after when nearly straight. Where you sit and the screens show faintly to trace
+   against. Each piece shows its length; typing a length moves that point along the same line
+   and everything after it with it.
+3. **Check the bends, no counting:** each bend shows the LED the lengths put there. "Light the
+   chosen point's LED" shows it steady white on the dimmed strip; the arrows step it one LED
+   until it sits on the real bend, which also corrects the spacing either side.
+4. LEDs are spaced evenly between known corners (length / LEDs); spacing is never asked.
 
-"Around the room edge" is offered as a quick pick: height (floor, ceiling or a number), gap
-from the wall, which corner and direction it starts in; the corners are then found as in
-step 2. Odd angles: "measure the end instead" swaps a run's direction and length for a
-second three-wall measurement.
+Later: "continues onto another surface" for a strip that goes up a wall and along the
+ceiling, and an "around the room edge" quick pick.
 
 ## Multi-part devices
 
@@ -450,8 +452,8 @@ Ideas for after the wizard works. None of these is planned for a stage yet.
   stuck to. No separate blocker step.
 - Identify is a slow rainbow on the chosen device or zone with everything else dark; no
   blinking anywhere in the wizard.
-- Strips are a start plus straight runs; bends are found by moving a lit LED, not by
-  counting, and spacing is worked out, never asked.
+- Strips are drawn as a path on one flat surface; bends are checked by moving a lit LED, not
+  by counting, and spacing is worked out, never asked.
 - Profiles share named layouts; "My room" is the default for every profile.
 - Positions are measured as distances to three walls (one per axis, any wall), from the
   object's facing edge when its size is known, else from its centre.

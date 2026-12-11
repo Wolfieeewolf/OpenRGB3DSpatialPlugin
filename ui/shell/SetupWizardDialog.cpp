@@ -5,6 +5,7 @@
 #include "PluginCard.h"
 #include "PluginCardSection.h"
 #include "PluginUiUtils.h"
+#include "SetupWizardStripPath.h"
 #include "ControllerLayout3D.h"
 #include "DisplayPlane3D.h"
 #include "GridSpaceUtils.h"
@@ -137,186 +138,239 @@ void AddWallRows(QVBoxLayout* into, WallDistanceRow* side, WallDistanceRow* dept
     into->addWidget(up);
 }
 
-std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count)
+SetupWizardPoint SetupWizardStripCornerPoint(const SetupWizardStrip& strip, const SetupWizardStripCorner& corner)
 {
-    std::vector<SetupWizardPoint> leds;
-    if(led_count <= 0)
+    switch(strip.surface)
+    {
+    case SetupWizardStrip::FLAT:       return {corner.a_mm, strip.plane_mm, corner.b_mm};
+    case SetupWizardStrip::LEFT_WALL:
+    case SetupWizardStrip::RIGHT_WALL: return {strip.plane_mm, corner.b_mm, corner.a_mm};
+    default:                           return {corner.a_mm, corner.b_mm, strip.plane_mm};
+    }
+}
+
+std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int led_count)
+{
+    const size_t n = strip.corners.size();
+    std::vector<int> leds(n, 0);
+    if(n < 2 || led_count < 1)
     {
         return leds;
     }
-    leds.resize((size_t)led_count, SetupWizardPoint{strip.x_mm, strip.y_mm, strip.z_mm});
-    SetupWizardPoint at{strip.x_mm, strip.y_mm, strip.z_mm};
-    int first = 0;
-    for(size_t k = 0; k < strip.runs.size() && first < led_count - 1; k++)
+    const int last_led = led_count - 1;
+    /* Distance along the path to each corner. */
+    std::vector<float> along(n, 0.0f);
+    for(size_t i = 1; i < n; i++)
     {
-        const SetupWizardStripRun& run = strip.runs[k];
-        const int last = (k + 1 == strip.runs.size()) ? led_count - 1 : std::clamp(run.end_led, first, led_count - 1);
-        SetupWizardPoint dir{0.0f, 0.0f, 0.0f};
-        switch(run.direction)
+        along[i] = along[i - 1] + std::hypot(strip.corners[i].a_mm - strip.corners[i - 1].a_mm,
+                                             strip.corners[i].b_mm - strip.corners[i - 1].b_mm);
+    }
+    /* Corners whose LED is known: the ends, and any found by lighting it. */
+    std::vector<size_t> known{0};
+    leds[0] = 0;
+    for(size_t i = 1; i + 1 < n; i++)
+    {
+        if(strip.corners[i].led >= 0)
         {
-        case SetupWizardStripRun::RIGHT: dir.x = 1.0f;  break;
-        case SetupWizardStripRun::LEFT:  dir.x = -1.0f; break;
-        case SetupWizardStripRun::BACK:  dir.z = 1.0f;  break;
-        case SetupWizardStripRun::FRONT: dir.z = -1.0f; break;
-        case SetupWizardStripRun::UP:    dir.y = 1.0f;  break;
-        default:                         dir.y = -1.0f; break;
+            leds[i] = std::clamp(strip.corners[i].led, leds[known.back()], last_led);
+            known.push_back(i);
         }
-        const int steps = last - first;
-        for(int i = first; i <= last && steps > 0; i++)
+    }
+    leds[n - 1] = last_led;
+    known.push_back(n - 1);
+    /* The rest share out the LEDs between known corners by length. */
+    for(size_t k = 0; k + 1 < known.size(); k++)
+    {
+        const size_t from = known[k];
+        const size_t to = known[k + 1];
+        const float span = along[to] - along[from];
+        for(size_t i = from + 1; i < to; i++)
         {
-            const float t = run.length_mm * (float)(i - first) / (float)steps;
-            leds[(size_t)i] = {at.x + dir.x * t, at.y + dir.y * t, at.z + dir.z * t};
+            const float t = span > 0.0f ? (along[i] - along[from]) / span : (float)(i - from) / (float)(to - from);
+            leds[i] = (int)std::lround((float)leds[from] + t * (float)(leds[to] - leds[from]));
         }
-        at = {at.x + dir.x * run.length_mm, at.y + dir.y * run.length_mm, at.z + dir.z * run.length_mm};
-        first = last;
+    }
+    for(size_t i = 1; i < n; i++)
+    {
+        leds[i] = std::clamp(leds[i], leds[i - 1], last_led);
     }
     return leds;
 }
 
-/* One strip on the Strips page: which zone, where its first LED is, and its straight runs.
-   Bends are found by lighting one LED and stepping it to the corner. */
+std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count)
+{
+    std::vector<SetupWizardPoint> leds;
+    if(led_count <= 0 || strip.corners.empty())
+    {
+        return leds;
+    }
+    leds.resize((size_t)led_count, SetupWizardStripCornerPoint(strip, strip.corners.front()));
+    const std::vector<int> at = SetupWizardStripCornerLeds(strip, led_count);
+    for(size_t k = 0; k + 1 < strip.corners.size(); k++)
+    {
+        const SetupWizardPoint a = SetupWizardStripCornerPoint(strip, strip.corners[k]);
+        const SetupWizardPoint b = SetupWizardStripCornerPoint(strip, strip.corners[k + 1]);
+        const int first = at[k];
+        const int last = at[k + 1];
+        for(int i = first; i <= last; i++)
+        {
+            const float t = last > first ? (float)(i - first) / (float)(last - first) : 0.0f;
+            leds[(size_t)i] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+        }
+    }
+    return leds;
+}
+
+/* One strip on the Strips page: which zone, the surface it is stuck to, and its path drawn on
+   that surface. Each corner's LED is checked by lighting it on the real strip. */
 class StripEditor : public PluginCard
 {
 public:
     StripEditor(SetupWizardDialog* dialog, const SetupWizardStrip& strip, QWidget* parent)
-        : PluginCard(parent), dialog_(dialog), runs_(strip.runs)
+        : PluginCard(parent), dialog_(dialog)
     {
         setTitle(QObject::tr("Strip"));
+        QWidget* buttons = new QWidget(this);
+        QHBoxLayout* buttons_h = new QHBoxLayout(buttons);
+        buttons_h->setContentsMargins(0, 0, 0, 0);
+        identify_ = new QPushButton(QObject::tr("Identify"), buttons);
+        identify_->setCheckable(true);
+        identify_->setToolTip(QObject::tr("Light the strip as a rainbow: red is the first LED"));
+        remove_ = new QPushButton(QObject::tr("Remove"), buttons);
+        buttons_h->addWidget(identify_);
+        buttons_h->addWidget(remove_);
+        setHeaderWidget(buttons);
+
         PluginCardSection* which = new PluginCardSection(QObject::tr("Which strip"), this);
         body()->addWidget(which);
-        QVBoxLayout* form = which->body();
-
         zone_ = new QComboBox(this);
         for(const SetupWizardZone& z : dialog_->Zones())
         {
             zone_->addItem(QObject::tr("%1 (%2 LEDs)").arg(QString::fromStdString(z.name)).arg(z.led_count));
         }
         zone_->setCurrentIndex(std::max(0, strip.zone));
-        QWidget* buttons = new QWidget(this);
-        QHBoxLayout* buttons_h = new QHBoxLayout(buttons);
-        buttons_h->setContentsMargins(0, 0, 0, 0);
-        identify_ = new QPushButton(QObject::tr("Identify"), buttons);
-        identify_->setCheckable(true);
-        remove_ = new QPushButton(QObject::tr("Remove"), buttons);
-        buttons_h->addWidget(identify_);
-        buttons_h->addWidget(remove_);
-        setHeaderWidget(buttons);
-        form->addWidget(CaptionRow(QObject::tr("Zone"), zone_, which));
+        which->body()->addWidget(CaptionRow(QObject::tr("Zone"), zone_, which));
         name_ = new QLineEdit(QString::fromStdString(strip.name), this);
-        form->addWidget(CaptionRow(QObject::tr("Name"), name_, which));
+        which->body()->addWidget(CaptionRow(QObject::tr("Name"), name_, which));
 
-        PluginCardSection* first = new PluginCardSection(QObject::tr("First LED"), this);
-        first->addHelp(QObject::tr("Where the strip starts. Identify shows it: the red end."));
-        body()->addWidget(first);
-        side_ = dialog_->MakeWallRow(0, first);
-        depth_ = dialog_->MakeWallRow(2, first);
-        up_ = dialog_->MakeWallRow(1, first);
-        side_->SetPosition(strip.x_mm, dialog_->RoomWidth());
-        depth_->SetPosition(strip.z_mm, dialog_->RoomDepth());
-        up_->SetPosition(strip.y_mm, dialog_->RoomHeight());
-        AddWallRows(first->body(), side_, depth_, up_);
-
-        PluginCardSection* bends = new PluginCardSection(QObject::tr("Runs and bends"), this);
-        bends->addHelp(QObject::tr("Light one LED, step it to the LED at the bend, then press Corner here. "
-                                   "Repeat for each bend."));
-        body()->addWidget(bends);
-        form = bends->body();
-        QHBoxLayout* finder = new QHBoxLayout();
-        finder_show_ = new QPushButton(QObject::tr("Light this LED"), this);
-        finder_show_->setCheckable(true);
-        led_ = new QSpinBox(this);
-        finder->addWidget(finder_show_);
-        for(int step : {-10, -1})
+        PluginCardSection* where = new PluginCardSection(QObject::tr("Stuck to"), this);
+        where->addHelp(QObject::tr("The flat surface the strip runs along. A strip behind a monitor is on the "
+                                   "front wall, set out from it by the monitor's distance."));
+        body()->addWidget(where);
+        surface_ = new QComboBox(this);
+        surface_->addItems({QObject::tr("Flat: desk, shelf, floor or ceiling"), QObject::tr("Front wall"),
+                            QObject::tr("Back wall"), QObject::tr("Left wall"), QObject::tr("Right wall")});
+        where->body()->addWidget(CaptionRow(QObject::tr("Surface"), surface_, where));
+        plane_[0] = dialog_->MakeWallRow(1, where);  /* flat: height */
+        plane_[1] = dialog_->MakeWallRow(2, where);  /* front or back wall: front to back */
+        plane_[2] = dialog_->MakeWallRow(0, where);  /* left or right wall: side to side */
+        for(WallDistanceRow* row : plane_)
         {
-            QPushButton* b = new QPushButton(QString::number(step), this);
-            QObject::connect(b, &QPushButton::clicked, this, [this, step]() { led_->setValue(led_->value() + step); });
-            finder->addWidget(b);
+            where->body()->addWidget(row);
         }
-        finder->addWidget(led_);
-        for(int step : {1, 10})
-        {
-            QPushButton* b = new QPushButton(QStringLiteral("+") + QString::number(step), this);
-            QObject::connect(b, &QPushButton::clicked, this, [this, step]() { led_->setValue(led_->value() + step); });
-            finder->addWidget(b);
-        }
-        corner_ = new QPushButton(QObject::tr("Corner here"), this);
-        finder->addWidget(corner_);
-        finder->addStretch(1);
-        form->addLayout(finder);
 
-        runs_layout_ = new QVBoxLayout();
-        form->addLayout(runs_layout_);
+        PluginCardSection* draw = new PluginCardSection(QObject::tr("Path"), this);
+        draw->addHelp(QObject::tr("Click where the strip starts (its first LED), then click each bend and the end. "
+                                  "Drag a point to move it, right-click to remove it. Then light each bend's LED on "
+                                  "the real strip and step it with the arrows until it sits on the bend."));
+        body()->addWidget(draw);
+        path_ = new SetupWizardStripPath(draw);
+        draw->body()->addWidget(path_);
+        light_ = new QPushButton(QObject::tr("Light the chosen point's LED"), draw);
+        light_->setCheckable(true);
+        light_->setToolTip(QObject::tr("Shows that LED white on the dimmed strip, so you can see where it is"));
+        QHBoxLayout* light_row = new QHBoxLayout();
+        light_row->addWidget(light_);
+        light_row->addStretch(1);
+        draw->body()->addLayout(light_row);
+        points_layout_ = new QVBoxLayout();
+        draw->body()->addLayout(points_layout_);
 
-        if(runs_.empty())
+        /* Put the strip in, then wire up. */
+        SetupWizardStrip start = strip;
+        start.zone = zone_->currentIndex();
+        surface_->setCurrentIndex(std::clamp(start.surface, 0, 4));
+        ShowPlaneRow();
+        PlaneRow()->SetPosition(start.plane_mm, PlaneRoom());
+        path_->SetContext(dialog_->Result());
+        path_->SetLedCount(LedCount());
+        if(start.corners.size() < 2)
         {
-            ResetRuns();
+            start.corners = DefaultCorners(start.surface);
         }
-        UpdateLedRange();
-        RebuildRuns();
+        path_->SetStrip(start);
+        RefreshPoints();
 
         QObject::connect(zone_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
             identify_->setChecked(false);
-            finder_show_->setChecked(false);
-            ResetRuns();
-            UpdateLedRange();
-            RebuildRuns();
+            light_->setChecked(false);
+            const int i = zone_->currentIndex();
+            if(i >= 0 && i < (int)dialog_->Zones().size())
+            {
+                name_->setText(QString::fromStdString(dialog_->Zones()[i].name));
+            }
+            SetupWizardStrip s = path_->Strip();
+            for(SetupWizardStripCorner& c : s.corners)
+            {
+                c.led = -1;
+            }
+            path_->SetLedCount(LedCount());
+            path_->SetStrip(s);
+            RefreshPoints();
             dialog_->UpdateSketch();
         });
+        QObject::connect(surface_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                         [this](int surface) { ChangeSurface(surface); });
+        for(WallDistanceRow* row : plane_)
+        {
+            row->OnChange(this, [this]() {
+                SetupWizardStrip s = path_->Strip();
+                s.plane_mm = PlaneRow()->Position(PlaneRoom());
+                path_->SetStrip(s);
+                dialog_->UpdateSketch();
+            });
+        }
         QObject::connect(identify_, &QPushButton::toggled, this, [this](bool on) {
             dialog_->Light(identify_, on, Ctrl(), Zone(), -1);
         });
-        auto show_led = [this]() {
-            if(finder_show_->isChecked())
-            {
-                dialog_->Light(finder_show_, true, Ctrl(), Zone(), led_->value());
-            }
-        };
-        QObject::connect(finder_show_, &QPushButton::toggled, this, [this, show_led](bool on) {
-            if(on)
-            {
-                show_led();
-            }
-            else
-            {
-                dialog_->Light(finder_show_, false, -1, -1, -1);
-            }
+        QObject::connect(light_, &QPushButton::toggled, this, [this](bool on) {
+            on ? ShowLed() : dialog_->Light(light_, false, -1, -1, -1);
         });
-        QObject::connect(led_, QOverload<int>::of(&QSpinBox::valueChanged), this, show_led);
-        QObject::connect(corner_, &QPushButton::clicked, this, [this]() { AddCorner(led_->value()); });
-        for(WallDistanceRow* row : {side_, depth_, up_})
-        {
-            row->OnChange(this, [this]() { dialog_->UpdateSketch(); });
-        }
+        QObject::connect(path_, &SetupWizardStripPath::Changed, this, [this]() {
+            RefreshPoints();
+            ShowLed();
+            dialog_->UpdateSketch();
+        });
+        QObject::connect(path_, &SetupWizardStripPath::SelectedChanged, this, [this]() {
+            RefreshPoints();
+            ShowLed();
+        });
     }
 
     QPushButton* RemoveButton() const { return remove_; }
 
     SetupWizardStrip Strip() const
     {
-        SetupWizardStrip strip;
+        SetupWizardStrip strip = path_->Strip();
         strip.zone = zone_->currentIndex();
         strip.name = name_->text().trimmed().toStdString();
-        strip.x_mm = side_->Position(dialog_->RoomWidth());
-        strip.z_mm = depth_->Position(dialog_->RoomDepth());
-        strip.y_mm = up_->Position(dialog_->RoomHeight());
-        strip.runs = runs_;
-        for(size_t k = 0; k < run_ui_.size() && k < strip.runs.size(); k++)
-        {
-            strip.runs[k].direction = run_ui_[k].direction->currentIndex();
-            strip.runs[k].length_mm = (float)run_ui_[k].length->value();
-        }
-        if(!strip.runs.empty())
-        {
-            strip.runs.back().end_led = LedCount() - 1;
-        }
+        strip.surface = surface_->currentIndex();
+        strip.plane_mm = PlaneRow()->Position(PlaneRoom());
         return strip;
     }
 
+    /* Room size, seat and screens changed on another page. */
+    void SetContext(const SetupWizardState& state) { path_->SetContext(state); }
+
 private:
-    struct RunUi
+    struct PointUi
     {
-        QComboBox*      direction = nullptr;
+        QLabel*         caption = nullptr;
         QDoubleSpinBox* length = nullptr;
+        QLabel*         led = nullptr;
+        QPushButton*    back = nullptr;
+        QPushButton*    forward = nullptr;
+        QPushButton*    remove = nullptr;
     };
 
     int Ctrl() const
@@ -335,170 +389,253 @@ private:
         return (i >= 0 && i < (int)dialog_->Zones().size()) ? dialog_->Zones()[i].led_count : 0;
     }
 
-    void ResetRuns()
+    int PlaneAxis() const
     {
-        runs_.assign(1, SetupWizardStripRun());
-        runs_[0].end_led = std::max(0, LedCount() - 1);
-        const int i = zone_->currentIndex();
-        if(i >= 0 && i < (int)dialog_->Zones().size())
+        switch(surface_->currentIndex())
         {
-            name_->setText(QString::fromStdString(dialog_->Zones()[i].name));
+        case SetupWizardStrip::FLAT:       return 0;
+        case SetupWizardStrip::LEFT_WALL:
+        case SetupWizardStrip::RIGHT_WALL: return 2;
+        default:                           return 1;
+        }
+    }
+    WallDistanceRow* PlaneRow() const { return plane_[PlaneAxis()]; }
+    float PlaneRoom() const
+    {
+        const int axis = PlaneAxis();
+        return axis == 0 ? dialog_->RoomHeight() : axis == 1 ? dialog_->RoomDepth() : dialog_->RoomWidth();
+    }
+    void ShowPlaneRow()
+    {
+        for(int i = 0; i < 3; i++)
+        {
+            plane_[i]->setVisible(i == PlaneAxis());
         }
     }
 
-    void UpdateLedRange()
+    /* A first guess: a metre across the middle, at desk height or on the wall at eye level. */
+    std::vector<SetupWizardStripCorner> DefaultCorners(int surface) const
     {
-        led_->setRange(0, std::max(0, LedCount() - 1));
+        const float across = (surface == SetupWizardStrip::LEFT_WALL || surface == SetupWizardStrip::RIGHT_WALL)
+                                 ? dialog_->RoomDepth() : dialog_->RoomWidth();
+        const float b = surface == SetupWizardStrip::FLAT ? std::max(0.0f, dialog_->Result().seat_z_mm - 400.0f)
+                                                          : std::min(dialog_->RoomHeight(), 1200.0f);
+        const float half = std::min(500.0f, across * 0.5f);
+        SetupWizardStripCorner a;
+        a.a_mm = across * 0.5f - half;
+        a.b_mm = b;
+        SetupWizardStripCorner z = a;
+        z.a_mm = across * 0.5f + half;
+        return {a, z};
     }
 
-    /* Keep what was typed before the rows are rebuilt. */
-    void SyncRuns()
+    /* Keep the strip where it is in the room, seen on the new surface. */
+    void ChangeSurface(int surface)
     {
-        for(size_t k = 0; k < run_ui_.size() && k < runs_.size(); k++)
+        SetupWizardStrip old = Strip();
+        old.surface = path_->Strip().surface;
+        old.plane_mm = path_->Strip().plane_mm;
+        ShowPlaneRow();
+        const SetupWizardPoint first = SetupWizardStripCornerPoint(old, old.corners.front());
+        const float plane = surface == SetupWizardStrip::FLAT ? first.y
+                            : (surface == SetupWizardStrip::LEFT_WALL || surface == SetupWizardStrip::RIGHT_WALL)
+                                ? first.x : first.z;
+        PlaneRow()->SetPosition(plane, PlaneRoom());
+        SetupWizardStrip next = old;
+        next.surface = surface;
+        next.plane_mm = PlaneRow()->Position(PlaneRoom());
+        for(size_t i = 0; i < old.corners.size(); i++)
         {
-            runs_[k].direction = run_ui_[k].direction->currentIndex();
-            runs_[k].length_mm = (float)run_ui_[k].length->value();
+            const SetupWizardPoint p = SetupWizardStripCornerPoint(old, old.corners[i]);
+            SetupWizardStripCorner& c = next.corners[i];
+            switch(surface)
+            {
+            case SetupWizardStrip::FLAT:       c.a_mm = p.x; c.b_mm = p.z; break;
+            case SetupWizardStrip::LEFT_WALL:
+            case SetupWizardStrip::RIGHT_WALL: c.a_mm = p.z; c.b_mm = p.y; break;
+            default:                           c.a_mm = p.x; c.b_mm = p.y; break;
+            }
+        }
+        path_->SetStrip(next);
+        RefreshPoints();
+        dialog_->UpdateSketch();
+    }
+
+    void ShowLed()
+    {
+        if(!light_->isChecked())
+        {
+            return;
+        }
+        const std::vector<int> leds = SetupWizardStripCornerLeds(path_->Strip(), LedCount());
+        const int corner = path_->Selected();
+        if(corner >= 0 && corner < (int)leds.size())
+        {
+            dialog_->Light(light_, true, Ctrl(), Zone(), leds[(size_t)corner]);
         }
     }
 
-    SetupWizardPoint RunStart(size_t run) const
+    /* Step the LED at a bend; the bends either side stay put. */
+    void StepLed(int corner, int step)
     {
-        const SetupWizardStrip strip = Strip();
-        SetupWizardPoint at{strip.x_mm, strip.y_mm, strip.z_mm};
-        for(size_t k = 0; k < run && k < strip.runs.size(); k++)
+        SetupWizardStrip s = path_->Strip();
+        const std::vector<int> leds = SetupWizardStripCornerLeds(s, LedCount());
+        if(corner <= 0 || corner + 1 >= (int)leds.size())
         {
-            const float l = strip.runs[k].length_mm;
-            switch(strip.runs[k].direction)
-            {
-            case SetupWizardStripRun::RIGHT: at.x += l; break;
-            case SetupWizardStripRun::LEFT:  at.x -= l; break;
-            case SetupWizardStripRun::BACK:  at.z += l; break;
-            case SetupWizardStripRun::FRONT: at.z -= l; break;
-            case SetupWizardStripRun::UP:    at.y += l; break;
-            default:                         at.y -= l; break;
-            }
+            return;
         }
-        return at;
+        const int lo = leds[(size_t)corner - 1];
+        const int hi = leds[(size_t)corner + 1];
+        s.corners[(size_t)corner].led = std::clamp(leds[(size_t)corner] + step, lo, hi);
+        path_->SetStrip(s);
+        path_->SetSelected(corner);
+        RefreshPoints();
+        ShowLed();
+        dialog_->UpdateSketch();
     }
 
-    void AddCorner(int led)
+    /* Typing a length moves that point along the same line; everything after it moves with it. */
+    void SetLength(int corner, float length)
     {
-        SyncRuns();
-        int first = 0;
-        for(size_t k = 0; k < runs_.size(); k++)
+        SetupWizardStrip s = path_->Strip();
+        if(corner <= 0 || corner >= (int)s.corners.size())
         {
-            const int last = (k + 1 == runs_.size()) ? LedCount() - 1 : runs_[k].end_led;
-            if(led > first && led < last)
-            {
-                SetupWizardStripRun next = runs_[k];
-                next.end_led = last;
-                runs_[k].end_led = led;
-                runs_.insert(runs_.begin() + (long)k + 1, next);
-                RebuildRuns();
-                dialog_->UpdateSketch();
-                return;
-            }
-            first = last;
+            return;
         }
+        const SetupWizardStripCorner& from = s.corners[(size_t)corner - 1];
+        SetupWizardStripCorner& to = s.corners[(size_t)corner];
+        float da = to.a_mm - from.a_mm;
+        float db = to.b_mm - from.b_mm;
+        const float old = std::hypot(da, db);
+        if(old < 1.0f)
+        {
+            da = 1.0f;
+            db = 0.0f;
+        }
+        else
+        {
+            da /= old;
+            db /= old;
+        }
+        const float move_a = from.a_mm + da * length - to.a_mm;
+        const float move_b = from.b_mm + db * length - to.b_mm;
+        for(size_t i = (size_t)corner; i < s.corners.size(); i++)
+        {
+            s.corners[i].a_mm += move_a;
+            s.corners[i].b_mm += move_b;
+        }
+        path_->SetStrip(s);
+        path_->SetSelected(corner);
+        RefreshPoints();
+        dialog_->UpdateSketch();
     }
 
-    void RebuildRuns()
+    /* One row per point: its length from the point before, its LED, and arrows to step a bend's LED. */
+    void RefreshPoints()
     {
-        while(QLayoutItem* item = runs_layout_->takeAt(0))
+        const SetupWizardStrip& s = path_->Strip();
+        const size_t n = s.corners.size();
+        if(points_.size() != n)
         {
-            if(item->widget())
+            while(QLayoutItem* item = points_layout_->takeAt(0))
             {
-                item->widget()->deleteLater();
-            }
-            delete item;
-        }
-        run_ui_.clear();
-        int first = 0;
-        for(size_t k = 0; k < runs_.size(); k++)
-        {
-            const int last = (k + 1 == runs_.size()) ? LedCount() - 1 : runs_[k].end_led;
-            /* A slider row like the others: caption, direction, length slider and box, then buttons. */
-            EffectDoubleSliderRow* row = MmRow(this, QObject::tr("Run %1").arg(k + 1), 0.0, 10000.0,
-                                               runs_[k].length_mm);
-            row->setToolTip(QObject::tr("LEDs %1 to %2").arg(first).arg(last));
-            QHBoxLayout* h = qobject_cast<QHBoxLayout*>(row->layout());
-            RunUi ui;
-            ui.direction = new QComboBox(row);
-            ui.direction->addItems({QObject::tr("towards the right wall"), QObject::tr("towards the left wall"),
-                                    QObject::tr("towards the back wall"), QObject::tr("towards the front wall"),
-                                    QObject::tr("up"), QObject::tr("down")});
-            ui.direction->setCurrentIndex(runs_[k].direction);
-            ui.direction->setToolTip(QObject::tr("Which way this run goes"));
-            ui.length = row->spinBox();
-            QPushButton* to_wall = new QPushButton(QObject::tr("To the wall"), row);
-            to_wall->setToolTip(QObject::tr("Length from where this run starts to the wall it is heading for"));
-            QPushButton* merge = new QPushButton(QObject::tr("No bend here"), row);
-            merge->setToolTip(QObject::tr("Join this run to the one before"));
-            /* The first run has nothing to join: its button keeps its space, so the rows stay in line. */
-            QSizePolicy keep = merge->sizePolicy();
-            keep.setRetainSizeWhenHidden(true);
-            merge->setSizePolicy(keep);
-            merge->setVisible(k > 0);
-            QLabel* leds = new QLabel(QObject::tr("LEDs %1–%2").arg(first).arg(last), row);
-            PluginUiApplyMutedSecondaryLabel(leds);
-            leds->setMinimumWidth(leds->fontMetrics().horizontalAdvance(QStringLiteral("LEDs 0000–0000")));
-            if(h)
-            {
-                h->insertWidget(1, ui.direction);
-                h->addWidget(to_wall);
-                h->addWidget(merge);
-                h->addWidget(leds);
-            }
-            if(k > 0)
-            {
-                QObject::connect(merge, &QPushButton::clicked, this, [this, k]() {
-                    SyncRuns();
-                    runs_[k - 1].end_led = runs_[k].end_led;
-                    runs_[k - 1].length_mm += runs_[k].length_mm;
-                    runs_.erase(runs_.begin() + (long)k);
-                    RebuildRuns();
-                    dialog_->UpdateSketch();
-                });
-            }
-            QObject::connect(to_wall, &QPushButton::clicked, this, [this, k]() {
-                SyncRuns();
-                const SetupWizardPoint at = RunStart(k);
-                float length = 0.0f;
-                switch(run_ui_[k].direction->currentIndex())
+                if(item->widget())
                 {
-                case SetupWizardStripRun::RIGHT: length = dialog_->RoomWidth() - at.x;  break;
-                case SetupWizardStripRun::LEFT:  length = at.x;                          break;
-                case SetupWizardStripRun::BACK:  length = dialog_->RoomDepth() - at.z;   break;
-                case SetupWizardStripRun::FRONT: length = at.z;                          break;
-                case SetupWizardStripRun::UP:    length = dialog_->RoomHeight() - at.y;  break;
-                default:                         length = at.y;                          break;
+                    item->widget()->deleteLater();
                 }
-                run_ui_[k].length->setValue(std::max(0.0f, length));
-            });
-            QObject::connect(ui.direction, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-                             [this]() { dialog_->UpdateSketch(); });
-            QObject::connect(ui.length, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-                             [this]() { dialog_->UpdateSketch(); });
-            run_ui_.push_back(ui);
-            runs_layout_->addWidget(row);
-            first = last;
+                delete item;
+            }
+            points_.clear();
+            for(size_t i = 0; i < n; i++)
+            {
+                QWidget* row = new QWidget(this);
+                QHBoxLayout* h = new QHBoxLayout(row);
+                h->setContentsMargins(0, 0, 0, 0);
+                PointUi ui;
+                ui.caption = new QLabel(row);
+                ui.caption->setMinimumWidth(96);
+                ui.caption->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                h->addWidget(ui.caption);
+                ui.length = new QDoubleSpinBox(row);
+                ui.length->setRange(0.0, 20000.0);
+                ui.length->setDecimals(0);
+                ui.length->setSingleStep(10.0);
+                ui.length->setSuffix(QObject::tr(" mm"));
+                ui.length->setToolTip(QObject::tr("Length from the point before"));
+                FixValueWidth(ui.length);
+                h->addWidget(ui.length);
+                ui.led = new QLabel(row);
+                ui.led->setMinimumWidth(ui.led->fontMetrics().horizontalAdvance(QStringLiteral("LED 0000")));
+                h->addWidget(ui.led);
+                ui.back = new QPushButton(QStringLiteral("◀"), row);
+                ui.forward = new QPushButton(QStringLiteral("▶"), row);
+                ui.remove = new QPushButton(QObject::tr("Remove"), row);
+                ui.back->setToolTip(QObject::tr("The bend is one LED earlier"));
+                ui.forward->setToolTip(QObject::tr("The bend is one LED later"));
+                for(QPushButton* b : {ui.back, ui.forward, ui.remove})
+                {
+                    QSizePolicy keep = b->sizePolicy();
+                    keep.setRetainSizeWhenHidden(true);
+                    b->setSizePolicy(keep);
+                    h->addWidget(b);
+                }
+                h->addStretch(1);
+                const int corner = (int)i;
+                QObject::connect(ui.length, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+                                 [this, corner](double v) { SetLength(corner, (float)v); });
+                QObject::connect(ui.back, &QPushButton::clicked, this, [this, corner]() { StepLed(corner, -1); });
+                QObject::connect(ui.forward, &QPushButton::clicked, this, [this, corner]() { StepLed(corner, 1); });
+                QObject::connect(ui.remove, &QPushButton::clicked, this, [this, corner]() {
+                    SetupWizardStrip strip = path_->Strip();
+                    if(strip.corners.size() > 2 && corner < (int)strip.corners.size())
+                    {
+                        strip.corners.erase(strip.corners.begin() + corner);
+                        path_->SetStrip(strip);
+                        RefreshPoints();
+                        ShowLed();
+                        dialog_->UpdateSketch();
+                    }
+                });
+                points_layout_->addWidget(row);
+                points_.push_back(ui);
+            }
+        }
+        const std::vector<int> leds = SetupWizardStripCornerLeds(s, LedCount());
+        for(size_t i = 0; i < n; i++)
+        {
+            PointUi& ui = points_[i];
+            const bool first = i == 0;
+            const bool last = i + 1 == n;
+            QString caption = first ? QObject::tr("Start") : last ? QObject::tr("End") : QObject::tr("Bend %1").arg(i);
+            if((int)i == path_->Selected())
+            {
+                caption = QStringLiteral("▸ ") + caption;
+            }
+            ui.caption->setText(caption);
+            {
+                QSignalBlocker block(ui.length);
+                ui.length->setValue(first ? 0.0 : std::hypot(s.corners[i].a_mm - s.corners[i - 1].a_mm,
+                                                             s.corners[i].b_mm - s.corners[i - 1].b_mm));
+            }
+            ui.length->setVisible(!first);
+            ui.led->setText(i < leds.size() ? QObject::tr("LED %1").arg(leds[i]) : QString());
+            ui.back->setVisible(!first && !last);
+            ui.forward->setVisible(!first && !last);
+            ui.remove->setVisible(n > 2);
         }
     }
 
-    SetupWizardDialog*               dialog_;
-    std::vector<SetupWizardStripRun> runs_;
-    std::vector<RunUi>               run_ui_;
-    QComboBox*       zone_ = nullptr;
-    QLineEdit*       name_ = nullptr;
-    QPushButton*     identify_ = nullptr;
-    QPushButton*     remove_ = nullptr;
-    WallDistanceRow* side_ = nullptr;
-    WallDistanceRow* depth_ = nullptr;
-    WallDistanceRow* up_ = nullptr;
-    QPushButton*     finder_show_ = nullptr;
-    QSpinBox*        led_ = nullptr;
-    QPushButton*     corner_ = nullptr;
-    QVBoxLayout*     runs_layout_ = nullptr;
+    SetupWizardDialog*    dialog_;
+    QComboBox*            zone_ = nullptr;
+    QLineEdit*            name_ = nullptr;
+    QPushButton*          identify_ = nullptr;
+    QPushButton*          remove_ = nullptr;
+    QComboBox*            surface_ = nullptr;
+    WallDistanceRow*      plane_[3] = {nullptr, nullptr, nullptr};
+    SetupWizardStripPath* path_ = nullptr;
+    QPushButton*          light_ = nullptr;
+    QVBoxLayout*          points_layout_ = nullptr;
+    std::vector<PointUi>  points_;
 };
 
 namespace
@@ -897,8 +1034,7 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Wrapped(tr("Tick the devices to place. Identify lights one device with a slow rainbow from its "
                             "first LED to its last, everything else dark, so you know which one you are measuring. "
-                            "Measure to the middle of the device. Strips that bend round corners come in a later "
-                            "step; for now place them by hand or with the Custom Controller creator."), page));
+                            "Measure to the middle of the device. Strips are drawn on the next page."), page));
     for(size_t i = 0; i < state_.devices.size(); i++)
     {
         const SetupWizardDevice& device = state_.devices[i];
@@ -1004,11 +1140,9 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("LED strips, light bars and backlights. Measure the first LED to three walls, then say "
-                            "which way each straight run goes and how long it is. A run along a wall can take its "
-                            "length from the room with To the wall, so a strip round the ceiling needs no tape. "
-                            "Each strip becomes its own custom controller you can fix later in the Custom "
-                            "Controller creator."), page));
+    v->addWidget(Wrapped(tr("LED strips, light bars and backlights. Pick what each strip is stuck to, then draw it "
+                            "on that surface: where it starts, each bend, and where it ends. Each strip becomes its "
+                            "own custom controller you can fix later in the Custom Controller creator."), page));
     strips_layout_ = new QVBoxLayout();
     v->addLayout(strips_layout_);
     QPushButton* add = new QPushButton(tr("Add a strip"), page);
@@ -1025,9 +1159,6 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     connect(add, &QPushButton::clicked, this, [this]() {
         SetupWizardStrip strip;
         strip.zone = 0;
-        strip.x_mm = 0.0f;
-        strip.z_mm = 0.0f;
-        strip.y_mm = RoomHeight();
         AddStripEditor(strip);
         UpdateSketch();
     });
@@ -1092,6 +1223,10 @@ void SetupWizardDialog::UpdateSketch()
         return;
     }
     const SetupWizardState r = Result();
+    for(StripEditor* editor : strip_editors_)
+    {
+        editor->SetContext(r);
+    }
     const float scale = std::max(0.001f, r.grid_scale_mm);
     auto units = [scale](float x, float y, float z) {
         return Vector3D{MMToGridUnits(x, scale), MMToGridUnits(y, scale), MMToGridUnits(z, scale)};
@@ -1230,7 +1365,8 @@ void SetupWizardDialog::RefreshSummary()
     }
     for(const SetupWizardStrip& strip : r.strips)
     {
-        text += QStringLiteral("\n") + tr("%1: strip, %2 run(s)").arg(QString::fromStdString(strip.name)).arg(strip.runs.size());
+        text += QStringLiteral("\n") + tr("%1: strip with %2 bend(s)").arg(QString::fromStdString(strip.name))
+                                               .arg(std::max(0, (int)strip.corners.size() - 2));
     }
     text += QStringLiteral("\n\n") + tr("A screen already linked to the same capture is updated rather than added "
                                         "again, and your seat point is moved rather than duplicated. Everything stays "
