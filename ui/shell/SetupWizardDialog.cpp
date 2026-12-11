@@ -34,11 +34,22 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <QStyle>
+#include <QStyleOption>
 
-/* Every mm box the same width (room for "15000 mm"), so slider ends line up too. */
+/* Every mm box the same width (room for "15000 mm" plus the style's frame and arrows), so
+   slider ends line up too. */
 void FixValueWidth(QDoubleSpinBox* spin)
 {
-    spin->setFixedWidth(spin->fontMetrics().horizontalAdvance(QStringLiteral("15000 mm")) + 12);
+    QStyleOptionSpinBox option;
+    option.initFrom(spin);
+    option.frame = true;
+    option.buttonSymbols = spin->buttonSymbols();
+    option.subControls = QStyle::SC_SpinBoxFrame | QStyle::SC_SpinBoxEditField | QStyle::SC_SpinBoxUp
+                         | QStyle::SC_SpinBoxDown;
+    const QSize text(spin->fontMetrics().horizontalAdvance(QStringLiteral("15000 mm")) + 8,
+                     spin->fontMetrics().height());
+    spin->setFixedWidth(spin->style()->sizeFromContents(QStyle::CT_SpinBox, &option, text, spin).width());
 }
 
 /* One axis of "distance to a wall": a slider row (caption, which wall, slider, mm box). The
@@ -78,7 +89,7 @@ public:
     /* The far end of the slider is the far wall. */
     void SetRoom(float room_mm)
     {
-        configure(0.0, std::max(100.0f, room_mm), spinBox()->value(), 0, 10.0);
+        configure(0.0, std::max(100.0f, room_mm), spinBox()->value(), 0, 1.0);
     }
 
     /* Start on the nearer wall, as the plan says (one click switches). */
@@ -112,7 +123,7 @@ EffectDoubleSliderRow* MmRow(QWidget* parent, const QString& caption, double min
     EffectDoubleSliderRow* row = new EffectDoubleSliderRow(parent);
     row->setCaptionText(caption);
     row->setSuffix(QObject::tr(" mm"));
-    row->configure(min, max, value, 0, 10.0);
+    row->configure(min, max, value, 0, 1.0);
     FixValueWidth(row->spinBox());
     return row;
 }
@@ -568,10 +579,13 @@ private:
                 ui.length = new QDoubleSpinBox(row);
                 ui.length->setRange(0.0, 20000.0);
                 ui.length->setDecimals(0);
-                ui.length->setSingleStep(10.0);
+                ui.length->setSingleStep(1.0);
                 ui.length->setSuffix(QObject::tr(" mm"));
                 ui.length->setToolTip(QObject::tr("Length from the point before"));
                 FixValueWidth(ui.length);
+                ui.length->setPrefix(QObject::tr("length "));
+                ui.length->setFixedWidth(ui.length->width()
+                                         + ui.length->fontMetrics().horizontalAdvance(ui.length->prefix()));
                 h->addWidget(ui.length);
                 ui.led = new QLabel(row);
                 ui.led->setMinimumWidth(ui.led->fontMetrics().horizontalAdvance(QStringLiteral("LED 0000")));
@@ -1168,6 +1182,8 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
             UpdateSketch();
         });
         connect(ui.use, &QCheckBox::toggled, this, changed);
+        connect(ui.facing, QOverload<int>::of(&QComboBox::currentIndexChanged), this, changed);
+        connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
         {
