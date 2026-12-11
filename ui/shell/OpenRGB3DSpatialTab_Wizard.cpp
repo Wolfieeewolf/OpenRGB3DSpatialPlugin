@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Setup wizard (stage 1a): build the wizard's start state from the current room and apply its result. */
+/* Setup wizard: build its start state from the current room, apply its result, check it, and the
+   Wizard settings tab. */
 
 #include "OpenRGB3DSpatialTab.h"
 #include "ui_OpenRGB3DSpatialTab.h"
@@ -906,99 +907,103 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
 std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r, size_t* first_strip)
 {
     std::vector<ControllerTransform*> placed;
-    if(roomWidthSpin())  roomWidthSpin()->setValue(r.width_mm);
-    if(roomDepthSpin())  roomDepthSpin()->setValue(r.depth_mm);
-    if(roomHeightSpin()) roomHeightSpin()->setValue(r.height_mm);
-
     const float scale = static_cast<float>(EffectiveGridScaleMm());
     auto units = [scale](float x, float y, float z) {
         return Vector3D{MMToGridUnits(x, scale), MMToGridUnits(y, scale), MMToGridUnits(z, scale)};
     };
 
-    /* Your seat: move the first user point, or add one. */
-    VirtualReferencePoint3D* seat = nullptr;
-    for(const std::unique_ptr<VirtualReferencePoint3D>& point : reference_points)
+    /* "Add with wizard" only places its device: room, seat and screens stay as they are. */
+    if(!r.devices_only)
     {
-        if(point && point->GetType() == REF_POINT_USER)
+        if(roomWidthSpin())  roomWidthSpin()->setValue(r.width_mm);
+        if(roomDepthSpin())  roomDepthSpin()->setValue(r.depth_mm);
+        if(roomHeightSpin()) roomHeightSpin()->setValue(r.height_mm);
+
+        /* Your seat: move the first user point, or add one. */
+        VirtualReferencePoint3D* seat = nullptr;
+        for(const std::unique_ptr<VirtualReferencePoint3D>& point : reference_points)
         {
-            seat = point.get();
-            break;
-        }
-    }
-    const Vector3D seat_pos = units(r.seat_x_mm, r.seat_y_mm, r.seat_z_mm);
-    if(seat)
-    {
-        seat->SetPosition(seat_pos);
-    }
-    else
-    {
-        std::unique_ptr<VirtualReferencePoint3D> point = std::make_unique<VirtualReferencePoint3D>(
-            tr("Your head").toStdString(), REF_POINT_USER, seat_pos.x, seat_pos.y, seat_pos.z);
-        point->SetDisplayColor(VirtualReferencePoint3D::GetDefaultColor(REF_POINT_USER));
-        point->SetVisible(false);
-        reference_points.push_back(std::move(point));
-        seat = reference_points.back().get();
-    }
-    if(!seat->IsVisible())
-    {
-        for(int i = 0; i < (int)reference_points.size(); i++)
-        {
-            if(reference_points[i].get() == seat)
+            if(point && point->GetType() == REF_POINT_USER)
             {
-                AddControllerEntryToScene(-2, 0, i, 0.0f, 0.0f, 0.0f, false);
+                seat = point.get();
                 break;
             }
         }
-    }
-
-    /* Screens: update the plane already on that capture, or add one with its monitor point. */
-    for(const SetupWizardScreen& screen : r.screens)
-    {
-        if(!screen.use)
+        const Vector3D seat_pos = units(r.seat_x_mm, r.seat_y_mm, r.seat_z_mm);
+        if(seat)
         {
-            continue;
+            seat->SetPosition(seat_pos);
         }
-        DisplayPlane3D* plane = nullptr;
-        for(const std::unique_ptr<DisplayPlane3D>& existing : display_planes)
-        {
-            if(existing && !screen.capture_id.empty() && existing->GetCaptureSourceId() == screen.capture_id)
-            {
-                plane = existing.get();
-                break;
-            }
-        }
-        if(!plane)
-        {
-            display_planes.push_back(std::make_unique<DisplayPlane3D>(screen.name));
-            plane = display_planes.back().get();
-            plane->SetVisible(false);
-        }
-        plane->SetWidthMM(screen.width_mm);
-        plane->SetHeightMM(screen.height_mm);
-        plane->SetCaptureSourceId(screen.capture_id);
-        plane->SetCaptureLabel(screen.capture_label);
-        Transform3D& t = plane->GetTransform();
-        t.position = units(screen.x_mm, screen.y_mm, screen.z_mm);
-        t.rotation.y = screen.yaw_deg;
-
-        const int ref_index = plane->GetReferencePointIndex();
-        VirtualReferencePoint3D* ref = (ref_index >= 0 && ref_index < (int)reference_points.size())
-                                           ? reference_points[ref_index].get() : nullptr;
-        if(!ref)
+        else
         {
             std::unique_ptr<VirtualReferencePoint3D> point = std::make_unique<VirtualReferencePoint3D>(
-                plane->GetName() + " Reference", REF_POINT_MONITOR, t.position.x, t.position.y, t.position.z);
-            point->SetDisplayColor(0x00FF00);
+                tr("Your head").toStdString(), REF_POINT_USER, seat_pos.x, seat_pos.y, seat_pos.z);
+            point->SetDisplayColor(VirtualReferencePoint3D::GetDefaultColor(REF_POINT_USER));
             point->SetVisible(false);
-            plane->SetReferencePointIndex((int)reference_points.size());
             reference_points.push_back(std::move(point));
-            ref = reference_points.back().get();
+            seat = reference_points.back().get();
         }
-        ref->SetPosition(t.position);
-        ref->SetRotation(t.rotation);
-        if(!plane->IsVisible())
+        if(!seat->IsVisible())
         {
-            AddControllerEntryToScene(-3, 0, plane->GetId(), 0.0f, 0.0f, 0.0f, false);
+            for(int i = 0; i < (int)reference_points.size(); i++)
+            {
+                if(reference_points[i].get() == seat)
+                {
+                    AddControllerEntryToScene(-2, 0, i, 0.0f, 0.0f, 0.0f, false);
+                    break;
+                }
+            }
+        }
+
+        /* Screens: update the plane already on that capture, or add one with its monitor point. */
+        for(const SetupWizardScreen& screen : r.screens)
+        {
+            if(!screen.use)
+            {
+                continue;
+            }
+            DisplayPlane3D* plane = nullptr;
+            for(const std::unique_ptr<DisplayPlane3D>& existing : display_planes)
+            {
+                if(existing && !screen.capture_id.empty() && existing->GetCaptureSourceId() == screen.capture_id)
+                {
+                    plane = existing.get();
+                    break;
+                }
+            }
+            if(!plane)
+            {
+                display_planes.push_back(std::make_unique<DisplayPlane3D>(screen.name));
+                plane = display_planes.back().get();
+                plane->SetVisible(false);
+            }
+            plane->SetWidthMM(screen.width_mm);
+            plane->SetHeightMM(screen.height_mm);
+            plane->SetCaptureSourceId(screen.capture_id);
+            plane->SetCaptureLabel(screen.capture_label);
+            Transform3D& t = plane->GetTransform();
+            t.position = units(screen.x_mm, screen.y_mm, screen.z_mm);
+            t.rotation.y = screen.yaw_deg;
+
+            const int ref_index = plane->GetReferencePointIndex();
+            VirtualReferencePoint3D* ref = (ref_index >= 0 && ref_index < (int)reference_points.size())
+                                               ? reference_points[ref_index].get() : nullptr;
+            if(!ref)
+            {
+                std::unique_ptr<VirtualReferencePoint3D> point = std::make_unique<VirtualReferencePoint3D>(
+                    plane->GetName() + " Reference", REF_POINT_MONITOR, t.position.x, t.position.y, t.position.z);
+                point->SetDisplayColor(0x00FF00);
+                point->SetVisible(false);
+                plane->SetReferencePointIndex((int)reference_points.size());
+                reference_points.push_back(std::move(point));
+                ref = reference_points.back().get();
+            }
+            ref->SetPosition(t.position);
+            ref->SetRotation(t.rotation);
+            if(!plane->IsVisible())
+            {
+                AddControllerEntryToScene(-3, 0, plane->GetId(), 0.0f, 0.0f, 0.0f, false);
+            }
         }
     }
 

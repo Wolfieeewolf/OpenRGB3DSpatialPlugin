@@ -25,7 +25,7 @@ struct ControllerTransform;
 #include <QPointer>
 #include "LEDPosition3D.h"
 
-/* Setup wizard, stage 1a (Documentation/setup-wizard-plan.md): room, where you sit, screens.
+/* Setup wizard (Documentation/setup-wizard-plan.md): room, where you sit, screens, devices, strips.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
    +Y up, +Z towards the back wall; the front wall is the one you face at your screen).
    Nothing changes until Finish; the caller applies the result. */
@@ -44,8 +44,7 @@ struct SetupWizardScreen
     float       yaw_deg = 0.0f;
 };
 
-/* An OpenRGB device placed by the wizard. Point: every LED at the centre (mouse, bulb).
-   Grid: OpenRGB's matrix map spread over width x height (keyboard, panel). */
+/* An OpenRGB device or custom controller placed by the wizard, or one part of a device. */
 struct SetupWizardDevice
 {
     /* Own layout: the LEDs where the device already has them, or where OpenRGB's zones put

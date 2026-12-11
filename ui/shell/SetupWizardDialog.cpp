@@ -139,6 +139,23 @@ void FixValueWidth(QDoubleSpinBox* spin)
     spin->setFixedWidth(spin->style()->sizeFromContents(QStyle::CT_SpinBox, &option, text, spin).width());
 }
 
+/* Every wall picker as wide as the widest, so the sliders after them start in line. */
+int WallPickerWidth()
+{
+    static int width = 0;
+    if(width == 0)
+    {
+        QComboBox probe;
+        for(const char* wall : {QT_TR_NOOP("left wall"), QT_TR_NOOP("right wall"), QT_TR_NOOP("front wall"),
+                                QT_TR_NOOP("back wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("ceiling")})
+        {
+            probe.addItem(QObject::tr("from %1").arg(QObject::tr(wall)));
+        }
+        width = probe.sizeHint().width();
+    }
+    return width;
+}
+
 /* One axis of "distance to a wall": a slider row (caption, which wall, slider, mm box). The
    slider spans the room along that axis, so it follows the Room page's size. */
 class WallDistanceRow : public EffectDoubleSliderRow
@@ -151,19 +168,7 @@ public:
         wall_ = new QComboBox(this);
         wall_->addItem(QObject::tr("from %1").arg(near_wall));
         wall_->addItem(QObject::tr("from %1").arg(far_wall));
-        /* Every wall picker as wide as the widest, so the sliders after them start in line. */
-        static int picker_width = 0;
-        if(picker_width == 0)
-        {
-            QComboBox probe;
-            for(const char* wall : {QT_TR_NOOP("left wall"), QT_TR_NOOP("right wall"), QT_TR_NOOP("front wall"),
-                                    QT_TR_NOOP("back wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("ceiling")})
-            {
-                probe.addItem(QObject::tr("from %1").arg(QObject::tr(wall)));
-            }
-            picker_width = probe.sizeHint().width();
-        }
-        wall_->setFixedWidth(picker_width);
+        wall_->setFixedWidth(WallPickerWidth());
         if(QHBoxLayout* row = qobject_cast<QHBoxLayout*>(layout()))
         {
             row->insertWidget(1, wall_);
@@ -205,12 +210,19 @@ private:
 };
 
 /* A slider row for a size in mm. */
-EffectDoubleSliderRow* MmRow(QWidget* parent, const QString& caption, double min, double max, double value)
+EffectDoubleSliderRow* MmRow(QWidget* parent, const QString& caption, double min, double max, double value,
+                             bool beside_wall_rows = true)
 {
     EffectDoubleSliderRow* row = new EffectDoubleSliderRow(parent);
     row->setCaptionText(caption);
     row->adoptExistingSpin(new LengthSpin(row));
     row->configure(min, max, value, 0, 1.0);
+    /* A gap where the wall rows have their picker, so every slider on the card starts in line. */
+    QHBoxLayout* line = beside_wall_rows ? qobject_cast<QHBoxLayout*>(row->layout()) : nullptr;
+    if(line)
+    {
+        line->insertSpacing(1, WallPickerWidth() + line->spacing());
+    }
     FixValueWidth(row->spinBox());
     return row;
 }
@@ -363,10 +375,8 @@ public:
         which->body()->addWidget(CaptionRow(QObject::tr("Name"), name_, which));
 
         PluginCardSection* draw = new PluginCardSection(QObject::tr("Path"), this);
-        draw->addHelp(QObject::tr("Click where the strip starts (its first LED), then each bend and the end. "
-                                  "Switch the view to go round a corner of the room: a strip up a wall is drawn "
-                                  "from above to the wall, then on that wall upwards. A new point starts at the "
-                                  "same depth as the last one. Drag a point to move it, right-click to remove it."));
+        draw->addHelp(QObject::tr("Click the start (first LED), each bend, then the end. Switch view to go up a wall. "
+                                  "Drag a point to move it, right-click to remove it."));
         body()->addWidget(draw);
         views_ = new QTabBar(draw);
         views_->setExpanding(false);
@@ -382,8 +392,7 @@ public:
         draw->body()->addLayout(points_layout_);
 
         PluginCardSection* point = new PluginCardSection(QObject::tr("Chosen point"), this);
-        point->addHelp(QObject::tr("Measure to the point on the strip, to the mm. Light its LED on the real strip "
-                                   "and step it with the arrows until it sits on the bend."));
+        point->addHelp(QObject::tr("Measure to the point. Light its LED and step it with the arrows until it sits on the bend."));
         body()->addWidget(point);
         side_ = dialog_->MakeWallRow(0, point);
         depth_ = dialog_->MakeWallRow(2, point);
@@ -941,9 +950,7 @@ QWidget* SetupWizardDialog::BuildRoomPage()
 {
     QWidget* page = new QWidget(this);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Measure the room wall to wall along the floor. The front wall is the one you face when "
-                            "you sit at your screen; the corner where it meets the left wall, on the floor, is 0,0,0. "
-                            "A laser measure makes this easy."), page));
+    v->addWidget(Wrapped(tr("The front wall is the one you face at your screen. Measure wall to wall along the floor."), page));
     v->addWidget(Wrapped(state_.new_room
                              ? tr("This sets up the new room \"%1\". It is made when you press Finish.")
                                    .arg(QString::fromStdString(state_.room_name))
@@ -955,9 +962,9 @@ QWidget* SetupWizardDialog::BuildRoomPage()
     card->setSubtitle(tr("Wall to wall along the floor, and floor to ceiling"));
     /* One scale for all three, so the sliders compare: a longer wall sits further along. */
     const double room_max = 10000.0;
-    EffectDoubleSliderRow* w = MmRow(card, tr("Width"), 100.0, room_max, state_.width_mm);
-    EffectDoubleSliderRow* d = MmRow(card, tr("Depth"), 100.0, room_max, state_.depth_mm);
-    EffectDoubleSliderRow* h = MmRow(card, tr("Height"), 100.0, room_max, state_.height_mm);
+    EffectDoubleSliderRow* w = MmRow(card, tr("Width"), 100.0, room_max, state_.width_mm, false);
+    EffectDoubleSliderRow* d = MmRow(card, tr("Depth"), 100.0, room_max, state_.depth_mm, false);
+    EffectDoubleSliderRow* h = MmRow(card, tr("Height"), 100.0, room_max, state_.height_mm, false);
     w->spinBox()->setToolTip(tr("Left wall to right wall"));
     d->spinBox()->setToolTip(tr("Front wall to back wall"));
     h->spinBox()->setToolTip(tr("Floor to ceiling"));
@@ -983,8 +990,7 @@ QWidget* SetupWizardDialog::BuildSeatPage()
 {
     QWidget* page = new QWidget(this);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Sit the way you normally do. Measure to the middle of your head (between your eyes), "
-                            "from whichever wall is easiest to reach on each line."), page));
+    v->addWidget(Wrapped(tr("Sit as you normally do and measure to between your eyes. Use whichever wall is easier on each line."), page));
     PluginCard* card = new PluginCard(page);
     card->setTitle(tr("Your head"));
     card->setSubtitle(tr("The middle of your head, between your eyes"));
@@ -1011,7 +1017,7 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Each screen you add becomes a display plane for Screen Mirror (Ambilight)."), page));
+    v->addWidget(Wrapped(tr("Each screen becomes a display plane for Screen Mirror (Ambilight)."), page));
     for(const SetupWizardScreen& screen : state_.screens)
     {
         ScreenUi ui;
@@ -1024,7 +1030,7 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         card->setHeaderWidget(ui.use);
 
         PluginCardSection* picture = new PluginCardSection(tr("Picture"), card);
-        picture->addHelp(tr("The size comes from the monitor itself; check it against the lit picture area."));
+        picture->addHelp(tr("The lit picture only, not the frame."));
         card->body()->addWidget(picture);
         ui.capture = new QComboBox(card);
         if(fill_capture_)
@@ -1406,7 +1412,7 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     ui.shape_tile->body()->addWidget(ui.grid_size);
 
     PluginCardSection* where = new PluginCardSection(tr("Where it is"), ui.box);
-    where->addHelp(tr("Measure to the middle of the device, or of the part you are placing."));
+    where->addHelp(tr("Measure to its middle."));
     box->addWidget(where);
     ui.side = MakeWallRow(0, where);
     ui.depth = MakeWallRow(2, where);
@@ -1670,12 +1676,9 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Tick the devices to place. Identify lights one device with a slow rainbow from its "
-                            "first LED to its last, everything else dark, so you know which one you are measuring. "
-                            "Measure to the middle of the device. Each device keeps its own LED layout unless you pick another "
-                            "shape; custom controllers are moved as a whole. A device made of separate pieces (a pair "
-                            "of speakers, a case and its fans) can be placed a zone or an LED at a time: pick what to "
-                            "place, then Add another part for the rest. LED strips are drawn on the next page."), page));
+    v->addWidget(Wrapped(tr("Tick Place on each device you want in the room and measure to its middle. Identify "
+                            "lights just that device, so you know which one it is. A device in separate pieces, like "
+                            "speakers, can be placed a zone at a time. LED strips are drawn on the next page."), page));
     devices_page_layout_ = v;
     for(size_t i = 0; i < state_.devices.size(); i++)
     {
@@ -1701,10 +1704,7 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("LED strips, light bars and backlights. Draw each strip through the room: where it "
-                            "starts, each bend, and where it ends, switching views to go up a wall or over the "
-                            "ceiling. Each strip becomes its own custom controller you can fix later in the "
-                            "Custom Controller creator."), page));
+    v->addWidget(Wrapped(tr("Draw each strip where it runs: its start, each bend, its end. Each strip becomes a custom controller."), page));
     strips_layout_ = new QVBoxLayout();
     v->addLayout(strips_layout_);
     QPushButton* add = new QPushButton(tr("Add a strip"), page);
@@ -1951,9 +1951,7 @@ void SetupWizardDialog::RefreshSummary()
         text += QStringLiteral("\n") + tr("%1: strip with %2 bend(s)").arg(QString::fromStdString(strip.name))
                                                .arg(std::max(0, (int)strip.corners.size() - 2));
     }
-    text += QStringLiteral("\n\n") + tr("A screen already linked to the same capture is updated rather than added "
-                                        "again, and your seat point is moved rather than duplicated. Everything stays "
-                                        "editable in the Setup tab.");
+    text += QStringLiteral("\n\n") + tr("Anything already in the room is updated, not added twice. You can change it all later in the Setup tab.");
     summary_->setText(text);
 }
 

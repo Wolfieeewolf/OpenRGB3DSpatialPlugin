@@ -215,7 +215,7 @@ private slots:
     void OpenObjectEditor(QDialog* dialog, const std::function<void()>& show_section,
                           std::function<void(QDialog*)> on_accept);
 
-    /** Setup wizard (room, where you sit, screens) for the current room. */
+    /** Setup wizard (room, where you sit, screens, devices, strips) for the current room. */
     void OpenSetupWizard();
     /** The wizard for a room that does not exist yet: it is made, empty, when Finish is pressed. */
     void OpenSetupWizardForNewRoom(const std::string& name);

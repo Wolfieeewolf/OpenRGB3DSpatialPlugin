@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -106,7 +107,8 @@ private:
     }
 
     /* A dotted line from a towards b, drawn up to grow; its dots creep slowly along it. */
-    void Measure(QPainter& p, QPointF a, QPointF b, float grow, const QString& label = QString()) const
+    void Measure(QPainter& p, QPointF a, QPointF b, float grow, const QString& label = QString(),
+                 QPointF label_at = QPointF(0, -10)) const
     {
         const QPointF end = a + (b - a) * grow;
         QPen pen(Accent(), 2.5, Qt::CustomDashLine, Qt::RoundCap);
@@ -127,8 +129,8 @@ private:
             QColor c = Line();
             c.setAlphaF((grow - 0.6f) / 0.4f);
             p.setPen(c);
-            const QPointF mid = (a + b) * 0.5;
-            p.drawText(QRectF(mid.x() - 60, mid.y() - 17, 120, 14), Qt::AlignCenter, label);
+            const QPointF at = (a + b) * 0.5 + label_at;
+            p.drawText(QRectF(at.x() - 60, at.y() - 7, 120, 14), Qt::AlignCenter, label);
         }
     }
 
@@ -150,30 +152,56 @@ private:
         p.setBrush(Qt::NoBrush);
     }
 
+    /* The room from behind your chair: you at your desk, looking at the front wall. */
     void DrawRoom(QPainter& p, float seconds) const
     {
         float grow = 0.0f;
         const int phase = Phase(seconds, 3, &grow);
+        const QRectF front(QPointF(95, 35), QPointF(205, 125));
+        QColor wash = Accent();
+        wash.setAlphaF(0.16f);
+        p.fillRect(front, wash);
         p.setPen(QPen(Faint(), 1.5));
-        p.drawRect(QRectF(QPointF(70, 40), QPointF(230, 150)));
-        p.drawLine(QPointF(70, 40), QPointF(25, 12));
-        p.drawLine(QPointF(230, 40), QPointF(275, 12));
-        p.drawLine(QPointF(70, 150), QPointF(25, 185));
-        p.drawLine(QPointF(230, 150), QPointF(275, 185));
-        p.drawRect(QRectF(130, 82, 40, 24)); /* your screen, on the front wall */
-        p.drawText(QRectF(70, 24, 160, 14), Qt::AlignCenter, tr("front wall"));
+        p.drawRect(front);
+        p.drawLine(front.topLeft(), QPointF(15, 5));
+        p.drawLine(front.topRight(), QPointF(285, 5));
+        p.drawLine(front.bottomLeft(), QPointF(15, 190));
+        p.drawLine(front.bottomRight(), QPointF(285, 190));
+        p.setPen(Line());
+        p.drawText(QRectF(front.left(), front.top() + 4, front.width(), 28), Qt::AlignHCenter | Qt::AlignTop,
+                   tr("front wall\n(you face it)"));
+        p.setPen(Faint());
+        p.drawText(QRectF(15, 70, 70, 30), Qt::AlignCenter, tr("left wall"));
+        p.drawText(QRectF(215, 70, 70, 30), Qt::AlignCenter, tr("right wall"));
+
+        /* Desk and screen against the front wall, you in front of them. */
+        p.setPen(QPen(Faint(), 2.0));
+        p.drawLine(QPointF(112, 116), QPointF(188, 116));
+        p.drawLine(QPointF(118, 116), QPointF(116, 128));
+        p.drawLine(QPointF(182, 116), QPointF(184, 128));
+        p.setPen(QPen(Line(), 2.0));
+        p.drawRect(QRectF(133, 90, 34, 20));
+        p.drawLine(QPointF(150, 110), QPointF(150, 116));
+        p.setBrush(palette().color(QPalette::Base));
+        QPainterPath shoulders;
+        shoulders.moveTo(118, 192);
+        shoulders.cubicTo(120, 168, 180, 168, 182, 192);
+        p.drawPath(shoulders);
+        p.drawEllipse(QPointF(150, 160), 14.0, 14.0);
+        p.setBrush(Qt::NoBrush);
+
         switch(phase)
         {
         case 0:
-            Measure(p, QPointF(70, 150), QPointF(230, 150), grow, tr("width"));
+            Measure(p, front.bottomLeft(), front.bottomRight(), grow, tr("width"), QPointF(0, -18));
             Caption(p, tr("Width: left wall to right wall"));
             break;
         case 1:
-            Measure(p, QPointF(230, 150), QPointF(275, 185), grow);
-            Caption(p, tr("Depth: front wall to back wall"));
+            Measure(p, front.bottomRight(), QPointF(285, 190), grow, tr("depth"), QPointF(22, -8));
+            Caption(p, tr("Depth: front wall to the wall behind you"));
             break;
         default:
-            Measure(p, QPointF(230, 150), QPointF(230, 40), grow);
+            Measure(p, front.bottomRight(), front.topRight(), grow, tr("height"), QPointF(26, 0));
             Caption(p, tr("Height: floor to ceiling"));
             break;
         }
@@ -221,7 +249,7 @@ private:
             p.drawText(QRectF(44, 160, 80, 14), Qt::AlignLeft, tr("side wall"));
             Head(p, QPointF(155, 100), true);
             Measure(p, QPointF(140, 100), QPointF(40, 100), grow, tr("to the wall"));
-            Caption(p, tr("Between your eyes to the nearest side wall (seen from above)"));
+            Caption(p, tr("Seen from above: your eyes to a side wall"));
         }
     }
 
@@ -234,6 +262,7 @@ private:
             p.setPen(QPen(Faint(), 2.0));
             p.drawLine(QPointF(30, 15), QPointF(30, 180));
             p.drawLine(QPointF(15, 180), QPointF(290, 180));
+            p.drawText(QRectF(36, 16, 90, 14), Qt::AlignLeft, tr("side wall"));
             p.setPen(QPen(Faint(), 1.5));
             p.drawRect(QRectF(70, 130, 190, 5));                       /* desk */
             p.drawLine(QPointF(80, 135), QPointF(80, 180));
@@ -248,12 +277,12 @@ private:
             if(phase == 0)
             {
                 Measure(p, QPointF(160, 86), QPointF(30, 86), grow, tr("to the wall"));
-                Caption(p, tr("The middle of the picture to the nearest side wall"));
+                Caption(p, tr("Middle of the picture to a side wall"));
             }
             else
             {
                 Measure(p, QPointF(160, 86), QPointF(160, 180), grow);
-                Caption(p, tr("The middle of the picture up from the floor"));
+                Caption(p, tr("Middle of the picture up from the floor"));
             }
         }
         else
@@ -278,7 +307,7 @@ private:
             p.setPen(Line());
             p.drawText(QRectF(205, 85, 80, 20), Qt::AlignLeft | Qt::AlignVCenter,
                        tr("%1°").arg(std::lround(turn)));
-            Caption(p, tr("How far it is turned (0° faces straight out from the front wall)"));
+            Caption(p, tr("How far it is turned (0° = flat to the front wall)"));
         }
     }
 
@@ -289,6 +318,7 @@ private:
         p.setPen(QPen(Faint(), 2.0));
         p.drawLine(QPointF(30, 15), QPointF(30, 180));
         p.drawLine(QPointF(15, 180), QPointF(290, 180));
+        p.drawText(QRectF(36, 16, 90, 14), Qt::AlignLeft, tr("side wall"));
         p.setPen(QPen(Line(), 2.0));
         const QRectF box(190, 80, 55, 100);                             /* a PC case */
         p.drawRect(box);
@@ -305,7 +335,7 @@ private:
                 p.drawEllipse(QPointF(198, 90 + i * 11.5), 3.2, 3.2);
             }
             p.setBrush(Qt::NoBrush);
-            Caption(p, tr("Identify lights just that device, so you know which one you are measuring"));
+            Caption(p, tr("Identify lights just that device"));
             return;
         }
         p.setBrush(Accent());
@@ -315,12 +345,12 @@ private:
         if(phase == 0)
         {
             Measure(p, box.center(), QPointF(30, box.center().y()), grow, tr("to the wall"));
-            Caption(p, tr("The middle of the device to the nearest side wall"));
+            Caption(p, tr("Middle of the device to a side wall"));
         }
         else
         {
             Measure(p, box.center(), QPointF(box.center().x(), 180), grow);
-            Caption(p, tr("The middle of the device up from the floor"));
+            Caption(p, tr("Middle of the device up from the floor"));
         }
     }
 
@@ -373,7 +403,7 @@ private:
         p.setBrush(Qt::NoBrush);
         p.drawText(QRectF(led.x() - 40, led.y() + 9, 80, 14), Qt::AlignCenter,
                    tr("LED %1").arg(9 + (int)std::lround(t * 3.0f)));
-        Caption(p, tr("Light the bend's LED, then step it with the arrows until it sits on the bend"));
+        Caption(p, tr("Step the bend's LED until it sits on the bend"));
     }
 
     int           kind_ = SetupWizardHowTo::ROOM;
@@ -405,8 +435,8 @@ SetupWizardHowTo::SetupWizardHowTo(QWidget* parent)
     needs_->setTextFormat(Qt::RichText);
     v->addWidget(needs_);
     v->addStretch(1);
-    hide_ = new QCheckBox(tr("Don't show these how-to pages again (turn them back on in the Setup tab, "
-                             "Wizard settings)"), this);
+    hide_ = new QCheckBox(tr("Don't show these again"), this);
+    hide_->setToolTip(tr("Turn them back on in the Setup tab: Wizard"));
     v->addWidget(hide_);
     SetKind(ROOM);
 }
@@ -420,49 +450,47 @@ void SetupWizardHowTo::SetKind(int kind)
     {
     case ROOM:
         title_->setText(tr("Measuring the room"));
-        text_->setText(tr("Measure along the floor, wall to wall: left wall to right wall, then the front wall "
-                          "(the one your screen faces) to the back wall, then floor to ceiling. Measure the walls "
-                          "themselves, above any skirting board."));
-        example_->setText(tr("Example: a bedroom %1 wide, %2 deep and %3 high.").arg(L(3600), L(4000), L(2400)));
-        needs_->setText(tr("<b>What you'll need</b><ul>"
-                           "<li>A long tape measure, 5 m (16 ft) or more.</li>"
-                           "<li>A laser measure if you have one: the quickest way to go wall to wall on your own.</li>"
-                           "<li>A phone measuring app is fine for rough distances; use a tape for anything under a metre.</li>"
-                           "<li>A second person helps with the long ones.</li></ul>"
-                           "Every number can be changed later."));
+        text_->setText(tr("The front wall is the wall you look at when you sit at your desk; the back wall is behind "
+                          "you. Measure wall to wall along the floor (width, then depth), then floor to ceiling. "
+                          "Rough is fine to start: every number can be fine-tuned later."));
+        example_->setText(tr("Example: %1 wide, %2 deep, %3 high.").arg(L(3600), L(4000), L(2400)));
+        needs_->setText(tr("<b>You'll need</b><ul>"
+                           "<li>A long tape measure (5 m / 16 ft) or a laser measure</li>"
+                           "<li>A phone measuring app is fine for rough distances</li>"
+                           "<li>A helper makes the long ones easier</li></ul>"));
         break;
     case SEAT:
         title_->setText(tr("Measuring where you sit"));
-        text_->setText(tr("Sit as you normally do. Measure from between your eyes to the front wall, to the "
-                          "nearest side wall, and down to the floor. Effects are aimed at this point."));
-        example_->setText(tr("Example: at a desk, eyes %1 from the front wall, %2 from the left wall and %3 up.")
+        text_->setText(tr("Sit the way you normally do. Measure from the spot between your eyes: straight ahead to the "
+                          "front wall, sideways to the nearer side wall, and down to the floor. Lighting effects are "
+                          "aimed at this point."));
+        example_->setText(tr("Example: %1 from the front wall, %2 from the left wall, %3 up.")
                               .arg(L(900), L(1500), L(1150)));
         break;
     case SCREENS:
         title_->setText(tr("Measuring your screens"));
-        text_->setText(tr("Measure to the middle of the picture: to the nearest side wall, out from the front "
-                          "wall and up from the floor. Then the picture's width and height (not the frame), and "
-                          "how far the screen is turned."));
-        example_->setText(tr("Example: a 27-inch monitor, picture %1 × %2, its middle %3 up and %4 from the front "
-                             "wall, turned 0°.").arg(L(597), L(336), L(1100), L(300)));
+        text_->setText(tr("Find the middle of the picture. Measure from it to the nearer side wall, to the front wall, "
+                          "and down to the floor. Then measure the picture's width and height: the lit area, not the "
+                          "frame."));
+        example_->setText(tr("Example: a 27-inch monitor, picture %1 × %2, middle %3 up and %4 from the front wall.")
+                              .arg(L(597), L(336), L(1100), L(300)));
         break;
     case DEVICES:
         title_->setText(tr("Measuring devices"));
-        text_->setText(tr("Tick a device and press Identify: it lights up on its own so you know which one it "
-                          "is. Measure to its middle from a side wall, the front wall and the floor, then pick "
-                          "which way it faces. Devices keep their own LED layout. A device in separate pieces, "
-                          "like a pair of speakers, can be placed a zone or an LED at a time."));
-        example_->setText(tr("Example: a PC case on the floor beside the desk, its middle %1 up, %2 from the right "
-                             "wall and %3 from the front wall, standing, facing the back wall (towards you).")
-                              .arg(L(250), L(400), L(500)));
+        text_->setText(tr("Tick Place on a device and press Identify: only that device lights up, so you know which one "
+                          "you're measuring. Measure to its middle from a side wall, the front wall and the floor, "
+                          "then pick which way it faces. Something in separate pieces, like a pair of speakers, can "
+                          "be placed one zone at a time."));
+        example_->setText(tr("Example: a PC case on the floor, middle %1 up, %2 from the right wall, %3 from the "
+                             "front wall.").arg(L(250), L(400), L(500)));
         break;
     default:
         title_->setText(tr("Drawing strips"));
-        text_->setText(tr("Draw each strip where it runs: click its start (the first LED, red in Identify), "
-                          "each bend and its end. Switch views to go up a wall or over the ceiling. Then light "
-                          "each bend's LED on the real strip and step it until it sits on the bend."));
-        example_->setText(tr("Example: a strip under the desk edge, starting %1 from the left wall, running %2 to "
-                             "the right, then %3 back towards you.").arg(L(900), L(1200), L(600)));
+        text_->setText(tr("Click where the strip starts (its first LED), each bend, and where it ends. Use the view "
+                          "tabs to follow it up a wall or over the ceiling. Then light each bend's LED on the real "
+                          "strip and nudge it with the arrows until it sits on the bend."));
+        example_->setText(tr("Example: under the desk edge, starting %1 from the left wall, %2 to the right, then "
+                             "%3 towards you.").arg(L(900), L(1200), L(600)));
         break;
     }
 }
