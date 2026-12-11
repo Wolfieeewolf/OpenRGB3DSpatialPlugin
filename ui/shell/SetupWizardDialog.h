@@ -52,7 +52,8 @@ struct SetupWizardDevice
        them (matrix maps, lines); only moved and turned. Point and Grid re-space the LEDs. */
     enum Shape { OWN_LAYOUT = 0, POINT = 1, GRID = 2 };
     /* KEEP_TURN (offered for placed devices) leaves the device turned as it is. */
-    enum Facing { FACE_SEAT = 0, FACE_BACK_WALL, FACE_FRONT_WALL, FACE_LEFT_WALL, FACE_RIGHT_WALL,
+    /* Every facing is fixed to the room: moving a device never turns it. */
+    enum Facing { FACE_BACK_WALL = 0, FACE_FRONT_WALL, FACE_LEFT_WALL, FACE_RIGHT_WALL,
                   FLAT_UP, FLAT_DOWN, KEEP_TURN };
 
     bool        use = false;
@@ -66,7 +67,7 @@ struct SetupWizardDevice
     int         matrix_cols = 0;    /* largest matrix zone; 0 = no matrix, no grid shape */
     int         matrix_rows = 0;
     int         shape = OWN_LAYOUT;
-    int         facing = FACE_SEAT;
+    int         facing = FACE_BACK_WALL;
     std::vector<LEDPosition3D> layout; /* own layout in grid units, around the device's middle */
     float       width_mm = 0.0f;    /* grid: first column to last */
     float       height_mm = 0.0f;   /* grid: first row to last */
@@ -122,8 +123,19 @@ std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int l
 /* Room position (mm) of each LED of the strip, LED 0 first. */
 std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count);
 
+/* Plugin settings (Setup tab, Wizard settings). */
+constexpr const char* kSetupWizardHowToKey = "setup_wizard_howto"; /* bool, default true */
+constexpr const char* kSetupWizardUnitsKey = "setup_wizard_units"; /* SetupWizardUnit, default mm */
+
+/* Units the wizard shows lengths in; everything is still kept in mm. */
+enum SetupWizardUnit { SETUP_WIZARD_MM = 0, SETUP_WIZARD_CM, SETUP_WIZARD_INCHES };
+/* A length as text in the wizard's units: "1200 mm", "120.0 cm", "47.24 in". */
+QString SetupWizardLengthText(float mm);
+
 struct SetupWizardState
 {
+    bool        show_howto = true;     /* a how-to page before each step (Setup tab, Wizard settings) */
+    int         units = SETUP_WIZARD_MM;
     bool        new_room = false;      /* the room is only made when Finish is pressed */
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
     float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
@@ -154,6 +166,8 @@ public:
     ~SetupWizardDialog() override;
 
     SetupWizardState Result() const;
+    /* "Don't show these again" was ticked on a how-to page. */
+    bool HowToHidden() const;
 
     /* light(ctrl, zone, led): zone -1 = whole device as a rainbow, first LED to last; led -1 =
        that zone as a rainbow; else that one LED white on the dimmed zone. Every other LED dark.
@@ -177,7 +191,7 @@ protected:
 
 private:
     enum Page { PAGE_ROOM = 0, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_FINISH };
-    void GoTo(int page);
+    void GoTo(int page, bool forward = true);
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
     QWidget* BuildScreensPage();
@@ -194,6 +208,11 @@ private:
 
     class SetupWizardStepBar* steps_ = nullptr;
     QStackedWidget* pages_ = nullptr;
+    /* The step's page, or its how-to page in front of it the first time the step is reached. */
+    QStackedWidget* front_ = nullptr;
+    class SetupWizardHowTo* howto_ = nullptr;
+    bool            howto_showing_ = false;
+    int             howto_seen_ = 0; /* one bit per step */
     QPushButton*    back_ = nullptr;
     QPushButton*    next_ = nullptr;
     /* Live 3D view of what is entered so far; owns its own copies, nothing in the scene changes. */

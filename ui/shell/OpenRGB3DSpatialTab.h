@@ -328,6 +328,11 @@ private:
     /** Once, on the first show of an empty layout: offer the setup wizard. */
     void MaybeOfferSetupWizard();
     bool setup_wizard_offer_checked_ = false;
+    /** The Wizard tab in the Setup tab's settings: how-to pages on/off and units. */
+    void BuildWizardSettingsTab();
+    void RefreshWizardSettingsTab();
+    class QCheckBox* wizard_howto_box_ = nullptr;
+    class QComboBox* wizard_units_combo_ = nullptr;
     void LoadDevices();
     nlohmann::json BuildLayoutJson() const;
     void LoadLayoutFromJSON(const nlohmann::json& layout_json);

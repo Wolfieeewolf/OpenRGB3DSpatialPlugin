@@ -6,6 +6,7 @@
 #include "PluginCardSection.h"
 #include "PluginUiUtils.h"
 #include "SetupWizardStepBar.h"
+#include "SetupWizardHowTo.h"
 #include "SetupWizardStripPath.h"
 #include "ControllerLayout3D.h"
 #include "DisplayPlane3D.h"
@@ -34,9 +35,93 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <QLocale>
+#include <QValidator>
 #include <QTabBar>
 #include <QStyle>
 #include <QStyleOption>
+
+namespace
+{
+int g_units = SETUP_WIZARD_MM; /* set by the dialog from the Wizard settings */
+
+double UnitMm()
+{
+    return g_units == SETUP_WIZARD_INCHES ? 25.4 : g_units == SETUP_WIZARD_CM ? 10.0 : 1.0;
+}
+int UnitDecimals()
+{
+    /* Enough places that 1 mm still shows. */
+    return g_units == SETUP_WIZARD_INCHES ? 2 : g_units == SETUP_WIZARD_CM ? 1 : 0;
+}
+QString UnitSuffix()
+{
+    return g_units == SETUP_WIZARD_INCHES ? QObject::tr(" in") : g_units == SETUP_WIZARD_CM ? QObject::tr(" cm")
+                                                                                            : QObject::tr(" mm");
+}
+
+/* A length box: its value is mm (so the rest of the wizard only sees mm, stepping 1 mm), shown
+   and typed in the wizard's units. */
+class LengthSpin : public QDoubleSpinBox
+{
+public:
+    explicit LengthSpin(QWidget* parent) : QDoubleSpinBox(parent)
+    {
+        setDecimals(0);
+        setSingleStep(1.0);
+        setSuffix(UnitSuffix());
+    }
+
+    QString textFromValue(double mm) const override
+    {
+        QLocale number = locale();
+        number.setNumberOptions(QLocale::OmitGroupSeparator);
+        return number.toString(mm / UnitMm(), 'f', UnitDecimals());
+    }
+
+    double valueFromText(const QString& text) const override
+    {
+        bool ok = false;
+        const double v = locale().toDouble(Bare(text), &ok);
+        return ok ? v * UnitMm() : value();
+    }
+
+    QValidator::State validate(QString& text, int&) const override
+    {
+        const QString bare = Bare(text);
+        if(bare.isEmpty() || bare == QStringLiteral("-") || bare.endsWith(locale().decimalPoint()))
+        {
+            return QValidator::Intermediate;
+        }
+        bool ok = false;
+        const double mm = locale().toDouble(bare, &ok) * UnitMm();
+        if(!ok)
+        {
+            return QValidator::Invalid;
+        }
+        return (mm >= minimum() - 0.5 && mm <= maximum() + 0.5) ? QValidator::Acceptable : QValidator::Intermediate;
+    }
+
+private:
+    QString Bare(QString text) const
+    {
+        if(!prefix().isEmpty() && text.startsWith(prefix()))
+        {
+            text.remove(0, prefix().size());
+        }
+        if(!suffix().isEmpty() && text.endsWith(suffix()))
+        {
+            text.chop(suffix().size());
+        }
+        return text.trimmed();
+    }
+};
+}
+
+QString SetupWizardLengthText(float mm)
+{
+    return QLocale().toString(mm / UnitMm(), 'f', UnitDecimals()) + UnitSuffix();
+}
 
 /* Every mm box the same width (room for "15000 mm" plus the style's frame and arrows), so
    slider ends line up too. */
@@ -82,7 +167,7 @@ public:
         {
             row->insertWidget(1, wall_);
         }
-        setSuffix(QObject::tr(" mm"));
+        adoptExistingSpin(new LengthSpin(this));
         SetRoom(3000.0f);
         FixValueWidth(spinBox());
     }
@@ -123,7 +208,7 @@ EffectDoubleSliderRow* MmRow(QWidget* parent, const QString& caption, double min
 {
     EffectDoubleSliderRow* row = new EffectDoubleSliderRow(parent);
     row->setCaptionText(caption);
-    row->setSuffix(QObject::tr(" mm"));
+    row->adoptExistingSpin(new LengthSpin(row));
     row->configure(min, max, value, 0, 1.0);
     FixValueWidth(row->spinBox());
     return row;
@@ -604,6 +689,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     , capture_id_of_(std::move(capture_id_of))
     , capture_label_of_(std::move(capture_label_of))
 {
+    g_units = std::clamp(state_.units, (int)SETUP_WIZARD_MM, (int)SETUP_WIZARD_INCHES);
     setWindowTitle(tr("Setup wizard"));
     setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
     setSizeGripEnabled(true);
@@ -663,7 +749,16 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     pages_->setMinimumWidth(page_width);
     QSplitter* split = new QSplitter(Qt::Horizontal, this);
     split->setChildrenCollapsible(false);
-    split->addWidget(pages_);
+    front_ = new QStackedWidget(this);
+    front_->addWidget(pages_);
+    howto_ = new SetupWizardHowTo(this);
+    QScrollArea* howto_scroll = new QScrollArea(this);
+    howto_scroll->setWidgetResizable(true);
+    howto_scroll->setFrameShape(QFrame::NoFrame);
+    howto_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    howto_scroll->setWidget(howto_);
+    front_->addWidget(howto_scroll);
+    split->addWidget(front_);
     body->addWidget(split, 1);
 
     QWidget* view_box = new QWidget(split);
@@ -701,10 +796,18 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
         {
             page += dir;
         }
-        GoTo(page);
+        GoTo(page, dir > 0);
     };
     connect(back_, &QPushButton::clicked, this, [step]() { step(-1); });
     connect(next_, &QPushButton::clicked, this, [this, step]() {
+        if(howto_showing_)
+        {
+            /* Past the how-to: the step's own page. */
+            howto_showing_ = false;
+            front_->setCurrentIndex(0);
+            back_->setEnabled(pages_->currentIndex() > first_page_);
+            return;
+        }
         if(pages_->currentIndex() == pages_->count() - 1)
         {
             accept();
@@ -1078,9 +1181,10 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
         AddWallRows(where->body(), ui.side, ui.depth, ui.up);
 
         ui.facing = new QComboBox(card);
-        ui.facing->addItems({tr("Standing, facing where you sit"), tr("Standing, facing the back wall"),
+        ui.facing->addItems({tr("Standing, facing the back wall"),
                              tr("Standing, facing the front wall"), tr("Standing, facing the left wall"),
-                             tr("Standing, facing the right wall"), tr("Lying flat, facing up (top edge away from you)"),
+                             tr("Standing, facing the right wall"),
+                             tr("Lying flat, facing up (top edge towards the front wall)"),
                              tr("Lying flat, facing down")});
         if(device.placed)
         {
@@ -1191,10 +1295,24 @@ QWidget* SetupWizardDialog::BuildFinishPage()
     return page;
 }
 
-void SetupWizardDialog::GoTo(int page)
+bool SetupWizardDialog::HowToHidden() const
+{
+    return howto_ && howto_->HideBox()->isChecked();
+}
+
+void SetupWizardDialog::GoTo(int page, bool forward)
 {
     page = std::clamp(page, first_page_, pages_->count() - 1);
     pages_->setCurrentIndex(page);
+    /* The first time a step is reached going forward, its how-to comes first. */
+    howto_showing_ = forward && state_.show_howto && !HowToHidden() && page < PAGE_FINISH
+                     && !(howto_seen_ & (1 << page));
+    if(howto_showing_)
+    {
+        howto_seen_ |= 1 << page;
+        howto_->SetKind(page);
+    }
+    front_->setCurrentIndex(howto_showing_ ? 1 : 0);
     reached_ = std::max(reached_, page);
     steps_->SetCurrent(page, reached_);
     back_->setEnabled(page > first_page_);
@@ -1335,17 +1453,19 @@ void SetupWizardDialog::RefreshSummary()
 {
     const SetupWizardState r = Result();
     QString text = tr("Press Finish to apply this to room \"%1\":").arg(QString::fromStdString(r.room_name));
-    text += QStringLiteral("\n\n") + tr("Room: %1 × %2 × %3 mm (width × depth × height)")
-                                          .arg(r.width_mm, 0, 'f', 0).arg(r.depth_mm, 0, 'f', 0).arg(r.height_mm, 0, 'f', 0);
-    text += QStringLiteral("\n") + tr("You: %1 mm from the left wall, %2 mm from the front wall, %3 mm up")
-                                       .arg(r.seat_x_mm, 0, 'f', 0).arg(r.seat_z_mm, 0, 'f', 0).arg(r.seat_y_mm, 0, 'f', 0);
+    text += QStringLiteral("\n\n") + tr("Room: %1 wide, %2 deep, %3 high")
+                                          .arg(SetupWizardLengthText(r.width_mm), SetupWizardLengthText(r.depth_mm),
+                                               SetupWizardLengthText(r.height_mm));
+    text += QStringLiteral("\n") + tr("You: %1 from the left wall, %2 from the front wall, %3 up")
+                                       .arg(SetupWizardLengthText(r.seat_x_mm), SetupWizardLengthText(r.seat_z_mm),
+                                            SetupWizardLengthText(r.seat_y_mm));
     for(const SetupWizardScreen& screen : r.screens)
     {
         if(screen.use)
         {
-            text += QStringLiteral("\n") + tr("%1: %2 × %3 mm, turned %4°")
-                                               .arg(QString::fromStdString(screen.name))
-                                               .arg(screen.width_mm, 0, 'f', 0).arg(screen.height_mm, 0, 'f', 0)
+            text += QStringLiteral("\n") + tr("%1: %2 × %3, turned %4°")
+                                               .arg(QString::fromStdString(screen.name), SetupWizardLengthText(screen.width_mm),
+                                                    SetupWizardLengthText(screen.height_mm))
                                                .arg(screen.yaw_deg, 0, 'f', 0);
         }
     }
@@ -1353,10 +1473,9 @@ void SetupWizardDialog::RefreshSummary()
     {
         if(device.use)
         {
-            text += QStringLiteral("\n") + tr("%1: %2 mm from the left wall, %3 mm from the front wall, %4 mm up")
-                                               .arg(QString::fromStdString(device.name))
-                                               .arg(device.x_mm, 0, 'f', 0).arg(device.z_mm, 0, 'f', 0)
-                                               .arg(device.y_mm, 0, 'f', 0);
+            text += QStringLiteral("\n") + tr("%1: %2 from the left wall, %3 from the front wall, %4 up")
+                                               .arg(QString::fromStdString(device.name), SetupWizardLengthText(device.x_mm),
+                                                    SetupWizardLengthText(device.z_mm), SetupWizardLengthText(device.y_mm));
         }
     }
     for(const SetupWizardStrip& strip : r.strips)
@@ -1427,11 +1546,9 @@ SetupWizardState SetupWizardDialog::Result() const
         /* Layouts are drawn rows-down (row 0 at local y = 0), face towards local -Z; the plugin
            turns them Rx * Ry * Rz. Standing: Rz 180 puts row 0 on top, Ry turns it round.
            Flat: Rx 90 lays it down with row 0 away from you, Rz turns it on the desk. */
-        const float to_seat = std::atan2(r.seat_x_mm - device.x_mm, r.seat_z_mm - device.z_mm) * 180.0f / 3.14159265f;
         float yaw = 0.0f;
         switch(device.facing)
         {
-        case SetupWizardDevice::FACE_SEAT:       yaw = to_seat; break;
         case SetupWizardDevice::FACE_BACK_WALL:  yaw = 0.0f;    break;
         case SetupWizardDevice::FACE_FRONT_WALL: yaw = 180.0f;  break;
         case SetupWizardDevice::FACE_LEFT_WALL:  yaw = -90.0f;  break;
@@ -1446,7 +1563,7 @@ SetupWizardState SetupWizardDialog::Result() const
         {
             device.rot_x = 90.0f;
             device.rot_y = 0.0f;
-            device.rot_z = -to_seat;
+            device.rot_z = 0.0f;
         }
         else if(device.facing == SetupWizardDevice::FLAT_DOWN)
         {

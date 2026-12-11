@@ -211,6 +211,7 @@ OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget 
     setStyle(new SpatialTooltipProxy(base_style));
 
     bindUiPanels();
+    BuildWizardSettingsTab();
     ApplyCardStyle();
     PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
     LoadDefaultLedSpacingFromSettings();

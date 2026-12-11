@@ -382,7 +382,7 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
             const QPointF normal(-dir.y() / len, dir.x() / len);
             const QPointF mid = (c + n) * 0.5 + normal * 11.0;
             p.drawText(QRectF(mid.x() - 50, mid.y() - 8, 100, 16), Qt::AlignCenter,
-                       tr("%1 mm").arg(SetupWizardStripSpan(strip_.corners[i], strip_.corners[i + 1]), 0, 'f', 0));
+                       SetupWizardLengthText(SetupWizardStripSpan(strip_.corners[i], strip_.corners[i + 1])));
         }
     }
 

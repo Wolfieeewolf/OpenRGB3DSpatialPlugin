@@ -439,6 +439,14 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      a phone measuring app for rough distances, a helper.
    - A Wizard tab in the Setup tab's settings: how-to pages on or off (each how-to page
      also has "Don't show these again"), and units (mm, cm or inches).
+   - Built 2026-12-12: the how-to page shows the first time each step is reached going
+     forward (Next goes on to the step's page). Each has a slow drawing, plain steps and an
+     example in the chosen units. Settings keys `setup_wizard_howto` (bool) and
+     `setup_wizard_units` (0 mm, 1 cm, 2 inches). Length boxes still hold mm and step 1 mm;
+     only what they show and take changes.
+   - Device facings are all fixed to the room (back, front, left, right wall; flat up with
+     its top edge towards the front wall; flat down; as it is now). Nothing turns towards
+     where you sit any more, so moving a device with the sliders never turns it.
 3. **Strips in 3D with view tabs.** Built 2026-12-11:
    - Corners are room points; tabs From above, Front, Back, Left, Right wall. Clicking adds a
      corner at the last corner's depth; dragging moves it in that view's two axes (snaps to

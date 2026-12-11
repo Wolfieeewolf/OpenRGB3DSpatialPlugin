@@ -2,6 +2,7 @@
 /* Setup wizard (stage 1a): build the wizard's start state from the current room and apply its result. */
 
 #include "OpenRGB3DSpatialTab.h"
+#include "ui_OpenRGB3DSpatialTab.h"
 #include "SetupWizardDialog.h"
 #include "DisplayPlaneCaptureCombo.h"
 #include "GridSpaceUtils.h"
@@ -27,6 +28,12 @@
 #include <memory>
 #include <QGuiApplication>
 #include <QMessageBox>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QFrame>
 #include <QScreen>
 #include <algorithm>
 #include <cmath>
@@ -364,7 +371,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         const bool strip_device = controller->GetDeviceType() == DEVICE_TYPE_LEDSTRIP;
         const float pitch = keyboard ? kKeyPitchMm : 10.0f;
         device.shape = SetupWizardDevice::OWN_LAYOUT;
-        device.facing = keyboard ? SetupWizardDevice::FLAT_UP : SetupWizardDevice::FACE_SEAT;
+        device.facing = keyboard ? SetupWizardDevice::FLAT_UP : SetupWizardDevice::FACE_BACK_WALL;
         device.width_mm = std::max(0, device.matrix_cols - 1) * pitch;
         device.height_mm = std::max(0, device.matrix_rows - 1) * pitch;
         device.x_mm = start.seat_x_mm;
@@ -518,6 +525,11 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         start.room_name = new_room;
         start.new_room = true;
     }
+    {
+        const nlohmann::json settings = GetPluginSettings();
+        start.show_howto = settings.value(kSetupWizardHowToKey, true);
+        start.units = settings.value(kSetupWizardUnitsKey, (int)SETUP_WIZARD_MM);
+    }
     SetupWizardDialog wizard(
         start,
         [this](QComboBox* combo, const std::string& prefer) { FillDisplayPlaneCaptureCombo(combo, prefer, true); },
@@ -538,6 +550,13 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
     });
     PluginUiCenterOverParent(&wizard);
     bool accepted = wizard.exec() == QDialog::Accepted;
+    if(wizard.HowToHidden())
+    {
+        nlohmann::json settings = GetPluginSettings();
+        settings[kSetupWizardHowToKey] = false;
+        SetPluginSettings(settings);
+        RefreshWizardSettingsTab();
+    }
     lights->Restore();
     int measure_again = -1;
     if(accepted && !new_room.empty() && !StartEmptyRoom(new_room))
@@ -997,7 +1016,7 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
     {
         return;
     }
-    nlohmann::json settings = resource_manager->GetSettings("3DSpatialPlugin");
+    nlohmann::json settings = GetPluginSettings();
     if(settings.value(kWizardOfferedKey, false))
     {
         return;
@@ -1189,4 +1208,70 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     ControllerLayout3D::UpdateWorldPositions(ct);
     SyncControllerLinkedReferencePoint(transform_index);
     return ct;
+}
+
+void OpenRGB3DSpatialTab::BuildWizardSettingsTab()
+{
+    if(!ui || !ui->settingsTabs || wizard_howto_box_)
+    {
+        return;
+    }
+    QScrollArea* scroll = new QScrollArea(ui->settingsTabs);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    QWidget* page = new QWidget(scroll);
+    QVBoxLayout* column = new QVBoxLayout(page);
+
+    QGroupBox* howto = new QGroupBox(tr("How-to pages"), page);
+    QVBoxLayout* howto_layout = new QVBoxLayout(howto);
+    wizard_howto_box_ = new QCheckBox(tr("Show a how-to page before each step"), howto);
+    QLabel* howto_help = new QLabel(tr("A short moving drawing of what to measure, with a worked example. "
+                                       "The Room page also lists what you'll need."), howto);
+    howto_help->setWordWrap(true);
+    howto_layout->addWidget(wizard_howto_box_);
+    howto_layout->addWidget(howto_help);
+    column->addWidget(howto);
+
+    QGroupBox* units = new QGroupBox(tr("Units"), page);
+    QVBoxLayout* units_layout = new QVBoxLayout(units);
+    wizard_units_combo_ = new QComboBox(units);
+    wizard_units_combo_->addItem(tr("Millimetres (mm)"), (int)SETUP_WIZARD_MM);
+    wizard_units_combo_->addItem(tr("Centimetres (cm)"), (int)SETUP_WIZARD_CM);
+    wizard_units_combo_->addItem(tr("Inches (in)"), (int)SETUP_WIZARD_INCHES);
+    QLabel* units_help = new QLabel(tr("What the wizard shows and takes lengths in. The arrows still move "
+                                       "1 mm at a time, and the layout is saved in mm either way."), units);
+    units_help->setWordWrap(true);
+    units_layout->addWidget(wizard_units_combo_);
+    units_layout->addWidget(units_help);
+    column->addWidget(units);
+    column->addStretch(1);
+
+    scroll->setWidget(page);
+    ui->settingsTabs->addTab(scroll, tr("Wizard"));
+    RefreshWizardSettingsTab();
+
+    connect(wizard_howto_box_, &QCheckBox::toggled, this, [this](bool on) {
+        nlohmann::json settings = GetPluginSettings();
+        settings[kSetupWizardHowToKey] = on;
+        SetPluginSettings(settings);
+    });
+    connect(wizard_units_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        nlohmann::json settings = GetPluginSettings();
+        settings[kSetupWizardUnitsKey] = wizard_units_combo_->currentData().toInt();
+        SetPluginSettings(settings);
+    });
+}
+
+void OpenRGB3DSpatialTab::RefreshWizardSettingsTab()
+{
+    if(!wizard_howto_box_ || !wizard_units_combo_)
+    {
+        return;
+    }
+    const nlohmann::json settings = GetPluginSettings();
+    const QSignalBlocker block_howto(wizard_howto_box_);
+    const QSignalBlocker block_units(wizard_units_combo_);
+    wizard_howto_box_->setChecked(settings.value(kSetupWizardHowToKey, true));
+    const int at = wizard_units_combo_->findData(settings.value(kSetupWizardUnitsKey, (int)SETUP_WIZARD_MM));
+    wizard_units_combo_->setCurrentIndex(std::max(0, at));
 }
