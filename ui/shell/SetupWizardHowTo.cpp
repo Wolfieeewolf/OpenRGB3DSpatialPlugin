@@ -168,7 +168,8 @@ private:
         p.drawLine(front.bottomLeft(), QPointF(15, 190));
         p.drawLine(front.bottomRight(), QPointF(285, 190));
         p.setPen(Line());
-        p.drawText(QRectF(front.left(), front.top() + 4, front.width(), 28), Qt::AlignHCenter | Qt::AlignTop,
+        p.drawText(QRectF(front.left(), front.top() + 4, front.width(), 2 * p.fontMetrics().lineSpacing() + 4),
+                   Qt::AlignHCenter | Qt::AlignTop,
                    tr("front wall\n(you face it)"));
         p.setPen(Faint());
         p.drawText(QRectF(15, 70, 70, 30), Qt::AlignCenter, tr("left wall"));
