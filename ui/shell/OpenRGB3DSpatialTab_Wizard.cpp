@@ -313,6 +313,39 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
                                                            : std::vector<RGBControllerInterface*>();
     const nlohmann::json saved_controllers = from_scene ? list("controllers") : nlohmann::json::array();
+
+    /* Custom controllers in the scene own their devices' LEDs: those devices are not placed
+       again on their own (that would double the LEDs). */
+    auto scene_custom = [this, from_scene](const VirtualController3D* vc) -> ControllerTransform* {
+        for(const std::unique_ptr<ControllerTransform>& ct : controller_transforms)
+        {
+            if(from_scene && ct && vc && ct->virtual_controller == vc)
+            {
+                return ct.get();
+            }
+        }
+        return nullptr;
+    };
+    auto custom_holding = [&](RGBControllerInterface* controller) -> std::string {
+        for(const std::unique_ptr<VirtualController3D>& vc : virtual_controllers)
+        {
+            if(!vc || !scene_custom(vc.get()))
+            {
+                continue;
+            }
+            for(const GridLEDMapping& mapping : vc->GetMappings())
+            {
+                if(mapping.controller == controller)
+                {
+                    return vc->GetName();
+                }
+            }
+        }
+        return std::string();
+    };
+    const float default_y = std::min(750.0f, start.height_mm);
+    const float default_z = std::max(0.0f, start.seat_z_mm - 400.0f);
+
     for(int i = 0; i < (int)controllers.size(); i++)
     {
         RGBControllerInterface* controller = controllers[i];
@@ -328,14 +361,18 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         device.led_count = (int)controller->GetLEDCount();
         LargestMatrix(controller, &device.matrix_cols, &device.matrix_rows);
         const bool keyboard = controller->GetDeviceType() == DEVICE_TYPE_KEYBOARD;
+        const bool strip_device = controller->GetDeviceType() == DEVICE_TYPE_LEDSTRIP;
         const float pitch = keyboard ? kKeyPitchMm : 10.0f;
-        device.shape = device.matrix_cols > 0 ? SetupWizardDevice::GRID : SetupWizardDevice::POINT;
+        device.shape = SetupWizardDevice::OWN_LAYOUT;
         device.facing = keyboard ? SetupWizardDevice::FLAT_UP : SetupWizardDevice::FACE_SEAT;
         device.width_mm = std::max(0, device.matrix_cols - 1) * pitch;
         device.height_mm = std::max(0, device.matrix_rows - 1) * pitch;
         device.x_mm = start.seat_x_mm;
-        device.y_mm = std::min(750.0f, start.height_mm);
-        device.z_mm = std::max(0.0f, start.seat_z_mm - 400.0f);
+        device.y_mm = default_y;
+        device.z_mm = default_z;
+        device.in_custom = custom_holding(controller);
+        device.layout = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
+            controller, custom_grid_x, custom_grid_y, 10.0f, 10.0f, 10.0f, scale);
         for(const nlohmann::json& saved : saved_controllers)
         {
             if(saved.value("type", std::string()) != "physical" || saved.value("granularity", 0) != 0
@@ -347,33 +384,49 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             Transform3D t;
             TransformJson::ReadTransform(saved, t);
             device.placed = true;
+            device.facing = SetupWizardDevice::KEEP_TURN;
             device.x_mm = to_mm(t.position.x);
             device.y_mm = to_mm(t.position.y);
             device.z_mm = to_mm(t.position.z);
+            device.rot_x = t.rotation.x;
+            device.rot_y = t.rotation.y;
+            device.rot_z = t.rotation.z;
             const float spacing_x = (saved.contains("led_spacing_mm") && saved["led_spacing_mm"].is_object())
                                         ? saved["led_spacing_mm"].value("x", 10.0f) : 10.0f;
             const float spacing_y = (saved.contains("led_spacing_mm") && saved["led_spacing_mm"].is_object())
                                         ? saved["led_spacing_mm"].value("y", 10.0f) : 10.0f;
-            if(spacing_x <= 0.1f)
-            {
-                device.shape = SetupWizardDevice::POINT;
-            }
-            else if(device.matrix_cols > 0)
+            if(device.matrix_cols > 0 && spacing_x > 0.1f)
             {
                 device.width_mm = spacing_x * std::max(0, device.matrix_cols - 1);
                 device.height_mm = spacing_y * std::max(0, device.matrix_rows - 1);
             }
+            for(const std::unique_ptr<ControllerTransform>& ct : controller_transforms)
+            {
+                if(ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == 0)
+                {
+                    device.layout = ct->led_positions;
+                    break;
+                }
+            }
             break;
         }
-        device.use = device.use || device.placed;
-        start.devices.push_back(device);
+        device.use = (device.use || device.placed) && device.in_custom.empty();
 
-        /* Strips: linear zones the user may lay out with runs. */
+        /* LED strip devices are drawn on the Strips page, not placed here. */
+        if(!strip_device || start.devices_only || device.placed)
+        {
+            start.devices.push_back(device);
+        }
+
+        /* Strips: linear zones, and every line-shaped zone of an LED strip device. */
         for(unsigned int z = 0; z < controller->GetZoneCount() && !start.devices_only; z++)
         {
             const zone zone_data = controller->GetZone(z);
             const unsigned int leds = controller->GetLEDsInZone(z);
-            if(zone_data.type != ZONE_TYPE_LINEAR || leds < 2)
+            const bool line = zone_data.type == ZONE_TYPE_LINEAR
+                              || (strip_device && zone_data.type != ZONE_TYPE_MATRIX
+                                  && zone_data.type != ZONE_TYPE_SINGLE);
+            if(!line || leds < 2)
             {
                 continue;
             }
@@ -385,6 +438,41 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             strip_zone.name = device.name + " - " + zone_data.name;
             start.zones.push_back(strip_zone);
         }
+    }
+
+    /* Custom controllers: moved and turned as a whole, their layout kept. */
+    for(int i = 0; i < (int)virtual_controllers.size() && !start.devices_only; i++)
+    {
+        VirtualController3D* vc = virtual_controllers[i].get();
+        if(!vc || vc->GetMappings().empty())
+        {
+            continue;
+        }
+        SetupWizardDevice device;
+        device.custom_idx = i;
+        device.controller = vc->GetMappings().front().controller;
+        device.name = vc->GetName();
+        device.led_count = (int)vc->GetMappings().size();
+        device.x_mm = start.seat_x_mm;
+        device.y_mm = default_y;
+        device.z_mm = default_z;
+        if(const ControllerTransform* ct = scene_custom(vc))
+        {
+            device.use = device.placed = true;
+            device.facing = SetupWizardDevice::KEEP_TURN;
+            device.layout = ct->led_positions;
+            device.x_mm = to_mm(ct->transform.position.x);
+            device.y_mm = to_mm(ct->transform.position.y);
+            device.z_mm = to_mm(ct->transform.position.z);
+            device.rot_x = ct->transform.rotation.x;
+            device.rot_y = ct->transform.rotation.y;
+            device.rot_z = ct->transform.rotation.z;
+        }
+        else
+        {
+            device.layout = vc->GenerateLEDPositions(scale);
+        }
+        start.devices.push_back(device);
     }
 
     return start;
@@ -429,7 +517,8 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
     }
     if(accepted)
     {
-        const std::vector<ControllerTransform*> placed = ApplySetupWizard(wizard.Result());
+        size_t first_strip = 0;
+        const std::vector<ControllerTransform*> placed = ApplySetupWizard(wizard.Result(), &first_strip);
         if(!placed.empty())
         {
             if(effect_running && !effects_paused)
@@ -437,7 +526,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
                 effects_paused = true;
                 stopAllEffectsClicked();
             }
-            measure_again = RunSetupWizardCheck(placed, *lights);
+            measure_again = RunSetupWizardCheck(placed, first_strip, *lights);
         }
     }
     if(effects_paused)
@@ -473,7 +562,8 @@ void QuarterTurn(ControllerTransform* ct)
 /* Step 6, Check: a soft band of white moves slowly across the room (no flashing) so anything lit
    out of turn shows up; each placed item has one-click fixes. Returns a device index to measure
    again, or -1. */
-int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, WizardLights& lights)
+int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, size_t first_strip,
+                                              WizardLights& lights)
 {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Check the layout"));
@@ -501,8 +591,9 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
     for(int row = 0; row < (int)placed.size(); row++)
     {
         ControllerTransform* ct = placed[(size_t)row];
-        const bool strip = ct->virtual_controller != nullptr;
-        const QString name = strip ? QString::fromStdString(ct->virtual_controller->GetName())
+        /* Wizard strips can have their LEDs reversed; other custom controllers keep theirs. */
+        const bool strip = ct->virtual_controller != nullptr && (size_t)row >= first_strip;
+        const QString name = ct->virtual_controller ? QString::fromStdString(ct->virtual_controller->GetName())
                                    : ControllerDisplay::FormatRgbControllerTitle(ct->controller);
         items->addWidget(new QLabel(name, &dialog), row, 0);
         QPushButton* turn = new QPushButton(tr("Turn 90°"), &dialog);
@@ -555,7 +646,7 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
                 SetLayoutDirty();
             });
         }
-        else
+        else if(!ct->virtual_controller)
         {
             const auto found = std::find(controllers.begin(), controllers.end(), ct->controller);
             if(found != controllers.end())
@@ -645,7 +736,7 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
     return measure_again;
 }
 
-std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
+std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r, size_t* first_strip)
 {
     std::vector<ControllerTransform*> placed;
     if(roomWidthSpin())  roomWidthSpin()->setValue(r.width_mm);
@@ -744,56 +835,90 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
         }
     }
 
-    /* Devices: move the one already in the scene, or add it; LEDs re-spaced for the shape. */
+    /* Devices: move the one already in the scene, or add it. */
     const std::vector<RGBControllerInterface*> controllers =
         (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
                                                            : std::vector<RGBControllerInterface*>();
     for(const SetupWizardDevice& device : r.devices)
     {
-        if(!device.use || device.ctrl_idx < 0 || device.ctrl_idx >= (int)controllers.size())
+        if(!device.use)
         {
             continue;
         }
-        RGBControllerInterface* controller = controllers[device.ctrl_idx];
-        const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
-        const float sx = grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f)
-                              : kPointSpacingMm;
-        const float sy = grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f)
-                              : kPointSpacingMm;
-        const float sz = grid ? 10.0f : kPointSpacingMm;
-
         int index = -1;
-        for(int i = 0; i < (int)controller_transforms.size(); i++)
+        if(device.custom_idx >= 0)
         {
-            const ControllerTransform* ct = controller_transforms[i].get();
-            if(ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == 0)
-            {
-                index = i;
-                break;
-            }
-        }
-        if(index < 0)
-        {
-            const size_t before = controller_transforms.size();
-            AddControllerEntryToScene(device.ctrl_idx, 0, 0, sx, sy, sz, false);
-            if(controller_transforms.size() == before)
+            /* A custom controller keeps its layout: only moved and turned. */
+            if(device.custom_idx >= (int)virtual_controllers.size())
             {
                 continue;
             }
-            index = (int)controller_transforms.size() - 1;
+            const VirtualController3D* vc = virtual_controllers[device.custom_idx].get();
+            for(int i = 0; i < (int)controller_transforms.size() && index < 0; i++)
+            {
+                index = (controller_transforms[i] && controller_transforms[i]->virtual_controller == vc) ? i : -1;
+            }
+            if(index < 0)
+            {
+                const size_t before = controller_transforms.size();
+                if(!AddCustomControllerToScene(device.custom_idx) || controller_transforms.size() == before)
+                {
+                    continue;
+                }
+                index = (int)controller_transforms.size() - 1;
+            }
+        }
+        else
+        {
+            if(device.ctrl_idx < 0 || device.ctrl_idx >= (int)controllers.size() || !device.in_custom.empty())
+            {
+                continue;
+            }
+            RGBControllerInterface* controller = controllers[device.ctrl_idx];
+            const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT;
+            const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
+            const float sx = own ? 10.0f : grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f)
+                                                : kPointSpacingMm;
+            const float sy = own ? 10.0f : grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f)
+                                                : kPointSpacingMm;
+            const float sz = (own || grid) ? 10.0f : kPointSpacingMm;
+            for(int i = 0; i < (int)controller_transforms.size() && index < 0; i++)
+            {
+                const ControllerTransform* ct = controller_transforms[i].get();
+                index = (ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == 0) ? i : -1;
+            }
+            if(index < 0)
+            {
+                const size_t before = controller_transforms.size();
+                AddControllerEntryToScene(device.ctrl_idx, 0, 0, sx, sy, sz, false);
+                if(controller_transforms.size() == before)
+                {
+                    continue;
+                }
+                index = (int)controller_transforms.size() - 1;
+            }
+            else if(!own)
+            {
+                /* Point and Grid re-space the LEDs; Own layout leaves them as they are. */
+                ControllerTransform* ct = controller_transforms[index].get();
+                ct->led_spacing_mm_x = sx;
+                ct->led_spacing_mm_y = sy;
+                ct->led_spacing_mm_z = sz;
+                ct->led_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
+                    controller, custom_grid_x, custom_grid_y, sx, sy, sz, grid_scale_mm);
+            }
         }
         ControllerTransform* ct = controller_transforms[index].get();
-        ct->led_spacing_mm_x = sx;
-        ct->led_spacing_mm_y = sy;
-        ct->led_spacing_mm_z = sz;
-        ct->led_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-            controller, custom_grid_x, custom_grid_y, sx, sy, sz, grid_scale_mm);
         ct->transform.position = units(device.x_mm, device.y_mm, device.z_mm);
         ct->transform.rotation = {device.rot_x, device.rot_y, device.rot_z};
         ControllerLayout3D::MarkWorldPositionsDirty(ct);
         ControllerLayout3D::UpdateWorldPositions(ct);
         SyncControllerLinkedReferencePoint(index);
         placed.push_back(ct);
+    }
+    if(first_strip)
+    {
+        *first_strip = placed.size();
     }
     for(const SetupWizardStrip& strip : r.strips)
     {

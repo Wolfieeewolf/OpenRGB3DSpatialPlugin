@@ -23,6 +23,7 @@ class DisplayPlane3D;
 struct ControllerTransform;
 #include <memory>
 #include <QPointer>
+#include "LEDPosition3D.h"
 
 /* Setup wizard, stage 1a (Documentation/setup-wizard-plan.md): room, where you sit, screens.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
@@ -47,26 +48,32 @@ struct SetupWizardScreen
    Grid: OpenRGB's matrix map spread over width x height (keyboard, panel). */
 struct SetupWizardDevice
 {
-    enum Shape { POINT = 0, GRID = 1 };
+    /* Own layout: the LEDs where the device already has them, or where OpenRGB's zones put
+       them (matrix maps, lines); only moved and turned. Point and Grid re-space the LEDs. */
+    enum Shape { OWN_LAYOUT = 0, POINT = 1, GRID = 2 };
+    /* KEEP_TURN (offered for placed devices) leaves the device turned as it is. */
     enum Facing { FACE_SEAT = 0, FACE_BACK_WALL, FACE_FRONT_WALL, FACE_LEFT_WALL, FACE_RIGHT_WALL,
-                  FLAT_UP, FLAT_DOWN };
+                  FLAT_UP, FLAT_DOWN, KEEP_TURN };
 
     bool        use = false;
     bool        placed = false;     /* already in the scene: moved, not added again */
-    int         ctrl_idx = -1;      /* index in OpenRGB's device list */
+    int         ctrl_idx = -1;      /* index in OpenRGB's device list; -1 for a custom controller */
+    int         custom_idx = -1;    /* index in the custom controller list */
     RGBControllerInterface* controller = nullptr; /* for the 3D view */
     std::string name;
+    std::string in_custom;          /* custom controller holding this device's LEDs: not placed alone */
     int         led_count = 0;
-    int         matrix_cols = 0;    /* largest matrix zone; 0 = no matrix, point only */
+    int         matrix_cols = 0;    /* largest matrix zone; 0 = no matrix, no grid shape */
     int         matrix_rows = 0;
-    int         shape = POINT;
+    int         shape = OWN_LAYOUT;
     int         facing = FACE_SEAT;
+    std::vector<LEDPosition3D> layout; /* own layout in grid units, around the device's middle */
     float       width_mm = 0.0f;    /* grid: first column to last */
     float       height_mm = 0.0f;   /* grid: first row to last */
     float       x_mm = 0.0f;        /* centre */
     float       y_mm = 0.0f;
     float       z_mm = 0.0f;
-    float       rot_x = 0.0f;       /* worked out from facing by Result() */
+    float       rot_x = 0.0f;       /* worked out from facing by Result(); kept for KEEP_TURN */
     float       rot_y = 0.0f;
     float       rot_z = 0.0f;
 };

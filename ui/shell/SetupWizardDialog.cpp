@@ -1071,23 +1071,35 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Wrapped(tr("Tick the devices to place. Identify lights one device with a slow rainbow from its "
                             "first LED to its last, everything else dark, so you know which one you are measuring. "
-                            "Measure to the middle of the device. Strips are drawn on the next page."), page));
+                            "Measure to the middle of the device. Each device keeps its own LED layout unless you pick another "
+                            "shape; custom controllers are moved as a whole. LED strips are drawn on the next page."), page));
     for(size_t i = 0; i < state_.devices.size(); i++)
     {
         const SetupWizardDevice& device = state_.devices[i];
         DeviceUi ui;
         PluginCard* card = new PluginCard(page);
         card->setTitle(QString::fromStdString(device.name));
-        card->setSubtitle(device.placed ? tr("%1 LEDs, already placed").arg(device.led_count)
-                                        : tr("%1 LEDs").arg(device.led_count));
+        QString subtitle = device.custom_idx >= 0 ? tr("Custom controller, %1 LEDs").arg(device.led_count)
+                                                  : tr("%1 LEDs").arg(device.led_count);
+        if(!device.in_custom.empty())
+        {
+            subtitle = tr("%1 LEDs, in custom controller %2: place that instead")
+                           .arg(device.led_count).arg(QString::fromStdString(device.in_custom));
+        }
+        else if(device.placed)
+        {
+            subtitle += tr(", already placed");
+        }
+        card->setSubtitle(subtitle);
         QWidget* header = new QWidget(card);
         QHBoxLayout* top = new QHBoxLayout(header);
         top->setContentsMargins(0, 0, 0, 0);
         ui.identify = new QPushButton(tr("Identify"), header);
         ui.identify->setCheckable(true);
-        ui.identify->setEnabled(static_cast<bool>(light_));
+        ui.identify->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
         ui.use = new QCheckBox(tr("Place"), header);
         ui.use->setChecked(device.use);
+        ui.use->setEnabled(device.in_custom.empty());
         top->addWidget(ui.identify);
         top->addWidget(ui.use);
         card->setHeaderWidget(header);
@@ -1095,6 +1107,8 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
         PluginCardSection* shape = new PluginCardSection(tr("Shape"), card);
         card->body()->addWidget(shape);
         ui.shape = new QComboBox(card);
+        ui.shape->addItem(device.placed ? tr("Its own layout (as it is in the scene now)")
+                                        : tr("Its own layout (OpenRGB's zones: lines, rings, matrix maps)"));
         ui.shape->addItem(tr("Point (all LEDs in one spot: mouse, bulb, small light)"));
         if(device.matrix_cols > 0)
         {
@@ -1102,6 +1116,7 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
         }
         ui.shape->setCurrentIndex(std::min(device.shape, ui.shape->count() - 1));
         shape->body()->addWidget(CaptionRow(tr("Shape"), ui.shape, shape));
+        shape->setVisible(device.custom_idx < 0);
 
         ui.grid_size = new QWidget(shape);
         QVBoxLayout* size = new QVBoxLayout(ui.grid_size);
@@ -1131,6 +1146,10 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
                              tr("Standing, facing the front wall"), tr("Standing, facing the left wall"),
                              tr("Standing, facing the right wall"), tr("Lying flat, facing up (top edge away from you)"),
                              tr("Lying flat, facing down")});
+        if(device.placed)
+        {
+            ui.facing->addItem(tr("Turned as it is now"));
+        }
         ui.facing->setCurrentIndex(device.facing);
         where->body()->addWidget(CaptionRow(tr("Facing"), ui.facing, where));
         v->addWidget(card);
@@ -1327,12 +1346,18 @@ void SetupWizardDialog::UpdateSketch()
         {
             continue;
         }
+        if(!device.in_custom.empty())
+        {
+            continue;
+        }
         const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
         const float sx = grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f) : 0.01f;
         const float sy = grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f) : 0.01f;
+        const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT || device.custom_idx >= 0;
         add_item(device.controller,
-                 ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(device.controller, 10, 10, sx, sy,
-                                                                         grid ? 10.0f : 0.01f, scale),
+                 own ? device.layout
+                     : ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(device.controller, 10, 10, sx, sy,
+                                                                               grid ? 10.0f : 0.01f, scale),
                  units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
     }
     for(const SetupWizardStrip& strip : r.strips)
@@ -1451,8 +1476,8 @@ SetupWizardState SetupWizardDialog::Result() const
     {
         const DeviceUi& ui = device_ui_[i];
         SetupWizardDevice& device = r.devices[i];
-        device.use = ui.use->isChecked();
-        device.shape = ui.shape->currentIndex();
+        device.use = ui.use->isChecked() && device.in_custom.empty();
+        device.shape = device.custom_idx >= 0 ? SetupWizardDevice::OWN_LAYOUT : ui.shape->currentIndex();
         device.facing = ui.facing->currentIndex();
         device.width_mm = static_cast<float>(ui.width->value());
         device.height_mm = static_cast<float>(ui.height->value());
@@ -1474,7 +1499,11 @@ SetupWizardState SetupWizardDialog::Result() const
         case SetupWizardDevice::FACE_RIGHT_WALL: yaw = 90.0f;   break;
         default: break;
         }
-        if(device.facing == SetupWizardDevice::FLAT_UP)
+        if(device.facing == SetupWizardDevice::KEEP_TURN)
+        {
+            /* rot_x / rot_y / rot_z stay as read from the scene. */
+        }
+        else if(device.facing == SetupWizardDevice::FLAT_UP)
         {
             device.rot_x = 90.0f;
             device.rot_y = 0.0f;

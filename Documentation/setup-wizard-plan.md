@@ -417,6 +417,36 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 5. **Library growth:** a "measure your device and send it in" guide in the presets repo, the
    existing Custom Controller export as the way to contribute, meshes as they arrive.
 
+## Next up (agreed 2026-12-11)
+
+1. **Devices keep their layouts.**
+   - Shape "Its own layout" is the default: OpenRGB's zones laid out by their type (matrix
+     map, linear line, single point).
+   - A device already in the layout keeps its LEDs and is only moved and turned.
+   - Point is only for one-spot things (bulb, mouse).
+   - Devices whose LEDs sit in a custom controller show as "in custom controller X" with
+     nothing to tick; the custom controller gets its own card (move and turn, layout kept).
+   - LED strip devices (OpenRGB device type LED strip) and linear zones go to the Strips
+     page, not the Devices page.
+2. **How-to pages and a Wizard settings tab.**
+   - Before Room, Where you sit, Screens, Devices and Strips: a short how-to page with a
+     simple, slow drawing (dotted line drawing itself wall to wall, a face with dotted lines
+     to the walls and floor, a monitor with its turn arc, a strip drawn corner by corner)
+     and a worked example with real numbers (for example a 3600 x 4000 mm bedroom with a
+     2400 mm ceiling). Part of the same step on the step bar. Nothing blinks or flashes.
+   - The Room how-to also lists what you need: a long tape, a laser measure (optional),
+     a phone measuring app for rough distances, a helper.
+   - A Wizard tab in the Setup tab's settings: how-to pages on or off (each how-to page
+     also has "Don't show these again"), and units (mm, cm or inches).
+3. **Strips in 3D with view tabs.**
+   - Corners are 3D points; tabs Top, Front, Back, Left, Right. Clicking adds a corner at the
+     last corner's depth; dragging moves it in that view's two axes. The other corners show
+     faintly. Floor to wall to ceiling in one strip.
+   - The list is plain rows: "Bend 1, LED 8, arrows"; lengths sit on the drawing.
+   - The drawing is saved in the strip's custom controller file, the Strips page reopens the
+     strip controllers already made, and Finish updates that controller instead of making a
+     second one.
+
 ## Later: measuring tools
 
 Ideas for after the wizard works. None of these is planned for a stage yet.

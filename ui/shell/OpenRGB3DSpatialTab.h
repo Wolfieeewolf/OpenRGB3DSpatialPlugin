@@ -321,8 +321,8 @@ private:
     void RunDeferredStartupTasks();
     void RunSetupWizard(int only_ctrl_idx, const std::string& new_room = std::string());
     struct SetupWizardState SetupWizardStart(int only_ctrl_idx, bool from_scene);
-    std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result);
-    int  RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, class WizardLights& lights);
+    std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result, size_t* first_strip);
+    int  RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, size_t first_strip, class WizardLights& lights);
     ControllerTransform* AddWizardStrip(const struct SetupWizardStrip& strip, const struct SetupWizardZone& zone_info,
                         const std::vector<RGBControllerInterface*>& controllers);
     /** Once, on the first show of an empty layout: offer the setup wizard. */
