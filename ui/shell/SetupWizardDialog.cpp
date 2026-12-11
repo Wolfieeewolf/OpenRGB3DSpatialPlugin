@@ -26,6 +26,9 @@
 #include <QShowEvent>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QScreen>
+#include <QScrollBar>
+#include <QSplitter>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -126,6 +129,12 @@ QWidget* CaptionRow(const QString& caption, QWidget* field, QWidget* parent)
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     h->addWidget(label);
     field->setParent(row);
+    /* Long choices ("Lying flat, facing up ...") must not set the page width; the list shows them whole. */
+    if(QComboBox* combo = qobject_cast<QComboBox*>(field))
+    {
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(18);
+    }
     h->addWidget(field, 1);
     return row;
 }
@@ -660,7 +669,8 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     , capture_label_of_(std::move(capture_label_of))
 {
     setWindowTitle(tr("Setup wizard"));
-    resize(1080, 700);
+    setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
+    setSizeGripEnabled(true);
 
     QVBoxLayout* outer = new QVBoxLayout(this);
     QHBoxLayout* body = new QHBoxLayout();
@@ -703,9 +713,36 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
             steps_->item(i)->setText(QStringLiteral("%1. %2").arg(n++).arg(step_names[i]));
         }
     }
-    body->addWidget(pages_, 1);
+    /* Pages never scroll sideways: they are as wide as their widest card needs, and the 3D view
+       beside them takes the rest. The divider between them can be dragged. */
+    int page_width = 0;
+    for(int i = 0; i < pages_->count(); i++)
+    {
+        QWidget* page = pages_->widget(i);
+        if(QScrollArea* scroll = qobject_cast<QScrollArea*>(page))
+        {
+            scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            if(scroll->widget())
+            {
+                page_width = std::max(page_width, scroll->widget()->minimumSizeHint().width()
+                                                      + scroll->verticalScrollBar()->sizeHint().width()
+                                                      + 2 * scroll->frameWidth());
+            }
+        }
+        else
+        {
+            page_width = std::max(page_width, page->minimumSizeHint().width());
+        }
+    }
+    pages_->setMinimumWidth(page_width);
+    QSplitter* split = new QSplitter(Qt::Horizontal, this);
+    split->setChildrenCollapsible(false);
+    split->addWidget(pages_);
+    body->addWidget(split, 1);
 
-    QVBoxLayout* view_column = new QVBoxLayout();
+    QWidget* view_box = new QWidget(split);
+    QVBoxLayout* view_column = new QVBoxLayout(view_box);
+    view_column->setContentsMargins(0, 0, 0, 0);
     view_ = new LEDViewport3D(this);
     ViewportGLFormat::ApplyToWidget(view_);
     view_->setMinimumSize(380, 300);
@@ -721,7 +758,9 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     view_hint->setAlignment(Qt::AlignCenter);
     view_column->addWidget(view_, 1);
     view_column->addWidget(view_hint);
-    body->addLayout(view_column, 1);
+    split->addWidget(view_box);
+    split->setStretchFactor(0, 3);
+    split->setStretchFactor(1, 2);
 
     QDialogButtonBox* buttons = new QDialogButtonBox(this);
     back_ = buttons->addButton(tr("Back"), QDialogButtonBox::ActionRole);
@@ -749,6 +788,14 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     });
 
     GoTo(first_page_);
+
+    /* Wide enough for the pages and a useful 3D view, but never bigger than the screen. */
+    QSize want = minimumSizeHint().expandedTo(QSize(page_width + 160 + 520, 720));
+    if(QScreen* screen = (parentWidget() ? parentWidget()->window()->screen() : this->screen()))
+    {
+        want = want.boundedTo(screen->availableGeometry().size() - QSize(40, 60));
+    }
+    resize(want);
 }
 
 SetupWizardDialog::~SetupWizardDialog()
