@@ -212,8 +212,7 @@ private:
         WallDistanceRow* side = nullptr;
         WallDistanceRow* depth = nullptr;
         WallDistanceRow* up = nullptr;
-        class QCheckBox* face_seat = nullptr;
-        float            keep_yaw = 0.0f;
+        QDoubleSpinBox*  turn = nullptr;     /* yaw in degrees; 0 = face straight back into the room */
         std::string      name;
     };
     std::vector<ScreenUi> screen_ui_;

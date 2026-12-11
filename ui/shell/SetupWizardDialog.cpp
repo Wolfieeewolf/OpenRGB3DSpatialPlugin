@@ -802,7 +802,6 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     {
         ScreenUi ui;
         ui.name = screen.name;
-        ui.keep_yaw = screen.yaw_deg;
         PluginCard* card = new PluginCard(page);
         card->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Ambilight, palette(), 16));
         card->setTitle(QString::fromStdString(screen.name));
@@ -836,9 +835,31 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         ui.depth->SetPosition(screen.z_mm, state_.depth_mm);
         ui.up->SetPosition(screen.y_mm, state_.height_mm);
         AddWallRows(where->body(), ui.side, ui.depth, ui.up);
-        ui.face_seat = new QCheckBox(tr("Turn it to face where you sit"), where);
-        ui.face_seat->setChecked(true);
-        where->body()->addWidget(ui.face_seat);
+        /* Turn: 0° faces straight back into the room, plus turns its face towards the right wall.
+           A number, so the setup can be copied either way: set the screen to match, or type it. */
+        EffectDoubleSliderRow* turn = new EffectDoubleSliderRow(where);
+        turn->setCaptionText(tr("Turn"));
+        turn->setSuffix(QStringLiteral("°"));
+        turn->configure(-180.0, 180.0, std::remainder(screen.yaw_deg, 360.0f), 0, 1.0);
+        FixValueWidth(turn->spinBox());
+        turn->setToolTip(tr("0° faces straight back into the room. Turning it towards the right wall "
+                            "is plus, towards the left wall is minus."));
+        ui.turn = turn->spinBox();
+        QPushButton* face_me = new QPushButton(tr("Face me"), turn);
+        face_me->setToolTip(tr("Turn it to face where you sit"));
+        if(QHBoxLayout* h = qobject_cast<QHBoxLayout*>(turn->layout()))
+        {
+            h->addWidget(face_me);
+        }
+        where->body()->addWidget(turn);
+        WallDistanceRow* side = ui.side;
+        WallDistanceRow* depth = ui.depth;
+        QDoubleSpinBox* turn_box = ui.turn;
+        connect(face_me, &QPushButton::clicked, this, [this, side, depth, turn_box]() {
+            const float dx = seat_side_->Position(RoomWidth()) - side->Position(RoomWidth());
+            const float dz = seat_depth_->Position(RoomDepth()) - depth->Position(RoomDepth());
+            turn_box->setValue(std::round(std::atan2(dx, dz) * 180.0f / 3.14159265f));
+        });
         v->addWidget(card);
         auto enable = [picture, where](bool on) {
             picture->setEnabled(on);
@@ -849,8 +870,9 @@ QWidget* SetupWizardDialog::BuildScreensPage()
 
         auto changed = [this]() { UpdateSketch(); };
         connect(ui.use, &QCheckBox::toggled, this, changed);
-        connect(ui.face_seat, &QCheckBox::toggled, this, changed);
+        connect(ui.turn, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
+        connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         for(WallDistanceRow* row : {ui.side, ui.depth, ui.up})
         {
             row->OnChange(this, changed);
@@ -1246,10 +1268,8 @@ SetupWizardState SetupWizardDialog::Result() const
             screen.capture_id = capture_id_of_(ui.capture);
             screen.capture_label = capture_label_of_ ? capture_label_of_(ui.capture) : std::string();
         }
-        /* Yaw that turns the screen's face (+Z at 0°) towards the seat; matches the Setup tab's turn. */
-        screen.yaw_deg = ui.face_seat->isChecked()
-                             ? std::atan2(r.seat_x_mm - screen.x_mm, r.seat_z_mm - screen.z_mm) * 180.0f / 3.14159265f
-                             : ui.keep_yaw;
+        /* The screen's face is +Z at 0°, the same turn the Setup tab uses. */
+        screen.yaw_deg = static_cast<float>(ui.turn->value());
     }
     if(strips_layout_)
     {
