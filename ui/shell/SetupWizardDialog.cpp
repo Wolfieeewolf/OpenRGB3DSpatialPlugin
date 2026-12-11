@@ -1153,6 +1153,12 @@ void ZoneLeds(RGBControllerInterface* c, int zone, unsigned int* first, unsigned
 }
 }
 
+bool SetupWizardDialog::Held(size_t index, unsigned int led) const
+{
+    const std::vector<int>& held = state_.devices[index].held_leds;
+    return std::find(held.begin(), held.end(), (int)led) != held.end();
+}
+
 bool SetupWizardDialog::PartCovers(size_t index, unsigned int led) const
 {
     const DeviceUi& ui = device_ui_[index];
@@ -1200,6 +1206,11 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         else if(device.placed)
         {
             subtitle += tr(", already placed");
+        }
+        if(!device.held_by.empty())
+        {
+            subtitle += tr(", %n in custom controller %1", "", (int)device.held_leds.size())
+                            .arg(QString::fromStdString(device.held_by));
         }
         card->setSubtitle(subtitle);
         QWidget* header = new QWidget(card);
@@ -1255,6 +1266,10 @@ void SetupWizardDialog::AddDevicePart(size_t index)
                 return;
             }
             auto covered = [this, &c](unsigned int led) {
+                if(Held(c.uis.front(), led))
+                {
+                    return true;
+                }
                 for(size_t u : c.uis)
                 {
                     if(!device_ui_[u].removed && PartCovers(u, led))
@@ -1296,6 +1311,7 @@ void SetupWizardDialog::AddDevicePart(size_t index)
                 return;
             }
             SetupWizardDevice added = state_.devices[c.uis.front()];
+            added.layout = added.whole_layout.empty() ? added.layout : added.whole_layout;
             added.placed = false;
             added.use = true;
             added.part = part;
@@ -1318,7 +1334,6 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     }
     DeviceCardUi& card_ui = device_cards_[card_idx];
     PluginCard* card = card_ui.card;
-    const bool first_part = card_ui.uis.empty();
 
     DeviceUi ui;
     ui.card = card_idx;
@@ -1343,6 +1358,9 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     }
     ui.part->setCurrentIndex(std::max(0, ui.part->findData(device.part)));
     ui.item = new QComboBox(ui.part_tile);
+    /* Long zone and LED names must not set the page width; the list shows them whole. */
+    ui.item->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    ui.item->setMinimumContentsLength(14);
     ui.part_identify = new QPushButton(tr("Identify"), ui.part_tile);
     ui.part_identify->setCheckable(true);
     ui.part_identify->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
@@ -1411,7 +1429,6 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     ui.facing->setCurrentIndex(device.facing);
     where->body()->addWidget(CaptionRow(tr("Facing"), ui.facing, where));
     card_ui.parts->addWidget(ui.box);
-    (void)first_part;
 
     const size_t index_ui = device_ui_.size();
     auto fill_items = [this, index_ui, controller]() {
@@ -1527,7 +1544,12 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
             live.push_back(u);
         }
     }
-    auto covered_by_others = [this, &live](size_t self, unsigned int led) {
+    const size_t first = card.uis.front();
+    auto covered_by_others = [this, &live, first](size_t self, unsigned int led) {
+        if(Held(first, led))
+        {
+            return true;
+        }
         for(size_t u : live)
         {
             if(u != self && PartCovers(u, led))
@@ -1555,7 +1577,7 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
             const int whole = u.part->findData((int)SetupWizardDevice::WHOLE);
             if(whole >= 0 && model->item(whole))
             {
-                model->item(whole)->setEnabled(live.size() == 1);
+                model->item(whole)->setEnabled(live.size() == 1 && state_.devices[first].held_leds.empty());
             }
         }
         QStandardItemModel* items = qobject_cast<QStandardItemModel*>(u.item->model());
@@ -1589,11 +1611,11 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
     {
         return;
     }
-    const unsigned int total = c->GetLEDCount();
+    const unsigned int total = c->GetLEDCount() - (unsigned int)state_.devices[first].held_leds.size();
     unsigned int placed = 0;
-    for(unsigned int l = 0; l < total; l++)
+    for(unsigned int l = 0; l < c->GetLEDCount(); l++)
     {
-        placed += covered_by_others((size_t)-1, l) ? 1 : 0;
+        placed += (!Held(first, l) && covered_by_others((size_t)-1, l)) ? 1 : 0;
     }
     QStringList left;
     unsigned int left_leds = 0;

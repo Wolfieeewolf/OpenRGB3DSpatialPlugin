@@ -14,7 +14,7 @@
 namespace
 {
 constexpr float kW = 300.0f;        /* drawing space; scaled to fit */
-constexpr float kH = 215.0f;
+constexpr float kH = 245.0f;        /* the drawing above 195, two lines of caption under it */
 constexpr float kPhaseS = 4.5f;     /* each measurement shows this long */
 constexpr float kGrowS = 1.8f;      /* the dotted line draws itself over this long */
 
@@ -102,7 +102,7 @@ private:
         f.setPointSizeF(f.pointSizeF() * 1.05);
         p.setFont(f);
         p.setPen(Line());
-        p.drawText(QRectF(0, kH - 22, kW, 20), Qt::AlignCenter, text);
+        p.drawText(QRectF(4, 197, kW - 8, kH - 199), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, text);
     }
 
     /* A dotted line from a towards b, drawn up to grow; its dots creep slowly along it. */
@@ -450,9 +450,11 @@ void SetupWizardHowTo::SetKind(int kind)
         title_->setText(tr("Measuring devices"));
         text_->setText(tr("Tick a device and press Identify: it lights up on its own so you know which one it "
                           "is. Measure to its middle from a side wall, the front wall and the floor, then pick "
-                          "which way it faces. Devices keep their own LED layout."));
-        example_->setText(tr("Example: a PC case on the floor, its middle %1 up, %2 from the right wall and %3 "
-                             "from the front wall, facing you.").arg(L(250), L(400), L(500)));
+                          "which way it faces. Devices keep their own LED layout. A device in separate pieces, "
+                          "like a pair of speakers, can be placed a zone or an LED at a time."));
+        example_->setText(tr("Example: a PC case on the floor beside the desk, its middle %1 up, %2 from the right "
+                             "wall and %3 from the front wall, standing, facing the back wall (towards you).")
+                              .arg(L(250), L(400), L(500)));
         break;
     default:
         title_->setText(tr("Drawing strips"));

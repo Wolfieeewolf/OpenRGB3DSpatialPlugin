@@ -454,6 +454,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      already covers can't be picked again, and the whole device can't share a card with
      parts. Zones and LEDs already in the scene come back as parts. A device placed whole
      must be removed in the Setup tab before it can be split.
+     LEDs a custom controller in the scene already holds can't be taken by a part; only a
+     device whose LEDs are all held is skipped ("place that custom controller instead").
 3. **Strips in 3D with view tabs.** Built 2026-12-11:
    - Corners are room points; tabs From above, Front, Back, Left, Right wall. Clicking adds a
      corner at the last corner's depth; dragging moves it in that view's two axes (snaps to

@@ -4,6 +4,7 @@
 #include "OpenRGB3DSpatialTab.h"
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "SetupWizardDialog.h"
+#include "SpatialTabLedHelpers.h"
 #include "DisplayPlaneCaptureCombo.h"
 #include "GridSpaceUtils.h"
 #include "ControllerDisplayUtils.h"
@@ -35,8 +36,10 @@
 #include <QSignalBlocker>
 #include <QFrame>
 #include <QScreen>
+#include <QScrollBar>
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace
 {
@@ -333,22 +336,34 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         }
         return nullptr;
     };
-    auto custom_holding = [&](RGBControllerInterface* controller) -> std::string {
+    /* The LEDs of a device that custom controllers in the scene hold, and their names. */
+    auto custom_holding = [&](RGBControllerInterface* controller, std::vector<int>* held) -> std::string {
+        std::set<int> leds;
+        std::string names;
         for(const std::unique_ptr<VirtualController3D>& vc : virtual_controllers)
         {
             if(!vc || !scene_custom(vc.get()))
             {
                 continue;
             }
+            bool holds = false;
             for(const GridLEDMapping& mapping : vc->GetMappings())
             {
-                if(mapping.controller == controller)
+                unsigned int global = 0;
+                if(mapping.controller == controller
+                   && TryGetObjectCreatorGlobalLedIndex(controller, mapping.zone_idx, mapping.led_idx, &global))
                 {
-                    return vc->GetName();
+                    leds.insert((int)global);
+                    holds = true;
                 }
             }
+            if(holds)
+            {
+                names += (names.empty() ? "" : ", ") + vc->GetName();
+            }
         }
-        return std::string();
+        held->assign(leds.begin(), leds.end());
+        return names;
     };
     const float default_y = std::min(750.0f, start.height_mm);
     const float default_z = std::max(0.0f, start.seat_z_mm - 400.0f);
@@ -377,9 +392,44 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         device.x_mm = start.seat_x_mm;
         device.y_mm = default_y;
         device.z_mm = default_z;
-        device.in_custom = custom_holding(controller);
+        device.held_by = custom_holding(controller, &device.held_leds);
+        if(!device.held_leds.empty() && device.held_leds.size() >= controller->GetLEDCount())
+        {
+            /* All of it is in custom controllers: those are placed instead. */
+            device.in_custom = device.held_by;
+            device.held_leds.clear();
+        }
+        else if(!device.held_leds.empty())
+        {
+            /* Some of it is: the rest can be placed a zone or an LED at a time. */
+            const std::set<int> held(device.held_leds.begin(), device.held_leds.end());
+            device.part = -1;
+            for(unsigned int z = 0; z < controller->GetZoneCount() && device.part < 0; z++)
+            {
+                bool free = controller->GetLEDsInZone(z) > 0;
+                for(unsigned int l = 0; l < controller->GetLEDsInZone(z) && free; l++)
+                {
+                    free = !held.count((int)(controller->GetZoneStartIndex(z) + l));
+                }
+                if(free && controller->GetZoneCount() > 1)
+                {
+                    device.part = SetupWizardDevice::ZONE;
+                    device.item = (int)z;
+                }
+            }
+            for(int l = 0; l < (int)controller->GetLEDCount() && device.part < 0; l++)
+            {
+                if(!held.count(l))
+                {
+                    device.part = SetupWizardDevice::ONE_LED;
+                    device.item = l;
+                }
+            }
+            device.part = std::max(device.part, (int)SetupWizardDevice::WHOLE);
+        }
         device.layout = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
             controller, custom_grid_x, custom_grid_y, 10.0f, 10.0f, 10.0f, scale);
+        device.whole_layout = device.layout;
         const SetupWizardDevice base = device;
         std::vector<SetupWizardDevice> parts; /* zones and LEDs placed on their own */
         for(const nlohmann::json& saved : saved_controllers)
@@ -670,8 +720,17 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
         ControllerTransform* ct = placed[(size_t)row];
         /* Wizard strips can have their LEDs reversed; other custom controllers keep theirs. */
         const bool strip = ct->virtual_controller != nullptr && (size_t)row >= first_strip;
-        const QString name = ct->virtual_controller ? QString::fromStdString(ct->virtual_controller->GetName())
+        QString name = ct->virtual_controller ? QString::fromStdString(ct->virtual_controller->GetName())
                                    : ControllerDisplay::FormatRgbControllerTitle(ct->controller);
+        if(!ct->virtual_controller && ct->controller && ct->granularity == 1
+           && ct->item_idx >= 0 && ct->item_idx < (int)ct->controller->GetZoneCount())
+        {
+            name += QStringLiteral(" - ") + QString::fromStdString(ct->controller->GetZoneName(ct->item_idx));
+        }
+        else if(!ct->virtual_controller && ct->controller && ct->granularity == 2)
+        {
+            name += QStringLiteral(" - ") + tr("LED %1").arg(ct->item_idx + 1);
+        }
         items->addWidget(new QLabel(name, &dialog), row, 0);
         QPushButton* turn = new QPushButton(tr("Turn 90°"), &dialog);
         QPushButton* swap = new QPushButton(tr("Swap ends"), &dialog);
@@ -754,7 +813,17 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
             }
         }
     }
-    v->addLayout(items);
+    /* Many devices: the list scrolls rather than pushing Close off the screen. */
+    QWidget* items_box = new QWidget(&dialog);
+    items_box->setLayout(items);
+    QScrollArea* items_scroll = new QScrollArea(&dialog);
+    items_scroll->setWidgetResizable(true);
+    items_scroll->setFrameShape(QFrame::NoFrame);
+    items_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    items_scroll->setWidget(items_box);
+    items_scroll->setMinimumWidth(items_box->sizeHint().width() + items_scroll->verticalScrollBar()->sizeHint().width());
+    items_scroll->setMaximumHeight(items_box->sizeHint().height() + 4);
+    v->addWidget(items_scroll, 1);
     QLabel* more = new QLabel(tr("Anything else can be fixed in the 3D view or the Custom Controller creator."), &dialog);
     more->setWordWrap(true);
     v->addWidget(more);
@@ -822,6 +891,11 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
     connect(front_back, &QPushButton::clicked, &dialog, [&]() { start_sweep(1); });
     connect(bottom_top, &QPushButton::clicked, &dialog, [&]() { start_sweep(2); });
 
+    dialog.adjustSize();
+    if(QScreen* screen = this->screen())
+    {
+        dialog.resize(dialog.size().boundedTo(screen->availableGeometry().size() - QSize(40, 60)));
+    }
     PluginUiCenterOverParent(&dialog);
     dialog.exec();
     timer.stop();
