@@ -11,7 +11,7 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QDialog>
-#include <QDialogButtonBox>
+#include <QHBoxLayout>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QCheckBox>
@@ -709,12 +709,18 @@ void GridSettingsPanel::onAddRoom()
     details_v->addWidget(name_error);
     details_v->addStretch(1);
 
-    QDialogButtonBox* buttons = new QDialogButtonBox(&dialog);
-    QPushButton* back = buttons->addButton(tr("Back"), QDialogButtonBox::ActionRole);
-    QPushButton* go = buttons->addButton(tr("Create"), QDialogButtonBox::AcceptRole);
-    buttons->addButton(QDialogButtonBox::Cancel);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    /* Back, then the step forward, then Cancel, in that order on every platform. */
+    QHBoxLayout* buttons = new QHBoxLayout();
+    QPushButton* back = new QPushButton(tr("Back"), &dialog);
+    QPushButton* go = new QPushButton(tr("Create"), &dialog);
+    QPushButton* cancel = new QPushButton(tr("Cancel"), &dialog);
+    go->setDefault(true);
+    buttons->addStretch(1);
+    buttons->addWidget(back);
+    buttons->addWidget(go);
+    buttons->addWidget(cancel);
+    layout->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
 
     auto show_details = [&](int chosen) {
         way = chosen;
