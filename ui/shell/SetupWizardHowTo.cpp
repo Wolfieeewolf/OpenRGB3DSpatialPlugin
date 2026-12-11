@@ -4,6 +4,7 @@
 #include "SetupWizardDialog.h"
 #include <QCheckBox>
 #include <QElapsedTimer>
+#include <QFontMetricsF>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
@@ -45,11 +46,11 @@ public:
         update();
     }
 
-    QSize sizeHint() const override { return QSize(420, heightForWidth(420)); }
+    QSize sizeHint() const override { return QSize(560, heightForWidth(560)); }
     bool  hasHeightForWidth() const override { return true; }
     int   heightForWidth(int width) const override
     {
-        return (int)std::lround(std::min(width, 560) * kH / kW);
+        return (int)std::lround(std::min(width, 760) * kH / kW);
     }
 
 protected:
@@ -69,6 +70,7 @@ protected:
         p.scale(s, s);
         const float seconds = clock_.isValid() ? clock_.elapsed() / 1000.0f : 0.0f;
         time_ = seconds;
+        Backdrop(p);
         switch(kind_)
         {
         case SetupWizardHowTo::ROOM:    DrawRoom(p, seconds); break;
@@ -80,14 +82,20 @@ protected:
     }
 
 private:
-    QColor Line() const { return palette().color(QPalette::Text); }
-    QColor Faint() const
+    /* Colours: all from the palette, so the pictures follow the light or dark theme. */
+    static QColor Mix(const QColor& a, const QColor& b, float t)
     {
-        QColor c = palette().color(QPalette::Text);
-        c.setAlphaF(0.45f);
-        return c;
+        return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                                a.blueF() + (b.blueF() - a.blueF()) * t);
     }
-    QColor Accent() const { return palette().color(QPalette::Highlight); }
+    QColor Ink() const       { return palette().color(QPalette::Text); }
+    QColor Paper() const     { return palette().color(QPalette::Base); }
+    QColor Accent() const    { return palette().color(QPalette::Highlight); }
+    QColor Shade(float t) const { return Mix(Paper(), Ink(), t); }
+    QColor Edge() const      { return Shade(0.45f); }
+    QColor Furniture() const { return Shade(0.16f); }
+    QColor Body() const      { return Shade(0.60f); }
+    QColor Bezel() const     { return Shade(0.04f).darker(160); }
 
     /* Which phase is showing and how far its line has drawn (0..1). */
     static int Phase(float seconds, int phases, float* grow)
@@ -97,41 +105,166 @@ private:
         return phase;
     }
 
+    /* The card the drawing sits on. */
+    void Backdrop(QPainter& p) const
+    {
+        p.setPen(Qt::NoPen);
+        p.setBrush(Paper());
+        p.drawRoundedRect(QRectF(1, 1, kW - 2, 193), 8, 8);
+        p.setBrush(Qt::NoBrush);
+    }
+
     void Caption(QPainter& p, const QString& text) const
     {
         QFont f = font();
         f.setPointSizeF(f.pointSizeF() * 1.05);
         p.setFont(f);
-        p.setPen(Line());
-        p.drawText(QRectF(4, 197, kW - 8, kH - 199), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, text);
+        p.setPen(Ink());
+        p.drawText(QRectF(4, 199, kW - 8, kH - 201), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, text);
+        p.setFont(font());
+    }
+
+    /* A short label on a soft background, readable over anything. */
+    void Pill(QPainter& p, QPointF centre, const QString& text, float alpha = 1.0f) const
+    {
+        const QFontMetricsF fm(p.font());
+        const QRectF box(centre.x() - fm.horizontalAdvance(text) * 0.5 - 6, centre.y() - fm.height() * 0.5 - 1,
+                         fm.horizontalAdvance(text) + 12, fm.height() + 2);
+        QColor back = Paper();
+        back.setAlphaF(0.85f * alpha);
+        QColor edge = Accent();
+        edge.setAlphaF(0.6f * alpha);
+        QColor ink = Ink();
+        ink.setAlphaF(alpha);
+        p.setPen(QPen(edge, 1.0));
+        p.setBrush(back);
+        p.drawRoundedRect(box, box.height() * 0.5, box.height() * 0.5);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(ink);
+        p.drawText(box, Qt::AlignCenter, text);
+    }
+
+    /* A wall or floor cut through: a filled band with light hatching. */
+    void Solid(QPainter& p, const QRectF& band) const
+    {
+        p.setPen(Qt::NoPen);
+        p.setBrush(Shade(0.22f));
+        p.drawRect(band);
+        p.setBrush(Qt::NoBrush);
+        p.save();
+        p.setClipRect(band);
+        QColor hatch = Edge();
+        hatch.setAlphaF(0.5f);
+        p.setPen(QPen(hatch, 1.0));
+        for(float x = band.left() - band.height(); x < band.right(); x += 6.0f)
+        {
+            p.drawLine(QPointF(x, band.bottom()), QPointF(x + band.height(), band.top()));
+        }
+        p.restore();
+    }
+
+    void WallLabel(QPainter& p, const QRectF& at, const QString& text, Qt::Alignment align = Qt::AlignLeft) const
+    {
+        p.setPen(Edge());
+        p.drawText(at, align | Qt::AlignVCenter, text);
+    }
+
+    /* The spot measured from: a dot with a soft halo. */
+    void Dot(QPainter& p, QPointF at) const
+    {
+        QColor halo = Accent();
+        halo.setAlphaF(0.25f);
+        p.setPen(Qt::NoPen);
+        p.setBrush(halo);
+        p.drawEllipse(at, 7.0, 7.0);
+        p.setBrush(Accent());
+        p.drawEllipse(at, 3.2, 3.2);
+        p.setBrush(Qt::NoBrush);
     }
 
     /* A dotted line from a towards b, drawn up to grow; its dots creep slowly along it. */
     void Measure(QPainter& p, QPointF a, QPointF b, float grow, const QString& label = QString(),
-                 QPointF label_at = QPointF(0, -10)) const
+                 QPointF label_at = QPointF(0, -12)) const
     {
         const QPointF end = a + (b - a) * grow;
+        QColor glow = Accent();
+        glow.setAlphaF(0.22f);
+        p.setPen(QPen(glow, 7.0, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(a, end);
         QPen pen(Accent(), 2.5, Qt::CustomDashLine, Qt::RoundCap);
         pen.setDashPattern({2.5, 2.5});
         pen.setDashOffset(-time_ * 2.0);
         p.setPen(pen);
         p.drawLine(a, end);
-        p.setPen(QPen(Accent(), 2.0));
-        p.setBrush(Accent());
-        p.drawEllipse(a, 2.5, 2.5);
+        Dot(p, a);
         if(grow > 0.99f)
         {
-            p.drawEllipse(b, 2.5, 2.5);
+            /* A short bar where it meets the wall or floor. */
+            const QPointF dir = (b - a) / std::max(1.0, std::hypot(b.x() - a.x(), b.y() - a.y()));
+            const QPointF across(-dir.y() * 7.0, dir.x() * 7.0);
+            p.setPen(QPen(Accent(), 2.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(b - across, b + across);
         }
-        p.setBrush(Qt::NoBrush);
         if(!label.isEmpty() && grow > 0.6f)
         {
-            QColor c = Line();
-            c.setAlphaF((grow - 0.6f) / 0.4f);
-            p.setPen(c);
-            const QPointF at = (a + b) * 0.5 + label_at;
-            p.drawText(QRectF(at.x() - 60, at.y() - 7, 120, 14), Qt::AlignCenter, label);
+            Pill(p, (a + b) * 0.5 + label_at, label, (grow - 0.6f) / 0.4f);
         }
+    }
+
+    /* A desk seen from the front or side: top and legs. */
+    void Desk(QPainter& p, float left, float right, float top, float floor, float leg_inset) const
+    {
+        p.setPen(QPen(Edge(), 1.2));
+        p.setBrush(Furniture());
+        p.drawRect(QRectF(left + leg_inset, top + 6, 5, floor - top - 6));
+        p.drawRect(QRectF(right - leg_inset - 5, top + 6, 5, floor - top - 6));
+        p.drawRoundedRect(QRectF(left, top, right - left, 6), 2, 2);
+        p.setBrush(Qt::NoBrush);
+    }
+
+    /* A monitor from the front: bezel, a lit picture, a stand down to the desk top. */
+    void Monitor(QPainter& p, const QRectF& picture, float desk_top) const
+    {
+        const float cx = (float)picture.center().x();
+        p.setPen(QPen(Edge(), 1.2));
+        p.setBrush(Furniture());
+        p.drawRect(QRectF(cx - 3, picture.bottom(), 6, desk_top - picture.bottom()));
+        p.drawRoundedRect(QRectF(cx - picture.width() * 0.2, desk_top - 3, picture.width() * 0.4, 3), 1.5, 1.5);
+        p.setBrush(Bezel());
+        p.drawRoundedRect(picture.adjusted(-4, -4, 4, 5), 3, 3);
+        QLinearGradient lit(picture.topLeft(), picture.bottomRight());
+        QColor bright = Accent().lighter(135);
+        QColor deep = Accent().darker(160);
+        bright.setAlphaF(0.9f);
+        deep.setAlphaF(0.9f);
+        lit.setColorAt(0.0, bright);
+        lit.setColorAt(1.0, deep);
+        p.setPen(Qt::NoPen);
+        p.setBrush(lit);
+        p.drawRect(picture);
+        p.setBrush(Qt::NoBrush);
+    }
+
+    /* You from above: chair, shoulders, head, nose towards the front wall (up). */
+    void TopPerson(QPainter& p, QPointF head, bool chair) const
+    {
+        if(chair)
+        {
+            p.setPen(QPen(Edge(), 1.2));
+            p.setBrush(Furniture());
+            p.drawRoundedRect(QRectF(head.x() - 20, head.y() - 4, 40, 36), 8, 8);
+        }
+        p.setPen(Qt::NoPen);
+        p.setBrush(Body());
+        p.drawEllipse(head + QPointF(0, 5), 24.0, 10.0);
+        p.setBrush(Body().darker(125));
+        p.drawEllipse(head, 10.0, 10.0);
+        QPainterPath nose;
+        nose.moveTo(head + QPointF(-4, -9));
+        nose.lineTo(head + QPointF(0, -15));
+        nose.lineTo(head + QPointF(4, -9));
+        p.drawPath(nose);
+        p.setBrush(Qt::NoBrush);
     }
 
     /* A point in the room seen from behind your chair. x: left wall 0 .. right wall 1, y: floor 0 ..
@@ -145,92 +278,68 @@ private:
         return QPointF(left + (right - left) * x, bottom - (bottom - top) * y);
     }
 
-    /* The room box with its front wall shaded, the walls named and the desk and screen on the front wall. */
-    void RoomBox(QPainter& p, const QString& front_label) const
-    {
-        const QRectF front(Room(0, 1, 0), Room(1, 0, 0));
-        QColor wash = Accent();
-        wash.setAlphaF(0.16f);
-        p.fillRect(front, wash);
-        p.setPen(QPen(Faint(), 1.5));
-        p.drawRect(front);
-        p.drawLine(front.topLeft(), Room(0, 1, 1));
-        p.drawLine(front.topRight(), Room(1, 1, 1));
-        p.drawLine(front.bottomLeft(), Room(0, 0, 1));
-        p.drawLine(front.bottomRight(), Room(1, 0, 1));
-        p.setPen(Line());
-        p.drawText(QRectF(front.left(), front.top() + 4, front.width(), 2 * p.fontMetrics().lineSpacing() + 4),
-                   Qt::AlignHCenter | Qt::AlignTop, front_label);
-        p.setPen(Faint());
-        p.drawText(QRectF(15, 70, 70, 30), Qt::AlignCenter, tr("left wall"));
-        p.drawText(QRectF(215, 70, 70, 30), Qt::AlignCenter, tr("right wall"));
-        p.setPen(QPen(Faint(), 2.0));
-        p.drawLine(QPointF(112, 116), QPointF(188, 116));
-        p.drawLine(QPointF(118, 116), QPointF(116, 128));
-        p.drawLine(QPointF(182, 116), QPointF(184, 128));
-    }
-
-    void Screen(QPainter& p, const QRectF& screen) const
-    {
-        p.setPen(QPen(Line(), 2.0));
-        p.drawRect(screen);
-        p.drawLine(QPointF(screen.center().x(), screen.bottom()), QPointF(screen.center().x(), 116));
-    }
-
-    /* You from behind: head and shoulders, size scaled for how far into the room you are. */
-    void Person(QPainter& p, QPointF head, float size) const
-    {
-        p.setPen(QPen(Line(), 2.0));
-        p.setBrush(palette().color(QPalette::Base));
-        QPainterPath shoulders;
-        shoulders.moveTo(head + QPointF(-32, 32) * size);
-        shoulders.cubicTo(head + QPointF(-30, 8) * size, head + QPointF(30, 8) * size, head + QPointF(32, 32) * size);
-        p.drawPath(shoulders);
-        p.drawEllipse(head, 14.0 * size, 14.0 * size);
-        p.setBrush(Qt::NoBrush);
-    }
-
-    void Dot(QPainter& p, QPointF at) const
-    {
-        p.setPen(Qt::NoPen);
-        p.setBrush(Accent());
-        p.drawEllipse(at, 3.0, 3.0);
-        p.setBrush(Qt::NoBrush);
-    }
-
-    /* You from above, for the top-down pictures: a head with a nose pointing at the front wall. */
-    void TopHead(QPainter& p, QPointF centre) const
-    {
-        p.setPen(QPen(Line(), 2.0));
-        p.drawEllipse(centre, 12.0, 12.0);
-        p.drawLine(centre + QPointF(-4, -11), centre + QPointF(0, -17));
-        p.drawLine(centre + QPointF(4, -11), centre + QPointF(0, -17));
-        p.setPen(Faint());
-        p.drawText(QRectF(centre.x() - 40, centre.y() + 13, 80, 14), Qt::AlignCenter, tr("you"));
-    }
-
     /* The room from behind your chair: you at your desk, looking at the front wall. */
     void DrawRoom(QPainter& p, float seconds) const
     {
         float grow = 0.0f;
         const int phase = Phase(seconds, 3, &grow);
         const QRectF front(Room(0, 1, 0), Room(1, 0, 0));
-        RoomBox(p, tr("front wall\n(you face it)"));
-        Screen(p, QRectF(133, 90, 34, 20));
-        Person(p, QPointF(150, 160), 1.0f);
+        auto quad = [&p](QPointF a, QPointF b, QPointF c, QPointF d, const QBrush& fill) {
+            QPainterPath path;
+            path.moveTo(a);
+            path.lineTo(b);
+            path.lineTo(c);
+            path.lineTo(d);
+            path.closeSubpath();
+            p.fillPath(path, fill);
+        };
+        QLinearGradient floor(0, front.bottom(), 0, 190);
+        floor.setColorAt(0.0, Shade(0.14f));
+        floor.setColorAt(1.0, Shade(0.05f));
+        quad(Room(0, 0, 0), Room(1, 0, 0), Room(1, 0, 1), Room(0, 0, 1), floor);
+        quad(Room(0, 1, 0), Room(0, 0, 0), Room(0, 0, 1), Room(0, 1, 1), Shade(0.07f));
+        quad(Room(1, 1, 0), Room(1, 0, 0), Room(1, 0, 1), Room(1, 1, 1), Shade(0.07f));
+        QColor wash = Mix(Paper(), Accent(), 0.22f);
+        p.fillRect(front, wash);
+        p.setPen(QPen(Edge(), 1.5));
+        p.drawRect(front);
+        p.drawLine(front.topLeft(), Room(0, 1, 1));
+        p.drawLine(front.topRight(), Room(1, 1, 1));
+        p.drawLine(front.bottomLeft(), Room(0, 0, 1));
+        p.drawLine(front.bottomRight(), Room(1, 0, 1));
+        p.setPen(Ink());
+        p.drawText(QRectF(front.left(), front.top() + 4, front.width(), 2 * p.fontMetrics().lineSpacing() + 4),
+                   Qt::AlignHCenter | Qt::AlignTop, tr("front wall\n(you face it)"));
+        WallLabel(p, QRectF(15, 70, 70, 30), tr("left wall"), Qt::AlignHCenter);
+        WallLabel(p, QRectF(215, 70, 70, 30), tr("right wall"), Qt::AlignHCenter);
+
+        Desk(p, 112, 188, 112, 128, 4);
+        Monitor(p, QRectF(134, 88, 32, 18), 112);
+        /* You from behind. */
+        p.setPen(Qt::NoPen);
+        p.setBrush(Body());
+        QPainterPath shoulders;
+        shoulders.moveTo(116, 194);
+        shoulders.cubicTo(118, 166, 182, 166, 184, 194);
+        shoulders.closeSubpath();
+        p.drawPath(shoulders);
+        p.drawRect(QRectF(144, 160, 12, 12));
+        p.setBrush(Body().darker(125));
+        p.drawEllipse(QPointF(150, 152), 14.0, 15.0);
+        p.setBrush(Qt::NoBrush);
 
         switch(phase)
         {
         case 0:
-            Measure(p, front.bottomLeft(), front.bottomRight(), grow, tr("width"), QPointF(0, -18));
+            Measure(p, front.bottomLeft(), front.bottomRight(), grow, tr("width"), QPointF(0, -20));
             Caption(p, tr("Width: left wall to right wall"));
             break;
         case 1:
-            Measure(p, front.bottomRight(), Room(1, 0, 1), grow, tr("depth"), QPointF(22, -8));
+            Measure(p, front.bottomRight(), Room(1, 0, 1), grow, tr("depth"), QPointF(24, -8));
             Caption(p, tr("Depth: front wall to the wall behind you"));
             break;
         default:
-            Measure(p, front.bottomRight(), front.topRight(), grow, tr("height"), QPointF(26, 0));
+            Measure(p, front.bottomRight(), front.topRight(), grow, tr("height"), QPointF(28, 0));
             Caption(p, tr("Height: floor to ceiling"));
             break;
         }
@@ -240,28 +349,80 @@ private:
     {
         float grow = 0.0f;
         const int phase = Phase(seconds, 3, &grow);
-        RoomBox(p, tr("front wall"));
-        Screen(p, QRectF(133, 90, 34, 20));
-        const float z = 0.6f;
-        const QPointF eyes = Room(0.5f, 0.45f, z);
-        Person(p, eyes, 0.75f);
-        Dot(p, eyes);
-        switch(phase)
+        if(phase < 2)
         {
-        case 0:
-            /* Along the floor below you: straight into the picture it would hide behind your head. */
-            Measure(p, Room(0.5f, 0, z), Room(0.5f, 0, 0), grow, tr("front"), QPointF(22, 0));
-            Caption(p, tr("Between your eyes, straight ahead to the front wall"));
-            break;
-        case 1:
-            Measure(p, eyes, Room(0, 0.45f, z), grow, tr("side"));
-            Caption(p, tr("Sideways to the nearer side wall"));
-            break;
-        default:
-            Measure(p, eyes, Room(0.5f, 0, z), grow, tr("down"), QPointF(22, 0));
-            Caption(p, tr("Down to the floor"));
-            break;
+            /* From the side: front wall on the left, you on your chair facing it. */
+            Solid(p, QRectF(26, 8, 12, 172));
+            Solid(p, QRectF(26, 178, 268, 10));
+            WallLabel(p, QRectF(44, 10, 120, 16), tr("front wall"));
+            Desk(p, 38, 140, 118, 178, 8);
+            /* Monitor from the side, its picture facing you. */
+            p.setPen(QPen(Edge(), 1.2));
+            p.setBrush(Furniture());
+            p.drawRect(QRectF(58, 104, 4, 14));
+            p.drawRoundedRect(QRectF(50, 115, 22, 3), 1.5, 1.5);
+            p.setBrush(Bezel());
+            p.drawRoundedRect(QRectF(56, 62, 8, 44), 2, 2);
+            p.setPen(QPen(Accent(), 2.0));
+            p.drawLine(QPointF(65, 65), QPointF(65, 103));
+            /* Chair. */
+            p.setPen(QPen(Edge(), 1.2));
+            p.setBrush(Furniture());
+            p.drawRoundedRect(QRectF(222, 74, 8, 60), 3, 3);
+            p.drawRect(QRectF(204, 138, 5, 32));
+            p.drawRoundedRect(QRectF(188, 168, 38, 4), 2, 2);
+            p.drawEllipse(QPointF(191, 175), 3.0, 3.0);
+            p.drawEllipse(QPointF(223, 175), 3.0, 3.0);
+            p.drawRoundedRect(QRectF(184, 131, 46, 7), 3, 3);
+            /* You, sitting. */
+            auto limb = [&p, this](QPointF a, QPointF b, float width) {
+                p.setPen(QPen(Body(), width, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(a, b);
+            };
+            limb(QPointF(212, 124), QPointF(170, 125), 13);   /* thigh */
+            limb(QPointF(170, 125), QPointF(166, 168), 11);   /* shin */
+            limb(QPointF(166, 172), QPointF(152, 173), 7);    /* foot */
+            limb(QPointF(204, 90), QPointF(212, 124), 18);    /* body */
+            limb(QPointF(200, 82), QPointF(203, 90), 8);      /* neck */
+            limb(QPointF(204, 95), QPointF(190, 112), 9);     /* upper arm */
+            limb(QPointF(190, 112), QPointF(142, 114), 8);    /* forearm, on the desk */
+            p.setPen(Qt::NoPen);
+            p.setBrush(Body().darker(125));
+            p.drawEllipse(QPointF(197, 71), 13.0, 13.0);
+            p.setBrush(Qt::NoBrush);
+            const QPointF eyes(187, 69);
+            Dot(p, eyes);
+            if(phase == 0)
+            {
+                Measure(p, eyes, QPointF(38, 69), grow, tr("to the wall"), QPointF(0, -16));
+                Caption(p, tr("Between your eyes, straight ahead to the front wall"));
+            }
+            else
+            {
+                Measure(p, eyes, QPointF(187, 178), grow, tr("to the floor"), QPointF(-34, 0));
+                Caption(p, tr("Between your eyes, down to the floor"));
+            }
+            return;
         }
+        /* From above: front wall at the top, a side wall on the left. */
+        Solid(p, QRectF(26, 8, 268, 10));
+        Solid(p, QRectF(26, 8, 10, 186));
+        WallLabel(p, QRectF(236, 20, 60, 16), tr("front wall"));
+        WallLabel(p, QRectF(42, 172, 120, 16), tr("side wall"));
+        p.setPen(QPen(Edge(), 1.2));
+        p.setBrush(Furniture());
+        p.drawRoundedRect(QRectF(95, 18, 120, 36), 2, 2);              /* desk */
+        p.drawRoundedRect(QRectF(132, 40, 46, 9), 2, 2);               /* keyboard */
+        p.setBrush(Bezel());
+        p.drawRoundedRect(QRectF(124, 24, 62, 6), 2, 2);               /* monitor */
+        p.setPen(QPen(Accent(), 2.0));
+        p.drawLine(QPointF(127, 31), QPointF(183, 31));
+        TopPerson(p, QPointF(155, 96), true);
+        p.setPen(QPen(Body(), 7.0, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(134, 100), QPointF(140, 56));
+        p.drawLine(QPointF(176, 100), QPointF(170, 56));
+        Measure(p, QPointF(150, 96), QPointF(36, 96), grow, tr("to the wall"), QPointF(0, -14));
+        Caption(p, tr("Seen from above: your eyes to the nearer side wall"));
     }
 
     void DrawScreens(QPainter& p, float seconds) const
@@ -270,50 +431,61 @@ private:
         const int phase = Phase(seconds, 4, &grow);
         if(phase < 3)
         {
-            RoomBox(p, tr("front wall"));
-            const QRectF screen(126, 78, 48, 30);
-            Screen(p, screen);
-            Person(p, QPointF(150, 160), 1.0f);
-            const QPointF middle = screen.center();
-            const float z = 0.05f;
-            const float y = (Room(0, 0, z).y() - middle.y()) / (Room(0, 0, z).y() - Room(0, 1, z).y());
+            /* Facing the front wall: a side wall on the left, the screen on the desk. */
+            Solid(p, QRectF(20, 8, 12, 172));
+            Solid(p, QRectF(20, 178, 274, 10));
+            WallLabel(p, QRectF(38, 10, 120, 16), tr("side wall"));
+            Desk(p, 62, 270, 128, 178, 10);
+            const QRectF picture(112, 54, 96, 54);
+            Monitor(p, picture, 128);
+            const QPointF middle = picture.center();
             if(phase == 0)
             {
-                Dot(p, middle);
-                Measure(p, middle, Room(0, y, z), grow, tr("side"));
+                Measure(p, middle, QPointF(32, middle.y()), grow, tr("to the wall"), QPointF(0, -14));
                 Caption(p, tr("Middle of the picture to the nearer side wall"));
             }
             else if(phase == 1)
             {
-                Dot(p, middle);
-                Measure(p, middle, Room(0.5f, 0, z), grow, tr("up"), QPointF(14, 0));
+                Measure(p, middle, QPointF(middle.x(), 178), grow, tr("up from the floor"), QPointF(52, 18));
                 Caption(p, tr("Middle of the picture up from the floor"));
             }
             else
             {
-                Measure(p, screen.bottomLeft() + QPointF(0, 5), screen.bottomRight() + QPointF(0, 5), grow);
-                Measure(p, screen.topRight() + QPointF(5, 0), screen.bottomRight() + QPointF(5, 0), grow);
+                Measure(p, QPointF(picture.left(), 42), QPointF(picture.right(), 42), grow, tr("width"),
+                        QPointF(0, -10));
+                Measure(p, QPointF(222, picture.top()), QPointF(222, picture.bottom()), grow, tr("height"),
+                        QPointF(30, 0));
                 Caption(p, tr("Width and height of the lit picture, not the frame"));
             }
             return;
         }
         /* From above: the screen turns slowly; the arc shows by how much. */
-        p.setPen(QPen(Faint(), 2.0));
-        p.drawLine(QPointF(20, 30), QPointF(280, 30));
-        p.drawText(QRectF(20, 12, 260, 14), Qt::AlignCenter, tr("front wall (seen from above)"));
+        Solid(p, QRectF(20, 8, 260, 10));
+        WallLabel(p, QRectF(20, 20, 260, 16), tr("front wall"), Qt::AlignHCenter);
+        p.setPen(QPen(Edge(), 1.2));
+        p.setBrush(Furniture());
+        p.drawRoundedRect(QRectF(70, 52, 160, 56), 3, 3);              /* desk */
+        p.setBrush(Qt::NoBrush);
         const float turn = 25.0f * std::sin(time_ * 0.7f);
         const float r = turn * 3.14159265f / 180.0f;
-        const QPointF c(150, 85);
+        const QPointF c(150, 78);
         const QPointF half(std::cos(r) * 55.0, std::sin(r) * 55.0);
-        p.setPen(QPen(Faint(), 1.0, Qt::DashLine));
-        p.drawLine(c - QPointF(55, 0), c + QPointF(55, 0));
-        p.setPen(QPen(Line(), 3.0));
+        const QPointF face(-std::sin(r) * 4.0, std::cos(r) * 4.0);  /* towards you */
+        QPen straight(Edge(), 1.0, Qt::DashLine);
+        p.setPen(straight);
+        p.drawLine(c - QPointF(62, 0), c + QPointF(62, 0));
+        QColor arc = Accent();
+        arc.setAlphaF(0.25f);
+        p.setPen(Qt::NoPen);
+        p.setBrush(arc);
+        p.drawPie(QRectF(c.x() - 44, c.y() - 44, 88, 88), 0, (int)std::lround(-turn * 16.0f));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(Bezel(), 7.0, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(c - half, c + half);
-        p.setPen(QPen(Accent(), 2.0));
-        p.drawArc(QRectF(c.x() - 40, c.y() - 40, 80, 80), 0, (int)std::lround(-turn * 16.0f));
-        p.setPen(Line());
-        p.drawText(QRectF(210, 75, 70, 20), Qt::AlignLeft | Qt::AlignVCenter, tr("%1°").arg(std::lround(turn)));
-        TopHead(p, QPointF(150, 160));
+        p.setPen(QPen(Accent(), 2.5, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(c - half * 0.92 + face, c + half * 0.92 + face);
+        Pill(p, QPointF(246, 78), tr("%1°").arg(std::lround(turn)));
+        TopPerson(p, QPointF(150, 150), true);
         Caption(p, tr("How far it is turned (0° = flat to the front wall)"));
     }
 
@@ -321,44 +493,77 @@ private:
     {
         float grow = 0.0f;
         const int phase = Phase(seconds, 3, &grow);
-        RoomBox(p, tr("front wall"));
-        Screen(p, QRectF(133, 90, 34, 20));
-        /* A PC case on the floor by the right wall. */
-        const float z = 0.3f;
-        const QRectF box(Room(0.72f, 0.42f, z), Room(0.88f, 0, z));
-        p.setPen(QPen(Line(), 2.0));
-        p.setBrush(palette().color(QPalette::Base));
-        p.drawRect(box);
+        Solid(p, QRectF(20, 8, 12, 172));
+        Solid(p, QRectF(20, 178, 274, 10));
+        WallLabel(p, QRectF(38, 10, 120, 16), tr("side wall"));
+        /* A PC case on the floor: glass side, two fans, an LED strip down its front edge. */
+        const QRectF box(180, 64, 66, 114);
+        p.setPen(QPen(Edge(), 1.5));
+        p.setBrush(Shade(0.10f));
+        p.drawRoundedRect(box, 4, 4);
+        QColor glass = Mix(Paper(), Accent(), 0.08f);
+        p.setBrush(glass);
+        p.drawRoundedRect(box.adjusted(6, 6, -18, -6), 2, 2);
         p.setBrush(Qt::NoBrush);
-        const float fan = box.width() * 0.3f;
-        p.drawEllipse(box.center() + QPointF(0, -box.height() * 0.22f), fan, fan);
-        p.drawEllipse(box.center() + QPointF(0, box.height() * 0.22f), fan, fan);
-        Person(p, QPointF(150, 160), 1.0f);
-        if(phase == 2)
+        const bool identify = phase == 2;
+        const QPointF fans[] = {QPointF(207, 96), QPointF(207, 146)};
+        for(int f = 0; f < 2; f++)
         {
-            /* Identify: a slow rainbow along its LEDs, first (red) to last. Colours only drift. */
-            for(int i = 0; i < 8; i++)
+            const QColor ring = identify ? QColor::fromHsvF(std::fmod(f * 0.4f + time_ * 0.05f, 1.0f), 0.8f, 0.95f)
+                                         : Edge();
+            p.setPen(QPen(ring, 2.0));
+            p.drawEllipse(fans[f], 15.0, 15.0);
+            p.setPen(QPen(Edge(), 1.5));
+            for(int b = 0; b < 4; b++)
             {
-                QColor led = QColor::fromHsvF(std::fmod(i / 9.0f + time_ * 0.05f, 1.0f), 0.85f, 0.95f);
+                const float a = time_ * 0.8f + b * 1.5708f;
+                QPainterPath blade;
+                blade.moveTo(fans[f]);
+                blade.quadTo(fans[f] + QPointF(std::cos(a) * 11.0, std::sin(a) * 11.0),
+                             fans[f] + QPointF(std::cos(a + 0.7f) * 12.0, std::sin(a + 0.7f) * 12.0));
+                p.drawPath(blade);
+            }
+            p.setBrush(Edge());
+            p.drawEllipse(fans[f], 3.0, 3.0);
+            p.setBrush(Qt::NoBrush);
+        }
+        for(int i = 0; i < 9; i++)
+        {
+            const QPointF led(238, box.top() + 10 + i * (box.height() - 20) / 8.0f);
+            if(identify)
+            {
+                /* Identify: a slow rainbow, first (red) to last. Colours only drift, nothing blinks. */
+                QColor c = QColor::fromHsvF(std::fmod(i / 10.0f + time_ * 0.05f, 1.0f), 0.85f, 0.95f);
+                QColor halo = c;
+                halo.setAlphaF(0.3f);
                 p.setPen(Qt::NoPen);
-                p.setBrush(led);
-                p.drawEllipse(QPointF(box.left() + 4, box.top() + 5 + i * (box.height() - 10) / 7.0f), 2.6, 2.6);
+                p.setBrush(halo);
+                p.drawEllipse(led, 6.0, 6.0);
+                p.setBrush(c);
+                p.drawEllipse(led, 2.8, 2.8);
+            }
+            else
+            {
+                p.setPen(Qt::NoPen);
+                p.setBrush(Edge());
+                p.drawEllipse(led, 2.2, 2.2);
             }
             p.setBrush(Qt::NoBrush);
+        }
+        if(identify)
+        {
             Caption(p, tr("Identify lights just that device, so you know which one it is"));
             return;
         }
         const QPointF middle = box.center();
-        Dot(p, middle);
-        const float y = (Room(0, 0, z).y() - middle.y()) / (Room(0, 0, z).y() - Room(0, 1, z).y());
         if(phase == 0)
         {
-            Measure(p, middle, Room(1, y, z), grow, tr("side"));
+            Measure(p, middle, QPointF(32, middle.y()), grow, tr("to the wall"), QPointF(0, -14));
             Caption(p, tr("Middle of the device to the nearer side wall"));
         }
         else
         {
-            Measure(p, middle, QPointF(middle.x(), box.bottom()), grow);
+            Measure(p, middle, QPointF(middle.x(), 178), grow, tr("to the floor"), QPointF(-50, 0));
             Caption(p, tr("Middle of the device up from the floor"));
         }
     }
@@ -366,23 +571,47 @@ private:
     void DrawStrips(QPainter& p, float seconds) const
     {
         /* From above: the strip is drawn corner by corner, then a bend's LED steps onto it. */
-        const QPointF corners[] = {QPointF(70, 60), QPointF(230, 60), QPointF(230, 140), QPointF(150, 140)};
+        const QPointF corners[] = {QPointF(70, 64), QPointF(230, 64), QPointF(230, 144), QPointF(150, 144)};
         const float lengths[] = {160.0f, 80.0f, 80.0f};
         const float total = 320.0f;
-        p.setPen(QPen(Faint(), 2.0));
-        p.drawRect(QRectF(40, 25, 220, 160));
-        p.drawText(QRectF(40, 8, 220, 14), Qt::AlignCenter, tr("front wall (seen from above)"));
-        TopHead(p, QPointF(100, 150));
+        p.setPen(QPen(Edge(), 1.2));
+        p.setBrush(Shade(0.05f));
+        p.drawRect(QRectF(36, 26, 228, 164));
+        p.setBrush(Qt::NoBrush);
+        Solid(p, QRectF(36, 18, 228, 8));
+        WallLabel(p, QRectF(36, 2, 228, 16), tr("front wall (seen from above)"), Qt::AlignHCenter);
+        p.setPen(QPen(Edge(), 1.2));
+        p.setBrush(Furniture());
+        p.drawRoundedRect(QRectF(66, 26, 168, 34), 2, 2);              /* desk */
+        p.setBrush(Bezel());
+        p.drawRoundedRect(QRectF(120, 32, 60, 6), 2, 2);               /* monitor */
+        p.setBrush(Qt::NoBrush);
+        TopPerson(p, QPointF(110, 116), true);
+
         const float cycle = std::fmod(seconds, 2.0f * kPhaseS);
         const bool drawing = cycle < kPhaseS;
         const float grow = drawing ? Ease(cycle / (kPhaseS * 0.8f)) : 1.0f;
+        /* The strip so far: a soft glow, the strip, its LEDs. */
+        QPainterPath strip;
+        strip.moveTo(corners[0]);
         float left = grow * total;
-        p.setPen(QPen(Accent(), 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         for(int k = 0; k < 3 && left > 0.0f; k++)
         {
             const float part = std::min(1.0f, left / lengths[k]);
-            p.drawLine(corners[k], corners[k] + (corners[k + 1] - corners[k]) * part);
+            strip.lineTo(corners[k] + (corners[k + 1] - corners[k]) * part);
             left -= lengths[k];
+        }
+        QColor glow = Accent();
+        glow.setAlphaF(0.25f);
+        p.setPen(QPen(glow, 10.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(strip);
+        p.setPen(QPen(Accent().darker(130), 4.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(strip);
+        p.setPen(Qt::NoPen);
+        p.setBrush(Accent().lighter(160));
+        for(float d = 0.0f; d < grow * total; d += 10.0f)
+        {
+            p.drawEllipse(strip.pointAtPercent(std::min(1.0, (double)(d / (grow * total)))), 1.4, 1.4);
         }
         for(int k = 0; k < 4; k++)
         {
@@ -394,8 +623,8 @@ private:
             if(grow * total + 0.5f >= before)
             {
                 p.setPen(QPen(Accent(), 2.0));
-                p.setBrush(k == 0 ? Accent() : palette().color(QPalette::Base));
-                p.drawEllipse(corners[k], 5.0, 5.0);
+                p.setBrush(k == 0 ? Accent() : Paper());
+                p.drawEllipse(corners[k], 5.5, 5.5);
             }
         }
         p.setBrush(Qt::NoBrush);
@@ -404,15 +633,19 @@ private:
             Caption(p, tr("Click the start (its first LED), each bend, then the end"));
             return;
         }
-        /* A white LED creeping to the first bend: LED 12 sits on it. */
+        /* A lit LED creeping to the first bend: LED 12 sits on it. */
         const float t = Ease((cycle - kPhaseS) / (kPhaseS * 0.7f));
         const QPointF led = corners[0] + (corners[1] - corners[0]) * (0.7f + 0.3f * t);
-        p.setPen(QPen(Line(), 1.5));
-        p.setBrush(palette().color(QPalette::Base));
-        p.drawEllipse(led, 6.0, 6.0);
+        QColor halo = Ink();
+        halo.setAlphaF(0.25f);
+        p.setPen(Qt::NoPen);
+        p.setBrush(halo);
+        p.drawEllipse(led, 9.0, 9.0);
+        p.setPen(QPen(Ink(), 1.5));
+        p.setBrush(Paper());
+        p.drawEllipse(led, 5.0, 5.0);
         p.setBrush(Qt::NoBrush);
-        p.drawText(QRectF(led.x() - 40, led.y() + 9, 80, 14), Qt::AlignCenter,
-                   tr("LED %1").arg(9 + (int)std::lround(t * 3.0f)));
+        Pill(p, led + QPointF(0, 20), tr("LED %1").arg(9 + (int)std::lround(t * 3.0f)));
         Caption(p, tr("Step the bend's LED until it sits on the bend"));
     }
 
