@@ -213,6 +213,16 @@ private:
 
 void OpenRGB3DSpatialTab::OpenSetupWizard()
 {
+    /* A room that is already set up: the wizard starts from it and updates it, so check first. */
+    if(!controller_transforms.empty() || !reference_points.empty() || !display_planes.empty())
+    {
+        if(QMessageBox::question(this, tr("Run the wizard again?"),
+                                 tr("This room is already set up. Run the setup wizard on it again? It starts from "
+                                    "what is there now, and nothing changes until you press Finish.")) != QMessageBox::Yes)
+        {
+            return;
+        }
+    }
     RunSetupWizard(-1);
 }
 
@@ -1138,8 +1148,8 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
 
     if(QMessageBox::question(this, tr("Set up your room"),
                              tr("This room is empty. Run the setup wizard to measure the room, where you sit "
-                                "and your screens? You can also run it for a new room from the + button next to "
-                                "the room picker.")) == QMessageBox::Yes)
+                                "and your screens? You can run it any time from the Wizard button next to the "
+                                "room picker.")) == QMessageBox::Yes)
     {
         OpenSetupWizard();
     }
