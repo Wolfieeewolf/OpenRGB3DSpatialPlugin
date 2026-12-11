@@ -414,6 +414,31 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 5. **Library growth:** a "measure your device and send it in" guide in the presets repo, the
    existing Custom Controller export as the way to contribute, meshes as they arrive.
 
+## Later: measuring tools
+
+Ideas for after the wizard works. None of these is planned for a stage yet.
+
+- **Typed units (do first).** The mm boxes accept `3.215 m`, `321.5 cm` or `3215`. Then any
+  Bluetooth laser meter in keyboard mode (for example the Leica DISTO range) types readings
+  straight into the box that has focus, with no Bluetooth code in the plugin.
+- **Direct laser Bluetooth (probably not).** OpenRGB does not ship Qt Bluetooth, so this means
+  bundling it or writing separate Windows, Linux and Mac code, plus one protocol per brand.
+  Only worth it for a meter that has no keyboard mode.
+- **Phone remote.** The wizard shows a QR code that opens a small page served by the plugin on
+  the home network, with a pairing code, so numbers can be entered while standing at the spot.
+- **Room scan (iPhone only).** Apple RoomPlan gives walls, doors, windows and big objects (TV,
+  table and so on) as boxes with size, position and facing. Import that for the room size,
+  the screen and the desk. It does not find PC cases, fans or LED strips.
+- **LED mapping by camera.** The plugin lights one LED at a time through the OpenRGB SDK, in
+  a steady colour with no blinking or coded flash patterns, and a camera finds each dot.
+  - First step: a webcam or one phone photo gives a flat map, which is enough for a case
+    panel or a desk strip.
+  - Later: a phone app with AR tracking (ARKit on iPhone, ARCore on Android) knows where the
+    phone is in every frame, so walking around gives each LED's 3D position. This is the way
+    to map PC cases.
+  - Needs a native phone app; a web page cannot use RoomPlan, and on iPhone it cannot use AR
+    tracking. Hidden or reflected LEDs get fixed by hand afterwards.
+
 ## Decided
 
 - The wizard is its own window.
