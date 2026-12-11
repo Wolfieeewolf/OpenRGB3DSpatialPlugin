@@ -5,6 +5,7 @@
 #include "PluginCard.h"
 #include "PluginCardSection.h"
 #include "PluginUiUtils.h"
+#include "SetupWizardStepBar.h"
 #include "SetupWizardStripPath.h"
 #include "ControllerLayout3D.h"
 #include "DisplayPlane3D.h"
@@ -20,7 +21,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QHideEvent>
 #include <QPushButton>
 #include <QShowEvent>
@@ -673,17 +673,14 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     setSizeGripEnabled(true);
 
     QVBoxLayout* outer = new QVBoxLayout(this);
+    /* The steps across the top, so the pages and the 3D view get the full width. */
+    steps_ = new SetupWizardStepBar({tr("Room"), tr("Where you sit"), tr("Screens"), tr("Devices"), tr("Strips"),
+                                     tr("Finish")},
+                                    this);
+    outer->addWidget(steps_);
+    connect(steps_, &SetupWizardStepBar::StepClicked, this, [this](int step) { GoTo(step); });
     QHBoxLayout* body = new QHBoxLayout();
     outer->addLayout(body, 1);
-
-    steps_ = new QListWidget(this);
-    const QStringList step_names = {tr("Room"), tr("Where you sit"), tr("Screens"),
-                                    tr("Devices"), tr("Strips"), tr("Finish")};
-    steps_->addItems(step_names);
-    steps_->setSelectionMode(QAbstractItemView::NoSelection);
-    steps_->setFocusPolicy(Qt::NoFocus);
-    steps_->setFixedWidth(160);
-    body->addWidget(steps_);
 
     pages_ = new QStackedWidget(this);
     pages_->addWidget(BuildRoomPage());
@@ -696,22 +693,15 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     {
         setWindowTitle(tr("Add with wizard"));
         first_page_ = PAGE_DEVICES;
-        steps_->item(PAGE_STRIPS)->setHidden(true);
+        steps_->SetHidden(PAGE_STRIPS, true);
         for(int i = 0; i < first_page_; i++)
         {
-            steps_->item(i)->setHidden(true);
+            steps_->SetHidden(i, true);
         }
     }
     else if(state_.new_room)
     {
         setWindowTitle(tr("Set up room \"%1\"").arg(QString::fromStdString(state_.room_name)));
-    }
-    for(int i = 0, n = 1; i < steps_->count(); i++)
-    {
-        if(!steps_->item(i)->isHidden())
-        {
-            steps_->item(i)->setText(QStringLiteral("%1. %2").arg(n++).arg(step_names[i]));
-        }
     }
     /* Pages never scroll sideways: they are as wide as their widest card needs, and the 3D view
        beside them takes the rest. The divider between them can be dragged. */
@@ -771,7 +761,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     /* Steps hidden in "Add with wizard" are skipped. */
     auto step = [this](int dir) {
         int page = pages_->currentIndex() + dir;
-        while(page > first_page_ && page < pages_->count() - 1 && steps_->item(page)->isHidden())
+        while(page > first_page_ && page < pages_->count() - 1 && steps_->IsHidden(page))
         {
             page += dir;
         }
@@ -790,7 +780,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     GoTo(first_page_);
 
     /* Wide enough for the pages and a useful 3D view, but never bigger than the screen. */
-    QSize want = minimumSizeHint().expandedTo(QSize(page_width + 160 + 520, 720));
+    QSize want = minimumSizeHint().expandedTo(QSize(page_width + 520, 720));
     if(QScreen* screen = (parentWidget() ? parentWidget()->window()->screen() : this->screen()))
     {
         want = want.boundedTo(screen->availableGeometry().size() - QSize(40, 60));
@@ -1248,12 +1238,7 @@ void SetupWizardDialog::GoTo(int page)
     page = std::clamp(page, first_page_, pages_->count() - 1);
     pages_->setCurrentIndex(page);
     reached_ = std::max(reached_, page);
-    for(int i = 0; i < steps_->count(); i++)
-    {
-        QFont font = steps_->item(i)->font();
-        font.setBold(i == page);
-        steps_->item(i)->setFont(font);
-    }
+    steps_->SetCurrent(page, reached_);
     back_->setEnabled(page > first_page_);
     next_->setText(page == pages_->count() - 1 ? tr("Finish") : tr("Next"));
     if(page == pages_->count() - 1)

@@ -68,7 +68,8 @@ makes stays editable.
 
 ## Wizard window
 
-The wizard is its own window (steps down the side, one step per page, Back / Next), opened
+The wizard is its own window (numbered steps across the top, ticked when done and clickable
+once reached; one step per page, Back / Next), opened
 from the Setup tab and on first run when the layout is empty. It writes the same layout the
 Setup tab edits.
 

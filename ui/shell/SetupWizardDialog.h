@@ -11,7 +11,6 @@
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
-class QListWidget;
 class QPushButton;
 class QStackedWidget;
 class QVBoxLayout;
@@ -188,7 +187,7 @@ private:
     std::function<std::string(const QComboBox*)> capture_id_of_;
     std::function<std::string(const QComboBox*)> capture_label_of_;
 
-    QListWidget*    steps_ = nullptr;
+    class SetupWizardStepBar* steps_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     QPushButton*    back_ = nullptr;
     QPushButton*    next_ = nullptr;
