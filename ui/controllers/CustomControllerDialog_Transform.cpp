@@ -4,6 +4,7 @@
 #include "CustomControllerDialog_Internal.h"
 #include "CustomControllerMappingUtils.h"
 #include "CustomControllerPreviewDialog.h"
+#include "PluginUiUtils.h"
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 
@@ -147,12 +148,7 @@ void CustomControllerDialog::showPreview3dClicked()
            (modal) editor off screen, locking OpenRGB. Owned at window level instead, so it still
            stays above the editor and isn't blocked by it. Deleted in the editor's destructor. */
         preview_dialog = new CustomControllerPreviewDialog(nullptr);
-        preview_dialog->winId();
-        if(preview_dialog->windowHandle() && window()->windowHandle())
-        {
-            preview_dialog->windowHandle()->setTransientParent(window()->windowHandle());
-        }
-        preview_dialog->move(window()->frameGeometry().center() - preview_dialog->rect().center());
+        PluginUiCenterOverParent(preview_dialog, this);
     }
 
     preview_dialog->UpdatePreview(

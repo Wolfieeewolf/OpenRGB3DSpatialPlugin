@@ -8,6 +8,7 @@
 #include "ControllerDisplayUtils.h"
 #include "ControllerLayout3D.h"
 #include "DeviceLedSender.h"
+#include "PluginUiUtils.h"
 #include "VirtualController3D.h"
 #include "CustomControllerMappingUtils.h"
 #include "DisplayPlane3D.h"
@@ -416,6 +417,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         }
         lights->Show(ctrl_idx, zone_idx, led);
     });
+    PluginUiCenterOverParent(&wizard);
     bool accepted = wizard.exec() == QDialog::Accepted;
     lights->Restore();
     int measure_again = -1;
@@ -636,6 +638,7 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
     connect(front_back, &QPushButton::clicked, &dialog, [&]() { start_sweep(1); });
     connect(bottom_top, &QPushButton::clicked, &dialog, [&]() { start_sweep(2); });
 
+    PluginUiCenterOverParent(&dialog);
     dialog.exec();
     timer.stop();
     lights.Restore();

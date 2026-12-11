@@ -23,6 +23,8 @@
 #include <QSizePolicy>
 #include <QToolButton>
 #include <QWidget>
+#include <QScreen>
+#include <QWindow>
 #include <QVBoxLayout>
 #include <QColor>
 #include <QFont>
@@ -494,6 +496,38 @@ inline void PluginUiAddSectionBlock(QVBoxLayout* main_layout,
     {
         *out_entire_section = section;
     }
+}
+
+/** Puts a dialog over the OpenRGB window that holds its parent, on that window's screen, before
+    it is shown. Without this a dialog from the plugin tab can open on another monitor: the tab's
+    top window is not always the dialog's transient parent. anchor: a widget in that window, for a
+    dialog made without a parent (default: the dialog's parent). */
+inline void PluginUiCenterOverParent(QWidget* dialog, QWidget* anchor = nullptr)
+{
+    QWidget* parent = anchor ? anchor : (dialog ? dialog->parentWidget() : nullptr);
+    if(!parent)
+    {
+        return;
+    }
+    QWidget* top = parent->window();
+    dialog->winId();
+    if(dialog->windowHandle() && top->windowHandle())
+    {
+        dialog->windowHandle()->setTransientParent(top->windowHandle());
+    }
+    if(!dialog->testAttribute(Qt::WA_Resized))
+    {
+        dialog->adjustSize();
+    }
+    QRect area(QPoint(0, 0), dialog->frameGeometry().size());
+    area.moveCenter(top->frameGeometry().center());
+    if(QScreen* screen = top->screen())
+    {
+        const QRect room = screen->availableGeometry();
+        area.moveLeft(std::max(room.left(), std::min(area.left(), room.right() - area.width())));
+        area.moveTop(std::max(room.top(), std::min(area.top(), room.bottom() - area.height())));
+    }
+    dialog->move(area.topLeft());
 }
 
 #endif

@@ -794,6 +794,7 @@ void GridSettingsPanel::onAddRoom()
         }
         dialog.accept();
     });
+    PluginUiCenterOverParent(&dialog);
     if(dialog.exec() != QDialog::Accepted)
     {
         return;
