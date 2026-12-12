@@ -1262,7 +1262,20 @@ private:
 SetupWizardHowTo::SetupWizardHowTo(QWidget* parent)
     : QWidget(parent)
 {
-    QVBoxLayout* v = new QVBoxLayout(this);
+    /* One centred column as wide as the picture draws, so the title, picture and text share the
+       same left and right edges however wide the dialog is. */
+    QVBoxLayout* outer = new QVBoxLayout(this);
+    QHBoxLayout* centre = new QHBoxLayout();
+    QWidget* column = new QWidget(this);
+    column->setMaximumWidth(580);
+    centre->addStretch(1);
+    centre->addWidget(column, 100);
+    centre->addStretch(1);
+    outer->addLayout(centre);
+    outer->addStretch(1);
+    QVBoxLayout* v = new QVBoxLayout(column);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(10);
     title_ = new QLabel(this);
     QFont big = title_->font();
     big.setPointSizeF(big.pointSizeF() * 1.3);
@@ -1278,15 +1291,15 @@ SetupWizardHowTo::SetupWizardHowTo(QWidget* parent)
     v->addWidget(text_);
     example_ = new QLabel(this);
     example_->setWordWrap(true);
+    example_->setForegroundRole(QPalette::PlaceholderText);
     v->addWidget(example_);
     needs_ = new QLabel(this);
     needs_->setWordWrap(true);
     needs_->setTextFormat(Qt::RichText);
     v->addWidget(needs_);
-    v->addStretch(1);
     hide_ = new QCheckBox(tr("Don't show these again"), this);
     hide_->setToolTip(tr("Turn them back on in the Setup tab: Wizard"));
-    v->addWidget(hide_);
+    outer->addWidget(hide_);
     SetKind(ROOM);
 }
 
