@@ -1168,8 +1168,10 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
     welcome.setText(tr("Hi, you look new here. Let's set up your room."));
     welcome.setInformativeText(
         tr("The setup wizard walks you through it a step at a time: how big the room is, where you sit, "
-           "your screens, then where each device and LED strip is. Measure with a tape and type the numbers in; "
-           "nothing changes until you press Finish.\n\n"
+           "your screens, then where each device and LED strip is. Type the numbers in; nothing changes until "
+           "you press Finish.\n\n"
+           "Handy to have: a tape measure (one that reaches across the room), and a step stool if you have "
+           "strips up high.\n\n"
            "Rather look around first? Skip it. The Wizard... button under the room picker (Grid Settings) "
            "starts it any time."));
     QPushButton* start = welcome.addButton(tr("Set up my room"), QMessageBox::AcceptRole);
