@@ -231,8 +231,6 @@ private slots:
 
     /** Setup wizard (room, where you sit, screens, devices, strips) for the current room. */
     void OpenSetupWizard();
-    /** Test lights: a soft band of light sweeps the room so anything placed wrong shows up. */
-    void OpenLightTest();
     /** The wizard for a room that does not exist yet: it is made, empty, when Finish is pressed. */
     void OpenSetupWizardForNewRoom(const std::string& name);
     /** "Add with wizard" on an Available Controllers card: the Devices page for one device. */
@@ -337,11 +335,7 @@ private:
     void RunDeferredStartupTasks();
     void RunSetupWizard(int only_ctrl_idx, const std::string& new_room = std::string());
     struct SetupWizardState SetupWizardStart(int only_ctrl_idx, bool from_scene);
-    std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result, size_t* first_strip);
-    /* The light test (step 6, Check): sweeps and one-click fixes for placed items; strips[i] says
-       which can have their LEDs reversed. Returns a device to measure again, or -1. */
-    int  RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, const std::vector<bool>& strips,
-                             class WizardLights& lights);
+    std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result);
     ControllerTransform* AddWizardStrip(const struct SetupWizardStrip& strip, const struct SetupWizardZone& zone_info,
                         const std::vector<RGBControllerInterface*>& controllers);
     /** Once, on the first show of an empty layout: offer the setup wizard. */

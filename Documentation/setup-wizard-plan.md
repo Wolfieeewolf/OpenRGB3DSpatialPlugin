@@ -14,9 +14,8 @@ Status (7 December 2026, branch `feature/setup-wizard`):
 - **Wizard button (12 December 2026):** **Wizard...** by the room picker; on a room that is already
   set up it asks before running again. Also reached from **+** (new room), a device card's
   measure button, or the empty-layout offer.
-- **Welcome and Test lights (12 December 2026):** the empty-layout offer is a welcome ("Set up my
-  room" / "Skip for now"). **Test lights...** sits with **Wizard...** on a line under the room
-  picker and opens the Check sweep on any layout; Reverse LEDs shows for strips the wizard drew.
+- **Welcome (12 December 2026):** the empty-layout offer is a welcome ("Set up my room" /
+  "Skip for now") that says what to have handy. **Wizard...** has its own line under the room picker.
 - **New room window built:** **+** by the room picker asks how to start: the setup wizard (fresh;
   the room is only made when Finish is pressed), copy a layout (which room, when
   there is more than one, and which parts: room size, reference points, screens, devices and
@@ -25,8 +24,8 @@ Status (7 December 2026, branch `feature/setup-wizard`):
 - **Stage 1b, first part built:** the Devices page places OpenRGB devices as a **Point** (every
   LED in one spot) or a **Grid** (OpenRGB's matrix map spread over a measured width x height;
   keyboards default to the 19.05 mm key pitch), by the centre to three walls and a facing
-  (standing towards you or a wall, or lying flat). **Identify** lights one device with a steady
-  rainbow from its first LED to its last, the rest dark, and puts every colour and mode back
+  (standing towards you or a wall, or lying flat). **Identify** lights one device with a slow
+  rainbow drifting from its first LED towards its last (smooth, no blinking), the rest dark, and puts every colour and mode back
   afterwards; running effects pause while it is used. A device already in the scene is moved,
   not added again. **Add with wizard** (marker button on Available Controllers device cards)
   opens just this page for that device.
@@ -38,11 +37,13 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   cells as big as the closest LED gap allows (at most 10 mm), the axis it spans least as the
   layer axis, turned so it lines up with the room. Not yet: the "around the room edge" quick
   pick, "measure the end instead", and "stuck to" blockers.
-- **Stage 1d built:** after Finish, when devices or strips were placed, a **Check the layout**
-  window opens. Left to right / Front to back / Bottom to top send a soft white band slowly
-  across the room (6 s, no flashing), from the LED positions in the scene. Each placed item has
-  **Turn 90°** and **Swap ends**; strips also **Reverse LEDs**; devices **Measure again** (reopens
-  the wizard for that device). Colours and modes are put back on close; effects pause meanwhile.
+- **Stage 1d built (Test step):** step 6, before Finish, so nothing in the scene has changed yet.
+  Left to right / Front to back / Floor to ceiling send a soft rainbow band (red leading) across the room over
+  and over (about 8 s a pass, no flashing) until stopped, from the 3D preview's LED positions on
+  the real devices. Each item has **Show it** (just that one, steady) and **Fix it** (back to its
+  card on the Devices or Strips step; Next comes back). Colours and modes are put back when the
+  step is left; effects pause meanwhile. (Replaced the after-Finish Check window and its
+  Turn 90° / Swap ends buttons, which gave no feedback.)
 - **Next:** stage 2 (rings, boxes and their blockers, fill-in props), and the stage 1 extras
   not built yet ("around the room edge", "measure the end instead", "stuck to" blockers).
 
@@ -152,8 +153,8 @@ wall, etc., or a turn in degrees). The room itself is measured wall to wall once
      another.
    - With a preset: measure one point and pick which way it faces.
    - Without one: pick a shape (below) and measure it.
-6. **Check.** Sweeps left to right, front to back, bottom to top. Per device: reverse strip,
-   turn 90°, swap ends, or go back and re-measure.
+6. **Test.** Sweeps left to right, front to back, floor to ceiling. Per item: show it, or go
+   back and fix it.
 7. **Save** as a normal layout.
 
 An **Add with wizard** button on Available Controllers cards runs step 5 for one new device.
@@ -184,7 +185,7 @@ controller seen from each side:
 1. **Views:** tabs for the room from above (front wall at the top) and each of the four
    walls seen from inside the room. The corners are room points, so every view shows the same
    strip; a strip can run along the floor, up a wall and over the ceiling.
-2. **Draw it:** click the start (first LED; Identify's rainbow shows which end is red), then
+2. **Draw it:** click the start (first LED; Identify's rainbow drifts from the first LED towards the last), then
    each bend, then the end (last LED). A new point starts at the same depth as the last one;
    switch views to go round a corner of the room. Drag a point to move it in that view's two
    directions, right-click or Remove to drop it. Points snap to 10 mm and line up with the

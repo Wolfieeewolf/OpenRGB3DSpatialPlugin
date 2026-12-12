@@ -41,6 +41,10 @@
 #include <QTabBar>
 #include <QStyle>
 #include <QTimer>
+#include <QColor>
+#include <QDateTime>
+#include <QGridLayout>
+#include <set>
 #include <QStyleOption>
 
 namespace
@@ -351,7 +355,7 @@ public:
         buttons_h->setContentsMargins(0, 0, 0, 0);
         identify_ = new QPushButton(QObject::tr("Identify"), buttons);
         identify_->setCheckable(true);
-        identify_->setToolTip(QObject::tr("Light the strip as a rainbow: red is the first LED"));
+        identify_->setToolTip(QObject::tr("Light the strip as a slow rainbow: the colours drift from the first LED towards the last"));
         remove_ = new QPushButton(QObject::tr("Remove"), buttons);
         if(strip.custom_idx >= 0)
         {
@@ -700,7 +704,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     QVBoxLayout* outer = new QVBoxLayout(this);
     /* The steps across the top, so the pages and the 3D view get the full width. */
     steps_ = new SetupWizardStepBar({tr("Room"), tr("Where you sit"), tr("Screens"), tr("Devices"), tr("Strips"),
-                                     tr("Finish")},
+                                     tr("Test"), tr("Finish")},
                                     this);
     outer->addWidget(steps_);
     connect(steps_, &SetupWizardStepBar::StepClicked, this, [this](int step) { GoTo(step); });
@@ -713,6 +717,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     pages_->addWidget(BuildScreensPage());
     pages_->addWidget(BuildDevicesPage());
     pages_->addWidget(BuildStripsPage());
+    pages_->addWidget(BuildTestPage());
     pages_->addWidget(BuildFinishPage());
     if(state_.devices_only)
     {
@@ -879,6 +884,10 @@ void SetupWizardDialog::done(int result)
     if(sketch_timer_)
     {
         sketch_timer_->stop();
+    }
+    if(sweep_timer_)
+    {
+        sweep_timer_->stop();
     }
     light_owner_ = nullptr;
     if(light_)
@@ -1763,6 +1772,246 @@ QWidget* SetupWizardDialog::BuildFinishPage()
     return page;
 }
 
+QWidget* SetupWizardDialog::BuildTestPage()
+{
+    QScrollArea* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    QWidget* page = new QWidget(scroll);
+    QVBoxLayout* v = new QVBoxLayout(page);
+    v->addWidget(Wrapped(tr("Check it with your own eyes before anything changes. Pick a direction: a soft rainbow "
+                            "band moves slowly across the room, over and over. Each light should glow as the "
+                            "band passes the spot where it really is."), page));
+
+    PluginCard* sweep = new PluginCard(page);
+    sweep->setTitle(tr("Sweep the room"));
+    sweep->setSubtitle(tr("The band keeps going until you stop it or leave this step"));
+    QHBoxLayout* row = new QHBoxLayout();
+    const QString names[3] = {tr("Left to right"), tr("Front to back"), tr("Floor to ceiling")};
+    for(int axis = 0; axis < 3; axis++)
+    {
+        QPushButton* button = new QPushButton(names[axis], sweep);
+        button->setCheckable(true);
+        row->addWidget(button);
+        sweep_buttons_.push_back(button);
+        connect(button, &QPushButton::clicked, this, [this, axis](bool on) { StartSweep(on ? axis : -1); });
+    }
+    row->addStretch(1);
+    sweep->body()->addLayout(row);
+    v->addWidget(sweep);
+
+    PluginCard* items = new PluginCard(page);
+    items->setTitle(tr("What gets placed"));
+    items->setSubtitle(tr("Not sure which one is which? Show it lights just that one. Lit in the wrong place? "
+                          "Fix it takes you back to it; press Next to come back here."));
+    test_rows_ = new QWidget(items);
+    QGridLayout* grid = new QGridLayout(test_rows_);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setColumnStretch(0, 1);
+    items->body()->addWidget(test_rows_);
+    test_empty_ = Wrapped(tr("Nothing to test yet: go back and add a device or a strip."), items);
+    items->body()->addWidget(test_empty_);
+    v->addWidget(items);
+    v->addStretch(1);
+
+    sweep_timer_ = new QTimer(this);
+    sweep_timer_->setInterval(50);
+    connect(sweep_timer_, &QTimer::timeout, this, &SetupWizardDialog::PaintSweepFrame);
+    scroll->setWidget(page);
+    return scroll;
+}
+
+/* The list and the LED positions come from the preview, laid out the way Finish will place them. */
+void SetupWizardDialog::RefreshTestPage()
+{
+    StopTest();
+    for(QWidget* child : test_rows_->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+    {
+        delete child;
+    }
+    show_buttons_.clear();
+    sweep_where_.clear();
+    item_leds_.assign(view_items_.size(), {});
+
+    const SetupWizardState r = Result();
+    const float scale = std::max(0.001f, r.grid_scale_mm);
+    sweep_room_[0] = std::max(1.0f, MMToGridUnits(r.width_mm, scale));
+    sweep_room_[1] = std::max(1.0f, MMToGridUnits(r.height_mm, scale));
+    sweep_room_[2] = std::max(1.0f, MMToGridUnits(r.depth_mm, scale));
+    QGridLayout* grid = static_cast<QGridLayout*>(test_rows_->layout());
+    for(size_t i = 0; i < view_items_.size() && i < view_sources_.size(); i++)
+    {
+        for(const LEDPosition3D& led : view_items_[i]->led_positions)
+        {
+            unsigned int global = 0;
+            if(led.controller && DeviceLedSender::GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+            {
+                const Vector3D& p = led.world_position;
+                sweep_where_[{led.controller, global}] = {p.x / sweep_room_[0], p.y / sweep_room_[1], p.z / sweep_room_[2]};
+                item_leds_[i].push_back({led.controller, global});
+            }
+        }
+        const int item = (int)i;
+        grid->addWidget(new QLabel(view_sources_[i].name, test_rows_), item, 0);
+        QPushButton* show = new QPushButton(tr("Show it"), test_rows_);
+        show->setCheckable(true);
+        show->setToolTip(tr("Light just this one, steady, so you can see which it is"));
+        QPushButton* fix = new QPushButton(tr("Fix it"), test_rows_);
+        fix->setToolTip(view_sources_[i].strip >= 0 ? tr("Back to this strip on the Strips step")
+                                                    : tr("Back to this device on the Devices step"));
+        grid->addWidget(show, item, 1);
+        grid->addWidget(fix, item, 2);
+        show_buttons_.push_back(show);
+        connect(show, &QPushButton::clicked, this, [this, item](bool on) { ShowOnly(on ? item : -1); });
+        connect(fix, &QPushButton::clicked, this, [this, item]() { FixItem(item); });
+    }
+    test_empty_->setVisible(view_items_.empty());
+    for(QPushButton* button : sweep_buttons_)
+    {
+        button->setEnabled(!view_items_.empty());
+    }
+}
+
+void SetupWizardDialog::StartSweep(int axis)
+{
+    shown_item_ = -1;
+    sweep_axis_ = axis;
+    for(size_t i = 0; i < show_buttons_.size(); i++)
+    {
+        show_buttons_[i]->setChecked(false);
+    }
+    for(size_t i = 0; i < sweep_buttons_.size(); i++)
+    {
+        sweep_buttons_[i]->setChecked((int)i == axis);
+    }
+    if(axis < 0)
+    {
+        StopTest();
+        return;
+    }
+    sweep_started_ms_ = QDateTime::currentMSecsSinceEpoch();
+    sweep_timer_->start();
+    PaintSweepFrame();
+}
+
+/* One frame: a rainbow band crosses in about 8 s, starting and ending just off the walls, then
+   again; red leads, violet trails. It fades in and out over its width, so nothing ever flashes. */
+void SetupWizardDialog::PaintSweepFrame()
+{
+    if(!paint_ || sweep_axis_ < 0)
+    {
+        return;
+    }
+    const float seconds = (float)(QDateTime::currentMSecsSinceEpoch() - sweep_started_ms_) / 1000.0f;
+    const float t = std::fmod(seconds / 6.0f, 1.3f) - 0.15f;
+    const float band = 0.12f;
+    const int axis = sweep_axis_;
+    paint_([this, t, band, axis](RGBControllerInterface* c, unsigned int led) -> unsigned int {
+        const auto it = sweep_where_.find({c, led});
+        if(it == sweep_where_.end())
+        {
+            return 0;
+        }
+        const float pos = axis == 0 ? it->second.x : axis == 1 ? it->second.z : it->second.y;
+        const float offset = (t - pos) / band; /* -1 at the leading edge, 1 at the trailing edge */
+        if(std::fabs(offset) >= 1.0f)
+        {
+            return 0;
+        }
+        const float level = std::min(1.0f, 2.0f * (1.0f - std::fabs(offset)));
+        const QColor q = QColor::fromHsv((int)(150.0f * (offset + 1.0f)) % 360, 255, (int)(255.0f * level));
+        return (unsigned int)q.red() | ((unsigned int)q.green() << 8) | ((unsigned int)q.blue() << 16);
+    });
+}
+
+void SetupWizardDialog::ShowOnly(int item)
+{
+    if(sweep_timer_)
+    {
+        sweep_timer_->stop();
+    }
+    sweep_axis_ = -1;
+    for(QPushButton* button : sweep_buttons_)
+    {
+        button->setChecked(false);
+    }
+    for(size_t i = 0; i < show_buttons_.size(); i++)
+    {
+        show_buttons_[i]->setChecked((int)i == item);
+    }
+    shown_item_ = item;
+    if(item < 0 || item >= (int)item_leds_.size())
+    {
+        StopTest();
+        return;
+    }
+    if(paint_)
+    {
+        const std::set<LedKey> lit(item_leds_[(size_t)item].begin(), item_leds_[(size_t)item].end());
+        paint_([&lit](RGBControllerInterface* c, unsigned int led) -> unsigned int {
+            return lit.count({c, led}) ? 0xC8C8C8u : 0u;
+        });
+    }
+}
+
+void SetupWizardDialog::StopTest()
+{
+    if(sweep_timer_)
+    {
+        sweep_timer_->stop();
+    }
+    const bool was_lit = sweep_axis_ >= 0 || shown_item_ >= 0;
+    sweep_axis_ = -1;
+    shown_item_ = -1;
+    for(QPushButton* button : sweep_buttons_)
+    {
+        button->setChecked(false);
+    }
+    for(QPushButton* button : show_buttons_)
+    {
+        button->setChecked(false);
+    }
+    if(was_lit && light_)
+    {
+        light_(-1, -1, -1);
+    }
+}
+
+void SetupWizardDialog::FixItem(int item)
+{
+    if(item < 0 || item >= (int)view_sources_.size())
+    {
+        return;
+    }
+    const ViewSource source = view_sources_[(size_t)item];
+    QWidget* target = nullptr;
+    int page = PAGE_DEVICES;
+    if(source.strip >= 0 && source.strip < (int)strip_editors_.size())
+    {
+        page = PAGE_STRIPS;
+        target = strip_editors_[(size_t)source.strip];
+    }
+    else if(source.device >= 0 && source.device < (int)device_ui_.size())
+    {
+        const DeviceUi& ui = device_ui_[(size_t)source.device];
+        target = ui.box ? ui.box : (QWidget*)device_cards_[(size_t)ui.card].card;
+    }
+    if(!target)
+    {
+        return;
+    }
+    GoTo(page, false);
+    /* After the page is laid out, scroll its card into view. */
+    QScrollArea* scroll = qobject_cast<QScrollArea*>(pages_->widget(page));
+    QPointer<QWidget> keep(target);
+    QTimer::singleShot(0, this, [scroll, keep]() {
+        if(scroll && keep)
+        {
+            scroll->ensureWidgetVisible(keep, 0, 40);
+        }
+    });
+}
+
 bool SetupWizardDialog::HowToHidden() const
 {
     return howto_ && howto_->HideBox()->isChecked();
@@ -1771,9 +2020,13 @@ bool SetupWizardDialog::HowToHidden() const
 void SetupWizardDialog::GoTo(int page, bool forward)
 {
     page = std::clamp(page, first_page_, pages_->count() - 1);
+    if(pages_->currentIndex() == PAGE_TEST && page != PAGE_TEST)
+    {
+        StopTest();
+    }
     pages_->setCurrentIndex(page);
     /* The first time a step is reached going forward, its how-to comes first. */
-    howto_showing_ = forward && state_.show_howto && !HowToHidden() && page < PAGE_FINISH
+    howto_showing_ = forward && state_.show_howto && !HowToHidden() && page < PAGE_TEST
                      && !(howto_seen_ & (1 << page));
     if(howto_showing_)
     {
@@ -1788,6 +2041,23 @@ void SetupWizardDialog::GoTo(int page, bool forward)
     if(page == pages_->count() - 1)
     {
         RefreshSummary();
+    }
+    if(page == PAGE_TEST)
+    {
+        /* An Identify still lit on another step goes out; the list needs the preview now. */
+        if(light_owner_)
+        {
+            QSignalBlocker block(light_owner_);
+            light_owner_->setChecked(false);
+            Light(light_owner_, false, -1, -1, -1);
+        }
+        if(sketch_timer_)
+        {
+            sketch_timer_->stop();
+        }
+        RebuildSketch();
+        RefreshTestPage();
+        return;
     }
     UpdateSketch();
 }
@@ -1858,6 +2128,7 @@ void SetupWizardDialog::RebuildSketch()
 
     /* Devices and strips, laid out the way Finish will lay them out. */
     view_items_.clear();
+    view_sources_.clear();
     auto add_item = [this](RGBControllerInterface* controller, std::vector<LEDPosition3D> leds,
                            const Vector3D& position, const Rotation3D& rotation) {
         std::unique_ptr<ControllerTransform> item = std::make_unique<ControllerTransform>();
@@ -1880,8 +2151,9 @@ void SetupWizardDialog::RebuildSketch()
         ControllerLayout3D::UpdateWorldPositions(item.get());
         view_items_.push_back(std::move(item));
     };
-    for(const SetupWizardDevice& device : r.devices)
+    for(size_t index = 0; index < r.devices.size(); index++)
     {
+        const SetupWizardDevice& device = r.devices[index];
         if(reached_ < PAGE_DEVICES || !device.use || !device.controller)
         {
             continue;
@@ -1890,6 +2162,19 @@ void SetupWizardDialog::RebuildSketch()
         {
             continue;
         }
+        ViewSource source;
+        source.device = (int)index;
+        source.name = QString::fromStdString(device.name);
+        if(device.part == SetupWizardDevice::ZONE && device.item >= 0
+           && device.item < (int)device.controller->GetZoneCount())
+        {
+            source.name += QStringLiteral(" - ") + QString::fromStdString(device.controller->GetZoneName(device.item));
+        }
+        else if(device.part == SetupWizardDevice::ONE_LED)
+        {
+            source.name += QStringLiteral(" - ") + tr("LED %1").arg(device.item + 1);
+        }
+        view_sources_.push_back(source);
         float sx = 0.0f, sy = 0.0f, sz = 0.0f;
         SetupWizardDeviceSpacing(device, &sx, &sy, &sz);
         const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT || device.custom_idx >= 0;
@@ -1901,14 +2186,19 @@ void SetupWizardDialog::RebuildSketch()
                                      device.part, device.item),
                  units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
     }
-    for(const SetupWizardStrip& strip : r.strips)
+    for(size_t index = 0; index < r.strips.size(); index++)
     {
+        const SetupWizardStrip& strip = r.strips[index];
         if(reached_ < PAGE_STRIPS || strip.zone < 0 || strip.zone >= (int)r.zones.size()
            || !r.zones[strip.zone].controller)
         {
             continue;
         }
         const SetupWizardZone& zone = r.zones[strip.zone];
+        ViewSource source;
+        source.strip = (int)index;
+        source.name = QString::fromStdString(strip.name.empty() ? zone.name : strip.name);
+        view_sources_.push_back(source);
         std::vector<LEDPosition3D> leds;
         Bounds3D box;
         const std::vector<Vector3D> points = SetupWizardStripLeds(strip, zone.led_count);

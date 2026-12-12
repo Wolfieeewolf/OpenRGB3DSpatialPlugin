@@ -5,6 +5,7 @@
 
 #include <QDialog>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -187,10 +188,14 @@ public:
     /* "Don't show these again" was ticked on a how-to page. */
     bool HowToHidden() const;
 
-    /* light(ctrl, zone, led): zone -1 = whole device as a rainbow, first LED to last; led -1 =
-       that zone as a rainbow; else that one LED white on the dimmed zone. Every other LED dark.
+    /* light(ctrl, zone, led): zone -1 = whole device as a rainbow that drifts slowly from the
+       first LED towards the last; led -1 = that zone as one; else that one LED white on the dimmed zone. Every other LED dark.
        ctrl -1 puts everything back. Steady colours only, never blinking. */
     void SetLight(std::function<void(int, int, int)> light) { light_ = std::move(light); }
+    /* paint(colour): one frame on every LED of every device, colour(controller, led) -> 0xBBGGRR.
+       The Test step's sweep uses it; SetLight's ctrl -1 puts everything back afterwards. */
+    using Colour = std::function<unsigned int(RGBControllerInterface*, unsigned int)>;
+    void SetPaint(std::function<void(const Colour&)> paint) { paint_ = std::move(paint); }
 
     /* The one button whose light is showing is checked; pressing another hands it over. */
     void Light(class QPushButton* owner, bool on, int ctrl, int zone, int led);
@@ -209,7 +214,7 @@ protected:
     void hideEvent(class QHideEvent* event) override;
 
 private:
-    enum Page { PAGE_ROOM = 0, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_FINISH };
+    enum Page { PAGE_ROOM = 0, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_TEST, PAGE_FINISH };
     void GoTo(int page, bool forward = true);
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
@@ -218,6 +223,35 @@ private:
     QWidget* BuildStripsPage();
     void     AddStripEditor(const SetupWizardStrip& strip);
     QWidget* BuildFinishPage();
+
+    /* Test step: a soft band sweeps the room over the preview's LEDs, on the real devices. */
+    QWidget* BuildTestPage();
+    void RefreshTestPage();
+    void StartSweep(int axis);   /* 0 left to right, 1 front to back, 2 floor to ceiling; -1 stops */
+    void ShowOnly(int item);     /* one preview item lit steady; -1 none */
+    void PaintSweepFrame();
+    void StopTest();
+    void FixItem(int item);      /* back to that device's or strip's page */
+    struct ViewSource
+    {
+        int     device = -1;     /* index in device_ui_ */
+        int     strip = -1;      /* index in strip_editors_ */
+        QString name;
+    };
+    std::vector<ViewSource> view_sources_; /* one per view_items_ entry */
+    std::function<void(const Colour&)> paint_;
+    class QTimer*        sweep_timer_ = nullptr;
+    qint64               sweep_started_ms_ = 0;
+    int                  sweep_axis_ = -1;
+    int                  shown_item_ = -1;
+    float                sweep_room_[3] = {1.0f, 1.0f, 1.0f};
+    std::vector<class QPushButton*> sweep_buttons_;
+    std::vector<class QPushButton*> show_buttons_;
+    using LedKey = std::pair<RGBControllerInterface*, unsigned int>; /* device, device LED index */
+    std::map<LedKey, Vector3D> sweep_where_;        /* 0..1 across the room on each axis */
+    std::vector<std::vector<LedKey>> item_leds_;    /* each preview item's LEDs */
+    QWidget*             test_rows_ = nullptr;
+    QLabel*              test_empty_ = nullptr;
     void RefreshSummary();
 
     SetupWizardState state_;
