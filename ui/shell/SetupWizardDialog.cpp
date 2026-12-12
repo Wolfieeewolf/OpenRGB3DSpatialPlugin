@@ -1543,7 +1543,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         EffectDoubleSliderRow* turn = new EffectDoubleSliderRow(where);
         turn->setCaptionText(tr("Turn"));
         turn->setSuffix(QStringLiteral("°"));
-        turn->configure(-180.0, 180.0, std::remainder(screen.yaw_deg, 360.0f), 0, 1.0);
+        /* Facing into the room only: past 90° you would be looking at the back of the screen. */
+        turn->configure(-90.0, 90.0, std::clamp(std::remainder(screen.yaw_deg, 360.0f), -90.0f, 90.0f), 0, 1.0);
         FixValueWidth(turn->spinBox());
         turn->setToolTip(tr("Only for a screen angled towards you, like a second monitor. 0° is flat to the front "
                             "wall, facing back into the room. Turning it towards the right wall is plus, towards "
@@ -1585,12 +1586,27 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         QDoubleSpinBox* right_box = right_row->spinBox();
         QDoubleSpinBox* width_box = ui.width;
         std::shared_ptr<bool> syncing = std::make_shared<bool>(false);
-        auto ends_from_turn = [this, depth, turn_box, left_box, right_box, width_box, syncing]() {
+        /* How far an end can swing from the middle: half the width, but never through the front wall. */
+        auto swing = [this, depth, width_box]() {
+            const double z = depth->Position(RoomDepth());
+            return std::max(0.0, std::min(std::max(1.0, width_box->value()) * 0.5, z));
+        };
+        /* The sliders end where the screen can actually go, so a full slider is a full turn. */
+        auto fit_ranges = [this, depth, left_row, right_row, swing]() {
+            const double z = depth->Position(RoomDepth());
+            const double h = swing();
+            for(EffectDoubleSliderRow* row : {left_row, right_row})
+            {
+                row->configure(z - h, z + h, std::clamp(row->spinBox()->value(), z - h, z + h), 0, 1.0);
+            }
+        };
+        auto ends_from_turn = [this, depth, turn_box, left_box, right_box, width_box, syncing, fit_ranges]() {
             if(*syncing)
             {
                 return;
             }
             *syncing = true;
+            fit_ranges();
             const double z = depth->Position(RoomDepth());
             const double s = std::sin(turn_box->value() * 3.14159265 / 180.0) * width_box->value() * 0.5;
             left_box->setValue(std::round(z + s));
@@ -1599,8 +1615,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         };
         /* Moving one end turns the screen about its middle (its depth is measured above), so the
            other end moves the opposite way and the turn follows. */
-        auto end_moved = [this, depth, turn_box, width_box, syncing](QDoubleSpinBox* moved, QDoubleSpinBox* other,
-                                                                     double sign) {
+        auto end_moved = [this, depth, turn_box, width_box, syncing, swing](QDoubleSpinBox* moved, QDoubleSpinBox* other,
+                                                                            double sign) {
             if(*syncing)
             {
                 return;
@@ -1608,7 +1624,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
             *syncing = true;
             const double z = depth->Position(RoomDepth());
             const double half = std::max(1.0, width_box->value()) * 0.5;
-            const double offset = std::clamp(moved->value() - z, -half, half);
+            const double h = swing();
+            const double offset = std::clamp(moved->value() - z, -h, h);
             if(std::fabs(moved->value() - (z + offset)) > 0.5)
             {
                 moved->setValue(z + offset);
