@@ -720,7 +720,7 @@ private:
     {
         float grow = 0.0f;
         float local = 0.0f;
-        const int phase = Phase(seconds, 4, &grow, &local);
+        const int phase = Phase(seconds, 5, &grow, &local);
         const float hue = seconds * 18.0f;
         SideScene(p);
         Label(p, tr("side wall"), QPointF(80, 24), Qt::AlignLeft, Muted());
@@ -752,26 +752,38 @@ private:
         {
         case 0:
             Measure(p, middle, QPointF(70, cy), grow, tr("to the wall"), 1100, QPointF(-20, -20));
-            return {phase, 4, tr("Middle of the picture to the nearer side wall")};
+            return {phase, 5, tr("From the middle of the screen (not its edge) to the nearer side wall")};
         case 1:
             Measure(p, middle, QPointF(cx, kFloor), grow, tr("up from the floor"), 1100, QPointF(86, 0));
-            return {phase, 4, tr("Middle of the picture up from the floor")};
+            return {phase, 5, tr("From the middle of the screen (not its bottom) down to the floor")};
         case 2:
             Measure(p, QPointF(picture.left(), picture.top() - 20), QPointF(picture.right(), picture.top() - 20), grow,
                     tr("width"), 597, QPointF(0, -16));
             Measure(p, QPointF(picture.right() + 24, picture.top()), QPointF(picture.right() + 24, picture.bottom()),
                     grow, tr("height"), 336, QPointF(56, 0));
-            return {phase, 4, tr("Width and height of the lit picture, not the frame")};
+            return {phase, 5, tr("Width and height of the lit area, not the frame")};
         default:
             break;
         }
-        /* From above: the screen turns slowly; the wedge shows by how much. */
+        /* From above: first the distance to the front wall, then how far the screen is turned. */
         p.setOpacity(Ease(local / 0.6f));
         Card(p, QRectF(150, 30, 340, 260));
         Hatch(p, QRectF(162, 42, 316, 10));
         Label(p, tr("front wall (seen from above)"), QPointF(320, 72), Qt::AlignHCenter, Muted());
-        const float turn = 28.0f * std::sin(seconds * 0.7f);
         const QPointF c(320, 150);
+        if(phase == 3)
+        {
+            Box(p, QRectF(c.x() - 80, c.y() - 5, 160, 9), 3, Plastic(0.0f));
+            Led(p, QRectF(c.x() - 74, c.y() + 4, 148, 2.5f), Hue(220), 14);
+            Oval(p, c, 6, 6, Alpha(Accent(), 0.5f));
+            Label(p, tr("screen"), c + QPointF(-110, 4), Qt::AlignRight, Muted());
+            TopYou(p, QPointF(320, 220), 1.1f);
+            Label(p, tr("you"), QPointF(320, 278), Qt::AlignHCenter, Muted());
+            p.setOpacity(1.0);
+            Measure(p, c, QPointF(c.x(), 52), grow, tr("to the front wall"), 300, QPointF(96, 0));
+            return {phase, 5, tr("Seen from above: from the middle of the screen straight to the front wall")};
+        }
+        const float turn = 28.0f * std::sin(seconds * 0.7f);
         p.setPen(Qt::NoPen);
         p.setBrush(Alpha(Accent(), 0.16f));
         p.drawPie(QRectF(c.x() - 70, c.y() - 70, 140, 140), 0, (int)std::lround(-turn * 16.0f));
@@ -788,7 +800,7 @@ private:
         TopYou(p, QPointF(320, 220), 1.1f);
         Label(p, tr("you"), QPointF(320, 278), Qt::AlignHCenter, Muted());
         p.setOpacity(1.0);
-        return {phase, 4, tr("Seen from above: how far it is turned (0° = flat to the front wall)")};
+        return {phase, 5, tr("Turn: only if it is angled towards you, like a second monitor. 0° = flat to the front wall")};
     }
 
     /* A PC on the desk, against the side wall; Identify lights just it. */
@@ -1174,10 +1186,12 @@ void SetupWizardHowTo::SetKind(int kind)
         break;
     case SCREENS:
         title_->setText(tr("Measuring your screens"));
-        text_->setText(tr("Find the middle of the picture. Measure from it to the nearer side wall, to the front wall, "
-                          "and down to the floor. Then measure the picture's width and height: the lit area, not the "
-                          "frame."));
-        example_->setText(tr("Example: a 27-inch monitor, picture %1 × %2, middle %3 up and %4 from the front wall.")
+        text_->setText(tr("Find the middle of the screen: the centre of the lit area. Measure from that point, not "
+                          "the screen's edges: across to the nearer side wall, down to the floor, and (from above) "
+                          "straight to the front wall. Then measure the lit area's width and height, not the frame. "
+                          "Turn is only for a screen angled towards you, like a second monitor: flat to the front "
+                          "wall is 0°, and Face me works it out for you."));
+        example_->setText(tr("Example: a 27-inch monitor, lit area %1 × %2, middle %3 up and %4 from the front wall.")
                               .arg(L(597), L(336), L(1100), L(300)));
         break;
     case DEVICES:

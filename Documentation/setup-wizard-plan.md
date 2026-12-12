@@ -465,6 +465,11 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add another part"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Clearer wording (2026-12-12): each wall row reads "Distance to [left wall]" (a distance
+     to one wall, not a size across the room). Screens and devices say under Where it is that
+     it is from the middle, not the edges; "picture" is now "screen" / "lit area". The Screens
+     how-to has a from-above phase for the front-wall distance, and says Turn is only for a
+     screen angled towards you.
    - Reminders and units (2026-12-12): each step's page starts with a short "What to do"
      bullet list. A "Measure in" picker (mm, cm, inches) sits by the Back / Next buttons from
      the start; changing it redraws every length box and text at once, and the choice is

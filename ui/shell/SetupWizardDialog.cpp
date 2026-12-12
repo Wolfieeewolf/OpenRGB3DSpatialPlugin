@@ -158,7 +158,7 @@ int WallPickerWidth()
         for(const char* wall : {QT_TR_NOOP("left wall"), QT_TR_NOOP("right wall"), QT_TR_NOOP("front wall"),
                                 QT_TR_NOOP("back wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("ceiling")})
         {
-            probe.addItem(QObject::tr("from %1").arg(QObject::tr(wall)));
+            probe.addItem(QObject::tr(wall));
         }
         width = probe.sizeHint().width();
     }
@@ -176,8 +176,8 @@ public:
     {
         setCaptionText(caption);
         wall_ = new QComboBox(this);
-        wall_->addItem(QObject::tr("from %1").arg(near_wall));
-        wall_->addItem(QObject::tr("from %1").arg(far_wall));
+        wall_->addItem(near_wall);
+        wall_->addItem(far_wall);
         wall_->setFixedWidth(WallPickerWidth());
         if(QHBoxLayout* row = qobject_cast<QHBoxLayout*>(layout()))
         {
@@ -1224,7 +1224,8 @@ float SetupWizardDialog::RoomHeight() const { return room_h_ ? (float)room_h_->v
 
 WallDistanceRow* SetupWizardDialog::MakeWallRow(int axis, QWidget* parent)
 {
-    static const char* const captions[] = {QT_TR_NOOP("Side to side"), QT_TR_NOOP("Height"), QT_TR_NOOP("Front to back")};
+    /* Each row is a distance to one wall ("Distance to [left wall]"), not a size across the room. */
+    static const char* const captions[] = {QT_TR_NOOP("Distance to"), QT_TR_NOOP("Distance to"), QT_TR_NOOP("Distance to")};
     static const char* const near_walls[] = {QT_TR_NOOP("left wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("front wall")};
     static const char* const far_walls[] = {QT_TR_NOOP("right wall"), QT_TR_NOOP("ceiling"), QT_TR_NOOP("back wall")};
     axis = std::clamp(axis, 0, 2);
@@ -1329,9 +1330,11 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Steps({tr("Press + on each screen you want; click one to see its settings."),
-                        tr("Width and height: the lit picture, not the frame."),
-                        tr("Measure to the middle of the picture from a side wall, the front wall and the floor."),
-                        tr("Face me turns it towards where you sit."),
+                        tr("Screen size: the width and height of the lit area, not the frame."),
+                        tr("Find the middle of the screen. Measure from that point, not the edges: to a side wall, "
+                           "to the front wall, and down to the floor."),
+                        tr("Turn: only for a screen angled towards you, like a second monitor. Flat to the front wall "
+                           "is 0°; Face me works it out for you."),
                         tr("Each screen becomes a display plane for Screen Mirror (Ambilight).")},
                        page));
     const PickList list = MakePickList(page, v, tr("Your screens"));
@@ -1366,8 +1369,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
             UpdateSketch();
         });
 
-        PluginCardSection* picture = new PluginCardSection(tr("Picture"), card);
-        picture->addHelp(tr("The lit picture only, not the frame."));
+        PluginCardSection* picture = new PluginCardSection(tr("Screen size"), card);
+        picture->addHelp(tr("The lit area only, not the frame around it."));
         card->body()->addWidget(picture);
         ui.capture = new QComboBox(card);
         if(fill_capture_)
@@ -1383,8 +1386,11 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         picture->body()->addWidget(height);
 
         PluginCardSection* where = new PluginCardSection(tr("Where it is"), card);
-        where->addHelp(tr("Measure to the middle of the screen."));
+        where->addHelp(tr("Measure from the middle of the screen, not its edges."));
         card->body()->addWidget(where);
+        QLabel* where_note = Wrapped(tr("From the middle of the screen (the centre of the lit area), not its edges."), where);
+        where_note->setForegroundRole(QPalette::PlaceholderText);
+        where->body()->addWidget(where_note);
         ui.side = MakeWallRow(0, where);
         ui.depth = MakeWallRow(2, where);
         ui.up = MakeWallRow(1, where);
@@ -1399,8 +1405,9 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         turn->setSuffix(QStringLiteral("°"));
         turn->configure(-180.0, 180.0, std::remainder(screen.yaw_deg, 360.0f), 0, 1.0);
         FixValueWidth(turn->spinBox());
-        turn->setToolTip(tr("0° faces straight back into the room. Turning it towards the right wall "
-                            "is plus, towards the left wall is minus."));
+        turn->setToolTip(tr("Only for a screen angled towards you, like a second monitor. 0° is flat to the front "
+                            "wall, facing back into the room. Turning it towards the right wall is plus, towards "
+                            "the left wall is minus. Face me works it out from where you sit."));
         ui.turn = turn->spinBox();
         QPushButton* face_me = new QPushButton(tr("Face me"), turn);
         face_me->setToolTip(tr("Turn it to face where you sit"));
@@ -1771,8 +1778,11 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     ui.shape_tile->body()->addWidget(ui.grid_size);
 
     PluginCardSection* where = new PluginCardSection(tr("Where it is"), ui.box);
-    where->addHelp(tr("Measure to its middle."));
+    where->addHelp(tr("Measure from its middle, not its edges."));
     box->addWidget(where);
+    QLabel* where_note = Wrapped(tr("From the middle of the device, not its edges."), where);
+    where_note->setForegroundRole(QPalette::PlaceholderText);
+    where->body()->addWidget(where_note);
     ui.side = MakeWallRow(0, where);
     ui.depth = MakeWallRow(2, where);
     ui.up = MakeWallRow(1, where);
@@ -2118,7 +2128,8 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Steps({tr("Identify lights just that device, so you know which one it is."),
                         tr("Press + to place it; its settings show below."),
-                        tr("Measure to its middle from a side wall, the front wall and the floor, then pick which way it faces."),
+                        tr("Find the middle of the device. Measure from that point, not its edges: to a side wall, "
+                           "the front wall and the floor. Then pick which way it faces."),
                         tr("Something in pieces, like speakers: Add another part places it a zone at a time."),
                         tr("LED strips are drawn on the next step.")},
                        page));
