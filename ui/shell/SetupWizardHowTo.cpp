@@ -808,9 +808,14 @@ private:
     {
         float grow = 0.0f;
         float local = 0.0f;
-        const int phase = Phase(seconds, 3, &grow, &local);
-        const bool identify = phase == 2;
+        const int phase = Phase(seconds, 4, &grow, &local);
+        const bool identify = phase == 0;
         const float hue = seconds * 25.0f;
+        if(phase == 3)
+        {
+            DrawDeviceFromAbove(p, grow, local);
+            return {phase, 4, tr("Z, seen from above: from the middle of the device straight to the front wall")};
+        }
         SideScene(p);
         Label(p, tr("side wall"), QPointF(80, 24), Qt::AlignLeft, Muted());
         const float top = 174.0f;
@@ -883,17 +888,69 @@ private:
 
         if(identify)
         {
-            Pill(p, QPointF(middle.x(), box.top() - 18), tr("Identify on"));
-            return {phase, 3, tr("Identify lights just that device, so you know which one it is")};
+            /* The Identify button is on the device's card in the wizard's list, not on the device. */
+            const QRectF row(300, 14, 320, 44);
+            Card(p, row);
+            Label(p, tr("PC case"), QPointF(row.left() + 12, row.top() + 19), Qt::AlignLeft, Ink(), 0.95f, QFont::DemiBold);
+            Label(p, tr("in the wizard's list"), QPointF(row.left() + 12, row.top() + 35), Qt::AlignLeft, Muted(), 0.85f);
+            const QRectF button(row.right() - 118, row.top() + 10, 76, 24);
+            p.setPen(QPen(Accent(), 1.2));
+            p.setBrush(Alpha(Accent(), 0.3f));
+            p.drawRoundedRect(button, 4, 4);
+            p.setPen(Ink());
+            p.setFont(LabelFont(0.9f, QFont::DemiBold));
+            p.drawText(button, Qt::AlignCenter, tr("Identify"));
+            Label(p, QStringLiteral("+"), QPointF(row.right() - 22, row.top() + 28), Qt::AlignHCenter, Ink(), 1.3f, QFont::DemiBold);
+            /* A pointer on the button. */
+            const QPointF tip = button.center() + QPointF(8, 6);
+            QPainterPath arrow;
+            arrow.moveTo(tip);
+            arrow.lineTo(tip + QPointF(0, 17));
+            arrow.lineTo(tip + QPointF(4.5f, 13));
+            arrow.lineTo(tip + QPointF(8, 20));
+            arrow.lineTo(tip + QPointF(10.5f, 19));
+            arrow.lineTo(tip + QPointF(7, 12));
+            arrow.lineTo(tip + QPointF(12.5f, 12));
+            arrow.closeSubpath();
+            p.setPen(QPen(QColor(0, 0, 0, 200), 1.0));
+            p.setBrush(QColor(255, 255, 255));
+            p.drawPath(arrow);
+            Curve(p, QPointF(row.left() + 20, row.bottom() + 4), QPointF(230, 70), QPointF(middle.x() + 20, box.top() - 6),
+                  Alpha(Accent(), 0.7f), 1.4f);
+            return {phase, 4, tr("Press Identify in the list (next page): just that device lights up, so you know which it is")};
         }
         Oval(p, middle, 6, 6, Alpha(Accent(), 0.35f));
-        if(phase == 0)
+        if(phase == 1)
         {
             Measure(p, middle, QPointF(70, middle.y()), grow, tr("to the wall"), 340, QPointF(40, -62));
-            return {phase, 3, tr("Middle of the device to the nearer side wall")};
+            return {phase, 4, tr("X: from the middle of the device (not its edge) to the nearer side wall")};
         }
         Measure(p, middle, QPointF(middle.x(), kFloor), grow, tr("up from the floor"), 970, QPointF(96, 30));
-        return {phase, 3, tr("Middle of the device up from the floor")};
+        return {phase, 4, tr("Y: from the middle of the device (not its bottom) down to the floor")};
+    }
+
+    /* From above: the desk against the front wall, the PC case on it, and the tape from its middle
+       to the front wall. */
+    void DrawDeviceFromAbove(QPainter& p, float grow, float local) const
+    {
+        SideScene(p);
+        p.setOpacity(Ease(local / 0.6f));
+        Card(p, QRectF(150, 30, 340, 260));
+        Hatch(p, QRectF(162, 42, 316, 10));
+        Label(p, tr("seen from above: the front wall is at the top"), QPointF(320, 282), Qt::AlignHCenter, Muted());
+        Box(p, QRectF(186, 84, 268, 74), 3, Lin(QPointF(0, 84), QPointF(0, 158), WoodTop(), WoodLow()));
+        Label(p, tr("desk"), QPointF(440, 150), Qt::AlignRight, Ink(), 0.85f);
+        Box(p, QRectF(290, 96, 96, 8), 2, Plastic(0.05f));            /* monitor */
+        Box(p, QRectF(296, 126, 70, 16), 3, Plastic(0.15f));          /* keyboard */
+        const QRectF pc(200, 92, 44, 58);
+        Box(p, pc, 3, Lin(pc.topLeft(), pc.topRight(), Plastic(0.27f), Plastic(0.05f)));
+        Label(p, tr("PC case"), QPointF(pc.center().x(), pc.bottom() + 16), Qt::AlignHCenter, Ink(), 0.85f);
+        TopYou(p, QPointF(330, 200), 1.1f);
+        Label(p, tr("you"), QPointF(330, 258), Qt::AlignHCenter, Muted());
+        p.setOpacity(1.0);
+        const QPointF middle = pc.center();
+        Oval(p, middle, 6, 6, Alpha(Accent(), 0.5f));
+        Measure(p, middle, QPointF(middle.x(), 52), grow, tr("to the front wall"), 450, QPointF(84, -16));
     }
 
     /* You from above, in your chair at the desk, hands on the keyboard and mouse. */
@@ -1200,12 +1257,20 @@ void SetupWizardHowTo::SetKind(int kind)
         break;
     case DEVICES:
         title_->setText(tr("Measuring devices"));
-        text_->setText(tr("Press Identify on a device: only that device lights up, so you know which one you're "
-                          "measuring. Press + to place it and its settings appear. Measure to its middle from a side wall, the front wall and the floor, "
-                          "then pick which way it faces. Something in separate pieces, like a pair of speakers, can "
-                          "be placed one zone at a time."));
-        example_->setText(tr("Example: a PC case on the desk, middle %1 up, %2 from the left wall, %3 from the "
-                             "front wall.").arg(L(970), L(340), L(450)));
+        text_->setText(tr("On the next page every device is a card in a list. Press the <b>Identify</b> button on a "
+                          "card and that device lights up on its own, so you know which card is which (you don't "
+                          "touch the device itself). Press <b>+</b> to put it in the room, and its settings appear."
+                          "<br><br>Then find the middle of the device: the centre of the PC case, keyboard or fan. "
+                          "Measure from that point, not its edges:<ul>"
+                          "<li><b>X</b>: across to the nearer side wall</li>"
+                          "<li><b>Y</b>: down to the floor</li>"
+                          "<li><b>Z</b>: straight to the front wall (easiest seen from above)</li></ul>"
+                          "Last, pick which way it faces.<br><br>"
+                          "<b>One device in two places?</b> Speakers often show up as one device. Set <i>Put in the "
+                          "room</i> to <i>Just one zone</i> and pick the left speaker, then press <i>Add the next "
+                          "piece</i> for the right one. Most devices don't need this."));
+        example_->setText(tr("Example: a PC case on the desk, middle %1 from the left wall (X), %2 up (Y), %3 from "
+                             "the front wall (Z).").arg(L(340), L(970), L(450)));
         break;
     default:
         title_->setText(tr("Drawing strips"));

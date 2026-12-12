@@ -1578,9 +1578,10 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         made.on = device.use && device.in_custom.empty();
         made.splittable = controller && device.custom_idx < 0
                           && (controller->GetZoneCount() > 1 || controller->GetLEDCount() > 1);
-        /* Parts: what is placed so far and "Add another part" at the top, the parts below. */
-        made.add = new QPushButton(tr("Add another part"), card);
-        made.add->setToolTip(tr("Place another zone or LED of this device somewhere else, with its own position"));
+        /* Pieces: what is placed so far and "Add the next piece" at the top, the pieces below. */
+        made.add = new QPushButton(tr("Add the next piece"), card);
+        made.add->setToolTip(tr("For a device in two places, like a left and right speaker: place the next zone or "
+                                "LED somewhere else, with its own position"));
         made.add->setVisible(made.splittable);
         card->setHeaderWidget(made.add);
         made.status = new QLabel(card);
@@ -1715,17 +1716,17 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     box->setContentsMargins(0, 0, 0, 0);
 
     /* What to place: the whole device, one zone or one LED. */
-    ui.part_tile = new PluginCardSection(tr("What to place"), ui.box);
+    ui.part_tile = new PluginCardSection(tr("All in one place?"), ui.box);
     box->addWidget(ui.part_tile);
     ui.part = new QComboBox(ui.part_tile);
-    ui.part->addItem(tr("The whole device"), (int)SetupWizardDevice::WHOLE);
+    ui.part->addItem(tr("All of it in one spot (most devices)"), (int)SetupWizardDevice::WHOLE);
     if(controller && controller->GetZoneCount() > 1)
     {
-        ui.part->addItem(tr("One zone"), (int)SetupWizardDevice::ZONE);
+        ui.part->addItem(tr("Just one zone of it (like the left speaker)"), (int)SetupWizardDevice::ZONE);
     }
     if(controller && controller->GetLEDCount() > 1)
     {
-        ui.part->addItem(tr("One LED"), (int)SetupWizardDevice::ONE_LED);
+        ui.part->addItem(tr("Just one LED of it"), (int)SetupWizardDevice::ONE_LED);
     }
     ui.part->setCurrentIndex(std::max(0, ui.part->findData(device.part)));
     ui.item = new QComboBox(ui.part_tile);
@@ -1744,8 +1745,8 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     which_row->addWidget(ui.item, 1);
     which_row->addWidget(ui.part_identify);
     which_row->addWidget(ui.remove);
-    ui.part_tile->body()->addWidget(CaptionRow(tr("Place"), ui.part, ui.part_tile));
-    ui.which_row = CaptionRow(tr("Which"), which, ui.part_tile);
+    ui.part_tile->body()->addWidget(CaptionRow(tr("Put in the room"), ui.part, ui.part_tile));
+    ui.which_row = CaptionRow(tr("Which one"), which, ui.part_tile);
     ui.part_tile->body()->addWidget(ui.which_row);
     ui.part_tile->setVisible(device.custom_idx < 0 && ui.part->count() > 1);
     /* A part already in the scene stays that part; it is only moved and turned. */
@@ -1941,7 +1942,7 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
         DeviceUi& u = device_ui_[live[n]];
         const int part = u.part->currentData().toInt();
         any_whole = any_whole || part == SetupWizardDevice::WHOLE;
-        u.part_tile->setTitle(live.size() > 1 ? tr("Part %1").arg(n + 1) : tr("What to place"));
+        u.part_tile->setTitle(live.size() > 1 ? tr("Piece %1").arg(n + 1) : tr("All in one place?"));
         /* "Which" (the zone or LED, Identify, Remove) is only for a part. */
         u.which_row->setVisible(part != SetupWizardDevice::WHOLE);
         u.remove->setVisible(n > 0 && !state_.devices[live[n]].placed);
@@ -2025,7 +2026,9 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
     }
     else if(placed >= total)
     {
-        status = any_whole ? tr("Placed as one piece.") : tr("Every part is placed.");
+        status = any_whole ? tr("Placed as one piece. Most devices are. Only if it sits in two places, like a "
+                                "left and right speaker: pick \"Just one zone\" below, then Add the next piece.")
+                           : tr("Every piece is placed.");
     }
     else
     {
@@ -2033,7 +2036,7 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
     }
     if(any_whole && card.on && state_.devices[card.uis.front()].placed)
     {
-        status += QStringLiteral(" ") + tr("To place it in parts, remove it from the scene in the Setup tab first.");
+        status += QStringLiteral(" ") + tr("To place it in pieces, remove it from the scene in the Setup tab first.");
     }
     card.status->setText(status);
     card.add->setEnabled(card.on && !any_whole && placed < total);
@@ -2126,11 +2129,12 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Steps({tr("Identify lights just that device, so you know which one it is."),
+    v->addWidget(Steps({tr("Press Identify on a card below: just that device lights up, so you know which it is."),
                         tr("Press + to place it; its settings show below."),
-                        tr("Find the middle of the device. Measure from that point, not its edges: to a side wall, "
-                           "the front wall and the floor. Then pick which way it faces."),
-                        tr("Something in pieces, like speakers: Add another part places it a zone at a time."),
+                        tr("Find the middle of the device. Measure from that point, not its edges: to a side wall (X), "
+                           "the floor (Y) and the front wall (Z). Then pick which way it faces."),
+                        tr("One device in two places, like speakers? Set Put in the room to Just one zone, then "
+                           "Add the next piece for the other one. Most devices don't need this."),
                         tr("LED strips are drawn on the next step.")},
                        page));
     const PickList list = MakePickList(page, v, tr("Your devices"));

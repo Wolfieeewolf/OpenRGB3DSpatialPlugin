@@ -462,9 +462,14 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      half its size (as turned) short of each wall, so it can't be put through one. Identify on a
      custom controller runs the slow rainbow over its LEDs, whichever devices they are on. Placed cards are
      tinted with the system highlight colour, the picked one framed in it. The list sits in a
-     "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add another part"
+     "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add the next piece"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Devices how-to (2026-12-12): testers clicked their real keyboard and mouse to identify
+     them. The drawing now opens on a list card with its Identify button pressed (the device
+     lights up), then X, Y and a from-above Z measure from the device's middle. Parts are
+     "pieces": "All in one place?" / "Put in the room: All of it in one spot (most devices),
+     Just one zone of it (like the left speaker), Just one LED of it" and "Add the next piece".
    - Axes and screens (2026-12-12): room sizes read Width (X), Depth (Z), Height (Y) with a
      plain line each (how wide / long / tall); wall pickers read "left wall (X)" etc. Screens
      start not added (the user presses +), unless the room already has that screen.
@@ -481,7 +486,7 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      (+ adds a screen, - takes it out), the "Settings" divider, and only the picked screen's
      Picture and Where it is below, once added.
    - Devices in parts (2026-12-12): each device's settings have "What to place" (the whole device,
-     one zone or one LED, the scene's granularity 0 / 1 / 2) and "Add another part", so a
+     one zone or one LED, the scene's granularity 0 / 1 / 2) and "Add the next piece", so a
      speaker pair can be placed as its left and right zones, each with its own position and
      facing. The card says what is placed and what is left; zones and LEDs another part
      already covers can't be picked again, and the whole device can't share a card with
