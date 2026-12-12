@@ -1,16 +1,14 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SPATIALLIGHTINGSCENEPROVIDER_H
 #define SPATIALLIGHTINGSCENEPROVIDER_H
 
-#include "SpatialLighting/EmitterRelayMirror.h"
 #include "SpatialLighting/BlockerGridOccluder.h"
 #include "SpatialLighting/OccluderSpatialIndex.h"
 #include "SpatialLighting/SpatialLightingEngine.h"
 
 #include <cstdint>
 #include <memory>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -28,12 +26,12 @@ public:
     void SetShadingControllerIndex(int index) { shading_controller_index_ = index; }
     int shadingControllerIndex() const { return shading_controller_index_; }
 
-    void ClearEmitterRelayFrame();
-    void SetEmitterRelayMirrorFrame(EmitterRelayMirror::MirrorFrame frame,
-                                    std::unordered_set<int> emitter_controller_indices);
-    bool emitterRelayMirrorActive() const { return emitter_relay_mirror_active_; }
-    const EmitterRelayMirror::MirrorFrame& emitterRelayMirrorFrame() const { return emitter_relay_mirror_; }
+    /** Emitter controllers of the stack's Emitter + relay layer this frame. */
+    void SetRelayEmitterControllers(std::unordered_set<int> emitter_controller_indices);
     bool isEmitterController(int controller_index) const;
+    /** Goes up on every InvalidateFrameOccluders (a scene edit): shared blocker caches rebuild
+     *  at once when it moves (RoomLightScene::SharedBlockers). */
+    unsigned int sceneRevision() const { return scene_revision_; }
 
     void InvalidateFrameOccluders();
     void EnsureFrameOccluders(const GridContext3D& grid, const SpatialLighting::OccluderBuildOptions& options);
@@ -43,28 +41,16 @@ public:
     const std::vector<SpatialLighting::BlockerGridOccluder>& frameBlockerGrids() const { return frame_blocker_grids_; }
     const SpatialLighting::RoomBlockerField& frameRoomBlockerField() const { return frame_room_blocker_field_; }
 
-    void BeginAmbientShadeCacheFrame(float quant_size);
-    float ComputeAmbientShadeFactorCached(int shade_slot,
-                                          float room_x,
-                                          float room_y,
-                                          float room_z,
-                                          float room_center_x,
-                                          float room_center_y,
-                                          float room_center_z,
-                                          float ao_strength_norm,
-                                          float probe_span);
-
 private:
     SpatialLightingSceneProvider() = default;
 
     const std::vector<std::unique_ptr<ControllerTransform>>* controllers_ = nullptr;
     int shading_controller_index_ = -1;
 
-    bool emitter_relay_mirror_active_ = false;
-    EmitterRelayMirror::MirrorFrame emitter_relay_mirror_;
     std::unordered_set<int> emitter_controller_indices_;
 
     bool frame_occluders_valid_ = false;
+    unsigned int scene_revision_ = 1;
     SpatialLighting::OccluderBuildOptions frame_occluder_options_{};
     std::vector<SpatialLighting::OccluderQuad> frame_occluder_quads_;
     std::vector<SpatialLighting::OccluderAabb> frame_occluder_aabbs_;
@@ -72,8 +58,6 @@ private:
     std::vector<SpatialLighting::BlockerGridOccluder> frame_blocker_grids_;
     SpatialLighting::RoomBlockerField frame_room_blocker_field_;
 
-    std::uint64_t scene_geometry_epoch_ = 0;
-    float shade_cache_quant_ = 1.0f;
 };
 
 #endif

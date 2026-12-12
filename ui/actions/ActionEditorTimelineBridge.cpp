@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionEditorDialog.h"
 #include "ActionCatalog.h"
@@ -37,6 +37,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "ActionEditorControllerNames.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -44,50 +46,8 @@
 #include <utility>
 #include <vector>
 
-namespace
-{
 
-QString ControllerLabel(const ControllerTransform* transform, int index)
-{
-    if(!transform)
-    {
-        return QStringLiteral("Controller %1").arg(index);
-    }
-    if(transform->virtual_controller)
-    {
-        return QString::fromStdString(transform->virtual_controller->GetName());
-    }
-    if(transform->controller)
-    {
-        const std::string display = transform->controller->GetDisplayName();
-        if(!display.empty())
-        {
-            return QString::fromStdString(display);
-        }
-        return QString::fromStdString(transform->controller->GetName());
-    }
-    return QStringLiteral("Controller %1").arg(index);
-}
-
-std::string ControllerKeyName(const ControllerTransform* transform, int index)
-{
-    if(transform && transform->virtual_controller)
-    {
-        return transform->virtual_controller->GetName();
-    }
-    if(transform && transform->controller)
-    {
-        const std::string display = transform->controller->GetDisplayName();
-        if(!display.empty())
-        {
-            return display;
-        }
-        return transform->controller->GetName();
-    }
-    return std::string("controller_") + std::to_string(index);
-}
-
-QString ZoneLabelForLed(RGBControllerInterface* rgb, unsigned int zone_idx)
+static QString ZoneLabelForLed(RGBControllerInterface* rgb, unsigned int zone_idx)
 {
     if(rgb && zone_idx < rgb->GetZoneCount())
     {
@@ -104,13 +64,13 @@ QString ZoneLabelForLed(RGBControllerInterface* rgb, unsigned int zone_idx)
     return QStringLiteral("Zone %1").arg(zone_idx);
 }
 
-bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx, unsigned int led_idx, int* out)
+static bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx, unsigned int led_idx, int* out)
 {
     if(!rgb || !out || zone_idx >= rgb->GetZoneCount())
     {
         return false;
     }
-    if(led_idx >= rgb->GetZoneLEDsCount(zone_idx))
+    if(led_idx >= rgb->GetLEDsInZone(zone_idx))
     {
         return false;
     }
@@ -123,7 +83,6 @@ bool TryGlobalLedIndex(RGBControllerInterface* rgb, unsigned int zone_idx, unsig
     return true;
 }
 
-} // namespace
 
 ActionTimelineWidget::Node ActionEditorDialog::buildControllerNode(ControllerTransform* transform, int index) const
 {
@@ -145,7 +104,7 @@ ActionTimelineWidget::Node ActionEditorDialog::buildControllerNode(ControllerTra
     for(const LEDPosition3D& led : transform->led_positions)
     {
         RGBControllerInterface* rgb = led.controller ? led.controller : transform->controller;
-        const auto zone_key = std::make_pair(rgb, led.zone_idx);
+        const std::pair<RGBControllerInterface*, unsigned int> zone_key = std::make_pair(rgb, led.zone_idx);
         ZoneBucket& bucket = zones[zone_key];
         if(bucket.zone_name.isEmpty())
         {
@@ -185,11 +144,11 @@ ActionTimelineWidget::Node ActionEditorDialog::buildControllerNode(ControllerTra
         }
     }
 
-    for(auto& entry : zones)
+    for(std::pair<const std::pair<RGBControllerInterface*, unsigned int>, ZoneBucket>& entry : zones)
     {
         ZoneBucket& bucket = entry.second;
         int same_label = 0;
-        for(const auto& other : zones)
+        for(const std::pair<const std::pair<RGBControllerInterface*, unsigned int>, ZoneBucket>& other : zones)
         {
             if(other.second.zone_name == bucket.zone_name)
             {
@@ -258,7 +217,7 @@ void ActionEditorDialog::onRebuildTimelineModel()
         {
             timeline_->setRoomWorldBounds(room);
         }
-        const auto& transforms = tab_->GetControllerTransforms();
+        const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
         ZoneManager3D* zones = tab_->GetZoneManager();
 
         std::vector<bool> claimed((size_t)transforms.size(), false);
@@ -392,7 +351,7 @@ void ActionEditorDialog::onRebuildTimelineModel()
                             return 100000 + idx;
                         }
                         const std::string key = ControllerKeyName(transforms[(size_t)idx].get(), idx);
-                        const auto it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
+                        const std::vector<std::string>::iterator it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
                         if(it == pack_.devices.end())
                         {
                             return 100000 + idx;
@@ -434,7 +393,7 @@ void ActionEditorDialog::onRebuildTimelineModel()
                     return 100000 + idx;
                 }
                 const std::string key = ControllerKeyName(transform, idx);
-                const auto it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
+                const std::vector<std::string>::iterator it = std::find(pack_.devices.begin(), pack_.devices.end(), key);
                 if(it == pack_.devices.end())
                 {
                     return 100000 + idx;
@@ -458,9 +417,18 @@ void ActionEditorDialog::onRebuildTimelineModel()
         }
     }
     all.led_count = std::max(1, pack_leds);
+    /* Room FX: one row over the whole show, painted after every other row. */
+    ActionTimelineWidget::Node room_fx;
+    room_fx.label = QStringLiteral("Room FX (over everything)");
+    room_fx.target.kind = Action::TargetKind::All;
+    room_fx.target.room_fx = true;
+    room_fx.led_count = all.led_count;
     roots.prepend(std::move(all));
+    roots.prepend(std::move(room_fx));
 
     timeline_->setModel(std::move(roots));
+    /* Controller picks, maps and reorders change the pack too: let undo see them. */
+    scheduleHistoryCommit();
 }
 
 void ActionEditorDialog::onSceneZoneControllersReordered(const QString& scene_zone_name,
@@ -515,7 +483,7 @@ void ActionEditorDialog::onSceneZoneControllersReordered(const QString& scene_zo
         }
     }
 
-    const auto& transforms = tab_->GetControllerTransforms();
+    const std::vector<std::unique_ptr<ControllerTransform>>& transforms = tab_->GetControllerTransforms();
     std::vector<std::string> group;
     group.reserve((size_t)controller_indices.size());
     for(int idx : controller_indices)
@@ -601,6 +569,7 @@ int ActionEditorDialog::ensureTrackForTarget(const Action::Target& target, const
     {
         const Action::Target& existing = pack_.tracks[(size_t)i].target;
         if(existing.kind == target.kind
+           && existing.room_fx == target.room_fx
            && existing.device_name == target.device_name
            && existing.zone_name == target.zone_name
            && existing.scene_zone_name == target.scene_zone_name
@@ -635,7 +604,7 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
         row_index = 0;
     }
 
-    const auto& row = built[row_index];
+    const ActionTimelineWidget::Row& row = built[row_index];
     const int track = ensureTrackForTarget(row.target, row.label);
     Action::Clip clip;
     clip.effect_id = effect_id.toStdString();
@@ -655,7 +624,7 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
     clip.direction = Action::Direction::Right;
     const bool multi = Action::TargetIsMultiDeviceGroup(row.target);
     clip.axis_space = multi ? Action::AxisSpace::Room : Action::AxisSpace::Device;
-    clip.play_bounds = multi ? Action::PlayBounds::RoomBox : Action::PlayBounds::TrackLights;
+    clip.play_bounds = Action::DefaultPlayBoundsFor(row.target);
     clip.axis_mode = Action::AxisMode::Preset;
     clip.axis_yaw_deg = 0.0f;
     clip.axis_pitch_deg = 0.0f;
@@ -679,7 +648,7 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
                 || Action::script::UsesParticles(clip.effect_id)
                 || Action::script::UsesRibbons(clip.effect_id)))
     {
-        clip.play_bounds = Action::PlayBounds::RoomBox;
+        clip.play_bounds = Action::DefaultPlayBoundsFor(row.target);
         clip.axis_space = Action::AxisSpace::Room;
     }
     Action::EnsureClipGradient(&clip);
@@ -689,6 +658,20 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
         if(!preset.isEmpty())
         {
             applyGradientPresetToClip(&clip, preset);
+        }
+    }
+    /* Layer lanes: the lane under the pointer when free, otherwise the first free lane, or a
+       new lane on top, so a drop over a playing effect layers with it instead of hiding it. */
+    {
+        const bool own_row = timeline_->trackIndexForRow(row_index) == track;
+        Action::Track& dest = pack_.tracks[(size_t)track];
+        const int lanes_before = Action::TrackLayerCount(dest);
+        clip.layer = Action::ChooseClipLayer(dest, clip.start_ms, clip.end_ms,
+                                             own_row ? timeline_->laneHint() : lanes_before - 1);
+        /* A new lane opens the row, so each stacked effect is visible in its own lane. */
+        if(clip.layer >= lanes_before && !dest.clips.empty())
+        {
+            dest.layers_open = true;
         }
     }
     pack_.tracks[(size_t)track].clips.push_back(clip);
@@ -707,6 +690,10 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
         if(clip.play_bounds == Action::PlayBounds::RoomBox)
         {
             space_tip = QStringLiteral("Play on whole room");
+        }
+        else if(row.target.kind == Action::TargetKind::SceneZone)
+        {
+            space_tip = QStringLiteral("Play on this zone, centred on it");
         }
         else
         {

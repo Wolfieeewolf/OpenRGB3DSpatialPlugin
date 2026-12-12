@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QPainter>
 #include <QFont>
@@ -101,6 +101,11 @@ void LEDViewport3D::paintGL()
         initViewportShaderPrograms();
     }
 
+    /* Set every frame: QPainter text and field passes may leave other values behind. */
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     if(!viewport_paint_enabled_ || width() < 2 || height() < 2)
@@ -110,6 +115,25 @@ void LEDViewport3D::paintGL()
 
     paintGlScene();
     paintViewportText2D();
+    sealOpaqueAlpha();
+}
+
+void LEDViewport3D::sealOpaqueAlpha()
+{
+    /* Blending also lowers the framebuffer's alpha. Wayland and composited X11 honour it, so
+       the desktop showed through the 3D view; force alpha back to 1. */
+    if(QOpenGLContext* ctx = context())
+    {
+        if(QOpenGLExtraFunctions* xf = ctx->extraFunctions())
+        {
+            xf->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+        }
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
 void LEDViewport3D::paintGlScene()
@@ -165,12 +189,27 @@ float LEDViewport3D::selectedObjectGizmoRadius() const
     auto characteristic = [](float a, float b, float c) {
         float med = a;
         float mx = a;
-        if(b > mx) mx = b;
-        if(c > mx) mx = c;
+        if(b > mx)
+        {
+            mx = b;
+        }
+        if(c > mx)
+        {
+            mx = c;
+        }
         float x = a, y = b, z = c;
-        if(x > y) std::swap(x, y);
-        if(y > z) std::swap(y, z);
-        if(x > y) std::swap(x, y);
+        if(x > y)
+        {
+            std::swap(x, y);
+        }
+        if(y > z)
+        {
+            std::swap(y, z);
+        }
+        if(x > y)
+        {
+            std::swap(x, y);
+        }
         med = y;
         return 0.65f * med + 0.35f * mx;
     };
@@ -276,28 +315,21 @@ void LEDViewport3D::syncGizmoScreenScale()
     gizmo.SetScreenScale(depth, ViewportGLFormat::kDefaultFovyDegrees);
 }
 
-void LEDViewport3D::drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model)
+/* Draws the batches drawGizmo uploaded (same order and widths as the mesh). */
+void LEDViewport3D::drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model, bool has_tris)
 {
-    if(!mesh.triangle_interleaved.empty() && (mesh.triangle_interleaved.size() % 6) == 0)
+    if(has_tris)
     {
-        const size_t vert_count = mesh.triangle_interleaved.size() / 6;
-        gizmo_tris_batch_.Upload(MeshBatch::Layout::PosColor,
-                                 mesh.triangle_interleaved.data(),
-                                 vert_count);
         drawUnlitBatch(gizmo_tris_batch_, MeshBatch::Primitive::Triangles, 1.0f, 1.0f, &model);
     }
-
-    for(const GizmoDrawMesh::LineBatch& line_batch : mesh.line_batches)
+    for(size_t i = 0; i < mesh.line_batches.size() && i < gizmo_line_batches_.size(); i++)
     {
+        const GizmoDrawMesh::LineBatch& line_batch = mesh.line_batches[i];
         if(line_batch.interleaved.empty() || (line_batch.interleaved.size() % 6) != 0)
         {
             continue;
         }
-        const size_t vert_count = line_batch.interleaved.size() / 6;
-        gizmo_lines_batch_.Upload(MeshBatch::Layout::PosColor,
-                                  line_batch.interleaved.data(),
-                                  vert_count);
-        drawUnlitBatch(gizmo_lines_batch_, MeshBatch::Primitive::Lines, line_batch.width, 1.0f, &model);
+        drawUnlitBatch(gizmo_line_batches_[i], MeshBatch::Primitive::Lines, line_batch.width, 1.0f, &model);
     }
 }
 
@@ -321,6 +353,30 @@ void LEDViewport3D::drawGizmo()
     gizmo.GetPosition(gx, gy, gz);
     const ViewportMat4 model = ViewportMath::Translation(gx, gy, gz);
 
+    /* Upload once; both passes below draw the same buffers. */
+    const bool has_tris = !mesh.triangle_interleaved.empty() && (mesh.triangle_interleaved.size() % 6) == 0;
+    if(has_tris)
+    {
+        gizmo_tris_batch_.Upload(MeshBatch::Layout::PosColor,
+                                 mesh.triangle_interleaved.data(),
+                                 mesh.triangle_interleaved.size() / 6);
+    }
+    if(gizmo_line_batches_.size() < mesh.line_batches.size())
+    {
+        gizmo_line_batches_.resize(mesh.line_batches.size());
+    }
+    for(size_t i = 0; i < mesh.line_batches.size(); i++)
+    {
+        const GizmoDrawMesh::LineBatch& line_batch = mesh.line_batches[i];
+        if(line_batch.interleaved.empty() || (line_batch.interleaved.size() % 6) != 0)
+        {
+            continue;
+        }
+        gizmo_line_batches_[i].Upload(MeshBatch::Layout::PosColor,
+                                      line_batch.interleaved.data(),
+                                      line_batch.interleaved.size() / 6);
+    }
+
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -328,11 +384,11 @@ void LEDViewport3D::drawGizmo()
     /* Pass 1: depth-tested, no depth write (under overlay). */
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
-    drawGizmoMeshPass(mesh, model);
+    drawGizmoMeshPass(mesh, model, has_tris);
 
     /* Pass 2: overlay without depth so handles stay visible. */
     glDisable(GL_DEPTH_TEST);
-    drawGizmoMeshPass(mesh, model);
+    drawGizmoMeshPass(mesh, model, has_tris);
 
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
@@ -354,7 +410,7 @@ void LEDViewport3D::paintViewportText2D()
                                 selected_display_plane_idx < (int)display_planes->size());
     const bool need_rotate_readout =
         has_selection && gizmo.GetMode() == GIZMO_MODE_ROTATE && gizmo.IsDragging();
-    const bool need_gizmo_toast = gizmo_mode_feedback_timer_.isActive();
+    const bool need_gizmo_toast = gizmo_mode_feedback_timer_.isActive() && !property("pluginToolStrip").toBool();
     if(!show_room_guide_labels_ && !need_rotate_readout && !need_gizmo_toast)
     {
         return;
@@ -417,6 +473,15 @@ void LEDViewport3D::prepareForQtPainterInPaintGl()
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_CULL_FACE);
     glDisable(GL_PROGRAM_POINT_SIZE);
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    /* Pixel upload / readback back to GL defaults: QPainter's glyph cache uploads text with them,
+       and a leftover alignment of 1 (texture uploads earlier in the frame) shears every label. */
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
 }
 
 void LEDViewport3D::paintRotateReadout(QPainter& painter,
@@ -590,7 +655,15 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
     }
 
     cached_floor_grid_interleaved_.clear();
-    const int line_count = ((int)max_x + 1) + ((int)max_z + 1);
+    /* One line per Grid spacing; never more than a few hundred each way. */
+    float step = GridStepUnits();
+    while(max_x / step > 400.0f || max_z / step > 400.0f)
+    {
+        step *= 2.0f;
+    }
+    const int count_x = (int)std::floor(max_x / step + 1e-4f);
+    const int count_z = (int)std::floor(max_z / step + 1e-4f);
+    const int line_count = (count_x + 1) + (count_z + 1);
     cached_floor_grid_interleaved_.reserve((size_t)line_count * 2 * 6);
 
     auto push_line = [&](float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b) {
@@ -608,7 +681,7 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
         cached_floor_grid_interleaved_.push_back(b);
     };
 
-    for(int i = 0; i <= (int)max_x; i++)
+    for(int i = 0; i <= count_x; i++)
     {
         float r = 0.16f;
         float g = 0.22f;
@@ -625,10 +698,10 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
             g = 0.32f;
             b = 0.30f;
         }
-        push_line((float)i, 0.0f, 0.0f, (float)i, 0.0f, max_z, r, g, b);
+        push_line(i * step, 0.0f, 0.0f, i * step, 0.0f, max_z, r, g, b);
     }
 
-    for(int i = 0; i <= (int)max_z; i++)
+    for(int i = 0; i <= count_z; i++)
     {
         float r = 0.16f;
         float g = 0.22f;
@@ -645,7 +718,7 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
             g = 0.32f;
             b = 0.30f;
         }
-        push_line(0.0f, 0.0f, (float)i, max_x, 0.0f, (float)i, r, g, b);
+        push_line(0.0f, 0.0f, i * step, max_x, 0.0f, i * step, r, g, b);
     }
 
     if(!cached_floor_grid_interleaved_.empty())

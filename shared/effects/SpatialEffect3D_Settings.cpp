@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
 
@@ -6,7 +6,6 @@
 #include "RoomSpatialLightingUi.h"
 #include "PluginLog.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
-#include "SpatialLighting/EmitterRelayMirror.h"
 #include "ui/widgets/EffectRoomOutputPanel.h"
 #include "ui/widgets/EffectSliderPromote.h"
 #include <QSignalBlocker>
@@ -16,14 +15,14 @@
 
 void SpatialEffect3D::setRoomEmitterControllerIndex(int index, bool enabled)
 {
-    auto it = std::find(effect_emitter_controller_indices_.begin(), effect_emitter_controller_indices_.end(), index);
+    std::vector<int>::iterator it = std::find(effect_emitter_controller_indices_.begin(), effect_emitter_controller_indices_.end(), index);
     if(enabled)
     {
         if(it == effect_emitter_controller_indices_.end())
         {
             effect_emitter_controller_indices_.push_back(index);
         }
-        auto recv_it = std::find(effect_receiver_controller_indices_.begin(),
+        std::vector<int>::iterator recv_it = std::find(effect_receiver_controller_indices_.begin(),
                                  effect_receiver_controller_indices_.end(),
                                  index);
         if(recv_it != effect_receiver_controller_indices_.end())
@@ -35,7 +34,7 @@ void SpatialEffect3D::setRoomEmitterControllerIndex(int index, bool enabled)
     {
         effect_emitter_controller_indices_.erase(it);
     }
-    InvalidateRelayShadeCache();
+    /* No blocker rebuild: the relay light cache re-keys on which LEDs emit / receive. */
 }
 
 void SpatialEffect3D::setRoomReceiverControllerIndex(int index, bool enabled)
@@ -45,14 +44,14 @@ void SpatialEffect3D::setRoomReceiverControllerIndex(int index, bool enabled)
         return;
     }
 
-    auto it = std::find(effect_receiver_controller_indices_.begin(), effect_receiver_controller_indices_.end(), index);
+    std::vector<int>::iterator it = std::find(effect_receiver_controller_indices_.begin(), effect_receiver_controller_indices_.end(), index);
     if(enabled)
     {
         if(it == effect_receiver_controller_indices_.end())
         {
             effect_receiver_controller_indices_.push_back(index);
         }
-        auto emit_it = std::find(effect_emitter_controller_indices_.begin(),
+        std::vector<int>::iterator emit_it = std::find(effect_emitter_controller_indices_.begin(),
                                  effect_emitter_controller_indices_.end(),
                                  index);
         if(emit_it != effect_emitter_controller_indices_.end())
@@ -64,7 +63,6 @@ void SpatialEffect3D::setRoomReceiverControllerIndex(int index, bool enabled)
     {
         effect_receiver_controller_indices_.erase(it);
     }
-    InvalidateRelayShadeCache();
 }
 
 bool SpatialEffect3D::isRoomEmitterController(int index) const
@@ -94,11 +92,6 @@ bool SpatialEffect3D::appliesRoomOutputToController(int controller_index) const
     default:
         return true;
     }
-}
-
-RGBColor SpatialEffect3D::SampleRelayShadeAt(float x, float y, float z, const GridContext3D& grid) const
-{
-    return ShadeRelayReceiversAt(x, y, z, grid);
 }
 
 RGBColor SpatialEffect3D::ApplyLayerRoomAmbientShading(float /*room_x*/,
@@ -133,45 +126,10 @@ void SpatialEffect3D::RefreshRoomOutputControllerLists()
     }
 }
 
-void SpatialEffect3D::InvalidateRelayShadeCache()
-{
-    SpatialLightingSceneProvider::instance()->InvalidateFrameOccluders();
-}
-
-void SpatialEffect3D::ApplyRelayShadeSettings(const GridContext3D& grid) const
-{
-    relay_shade_.ao_strength = effect_room_relay_params_.ao_strength / 100.0f;
-    relay_shade_.use_occlusion = effect_room_relay_params_.use_occlusion;
-    relay_shade_.use_ambient_occlusion =
-        effect_room_relay_params_.use_occlusion && effect_room_relay_params_.ao_strength > 0.01f;
-    const float reach_u = MMToGridUnits(effect_room_relay_params_.light_reach_mm, grid.grid_scale_mm);
-    const float room_diag =
-        std::sqrt(grid.width * grid.width + grid.height * grid.height + grid.depth * grid.depth);
-    relay_shade_.ao_probe_span = std::clamp(std::max(reach_u * 0.4f, room_diag * 0.05f), 0.5f, 18.0f);
-}
-
-RGBColor SpatialEffect3D::ShadeRelayReceiversAt(float x, float y, float z, const GridContext3D& grid) const
-{
-    SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
-    ApplyRelayShadeSettings(grid);
-
-    if(provider->emitterRelayMirrorActive())
-    {
-        EmitterRelayMirror::MirrorShadeContext shade_ctx{};
-        shade_ctx.shade = &relay_shade_;
-        shade_ctx.occluder_aabbs = &provider->frameOccluderAabbs();
-        shade_ctx.occluders = &provider->frameOccluderQuads();
-        return EmitterRelayMirror::SampleReceiver(provider->emitterRelayMirrorFrame(), x, y, z, &shade_ctx);
-    }
-    return 0x00000000;
-}
-
 void SpatialEffect3D::SetSpatialMappingMode(SpatialMappingMode mode)
 {
     spatial_mapping_mode = mode;
 }
-
-
 
 void SpatialEffect3D::SetColors(const std::vector<RGBColor>& new_colors)
 {
@@ -180,6 +138,22 @@ void SpatialEffect3D::SetColors(const std::vector<RGBColor>& new_colors)
     {
         colors.push_back(COLOR_RED);
     }
+    if(color_buttons_layout)
+    {
+        while(!color_buttons.empty())
+        {
+            RemoveLastColorButton();
+        }
+        for(RGBColor c : colors)
+        {
+            CreateColorButton(c);
+        }
+        if(remove_color_button)
+        {
+            remove_color_button->setEnabled(colors.size() > 1);
+        }
+    }
+    RefreshHuePaletteSwatches();
 }
 
 std::vector<RGBColor> SpatialEffect3D::GetColors() const
@@ -190,15 +164,136 @@ std::vector<RGBColor> SpatialEffect3D::GetColors() const
 void SpatialEffect3D::SetRainbowMode(bool enabled)
 {
     rainbow_mode = enabled;
+    color_source_ = enabled ? ColorSourceRainbow : (color_source_ == ColorSourceRainbow ? ColorSourceCustom : color_source_);
     if(rainbow_mode_check)
     {
         rainbow_mode_check->setChecked(enabled);
     }
+    SyncColorSourceUi();
+    SyncColorControlVisibilityForPatternMode();
 }
 
 bool SpatialEffect3D::GetRainbowMode() const
 {
-    return rainbow_mode;
+    return rainbow_mode || color_source_ == ColorSourceRainbow;
+}
+
+void SpatialEffect3D::SetColorSource(int source)
+{
+    color_source_ = std::clamp(source, 0, 2);
+    if(color_source_ == ColorSourceLook)
+    {
+        rainbow_mode = false;
+        if(!look_colors_.empty())
+        {
+            SetColors(look_colors_);
+        }
+    }
+    else if(color_source_ == ColorSourceRainbow)
+    {
+        rainbow_mode = true;
+    }
+    else
+    {
+        rainbow_mode = false;
+    }
+    SyncColorSourceUi();
+    SyncColorControlVisibilityForPatternMode();
+    emit ParametersChanged();
+}
+
+void SpatialEffect3D::SetMaterialRich(int rich)
+{
+    material_rich_ = (rich != 0) ? 1 : 0;
+    SyncColorSourceUi();
+    emit ParametersChanged();
+}
+
+void SpatialEffect3D::SetColorHueShiftDeg(float deg)
+{
+    color_hue_shift_deg_ = std::clamp(deg, -180.0f, 180.0f);
+    if(color_hue_row_)
+    {
+        color_hue_row_->syncSpinValue(color_hue_shift_deg_);
+    }
+    RefreshHuePaletteSwatches();
+}
+
+void SpatialEffect3D::SetColorSatMul(float mul)
+{
+    color_sat_mul_ = std::clamp(mul, 0.0f, 2.0f);
+    if(color_sat_row_)
+    {
+        color_sat_row_->syncSpinValue(color_sat_mul_);
+    }
+    RefreshHuePaletteSwatches();
+}
+
+void SpatialEffect3D::SetLookColors(const std::vector<RGBColor>& look)
+{
+    look_colors_ = look;
+    if(look_colors_.empty())
+    {
+        look_colors_.push_back(COLOR_RED);
+    }
+}
+
+void SpatialEffect3D::ResetColorsToLook()
+{
+    if(look_colors_.empty() && !colors.empty())
+    {
+        look_colors_ = colors;
+    }
+    SetColorSource(ColorSourceLook);
+}
+
+std::vector<RGBColor> SpatialEffect3D::GetFinishPaletteColors() const
+{
+    if(GetRainbowMode())
+    {
+        return {};
+    }
+    if(color_source_ == ColorSourceLook && !look_colors_.empty())
+    {
+        return look_colors_;
+    }
+    return colors;
+}
+
+void SpatialEffect3D::EnrichPaletteForRich(std::vector<RGBColor>& stops, int target_stops)
+{
+    target_stops = std::clamp(target_stops, 2, 8);
+    if((int)stops.size() >= target_stops || stops.empty())
+    {
+        return;
+    }
+    if(stops.size() == 1)
+    {
+        /* Keep the crayon; add a slightly brighter same-hue stop (not white chalk). */
+        const RGBColor c = stops[0];
+        const int r = std::min(255, (int)std::lround((float)RGBGetRValue(c) * 1.18f));
+        const int g = std::min(255, (int)std::lround((float)RGBGetGValue(c) * 1.18f));
+        const int b = std::min(255, (int)std::lround((float)RGBGetBValue(c) * 1.18f));
+        stops.push_back(ToRGBColor(r, g, b));
+    }
+    std::vector<RGBColor> dense;
+    dense.reserve((size_t)target_stops);
+    const int n = (int)stops.size();
+    for(int i = 0; i < target_stops; ++i)
+    {
+        const float t = (target_stops == 1) ? 0.0f : (float)i / (float)(target_stops - 1);
+        const float pos = t * (float)(n - 1);
+        const int i0 = (int)std::floor(pos);
+        const int i1 = std::min(i0 + 1, n - 1);
+        const float f = pos - (float)i0;
+        const RGBColor a = stops[(size_t)i0];
+        const RGBColor b = stops[(size_t)i1];
+        const int r = (int)std::lround((1.0f - f) * (float)RGBGetRValue(a) + f * (float)RGBGetRValue(b));
+        const int g = (int)std::lround((1.0f - f) * (float)RGBGetGValue(a) + f * (float)RGBGetGValue(b));
+        const int bl = (int)std::lround((1.0f - f) * (float)RGBGetBValue(a) + f * (float)RGBGetBValue(b));
+        dense.push_back(ToRGBColor(r, g, bl));
+    }
+    stops.swap(dense);
 }
 
 void SpatialEffect3D::SetFrequency(unsigned int frequency)
@@ -210,11 +305,6 @@ void SpatialEffect3D::SetFrequency(unsigned int frequency)
     }
 }
 
-unsigned int SpatialEffect3D::GetFrequency() const
-{
-    return effect_frequency;
-}
-
 void SpatialEffect3D::SetDetail(unsigned int detail)
 {
     effect_detail = detail;
@@ -222,11 +312,6 @@ void SpatialEffect3D::SetDetail(unsigned int detail)
     {
         detail_slider->setValue(detail);
     }
-}
-
-unsigned int SpatialEffect3D::GetDetail() const
-{
-    return effect_detail;
 }
 
 void SpatialEffect3D::SetReferenceMode(ReferenceMode mode)
@@ -251,11 +336,6 @@ ReferenceMode SpatialEffect3D::GetReferenceMode() const
 void SpatialEffect3D::SetGlobalReferencePoint(const Vector3D& point)
 {
     global_reference_point = point;
-}
-
-Vector3D SpatialEffect3D::GetGlobalReferencePoint() const
-{
-    return global_reference_point;
 }
 
 void SpatialEffect3D::SetCustomReferencePoint(const Vector3D& point)
@@ -298,7 +378,11 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["scale_value"] = effect_scale;
     j["scale_inverted"] = scale_inverted;
     j["effect_bounds_mode"] = effect_bounds_mode;
-    j["rainbow_mode"] = rainbow_mode;
+    j["rainbow_mode"] = rainbow_mode || color_source_ == ColorSourceRainbow;
+    j["color_source"] = color_source_;
+    j["material_rich"] = material_rich_;
+    j["color_hue_shift_deg"] = color_hue_shift_deg_;
+    j["color_sat_mul"] = color_sat_mul_;
     j["spatial_mapping_mode"] = (int)spatial_mapping_mode;
     j["compass_layer_spin_preset"] = compass_layer_spin_preset;
     j["effect_sampler_influence_centi"] = effect_sampler_influence_centi;
@@ -382,16 +466,46 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("brightness"))
+    {
         SetBrightness(settings["brightness"].get<unsigned int>());
+    }
 
     if(settings.contains("frequency"))
+    {
         SetFrequency(settings["frequency"].get<unsigned int>());
+    }
 
     if(settings.contains("detail"))
+    {
         SetDetail(settings["detail"].get<unsigned int>());
+    }
 
     if(settings.contains("rainbow_mode"))
+    {
         SetRainbowMode(settings["rainbow_mode"].get<bool>());
+    }
+
+    if(settings.contains("color_source") && settings["color_source"].is_number_integer())
+    {
+        SetColorSource(settings["color_source"].get<int>());
+    }
+    else if(settings.contains("rainbow_mode"))
+    {
+        SetColorSource(rainbow_mode ? ColorSourceRainbow : ColorSourceCustom);
+    }
+
+    if(settings.contains("material_rich") && settings["material_rich"].is_number_integer())
+    {
+        SetMaterialRich(settings["material_rich"].get<int>());
+    }
+    if(settings.contains("color_hue_shift_deg") && settings["color_hue_shift_deg"].is_number())
+    {
+        SetColorHueShiftDeg(settings["color_hue_shift_deg"].get<float>());
+    }
+    if(settings.contains("color_sat_mul") && settings["color_sat_mul"].is_number())
+    {
+        SetColorSatMul(settings["color_sat_mul"].get<float>());
+    }
 
     if(settings.contains("spatial_mapping_mode"))
     {
@@ -419,59 +533,109 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("effect_bounds_mode"))
+    {
         effect_bounds_mode = std::clamp(settings["effect_bounds_mode"].get<int>(), (int)BOUNDS_MODE_GLOBAL, (int)BOUNDS_MODE_TARGET_ZONE);
+    }
     else
+    {
         effect_bounds_mode = (int)BOUNDS_MODE_GLOBAL;
+    }
 
     if(settings.contains("intensity"))
+    {
         effect_intensity = settings["intensity"].get<unsigned int>();
+    }
     if(settings.contains("sharpness"))
+    {
         effect_sharpness = std::clamp(settings["sharpness"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("smoothing"))
+    {
         effect_smoothing = std::clamp(settings["smoothing"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("sampling_resolution"))
+    {
         effect_sampling_resolution = std::clamp(settings["sampling_resolution"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("edge_profile"))
+    {
         effect_edge_profile = std::clamp(settings["edge_profile"].get<int>(), 0, 4);
+    }
     if(settings.contains("edge_thickness"))
+    {
         effect_edge_thickness = std::clamp(settings["edge_thickness"].get<unsigned int>(), 0u, 100u);
+    }
     if(settings.contains("glow_level"))
+    {
         effect_glow_level = std::clamp(settings["glow_level"].get<unsigned int>(), 0u, 100u);
+    }
 
     if(settings.contains("axis_scale_x"))
+    {
         effect_scale_x = std::clamp(settings["axis_scale_x"].get<unsigned int>(), 1u, 400u);
+    }
     if(settings.contains("axis_scale_y"))
+    {
         effect_scale_y = std::clamp(settings["axis_scale_y"].get<unsigned int>(), 1u, 400u);
+    }
     if(settings.contains("axis_scale_z"))
+    {
         effect_scale_z = std::clamp(settings["axis_scale_z"].get<unsigned int>(), 1u, 400u);
-    
+    }
+
     if(settings.contains("rotation_yaw"))
+    {
         effect_rotation_yaw = settings["rotation_yaw"].get<float>();
+    }
     else
+    {
         effect_rotation_yaw = 0.0f;
+    }
     if(settings.contains("rotation_pitch"))
+    {
         effect_rotation_pitch = settings["rotation_pitch"].get<float>();
+    }
     else
+    {
         effect_rotation_pitch = 0.0f;
+    }
     if(settings.contains("rotation_roll"))
+    {
         effect_rotation_roll = settings["rotation_roll"].get<float>();
+    }
     else
+    {
         effect_rotation_roll = 0.0f;
+    }
     if(settings.contains("shear_xy"))
+    {
         effect_shear_xy = std::clamp(settings["shear_xy"].get<float>(), -2.0f, 2.0f);
+    }
     if(settings.contains("shear_xz"))
+    {
         effect_shear_xz = std::clamp(settings["shear_xz"].get<float>(), -2.0f, 2.0f);
+    }
     if(settings.contains("shear_yz"))
+    {
         effect_shear_yz = std::clamp(settings["shear_yz"].get<float>(), -2.0f, 2.0f);
+    }
     if(settings.contains("volume_shape"))
+    {
         effect_volume_shape = std::clamp(settings["volume_shape"].get<int>(),
                                          (int)VOLUME_SHAPE_BOX, (int)VOLUME_SHAPE_TETRA);
+    }
     if(settings.contains("axis_scale_rotation_yaw"))
+    {
         effect_axis_scale_rotation_yaw = std::clamp(settings["axis_scale_rotation_yaw"].get<float>(), -180.0f, 180.0f);
+    }
     if(settings.contains("axis_scale_rotation_pitch"))
+    {
         effect_axis_scale_rotation_pitch = std::clamp(settings["axis_scale_rotation_pitch"].get<float>(), -180.0f, 180.0f);
+    }
     if(settings.contains("axis_scale_rotation_roll"))
+    {
         effect_axis_scale_rotation_roll = std::clamp(settings["axis_scale_rotation_roll"].get<float>(), -180.0f, 180.0f);
+    }
 
     SyncEffectSliderValue(rotation_yaw_slider, (int)effect_rotation_yaw);
     SyncEffectSliderValue(rotation_pitch_slider, (int)effect_rotation_pitch);
@@ -480,13 +644,21 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     SyncEffectSliderValue(axis_scale_rot_pitch_slider, (int)effect_axis_scale_rotation_pitch);
     SyncEffectSliderValue(axis_scale_rot_roll_slider, (int)effect_axis_scale_rotation_roll);
     if(settings.contains("size"))
+    {
         effect_size = std::clamp(settings["size"].get<unsigned int>(), 0u, 200u);
+    }
     if(settings.contains("scale_value"))
+    {
         effect_scale = std::clamp(settings["scale_value"].get<unsigned int>(), 0u, 300u);
+    }
     if(settings.contains("scale_inverted"))
+    {
         scale_inverted = settings["scale_inverted"].get<bool>();
+    }
     if(settings.contains("fps"))
+    {
         effect_fps = std::clamp(settings["fps"].get<unsigned int>(), 1u, 120u);
+    }
 
     if(settings.contains("colors"))
     {
@@ -531,7 +703,9 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("use_custom_ref"))
+    {
         SetUseCustomReference(settings["use_custom_ref"].get<bool>());
+    }
 
     SyncRoomCoordinateModeFromReference();
 
@@ -554,7 +728,7 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     effect_emitter_controller_indices_.clear();
     if(settings.contains("room_emitter_controllers") && settings["room_emitter_controllers"].is_array())
     {
-        for(const auto& v : settings["room_emitter_controllers"])
+        for(const nlohmann::json& v : settings["room_emitter_controllers"])
         {
             if(v.is_number_integer())
             {
@@ -565,7 +739,7 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     effect_receiver_controller_indices_.clear();
     if(settings.contains("room_receiver_controllers") && settings["room_receiver_controllers"].is_array())
     {
-        for(const auto& v : settings["room_receiver_controllers"])
+        for(const nlohmann::json& v : settings["room_receiver_controllers"])
         {
             if(v.is_number_integer())
             {
@@ -578,7 +752,8 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
                        effect_receiver_controller_indices_.end(),
                        [this](int idx) { return isRoomEmitterController(idx); }),
         effect_receiver_controller_indices_.end());
-    InvalidateRelayShadeCache();
+    /* No blocker rebuild here (this runs on every slider tick): EnsureFrameOccluders rebuilds
+       when the blocker options change, and the relay cache re-keys on its own settings. */
     if(room_output_panel_)
     {
         room_output_panel_->syncFromState(effect_room_output_role_,
@@ -586,32 +761,56 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     if(settings.contains("path_axis") && settings["path_axis"].is_number_integer())
+    {
         effect_path_axis = std::clamp(settings["path_axis"].get<int>(), 0, 2);
+    }
     if(settings.contains("band_thickness") && settings["band_thickness"].is_number())
+    {
         effect_band_thickness = (unsigned int)std::clamp((int)std::lround(settings["band_thickness"].get<double>()), 0, 100);
+    }
     if(settings.contains("edge_fade") && settings["edge_fade"].is_number())
+    {
         effect_edge_fade = (unsigned int)std::clamp((int)std::lround(settings["edge_fade"].get<double>()), 0, 100);
+    }
     if(settings.contains("instance_count") && settings["instance_count"].is_number())
+    {
         effect_instance_count = (unsigned int)std::clamp((int)std::lround(settings["instance_count"].get<double>()), 1, 48);
+    }
     if(settings.contains("plane") && settings["plane"].is_number_integer())
+    {
         effect_plane = std::clamp(settings["plane"].get<int>(), 0, 2);
+    }
     if(settings.contains("surface_mask") && settings["surface_mask"].is_number_integer())
+    {
         effect_surface_mask = settings["surface_mask"].get<int>() & SURF_ALL;
+    }
     if(effect_surface_mask == 0)
+    {
         effect_surface_mask = SURF_ALL;
+    }
     if(settings.contains("offset_x") && settings["offset_x"].is_number_integer())
+    {
         effect_offset_x = std::clamp(settings["offset_x"].get<int>(), -100, 100);
+    }
     if(settings.contains("offset_y") && settings["offset_y"].is_number_integer())
+    {
         effect_offset_y = std::clamp(settings["offset_y"].get<int>(), -100, 100);
+    }
     if(settings.contains("offset_z") && settings["offset_z"].is_number_integer())
+    {
         effect_offset_z = std::clamp(settings["offset_z"].get<int>(), -100, 100);
+    }
     if(path_axis_combo)
+    {
         path_axis_combo->setCurrentIndex(effect_path_axis);
+    }
     SyncEffectSliderValue(thickness_slider, (int)effect_band_thickness);
     SyncEffectSliderValue(edge_fade_slider, (int)effect_edge_fade);
     SyncEffectSliderValue(count_slider, (int)effect_instance_count);
     if(plane_combo)
+    {
         plane_combo->setCurrentIndex(effect_plane);
+    }
     SyncEffectSliderValue(offset_x_slider, effect_offset_x);
     SyncEffectSliderValue(offset_y_slider, effect_offset_y);
     SyncEffectSliderValue(offset_z_slider, effect_offset_z);
@@ -626,6 +825,8 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
         QSignalBlocker blocker(rainbow_mode_check);
         rainbow_mode_check->setChecked(rainbow_mode);
     }
+    SyncColorSourceUi();
+    SyncColorControlVisibilityForPatternMode();
 
     SyncEffectSliderValue(intensity_slider, (int)effect_intensity);
     SyncEffectSliderValue(sharpness_slider, (int)effect_sharpness);
@@ -638,10 +839,14 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
     SyncEffectSliderValue(edge_thickness_slider, (int)effect_edge_thickness);
     if(edge_thickness_label)
+    {
         edge_thickness_label->setText(QString::number(effect_edge_thickness) + "%");
+    }
     SyncEffectSliderValue(glow_level_slider, (int)effect_glow_level);
     if(glow_level_label)
+    {
         glow_level_label->setText(QString::number(effect_glow_level) + "%");
+    }
 
     SyncEffectSliderValue(size_slider, (int)effect_size);
     SyncEffectSliderValue(scale_slider, (int)effect_scale);
@@ -665,18 +870,3 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     LoadEffectStripColormapSettings(settings);
 }
 
-void SpatialEffect3D::SetScaleInverted(bool inverted)
-{
-    if(scale_inverted == inverted)
-    {
-        return;
-    }
-
-    scale_inverted = inverted;
-    if(scale_invert_check)
-    {
-        QSignalBlocker blocker(scale_invert_check);
-        scale_invert_check->setChecked(inverted);
-    }
-    emit ParametersChanged();
-}

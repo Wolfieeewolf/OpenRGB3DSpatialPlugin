@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
 
@@ -14,9 +14,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace
-{
-    SpatialLayerCore::SamplePoint MakeCompassPaletteSamplePoint(const GridContext3D& grid,
+    static SpatialLayerCore::SamplePoint MakeCompassPaletteSamplePoint(const GridContext3D& grid,
                                                                   const SpatialLayerCore::MapperSettings& map,
                                                                   const SpatialLayerCore::SamplePoint& sp)
     {
@@ -42,7 +40,6 @@ namespace
         o.origin_y = grid.min_y + y_norm_center * room_h;
         return o;
     }
-}
 
 bool SpatialEffect3D::EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const
 {
@@ -80,7 +77,10 @@ float SpatialEffect3D::ComputeStratumMotion01(const float layer_weights[3],
 RGBColor SpatialEffect3D::GetRainbowColor(float hue) const
 {
     hue = std::fmod(hue, 360.0f);
-    if(hue < 0) hue += 360.0f;
+    if(hue < 0)
+    {
+        hue += 360.0f;
+    }
 
     float c = 1.0f;
     float x = c * (1.0f - std::fabs(std::fmod(hue / 60.0f, 2.0f) - 1.0f));
@@ -93,7 +93,7 @@ RGBColor SpatialEffect3D::GetRainbowColor(float hue) const
     else if(hue < 300) { r = x; g = 0; b = c; }
     else { r = c; g = 0; b = x; }
 
-    return ((int)(b * 255) << 16) | ((int)(g * 255) << 8) | (int)(r * 255);
+    return ToRGBColor((int)(r * 255), (int)(g * 255), (int)(b * 255));
 }
 
 RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
@@ -127,19 +127,19 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
     RGBColor color1 = colors[index];
     RGBColor color2 = colors[index + 1];
 
-    int b1 = (color1 >> 16) & 0xFF;
-    int g1 = (color1 >> 8) & 0xFF;
-    int r1 = color1 & 0xFF;
+    int b1 = RGBGetBValue(color1);
+    int g1 = RGBGetGValue(color1);
+    int r1 = RGBGetRValue(color1);
 
-    int b2 = (color2 >> 16) & 0xFF;
-    int g2 = (color2 >> 8) & 0xFF;
-    int r2 = color2 & 0xFF;
+    int b2 = RGBGetBValue(color2);
+    int g2 = RGBGetGValue(color2);
+    int r2 = RGBGetRValue(color2);
 
     int r = (int)(r1 + (r2 - r1) * frac);
     int g = (int)(g1 + (g2 - g1) * frac);
     int b = (int)(b1 + (b2 - b1) * frac);
 
-    return (b << 16) | (g << 8) | r;
+    return ToRGBColor(r, g, b);
 }
 
 RGBColor SpatialEffect3D::GetPerBeatPulseColor(uint32_t color_slot) const
@@ -168,7 +168,7 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
                                                     const AudioReactiveColorParams& p) const
 {
     const float gradient_pos = std::clamp(p.gradient_pos01, 0.0f, 1.0f);
-    auto mode = static_cast<AudioPulseColorMode>(cfg.pulse_color_mode);
+    AudioPulseColorMode mode = static_cast<AudioPulseColorMode>(cfg.pulse_color_mode);
 
     if(GetRainbowMode()
        && mode != AudioPulseColorMode::PerBeatCycle
@@ -181,7 +181,9 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     {
         float hue01 = 0.0f;
         if(AudioInputManager* audio = AudioInputManager::instance())
+        {
             hue01 = audio->getDominantNoteHue01();
+        }
         return GetRainbowColor(std::clamp(hue01, 0.0f, 1.0f) * 360.0f);
     }
 
@@ -202,18 +204,8 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     {
         if(UseEffectStripColormap() && p.grid)
         {
-            const size_t n = std::max(GetColors().size(), size_t(1));
-            const float ph01 = std::fmod((float)slot / (float)n, 1.0f);
-            float p01 = SampleEffectStripColormap01(GetEffectStripColormapRepeats(),
-                                                   GetEffectStripColormapUnfold(),
-                                                   GetEffectStripColormapDirectionDeg(),
-                                                   ph01,
-                                                   p.time,
-                                                   *p.grid,
-                                                   GetNormalizedSize(),
-                                                   p.origin,
-                                                   p.rotated_pos);
-            return ResolveStripKernelFinalColor(GetEffectStripColormapKernel(), p01, p.time);
+            /* A pattern replaces the per-beat colour cycle: the pattern is the colour. */
+            return ResolvePatternColor(p.time, *p.grid, p.origin, p.rotated_pos);
         }
         return GetPerBeatPulseColor(slot);
     }
@@ -221,7 +213,9 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     if(!p.grid || !p.band_scalars)
     {
         if(GetRainbowMode() || colors.size() <= 2)
+        {
             return GetRainbowColor(gradient_pos * 360.0f);
+        }
         return GetPerBeatPulseColor(slot);
     }
 
@@ -243,19 +237,7 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     RGBColor spatial_color;
     if(UseEffectStripColormap())
     {
-        float ph01 = std::fmod(gradient_pos + CalculateProgress(p.time) * 0.25f
-                                   + p.time * GetColorCycleHz() * bb.speed_mul + 1.0f,
-                               1.0f);
-        float p01 = SampleEffectStripColormap01(GetEffectStripColormapRepeats(),
-                                               GetEffectStripColormapUnfold(),
-                                               GetEffectStripColormapDirectionDeg(),
-                                               ph01,
-                                               p.time,
-                                               *p.grid,
-                                               GetNormalizedSize(),
-                                               p.origin,
-                                               p.rotated_pos);
-        spatial_color = ResolveStripKernelFinalColor(GetEffectStripColormapKernel(), std::min(p01, 1.0f), p.time);
+        spatial_color = ResolvePatternColor(p.time, *p.grid, p.origin, p.rotated_pos);
     }
     else if(GetRainbowMode())
     {
@@ -286,23 +268,6 @@ RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3
     }
 
     return spatial_color;
-}
-
-Vector3D SpatialEffect3D::GetEffectOrigin() const
-{
-    switch(reference_mode)
-    {
-        case REF_MODE_USER_POSITION:
-            return global_reference_point;
-        case REF_MODE_CUSTOM_POINT:
-            return custom_reference_point;
-        case REF_MODE_WORLD_ORIGIN:
-        case REF_MODE_LED_CENTROID:
-        case REF_MODE_TARGET_ZONE_CENTER:
-        case REF_MODE_ROOM_CENTER:
-        default:
-            return {0.0f, 0.0f, 0.0f};
-    }
 }
 
 Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
@@ -352,10 +317,23 @@ Vector3D SpatialEffect3D::GetEffectOriginGrid(const GridContext3D& grid) const
     return base;
 }
 
-float SpatialEffect3D::GetNormalizedSpeed() const
+float SpatialEffect3D::GetSpeed01() const
 {
     float normalized = std::clamp(effect_speed / 200.0f, 0.0f, 1.0f);
     return std::pow(normalized, 1.35f);
+}
+
+float SpatialEffect3D::GetNormalizedSpeed() const
+{
+    /* 0..100 keeps the tuned normal pace (Speed 100 = real seconds for u_time).
+       100..200 rises exponentially so 200 is 5x Speed 100, not 2.55x. */
+    if(effect_speed <= 100)
+    {
+        return GetSpeed01();
+    }
+    const float at100 = std::pow(0.5f, 1.35f);
+    const float over = std::clamp((effect_speed - 100.0f) / 100.0f, 0.0f, 1.0f);
+    return at100 * std::pow(5.0f, over);
 }
 
 float SpatialEffect3D::GetNormalizedFrequency() const
@@ -405,9 +383,7 @@ unsigned int SpatialEffect3D::CombineMediaSampling(unsigned int local_detail_per
     return (unsigned int)std::clamp((int)((l * g + 50u) / 100u), 0, 100);
 }
 
-namespace
-{
-void FillCompassSpinFromPreset(int preset, int out_spin[3])
+static void FillCompassSpinFromPreset(int preset, int out_spin[3])
 {
     static const int kSpins[4][3] = {
         {1, 1, 1},
@@ -422,7 +398,6 @@ void FillCompassSpinFromPreset(int preset, int out_spin[3])
     }
 }
 
-} // namespace
 
 void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridContext3D& grid, unsigned int resolution_pct)
 {
@@ -433,9 +408,11 @@ void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridCo
     const float sx = std::max(1e-6f, grid.max_x - grid.min_x);
     const float sy = std::max(1e-6f, grid.max_y - grid.min_y);
     const float sz = std::max(1e-6f, grid.max_z - grid.min_z);
-    float nx = std::clamp((x - grid.min_x) / sx, 0.0f, 1.0f);
-    float ny = std::clamp((y - grid.min_y) / sy, 0.0f, 1.0f);
-    float nz = std::clamp((z - grid.min_z) / sz, 0.0f, 1.0f);
+    /* Unclamped: snap to the same cell lattice but keep LEDs outside the room outside,
+       so the effect's own "outside = unlit" test still sees them. */
+    float nx = GridAxisToUnitUnclamped(x, grid.min_x, grid.max_x);
+    float ny = GridAxisToUnitUnclamped(y, grid.min_y, grid.max_y);
+    float nz = GridAxisToUnitUnclamped(z, grid.min_z, grid.max_z);
     constexpr int kVirtualCells = 128;
     Geometry3D::QuantizeNormalizedAxis01(nx, resolution_pct, kVirtualCells);
     Geometry3D::QuantizeNormalizedAxis01(ny, resolution_pct, kVirtualCells);
@@ -464,12 +441,8 @@ RGBColor SpatialEffect3D::EvaluateColorGrid(float x, float y, float z, float tim
     if(effect_room_output_role_ == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
     {
         const int shading_ctrl = SpatialLightingSceneProvider::instance()->shadingControllerIndex();
-        if(shading_ctrl >= 0 && isRoomReceiverController(shading_ctrl) && !isRoomEmitterController(shading_ctrl))
-        {
-            RGBColor relay = ShadeRelayReceiversAt(x, y, z, grid);
-            g_tls_eval_effect = prev_eval_effect;
-            return relay;
-        }
+        /* Receivers are lit afterwards by the room relay pass (RoomLight::RelayModel) from
+           what the emitters actually show; here they get nothing. */
         if(shading_ctrl >= 0 && isRoomEmitterController(shading_ctrl))
         {
             RGBColor pattern = CalculateColorGrid(x, y, z, time, grid);
@@ -487,11 +460,6 @@ RGBColor SpatialEffect3D::EvaluateColorGrid(float x, float y, float z, float tim
     RGBColor base = CalculateColorGrid(x, y, z, time, grid);
     g_tls_eval_effect = prev_eval_effect;
     return base;
-}
-
-const SpatialEffect3D* SpatialEffect3D::GetEvaluatingEffect()
-{
-    return g_tls_eval_effect;
 }
 
 float SpatialEffect3D::ApplySpatialPalette01(float base_pos01,
@@ -597,6 +565,20 @@ float SpatialEffect3D::GetMotionHz() const
     return std::max(0.02f, GetNormalizedSpeed()) * 1.06f;
 }
 
+float SpatialEffect3D::MotionHzAtSpeed100()
+{
+    /* Same curve as GetMotionHz with effect_speed = 100: (100/200)^1.35 * 1.06 ≈ 0.4159. */
+    static const float hz = std::max(0.02f, std::pow(0.5f, 1.35f)) * 1.06f;
+    return hz;
+}
+
+float SpatialEffect3D::ColorCycleHzAtFrequency100()
+{
+    /* Same curve as GetColorCycleHz with effect_frequency = 100. */
+    static const float hz = std::max(0.02f, std::pow(0.5f, 1.35f)) * 0.28f;
+    return hz;
+}
+
 float SpatialEffect3D::GetColorCycleHz() const
 {
     if(effect_frequency == 0)
@@ -648,25 +630,35 @@ float SpatialEffect3D::CalculateProgress(float time) const
     return time * GetMotionHz();
 }
 
-float SpatialEffect3D::GetMotionCycle01(float time) const
-{
-    return std::fmod(CalculateProgress(time) + 1000.0f, 1.0f);
-}
-
 RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
 {
     float intensity_normalized = effect_intensity / 200.0f;
     float intensity_mul = std::pow(intensity_normalized, 0.7f) * 1.7f;
     float brightness_mul = effect_brightness / 100.0f;
     float factor = intensity_mul * brightness_mul;
-    if(factor <= 0.0f) return 0x00000000;
+    if(factor <= 0.0f)
+    {
+        return 0x00000000;
+    }
 
-    unsigned char r = color & 0xFF;
-    unsigned char g = (color >> 8) & 0xFF;
-    unsigned char b = (color >> 16) & 0xFF;
-    int rr = (int)(r * factor); if(rr > 255) rr = 255;
-    int gg = (int)(g * factor); if(gg > 255) gg = 255;
-    int bb = (int)(b * factor); if(bb > 255) bb = 255;
+    unsigned char r = RGBGetRValue(color);
+    unsigned char g = RGBGetGValue(color);
+    unsigned char b = RGBGetBValue(color);
+    int rr = (int)(r * factor);
+    if(rr > 255)
+    {
+        rr = 255;
+    }
+    int gg = (int)(g * factor);
+    if(gg > 255)
+    {
+        gg = 255;
+    }
+    int bb = (int)(b * factor);
+    if(bb > 255)
+    {
+        bb = 255;
+    }
 
     if(effect_sharpness != 0)
     {
@@ -687,70 +679,22 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
             rr = (int)(rf + 0.5f);
             gg = (int)(gf + 0.5f);
             bb = (int)(bf + 0.5f);
-            if(rr > 255) rr = 255;
-            if(gg > 255) gg = 255;
-            if(bb > 255) bb = 255;
+            if(rr > 255)
+            {
+                rr = 255;
+            }
+            if(gg > 255)
+            {
+                gg = 255;
+            }
+            if(bb > 255)
+            {
+                bb = 255;
+            }
         }
     }
 
-    return (bb << 16) | (gg << 8) | rr;
-}
-
-static float smoothstep_edge(float edge0, float edge1, float x)
-{
-    float t = (x - edge0) / (std::max(0.0001f, edge1 - edge0));
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-float SpatialEffect3D::ApplyEdgeToIntensity(float normalized_dist) const
-{
-    float thick = 0.05f + 0.45f * (effect_edge_thickness / 100.0f);
-    float glow = 0.15f * (effect_glow_level / 100.0f);
-    int profile = std::clamp(effect_edge_profile, 0, 4);
-
-    float mult = 0.0f;
-    switch(profile)
-    {
-    case 0:
-        mult = (normalized_dist < 1.0f) ? 1.0f : 0.0f;
-        break;
-    case 1:
-        mult = (normalized_dist <= 1.0f) ? 1.0f : 0.0f;
-        break;
-    case 2:
-        mult = 1.0f - smoothstep_edge(1.0f - thick, 1.0f, normalized_dist);
-        break;
-    case 3:
-        mult = 1.0f - smoothstep_edge(1.0f - thick * 1.5f, 1.0f + thick * 0.5f, normalized_dist);
-        break;
-    case 4:
-        {
-            float margin = 0.08f * (1.0f - effect_edge_thickness / 100.0f);
-            mult = (normalized_dist < 1.0f - margin) ? 1.0f : (1.0f - smoothstep_edge(1.0f - margin, 1.0f, normalized_dist));
-        }
-        break;
-    default:
-        mult = (normalized_dist < 1.0f) ? 1.0f : 0.0f;
-        break;
-    }
-    if(normalized_dist > 1.0f && glow > 0.0f)
-    {
-        float fall = std::exp(-(normalized_dist - 1.0f) * 2.5f);
-        mult = std::max(mult, glow * fall);
-    }
-    return std::clamp(mult, 0.0f, 1.0f);
-}
-
-float SpatialEffect3D::GetBoundaryMultiplier(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const
-{
-    const float nd = VolumeNormalizedDistance(rel_x, rel_y, rel_z, grid);
-    /* Tight volume: no exterior soft buffer / glow past the shape surface. */
-    if(nd > 1.0f)
-    {
-        return 0.0f;
-    }
-    return ApplyEdgeToIntensity(nd);
+    return ToRGBColor(rr, gg, bb);
 }
 
 Vector3D SpatialEffect3D::VolumeWorldDeltaToLocal(float dx, float dy, float dz) const
@@ -810,9 +754,18 @@ bool SpatialEffect3D::SampleVolumeLocalUv01(float world_x, float world_y, float 
     {
         return false;
     }
-    if(u) *u = std::clamp(uu, 0.0f, 1.0f);
-    if(v) *v = std::clamp(vv, 0.0f, 1.0f);
-    if(w) *w = std::clamp(ww, 0.0f, 1.0f);
+    if(u)
+    {
+        *u = std::clamp(uu, 0.0f, 1.0f);
+    }
+    if(v)
+    {
+        *v = std::clamp(vv, 0.0f, 1.0f);
+    }
+    if(w)
+    {
+        *w = std::clamp(ww, 0.0f, 1.0f);
+    }
     return VolumeNormalizedDistance(local.x, local.y, local.z, grid) <= 1.0f;
 }
 
@@ -872,7 +825,9 @@ bool SpatialEffect3D::IsWithinEffectBoundary(float rel_x, float rel_y, float rel
 bool SpatialEffect3D::IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const
 {
     if((effect_surface_mask & SURF_ALL) == SURF_ALL)
+    {
         return true;
+    }
     float d_floor = y - grid.min_y;
     float d_ceil = grid.max_y - y;
     float d_wxm = x - grid.min_x;

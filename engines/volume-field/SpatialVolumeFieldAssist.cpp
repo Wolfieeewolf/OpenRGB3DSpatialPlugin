@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialVolumeFieldAssist.h"
 
@@ -83,7 +83,19 @@ bool SpatialVolumeFieldAssist::evaluateAtPoints(const float* xyz01, int count, f
     {
         return false;
     }
+    engine_->setDeferredPointReadback(deferred_point_readback_);
     return engine_->evaluateAtPoints(xyz01, count, out_rgb);
+}
+
+bool SpatialVolumeFieldAssist::evaluateAtPointsFinished(const float* xyz01, int count, float* out_rgb,
+                                                        const SpatialVolumeFieldEngine::DisplayFinish& finish)
+{
+    if(!engine_ || !xyz01 || !out_rgb || count <= 0)
+    {
+        return false;
+    }
+    engine_->setDeferredPointReadback(deferred_point_readback_);
+    return engine_->evaluateAtPoints(xyz01, count, out_rgb, &finish);
 }
 
 QVector3D SpatialVolumeFieldAssist::sampleTrue01(float x, float y, float z)

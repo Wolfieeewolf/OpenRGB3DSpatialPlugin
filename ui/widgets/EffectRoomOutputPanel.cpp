@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectRoomOutputPanel.h"
 
@@ -29,7 +29,7 @@
 
 EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
 {
-    auto* layout = new QVBoxLayout(this);
+    QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
 
@@ -70,7 +70,8 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
         0,
         100,
         65,
-        tr("Extra contact darkening on receivers when blockers are on."));
+        tr("With blockers on: darkens receivers in corners, behind props and out of sight of the "
+           "room centre. 0 = no ambient darkening."));
     ao_row_->setVisible(false);
     layout->addWidget(ao_row_);
 
@@ -113,13 +114,14 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
 
     zone_hint_ = new QLabel(tr(
         "Set the stack zone to All so emitters and receivers on this layer are not limited by the top-bar zone. "
-        "Use one Emitter + relay layer; pattern layers below it paint emitters."));
+        "Pattern layers below an Emitter + relay layer paint its emitters. Several relay layers "
+        "can light the same receivers; their light adds."));
     zone_hint_->setWordWrap(true);
     zone_hint_->setVisible(false);
     layout->addWidget(zone_hint_);
 
     emitters_group_ = new QGroupBox(tr("Emitters"));
-    auto* emitters_outer = new QVBoxLayout(emitters_group_);
+    QVBoxLayout* emitters_outer = new QVBoxLayout(emitters_group_);
     emitters_outer->setContentsMargins(0, 0, 0, 0);
     emitters_scroll_ = new QScrollArea(emitters_group_);
     emitters_scroll_->setWidgetResizable(true);
@@ -138,7 +140,7 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(emitters_group_);
 
     receivers_group_ = new QGroupBox(tr("Receivers"));
-    auto* receivers_outer = new QVBoxLayout(receivers_group_);
+    QVBoxLayout* receivers_outer = new QVBoxLayout(receivers_group_);
     receivers_outer->setContentsMargins(0, 0, 0, 0);
     receivers_scroll_ = new QScrollArea(receivers_group_);
     receivers_scroll_->setWidgetResizable(true);
@@ -159,9 +161,11 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
     relay_panel_ = new RoomSpatialLightSettingsPanel();
     relay_panel_->setShowRoomFill(true);
     relay_panel_->setHintText(tr(
-        "Reach/glow: how far light travels from each emitter LED. "
-        "Leave Blockers off for a 360° wash. Turn Blockers on so housing cells "
-        "stop light like the real device."));
+        "Reach: how far light travels from the emitters. Glow: size of the bright core. "
+        "Receivers follow whatever the emitters show (any effect, Action Editor, triggers, Movie Sync). "
+        "Turn this layer off to drive the receivers directly. "
+        "Leave Blockers off for a 360° wash. Turn Blockers on so props, walls and housing cells "
+        "cast shadows like the real thing."));
     relay_panel_->setVisible(false);
     layout->addWidget(relay_panel_);
     layout->setStretch(5, 1);
@@ -231,7 +235,7 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
 
     if(devices.empty())
     {
-        auto* empty_label = new QLabel(tr("No devices in the 3D scene."));
+        QLabel* empty_label = new QLabel(tr("No devices in the 3D scene."));
         PluginUiApplyMutedSecondaryLabel(empty_label);
         empty_label->setWordWrap(true);
         layout->addWidget(empty_label);
@@ -260,7 +264,7 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
             enabled = !is_emitter;
         }
 
-        auto* card = new RoomOutputDeviceCard(device.second);
+        RoomOutputDeviceCard* card = new RoomOutputDeviceCard(device.second);
         card->setAdded(added);
         card->setInteractionEnabled(enabled);
         connect(card, &RoomOutputDeviceCard::actionToggled, this, [this, ctrl_idx, emitter_role](bool on) {
@@ -277,7 +281,7 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
             {
                 if(bound_receivers_->empty() && !on)
                 {
-                    const auto* transforms = SpatialLightingSceneProvider::instance()->controllers();
+                    const std::vector<std::unique_ptr<ControllerTransform>>* transforms = SpatialLightingSceneProvider::instance()->controllers();
                     if(transforms)
                     {
                         for(size_t j = 0; j < transforms->size(); ++j)
@@ -329,7 +333,7 @@ void EffectRoomOutputPanel::rebuildControllerLists()
     clearLayout(emitters_layout_);
     clearLayout(receivers_layout_);
 
-    const auto* transforms = SpatialLightingSceneProvider::instance()->controllers();
+    const std::vector<std::unique_ptr<ControllerTransform>>* transforms = SpatialLightingSceneProvider::instance()->controllers();
     if(!transforms || !bound_effect_)
     {
         return;

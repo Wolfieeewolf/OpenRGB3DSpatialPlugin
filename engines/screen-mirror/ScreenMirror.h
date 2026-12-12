@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SCREENMIRROR_H
 #define SCREENMIRROR_H
 
 #include "SpatialEffect3D.h"
+#include "SpatialOverlayHandoff.h"
 #include <map>
 #include <unordered_map>
 #include <deque>
@@ -32,8 +33,13 @@ public:
 
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
+    QString CardStatusText(int& level) const override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
     RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
+    /** Overlay: same per-plane mapping / zones / crop / Reach / grade, evaluated in GLSL. */
+    bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
+                                        const GridContext3D& grid,
+                                        float time_sec) override;
     bool UsesSpatialSamplingQuantization() const override { return false; }
     bool RequiresWorldSpaceCoordinates() const override { return true; }
     bool RequiresWorldSpaceGridBounds() const override { return true; }
@@ -255,8 +261,14 @@ private:
 
         bool operator<(const LEDKey& other) const
         {
-            if(x != other.x) return x < other.x;
-            if(y != other.y) return y < other.y;
+            if(x != other.x)
+            {
+                return x < other.x;
+            }
+            if(y != other.y)
+            {
+                return y < other.y;
+            }
             return z < other.z;
         }
     };
@@ -290,6 +302,9 @@ private:
     std::vector<SampleMonitor> sample_tick_;
     float tick_scale_mm_;
     float smooth_ms_;
+
+    /** Stacked plane atlas for room-grid overlay (GPU scale + durable handoff). */
+    SpatialOverlayHandoff overlay_handoff_;
 };
 
 #endif

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Action.h"
 #include "ActionClipEval.h"
@@ -208,6 +208,26 @@ bool EvaluateClipAtLed(const Clip& clip,
     led_index = std::clamp(led_index, 0, led_count - 1);
     const float axis = AxisPos(clip.direction, led_index, led_count);
     return EvaluateClipAtAxis(clip, local_ms, axis, led_index, out_color, out_intensity);
+}
+
+void BuildScriptInputAtAxis(const Clip& clip, float axis_pos, int seed, script::GpuLedInput* out)
+{
+    if(!out)
+    {
+        return;
+    }
+    if(script::UsesWorld(script::FileId(clip)))
+    {
+        /* Same fallback as EvaluateClipAtAxis: a world script on a strip samples along X. */
+        BuildScriptInputAtWorld(clip, std::clamp(axis_pos, 0.0f, 1.0f), 0.5f, 0.5f,
+                                0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, seed, out);
+        return;
+    }
+    *out = script::GpuLedInput{};
+    out->v[0] = ApplyClipAxisMirror(clip, axis_pos);
+    out->v[1] = (float)seed;
+    /* LedView on the axis path keeps x/y/z at 0 and bounds at 0..1. */
+    out->v[16] = ApplyClipAxisMirror(clip, SampleAxisPos(clip, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f));
 }
 
 } // namespace Action

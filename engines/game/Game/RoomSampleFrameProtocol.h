@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Room Ambilight: OpenGL-style cubemap from the eye, sampled per mapped LED by room direction
-// onto the existing controllers/grid. Rays stay within the published room bounds.
+// onto the existing controllers/grid.
 // Not equirect panorama. OpenRGB stays OpenGL — no Vulkan.
 
 #ifndef ROOMSAMPLEFRAMEPROTOCOL_H
@@ -20,14 +20,21 @@ constexpr std::uint32_t kFrameMagic = 0x5253414Du;   // 'RSAM'
 constexpr std::uint16_t kVersion = 1;
 constexpr std::uint32_t kConfigHeaderBytes = 128;
 constexpr std::uint32_t kFrameHeaderBytes = 64;
-constexpr std::uint32_t kShmTotalBytes = 8388608u; // 8 MiB — headroom for 512²×6 sparse cubemaps
-/** Unused — kept so flag bit indices stay stable (dense/LZ4 frames removed). */
-constexpr std::uint32_t kFlagLz4 = 1u << 0;
+
+/** OpenRGB SDK plugin-specific packet ids (NET_PACKET_ID_PLUGINMANAGER_PLUGIN_SPECIFIC, packet
+    device id = this plugin's index in OpenRGB's plugin list). The mod is an OpenRGB SDK client. */
+constexpr std::uint32_t kSdkTelemetryJson = 1; /* UTF-8 JSON event (player_pose, health_state, damage_event); no reply */
+constexpr std::uint32_t kSdkRoomFrame = 2;     /* FrameHeader + sparse LED texels; no reply */
+constexpr std::uint32_t kSdkGetRoomConfig = 3; /* uint32 known config id -> uint32 status [+ config] */
+/* 10: Movie Sync request (MovieSync::kSdkRequest in MovieSyncListener.h) */
+/** kSdkGetRoomConfig reply status. */
+constexpr std::uint32_t kSdkConfigOff = 0;       /* no Room Ambilight layer running: draw no pictures */
+constexpr std::uint32_t kSdkConfigUnchanged = 1; /* the mod's config id is current */
+constexpr std::uint32_t kSdkConfigFollows = 2;   /* ConfigHeader + important texel indices follow */
+/** Flag bits 0, 3, 5 and 6 are unused (reserved; old LZ4 / sky / flip flags). */
 constexpr std::uint32_t kFlagEnabled = 1u << 1;
 /** Config file has important_cell_count in reserved[0..3] and that many uint32 flat indices after the header. */
 constexpr std::uint32_t kFlagImportantCells = 1u << 2;
-/** Mod may fill open-air LED rays with outdoor sky/weather atmosphere. */
-constexpr std::uint32_t kFlagSkyEnabled = 1u << 3;
 /**
  * Cubemap frame: size_x == size_y == face resolution, size_z == 6.
  * Face order (iz): +X,-X,+Y,-Y,+Z,-Z in player-local space (right, left, up, down, forward, back).
@@ -35,16 +42,11 @@ constexpr std::uint32_t kFlagSkyEnabled = 1u << 3;
  * Only LED-covered texels are filled (important indices); the rest stay unused.
  */
 constexpr std::uint32_t kFlagCubemap = 1u << 4;
-/** Unused — kept so flag bit indices stay stable. */
-constexpr std::uint32_t kFlagFlipRight = 1u << 5;
-/** Unused — kept so flag bit indices stay stable. */
-constexpr std::uint32_t kFlagFlipForward = 1u << 6;
 /**
  * Frame payload is sparse LED texels: uint32 count, then count × (uint32 flat, u8 r,g,b,a).
  * Avoids allocating face²×6×4 (breaks ~face 390+ under heap/SHM pressure).
  */
 constexpr std::uint32_t kFlagSparseLedTexels = 1u << 7;
-constexpr std::size_t kDefaultTargetCells = 800u * 600u;
 /** Max dense cubemap cells after sparse expand (512²×6). */
 constexpr std::size_t kMaxCells = 512u * 512u * 6u;
 /**
@@ -55,38 +57,19 @@ constexpr std::uint32_t kMaxImportantCells = 65536u;
 /** Max LED room positions retained when building the important set (may exceed unique texels). */
 constexpr std::uint32_t kMaxLedPositions = 131072u;
 constexpr int kCubemapFaceCount = 6;
-/** Default face size — LED-first cost is O(LEDs), so 128 is precision not fill cost. */
-constexpr int kCubemapFaceSizeDefault = 128;
+/** LED directions are published as texels of a cube this many pixels per side (about 0.18 degree
+    steps): the precision of each LED's direction, not a fill cost. */
 constexpr int kCubemapFaceSizeMax = 512;
-/** reserved[0..3] = important count; reserved[4..7] = UV texture max dim (plugin → mod). */
+/** reserved[0..3] = important count. reserved[4..7] and [12..23] are unused. */
 constexpr std::size_t kReservedImportantCountOffset = 0;
-constexpr std::size_t kReservedUvMaxDimOffset = 4;
-constexpr int kUvTextureDimMin = 64;
-constexpr int kUvTextureDimMax = 4096;
-constexpr int kUvTextureDimDefault = 512;
-
-inline int SnapUvTextureDim(int dim)
-{
-    if(dim <= 0)
-    {
-        return kUvTextureDimDefault;
-    }
-    // Stops from light → 4K experiment (not HD texture-pack faces on the cubemap).
-    static const int kSteps[] = {64, 128, 256, 512, 720, 1024, 1080, 2048, 4096};
-    int best = kUvTextureDimDefault;
-    int bestDist = 100000;
-    for(int step : kSteps)
-    {
-        const int d = std::abs(dim - step);
-        if(d < bestDist)
-        {
-            bestDist = d;
-            best = step;
-        }
-    }
-    return best;
-}
-
+/** uint32 option bits (below). */
+constexpr std::size_t kReservedOptionsOffset = 8;
+/** Option bit: LEDs from six game pictures around the player (cube of 90-degree views). */
+constexpr std::uint32_t kOptSixView = 2u;
+/** reserved[24..27]: six-view picture size per face, in pixels (uint32). */
+constexpr std::size_t kReservedSixViewSizeOffset = 24;
+/** reserved[28..31]: six-view read-back size (uint32): pictures are averaged down to this on the GPU. */
+constexpr std::size_t kReservedSixViewReadOffset = 28;
 #pragma pack(push, 1)
 struct ConfigHeader
 {
@@ -109,7 +92,8 @@ struct ConfigHeader
     float effect_origin_y;
     float effect_origin_z;
     float room_to_world_scale;
-    /** Unused alignment slots (always 0) — kept for 128-byte header layout. */
+    /** Room forward turned from the room's -Z toward +X by this many degrees ("Facing": toward a
+        display). The plugin rotates the LED directions by it before publishing. */
     float heading_offset_deg;
     float pos_offset_forward_blocks;
     float pos_offset_right_blocks;
@@ -133,6 +117,8 @@ struct FrameHeader
     std::uint32_t rgba_raw_size;
     std::uint32_t rgba_stored_size;
     std::uint32_t flags;
+    /** reserved[0..11]: the mod's live stats: uint16 game fps, uint16 pictures/s, uint16 ms per
+        picture x100, uint16 picture size, uint32 read-back KB/s. */
     std::uint8_t reserved[12];
 };
 #pragma pack(pop)
@@ -167,6 +153,23 @@ inline bool TryComputeRgbaBytes(int sx, int sy, int sz, std::size_t& out_bytes)
 inline std::size_t SparseLedPayloadBytes(std::uint32_t count)
 {
     return 4u + (std::size_t)count * 8u;
+}
+
+/** Room-relative (right, up, forward = toward -Z) -> player-local, with room forward turned
+    heading_deg toward +X (right). Rotates in place. */
+inline void ApplyHeading(float heading_deg, float& right, float& forward)
+{
+    if(heading_deg == 0.0f)
+    {
+        return;
+    }
+    const float h = heading_deg * 3.14159265358979f / 180.0f;
+    const float c = std::cos(h);
+    const float s = std::sin(h);
+    const float r = right * c - forward * s;
+    const float f = right * s + forward * c;
+    right = r;
+    forward = f;
 }
 
 /** Map a unit direction in player-local space to cubemap face + u,v in [0,1]. */

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "FolderVolumeEffect.h"
 #include "EffectSliderRow.h"
@@ -17,15 +17,14 @@
 #include <QMovie>
 #include <QMutexLocker>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 
-bool IsMediaAmbienceSliderKey(const std::string& key)
+static bool IsMediaAmbienceSliderKey(const std::string& key)
 {
     return key == "ambience_dist_falloff" || key == "ambience_falloff_curve"
         || key == "ambience_edge_soft" || key == "ambience_propagation"
@@ -33,7 +32,6 @@ bool IsMediaAmbienceSliderKey(const std::string& key)
         || key == "media_resolution";
 }
 
-} // namespace
 void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 {
     if(spec_.patterns.empty() && spec_.sliders.empty() && spec_.combos.empty()
@@ -45,6 +43,9 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     QVBoxLayout* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     const auto on_changed = [this]() { emit ParametersChanged(); };
+
+    slider_rows_.assign(spec_.sliders.size(), nullptr);
+    combo_boxes_.assign(spec_.combos.size(), nullptr);
 
     QVBoxLayout* step_target = layout;
 
@@ -70,15 +71,19 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
                 QString::fromStdString(spec_.class_name + "EffectSettings"));
             step_target = EffectUiRows::PanelLayout(effect_section);
             if(effect_body)
+            {
                 effect_body->addWidget(effect_section);
+            }
             else
+            {
                 layout->addWidget(effect_section);
+            }
         }
     }
 
     if(spec_.uses_media)
     {
-        auto* pick_row = new QHBoxLayout();
+        QHBoxLayout* pick_row = new QHBoxLayout();
         pick_row->setContentsMargins(0, 0, 0, 0);
         browse_button = new QPushButton(tr("Choose image / GIF..."), panel);
         browse_button->setObjectName(QStringLiteral("browseButton"));
@@ -98,6 +103,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             const FolderVolumeSpec::Combo& combo = spec_.combos[(size_t)step.index];
             EffectLabeledComboRow* row = EffectUiRows::AppendComboRow(step_target, combo.label);
             QComboBox* box = row->combo();
+            combo_boxes_[(size_t)step.index] = box;
             for(int i = 0; i < (int)combo.options.size(); ++i)
             {
                 box->addItem(combo.options[(size_t)i].name);
@@ -151,6 +157,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             slider.max,
             slider_values[(size_t)i],
             slider.tip);
+        slider_rows_[(size_t)i] = row;
         row->bindValueChanged(
             this,
             [this, i](int value) { slider_values[(size_t)i] = value; },
@@ -249,7 +256,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         /* Frequency colour scroll — respect Speed stop and stratum speed_mul. */
         if(GetSpeed() == 0)
+        {
             return 0.0f;
+        }
         return time_sec * GetColorCycleHz() * speed_mul;
     }
     if(name == "progress_tau")
@@ -263,7 +272,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "freq_spin")
     {
         if(GetSpeed() == 0)
+        {
             return 0.0f;
+        }
         return time_sec * GetColorCycleHz() * speed_mul * 6.2831853f
             * (progress / std::fmax(0.0001f, CalculateProgress(time_sec)));
     }
@@ -277,7 +288,7 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "motion")
     {
-        return GetNormalizedSpeed();
+        return GetSpeed01();
     }
     if(name == "motion_hz")
     {
@@ -366,7 +377,7 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "phase37")
     {
-        return std::fmod(time_sec * 0.37f * speed_mul + 1000.0f, 1.0f);
+        return std::fmod(GetMotionSeconds(time_sec) * 0.37f * speed_mul + 1000.0f, 1.0f);
     }
     if(name == "ndetail")
     {
@@ -378,7 +389,8 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "motion_clock")
     {
-        return time_sec * std::max(0.0f, GetMotionHz() * speed_mul);
+        /* Same Speed-scaled seconds as u_time (0 at Speed 0), times stratum speed_mul. */
+        return GetMotionSeconds(time_sec) * std::max(0.0f, speed_mul);
     }
     if(name == "speed_mul")
     {
@@ -428,12 +440,30 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return std::max(1.0f, GetEffectStripColormapRepeats());
     }
-    if(name == "room_ymin") return room_ymin;
-    if(name == "room_ymax") return room_ymax;
-    if(name == "room_xmin") return room_xmin;
-    if(name == "room_xmax") return room_xmax;
-    if(name == "room_zmin") return room_zmin;
-    if(name == "room_zmax") return room_zmax;
+    if(name == "room_ymin")
+    {
+        return room_ymin;
+    }
+    if(name == "room_ymax")
+    {
+        return room_ymax;
+    }
+    if(name == "room_xmin")
+    {
+        return room_xmin;
+    }
+    if(name == "room_xmax")
+    {
+        return room_xmax;
+    }
+    if(name == "room_zmin")
+    {
+        return room_zmin;
+    }
+    if(name == "room_zmax")
+    {
+        return room_zmax;
+    }
     if(name == "cone_clock")
     {
         const float rate = std::max(0.2f, SliderRaw("cone_spot_motion") / 100.0f);
@@ -452,7 +482,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         int mask = GetSurfaceMask();
         if(mask == 0)
+        {
             mask = 1;
+        }
         return (float)mask;
     }
     if(name == "shell_sigma")
@@ -472,7 +504,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         const int style = ComboIndex("style");
         if(style > 0)
+        {
             return 0.0f;
+        }
         return (float)std::clamp(ComboIndex("motion"), 0, 6);
     }
     if(name == "sa_h_pct")
@@ -551,16 +585,33 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "psize")
     {
-        return std::clamp(std::max(0.15f, SliderRaw("pf_size") / 100.0f) * size * 0.26f, 0.030f, 0.30f);
+        /* 0 slider = particles off. */
+        const float raw = SliderRaw("pf_size") / 100.0f;
+        if(raw < 0.005f)
+        {
+            return 0.0f;
+        }
+        return std::clamp(raw * size * 0.26f, 0.020f, 0.30f);
     }
     if(name == "pthick")
     {
-        return std::clamp(std::max(0.20f, SliderRaw("pf_thickness") / 100.0f) * 0.130f, 0.022f, 0.22f);
+        const float raw = SliderRaw("pf_thickness") / 100.0f;
+        if(raw < 0.005f)
+        {
+            return 0.0f;
+        }
+        return std::clamp(raw * 0.130f, 0.014f, 0.22f);
     }
     if(name == "bubble_thick")
     {
+        /* 0 slider = no film (off). */
+        const float raw = SliderRaw("bubble_thickness") / 100.0f;
+        if(raw < 0.005f)
+        {
+            return 0.0f;
+        }
         const float detail_s = std::max(0.05f, GetScaledDetail());
-        return std::clamp(std::max(0.02f, SliderRaw("bubble_thickness") / 100.0f) * 0.11f / std::max(0.35f, detail_s), 0.014f, 0.14f);
+        return std::clamp(raw * 0.11f / std::max(0.35f, detail_s), 0.010f, 0.14f);
     }
     if(name == "bubble_rise")
     {
@@ -585,8 +636,14 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "harmonic_motion")
     {
+        /* u_time already carries Speed (GetMotionSeconds); this is the Speed-100 rate × flow. */
         const float flow = std::clamp(SliderRaw("harmonic_flow_amount") / 100.0f, 0.4f, 2.5f);
-        return std::clamp(GetMotionHz() * flow, 0.0f, 2.5f);
+        return std::clamp(MotionHzAtSpeed100() * flow, 0.0f, 2.5f);
+    }
+    if(name == "motion_hz_ref")
+    {
+        /* Speed-100 motion rate. Multiply u_time by this to get motion cycles. */
+        return MotionHzAtSpeed100();
     }
     if(name == "harmonic_freq")
     {
@@ -632,7 +689,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "size_audio")
     {
         if(spec_.class_name == "AudioPaintBrush")
+        {
             return std::clamp(GetNormalizedSize(), 0.35f, 2.5f);
+        }
         return std::max(0.35f, GetNormalizedSize());
     }
     if(name == "audio_wave_freq")
@@ -704,11 +763,39 @@ void FolderVolumeEffect::SetSpeed(unsigned int speed)
     }
 }
 
+void FolderVolumeEffect::SyncCustomUiFromModel()
+{
+    /* Signals blocked: a change signal here would save half-loaded settings. */
+    if(pattern_combo)
+    {
+        QSignalBlocker blocker(pattern_combo);
+        pattern_combo->setCurrentIndex(std::clamp(pattern_index, 0, std::max(0, pattern_combo->count() - 1)));
+    }
+    for(size_t i = 0; i < combo_boxes_.size() && i < combo_values.size(); ++i)
+    {
+        if(QComboBox* box = combo_boxes_[i].data())
+        {
+            QSignalBlocker blocker(box);
+            box->setCurrentIndex(combo_values[i]);
+        }
+    }
+    for(size_t i = 0; i < slider_rows_.size() && i < slider_values.size(); ++i)
+    {
+        if(EffectSliderRow* row = slider_rows_[i].data())
+        {
+            const bool percent = spec_.sliders[i].show_percent && !IsMediaAmbienceSliderKey(spec_.sliders[i].key);
+            row->syncSliderValue(slider_values[i], [percent](int value) {
+                return percent ? QString::number(value) + QStringLiteral("%") : QString::number(value);
+            });
+        }
+    }
+}
+
 void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)
 {
     const auto on_changed = [this]() { emit ParametersChanged(); };
     const auto int_format = [](int v) { return QString::number(v); };
-    auto* media = new MediaTextureAmbienceBlock(layout->parentWidget());
+    MediaTextureAmbienceBlock* media = new MediaTextureAmbienceBlock(layout->parentWidget());
     media->setObjectName(QStringLiteral("mediaBlock"));
     layout->addWidget(media);
 
@@ -727,6 +814,10 @@ void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)
             return;
         }
         const FolderVolumeSpec::Slider& spec_slider = spec_.sliders[(size_t)idx];
+        if((size_t)idx < slider_rows_.size())
+        {
+            slider_rows_[(size_t)idx] = row;
+        }
         row->setCaptionText(caption);
         row->configure(spec_slider.min, spec_slider.max, slider_values[(size_t)idx], tip);
         row->bindValueChanged(

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GridSpaceUtils.h"
 
@@ -6,10 +6,8 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace
-{
 
-    GridBounds ComputeBoundsInternal(const ManualRoomSettings& settings,
+    static GridBounds ComputeBoundsInternal(const ManualRoomSettings& settings,
                                      float grid_scale_mm,
                                      const std::vector<std::unique_ptr<ControllerTransform>>& transforms)
     {
@@ -55,12 +53,30 @@ namespace
                 }
                 else
                 {
-                    if(pos.x < bounds.min_x) bounds.min_x = pos.x;
-                    if(pos.x > bounds.max_x) bounds.max_x = pos.x;
-                    if(pos.y < bounds.min_y) bounds.min_y = pos.y;
-                    if(pos.y > bounds.max_y) bounds.max_y = pos.y;
-                    if(pos.z < bounds.min_z) bounds.min_z = pos.z;
-                    if(pos.z > bounds.max_z) bounds.max_z = pos.z;
+                    if(pos.x < bounds.min_x)
+                    {
+                        bounds.min_x = pos.x;
+                    }
+                    if(pos.x > bounds.max_x)
+                    {
+                        bounds.max_x = pos.x;
+                    }
+                    if(pos.y < bounds.min_y)
+                    {
+                        bounds.min_y = pos.y;
+                    }
+                    if(pos.y > bounds.max_y)
+                    {
+                        bounds.max_y = pos.y;
+                    }
+                    if(pos.z < bounds.min_z)
+                    {
+                        bounds.min_z = pos.z;
+                    }
+                    if(pos.z > bounds.max_z)
+                    {
+                        bounds.max_z = pos.z;
+                    }
                 }
             }
         }
@@ -78,7 +94,6 @@ namespace
 
         return bounds;
     }
-}
 
 float SafeGridScaleMm(float grid_scale_mm)
 {

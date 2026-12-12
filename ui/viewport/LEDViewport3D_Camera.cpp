@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "LEDViewport3D.h"
 #include "viewport/ViewportMath.h"
@@ -12,11 +12,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
-constexpr float kRoomTurntablePitchLimitDeg = 89.0f;
-constexpr float kRoomVolumePickPadUnits = 0.02f;
-} // namespace
+static constexpr float kRoomTurntablePitchLimitDeg = 89.0f;
+static constexpr float kRoomVolumePickPadUnits = 0.02f;
 
 void LEDViewport3D::syncPickMatricesFromFrame(const ViewportFrame& frame)
 {
@@ -335,6 +332,20 @@ void LEDViewport3D::applyViewportClickPick(int gl_win_x, int gl_win_y)
     emit ScenePropSelected(-1);
 }
 
+void LEDViewport3D::FrameBox(const Bounds3D& box, const Vector3D& target, float yaw, float pitch, float margin)
+{
+    const float dx = box.hi.x - box.lo.x;
+    const float dy = box.hi.y - box.lo.y;
+    const float dz = box.hi.z - box.lo.z;
+    const float radius = std::max(1.0f, 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz));
+    /* Before the first layout the size is meaningless: frame for a square view until then. */
+    const bool laid_out = width() >= 50 && height() >= 50;
+    const float aspect = laid_out ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
+    const float half_v = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
+    const float half_h = std::atan(std::tan(half_v) * aspect);
+    SetCamera(radius / std::sin(std::min(half_v, half_h)) * margin, yaw, pitch, target.x, target.y, target.z);
+}
+
 void LEDViewport3D::ResetCameraToDefault()
 {
     DefaultCamera(camera_distance, camera_yaw, camera_pitch,
@@ -369,5 +380,21 @@ void LEDViewport3D::showGizmoModeFeedback()
 {
     gizmo_mode_feedback_timer_.start(1200);
     update();
+    emit GizmoModeChanged((int)gizmo.GetMode());
+}
+
+void LEDViewport3D::SetGizmoMode(int mode)
+{
+    if(mode < GIZMO_MODE_MOVE || mode > GIZMO_MODE_FREEROAM || (int)gizmo.GetMode() == mode)
+    {
+        return;
+    }
+    gizmo.SetMode((GizmoMode)mode);
+    showGizmoModeFeedback();
+}
+
+int LEDViewport3D::GizmoModeValue() const
+{
+    return (int)gizmo.GetMode();
 }
 

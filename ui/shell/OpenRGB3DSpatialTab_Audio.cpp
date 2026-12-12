@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
 #include "AudioAnalyzerSettings.h"
@@ -81,7 +81,7 @@ void OpenRGB3DSpatialTab::rebuildAudioEqSliders(bool persist_settings)
             label_text = fmt_hz(center);
         }
 
-        auto* band_col = new AudioEqBandColumn();
+        AudioEqBandColumn* band_col = new AudioEqBandColumn();
         band_col->setCaptionText(label_text);
         band_col->setCaptionToolTip(QStringLiteral("Band %1: %2–%3 Hz (geometric mean %4 Hz)")
                                       .arg(b + 1)
@@ -137,7 +137,10 @@ void OpenRGB3DSpatialTab::audioStopClicked()
     AudioInputManager::instance()->stop();
     audioStartButton()->setEnabled(true);
     audioStopButton()->setEnabled(false);
-    if(audioLevelBar()) audioLevelBar()->setValue(0);
+    if(audioLevelBar())
+    {
+        audioLevelBar()->setValue(0);
+    }
     if(audioSpectrumLabel())
     {
         audioSpectrumLabel()->setPixmap(QPixmap());

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialPlugin.h"
 #include "OpenRGB3DSpatialTab.h"
@@ -6,22 +6,25 @@
 #include "PlayerEngines.h"
 #include "Game/GameTelemetryBridge.h"
 #include "Game/GameLightingBridge.h"
+#include "MovieSyncListener.h"
 #include "ResourceManagerCallback.h"
 #include "ProfileManager.h"
+#include "PluginLog.h"
+#include "DeviceLedSender.h"
 
 #include <QMetaObject>
 #include <QSizePolicy>
 #include <QThread>
+#include <QtGlobal>
+#include <cstdio>
 #include <utility>
 
 OpenRGBPluginAPIInterface* OpenRGB3DSpatialPlugin::APIPointer = nullptr;
 
 OpenRGBPluginAPIInterface* g_3dspatial_plugin_api = nullptr;
 
-namespace
-{
 template<typename Fn>
-void RunOnUiThread(QObject* obj, Fn&& fn)
+static void RunOnUiThread(QObject* obj, Fn&& fn)
 {
     if(!obj)
     {
@@ -36,7 +39,6 @@ void RunOnUiThread(QObject* obj, Fn&& fn)
     {
         QMetaObject::invokeMethod(obj, std::forward<Fn>(fn), Qt::BlockingQueuedConnection);
     }
-}
 }
 
 OpenRGB3DSpatialPlugin::OpenRGB3DSpatialPlugin() = default;
@@ -71,6 +73,23 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     APIPointer             = plugin_api_ptr;
     g_3dspatial_plugin_api = plugin_api_ptr;
 
+    /* One line that says what this build expects, for install troubleshooting (Linux distro
+       OpenRGB builds use the system Qt; a plugin built for another Qt misbehaves or crashes). */
+    LOG_INFO("[OpenRGB3DSpatialPlugin] %s loaded: built with Qt %s, running Qt %s, plugin API %u",
+             VERSION_STRING, QT_VERSION_STR, qVersion(), (unsigned int)OPENRGB_PLUGIN_API_VERSION);
+    {
+        int built_major = 0, built_minor = 0, run_major = 0, run_minor = 0;
+        std::sscanf(QT_VERSION_STR, "%d.%d", &built_major, &built_minor);
+        std::sscanf(qVersion(), "%d.%d", &run_major, &run_minor);
+        if(run_major != built_major || run_minor < built_minor)
+        {
+            LOG_WARNING("[OpenRGB3DSpatialPlugin] Qt mismatch: this plugin was built for Qt %s but OpenRGB runs "
+                        "Qt %s. Rebuild for your system (scripts/install-linux-user.sh on Linux) or use the "
+                        "matching release.",
+                        QT_VERSION_STR, qVersion());
+        }
+    }
+
     if(!game_telemetry_bridge)
     {
         game_telemetry_bridge = std::make_unique<GameTelemetryBridge>();
@@ -102,6 +121,9 @@ QMenu* OpenRGB3DSpatialPlugin::GetTrayMenu()
 
 void OpenRGB3DSpatialPlugin::Unload()
 {
+    DeviceLedSender::Shutdown();
+    GameTelemetryBridge::SetWanted(false); /* drop the game's SDK packets from here on */
+
     if(game_telemetry_bridge)
     {
         game_telemetry_bridge->Unregister(APIPointer);
@@ -157,9 +179,15 @@ nlohmann::json OpenRGB3DSpatialPlugin::OnProfileSave()
     return result;
 }
 
-unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int /*pkt_id*/, unsigned char* /*pkt_data*/, unsigned int* /*pkt_size*/)
+/* OpenRGB's SDK server: plugin-specific packets from SDK clients (the Minecraft mod). Runs on the
+   server's client threads; the game bridge is thread-safe. */
+unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int pkt_id, unsigned char* pkt_data, unsigned int* pkt_size)
 {
-    return nullptr;
+    if(pkt_id == MovieSync::kSdkRequest)
+    {
+        return MovieSync::ScriptListener::HandleSdkRequest(pkt_data, pkt_size);
+    }
+    return GameTelemetryBridge::HandleSdkCommand(pkt_id, pkt_data, pkt_size);
 }
 
 void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)
@@ -177,17 +205,34 @@ void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)
 
 void OpenRGB3DSpatialPlugin::ResourceManagerUpdated(unsigned int update_reason)
 {
+    /* OpenRGB's rule: release controllers on DETECTION_STARTED (they may be freed after).
+       DEVICE_LIST_UPDATED too: when a device is unplugged (or drops off USB) OpenRGB signals it
+       and then deletes that controller at once, with no rescan around it. The LED sender threads
+       stop here (before the delete) and start again once the scene has the new devices. */
+    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_STARTED
+       || update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED)
+    {
+        DeviceLedSender::Pause();
+    }
+
+    const bool list_settled = update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED
+                           || update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE;
     if(!APIPointer || !ui)
     {
+        if(list_settled)
+        {
+            DeviceLedSender::Resume();
+        }
         return;
     }
 
-    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED
-    || update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE)
+    if(list_settled)
     {
         QMetaObject::invokeMethod(ui, "UpdateDeviceList", Qt::QueuedConnection);
         OpenRGB3DSpatialTab::OnOpenRgbDetectionEnded(ui);
         QMetaObject::invokeMethod(ui, "TryAttachMissingLayoutControllers", Qt::QueuedConnection);
+        /* Queued after the rebuild above, so senders only ever get the new devices. */
+        QMetaObject::invokeMethod(ui, []() { DeviceLedSender::Resume(); }, Qt::QueuedConnection);
     }
 }
 

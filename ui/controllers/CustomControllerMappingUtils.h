@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef CUSTOMCONTROLLERMAPPINGUTILS_H
 #define CUSTOMCONTROLLERMAPPINGUTILS_H
@@ -26,10 +26,6 @@ RGBControllerInterface* FindControllerForMappings(const std::vector<RGBControlle
                                            const std::string& controller_name,
                                            const std::string& controller_location,
                                            const std::vector<const GridLEDMapping*>& mappings);
-
-RGBControllerInterface* FindByStoredIdentity(const std::vector<RGBControllerInterface*>& controllers,
-                                    const std::string& controller_name,
-                                    const std::string& controller_location);
 
 bool MappingOwnedByController(const GridLEDMapping& mapping,
                               RGBControllerInterface* controller,

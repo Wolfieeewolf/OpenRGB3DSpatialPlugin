@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "VirtualController3D.h"
 
@@ -7,14 +7,13 @@
 #include "DeviceTypeUtils.h"
 
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 
-namespace
-{
-constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";
-constexpr int         kCustomControllerVersion = 1;
+static constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";
+static constexpr int         kCustomControllerVersion = 1;
 
-void ValidateCustomControllerDocument(const json& j)
+static void ValidateCustomControllerDocument(const json& j)
 {
     if(j.value("format", std::string()) != kCustomControllerFormat)
     {
@@ -62,7 +61,7 @@ void ValidateCustomControllerDocument(const json& j)
     }
 }
 
-std::string TrimCopy(const std::string& text)
+static std::string TrimCopy(const std::string& text)
 {
     size_t start = 0;
     while(start < text.size() && std::isspace(static_cast<unsigned char>(text[start])))
@@ -77,7 +76,7 @@ std::string TrimCopy(const std::string& text)
     return text.substr(start, end - start);
 }
 
-bool StartsWithInsensitive(const std::string& haystack, const std::string& prefix)
+static bool StartsWithInsensitive(const std::string& haystack, const std::string& prefix)
 {
     if(prefix.empty() || haystack.size() < prefix.size())
     {
@@ -94,7 +93,7 @@ bool StartsWithInsensitive(const std::string& haystack, const std::string& prefi
     return true;
 }
 
-std::string DeviceTypeToPresetCategory(device_type type)
+static std::string DeviceTypeToPresetCategory(device_type type)
 {
     switch(type)
     {
@@ -146,7 +145,7 @@ std::string DeviceTypeToPresetCategory(device_type type)
     return slug;
 }
 
-std::string InferPresetModel(RGBControllerInterface* controller)
+static std::string InferPresetModel(RGBControllerInterface* controller)
 {
     if(!controller)
     {
@@ -178,7 +177,7 @@ std::string InferPresetModel(RGBControllerInterface* controller)
     return name;
 }
 
-RGBControllerInterface* PrimaryMappedController(const std::vector<GridLEDMapping>& mappings)
+static RGBControllerInterface* PrimaryMappedController(const std::vector<GridLEDMapping>& mappings)
 {
     RGBControllerInterface* primary = nullptr;
     for(const GridLEDMapping& mapping : mappings)
@@ -197,7 +196,6 @@ RGBControllerInterface* PrimaryMappedController(const std::vector<GridLEDMapping
         }
     }
     return primary;
-}
 }
 
 VirtualController3D::VirtualController3D(const std::string& name,
@@ -251,15 +249,6 @@ void VirtualController3D::EnsureLayerNamesArray()
     }
 }
 
-std::string VirtualController3D::LayerDisplayName(int layer) const
-{
-    if(layer >= 0 && layer < static_cast<int>(layer_names.size()) && !layer_names[static_cast<size_t>(layer)].empty())
-    {
-        return layer_names[static_cast<size_t>(layer)];
-    }
-    return DefaultLayerName(layer);
-}
-
 void VirtualController3D::EnsureGridSizeArrays()
 {
     while(static_cast<int>(column_widths_mm.size()) < width)
@@ -287,23 +276,6 @@ void VirtualController3D::EnsureGridSizeArrays()
     while(static_cast<int>(layer_depths_mm.size()) > depth)
     {
         layer_depths_mm.pop_back();
-    }
-}
-
-void VirtualController3D::ApplyUniformCellSizesFromSpacing()
-{
-    EnsureGridSizeArrays();
-    for(float& value : column_widths_mm)
-    {
-        value = spacing_mm_x;
-    }
-    for(float& value : row_heights_mm)
-    {
-        value = spacing_mm_y;
-    }
-    for(float& value : layer_depths_mm)
-    {
-        value = spacing_mm_z;
     }
 }
 
@@ -508,7 +480,7 @@ std::vector<LEDPosition3D> VirtualController3D::GenerateLEDPositions(float grid_
         pos.local_position.z = MMToGridUnits(grid_point_mm.z, grid_scale_mm);
         pos.world_position = pos.local_position;
         pos.room_position = pos.local_position;
-        pos.preview_color = 0x00FFFFFF;
+        pos.preview_color = LED_PREVIEW_UNSET;
         positions.push_back(pos);
     }
 
@@ -617,6 +589,14 @@ json VirtualController3D::ToJson() const
         }
         j["light_blockers"] = blockers_array;
     }
+    if(light_output_lm > 0.0f)
+    {
+        j["light_output_lm"] = light_output_lm;
+    }
+    if(wizard_path.is_object())
+    {
+        j["wizard_path"] = wizard_path;
+    }
 
     return j;
 }
@@ -624,6 +604,7 @@ json VirtualController3D::ToJson() const
 json VirtualController3D::ToPortablePresetJson() const
 {
     json j = ToJson();
+    j.erase("wizard_path"); /* room-specific */
 
     for(json& mapping : j["mappings"])
     {
@@ -785,11 +766,17 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
     std::vector<float> row_heights;
     std::vector<float> layer_depths;
     for(const json& value_json : j["column_widths_mm"])
+    {
         column_widths.push_back(value_json.get<float>());
+    }
     for(const json& value_json : j["row_heights_mm"])
+    {
         row_heights.push_back(value_json.get<float>());
+    }
     for(const json& value_json : j["layer_depths_mm"])
+    {
         layer_depths.push_back(value_json.get<float>());
+    }
 
     const std::string name = j["name"].get<std::string>();
     const json&         mappings_json = j["mappings"];
@@ -837,11 +824,13 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
 
     std::vector<std::string> layer_names;
     for(const json& name_json : j["layer_names"])
+    {
         layer_names.push_back(name_json.get<std::string>());
+    }
 
     const int leds_per_cluster = (j["leds_per_cluster"].get<int>() > 1) ? 3 : 1;
 
-    auto controller = std::make_unique<VirtualController3D>(name,
+    std::unique_ptr<VirtualController3D> controller = std::make_unique<VirtualController3D>(name,
                                                width,
                                                height,
                                                depth,
@@ -867,5 +856,51 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
     {
         controller->SetModel(j["model"].get<std::string>());
     }
+    if(controller && j.contains("light_output_lm") && j["light_output_lm"].is_number())
+    {
+        controller->SetLightOutputLm(j["light_output_lm"].get<float>());
+    }
+    if(controller && j.contains("wizard_path") && j["wizard_path"].is_object())
+    {
+        controller->SetWizardPath(j["wizard_path"]);
+    }
     return controller;
+}
+
+void VirtualController3D::ReverseLedOrder()
+{
+    std::map<unsigned int, std::pair<unsigned int, unsigned int>> range; /* zone -> lowest, highest LED */
+    for(const GridLEDMapping& m : led_mappings)
+    {
+        auto it = range.find(m.zone_idx);
+        if(it == range.end())
+        {
+            range[m.zone_idx] = {m.led_idx, m.led_idx};
+        }
+        else
+        {
+            it->second.first = std::min(it->second.first, m.led_idx);
+            it->second.second = std::max(it->second.second, m.led_idx);
+        }
+    }
+    for(GridLEDMapping& m : led_mappings)
+    {
+        const std::pair<unsigned int, unsigned int>& r = range[m.zone_idx];
+        m.led_idx = r.first + r.second - m.led_idx;
+        CustomControllerMapping::FinalizeMapping(m);
+    }
+    /* The drawing now starts at the other end. */
+    if(wizard_path.is_object() && wizard_path.contains("corners") && wizard_path["corners"].is_array())
+    {
+        const int last_led = (int)led_mappings.size() - 1;
+        json reversed = json::array();
+        for(auto it = wizard_path["corners"].rbegin(); it != wizard_path["corners"].rend(); ++it)
+        {
+            json corner = *it;
+            const int led = corner.value("led", -1);
+            corner["led"] = led >= 0 ? last_led - led : -1;
+            reversed.push_back(corner);
+        }
+        wizard_path["corners"] = reversed;
+    }
 }

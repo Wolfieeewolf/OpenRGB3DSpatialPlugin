@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SCENEPROP3D_H
 #define SCENEPROP3D_H
@@ -75,7 +75,6 @@ public:
 
     ScenePropFaceKind   GetFaceKind(ScenePropFace face) const;
     void                SetFaceKind(ScenePropFace face, ScenePropFaceKind kind);
-    void                SetAllFaces(ScenePropFaceKind kind);
 
     bool                IsVisible() const { return visible; }
     void                SetVisible(bool v) { visible = v; }

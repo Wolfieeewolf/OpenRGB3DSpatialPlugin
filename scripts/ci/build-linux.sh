@@ -20,9 +20,13 @@ if [ "$BUILD_TYPE" = "release" ]; then
   CONFIG_ARGS+=(CONFIG+=release)
 fi
 
-QM="$(command -v qmake6 2>/dev/null || command -v qmake-qt6 2>/dev/null || true)"
-if [ -z "$QM" ] && [ -n "${QT_BIN_DIR:-}" ] && [ -x "${QT_BIN_DIR}/qmake" ]; then
+# Explicit QT_BIN_DIR (CI: Qt 6.8.3 from install-qt-action) wins over distro qmake6.
+QM=""
+if [ -n "${QT_BIN_DIR:-}" ] && [ -x "${QT_BIN_DIR}/qmake" ]; then
   QM="${QT_BIN_DIR}/qmake"
+fi
+if [ -z "$QM" ]; then
+  QM="$(command -v qmake6 2>/dev/null || command -v qmake-qt6 2>/dev/null || true)"
 fi
 if [ -z "$QM" ] && [ -x /usr/lib/qt6/bin/qmake ]; then
   QM=/usr/lib/qt6/bin/qmake
@@ -39,4 +43,12 @@ make -j"$(nproc)"
 if [ ! -f libOpenRGB3DSpatialPlugin.so ]; then
   echo "Expected libOpenRGB3DSpatialPlugin.so after build"
   exit 1
+fi
+
+# Release builds: look for Qt libraries OpenRGB does not ship next to the plugin
+# (the default RUNPATH is a directory that only exists on the build machine).
+# Local distro builds (install-linux-user.sh) keep using the system Qt.
+if command -v patchelf >/dev/null 2>&1; then
+  patchelf --set-rpath '$ORIGIN' libOpenRGB3DSpatialPlugin.so
+  patchelf --print-rpath libOpenRGB3DSpatialPlugin.so
 fi

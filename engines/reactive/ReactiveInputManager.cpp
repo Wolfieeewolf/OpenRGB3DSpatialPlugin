@@ -1,7 +1,11 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ReactiveInputManager.h"
 #include "ReactiveKeyMap.h"
+#include "SensitiveFieldWatch.h"
+#ifdef __linux__
+#include "ReactiveInputLinux.h"
+#endif
 
 #include <QAbstractNativeEventFilter>
 #include <QApplication>
@@ -13,6 +17,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -34,6 +39,24 @@
 namespace
 {
 constexpr int kEdgeCap = 32;
+/* Same key from two devices within this window counts once. */
+constexpr unsigned long long kDuplicatePressMs = 80;
+
+unsigned long long NowMs()
+{
+    return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+unsigned KindBit(ReactiveSourceKind kind)
+{
+    return 1u << static_cast<unsigned>(kind);
+}
+
+bool WantsKind(unsigned wanted, ReactiveSourceKind kind)
+{
+    return (wanted & KindBit(kind)) != 0;
+}
 
 std::string ToLowerCopy(const std::string& s)
 {
@@ -281,11 +304,27 @@ public:
     std::vector<ReactiveOriginEvent> edge_frame;
     std::unordered_map<uint64_t, DownKey> down;
     std::vector<ReactiveLedSample> samples;
-#ifdef _WIN32
-    std::unordered_map<std::uintptr_t, uint32_t> hid_vidpid;
+    /* Key / button -> LED it lights (found by name, which compares strings over every LED), kept
+       until the layout snapshot changes. Misses are kept too (found = false). Under mutex. */
+    struct ResolvedHit
+    {
+        bool found = false;
+        OriginHit hit{};
+    };
+    mutable std::unordered_map<uint64_t, ResolvedHit> resolved;
     std::atomic<unsigned long long> last_press_ms{0};
     std::atomic<uint32_t> last_press_vk{0};
     std::atomic<uint32_t> last_press_vidpid{0};
+    unsigned wanted_kinds = 0;
+    /* Keyboard focus is in a password field: keys are dropped before they reach any effect. */
+    std::atomic<bool> in_password_field{false};
+    SensitiveFieldWatch password_watch;
+#ifdef _WIN32
+    int raw_registered = 0;
+    RAWINPUTDEVICE raw_devices[3]{};
+    std::unordered_map<std::uintptr_t, uint32_t> hid_vidpid;
+#elif defined(__linux__)
+    ReactiveLinuxInput::Reader linux_input;
 #endif
 
 #ifdef _WIN32
@@ -404,7 +443,7 @@ public:
             return;
         }
         const std::uintptr_t key = reinterpret_cast<std::uintptr_t>(device);
-        const auto found = hid_vidpid.find(key);
+        const std::unordered_map<std::uintptr_t, uint32_t>::iterator found = hid_vidpid.find(key);
         if(found != hid_vidpid.end())
         {
             *vid = static_cast<uint16_t>(found->second >> 16);
@@ -482,16 +521,46 @@ public:
         {
             const RAWMOUSE& ms = raw->data.mouse;
             const USHORT f = ms.usButtonFlags;
-            if(f & RI_MOUSE_LEFT_BUTTON_DOWN)   PushEdge(PackId(ReactiveSourceKind::Mouse, 1), true, vid, pid);
-            if(f & RI_MOUSE_LEFT_BUTTON_UP)     PushEdge(PackId(ReactiveSourceKind::Mouse, 1), false, vid, pid);
-            if(f & RI_MOUSE_RIGHT_BUTTON_DOWN)  PushEdge(PackId(ReactiveSourceKind::Mouse, 2), true, vid, pid);
-            if(f & RI_MOUSE_RIGHT_BUTTON_UP)    PushEdge(PackId(ReactiveSourceKind::Mouse, 2), false, vid, pid);
-            if(f & RI_MOUSE_MIDDLE_BUTTON_DOWN) PushEdge(PackId(ReactiveSourceKind::Mouse, 3), true, vid, pid);
-            if(f & RI_MOUSE_MIDDLE_BUTTON_UP)   PushEdge(PackId(ReactiveSourceKind::Mouse, 3), false, vid, pid);
-            if(f & RI_MOUSE_BUTTON_4_DOWN)      PushEdge(PackId(ReactiveSourceKind::Mouse, 4), true, vid, pid);
-            if(f & RI_MOUSE_BUTTON_4_UP)        PushEdge(PackId(ReactiveSourceKind::Mouse, 4), false, vid, pid);
-            if(f & RI_MOUSE_BUTTON_5_DOWN)      PushEdge(PackId(ReactiveSourceKind::Mouse, 5), true, vid, pid);
-            if(f & RI_MOUSE_BUTTON_5_UP)        PushEdge(PackId(ReactiveSourceKind::Mouse, 5), false, vid, pid);
+            if(f & RI_MOUSE_LEFT_BUTTON_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 1), true, vid, pid);
+            }
+            if(f & RI_MOUSE_LEFT_BUTTON_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 1), false, vid, pid);
+            }
+            if(f & RI_MOUSE_RIGHT_BUTTON_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 2), true, vid, pid);
+            }
+            if(f & RI_MOUSE_RIGHT_BUTTON_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 2), false, vid, pid);
+            }
+            if(f & RI_MOUSE_MIDDLE_BUTTON_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 3), true, vid, pid);
+            }
+            if(f & RI_MOUSE_MIDDLE_BUTTON_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 3), false, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_4_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 4), true, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_4_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 4), false, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_5_DOWN)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 5), true, vid, pid);
+            }
+            if(f & RI_MOUSE_BUTTON_5_UP)
+            {
+                PushEdge(PackId(ReactiveSourceKind::Mouse, 5), false, vid, pid);
+            }
         }
     }
 
@@ -586,20 +655,24 @@ public:
     void PushEdge(uint32_t packed, bool down_now, uint16_t vid = 0, uint16_t pid = 0)
     {
         QMutexLocker lock(&mutex);
-        if(!running.load())
+        if(!running.load() || !WantsKind(wanted_kinds, UnpackKind(packed)))
         {
             return;
         }
-#ifdef _WIN32
+        if(in_password_field.load() && UnpackKind(packed) == ReactiveSourceKind::Keyboard)
+        {
+            return;
+        }
+        /* One press reported by two devices at once (a keyboard and its remapper): keep one. */
         if(down_now && UnpackKind(packed) == ReactiveSourceKind::Keyboard)
         {
             const uint32_t vk = UnpackVk(packed);
-            const unsigned long long now_ms = GetTickCount64();
+            const unsigned long long now_ms = NowMs();
             const unsigned long long prev_ms = last_press_ms.load();
             const uint32_t prev_vk = last_press_vk.load();
             const uint32_t prev_id = last_press_vidpid.load();
             const uint32_t id = (static_cast<uint32_t>(vid) << 16) | pid;
-            if(prev_ms != 0 && now_ms >= prev_ms && (now_ms - prev_ms) < 80ull &&
+            if(prev_ms != 0 && now_ms >= prev_ms && (now_ms - prev_ms) < kDuplicatePressMs &&
                prev_vk == vk && prev_id != 0 && id != prev_id)
             {
                 return;
@@ -608,7 +681,6 @@ public:
             last_press_vk.store(vk);
             last_press_vidpid.store(id);
         }
-#endif
         const uint64_t source = MakeSourceKey(packed, vid, pid);
         const bool was_down = down.find(source) != down.end();
         if(down_now && was_down)
@@ -627,14 +699,45 @@ public:
         {
             down.erase(source);
         }
+        AppendEdgeLocked(EdgeSlot{packed, down_now, vid, pid});
+    }
+
+    void AppendEdgeLocked(const EdgeSlot& edge)
+    {
         if(edge_count == kEdgeCap)
         {
             edge_head = (edge_head + 1) % kEdgeCap;
             edge_count -= 1;
         }
         const int idx = (edge_head + edge_count) % kEdgeCap;
-        edges[static_cast<size_t>(idx)] = EdgeSlot{packed, down_now, vid, pid};
+        edges[static_cast<size_t>(idx)] = edge;
         edge_count += 1;
+    }
+
+    /* Entering a password field releases every held key, so nothing stays lit and the
+       duplicate filter forgets the last key. */
+    void SetInPasswordField(bool in_field)
+    {
+        if(in_password_field.exchange(in_field) == in_field || !in_field)
+        {
+            return;
+        }
+        QMutexLocker lock(&mutex);
+        for(std::unordered_map<uint64_t, DownKey>::iterator it = down.begin(); it != down.end();)
+        {
+            if(UnpackKind(it->second.packed) == ReactiveSourceKind::Keyboard)
+            {
+                AppendEdgeLocked(EdgeSlot{it->second.packed, false, it->second.vid, it->second.pid});
+                it = down.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        last_press_ms.store(0);
+        last_press_vk.store(0);
+        last_press_vidpid.store(0);
     }
 
     void WipeLocked()
@@ -647,11 +750,12 @@ public:
         edge_frame_valid = false;
         down.clear();
         samples.clear();
-#ifdef _WIN32
-        hid_vidpid.clear();
+        resolved.clear();
         last_press_ms.store(0);
         last_press_vk.store(0);
         last_press_vidpid.store(0);
+#ifdef _WIN32
+        hid_vidpid.clear();
         pad_buttons.fill(0);
         pad_lt.fill(false);
         pad_rt.fill(false);
@@ -726,6 +830,26 @@ public:
         {
             return false;
         }
+        const uint64_t cache_key = (uint64_t)packed | ((uint64_t)vid << 32) | ((uint64_t)pid << 48);
+        const std::unordered_map<uint64_t, ResolvedHit>::iterator cached = resolved.find(cache_key);
+        if(cached != resolved.end())
+        {
+            *out = cached->second.hit;
+            return cached->second.found;
+        }
+        if(resolved.size() >= 4096)
+        {
+            resolved.clear(); /* many devices / keys over a long session: start again */
+        }
+        ResolvedHit entry{};
+        entry.found = ResolvePackedByName(packed, vid, pid, &entry.hit);
+        resolved.emplace(cache_key, entry);
+        *out = entry.hit;
+        return entry.found;
+    }
+
+    bool ResolvePackedByName(uint32_t packed, uint16_t vid, uint16_t pid, OriginHit* out) const
+    {
         const ReactiveSourceKind kind = UnpackKind(packed);
         const uint32_t payload = UnpackPayload(packed);
         const ReactiveLedSample* hit = nullptr;
@@ -887,7 +1011,7 @@ public:
         const auto pick = [](const std::map<std::uintptr_t, int>& counts) -> std::uintptr_t {
             std::uintptr_t best = 0;
             int best_n = 0;
-            for(const auto& item : counts)
+            for(const std::pair<const std::uintptr_t, int>& item : counts)
             {
                 if(item.second > best_n)
                 {
@@ -1017,6 +1141,35 @@ ReactiveInputManager::~ReactiveInputManager()
     impl_ = nullptr;
 }
 
+void ReactiveInputManager::setWantedKinds(bool keyboard, bool mouse, bool gamepad)
+{
+    const unsigned wanted = (keyboard ? KindBit(ReactiveSourceKind::Keyboard) : 0u) |
+                            (mouse ? KindBit(ReactiveSourceKind::Mouse) : 0u) |
+                            (gamepad ? KindBit(ReactiveSourceKind::Gamepad) : 0u);
+    if(wanted_kinds_.exchange(wanted) == wanted)
+    {
+        return;
+    }
+    if(isRunning())
+    {
+        stop();
+        start();
+    }
+}
+
+void ReactiveInputManager::setInputAllowed(bool allowed)
+{
+    if(input_allowed_.exchange(allowed) == allowed)
+    {
+        return;
+    }
+    if(!allowed)
+    {
+        stop();
+    }
+    emit inputAllowedChanged(allowed);
+}
+
 bool ReactiveInputManager::isRunning() const
 {
     return impl_ && impl_->running.load();
@@ -1024,10 +1177,12 @@ bool ReactiveInputManager::isRunning() const
 
 void ReactiveInputManager::start()
 {
-    if(!impl_ || impl_->running.load())
+    if(!impl_ || impl_->running.load() || !input_allowed_.load() || wanted_kinds_.load() == 0)
     {
         return;
     }
+    const unsigned wanted = wanted_kinds_.load();
+    impl_->wanted_kinds = wanted;
 #ifdef _WIN32
     if(!impl_->sink)
     {
@@ -1038,21 +1193,31 @@ void ReactiveInputManager::start()
     {
         impl_->watcher = new Impl::Watcher(impl_);
     }
-    RAWINPUTDEVICE rid[3]{};
-    rid[0].usUsagePage = 0x01;
-    rid[0].usUsage     = 0x06;
-    rid[0].dwFlags     = RIDEV_INPUTSINK;
-    rid[0].hwndTarget  = reinterpret_cast<HWND>(impl_->sink->winId());
-    rid[1].usUsagePage = 0x01;
-    rid[1].usUsage     = 0x02;
-    rid[1].dwFlags     = RIDEV_INPUTSINK;
-    rid[1].hwndTarget  = rid[0].hwndTarget;
-    rid[2].usUsagePage = 0x01;
-    rid[2].usUsage     = 0x07;
-    rid[2].dwFlags     = RIDEV_INPUTSINK;
-    rid[2].hwndTarget  = rid[0].hwndTarget;
-    if(!RegisterRawInputDevices(rid, 3, sizeof(RAWINPUTDEVICE)))
+    /* Ask Windows only for the kinds a playing Reactive effect listens to.
+       Gamepads are polled (XInput), never registered. */
+    impl_->raw_registered = 0;
+    const HWND target = reinterpret_cast<HWND>(impl_->sink->winId());
+    auto add_usage = [&](USHORT usage) {
+        RAWINPUTDEVICE& d = impl_->raw_devices[impl_->raw_registered++];
+        d = RAWINPUTDEVICE{};
+        d.usUsagePage = 0x01;
+        d.usUsage     = usage;
+        d.dwFlags     = RIDEV_INPUTSINK;
+        d.hwndTarget  = target;
+    };
+    if(WantsKind(wanted, ReactiveSourceKind::Keyboard))
     {
+        add_usage(0x06);
+        add_usage(0x07);
+    }
+    if(WantsKind(wanted, ReactiveSourceKind::Mouse))
+    {
+        add_usage(0x02);
+    }
+    if(impl_->raw_registered > 0
+       && !RegisterRawInputDevices(impl_->raw_devices, (UINT)impl_->raw_registered, sizeof(RAWINPUTDEVICE)))
+    {
+        impl_->raw_registered = 0;
         delete impl_->watcher;
         impl_->watcher = nullptr;
         return;
@@ -1063,6 +1228,21 @@ void ReactiveInputManager::start()
         impl_->WipeLocked();
         impl_->running.store(true);
     }
+    if(WantsKind(wanted, ReactiveSourceKind::Keyboard))
+    {
+        Impl* watched = impl_;
+        impl_->password_watch.Start([watched](bool in_field) { watched->SetInPasswordField(in_field); });
+    }
+#ifdef __linux__
+    Impl* impl = impl_;
+    impl_->linux_input.Start(
+        [impl](const ReactiveLinuxInput::Edge& edge) {
+            impl->PushEdge(PackId(edge.kind, edge.payload, edge.pad), edge.down, edge.vid, edge.pid);
+        },
+        WantsKind(wanted, ReactiveSourceKind::Keyboard),
+        WantsKind(wanted, ReactiveSourceKind::Mouse),
+        WantsKind(wanted, ReactiveSourceKind::Gamepad));
+#endif
 }
 
 void ReactiveInputManager::stop()
@@ -1072,21 +1252,19 @@ void ReactiveInputManager::stop()
         return;
     }
     impl_->running.store(false);
+    impl_->password_watch.Stop();
+    impl_->in_password_field.store(false);
 #ifdef _WIN32
-    RAWINPUTDEVICE rid[3]{};
-    rid[0].usUsagePage = 0x01;
-    rid[0].usUsage     = 0x06;
-    rid[0].dwFlags     = RIDEV_REMOVE;
-    rid[0].hwndTarget  = nullptr;
-    rid[1].usUsagePage = 0x01;
-    rid[1].usUsage     = 0x02;
-    rid[1].dwFlags     = RIDEV_REMOVE;
-    rid[1].hwndTarget  = nullptr;
-    rid[2].usUsagePage = 0x01;
-    rid[2].usUsage     = 0x07;
-    rid[2].dwFlags     = RIDEV_REMOVE;
-    rid[2].hwndTarget  = nullptr;
-    RegisterRawInputDevices(rid, 3, sizeof(RAWINPUTDEVICE));
+    for(int i = 0; i < impl_->raw_registered; ++i)
+    {
+        impl_->raw_devices[i].dwFlags    = RIDEV_REMOVE;
+        impl_->raw_devices[i].hwndTarget = nullptr;
+    }
+    if(impl_->raw_registered > 0)
+    {
+        RegisterRawInputDevices(impl_->raw_devices, (UINT)impl_->raw_registered, sizeof(RAWINPUTDEVICE));
+    }
+    impl_->raw_registered = 0;
     delete impl_->watcher;
     impl_->watcher = nullptr;
     if(impl_->xinput_dll)
@@ -1095,6 +1273,8 @@ void ReactiveInputManager::stop()
         FreeLibrary(impl_->xinput_dll);
         impl_->xinput_dll = nullptr;
     }
+#elif defined(__linux__)
+    impl_->linux_input.Stop();
 #endif
     QMutexLocker lock(&impl_->mutex);
     impl_->WipeLocked();
@@ -1108,6 +1288,7 @@ void ReactiveInputManager::SetLayoutSnapshot(std::vector<ReactiveLedSample> samp
     }
     QMutexLocker lock(&impl_->mutex);
     impl_->samples = std::move(samples);
+    impl_->resolved.clear();
 }
 
 void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
@@ -1119,7 +1300,7 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
         return;
     }
 #ifdef _WIN32
-    if(impl_->running.load())
+    if(impl_->running.load() && WantsKind(impl_->wanted_kinds, ReactiveSourceKind::Gamepad))
     {
         impl_->PollXInput();
     }
@@ -1150,28 +1331,20 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
             ev.source_key = MakeSourceKey(slot.packed, slot.vid, slot.pid);
             impl_->edge_frame.push_back(ev);
         }
+        /* Forget the raw presses as soon as they are turned into wave positions. */
+        impl_->edges.fill(EdgeSlot{});
         impl_->edge_head = 0;
         impl_->edge_count = 0;
+        if(NowMs() - impl_->last_press_ms.load() >= kDuplicatePressMs)
+        {
+            impl_->last_press_ms.store(0);
+            impl_->last_press_vk.store(0);
+            impl_->last_press_vidpid.store(0);
+        }
         impl_->edge_frame_key = frame_key;
         impl_->edge_frame_valid = true;
     }
     out_edges = impl_->edge_frame;
-}
-
-void ReactiveInputManager::DrainOriginEdges(std::vector<ReactiveOriginEvent>& out_edges)
-{
-    if(!impl_)
-    {
-        out_edges.clear();
-        return;
-    }
-    std::uint64_t key = 0;
-    {
-        QMutexLocker lock(&impl_->mutex);
-        key = ++impl_->edge_frame_key;
-        impl_->edge_frame_valid = false;
-    }
-    CopyOriginEdgesForFrame(key, out_edges);
 }
 
 void ReactiveInputManager::CopyHeldOrigins(std::vector<ReactiveHeldOrigin>& out_held)
@@ -1187,7 +1360,7 @@ void ReactiveInputManager::CopyHeldOrigins(std::vector<ReactiveHeldOrigin>& out_
         return;
     }
     out_held.reserve(impl_->down.size());
-    for(const auto& item : impl_->down)
+    for(const std::pair<const uint64_t, DownKey>& item : impl_->down)
     {
         const DownKey& key = item.second;
         OriginHit hit{};

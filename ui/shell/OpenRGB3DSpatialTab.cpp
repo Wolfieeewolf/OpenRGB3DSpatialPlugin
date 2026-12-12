@@ -1,7 +1,11 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "ViewportOverlay.h"
+#include "DeviceLedSender.h"
 #include "AudioInputPanel.h"
+#include "ReactiveInputManager.h"
+#include "ScreenCaptureManager.h"
 #include "ControllerDisplayUtils.h"
 #include "EffectControlsHostPanel.h"
 #include "EffectGlobalSettingsPanel.h"
@@ -23,6 +27,13 @@
 #include "PluginSettingsPaths.h"
 #include "SpatialControllerCardList.h"
 #include "ui_OpenRGB3DSpatialTab.h"
+#include "PluginTheme.h"
+#include "PluginCard.h"
+#include "EffectPlacementSection.h"
+#include <QCursor>
+#include "EffectLibraryPicker.h"
+#include <QGuiApplication>
+#include <QScreen>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -69,6 +80,11 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QDesktopServices>
+#include <QTabBar>
+#include "PluginTabBar.h"
+#include "Gizmo3D.h"
+#include <QFormLayout>
+#include "PluginCardSection.h"
 #include <QTimer>
 #include <QUrl>
 
@@ -92,11 +108,9 @@
 #include "Zone3D.h"
 #include "TooltipProxy.h"
 
-namespace
-{
-constexpr const char* kContentPackCategories[] = {"Volume", "Audio", "Media", "Shader Field"};
+static constexpr const char* kContentPackCategories[] = {"Volume", "Audio", "Media", "Shader Field"};
 
-void EnsureContentPackCategories(std::map<std::string, std::vector<EffectRegistration3D>>& categorized)
+static void EnsureContentPackCategories(std::map<std::string, std::vector<EffectRegistration3D>>& categorized)
 {
     for(const char* name : kContentPackCategories)
     {
@@ -104,7 +118,7 @@ void EnsureContentPackCategories(std::map<std::string, std::vector<EffectRegistr
     }
 }
 
-bool IsContentPackCategory(const QString& category)
+static bool IsContentPackCategory(const QString& category)
 {
     for(const char* name : kContentPackCategories)
     {
@@ -116,7 +130,7 @@ bool IsContentPackCategory(const QString& category)
     return false;
 }
 
-void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, QString& out_ui)
+static void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, QString& out_ui)
 {
     if(!item)
     {
@@ -131,6 +145,55 @@ void ResolveEffectLibraryItem(QListWidgetItem* item, QString& out_class, QString
         out_ui = item->text();
     }
 }
+
+/* The card look everywhere (Documentation/UI-Cards.md): titled boxes in the side columns become
+   tiles, the Setup tabs get the flat tab bar, and captions / help text follow the card rules.
+   Safe to run again; panels that build boxes later are picked up the next time. */
+void OpenRGB3DSpatialTab::ApplyCardStyle()
+{
+    if(!ui)
+    {
+        return;
+    }
+    if(ui->settingsTabs)
+    {
+        PluginTabWidgetAccess::Adopt(ui->settingsTabs);
+        PluginUiFitStackToCurrent(ui->settingsTabs);
+        /* Each page is one big titled box in a scroll area: the tab already names it. */
+        for(QScrollArea* scroll : ui->settingsTabs->findChildren<QScrollArea*>())
+        {
+            if(QGroupBox* page = qobject_cast<QGroupBox*>(scroll->widget()))
+            {
+                if(!page->isCheckable())
+                {
+                    page->setTitle(QString());
+                    page->setFlat(true);
+                }
+            }
+        }
+    }
+    for(QWidget* root : {static_cast<QWidget*>(ui->leftModeTabs), static_cast<QWidget*>(ui->settingsTabs)})
+    {
+        if(root)
+        {
+            PluginCardSection::TileGroupBoxes(root);
+            PluginCardSection::TidyPanel(root);
+        }
+    }
+    if(!card_style_timer_)
+    {
+        /* Setup panels swap their editors (scene object, Object Creator): tidy what appears. */
+        card_style_timer_ = new QTimer(this);
+        card_style_timer_->setInterval(1000);
+        connect(card_style_timer_, &QTimer::timeout, this, [this]() {
+            if(isVisible() && ui && ui->settingsTabs && ui->settingsTabs->isVisible())
+            {
+                PluginCardSection::TileGroupBoxes(ui->settingsTabs);
+                PluginCardSection::TidyPanel(ui->settingsTabs);
+            }
+        });
+        card_style_timer_->start();
+    }
 }
 
 OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget *parent) :
@@ -148,11 +211,13 @@ OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget 
     setStyle(new SpatialTooltipProxy(base_style));
 
     bindUiPanels();
+    BuildWizardSettingsTab();
+    ApplyCardStyle();
     PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
     LoadDefaultLedSpacingFromSettings();
     LoadDevices();
 
-    QTimer::singleShot(0, this, [this]() { RunDeferredStartupTasks(); });
+    QTimer::singleShot(0, this, [this]() { RunDeferredStartupTasks(); ApplyCardStyle(); });
 
     effect_timer = new QTimer(this);
     /* PreciseTimer so FPS 30–120 actually ticks; CoarseTimer coalesces (~15 ms) and feels stuck. */
@@ -173,10 +238,29 @@ void OpenRGB3DSpatialTab::RunDeferredStartupTasks()
     RefreshDisplayPlaneDetails();
     UpdateEffectZoneCombo();
     UpdateEffectOriginCombo();
+
+    /* A device hidden / unhidden in OpenRGB (reported by its update callback on any thread):
+       refresh the plugin's device list on the window thread. */
+    QPointer<OpenRGB3DSpatialTab> self(this);
+    DeviceLedSender::SetDeviceListChangedHandler([self]() {
+        QMetaObject::invokeMethod(qApp, [self]() {
+            if(self)
+            {
+                self->UpdateAvailableControllersList();
+            }
+        }, Qt::QueuedConnection);
+    });
+
+    /* Action / trigger / Movie Sync frames light Emitter + relay receivers too. */
+    Action::SetPostPaintHook([this](std::unordered_set<RGBControllerInterface*>& touched) {
+        ApplyRoomRelayReceivers(&touched);
+    });
 }
 
 OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
 {
+    DeviceLedSender::SetDeviceListChangedHandler({});
+    Action::SetPostPaintHook({});
     if(AudioInputManager* audio = AudioInputManager::instance())
     {
         audio->stop();
@@ -188,7 +272,9 @@ OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
         effect_timer->stop();
     }
     effect_running = false;
+    DeviceLedSender::Shutdown();
     SyncScreenCaptureSession();
+    ScreenCaptureManager::Instance().SetScreenShareTokenSaver(nullptr);
     SyncReactiveInputSession();
 
     SavePluginUiSettings();
@@ -208,6 +294,11 @@ OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
 void OpenRGB3DSpatialTab::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if(!setup_wizard_offer_checked_ && deferred_startup_done_)
+    {
+        setup_wizard_offer_checked_ = true;
+        QTimer::singleShot(0, this, [this]() { MaybeOfferSetupWizard(); });
+    }
     if(viewport)
     {
         viewport->SetViewportPaintingEnabled(true);
@@ -264,9 +355,21 @@ bool OpenRGB3DSpatialTab::GetActionRoomWorldBounds(Action::ApplySpatialContext* 
     out->max_y = world_bounds.max_y;
     out->min_z = world_bounds.min_z;
     out->max_z = world_bounds.max_z;
+    /* Same room the effect stack samples; with no effect layer the anchor is the room
+       centre (REF_MODE_ROOM_CENTER). */
+    out->has_room_grid = true;
+    out->grid_min_x = world_bounds.min_x;
+    out->grid_max_x = world_bounds.max_x;
+    out->grid_min_y = world_bounds.min_y;
+    out->grid_max_y = world_bounds.max_y;
+    out->grid_min_z = world_bounds.min_z;
+    out->grid_max_z = world_bounds.max_z;
+    out->anchor_x = 0.5f * (world_bounds.min_x + world_bounds.max_x);
+    out->anchor_y = 0.5f * (world_bounds.min_y + world_bounds.max_y);
+    out->anchor_z = 0.5f * (world_bounds.min_z + world_bounds.max_z);
     out->reference_points.clear();
     out->reference_points.reserve(reference_points.size());
-    for(const auto& rp : reference_points)
+    for(const std::unique_ptr<VirtualReferencePoint3D>& rp : reference_points)
     {
         if(!rp)
         {
@@ -414,9 +517,20 @@ void OpenRGB3DSpatialTab::ApplyActionPreviewFrame(const Action::Pack& pack,
         spatial.max_y = origin.y + he.hh;
         spatial.min_z = origin.z - he.hd;
         spatial.max_z = origin.z + he.hd;
+        // Field clips sample the layer's real grid around its Spatial Anchor, like the effect.
+        spatial.has_room_grid = true;
+        spatial.grid_min_x = sample_grid->min_x;
+        spatial.grid_max_x = sample_grid->max_x;
+        spatial.grid_min_y = sample_grid->min_y;
+        spatial.grid_max_y = sample_grid->max_y;
+        spatial.grid_min_z = sample_grid->min_z;
+        spatial.grid_max_z = sample_grid->max_z;
+        spatial.anchor_x = origin.x;
+        spatial.anchor_y = origin.y;
+        spatial.anchor_z = origin.z;
         // Still publish scene refs so Action origin_ref resolves in Movie Sync preview.
         spatial.reference_points.clear();
-        for(const auto& rp : reference_points)
+        for(const std::unique_ptr<VirtualReferencePoint3D>& rp : reference_points)
         {
             if(!rp)
             {
@@ -433,12 +547,25 @@ void OpenRGB3DSpatialTab::ApplyActionPreviewFrame(const Action::Pack& pack,
         spatial_ptr = &spatial;
     }
 
+    /* Room-grid overlay: RoomBox field clips export the GPU field they painted with. */
+    /* Real light reads the LEDs' own colours in the viewport: skip the field export. */
+    const bool want_overlay = viewport && viewport->GetShowRoomGridOverlay()
+        && viewport->GetRoomGridOverlayMode() != LEDViewport3D::OverlayRealLight;
+    std::vector<GpuRoomGridOverlayLayer> action_layers;
     Action::ApplyPackFrame(pack, local_ms, resource_manager->GetRGBControllers(), &controller_transforms,
-                               force_hw_update, zone_manager.get(), spatial_ptr);
+                               force_hw_update, zone_manager.get(), spatial_ptr,
+                               want_overlay ? &action_layers : nullptr);
 
-    if(viewport && viewport->GetShowRoomGridOverlay())
+    if(want_overlay)
     {
-        viewport->ClearGpuRoomGridOverlayLayers();
+        if(action_layers.empty())
+        {
+            viewport->ClearGpuRoomGridOverlayLayers();
+        }
+        else
+        {
+            viewport->SetGpuRoomGridOverlayLayers(std::move(action_layers));
+        }
     }
     if(viewport)
     {
@@ -468,11 +595,30 @@ void OpenRGB3DSpatialTab::InitLedViewport()
     viewport->SetSceneProps(&scene_props_);
     viewport->SetGridScaleMM(grid_scale_mm);
     viewport->SetRoomDimensions(manual_room_width, manual_room_depth, manual_room_height, true);
+    if(!viewport_overlay_)
+    {
+        viewport_overlay_ = new ViewportOverlay(viewport);
+    }
     viewport->SetScreenPreviewTickCallback({});
     viewport->ResetCameraToDefault();
 
     connect(viewport, &LEDViewport3D::ControllerSelected, this, &OpenRGB3DSpatialTab::viewportControllerSelected);
     connect(viewport, &LEDViewport3D::ControllerPositionChanged, this, &OpenRGB3DSpatialTab::controllerPositionChanged);
+    connect(viewport, &LEDViewport3D::GizmoDragMoved, this, &OpenRGB3DSpatialTab::SyncTransformControlsFromViewport);
+    /* While our effects are stopped, show what OpenRGB or another plugin puts on the devices. */
+    QTimer* device_colours_timer = new QTimer(this);
+    device_colours_timer->setInterval(50);
+    connect(device_colours_timer, &QTimer::timeout, this, [this]() {
+        if(!DeviceLedSender::TakeLedsChanged() || effect_running || DeviceLedSender::IsPaused())
+        {
+            return;
+        }
+        if(viewport && viewport->isVisible())
+        {
+            viewport->UpdateColors();
+        }
+    });
+    device_colours_timer->start();
     connect(viewport, &LEDViewport3D::ControllerRotationChanged, this, &OpenRGB3DSpatialTab::controllerRotationChanged);
     connect(viewport, &LEDViewport3D::ControllerDeleteRequested, this, &OpenRGB3DSpatialTab::removeControllerFromViewport);
     connect(viewport, &LEDViewport3D::ReferencePointSelected, this, [this](int index) {
@@ -585,9 +731,124 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         ui->effectControlsHostPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
         ui->effectControlsHostPanel->setMinimumWidth(0);
     }
+    /* The selected layer's card: header, quick sliders, then its sections
+       (Documentation/UI-Cards.md). The panels below move into its body. */
+    if(ui->detailContentLayout && ui->effectGlobalSettingsPanel)
+    {
+        layer_card_ = new PluginCard(ui->detailContentWidget);
+        layer_card_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
+        layer_card_->setMinimumWidth(0);
+        const int at = std::max(0, ui->detailContentLayout->indexOf(ui->effectGlobalSettingsPanel));
+        ui->detailContentLayout->insertWidget(at, layer_card_);
+        /* Placement replaces the old "Effect global settings" box: the gizmo's numbers on top,
+           then that panel's zone / anchor / bounds / shape / room output rows, untitled. */
+        /* Zone and Spatial anchor: used by every effect and changed often, so they sit under the
+           quick sliders, always in view. */
+        QWidget* where_row = new QWidget(layer_card_);
+        QFormLayout* where_form = new QFormLayout(where_row);
+        where_form->setContentsMargins(0, 0, 0, 0);
+        where_form->setHorizontalSpacing(8);
+        where_form->setVerticalSpacing(4);
+        where_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        if(effectZoneLabel() && effectZoneCombo())
+        {
+            effectZoneLabel()->setText(tr("Zone"));
+            where_form->addRow(effectZoneLabel(), effectZoneCombo());
+        }
+        if(originLabel() && effectOriginCombo())
+        {
+            originLabel()->setText(tr("Anchor"));
+            where_form->addRow(originLabel(), effectOriginCombo());
+        }
+        for(QComboBox* combo : {effectZoneCombo(), effectOriginCombo()})
+        {
+            if(combo)
+            {
+                combo->setSizePolicy(QSizePolicy::Expanding, combo->sizePolicy().verticalPolicy());
+                combo->setMinimumWidth(0);
+                combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            }
+        }
+        layer_card_->body()->addWidget(where_row);
+
+        /* Tabs: one page of tiles at a time instead of folding sections. */
+        layer_tabs_ = new PluginTabBar(layer_card_);
+        layer_card_->body()->addWidget(layer_tabs_);
+        connect(layer_tabs_, &QTabBar::currentChanged, this, [this](int index) {
+            if(index >= 0)
+            {
+                layer_tab_choice_ = layer_tabs_->tabText(index);
+            }
+            ApplyLayerTab();
+        });
+        layer_content_ = new QWidget(layer_card_);
+        QVBoxLayout* content_layout = new QVBoxLayout(layer_content_);
+        content_layout->setContentsMargins(0, 0, 0, 0);
+        content_layout->setSpacing(6);
+        layer_card_->body()->addWidget(layer_content_);
+        placement_ = new EffectPlacementSection(layer_card_);
+        layer_card_->body()->addWidget(placement_);
+        /* The old "Effect global settings" rows (zone, spatial anchor, bounds, shape, room
+           output) get their own tile under the box, on the same tab. */
+        anchor_tile_ = new PluginCardSection(tr("Bounds and shape"), layer_card_);
+        anchor_tile_->setHeaderToolTip(tr("Which span the effect samples, the shape of its box, and room output."));
+        layer_card_->body()->addWidget(anchor_tile_);
+        ui->detailContentLayout->removeWidget(ui->effectGlobalSettingsPanel);
+        anchor_tile_->body()->addWidget(ui->effectGlobalSettingsPanel);
+        ui->effectGlobalSettingsPanel->setTitle(QString());
+        ui->effectGlobalSettingsPanel->setFlat(true);
+        connect(placement_, &EffectPlacementSection::boxEdited, this, &OpenRGB3DSpatialTab::PlacementBoxEdited);
+        connect(placement_, &EffectPlacementSection::fillRoomRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
+        connect(placement_, &PluginCardSection::resetRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
+        connect(placement_, &EffectPlacementSection::fitToZoneRequested, this, &OpenRGB3DSpatialTab::PlacementFitToZone);
+        connect(placement_, &EffectPlacementSection::placeBoxRequested, this, &OpenRGB3DSpatialTab::PlacementPlaceBox);
+        /* Move / Size / Turn and the 3D gizmo's move / scale / rotate are one choice. */
+        if(viewport)
+        {
+            connect(placement_, &EffectPlacementSection::toolChanged, this, [this](int tool) {
+                const int mode = tool == EffectPlacementSection::Size ? GIZMO_MODE_SCALE
+                               : tool == EffectPlacementSection::Turn ? GIZMO_MODE_ROTATE
+                                                                      : GIZMO_MODE_MOVE;
+                viewport->SetGizmoMode(mode);
+            });
+            connect(viewport, &LEDViewport3D::GizmoModeChanged, this, [this](int mode) {
+                if(mode == GIZMO_MODE_MOVE)        placement_->setTool(EffectPlacementSection::Move);
+                else if(mode == GIZMO_MODE_SCALE)  placement_->setTool(EffectPlacementSection::Size);
+                else if(mode == GIZMO_MODE_ROTATE) placement_->setTool(EffectPlacementSection::Turn);
+            });
+        }
+        for(QWidget* w : {static_cast<QWidget*>(ui->effectControlsHostPanel),
+                          static_cast<QWidget*>(ui->audioInputPanel)})
+        {
+            if(w)
+            {
+                const bool was_hidden = w->isHidden();
+                ui->detailContentLayout->removeWidget(w);
+                content_layout->addWidget(w);
+                w->setHidden(was_hidden);
+            }
+        }
+        layer_card_->hide();
+        /* Engine states (mod linked, capturing...) change on their own. */
+        QTimer* card_timer = new QTimer(this);
+        card_timer->setInterval(1000);
+        connect(card_timer, &QTimer::timeout, this, [this]() {
+            if(layer_card_ && layer_card_->isVisible())
+            {
+                RefreshLayerCard();
+                RefreshLayerTabs();
+                if(placement_ && placement_->isVisible() && viewport && !viewport->IsGizmoDragging())
+                {
+                    RefreshPlacement();
+                }
+            }
+        });
+        card_timer->start();
+    }
     if(ui->effectGlobalSettingsPanel)
     {
-        ui->effectGlobalSettingsPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+        /* Maximum: never take leftover height (that goes to detailContentSpacer). */
+        ui->effectGlobalSettingsPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
         ui->effectGlobalSettingsPanel->setMinimumWidth(0);
     }
     if(ui->settingsTabs)
@@ -602,11 +863,26 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     }
     if(ui->detailContentSpacer)
     {
-        ui->detailContentSpacer->changeSize(0, 0, QSizePolicy::Ignored, QSizePolicy::Minimum);
+        /* Expanding: the scroll area sizes its content to at least the viewport height;
+           this spacer must soak up the slack or the panels above stretch (Room output gap). */
+        ui->detailContentSpacer->changeSize(0, 0, QSizePolicy::Ignored, QSizePolicy::Expanding);
     }
 
     ui->effectLibraryPanel->bindTab(this);
     ui->effectStackPanel->bindTab(this);
+    /* The library is a popup opened from "Add layer", not a panel in the Run column. */
+    if(ui->runContentLayout)
+    {
+        ui->runContentLayout->removeWidget(ui->effectLibraryPanel);
+    }
+    ui->effectLibraryPanel->hide();
+    library_picker_ = new EffectLibraryPicker(ui->effectLibraryPanel->categoryCombo(),
+                                              ui->effectLibraryPanel->searchEdit(),
+                                              ui->effectLibraryPanel->gameCombo(),
+                                              ui->effectLibraryPanel->libraryList(),
+                                              this);
+    connect(library_picker_, &EffectLibraryPicker::addRequested, this,
+            &OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked);
     connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, this, &OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi);
     DisplayPlaneManager::instance()->SetEditCallback([this]() {
         SetLayoutDirty();
@@ -620,10 +896,27 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     // Equal stretch so Available Controllers is not squeezed under Controllers in Scene.
     ui->setupContentLayout->setStretch(0, 1);
     ui->setupContentLayout->setStretch(1, 1);
-    ui->middlePanelLayout->setStretch(0, 0);
-    ui->middlePanelLayout->setStretch(1, 1);
+    ui->middlePanelLayout->setStretch(0, 1);   /* the 3D view takes the column */
 
     const nlohmann::json startup_settings = GetPluginSettings();
+    if(ReactiveInputManager* reactive_input = ReactiveInputManager::instance())
+    {
+        reactive_input->setInputAllowed(startup_settings.value("ReactiveInputAllowed", true));
+        connect(reactive_input, &ReactiveInputManager::inputAllowedChanged, this, [this](bool allowed) {
+            nlohmann::json settings = GetPluginSettings();
+            settings["ReactiveInputAllowed"] = allowed;
+            SetPluginSettings(settings);
+            SyncReactiveInputSession();
+        });
+    }
+    /* Wayland: remembers which monitors the user shared, so the portal asks only once. */
+    ScreenCaptureManager::Instance().SetScreenShareRestoreToken(
+        startup_settings.value("ScreenShareRestoreToken", std::string()));
+    ScreenCaptureManager::Instance().SetScreenShareTokenSaver([this](const std::string& token) {
+        nlohmann::json settings = GetPluginSettings();
+        settings["ScreenShareRestoreToken"] = token;
+        SetPluginSettings(settings);
+    });
     try
     {
         if(startup_settings.contains("Ui") &&
@@ -726,6 +1019,10 @@ void OpenRGB3DSpatialTab::PopulateEffectLibraryCategories()
     effectCategoryCombo()->setCurrentIndex(0);
     UpdateEffectLibraryGameFilterVisibility();
     PopulateEffectLibrary();
+    if(library_picker_)
+    {
+        library_picker_->rebuildChips();
+    }
 }
 
 void OpenRGB3DSpatialTab::UpdateEffectLibraryGameFilterVisibility()
@@ -829,6 +1126,9 @@ bool OpenRGB3DSpatialTab::PrepareStackForPlayback()
 void OpenRGB3DSpatialTab::SetControllersToCustomMode(bool& has_valid_controller)
 {
     has_valid_controller = false;
+    /* OpenRGB is removing or rescanning devices: the scene may still hold a device it is about
+       to delete. Don't touch any; switch them once the scene has the new devices. */
+    const bool apply = !DeviceLedSender::IsPaused();
 
     for(unsigned int ctrl_idx = 0; ctrl_idx < controller_transforms.size(); ctrl_idx++)
     {
@@ -853,7 +1153,10 @@ void OpenRGB3DSpatialTab::SetControllersToCustomMode(bool& has_valid_controller)
 
             for(std::set<RGBControllerInterface*>::iterator it = controllers_to_set.begin(); it != controllers_to_set.end(); ++it)
             {
-                (*it)->SetCustomMode();
+                if(apply)
+                {
+                    (*it)->SetCustomMode();
+                }
                 has_valid_controller = true;
             }
             continue;
@@ -865,8 +1168,25 @@ void OpenRGB3DSpatialTab::SetControllersToCustomMode(bool& has_valid_controller)
             continue;
         }
 
-        controller->SetCustomMode();
+        if(apply)
+        {
+            controller->SetCustomMode();
+        }
         has_valid_controller = true;
+    }
+
+    if(!apply && has_valid_controller)
+    {
+        /* Queued behind the scene rebuild and DeviceLedSender::Resume(). During a full rescan
+           this still runs paused and does nothing; the devices re-attached when detection ends
+           get custom mode from TryAttachMissingLayoutControllers(). */
+        QMetaObject::invokeMethod(this, [this]() {
+            if(effect_running && !DeviceLedSender::IsPaused())
+            {
+                bool has_valid = false;
+                SetControllersToCustomMode(has_valid);
+            }
+        }, Qt::QueuedConnection);
     }
 }
 
@@ -888,39 +1208,41 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         category_data = effectCategoryCombo()->currentData();
     }
 
-    if(!category_data.isValid())
-    {
-        effectLibraryList()->blockSignals(restore_signals);
-        effectLibrarySelectionChanged(-1);
-        return;
-    }
-
-    QString selected_category = category_data.toString();
+    /* No category picked: "All". */
+    const QString selected_category = category_data.isValid() ? category_data.toString() : QString();
     QString search = effectLibrarySearch() ? effectLibrarySearch()->text().trimmed() : QString();
 
     std::map<std::string, std::vector<EffectRegistration3D>> categorized = EffectListManager3D::get()->GetCategorizedEffects();
     EnsureContentPackCategories(categorized);
-    std::map<std::string, std::vector<EffectRegistration3D>>::iterator cat_it =
-        categorized.find(selected_category.toStdString());
-    if(cat_it == categorized.end())
+    std::vector<std::string> shown_categories;
+    if(selected_category.isEmpty())
+    {
+        for(const auto& entry : categorized)
+        {
+            shown_categories.push_back(entry.first);
+        }
+    }
+    else if(categorized.count(selected_category.toStdString()) > 0)
+    {
+        shown_categories.push_back(selected_category.toStdString());
+    }
+    if(shown_categories.empty())
     {
         effectLibraryList()->blockSignals(restore_signals);
         effectLibrarySelectionChanged(-1);
         return;
     }
-
-    const std::vector<EffectRegistration3D>& effects = cat_it->second;
-    const bool content_pack_category = IsContentPackCategory(selected_category);
+    const bool content_pack_category = !selected_category.isEmpty() && IsContentPackCategory(selected_category);
 
     struct LibRow
     {
         QString text;
         QString class_name;
         QString category;
+        QString source; /* game label */
     };
     std::vector<LibRow> rows;
     const bool game_category = (selected_category.compare(QStringLiteral("Game"), Qt::CaseInsensitive) == 0);
-    const bool audio_category = (selected_category.compare(QStringLiteral("Audio"), Qt::CaseInsensitive) == 0);
 
     QString selected_game_id;
     if(game_category)
@@ -947,8 +1269,10 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         }
     }
 
-    for(const EffectRegistration3D& reg : effects)
+    for(const std::string& category_name : shown_categories)
+    for(const EffectRegistration3D& reg : categorized[category_name])
     {
+        const QString row_category = QString::fromStdString(category_name);
         if(game_category)
         {
             if(selected_game_id.isEmpty() || QString::fromStdString(reg.game_id) != selected_game_id)
@@ -966,12 +1290,14 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
                 }
             }
         }
-        else if(!search.isEmpty() && !QString::fromStdString(reg.ui_name).contains(search, Qt::CaseInsensitive))
+        else if(!search.isEmpty() && !QString::fromStdString(reg.ui_name).contains(search, Qt::CaseInsensitive)
+                && !QString::fromStdString(reg.game_label).contains(search, Qt::CaseInsensitive))
         {
             continue;
         }
 
-        rows.push_back({QString::fromStdString(reg.ui_name), QString::fromStdString(reg.class_name), selected_category});
+        rows.push_back({QString::fromStdString(reg.ui_name), QString::fromStdString(reg.class_name), row_category,
+                        QString::fromStdString(reg.game_label)});
     }
 
     std::sort(rows.begin(), rows.end(), [](const LibRow& a, const LibRow& b) {
@@ -981,13 +1307,13 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
     for(const LibRow& r : rows)
     {
         QListWidgetItem* item = new QListWidgetItem();
-        if(audio_category)
+        if(r.category.compare(QStringLiteral("Audio"), Qt::CaseInsensitive) == 0)
         {
             item->setToolTip(tr(
                 "Adds this audio-reactive effect as its own stack layer. "
                 "Use Audio Input below to start capture; set Low/High Hz in the effect settings."));
         }
-        else if(game_category)
+        else if(!r.source.isEmpty())
         {
             item->setToolTip(tr("Adds this game effect as its own stack layer. Configure it in the panel on the right."));
         }
@@ -998,33 +1324,9 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         item->setData(Qt::UserRole, r.class_name);
         item->setData(Qt::UserRole + 1, r.category);
         item->setData(Qt::UserRole + 2, r.text);
-
-        QFrame* card = new QFrame();
-        PluginUiApplyControllerCardChrome(card, false);
-        auto* row = new QHBoxLayout(card);
-        row->setContentsMargins(8, 6, 8, 6);
-        row->setSpacing(8);
-        auto* title = new QLabel(r.text, card);
-        title->setWordWrap(true);
-        auto* add_btn = new QToolButton(card);
-        add_btn->setText(QStringLiteral("+"));
-        add_btn->setToolTip(tr("Add to stack"));
-        add_btn->setAccessibleName(tr("Add %1 to stack").arg(r.text));
-        add_btn->setAutoRaise(false);
-        const QString class_name = r.class_name;
-        const QString ui_name = r.text;
-        connect(add_btn, &QToolButton::clicked, this,
-                [this, class_name, ui_name]()
-                {
-                    const bool unlock = effectLibraryUnlockVolumeOnAddCheck()
-                        && effectLibraryUnlockVolumeOnAddCheck()->isChecked();
-                    AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::NO_BLEND, nullptr, true, unlock);
-                });
-        row->addWidget(title, 1);
-        row->addWidget(add_btn, 0);
-        item->setSizeHint(card->sizeHint().expandedTo(QSize(0, 40)));
+        item->setData(Qt::UserRole + 3, r.source);
+        item->setText(r.text);
         effectLibraryList()->addItem(item);
-        effectLibraryList()->setItemWidget(item, card);
     }
 
     if(rows.empty() && content_pack_category)
@@ -1037,28 +1339,28 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
 
         QFrame* card = new QFrame();
         PluginUiApplyControllerCardChrome(card, false);
-        auto* col = new QVBoxLayout(card);
+        QVBoxLayout* col = new QVBoxLayout(card);
         col->setContentsMargins(8, 8, 8, 8);
         col->setSpacing(6);
-        auto* title = new QLabel(
+        QLabel* title = new QLabel(
             search.isEmpty()
                 ? tr("No %1 looks installed yet.").arg(selected_category)
                 : tr("No %1 looks match this search.").arg(selected_category),
             card);
         title->setWordWrap(true);
-        auto* body = new QLabel(
+        QLabel* body = new QLabel(
             tr("Copy the presets pack into AppData effects/, then restart OpenRGB."),
             card);
         body->setWordWrap(true);
         PluginUiApplyMutedSecondaryLabel(body);
 
-        auto* btn_row = new QHBoxLayout();
+        QHBoxLayout* btn_row = new QHBoxLayout();
         btn_row->setContentsMargins(0, 0, 0, 0);
         btn_row->setSpacing(8);
-        auto* open_presets = new QPushButton(tr("Open presets repo"), card);
+        QPushButton* open_presets = new QPushButton(tr("Open presets repo"), card);
         open_presets->setToolTip(tr("Open OpenRGB3DSpatialPresets on GitHub."));
         open_presets->setAccessibleName(tr("Open OpenRGB3DSpatialPresets repository"));
-        auto* open_folder = new QPushButton(tr("Open effects folder"), card);
+        QPushButton* open_folder = new QPushButton(tr("Open effects folder"), card);
         open_folder->setToolTip(tr("Open the plugin AppData effects folder."));
         open_folder->setAccessibleName(tr("Open plugin effects folder in file manager"));
         connect(open_presets, &QPushButton::clicked, this, []() {
@@ -1258,7 +1560,19 @@ void OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked(QListWidgetItem* item)
     }
     const bool unlock = effectLibraryUnlockVolumeOnAddCheck()
         && effectLibraryUnlockVolumeOnAddCheck()->isChecked();
+    if(library_picker_)
+    {
+        library_picker_->hide();
+    }
     AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::NO_BLEND, nullptr, true, unlock);
+}
+
+void OpenRGB3DSpatialTab::showEffectLibraryPicker(QWidget* anchor)
+{
+    if(library_picker_)
+    {
+        library_picker_->showAt(anchor);
+    }
 }
 
 void OpenRGB3DSpatialTab::SyncEffectLibraryUnlockVolumePreference()
@@ -1277,8 +1591,9 @@ void OpenRGB3DSpatialTab::SyncEffectLibraryUnlockVolumePreference()
             prefer_unlock = settings["effect_library_unlock_volume_on_add"].get<bool>();
         }
     }
-    catch(...)
+    catch(const std::exception& ex)
     {
+        LOG_WARNING("[3DSpatial] Could not read the 'unlock volume on add' setting: %s", ex.what());
     }
     QSignalBlocker blocker(effectLibraryUnlockVolumeOnAddCheck());
     effectLibraryUnlockVolumeOnAddCheck()->setChecked(prefer_unlock);
@@ -1304,7 +1619,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackRowSelectorVisibility()
     {
         return;
     }
-    const bool show_effect_row = effectConfigGroup()->isVisible();
+    const bool show_effect_row = false; /* the layer list picks the layer */
     if(effectStackRowLabel())
     {
         effectStackRowLabel()->setVisible(show_effect_row);
@@ -1390,25 +1705,12 @@ void OpenRGB3DSpatialTab::roomGuideLabelsToggled(bool enabled)
     SavePluginUiSettings();
 }
 
-void OpenRGB3DSpatialTab::frameSelectionInView()
-{
-    if(viewport)
-    {
-        viewport->FocusSelectionInView();
-    }
-}
-
-void OpenRGB3DSpatialTab::resetViewportCamera()
-{
-    if(viewport)
-    {
-        viewport->ResetCameraToDefault();
-    }
-}
-
 void OpenRGB3DSpatialTab::UpdateSelectionInfo()
 {
-    if(!viewport || !selectionInfoLabel()) return;
+    if(!viewport || !selectionInfoLabel())
+    {
+        return;
+    }
 
     const std::vector<int>& selected = viewport->GetSelectedControllers();
 
@@ -1462,8 +1764,14 @@ void OpenRGB3DSpatialTab::effectChanged(int index)
     if(class_name == QLatin1String("ScreenMirror"))
     {
         /* Ambilight Reach is always each display plane's centre — no Spatial Anchor. */
-        if(originLabel()) originLabel()->setVisible(false);
-        if(effectOriginCombo()) effectOriginCombo()->setVisible(false);
+        if(originLabel())
+        {
+            originLabel()->setVisible(false);
+        }
+        if(effectOriginCombo())
+        {
+            effectOriginCombo()->setVisible(false);
+        }
         if(EffectGlobalSettingsPanel* global_panel = effectGlobalSettingsPanel())
         {
             global_panel->setRoomOutputSectionVisible(false);
@@ -1471,8 +1779,14 @@ void OpenRGB3DSpatialTab::effectChanged(int index)
     }
     else
     {
-        if(originLabel()) originLabel()->setVisible(true);
-        if(effectOriginCombo()) effectOriginCombo()->setVisible(true);
+        if(originLabel())
+        {
+            originLabel()->setVisible(true);
+        }
+        if(effectOriginCombo())
+        {
+            effectOriginCombo()->setVisible(true);
+        }
         SyncStackRoomOutputPanel();
     }
 
@@ -1484,7 +1798,10 @@ void OpenRGB3DSpatialTab::effectChanged(int index)
 
 void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
 {
-    if(!effectOriginCombo()) return;
+    if(!effectOriginCombo())
+    {
+        return;
+    }
 
     QVariant desired_selection = effectOriginCombo()->currentData();
     bool restore_signals = effectOriginCombo()->blockSignals(true);
@@ -1498,7 +1815,10 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
     for(size_t i = 0; i < reference_points.size(); i++)
     {
         VirtualReferencePoint3D* ref_point = reference_points[i].get();
-        if(!ref_point) continue;
+        if(!ref_point)
+        {
+            continue;
+        }
 
         QString name = QString::fromStdString(ref_point->GetName());
         QString type = QString(VirtualReferencePoint3D::GetTypeName(ref_point->GetType()));
@@ -1646,6 +1966,7 @@ void OpenRGB3DSpatialTab::effectOriginChanged(int index)
                     EffectVolume3D volume =
                         EffectVolume3D::SeedUnlocked(*instance->effect, grid, current_row);
                     viewport->SelectEffectVolume(volume, grid);
+                    RefreshPlacement();
                     instance->saved_settings =
                         std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
                     if(current_effect_ui && current_effect_ui != instance->effect.get())
@@ -1724,7 +2045,10 @@ void OpenRGB3DSpatialTab::effectBoundsChanged(int index)
         }
     }
 
-    if(viewport) viewport->UpdateColors();
+    if(viewport)
+    {
+        viewport->UpdateColors();
+    }
 }
 
 void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
@@ -1802,23 +2126,27 @@ void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
                             std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
                     }
                     viewport->SelectEffectVolume(fresh_volume, grid);
+                    RefreshPlacement();
                 }
                 viewport->update();
             }
         }
     }
 
-    if(viewport) viewport->UpdateColors();
+    if(viewport)
+    {
+        viewport->UpdateColors();
+    }
 }
 
 nlohmann::json OpenRGB3DSpatialTab::GetPluginSettings() const
 {
-    if(!resource_manager) return nlohmann::json::object();
-    return resource_manager->GetSettings("3DSpatialPlugin");
+    return PluginSettingsPaths::ReadSettings(resource_manager);
 }
 
 void OpenRGB3DSpatialTab::OnProfileAboutToLoad()
 {
+    resume_playback_pending_ = false;
     if(effect_running)
     {
         stopEffectClicked();
@@ -1868,8 +2196,43 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
 
         LoadCustomControllers();
 
-        cached_profile_layout_ = profile_data["layout"];
-        LoadLayoutFromJSON(profile_data["layout"]);
+        /* Rooms: a profile names the room it uses and keeps a copy of its layout. The saved
+           room wins (so editing a room updates every profile using it); when the room is gone
+           (deleted, or the profile came from another PC) the profile uses its own copy. */
+        nlohmann::json layout = profile_data["layout"];
+        std::string room;
+        bool migrated_to_room = false;
+        if(profile_data.contains("room") && profile_data["room"].is_string())
+        {
+            room = profile_data["room"].get<std::string>();
+        }
+        if(!room.empty())
+        {
+            nlohmann::json saved;
+            if(ReadRoom(room, saved))
+            {
+                layout = saved;
+            }
+            else
+            {
+                LOG_INFO("[OpenRGB3DSpatialPlugin] Room \"%s\" not found; using the profile's own layout", room.c_str());
+                room.clear();
+            }
+        }
+        else if(ListRooms().empty())
+        {
+            /* First profile from before rooms: its layout becomes the default room. */
+            room = DefaultRoomName();
+            migrated_to_room = WriteRoom(room, layout);
+            if(!migrated_to_room)
+            {
+                room.clear();
+            }
+        }
+        current_room_ = room;
+
+        cached_profile_layout_ = layout;
+        LoadLayoutFromJSON(layout);
 
         if(!ApplyEffectProfileJson(profile_data["effects"]))
         {
@@ -1879,6 +2242,16 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
         }
 
         ClearLayoutDirty();
+        last_good_profile_payload_ = profile_data;
+        if(migrated_to_room)
+        {
+            /* The profile doesn't name the room yet: saving it makes the link. */
+            SetLayoutDirty();
+        }
+        emit roomsChanged();
+
+        /* After OpenRGB finishes loading: start now, or when devices attach. */
+        QTimer::singleShot(0, this, [this]() { TryResumeProfilePlayback(); });
     }
     catch(const std::exception& e)
     {
@@ -1894,26 +2267,37 @@ nlohmann::json OpenRGB3DSpatialTab::OnProfileSave()
         payload["profile_version"] = 1;
         payload["layout"] = BuildLayoutJson();
         payload["effects"] = BuildEffectProfileJson();
+        if(!current_room_.empty())
+        {
+            /* Version stays 1: older plugin builds ignore "room" and use the layout copy. */
+            payload["room"] = current_room_;
+            WriteRoom(current_room_, payload["layout"]);
+        }
         ClearLayoutDirty();
+        last_good_profile_payload_ = payload;
         return payload;
     }
     catch(const std::exception& e)
     {
+        /* OpenRGB stores whatever we return, so an empty object would erase the profile's
+           spatial data. Hand back the last good state instead. */
         LOG_ERROR("[OpenRGB3DSpatialPlugin] OnProfileSave failed: %s", e.what());
-        return nlohmann::json::object();
+        return last_good_profile_payload_.is_object() ? last_good_profile_payload_
+                                                      : nlohmann::json::object();
     }
 }
 
 void OpenRGB3DSpatialTab::SetPluginSettings(const nlohmann::json& settings)
 {
-    if(!resource_manager) return;
-    resource_manager->SetSettings("3DSpatialPlugin", settings);
-    resource_manager->SaveSettings();
+    PluginSettingsPaths::WriteSettings(resource_manager, settings);
 }
 
 void OpenRGB3DSpatialTab::PersistRoomGridOverlayToSettings()
 {
-    if(!viewport) return;
+    if(!viewport)
+    {
+        return;
+    }
     try
     {
         nlohmann::json settings = GetPluginSettings();
@@ -1921,6 +2305,9 @@ void OpenRGB3DSpatialTab::PersistRoomGridOverlayToSettings()
         settings["RoomGrid"]["Brightness"] = viewport->GetRoomGridBrightness();
         settings["RoomGrid"]["PointSize"] = viewport->GetRoomGridPointSize();
         settings["RoomGrid"]["Step"] = viewport->GetRoomGridStep();
+        settings["RoomGrid"]["Mode"] = viewport->GetRoomGridOverlayMode();
+        settings["RoomGrid"]["RealLightReachMm"] = viewport->GetRealLightReachMm();
+        settings["RoomGrid"]["RoomExposure"] = viewport->GetRoomExposure();
         SetPluginSettings(settings);
     }
     catch(const std::exception& e)
@@ -1956,7 +2343,7 @@ void OpenRGB3DSpatialTab::SetupStackRoomOutputPanel()
         return;
     }
 
-    auto* layout = new QVBoxLayout(host);
+    QVBoxLayout* layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     stack_room_output_panel_ = new EffectRoomOutputPanel(host);
     layout->addWidget(stack_room_output_panel_);
@@ -2101,7 +2488,10 @@ void OpenRGB3DSpatialTab::ApplyScenePositionAbsoluteMm(int axis, double value_mm
 
 void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
 {
-    if(!viewport) return;
+    if(!viewport)
+    {
+        return;
+    }
 
     const int scene_row = scene_controllers_.currentRow();
     if(scene_row >= 0 && scene_row < scene_controllers_.count() && scene_controllers_.hasUserRole(scene_row))
@@ -2114,9 +2504,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
             {
                 VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
                 Vector3D pos = ref_point->GetPosition();
-                if(axis == 0) pos.x = (float)value;
-                else if(axis == 1) pos.y = (float)value;
-                else pos.z = (float)value;
+                if(axis == 0)
+                {
+                    pos.x = (float)value;
+                }
+                else if(axis == 1)
+                {
+                    pos.y = (float)value;
+                }
+                else
+                {
+                    pos.z = (float)value;
+                }
                 ref_point->SetPosition(pos);
                 viewport->SelectReferencePoint(ref_idx);
                 viewport->UpdateGizmoPosition();
@@ -2135,9 +2534,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
                 if(plane)
                 {
                     Transform3D& t = plane->GetTransform();
-                    if(axis == 0) t.position.x = (float)value;
-                    else if(axis == 1) t.position.y = (float)value;
-                    else t.position.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.position.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.position.y = (float)value;
+                    }
+                    else
+                    {
+                        t.position.z = (float)value;
+                    }
                     current_display_plane_index = plane_index;
                     SyncDisplayPlaneControls(plane);
                     viewport->SelectDisplayPlane(plane_index);
@@ -2157,9 +2565,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
                 if(prop)
                 {
                     Transform3D& t = prop->GetTransform();
-                    if(axis == 0) t.position.x = (float)value;
-                    else if(axis == 1) t.position.y = (float)value;
-                    else t.position.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.position.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.position.y = (float)value;
+                    }
+                    else
+                    {
+                        t.position.z = (float)value;
+                    }
                     current_scene_prop_index_ = prop_index;
                     const int ref_index = prop->GetReferencePointIndex();
                     if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
@@ -2184,9 +2601,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         {
             VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
             Vector3D pos = ref_point->GetPosition();
-            if(axis == 0) pos.x = (float)value;
-            else if(axis == 1) pos.y = (float)value;
-            else pos.z = (float)value;
+            if(axis == 0)
+            {
+                pos.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                pos.y = (float)value;
+            }
+            else
+            {
+                pos.z = (float)value;
+            }
             ref_point->SetPosition(pos);
             viewport->SelectReferencePoint(ref_idx);
             viewport->UpdateGizmoPosition();
@@ -2203,15 +2629,27 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         ControllerTransform* transform = controller_transforms[transform_index].get();
         if(transform)
         {
-            if(axis == 0) transform->transform.position.x = (float)value;
-            else if(axis == 1) transform->transform.position.y = (float)value;
-            else transform->transform.position.z = (float)value;
+            if(axis == 0)
+            {
+                transform->transform.position.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                transform->transform.position.y = (float)value;
+            }
+            else
+            {
+                transform->transform.position.z = (float)value;
+            }
             ControllerLayout3D::MarkWorldPositionsDirty(transform);
             ControllerLayout3D::UpdateWorldPositions(transform);
             SyncControllerLinkedReferencePoint(transform_index);
         }
         viewport->NotifyControllerTransformChanged();
-        if(effect_running) RenderEffectStack();
+        if(effect_running)
+        {
+            RenderEffectStack();
+        }
         SetLayoutDirty();
         emit GridLayoutChanged();
         return;
@@ -2222,9 +2660,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         if(plane)
         {
             Transform3D& t = plane->GetTransform();
-            if(axis == 0) t.position.x = (float)value;
-            else if(axis == 1) t.position.y = (float)value;
-            else t.position.z = (float)value;
+            if(axis == 0)
+            {
+                t.position.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.position.y = (float)value;
+            }
+            else
+            {
+                t.position.z = (float)value;
+            }
             SyncDisplayPlaneControls(plane);
             viewport->SelectDisplayPlane(current_display_plane_index);
             viewport->NotifyDisplayPlaneChanged();
@@ -2239,9 +2686,18 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
         if(prop)
         {
             Transform3D& t = prop->GetTransform();
-            if(axis == 0) t.position.x = (float)value;
-            else if(axis == 1) t.position.y = (float)value;
-            else t.position.z = (float)value;
+            if(axis == 0)
+            {
+                t.position.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.position.y = (float)value;
+            }
+            else
+            {
+                t.position.z = (float)value;
+            }
             const int ref_index = prop->GetReferencePointIndex();
             if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
             {
@@ -2258,7 +2714,10 @@ void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)
 
 void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
 {
-    if(!viewport) return;
+    if(!viewport)
+    {
+        return;
+    }
 
     const int scene_row = scene_controllers_.currentRow();
     if(scene_row >= 0 && scene_row < scene_controllers_.count() && scene_controllers_.hasUserRole(scene_row))
@@ -2271,9 +2730,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
             {
                 VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
                 Rotation3D rot = ref_point->GetRotation();
-                if(axis == 0) rot.x = (float)value;
-                else if(axis == 1) rot.y = (float)value;
-                else rot.z = (float)value;
+                if(axis == 0)
+                {
+                    rot.x = (float)value;
+                }
+                else if(axis == 1)
+                {
+                    rot.y = (float)value;
+                }
+                else
+                {
+                    rot.z = (float)value;
+                }
                 ref_point->SetRotation(rot);
                 viewport->SelectReferencePoint(ref_idx);
                 viewport->UpdateGizmoPosition();
@@ -2292,9 +2760,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
                 if(plane)
                 {
                     Transform3D& t = plane->GetTransform();
-                    if(axis == 0) t.rotation.x = (float)value;
-                    else if(axis == 1) t.rotation.y = (float)value;
-                    else t.rotation.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.rotation.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.rotation.y = (float)value;
+                    }
+                    else
+                    {
+                        t.rotation.z = (float)value;
+                    }
                     current_display_plane_index = plane_index;
                     SyncDisplayPlaneControls(plane);
                     viewport->SelectDisplayPlane(plane_index);
@@ -2314,9 +2791,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
                 if(prop)
                 {
                     Transform3D& t = prop->GetTransform();
-                    if(axis == 0) t.rotation.x = (float)value;
-                    else if(axis == 1) t.rotation.y = (float)value;
-                    else t.rotation.z = (float)value;
+                    if(axis == 0)
+                    {
+                        t.rotation.x = (float)value;
+                    }
+                    else if(axis == 1)
+                    {
+                        t.rotation.y = (float)value;
+                    }
+                    else
+                    {
+                        t.rotation.z = (float)value;
+                    }
                     current_scene_prop_index_ = prop_index;
                     const int ref_index = prop->GetReferencePointIndex();
                     if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
@@ -2341,9 +2827,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         {
             VirtualReferencePoint3D* ref_point = reference_points[ref_idx].get();
             Rotation3D rot = ref_point->GetRotation();
-            if(axis == 0) rot.x = (float)value;
-            else if(axis == 1) rot.y = (float)value;
-            else rot.z = (float)value;
+            if(axis == 0)
+            {
+                rot.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                rot.y = (float)value;
+            }
+            else
+            {
+                rot.z = (float)value;
+            }
             ref_point->SetRotation(rot);
             viewport->SelectReferencePoint(ref_idx);
             viewport->UpdateGizmoPosition();
@@ -2360,15 +2855,27 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         ControllerTransform* transform = controller_transforms[transform_index].get();
         if(transform)
         {
-            if(axis == 0) transform->transform.rotation.x = (float)value;
-            else if(axis == 1) transform->transform.rotation.y = (float)value;
-            else transform->transform.rotation.z = (float)value;
+            if(axis == 0)
+            {
+                transform->transform.rotation.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                transform->transform.rotation.y = (float)value;
+            }
+            else
+            {
+                transform->transform.rotation.z = (float)value;
+            }
             ControllerLayout3D::MarkWorldPositionsDirty(transform);
             ControllerLayout3D::UpdateWorldPositions(transform);
             SyncControllerLinkedReferencePoint(transform_index);
         }
         viewport->NotifyControllerTransformChanged();
-        if(effect_running) RenderEffectStack();
+        if(effect_running)
+        {
+            RenderEffectStack();
+        }
         SetLayoutDirty();
         emit GridLayoutChanged();
         return;
@@ -2379,9 +2886,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         if(plane)
         {
             Transform3D& t = plane->GetTransform();
-            if(axis == 0) t.rotation.x = (float)value;
-            else if(axis == 1) t.rotation.y = (float)value;
-            else t.rotation.z = (float)value;
+            if(axis == 0)
+            {
+                t.rotation.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.rotation.y = (float)value;
+            }
+            else
+            {
+                t.rotation.z = (float)value;
+            }
             SyncDisplayPlaneControls(plane);
             viewport->SelectDisplayPlane(current_display_plane_index);
             viewport->NotifyDisplayPlaneChanged();
@@ -2396,9 +2912,18 @@ void OpenRGB3DSpatialTab::ApplyRotationComponent(int axis, double value)
         if(prop)
         {
             Transform3D& t = prop->GetTransform();
-            if(axis == 0) t.rotation.x = (float)value;
-            else if(axis == 1) t.rotation.y = (float)value;
-            else t.rotation.z = (float)value;
+            if(axis == 0)
+            {
+                t.rotation.x = (float)value;
+            }
+            else if(axis == 1)
+            {
+                t.rotation.y = (float)value;
+            }
+            else
+            {
+                t.rotation.z = (float)value;
+            }
             const int ref_index = prop->GetReferencePointIndex();
             if(ref_index >= 0 && ref_index < (int)reference_points.size() && reference_points[ref_index])
             {

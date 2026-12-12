@@ -1,8 +1,9 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialStripFieldEngine.h"
 #include "SpatialOffscreenGlPool.h"
 #include "FieldFullscreenQuad410.h"
+#include "SpatialVfxLib410.h"
 #include "GlslUniformArray.h"
 
 #include <QOpenGLContext>
@@ -13,12 +14,10 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
 
-const char* kStripVertexShader = FieldFullscreenQuad410::VertexShaderSource();
+static const char* kStripVertexShader = FieldFullscreenQuad410::VertexShaderSource();
 
-QString BuildStripFragmentShader(const QString& user_body)
+static QString BuildStripFragmentShader(const QString& user_body)
 {
     return QStringLiteral(
                "#version 410 core\n"
@@ -28,6 +27,7 @@ QString BuildStripFragmentShader(const QString& user_body)
            + QStringLiteral(
                "out vec4 frag_color;\n"
                "void stripMain(out vec4 out_color, in float s01);\n")
+           + SpatialVfxLib410::GlslSource()
            + user_body
            + QStringLiteral(
                "\nvoid main() {\n"
@@ -39,7 +39,6 @@ QString BuildStripFragmentShader(const QString& user_body)
                "}\n");
 }
 
-} // namespace
 
 SpatialStripFieldEngine::SpatialStripFieldEngine() = default;
 
@@ -314,4 +313,17 @@ float SpatialStripFieldEngine::sample01(float s01) const
 float SpatialStripFieldEngine::sampleKernelSigned(float s01) const
 {
     return sample01(s01) * 2.0f - 1.0f;
+}
+
+bool SpatialStripFieldEngine::copyStrip01(float* out, int n) const
+{
+    if(!out || n < 2 || strip_w_ < 2 || strip_r_.empty())
+    {
+        return false;
+    }
+    for(int i = 0; i < n; ++i)
+    {
+        out[i] = sample01((float)i / (float)(n - 1));
+    }
+    return true;
 }

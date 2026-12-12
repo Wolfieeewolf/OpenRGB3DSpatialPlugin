@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MovieSyncRuntime.h"
 #include "MovieSyncCatalog.h"
@@ -19,17 +19,11 @@ void CueRuntime::OnEffect(const std::string& effect_id, const std::string& edge,
         return;
     }
 
-    const CatalogEffect* meta = (catalog_) ? FindEffect(*catalog_, effect_id) : nullptr;
-    if(meta && meta->photosensitive && !allow_photosensitive_)
-    {
-        last_warning_ = "Blocked photosensitive effect '" + effect_id + "' (enable Allow photosensitive looks).";
-        LOG_WARNING("[3DSpatial] Movie Sync: %s", last_warning_.c_str());
-        return;
-    }
-
     const bool is_level = (edge == "level");
     if(!active)
     {
+        /* Releases are always honoured (even for a look that is now blocked), so a held strobe
+           can never get stuck on. */
         if(!is_level)
         {
             return;
@@ -43,6 +37,14 @@ void CueRuntime::OnEffect(const std::string& effect_id, const std::string& edge,
         {
             prepared_ = false;
         }
+        return;
+    }
+
+    const CatalogEffect* meta = (catalog_) ? FindEffect(*catalog_, effect_id) : nullptr;
+    if(meta && meta->photosensitive && !allow_photosensitive_)
+    {
+        last_warning_ = "Blocked photosensitive effect '" + effect_id + "' (enable Allow photosensitive looks).";
+        LOG_WARNING("[3DSpatial] Movie Sync: %s", last_warning_.c_str());
         return;
     }
 
@@ -95,6 +97,26 @@ void CueRuntime::StopAll()
     prepared_ = false;
 }
 
+void CueRuntime::SetAllowPhotosensitive(bool allow)
+{
+    allow_photosensitive_ = allow;
+    if(allow || !catalog_)
+    {
+        return;
+    }
+    /* Switched off: stop anything photosensitive that is already running. */
+    plays_.erase(std::remove_if(plays_.begin(), plays_.end(),
+                                [&](const ActivePlay& p) {
+                                    const CatalogEffect* meta = FindEffect(*catalog_, p.effect_id);
+                                    return meta && meta->photosensitive;
+                                }),
+                 plays_.end());
+    if(plays_.empty())
+    {
+        prepared_ = false;
+    }
+}
+
 void CueRuntime::ApplyPlays(bool force_hw)
 {
     if(!apply_ || plays_.empty())
@@ -110,6 +132,10 @@ void CueRuntime::ApplyPlays(bool force_hw)
     std::sort(ordered.begin(), ordered.end(), [](const ActivePlay* a, const ActivePlay* b) {
         return a->pack.priority < b->pack.priority;
     });
+    /* One composite frame: packs blend in priority order instead of each clearing the
+       lights, and every controller is flushed once at the end. */
+    const bool force_all = force_hw;
+    Action::BeginCompositeFrame();
     for(ActivePlay* p : ordered)
     {
         // Continuous elapsed for GPU u_time (LocalMs wraps on forever/while_active).
@@ -118,6 +144,7 @@ void CueRuntime::ApplyPlays(bool force_hw)
         Action::SetGpuAnimMs(-1);
         force_hw = false;
     }
+    Action::EndCompositeFrame(force_all);
 }
 
 bool CueRuntime::Tick(int dt_ms)
@@ -126,7 +153,7 @@ bool CueRuntime::Tick(int dt_ms)
     {
         return false;
     }
-    for(auto it = plays_.begin(); it != plays_.end(); )
+    for(std::vector<ActivePlay>::iterator it = plays_.begin(); it != plays_.end(); )
     {
         if(!it->player.Tick(dt_ms, it->event_active))
         {

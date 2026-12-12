@@ -8,6 +8,7 @@
 
 #include "GameTelemetryBridge.h"
 #include "RoomSampleFrameShmReader.h"
+#include "RoomSampleFrameDecoder.h"
 #include "RoomSampleConfigPublisher.h"
 #include "RoomSampleFrameProtocol.h"
 #include "WinsockLifetime.h"
@@ -39,6 +40,7 @@ namespace
 static const unsigned short kGameUdpPort = 9876;
 
 std::atomic<std::uint64_t> g_telemetry_data_revision{0};
+std::atomic<bool> g_bridge_wanted{false};
 
 static unsigned long long NowMs()
 {
@@ -295,6 +297,80 @@ void GameTelemetryBridge::UdpListenLoop()
         {
             stats.packets_error++;
         }
+    }
+}
+
+void GameTelemetryBridge::SetWanted(bool wanted)
+{
+    g_bridge_wanted.store(wanted);
+}
+
+unsigned char* GameTelemetryBridge::HandleSdkCommand(unsigned int pkt_id, const unsigned char* data, unsigned int* size)
+{
+    const unsigned int in_size = size ? *size : 0;
+    if(size)
+    {
+        *size = 0;
+    }
+    const bool wanted = g_bridge_wanted.load();
+    switch(pkt_id)
+    {
+        case RoomSampleFrameProtocol::kSdkTelemetryJson:
+        {
+            if(!wanted)
+            {
+                return nullptr;
+            }
+            std::string source;
+            std::string type;
+            const bool valid = ProcessIncomingJson(reinterpret_cast<const char*>(data), in_size, source, type);
+            std::lock_guard<std::mutex> guard(stats_mutex);
+            stats.packets_total++;
+            if(valid)
+            {
+                stats.packets_valid++;
+                stats.last_source = source;
+                stats.last_type = type;
+            }
+            else
+            {
+                stats.packets_error++;
+            }
+            return nullptr;
+        }
+        case RoomSampleFrameProtocol::kSdkRoomFrame:
+            if(wanted)
+            {
+                RoomSampleFrameDecoder::Apply(data, in_size);
+            }
+            return nullptr;
+        case RoomSampleFrameProtocol::kSdkGetRoomConfig:
+        {
+            std::uint32_t known_id = 0;
+            if(data && in_size >= sizeof(known_id))
+            {
+                std::memcpy(&known_id, data, sizeof(known_id));
+            }
+            std::vector<unsigned char> config;
+            std::uint32_t status = RoomSampleFrameProtocol::kSdkConfigOff;
+            if(wanted)
+            {
+                status = RoomSampleConfigPublisher::GetConfigForMod(known_id, config);
+            }
+            unsigned char* reply = new unsigned char[sizeof(status) + config.size()];
+            std::memcpy(reply, &status, sizeof(status));
+            if(!config.empty())
+            {
+                std::memcpy(reply + sizeof(status), config.data(), config.size());
+            }
+            if(size)
+            {
+                *size = (unsigned int)(sizeof(status) + config.size());
+            }
+            return reply;
+        }
+        default:
+            return nullptr;
     }
 }
 

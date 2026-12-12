@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "ActionPlayer.h"
@@ -34,9 +34,11 @@ private slots:
     void onStop();
     void onNew();
     void onEdit();
+    void onDelete();
     void onImport();
     void onExport();
     void onTick();
+    void onSelectionChanged();
     void onEditorSaved(const QString& path);
     void onEditorPreviewStarted();
 

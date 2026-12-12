@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "LEDViewport3D.h"
 #include "ControllerLayout3D.h"
@@ -19,9 +19,7 @@ using MeshGeometry::AppendCircleLineLoopXY;
 using MeshGeometry::AppendCircleLineLoopXZ;
 using MeshGeometry::AppendUVSphere;
 
-namespace
-{
-ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
+static ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
 {
     Transform3D xf{};
     xf.position = pos;
@@ -29,7 +27,6 @@ ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
     xf.scale = {1.0f, 1.0f, 1.0f};
     return ViewportMath::FromTransform3D(xf);
 }
-} // namespace
 
 void LEDViewport3D::DrawLightBlockerLayers()
 {
@@ -66,9 +63,6 @@ void LEDViewport3D::DrawLightBlockerLayers()
             continue;
         }
 
-        Vector3D min_bounds{};
-        Vector3D max_bounds{};
-        CalculateControllerBounds(ctrl, min_bounds, max_bounds);
         const Vector3D led_center = ControllerLayout3D::GetLedLocalCenter(ctrl);
         const Vector3D center_offset = {
             -led_center.x,
@@ -123,7 +117,10 @@ void LEDViewport3D::DrawLightBlockerLayers()
 
 void LEDViewport3D::DrawUserFigure()
 {
-    if(!reference_points) return;
+    if(!reference_points)
+    {
+        return;
+    }
 
     for(size_t idx = 0; idx < reference_points->size(); idx++)
     {
@@ -138,9 +135,9 @@ void LEDViewport3D::DrawUserFigure()
         const Rotation3D rot = ref_point->GetRotation();
         const RGBColor color = ref_point->GetDisplayColor();
 
-        const float r = (color & 0xFF) / 255.0f;
-        const float g = ((color >> 8) & 0xFF) / 255.0f;
-        const float b = ((color >> 16) & 0xFF) / 255.0f;
+        const float r = RGBGetRValue(color) / 255.0f;
+        const float g = RGBGetGValue(color) / 255.0f;
+        const float b = RGBGetBValue(color) / 255.0f;
         const ViewportMat4 model = ModelFromPosRot(pos, rot);
 
         const float head_radius = 0.4f;
@@ -184,7 +181,10 @@ void LEDViewport3D::DrawUserFigure()
 
 void LEDViewport3D::DrawReferencePoints()
 {
-    if(!reference_points) return;
+    if(!reference_points)
+    {
+        return;
+    }
 
     const float sphere_radius = 0.3f;
     const int segments = 16;
@@ -203,9 +203,9 @@ void LEDViewport3D::DrawReferencePoints()
         const Rotation3D rot = ref_point->GetRotation();
         const RGBColor color = ref_point->GetDisplayColor();
 
-        const float r = (color & 0xFF) / 255.0f;
-        const float g = ((color >> 8) & 0xFF) / 255.0f;
-        const float b = ((color >> 16) & 0xFF) / 255.0f;
+        const float r = RGBGetRValue(color) / 255.0f;
+        const float g = RGBGetGValue(color) / 255.0f;
+        const float b = RGBGetBValue(color) / 255.0f;
         const ViewportMat4 model = ModelFromPosRot(pos, rot);
 
         std::vector<float> sphere;

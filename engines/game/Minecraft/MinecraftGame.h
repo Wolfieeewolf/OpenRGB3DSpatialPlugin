@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef MINECRAFTGAME_H
 #define MINECRAFTGAME_H
@@ -11,6 +11,7 @@
 class QWidget;
 class QString;
 struct GridContext3D;
+struct GpuRoomGridOverlayLayer; /* shared/GpuRoomGridOverlay.h (global namespace) */
 
 namespace MinecraftGame
 {
@@ -28,7 +29,6 @@ QWidget* CreateEffectWidget(QWidget* parent,
                             const QString& title,
                             Settings& settings,
                             std::uint32_t channels,
-                            QWidget* telemetry_owner,
                             const std::function<void()>& on_changed);
 /** One telemetry copy per render frame (not per LED). Publishes room ambilight config once when active. */
 const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridContext3D& grid,
@@ -37,6 +37,16 @@ const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridConte
                                                                  float origin_x,
                                                                  float origin_y,
                                                                  float origin_z);
+/** Room-grid overlay (GPU): per-frame scalars + repacked cubemap for KindMinecraft,
+ *  computed from the same snapshot / settings RenderColor uses. */
+bool FillOverlayLayer(::GpuRoomGridOverlayLayer& out,
+                      const GameTelemetryBridge::TelemetrySnapshot& telemetry,
+                      const GridContext3D& grid,
+                      const Settings& settings,
+                      std::uint32_t channels,
+                      float origin_x,
+                      float origin_y,
+                      float origin_z);
 RGBColor RenderColor(const GameTelemetryBridge::TelemetrySnapshot& telemetry,
                      float grid_x,
                      float grid_y,

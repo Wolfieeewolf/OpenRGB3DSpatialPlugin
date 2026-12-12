@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ControllerLayout3D.h"
 #include "Geometry3DUtils.h"
@@ -8,17 +8,19 @@
 #include "VirtualController3D.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
+
+/* Window thread only (effect loop, editors); see ControllerLayout3D::LayoutRevision. */
+static unsigned int g_layout_revision = 1;
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
-constexpr unsigned int MATRIX_MAP_NA = kMatrixMapUnused;
-constexpr unsigned int DEVICE_VIEW_MAX_COLS = 20;
-constexpr float ZONE_STACK_PAD = 1.0f;
+static constexpr unsigned int MATRIX_MAP_NA = kMatrixMapUnused;
+static constexpr unsigned int DEVICE_VIEW_MAX_COLS = 20;
+static constexpr float ZONE_STACK_PAD = 1.0f;
 
 static LEDPosition3D MakeLedPosition(RGBControllerInterface* controller, unsigned int zone_idx, unsigned int led_idx, float x, float y, float z)
 {
@@ -31,7 +33,7 @@ static LEDPosition3D MakeLedPosition(RGBControllerInterface* controller, unsigne
     led_pos.local_position.z = z;
     led_pos.world_position = led_pos.local_position;
     led_pos.room_position = led_pos.local_position;
-    led_pos.preview_color = 0x00FFFFFF;
+    led_pos.preview_color = LED_PREVIEW_UNSET;
     return led_pos;
 }
 
@@ -183,7 +185,6 @@ static void AppendHeuristicBucketZone(
         fallback_global_idx++;
     }
 }
-} // namespace
 
 std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBControllerInterface* controller,
                                                                        int grid_x,
@@ -193,7 +194,10 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBContr
                                                                        bool use_openrgb_matrix_maps)
 {
     std::vector<LEDPosition3D> positions;
-    if(!controller) return positions;
+    if(!controller)
+    {
+        return positions;
+    }
 
     unsigned int fallback_global_idx = 0;
     float zone_stack_y = 0.0f;
@@ -201,6 +205,15 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBContr
     for(unsigned int zone_idx = 0; zone_idx < controller->GetZoneCount(); zone_idx++)
     {
         zone current_zone_data = controller->GetZone(zone_idx);
+        /* Effects-only zones (ZONE_FLAG_MANUALLY_CONFIGURABLE_SIZE_EFFECTS_ONLY) count as 0 or 1
+           LEDs for per-LED control; OpenRGB's GetLEDsInZone() says how many we may address. */
+        const unsigned int addressable_leds = controller->GetLEDsInZone(zone_idx);
+        if(addressable_leds < current_zone_data.leds_count)
+        {
+            current_zone_data.leds_count = addressable_leds;
+            current_zone_data.segments.clear();
+            current_zone_data.matrix_map = matrix_map_type();
+        }
         const zone* current_zone = &current_zone_data;
         std::vector<LEDPosition3D> zone_positions;
         float zone_max_y = zone_stack_y;
@@ -352,12 +365,30 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayout(RGBContr
 
         for(unsigned int i = 1; i < positions.size(); i++)
         {
-            if(positions[i].local_position.x < min_x) min_x = positions[i].local_position.x;
-            if(positions[i].local_position.x > max_x) max_x = positions[i].local_position.x;
-            if(positions[i].local_position.y < min_y) min_y = positions[i].local_position.y;
-            if(positions[i].local_position.y > max_y) max_y = positions[i].local_position.y;
-            if(positions[i].local_position.z < min_z) min_z = positions[i].local_position.z;
-            if(positions[i].local_position.z > max_z) max_z = positions[i].local_position.z;
+            if(positions[i].local_position.x < min_x)
+            {
+                min_x = positions[i].local_position.x;
+            }
+            if(positions[i].local_position.x > max_x)
+            {
+                max_x = positions[i].local_position.x;
+            }
+            if(positions[i].local_position.y < min_y)
+            {
+                min_y = positions[i].local_position.y;
+            }
+            if(positions[i].local_position.y > max_y)
+            {
+                max_y = positions[i].local_position.y;
+            }
+            if(positions[i].local_position.z < min_z)
+            {
+                min_z = positions[i].local_position.z;
+            }
+            if(positions[i].local_position.z > max_z)
+            {
+                max_z = positions[i].local_position.z;
+            }
         }
 
         const float center_x = (min_x + max_x) / 2.0f;
@@ -402,24 +433,10 @@ std::vector<LEDPosition3D> ControllerLayout3D::GenerateCustomGridLayoutWithSpaci
         positions[i].local_position.z *= scale_z;
         positions[i].world_position = positions[i].local_position;
         positions[i].room_position = positions[i].local_position;
-        positions[i].preview_color = 0x00FFFFFF;
+        positions[i].preview_color = LED_PREVIEW_UNSET;
     }
 
     return positions;
-}
-
-Vector3D ControllerLayout3D::CalculateWorldPosition(Vector3D local_pos, Transform3D transform)
-{
-    float rotation_matrix[9];
-    Geometry3D::ComputeRotationMatrix(transform.rotation, rotation_matrix);
-    Vector3D rotated = Geometry3D::RotateVector(local_pos, rotation_matrix);
-
-    Vector3D world_pos;
-    world_pos.x = rotated.x + transform.position.x;
-    world_pos.y = rotated.y + transform.position.y;
-    world_pos.z = rotated.z + transform.position.z;
-
-    return world_pos;
 }
 
 void ControllerLayout3D::CalculateControllerLocalBounds(const ControllerTransform* ctrl,
@@ -441,13 +458,31 @@ void ControllerLayout3D::CalculateControllerLocalBounds(const ControllerTransfor
     {
         const Vector3D& pos = ctrl->led_positions[i].local_position;
 
-        if(pos.x < min_bounds.x) min_bounds.x = pos.x;
-        if(pos.y < min_bounds.y) min_bounds.y = pos.y;
-        if(pos.z < min_bounds.z) min_bounds.z = pos.z;
+        if(pos.x < min_bounds.x)
+        {
+            min_bounds.x = pos.x;
+        }
+        if(pos.y < min_bounds.y)
+        {
+            min_bounds.y = pos.y;
+        }
+        if(pos.z < min_bounds.z)
+        {
+            min_bounds.z = pos.z;
+        }
 
-        if(pos.x > max_bounds.x) max_bounds.x = pos.x;
-        if(pos.y > max_bounds.y) max_bounds.y = pos.y;
-        if(pos.z > max_bounds.z) max_bounds.z = pos.z;
+        if(pos.x > max_bounds.x)
+        {
+            max_bounds.x = pos.x;
+        }
+        if(pos.y > max_bounds.y)
+        {
+            max_bounds.y = pos.y;
+        }
+        if(pos.z > max_bounds.z)
+        {
+            max_bounds.z = pos.z;
+        }
     }
 
     const float min_dimension = 0.2f;
@@ -806,12 +841,30 @@ Vector3D ControllerLayout3D::GetLedLocalCenter(const ControllerTransform* ctrl_t
     for(unsigned int i = 1; i < ctrl_transform->led_positions.size(); i++)
     {
         const Vector3D& p = ctrl_transform->led_positions[i].local_position;
-        if(p.x < local_min.x) local_min.x = p.x;
-        if(p.y < local_min.y) local_min.y = p.y;
-        if(p.z < local_min.z) local_min.z = p.z;
-        if(p.x > local_max.x) local_max.x = p.x;
-        if(p.y > local_max.y) local_max.y = p.y;
-        if(p.z > local_max.z) local_max.z = p.z;
+        if(p.x < local_min.x)
+        {
+            local_min.x = p.x;
+        }
+        if(p.y < local_min.y)
+        {
+            local_min.y = p.y;
+        }
+        if(p.z < local_min.z)
+        {
+            local_min.z = p.z;
+        }
+        if(p.x > local_max.x)
+        {
+            local_max.x = p.x;
+        }
+        if(p.y > local_max.y)
+        {
+            local_max.y = p.y;
+        }
+        if(p.z > local_max.z)
+        {
+            local_max.z = p.z;
+        }
     }
     return {
         (local_min.x + local_max.x) * 0.5f,
@@ -868,6 +921,30 @@ void ControllerLayout3D::UpdateWorldPositions(ControllerTransform* ctrl_transfor
     }
 
     ctrl_transform->world_positions_dirty = false;
+    ctrl_transform->world_positions_from = ctrl_transform->transform;
+    ctrl_transform->world_positions_led_count = ctrl_transform->led_positions.size();
+    ctrl_transform->world_positions_valid = true;
+    ++g_layout_revision;
+}
+
+void ControllerLayout3D::EnsureWorldPositions(ControllerTransform* ctrl_transform)
+{
+    if(!ctrl_transform)
+    {
+        return;
+    }
+    if(ctrl_transform->world_positions_dirty
+       || !ctrl_transform->world_positions_valid
+       || ctrl_transform->world_positions_led_count != ctrl_transform->led_positions.size()
+       || std::memcmp(&ctrl_transform->world_positions_from, &ctrl_transform->transform, sizeof(Transform3D)) != 0)
+    {
+        UpdateWorldPositions(ctrl_transform);
+    }
+}
+
+unsigned int ControllerLayout3D::LayoutRevision()
+{
+    return g_layout_revision;
 }
 
 void ControllerLayout3D::MarkWorldPositionsDirty(ControllerTransform* ctrl_transform)

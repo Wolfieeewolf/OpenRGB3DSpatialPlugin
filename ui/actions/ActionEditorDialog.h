@@ -1,21 +1,27 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "Action.h"
+#include "ActionEditorHistory.h"
 #include "ActionPlayer.h"
 #include "ActionTimelineWidget.h"
 #include "filesystem.h"
 #include <QDialog>
 #include <QElapsedTimer>
 
+class QAction;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
+class QPropertyAnimation;
 class QPushButton;
+class QScrollArea;
 class QSlider;
 class QSpinBox;
+class QTableWidget;
 class QTimer;
 class QToolButton;
 class QWidget;
@@ -44,8 +50,13 @@ signals:
 public slots:
     void stopPreview();
 
+    void undo();
+    void redo();
+
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+    void reject() override;
 
 private slots:
     void onRebuildTimelineModel();
@@ -125,12 +136,45 @@ private:
     void addClipAt(int row_index, int ms, const QString& effect_id = QString());
     int currentTimelineRow() const;
     Action::Clip* selectedClip();
+    /** Placement readout: where the selected clip is centred and what its offsets scale to. */
+    void updateCentreReadout();
+    /* Motion keys: the clip's centre, size and axis animated over its length. */
+    Action::MotionKey motionKeyFromForm(float at) const;
+    /** Placement / yaw / pitch fields show the keyed values at the playhead. */
+    void showMotionAtPlayhead();
+    void refreshMotionTable();
+    void onMotionKeyAtPlayhead();
+    void onMotionRemoveKey();
+    void onMotionClear();
+    void onMotionTableEdited(int row, int column);
+    void motionChanged();
     void applyGradientPresetToClip(Action::Clip* clip, const QString& preset_id);
     void refillGradientPresets();
     void syncTimeSliderRanges();
     Action::Pack soloPackForRow(int row_index) const;
     Action::Pack soloPackForTrack(int track_index) const;
     void startPreview(const Action::Pack& play_pack, int start_ms, const QString& status, bool solo);
+
+    /* Undo history: edits close a step after a short pause, or when a drag ends. */
+    void scheduleHistoryCommit();
+    void commitHistoryNow();
+    void resetHistory();
+    void restoreSnapshot(const ActionEditorHistory::Snapshot& snapshot);
+    void updateHistoryUi();
+    bool hasUnsavedChanges() const;
+    /** Asks to save, discard or cancel when there are unsaved changes; true = go ahead. */
+    bool confirmLeaveUnsaved();
+    void updateWindowTitle();
+
+    QWidget* buildTopBar();
+    QWidget* buildTransportBar();
+    void togglePlayFromPlayhead();
+    void goToStart();
+    void updateTimeReadout();
+    /** Keeps the playhead in view while playing, turning the page with a short slide. */
+    void followPlayhead();
+    void syncZoomSlider(double pixels_per_second);
+    void zoomToFit();
 
     OpenRGB3DSpatialTab* tab_ = nullptr;
     filesystem::path save_dir_;
@@ -141,6 +185,7 @@ private:
     QLineEdit* name_edit_ = nullptr;
     QSpinBox* duration_spin_ = nullptr;
     QComboBox* loop_combo_ = nullptr;
+    QFormLayout* bright_form_ = nullptr;
     QComboBox* save_dest_combo_ = nullptr;
     QComboBox* movie_category_combo_ = nullptr;
     QPushButton* controllers_button_ = nullptr;
@@ -158,6 +203,8 @@ private:
     QSpinBox* intensity_spin_ = nullptr;
     QSpinBox* min_intensity_spin_ = nullptr;
     QSpinBox* max_intensity_spin_ = nullptr;
+    QComboBox* blend_combo_ = nullptr;
+    QSpinBox* trail_spin_ = nullptr;
     QDoubleSpinBox* speed_spin_ = nullptr;
     QSpinBox* pulse_length_spin_ = nullptr;
     QComboBox* origin_ref_combo_ = nullptr;
@@ -195,6 +242,14 @@ private:
     QWidget* speed_section_ = nullptr;
     QWidget* pulse_section_ = nullptr;
     QWidget* placement_section_ = nullptr;
+    QLabel* placement_centre_label_ = nullptr;
+    QWidget* motion_section_ = nullptr;
+    QTableWidget* motion_table_ = nullptr;
+    QPushButton* motion_key_button_ = nullptr;
+    QPushButton* motion_remove_button_ = nullptr;
+    QPushButton* motion_clear_button_ = nullptr;
+    QCheckBox* motion_linear_check_ = nullptr;
+    QLabel* motion_hint_ = nullptr;
     QWidget* color_to_row_ = nullptr;
     QWidget* period_row_ = nullptr;
     QWidget* speed_row_ = nullptr;
@@ -206,9 +261,16 @@ private:
     QLineEdit* media_text_edit_ = nullptr;
     QCheckBox* media_scroll_check_ = nullptr;
 
-    QPushButton* preview_button_ = nullptr;
+    /* Transport bar: play/stop from the playhead, go to start, follow, time, zoom. */
+    QToolButton* preview_button_ = nullptr;
     QToolButton* preview_menu_button_ = nullptr;
-    QPushButton* stop_button_ = nullptr;
+    QToolButton* to_start_button_ = nullptr;
+    QToolButton* follow_button_ = nullptr;
+    QToolButton* snap_button_ = nullptr;
+    QLabel* time_label_ = nullptr;
+    QSlider* zoom_slider_ = nullptr;
+    QScrollArea* timeline_scroll_ = nullptr;
+    QPropertyAnimation* follow_anim_ = nullptr;
     QPushButton* save_button_ = nullptr;
 
     QTimer* timer_ = nullptr;
@@ -222,4 +284,10 @@ private:
     int last_elapsed_ms_ = 0;
     int selected_track_ = -1;
     int selected_clip_ = -1;
+
+    ActionEditorHistory history_;
+    QTimer* history_timer_ = nullptr;
+    bool restoring_history_ = false;
+    QAction* undo_action_ = nullptr;
+    QAction* redo_action_ = nullptr;
 };

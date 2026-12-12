@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "CustomControllerMappingUtils.h"
 
@@ -12,10 +12,8 @@
 
 namespace CustomControllerMapping
 {
-namespace
-{
 
-std::string ToLower(const std::string& s)
+static std::string ToLower(const std::string& s)
 {
     std::string out;
     out.reserve(s.size());
@@ -26,27 +24,27 @@ std::string ToLower(const std::string& s)
     return out;
 }
 
-bool StringsEqualCaseInsensitive(const std::string& a, const std::string& b)
+static bool StringsEqualCaseInsensitive(const std::string& a, const std::string& b)
 {
     return ToLower(a) == ToLower(b);
 }
 
-bool IsUnknownStoredName(const std::string& name)
+static bool IsUnknownStoredName(const std::string& name)
 {
     return name.empty() || name == "Unknown (not found on this system)";
 }
 
-bool IsPortableLocation(const std::string& location)
+static bool IsPortableLocation(const std::string& location)
 {
     return location.empty() || location == "1:1";
 }
 
-bool LooksLikeNetworkLocation(const std::string& location)
+static bool LooksLikeNetworkLocation(const std::string& location)
 {
     return location.find('.') != std::string::npos || location.find(':') != std::string::npos;
 }
 
-void CollectNameMatches(const std::vector<RGBControllerInterface*>& controllers,
+static void CollectNameMatches(const std::vector<RGBControllerInterface*>& controllers,
                         const std::string& controller_name,
                         std::vector<RGBControllerInterface*>& out)
 {
@@ -60,7 +58,7 @@ void CollectNameMatches(const std::vector<RGBControllerInterface*>& controllers,
     }
 }
 
-bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerInterface* controller)
+static bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerInterface* controller)
 {
     if(!controller)
     {
@@ -74,15 +72,14 @@ bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerInterface
     {
         return false;
     }
-    const zone z = controller->GetZone(mapping.zone_idx);
     if(mapping.granularity == 1)
     {
         return true;
     }
-    return mapping.led_idx < z.leds_count;
+    return mapping.led_idx < controller->GetLEDsInZone(mapping.zone_idx);
 }
 
-bool ControllerSupportsMappings(RGBControllerInterface* controller,
+static bool ControllerSupportsMappings(RGBControllerInterface* controller,
                                 const std::vector<const GridLEDMapping*>& mappings)
 {
     if(!controller)
@@ -99,7 +96,7 @@ bool ControllerSupportsMappings(RGBControllerInterface* controller,
     return true;
 }
 
-unsigned int MappingMaxGlobalLedIndex(const GridLEDMapping& mapping, RGBControllerInterface* controller)
+static unsigned int MappingMaxGlobalLedIndex(const GridLEDMapping& mapping, RGBControllerInterface* controller)
 {
     if(!MappingStructureValid(mapping, controller))
     {
@@ -109,11 +106,10 @@ unsigned int MappingMaxGlobalLedIndex(const GridLEDMapping& mapping, RGBControll
     {
         return (controller->GetLEDCount() == 0) ? 0U : (controller->GetLEDCount() - 1);
     }
-    const zone z = controller->GetZone(mapping.zone_idx);
-    return z.start_idx + mapping.led_idx;
+    return controller->GetZoneStartIndex(mapping.zone_idx) + mapping.led_idx;
 }
 
-unsigned int GroupMaxGlobalLedIndex(RGBControllerInterface* controller,
+static unsigned int GroupMaxGlobalLedIndex(RGBControllerInterface* controller,
                                     const std::vector<const GridLEDMapping*>& mappings)
 {
     unsigned int max_idx = 0;
@@ -128,7 +124,7 @@ unsigned int GroupMaxGlobalLedIndex(RGBControllerInterface* controller,
     return max_idx;
 }
 
-RGBControllerInterface* PickBestStructureMatch(const std::vector<RGBControllerInterface*>& candidates,
+static RGBControllerInterface* PickBestStructureMatch(const std::vector<RGBControllerInterface*>& candidates,
                                       const std::vector<const GridLEDMapping*>& mappings)
 {
     std::vector<RGBControllerInterface*> viable;
@@ -179,7 +175,7 @@ RGBControllerInterface* PickBestStructureMatch(const std::vector<RGBControllerIn
     return tie_count == 1 ? best : nullptr;
 }
 
-RGBControllerInterface* UniqueNetworkNameMatch(const std::vector<RGBControllerInterface*>& name_matches,
+static RGBControllerInterface* UniqueNetworkNameMatch(const std::vector<RGBControllerInterface*>& name_matches,
                                       const std::string& stored_location)
 {
     if(!LooksLikeNetworkLocation(stored_location))
@@ -203,7 +199,7 @@ RGBControllerInterface* UniqueNetworkNameMatch(const std::vector<RGBControllerIn
     return network_match;
 }
 
-std::string GroupStoredLocation(const std::vector<const GridLEDMapping*>& mappings)
+static std::string GroupStoredLocation(const std::vector<const GridLEDMapping*>& mappings)
 {
     for(const GridLEDMapping* mapping : mappings)
     {
@@ -224,7 +220,6 @@ std::string GroupStoredLocation(const std::vector<const GridLEDMapping*>& mappin
     return "1:1";
 }
 
-} // namespace
 
 bool IsControllerRegistered(RGBControllerInterface* controller, const std::vector<RGBControllerInterface*>& controllers)
 {
@@ -306,13 +301,6 @@ RGBControllerInterface* FindControllerForMappings(const std::vector<RGBControlle
     return nullptr;
 }
 
-RGBControllerInterface* FindByStoredIdentity(const std::vector<RGBControllerInterface*>& controllers,
-                                    const std::string& controller_name,
-                                    const std::string& controller_location)
-{
-    return FindControllerForMappings(controllers, controller_name, controller_location, {});
-}
-
 bool MappingOwnedByController(const GridLEDMapping& mapping,
                               RGBControllerInterface* controller,
                               const std::vector<RGBControllerInterface*>& controllers)
@@ -386,7 +374,7 @@ bool RebindAll(std::vector<GridLEDMapping>& mappings, std::vector<RGBControllerI
         pending_by_name[ToLower(mappings[i].controller_name)].push_back(i);
     }
 
-    for(const auto& entry : pending_by_name)
+    for(const std::pair<const std::string, std::vector<size_t>>& entry : pending_by_name)
     {
         std::vector<const GridLEDMapping*> group_ptrs;
         group_ptrs.reserve(entry.second.size());

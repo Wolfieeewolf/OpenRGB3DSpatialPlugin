@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "SpatialFieldAssistBase.h"
@@ -31,6 +31,13 @@ public:
     /** volumeMain at each point (interleaved xyz -> interleaved rgb). */
     bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb);
 
+    /** Point eval with the display finish chained on the GPU (one pass pair, one read-back). */
+    bool evaluateAtPointsFinished(const float* xyz01, int count, float* out_rgb,
+                                  const SpatialVolumeFieldEngine::DisplayFinish& finish);
+
+    /** See SpatialVolumeFieldEngine::setDeferredPointReadback. Off for the shared Action engines. */
+    void setDeferredPointReadback(bool on) { deferred_point_readback_ = on; }
+
     /** Single-point volumeMain; prefer evaluateAtPoints for batches. */
     QVector3D sampleTrue01(float x, float y, float z);
 
@@ -38,8 +45,9 @@ private:
     void applyEngineSize(SpatialVolumeFieldEngine& engine) override;
     bool engineNeedsRefresh() const override;
 
-    int resolution_ = 18;
+    int resolution_ = 32;
     QImage pending_media_;
     bool pending_wrap_ = false;
     bool has_pending_media_ = false;
+    bool deferred_point_readback_ = true;
 };

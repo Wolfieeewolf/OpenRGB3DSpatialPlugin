@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "CustomControllerDialog.h"
 #include "CustomControllerDialog_Internal.h"
@@ -273,7 +273,7 @@ void CustomControllerDialog::RefreshLayoutGridVisuals()
             CustomControllerGridCellVisual& visual = layout_cells_cache_[index];
 
             std::vector<GridLEDMapping> cell_mappings;
-            const auto cell_it = layer_index.find(GridCellKey(col, row));
+            const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
             if(cell_it != layer_index.end())
             {
                 cell_mappings.reserve(cell_it->second.size());
@@ -347,7 +347,7 @@ void CustomControllerDialog::RefreshCellsVisuals(const std::set<std::pair<int, i
         }
 
         std::vector<GridLEDMapping> cell_mappings;
-        const auto cell_it = layer_index.find(GridCellKey(col, row));
+        const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
         if(cell_it != layer_index.end())
         {
             cell_mappings.reserve(cell_it->second.size());
@@ -441,7 +441,7 @@ void CustomControllerDialog::RefreshSelectionFillTints()
         }
 
         std::vector<GridLEDMapping> cell_mappings;
-        const auto cell_it = layer_index.find(GridCellKey(col, row));
+        const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
         if(cell_it != layer_index.end())
         {
             cell_mappings.reserve(cell_it->second.size());
@@ -1135,15 +1135,30 @@ void CustomControllerDialog::TransformLightBlockerCells(const std::function<void
     light_blocker_cells_ = std::move(transformed);
 }
 
+namespace
+{
+bool CellOutside(uint64_t key, int max_width, int max_height, int max_depth)
+{
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    DecodeGridCellKey3D(key, &x, &y, &z);
+    return x < 0 || x >= max_width || y < 0 || y >= max_height || z < 0 || z >= max_depth;
+}
+}
+
+size_t CustomControllerDialog::LightBlockersOutside(int max_width, int max_height, int max_depth) const
+{
+    return (size_t)std::count_if(light_blocker_cells_.begin(), light_blocker_cells_.end(), [=](uint64_t key) {
+        return CellOutside(key, max_width, max_height, max_depth);
+    });
+}
+
 void CustomControllerDialog::TrimLightBlockerCells(int max_width, int max_height, int max_depth)
 {
-    for(auto it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
+    for(std::unordered_set<uint64_t>::iterator it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
     {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(*it, &x, &y, &z);
-        if(x < 0 || x >= max_width || y < 0 || y >= max_height || z < 0 || z >= max_depth)
+        if(CellOutside(*it, max_width, max_height, max_depth))
         {
             it = light_blocker_cells_.erase(it);
         }
@@ -1177,7 +1192,7 @@ void CustomControllerDialog::TransformMatrixHoleCells(const std::function<void(i
 
 void CustomControllerDialog::TrimMatrixHoleCells(int max_width, int max_height, int max_depth)
 {
-    for(auto it = matrix_hole_cells.begin(); it != matrix_hole_cells.end();)
+    for(std::unordered_set<uint64_t>::iterator it = matrix_hole_cells.begin(); it != matrix_hole_cells.end();)
     {
         int x = 0;
         int y = 0;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectLibraryPanel.h"
 #include "OpenRGB3DSpatialTab.h"
@@ -48,8 +48,11 @@ void EffectLibraryPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->searchEdit, &QLineEdit::textChanged, tab, &OpenRGB3DSpatialTab::effectLibrarySearchChanged);
     connect(ui->libraryList, &QListWidget::currentRowChanged, tab,
             &OpenRGB3DSpatialTab::effectLibrarySelectionChanged);
-    connect(ui->libraryList, &QListWidget::itemDoubleClicked, tab,
-            &OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked);
+    /* The tab moves the search box, game filter and list into the Add layer picker
+       (EffectLibraryPicker), which handles adding; this box itself is never shown. */
+    ui->unlockVolumeOnAddCheck->hide();
+    ui->unlockVolumeHint->hide();
+    ui->addToStackButton->hide();
     connect(ui->addToStackButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::effectLibraryAddClicked);
     connect(ui->unlockVolumeOnAddCheck, &QCheckBox::toggled, tab,
             &OpenRGB3DSpatialTab::effectLibraryUnlockVolumeOnAddToggled);

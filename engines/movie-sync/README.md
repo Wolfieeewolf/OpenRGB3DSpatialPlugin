@@ -8,7 +8,12 @@ into the plugin data root:
 movie-sync/
   catalog.json
   effects/<category>/*.action.json
+  streams/            cue files for streaming services (Netflix, Prime Video, ...)
   vlc/
 ```
+
+Sources: VLC (sidecar `Movie.movie_sync.json` next to the video), the browser extension in
+[`integrations/browser-extension/`](../../integrations/browser-extension/) for streaming
+services, and Windows media controls / Linux MPRIS (matched by title and length).
 
 Authoring notes and the VLC helper live in that presets repo under `movie-sync/`.

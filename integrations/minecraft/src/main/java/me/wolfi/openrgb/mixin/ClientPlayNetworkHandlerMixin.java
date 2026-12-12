@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 package me.wolfi.openrgb.mixin;
 
 import me.wolfi.openrgb.DamageTelemetryState;

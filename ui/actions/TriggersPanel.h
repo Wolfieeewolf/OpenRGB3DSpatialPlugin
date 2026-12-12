@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "TriggerRuntime.h"
 #include "TriggerSourceRegistry.h"
 #include <QGroupBox>
+#include <cstdint>
 #include <vector>
 
 class QListWidgetItem;
@@ -43,7 +44,8 @@ private:
     void populateList();
     void setStatus(const QString& text);
     void clearPreviewIfIdle();
-    bool editBindingDialog(Trigger::Binding* binding);
+    /** Add (empty id) or edit form for a binding, shown in the Object Creator edit tile. */
+    void openBindingEditor(const std::string& binding_id);
     filesystem::path bindingsPath() const;
     filesystem::path triggerEffectsDir() const;
     filesystem::path triggersDir() const;
@@ -54,6 +56,7 @@ private:
     Ui::TriggersPanel* ui = nullptr;
     OpenRGB3DSpatialTab* tab_ = nullptr;
     QTimer* timer_ = nullptr;
+    std::int64_t last_tick_ms_ = 0;
     Trigger::TriggerSourceRegistry registry_;
     Trigger::TriggerRuntime runtime_;
     Trigger::Document user_;

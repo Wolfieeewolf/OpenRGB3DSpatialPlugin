@@ -171,7 +171,7 @@
      <item>
       <widget class="QLabel" name="sizeCaption">
        <property name="text">
-        <string>Size:</string>
+        <string>Pattern size:</string>
        </property>
       </widget>
      </item>
@@ -187,7 +187,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Pattern feature size (ring width, zoom, blob radius). 100 = 100% default size. Scale (occupancy) is a separate slider.</string>
+        <string>How big the pattern's details are (ring width, zoom, blob radius). 100 = the effect's default. Where the layer lights is set in Placement.</string>
        </property>
       </widget>
      </item>
@@ -263,6 +263,24 @@
       <widget class="QComboBox" name="pathAxisCombo">
        <property name="toolTip">
         <string>Which way the effect travels: X left/right, Y up/down, Z depth.</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="planeRow">
+     <item>
+      <widget class="QLabel" name="planeCaption">
+       <property name="text">
+        <string>Projection:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="planeCombo">
+       <property name="toolTip">
+        <string>Which plane the look maps onto: Floor X–Z, Front wall X–Y, or Side wall Z–Y.</string>
        </property>
       </widget>
      </item>

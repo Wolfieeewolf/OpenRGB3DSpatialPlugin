@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -8,11 +8,13 @@
 
 #include "RoomSampleConfigPublisher.h"
 #include "RoomSampleFrameProtocol.h"
-#include "RoomSampleShmPaths.h"
 #include "Minecraft/MinecraftGameSettings.h"
 #include "SpatialEffect3D.h"
 #include "PluginLog.h"
+#include "DisplayPlaneManager.h"
+#include "DisplayPlane3D.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -22,19 +24,16 @@
 #include <unordered_set>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
-namespace
-{
 static std::mutex g_mu;
 static bool g_has_publish_room_grid = false;
 static GridContext3D g_publish_room_grid(0, 1, 0, 1, 0, 1, 10.0f);
 static std::vector<float> g_frame_led_xyz;
-static std::vector<std::uint32_t> g_last_important_cells;
+static std::uint64_t g_frame_led_revision = 0; /* bumped when the LED positions are replaced */
+/* The config as the mod receives it (ConfigHeader + LED texel indices), under g_mu. */
+static std::vector<unsigned char> g_config_bytes;
+/* Steady-clock ms of the last PublishIfNeeded call: a Room Ambilight layer is running. */
+static std::atomic<unsigned long long> g_last_publish_call_ms{0};
 
-#ifdef _WIN32
 static unsigned long long NowMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -87,6 +86,7 @@ static void BuildImportantCubemapTexels(const RoomSampleFrameProtocol::ConfigHea
         float dx = (led_xyz[i] - eff_ox) * scale;
         float dy = (led_xyz[i + 1] - eff_oy) * scale;
         float dz = (eff_oz - led_xyz[i + 2]) * scale;
+        RoomSampleFrameProtocol::ApplyHeading(hdr.heading_offset_deg, dx, dz);
         const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
         if(len <= 1e-5f)
         {
@@ -117,54 +117,11 @@ static void BuildImportantCubemapTexels(const RoomSampleFrameProtocol::ConfigHea
     std::sort(out.begin(), out.end());
 }
 
-static bool WriteConfigFile(const RoomSampleFrameProtocol::ConfigHeader& hdr,
-                            const std::vector<std::uint32_t>& important_cells)
-{
-    const std::wstring path = RoomSampleShmPaths::ConfigFilePathW();
-    const std::wstring dir = RoomSampleShmPaths::BaseDirW();
-    CreateDirectoryW(dir.c_str(), nullptr);
-
-    HANDLE file = CreateFileW(path.c_str(),
-                              GENERIC_WRITE,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              nullptr,
-                              CREATE_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
-    if(file == INVALID_HANDLE_VALUE)
-    {
-        return false;
-    }
-
-    DWORD written = 0;
-    BOOL ok = WriteFile(file, &hdr, (DWORD)sizeof(hdr), &written, nullptr);
-    if(!ok || written != sizeof(hdr))
-    {
-        CloseHandle(file);
-        return false;
-    }
-
-    if(!important_cells.empty())
-    {
-        const DWORD payload_bytes = (DWORD)(important_cells.size() * sizeof(std::uint32_t));
-        written = 0;
-        ok = WriteFile(file, important_cells.data(), payload_bytes, &written, nullptr);
-        if(!ok || written != payload_bytes)
-        {
-            CloseHandle(file);
-            return false;
-        }
-    }
-
-    CloseHandle(file);
-    return true;
-}
-
 static std::uint32_t HashConfig(const RoomSampleFrameProtocol::ConfigHeader& h,
                                 const std::vector<std::uint32_t>& important_cells)
 {
     std::uint32_t hash = 2166136261u;
-    const auto* bytes = reinterpret_cast<const unsigned char*>(&h);
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&h);
     for(std::size_t i = offsetof(RoomSampleFrameProtocol::ConfigHeader, config_id);
         i < sizeof(RoomSampleFrameProtocol::ConfigHeader);
         ++i)
@@ -185,8 +142,6 @@ static std::uint32_t HashConfig(const RoomSampleFrameProtocol::ConfigHeader& h,
     }
     return hash;
 }
-#endif
-}
 
 namespace RoomSampleConfigPublisher
 {
@@ -204,6 +159,7 @@ void SetFrameLedRoomPositions(const float* xyz_triplets, std::size_t triplet_cou
 {
     std::lock_guard<std::mutex> lock(g_mu);
     g_frame_led_xyz.clear();
+    ++g_frame_led_revision;
     if(xyz_triplets == nullptr || triplet_count == 0)
     {
         return;
@@ -220,21 +176,14 @@ void PublishIfNeeded(const GridContext3D& grid,
                      float effect_origin_z,
                      float room_to_world_scale)
 {
-#ifndef _WIN32
-    (void)grid;
-    (void)settings;
-    (void)effect_origin_x;
-    (void)effect_origin_y;
-    (void)effect_origin_z;
-    (void)room_to_world_scale;
-    return;
-#else
     static std::uint32_t last_hash = 0;
-    static unsigned long long last_write_ms = 0;
+    static std::uint64_t last_input_key = 0;
+    static bool have_written = false;
     const unsigned long long now = NowMs();
+    g_last_publish_call_ms.store(now, std::memory_order_relaxed);
 
     GridContext3D publish_grid = grid;
-    std::vector<float> led_xyz;
+    std::uint64_t led_revision = 0;
     {
         std::lock_guard<std::mutex> lock(g_mu);
         if(g_has_publish_room_grid)
@@ -242,6 +191,63 @@ void PublishIfNeeded(const GridContext3D& grid,
             // Always size/map against the global room grid, never a zone-local effect grid.
             publish_grid = g_publish_room_grid;
         }
+        led_revision = g_frame_led_revision;
+    }
+
+    /*-----------------------------------------------------*\
+    | Facing display: worked out first because its position  |
+    | is one of the inputs below.                            |
+    \*-----------------------------------------------------*/
+    const DisplayPlane3D* facing_pick = nullptr;
+    if(settings.room_ambilight_facing == 1)
+    {
+        for(DisplayPlane3D* p : DisplayPlaneManager::instance()->GetDisplayPlanes())
+        {
+            if(p && (settings.room_ambilight_facing_display_id < 0 || p->GetId() == settings.room_ambilight_facing_display_id))
+            {
+                facing_pick = p;
+                break;
+            }
+        }
+    }
+
+    /*-----------------------------------------------------*\
+    | This runs every LED frame. When nothing it depends on |
+    | changed, skip rebuilding the config (copying every    |
+    | LED and mapping it to the cubemap). The mod asks for  |
+    | it through OpenRGB's SDK server (GetConfigForMod).    |
+    \*-----------------------------------------------------*/
+    std::uint64_t input_key = 0;
+    {
+        std::uint64_t k = 1469598103934665603ull;
+        auto mix = [&k](const void* p, std::size_t n) {
+            const unsigned char* b = static_cast<const unsigned char*>(p);
+            for(std::size_t i = 0; i < n; i++)
+            {
+                k = (k ^ b[i]) * 1099511628211ull;
+            }
+        };
+        const float in_f[] = {publish_grid.min_x, publish_grid.max_x, publish_grid.min_y, publish_grid.max_y,
+                              publish_grid.min_z, publish_grid.max_z, effect_origin_x, effect_origin_y,
+                              effect_origin_z, room_to_world_scale,
+                              facing_pick ? facing_pick->GetTransform().position.x : 0.0f,
+                              facing_pick ? facing_pick->GetTransform().position.z : 0.0f};
+        const int in_i[] = {settings.room_ambilight_facing, settings.room_ambilight_facing_display_id,
+                            settings.room_ambilight_six_view_size, settings.room_ambilight_six_view_read,
+                            facing_pick ? 1 : 0};
+        mix(&led_revision, sizeof(led_revision));
+        mix(in_f, sizeof(in_f));
+        mix(in_i, sizeof(in_i));
+        if(have_written && k == last_input_key)
+        {
+            return;
+        }
+        input_key = k;
+    }
+
+    std::vector<float> led_xyz;
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
         led_xyz = g_frame_led_xyz;
     }
 
@@ -249,9 +255,7 @@ void PublishIfNeeded(const GridContext3D& grid,
     const float span_y = std::max(1e-3f, publish_grid.max_y - publish_grid.min_y);
     const float span_z = std::max(1e-3f, publish_grid.max_z - publish_grid.min_z);
 
-    const int face = std::clamp(settings.room_ambilight_cubemap_face_size,
-                                32,
-                                RoomSampleFrameProtocol::kCubemapFaceSizeMax);
+    const int face = RoomSampleFrameProtocol::kCubemapFaceSizeMax;
     const int nx = face;
     const int ny = face;
     const int nz = RoomSampleFrameProtocol::kCubemapFaceCount;
@@ -263,10 +267,6 @@ void PublishIfNeeded(const GridContext3D& grid,
     hdr.sequence = 2;
     hdr.config_id = 0;
     hdr.flags = RoomSampleFrameProtocol::kFlagEnabled | RoomSampleFrameProtocol::kFlagCubemap;
-    if(settings.room_ambilight_sky_enabled)
-    {
-        hdr.flags |= RoomSampleFrameProtocol::kFlagSkyEnabled;
-    }
     hdr.target_cells = (std::uint32_t)((std::size_t)nx * (std::size_t)ny * (std::size_t)nz);
     hdr.size_x = nx;
     hdr.size_y = ny;
@@ -281,15 +281,24 @@ void PublishIfNeeded(const GridContext3D& grid,
     hdr.effect_origin_y = effect_origin_y;
     hdr.effect_origin_z = effect_origin_z;
     hdr.room_to_world_scale = std::clamp(room_to_world_scale, 0.005f, 0.80f);
-    // Alignment floats kept in the SHM header for layout stability; always identity.
+    /* Facing: room forward points from the origin (your head) to the chosen display's centre. */
     hdr.heading_offset_deg = 0.0f;
-    hdr.pos_offset_forward_blocks = 0.0f;
-    hdr.pos_offset_right_blocks = 0.0f;
-    hdr.pos_offset_up_blocks = 0.0f;
+    if(facing_pick)
+    {
+        const float right = facing_pick->GetTransform().position.x - effect_origin_x;
+        const float forward = effect_origin_z - facing_pick->GetTransform().position.z;
+        if(std::fabs(right) + std::fabs(forward) > 1e-3f)
+        {
+            hdr.heading_offset_deg = std::atan2(right, forward) * 180.0f / 3.14159265358979f;
+        }
+    }
 
-    const std::uint32_t uv_dim =
-        (std::uint32_t)RoomSampleFrameProtocol::SnapUvTextureDim(settings.room_ambilight_texture_uv_dim);
-    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedUvMaxDimOffset, &uv_dim, sizeof(uv_dim));
+    const std::uint32_t options = RoomSampleFrameProtocol::kOptSixView;
+    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedOptionsOffset, &options, sizeof(options));
+    const std::uint32_t six_size = (std::uint32_t)std::clamp(settings.room_ambilight_six_view_size, 32, 2048);
+    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedSixViewSizeOffset, &six_size, sizeof(six_size));
+    const std::uint32_t six_read = (std::uint32_t)std::clamp(settings.room_ambilight_six_view_read, 64, 1024);
+    std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedSixViewReadOffset, &six_read, sizeof(six_read));
 
     std::vector<std::uint32_t> important_cells;
     BuildImportantCubemapTexels(hdr, led_xyz, important_cells);
@@ -303,42 +312,44 @@ void PublishIfNeeded(const GridContext3D& grid,
     }
 
     const std::uint32_t hash = HashConfig(hdr, important_cells);
-    const unsigned long long refresh_ms = important_cells.empty() ? 1000ULL : 250ULL;
-    if(hash == last_hash && now - last_write_ms < refresh_ms)
+    if(have_written && hash == last_hash)
     {
+        last_input_key = input_key; /* new inputs, same config as already published */
         return;
     }
 
-    const bool config_changed = hash != last_hash;
-
-    hdr.config_id = hash;
-    hdr.sequence = 1;
-    if(!WriteConfigFile(hdr, important_cells))
+    /* Never 0: the mod asks with 0 when it has no config yet. */
+    hdr.config_id = hash != 0 ? hash : 1u;
+    std::vector<unsigned char> bytes(sizeof(hdr) + important_cells.size() * sizeof(std::uint32_t));
+    std::memcpy(bytes.data(), &hdr, sizeof(hdr));
+    if(!important_cells.empty())
     {
-        return;
+        std::memcpy(bytes.data() + sizeof(hdr), important_cells.data(), important_cells.size() * sizeof(std::uint32_t));
     }
-    hdr.sequence = 2;
-    WriteConfigFile(hdr, important_cells);
+    have_written = true;
+    last_input_key = input_key;
 
-    g_last_config = hdr;
-    g_has_last_config = true;
-    g_last_important_cells = std::move(important_cells);
-
-    if(config_changed)
+    const std::size_t mapped_texels = important_cells.size();
     {
-        LOG_INFO("[3DSpatial] room config published (cubemap %dx%d x6, UV %u, config id %u, scale %.4f, "
+        /* Read from OpenRGB's SDK threads (the mod) and the status card too. */
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_last_config = hdr;
+        g_has_last_config = true;
+        g_config_bytes.swap(bytes);
+    }
+
+    {
+        LOG_INFO("[3DSpatial] room config published (pictures %u px, config id %u, scale %.4f, "
                  "room spans %.1f/%.1f/%.1f, layout LEDs %zu, mapped LED texels %zu)",
-                 nx,
-                 ny,
-                 uv_dim,
+                 six_size,
                  hdr.config_id,
                  hdr.room_to_world_scale,
                  span_x,
                  span_y,
                  span_z,
                  led_xyz.size() / 3u,
-                 g_last_important_cells.size());
-        if(led_xyz.size() / 3u > g_last_important_cells.size())
+                 mapped_texels);
+        if(led_xyz.size() / 3u > mapped_texels)
         {
             LOG_INFO("[3DSpatial] room config: layout LEDs exceed unique mapped texels — "
                      "dense wallpaper rows share neighbours (cap %u)",
@@ -347,12 +358,32 @@ void PublishIfNeeded(const GridContext3D& grid,
     }
 
     last_hash = hash;
-    last_write_ms = now;
-#endif
+}
+
+std::uint32_t GetConfigForMod(std::uint32_t known_config_id, std::vector<unsigned char>& out)
+{
+    out.clear();
+    /* No Room Ambilight layer has run for 2 s: tell the mod to stop drawing pictures. */
+    if(NowMs() - g_last_publish_call_ms.load(std::memory_order_relaxed) > 2000ULL)
+    {
+        return RoomSampleFrameProtocol::kSdkConfigOff;
+    }
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_has_last_config || g_config_bytes.empty() || (g_last_config.flags & RoomSampleFrameProtocol::kFlagEnabled) == 0)
+    {
+        return RoomSampleFrameProtocol::kSdkConfigOff;
+    }
+    if(known_config_id == g_last_config.config_id)
+    {
+        return RoomSampleFrameProtocol::kSdkConfigUnchanged;
+    }
+    out = g_config_bytes;
+    return RoomSampleFrameProtocol::kSdkConfigFollows;
 }
 
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)
 {
+    std::lock_guard<std::mutex> lock(g_mu);
     if(!g_has_last_config)
     {
         return false;
@@ -361,25 +392,5 @@ bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)
     return (out.flags & RoomSampleFrameProtocol::kFlagEnabled) != 0;
 }
 
-const std::vector<std::uint32_t>& GetLastImportantCells()
-{
-    return g_last_important_cells;
-}
-
-void Disable()
-{
-#ifdef _WIN32
-    RoomSampleFrameProtocol::ConfigHeader hdr{};
-    hdr.magic = RoomSampleFrameProtocol::kConfigMagic;
-    hdr.version = RoomSampleFrameProtocol::kVersion;
-    hdr.header_bytes = RoomSampleFrameProtocol::kConfigHeaderBytes;
-    hdr.config_id = HashConfig(hdr, {});
-    hdr.sequence = 1;
-    hdr.flags = 0;
-    WriteConfigFile(hdr, {});
-    g_has_last_config = false;
-    g_last_important_cells.clear();
-#endif
-}
 
 }

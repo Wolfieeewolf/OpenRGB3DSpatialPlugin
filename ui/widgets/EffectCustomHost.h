@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef EFFECTCUSTOMHOST_H
 #define EFFECTCUSTOMHOST_H
@@ -13,7 +13,7 @@ public:
     explicit EffectCustomHost(QWidget* parent = nullptr)
         : QWidget(parent)
     {
-        auto* layout = new QVBoxLayout(this);
+        QVBoxLayout* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(2);
     }

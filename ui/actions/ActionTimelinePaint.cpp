@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionTimelineWidget.h"
 #include "ActionCatalog.h"
@@ -11,6 +11,7 @@
 #include "ActionVolumeField.h"
 #include "SpatialOffscreenGlPool.h"
 #include "ZoneManager3D.h"
+#include "PluginTheme.h"
 
 #include <cstdint>
 
@@ -27,6 +28,7 @@
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QSet>
 #include <QTimer>
 #include <QWheelEvent>
@@ -35,22 +37,20 @@
 #include <cmath>
 #include <cstring>
 
-namespace
-{
 
-QColor RgbToQColor(RGBColor c)
+static QColor RgbToQColor(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
 }
 
-quint32 MixHash(quint32 h, quint32 v)
+static quint32 MixHash(quint32 h, quint32 v)
 {
     h ^= v;
     h *= 16777619u;
     return h;
 }
 
-quint32 HashFloatBits(quint32 h, float v)
+static quint32 HashFloatBits(quint32 h, float v)
 {
     quint32 bits = 0;
     static_assert(sizeof(bits) == sizeof(v), "float size");
@@ -58,7 +58,7 @@ quint32 HashFloatBits(quint32 h, float v)
     return MixHash(h, bits);
 }
 
-quint32 HashClipLook(const Action::Clip& sample)
+static quint32 HashClipLook(const Action::Clip& sample)
 {
     quint32 h = 2166136261u;
     h = HashFloatBits(h, sample.speed);
@@ -101,10 +101,19 @@ quint32 HashClipLook(const Action::Clip& sample)
         h = HashFloatBits(h, s.pos);
         h = HashFloatBits(h, s.value);
     }
+    h = MixHash(h, (quint32)sample.motion_linear);
+    for(const Action::MotionKey& k : sample.motion)
+    {
+        for(float v : {k.at, k.offset_x, k.offset_y, k.offset_z, k.size, k.yaw_deg, k.pitch_deg})
+        {
+            h = HashFloatBits(h, v);
+        }
+    }
+    h = HashFloatBits(h, sample.axis_yaw_deg);
+    h = HashFloatBits(h, sample.axis_pitch_deg);
     return h;
 }
 
-} // namespace
 
 QString ActionTimelineWidget::makeGpuThumbCacheKey(const Action::Clip& sample,
                                                     const Action::Target& target,
@@ -159,23 +168,10 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
         return img;
     }
 
-    Action::ClipOrigin01 origin;
-    if(room_bounds_.has_world_bounds)
-    {
-        origin = Action::ResolveClipOrigin01(req.clip,
-                                            room_bounds_.min_x, room_bounds_.max_x,
-                                            room_bounds_.min_y, room_bounds_.max_y,
-                                            room_bounds_.min_z, room_bounds_.max_z,
-                                            room_bounds_.reference_points);
-    }
-    else
-    {
-        origin = Action::ResolveClipOrigin01(req.clip, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, {});
-    }
-    Action::SetActiveClipOrigin01(origin);
-    Action::volume_field::SetSampleOrigin01(origin.ox, origin.oy, origin.oz, origin.size);
-    Action::particle_field::SetSampleOrigin01(origin.ox, origin.oy, origin.oz, origin.size);
-    Action::ribbon_field::SetSampleOrigin01(origin.ox, origin.oy, origin.oz, origin.size);
+    Action::BindClipOrigin(req.clip, room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
+    /* Motion keys: each time key renders the clip where it is at that moment. */
+    Action::Clip moving = req.clip;
+    const bool has_motion = !req.clip.motion.empty();
 
     const int dur = std::max(1, req.clip.end_ms - req.clip.start_ms);
     const int time_keys = std::max(4, std::min(req.sample_w, 8));
@@ -189,22 +185,28 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
         const int ms = req.clip.start_ms + (int)std::lround(t * (float)dur);
         const int sample_ms = std::min(std::max(ms, req.clip.start_ms), req.clip.end_ms - 1);
         const std::uint64_t seq = ++s_timeline_gpu_seq;
+        if(has_motion)
+        {
+            Action::ApplyClipMotion(&moving, sample_ms);
+            Action::BindClipOrigin(moving, room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
+        }
+        const Action::Clip& at = has_motion ? moving : req.clip;
         bool prepared = false;
         if(req.field)
         {
-            prepared = Action::volume_field::PrepareForClip(req.clip, sample_ms, seq);
+            prepared = Action::volume_field::PrepareForClip(at, sample_ms, seq);
         }
         else if(req.particle)
         {
-            prepared = Action::particle_field::PrepareForClip(req.clip, sample_ms, seq);
+            prepared = Action::particle_field::PrepareForClip(at, sample_ms, seq);
         }
         else if(req.ribbon)
         {
-            prepared = Action::ribbon_field::PrepareForClip(req.clip, sample_ms, seq);
+            prepared = Action::ribbon_field::PrepareForClip(at, sample_ms, seq);
         }
         else if(req.builtin)
         {
-            prepared = Action::builtin_gpu::PrepareForClip(req.clip, sample_ms, seq);
+            prepared = Action::builtin_gpu::PrepareForClip(at, sample_ms, seq);
         }
         if(!prepared)
         {
@@ -420,7 +422,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
         }
 
         const QString cache_key = makeGpuThumbCacheKey(sample, pb.view_target, sample_w, n, led_n, xyz);
-        const auto cached = gpu_thumb_cache_.constFind(cache_key);
+        const QHash<QString, QImage>::const_iterator cached = gpu_thumb_cache_.constFind(cache_key);
         if(cached != gpu_thumb_cache_.cend())
         {
             p.setRenderHint(QPainter::SmoothPixmapTransform, false);
@@ -460,6 +462,11 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
     QImage img(sample_w, rows, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
 
+    /* Motion keys: each column plays the clip where it is at that moment. */
+    Action::Clip moving = sample;
+    const bool has_motion = !sample.motion.empty();
+    const Action::Clip& cur = has_motion ? moving : sample;
+
     // GPU engines returned above; only media still prepares on this CPU path.
     int last_prepare_ms = -1;
     const int prepare_step_ms = std::max(24, dur / std::max(1, img.width() / 6));
@@ -473,22 +480,35 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
         {
             return;
         }
-        Action::ClipOrigin01 origin;
-        if(room_bounds_.has_world_bounds)
-        {
-            origin = Action::ResolveClipOrigin01(sample,
-                                                room_bounds_.min_x, room_bounds_.max_x,
-                                                room_bounds_.min_y, room_bounds_.max_y,
-                                                room_bounds_.min_z, room_bounds_.max_z,
-                                                room_bounds_.reference_points);
-        }
-        else
-        {
-            origin = Action::ResolveClipOrigin01(sample, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, {});
-        }
-        Action::SetActiveClipOrigin01(origin);
-        Action::PrepareMediaForClip(sample, sample_ms, ++s_timeline_media_seq);
+        Action::BindClipOrigin(cur, room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
+        Action::PrepareMediaForClip(cur, sample_ms, ++s_timeline_media_seq);
         last_prepare_ms = sample_ms;
+    };
+
+    int last_axes_x = -1000;
+    auto applyMotionAt = [&](int x, int sample_ms) {
+        if(!has_motion)
+        {
+            return;
+        }
+        Action::ApplyClipMotion(&moving, sample_ms);
+        Action::BindClipOrigin(moving, room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
+        /* Axis-mapped looks need the lights' axis values again as the centre or axis moves;
+           a dozen refreshes across the clip is plenty for a thumbnail. Row order stays put. */
+        if(!world_eval && !order.empty() && pack_ && transforms_ && x - last_axes_x >= std::max(1, img.width() / 12))
+        {
+            std::vector<float> a2;
+            std::vector<int> s2;
+            std::vector<float> x2, y2, z2;
+            Action::BuildSpatialAxesForTarget(*pack_, pb.view_target, moving, transforms_, &a2, &s2, &x2, &y2, &z2,
+                                              zone_manager_,
+                                              room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
+            if(a2.size() == axes.size())
+            {
+                axes.swap(a2);
+            }
+            last_axes_x = x;
+        }
     };
 
     auto sampleLed = [&](int led_slot, int ms, RGBColor* c, float* intens) -> bool {
@@ -498,7 +518,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
         {
             // Expanded LED child under a parent track: evaluate this LED's slot in its
             // sibling strip so wipe/alternating match the hardware row.
-            return Action::EvaluateClipAtLed(sample, ms, pb.led_index,
+            return Action::EvaluateClipAtLed(cur, ms, pb.led_index,
                                                   std::max(1, pb.led_count), c, intens);
         }
         if(!order.empty())
@@ -506,21 +526,21 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
             const int idx = order[(size_t)std::clamp(led_slot, 0, (int)order.size() - 1)];
             if(world_eval && idx < (int)nxs.size())
             {
-                return Action::EvaluateClipAtWorld(sample, ms,
+                return Action::EvaluateClipAtWorld(cur, ms,
                                                         nxs[(size_t)idx], nys[(size_t)idx], nzs[(size_t)idx],
                                                         k0, k1, k0, k1, k0, k1,
                                                         seeds[(size_t)idx], c, intens);
             }
-            return Action::EvaluateClipAtAxis(sample, ms,
+            return Action::EvaluateClipAtAxis(cur, ms,
                                                    axes[(size_t)idx], seeds[(size_t)idx],
                                                    c, intens);
         }
-        if(world_eval || sample.play_bounds == Action::PlayBounds::RoomBox)
+        if(world_eval || cur.play_bounds == Action::PlayBounds::RoomBox)
         {
             const float t = (led_n <= 1) ? 0.5f : (float)led_slot / (float)(led_n - 1);
-            return Action::EvaluateClipAtAxis(sample, ms, t, led_slot, c, intens);
+            return Action::EvaluateClipAtAxis(cur, ms, t, led_slot, c, intens);
         }
-        return Action::EvaluateClipAtLed(sample, ms, led_slot, led_n, c, intens);
+        return Action::EvaluateClipAtLed(cur, ms, led_slot, led_n, c, intens);
     };
 
     auto pixelFromSample = [&](RGBColor c, float intens) -> QColor {
@@ -539,6 +559,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
         const float t = (img.width() <= 1) ? 0.0f : (float)x / (float)(img.width() - 1);
         const int ms = sample.start_ms + (int)std::lround(t * (float)dur);
         const int sample_ms = std::min(std::max(ms, sample.start_ms), sample.end_ms - 1);
+        applyMotionAt(x, sample_ms);
         prepareMediaAt(sample_ms);
 
         int row = 0;
@@ -612,13 +633,6 @@ void ActionTimelineWidget::paintClipGradientBar(QPainter& p, const QRect& br,
             c.setAlpha(alpha);
             grad.setColorAt(std::clamp(s.pos, 0.0f, 1.0f), c);
         }
-        if(sample.gradient.empty())
-        {
-            QColor c = RgbToQColor(sample.color);
-            c.setAlpha(alpha);
-            grad.setColorAt(0.0, c);
-            grad.setColorAt(1.0, c);
-        }
     }
     p.setPen(Qt::NoPen);
     p.setBrush(grad);
@@ -669,6 +683,33 @@ void ActionTimelineWidget::paintClipIntensityCurve(QPainter& p, const QRect& br,
     p.drawPolyline(line);
 }
 
+static QColor MixColor(const QColor& a, const QColor& b, double t)
+{
+    return QColor((int)std::lround(a.red() + (b.red() - a.red()) * t),
+                  (int)std::lround(a.green() + (b.green() - a.green()) * t),
+                  (int)std::lround(a.blue() + (b.blue() - a.blue()) * t));
+}
+
+static QString FormatRulerTime(int ms, int step_ms)
+{
+    const int decimals = step_ms >= 1000 ? 0 : (step_ms % 100 == 0 ? 1 : 2);
+    QString text = QString::number(ms / 1000.0, 'f', decimals);
+    if(text.contains(QLatin1Char('.')))
+    {
+        while(text.endsWith(QLatin1Char('0')))
+        {
+            text.chop(1);
+        }
+        if(text.endsWith(QLatin1Char('.')))
+        {
+            text.chop(1);
+        }
+    }
+    return text + QStringLiteral("s");
+}
+
+static const QColor kPlayheadColor(235, 80, 80);
+
 void ActionTimelineWidget::paintClipVisual(QPainter& p, const QRect& br, const PaintClip& pb, bool selected) const
 {
     if(!pb.clip || br.width() < 2 || br.height() < 2)
@@ -678,8 +719,14 @@ void ActionTimelineWidget::paintClipVisual(QPainter& p, const QRect& br, const P
     Action::Clip sample = *pb.clip;
     Action::EnsureClipGradient(&sample);
 
+    /* Rounded card: the LED preview is clipped to the card shape, the frame drawn on top. */
+    const qreal radius = std::min({5.0, br.height() / 3.0, br.width() / 2.0});
+    QPainterPath shape;
+    shape.addRoundedRect(QRectF(br), radius, radius);
+
     p.save();
-    p.setClipRect(br, Qt::IntersectClip);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setClipPath(shape, Qt::IntersectClip);
     p.setRenderHint(QPainter::Antialiasing, false);
 
     p.setPen(Qt::NoPen);
@@ -688,12 +735,13 @@ void ActionTimelineWidget::paintClipVisual(QPainter& p, const QRect& br, const P
 
     paintClipSpatialRaster(p, br, pb, sample);
 
-    if(sample.effect_id == "media_text" && sample.media_text.empty() && br.width() > 24)
+    const bool is_text = sample.effect_id == "media_text";
+    if(is_text && sample.media_text.empty() && br.width() > 24)
     {
         p.setPen(QColor(160, 160, 170));
         p.drawText(br.adjusted(4, 0, -4, 0), Qt::AlignCenter, QStringLiteral("(no text)"));
     }
-    else if(sample.effect_id == "media_text" && !sample.media_text.empty() && br.width() > 32)
+    else if(is_text && !sample.media_text.empty() && br.width() > 32)
     {
         // Caption helps when the spatial raster is sparse / dark mid-scroll.
         const QString label = QString::fromStdString(sample.media_text);
@@ -711,10 +759,32 @@ void ActionTimelineWidget::paintClipVisual(QPainter& p, const QRect& br, const P
 
     paintClipIntensityCurve(p, br, sample);
 
-    p.setBrush(Qt::NoBrush);
-    p.setPen(selected ? QColor(255, 220, 80) : QColor(70, 70, 78));
-    p.drawRect(br.adjusted(0, 0, -1, -1));
+    /* Name tag on a soft dark pill so it reads over bright effects. */
+    if(!is_text && br.width() >= 46 && br.height() >= 14)
+    {
+        QFont font = p.font();
+        font.setPointSizeF(std::max(6.5, font.pointSizeF() - 0.5));
+        font.setBold(true);
+        p.setFont(font);
+        const QFontMetrics fm(font);
+        const int max_w = br.width() - 14;
+        const QString name = fm.elidedText(effectDisplayName(sample), Qt::ElideRight, max_w);
+        if(!name.isEmpty())
+        {
+            const int text_w = fm.horizontalAdvance(name);
+            const QRect pill(br.left() + 5, br.top() + (br.height() - fm.height()) / 2 - 1,
+                             text_w + 8, fm.height() + 2);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0, 0, 0, 120));
+            p.drawRoundedRect(QRectF(pill), pill.height() / 2.0, pill.height() / 2.0);
+            p.setPen(QColor(255, 255, 255, 235));
+            p.drawText(pill, Qt::AlignCenter, name);
+        }
+    }
     p.restore();
+
+    PluginTheme::PaintCardFrame(p, QRectF(br), RgbToQColor(sample.color), selected, false, palette(), radius);
 }
 
 void ActionTimelineWidget::paintEvent(QPaintEvent* event)
@@ -722,7 +792,7 @@ void ActionTimelineWidget::paintEvent(QPaintEvent* event)
     if(content_dirty_ || content_cache_.size() != size())
     {
         content_cache_ = QPixmap(size());
-        content_cache_.fill(QColor(32, 32, 36));
+        content_cache_.fill(palette().color(QPalette::Base));
         QPainter cache_painter(&content_cache_);
         paintTimelineContent(cache_painter);
         content_dirty_ = false;
@@ -732,93 +802,367 @@ void ActionTimelineWidget::paintEvent(QPaintEvent* event)
     const QRect damage = event ? event->rect() : rect();
     p.drawPixmap(damage, content_cache_, damage);
 
+    /* Place-mode ghost: drawn over the cached timeline so moving it stays cheap. */
+    if(!placing_effect_id_.isEmpty() && place_row_ >= 0 && place_row_ < visible_rows_.size())
+    {
+        Action::Clip ghost;
+        ghost.effect_id = placing_effect_id_.toStdString();
+        ghost.start_ms = place_ms_;
+        ghost.end_ms = std::min(duration_ms_, place_ms_ + 1000);
+        const QRectF r(clipRect(place_row_, ghost));
+        const QColor accent = PluginTheme::Accent(palette());
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(Qt::NoPen);
+        p.setBrush(PluginTheme::WithAlpha(accent, 60));
+        p.drawRoundedRect(r, 5, 5);
+        PluginTheme::PaintCardFrame(p, r, accent, false, true, palette());
+        p.setPen(PluginTheme::WithAlpha(palette().color(QPalette::Text), 230));
+        p.drawText(r.adjusted(8, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                   p.fontMetrics().elidedText(effectDisplayName(ghost), Qt::ElideRight, std::max(0, (int)r.width() - 14)));
+        PluginTheme::PaintGuideLine(p, r.left(), header_height_, height(), PluginTheme::WithAlpha(accent, 160));
+    }
+
+    /* Playhead: a line through the rows and a handle in the ruler. */
     const int px = timeToX(playhead_ms_);
-    p.setPen(QPen(QColor(255, 80, 80), 2));
-    p.drawLine(px, 0, px, height());
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(kPlayheadColor, 2));
+    p.drawLine(px, header_height_ - 6, px, height());
+    p.setPen(Qt::NoPen);
+    p.setBrush(kPlayheadColor);
+    QPainterPath handle;
+    handle.addRoundedRect(QRectF(px - 5, 2, 10, header_height_ - 10), 2, 2);
+    handle.moveTo(px - 5, header_height_ - 9);
+    handle.lineTo(px, header_height_ - 3);
+    handle.lineTo(px + 5, header_height_ - 9);
+    handle.closeSubpath();
+    p.drawPath(handle.simplified());
+}
+
+/** Eye glyph for the live device view button. */
+static void PaintEyeButton(QPainter& p, const QRect& r, const QColor& color)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QPointF c = QRectF(r).center();
+    const double w = r.width() * 0.42;
+    const double h = r.height() * 0.32;
+    QPainterPath eye;
+    eye.moveTo(c.x() - w, c.y());
+    eye.quadTo(c.x(), c.y() - h * 2.0, c.x() + w, c.y());
+    eye.quadTo(c.x(), c.y() + h * 2.0, c.x() - w, c.y());
+    p.setPen(QPen(color, 1.3));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(eye);
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(c, h * 0.95, h * 0.95);
+    p.restore();
+}
+
+/** "+N" chip in a clip's top-right corner: N other effects overlap it on a folded row. */
+static void PaintStackBadge(QPainter& p, const QRect& r, int others)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    QFont f = p.font();
+    f.setPixelSize(9);
+    f.setBold(true);
+    p.setFont(f);
+    const QString text = QStringLiteral("+%1").arg(others);
+    const int w = QFontMetrics(f).horizontalAdvance(text) + 6;
+    const QRectF chip(r.right() - w - 2, r.top() + 2, w, 11);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 170));
+    p.drawRoundedRect(chip, 3, 3);
+    p.setPen(QColor(255, 255, 255, 230));
+    p.drawText(chip, Qt::AlignCenter, text);
+    p.restore();
+}
+
+/** Motion keys as small diamonds along the bottom of a clip. */
+static void PaintMotionKeys(QPainter& p, const QRect& r, const Action::Clip& clip)
+{
+    if(r.width() < 6 || r.height() < 6)
+    {
+        return;
+    }
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(QColor(20, 20, 20, 200), 1));
+    p.setBrush(QColor(255, 255, 255, 235));
+    const double s = std::clamp(r.height() / 6.0, 2.5, 4.0);
+    const double y = r.bottom() - s - 1.0;
+    for(const Action::MotionKey& k : clip.motion)
+    {
+        const double x = r.left() + std::clamp((double)k.at, 0.0, 1.0) * (r.width() - 1);
+        p.drawPolygon(QPolygonF({QPointF(x, y - s), QPointF(x + s, y), QPointF(x, y + s), QPointF(x - s, y)}));
+    }
+    p.restore();
+}
+
+/** Small outlined gutter button (layer fold / mute / solo); filled when on. */
+static void PaintLaneButton(QPainter& p, const QRect& r, const QString& label, bool on, const QColor& on_color,
+                     const QPalette& pal)
+{
+    if(r.isEmpty())
+    {
+        return;
+    }
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(on ? on_color : PluginTheme::Line(pal, 120, 120), 1));
+    p.setBrush(on ? QBrush(PluginTheme::WithAlpha(on_color, 170)) : QBrush(Qt::NoBrush));
+    p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+    QFont f = p.font();
+    f.setPointSize(7);
+    f.setBold(on);
+    p.setFont(f);
+    p.setPen(on ? QColor(255, 255, 255) : PluginTheme::WithAlpha(pal.color(QPalette::Text), 210));
+    p.drawText(r, Qt::AlignCenter, label);
+    p.restore();
 }
 
 void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
 {
-    p.fillRect(rect(), QColor(32, 32, 36));
+    const QPalette pal = palette();
+    const QColor base = pal.color(QPalette::Base);
+    const QColor window = pal.color(QPalette::Window);
+    const QColor text = pal.color(QPalette::Text);
+    const QColor accent = PluginTheme::Accent(pal);
+    /* Rows alternate base and a slightly darker shade (no light-grey stripes in dark themes). */
+    const bool dark = PluginTheme::IsDark(pal);
+    const QColor row_a = base;
+    const QColor row_b = dark ? MixColor(base, QColor(0, 0, 0), 0.28) : MixColor(base, text, 0.045);
+    /* Past the pack's end the timeline stops: a flat backdrop, no rows or grid. */
+    const QColor outside = dark ? MixColor(window, QColor(0, 0, 0), 0.35) : MixColor(window, text, 0.06);
+    const int end_x = std::min(width(), timeToX(duration_ms_));
+    const QColor grid_major = PluginTheme::Line(pal, 34, 30);
+    const QColor grid_minor = PluginTheme::Line(pal, 16, 14);
+    const QColor separator = PluginTheme::Line(pal, 40, 46);
 
-    p.fillRect(0, 0, gutter_width_, height(), QColor(40, 40, 44));
-    p.fillRect(gutter_width_, 0, width() - gutter_width_, header_height_, QColor(45, 45, 50));
+    p.fillRect(rect(), outside);
+    p.fillRect(0, 0, gutter_width_, height(), window);
+    p.fillRect(gutter_width_, 0, end_x - gutter_width_, header_height_, window);
 
-    p.setPen(QColor(160, 160, 170));
     QFont font = p.font();
     font.setPointSize(8);
     p.setFont(font);
-    for(int sec = 0; sec * 1000 <= duration_ms_; ++sec)
+
+    /* Ruler: major ticks with labels at a readable step, minor ticks between. */
+    const int step = rulerStepMs();
+    const int minor = (step % 5 == 0 && step >= 50) ? step / 5 : step / 2;
+    const bool show_minor = minor > 0 && minor * pixels_per_second_ / 1000.0 >= 8.0;
+    if(show_minor)
     {
-        const int x = timeToX(sec * 1000);
-        p.drawLine(x, header_height_ - 8, x, header_height_);
-        p.drawText(x + 2, header_height_ - 10, QString::number(sec) + QStringLiteral("s"));
+        p.setPen(PluginTheme::Line(pal, 90, 90));
+        for(int ms = minor; ms <= duration_ms_; ms += minor)
+        {
+            if(ms % step != 0)
+            {
+                const int x = timeToX(ms);
+                p.drawLine(x, header_height_ - 4, x, header_height_);
+            }
+        }
     }
+    for(int ms = 0; ms <= duration_ms_; ms += step)
+    {
+        const int x = timeToX(ms);
+        p.setPen(PluginTheme::Line(pal, 150, 150));
+        p.drawLine(x, header_height_ - 9, x, header_height_);
+        p.setPen(PluginTheme::WithAlpha(text, 200));
+        p.drawText(x + 3, header_height_ - 10, FormatRulerTime(ms, step));
+    }
+    p.setPen(PluginTheme::WithAlpha(text, 170));
     p.drawText(8, header_height_ - 8, QStringLiteral("Pack scope"));
+
+    /* Markers: a flag in the ruler (with its name when there is room) and a line through the rows. */
+    const QColor marker_color(250, 190, 60);
+    if(pack_)
+    {
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, true);
+        for(size_t i = 0; i < pack_->markers.size(); ++i)
+        {
+            const Action::Marker& m = pack_->markers[i];
+            const int x = timeToX(m.ms);
+            p.setPen(Qt::NoPen);
+            p.setBrush(marker_color);
+            p.drawPolygon(QPolygonF({QPointF(x, header_height_ - 1), QPointF(x - 4.5, header_height_ - 8),
+                                     QPointF(x + 4.5, header_height_ - 8)}));
+            if(!m.label.empty())
+            {
+                const int next_x = (i + 1 < pack_->markers.size()) ? timeToX(pack_->markers[i + 1].ms) : width();
+                const int room = next_x - x - 8;
+                if(room > 24)
+                {
+                    p.setPen(marker_color);
+                    p.drawText(QRect(x + 6, 0, room, header_height_ - 10), Qt::AlignLeft | Qt::AlignBottom,
+                               p.fontMetrics().elidedText(QString::fromStdString(m.label), Qt::ElideRight, room));
+                }
+            }
+        }
+        p.restore();
+    }
+    p.setPen(separator);
+    p.drawLine(0, header_height_ - 1, end_x, header_height_ - 1);
 
     for(int row = 0; row < visible_rows_.size(); ++row)
     {
         const Row& r = visible_rows_[row];
-        const int y = header_height_ + row * row_height_;
-        const QColor bg = (row % 2 == 0) ? QColor(38, 38, 42) : QColor(34, 34, 38);
-        const QColor gutter_bg = (selected_row_ == row) ? QColor(55, 55, 70) : bg;
-        p.fillRect(0, y, gutter_width_, row_height_, gutter_bg);
-        p.fillRect(gutter_width_, y, width() - gutter_width_, row_height_, bg);
-        const int second_px = timeToX(1000) - timeToX(0);
-        p.setPen(QColor(255, 255, 255, 28));
-        for(int sec = 1; sec * 1000 <= duration_ms_; ++sec)
+        const int y = rowTop(row);
+        const int h = rowHeightAt(row);
+        const QColor bg = (row % 2 == 0) ? row_a : row_b;
+        const QColor gutter_bg = (selected_row_ == row) ? MixColor(window, accent, 0.28) : window;
+        p.fillRect(0, y, gutter_width_, h, gutter_bg);
+        p.fillRect(gutter_width_, y, end_x - gutter_width_, h, bg);
+        if(show_minor)
         {
-            const int x = timeToX(sec * 1000);
-            p.drawLine(x, y, x, y + row_height_);
-        }
-        if(second_px >= 48)
-        {
-            p.setPen(QColor(255, 255, 255, 14));
-            for(int half = 1; half * 500 <= duration_ms_; half += 2)
+            p.setPen(grid_minor);
+            for(int ms = minor; ms <= duration_ms_; ms += minor)
             {
-                const int x = timeToX(half * 500);
-                p.drawLine(x, y, x, y + row_height_);
+                if(ms % step != 0)
+                {
+                    const int x = timeToX(ms);
+                    p.drawLine(x, y, x, y + h);
+                }
             }
         }
-        p.setPen(QColor(55, 55, 60));
-        p.drawLine(0, y + row_height_ - 1, width(), y + row_height_ - 1);
+        p.setPen(grid_major);
+        for(int ms = step; ms <= duration_ms_; ms += step)
+        {
+            const int x = timeToX(ms);
+            p.drawLine(x, y, x, y + h);
+        }
+        p.setPen(separator);
+        p.drawLine(0, y + h - 1, end_x, y + h - 1);
+        if(pack_ && !pack_->markers.empty())
+        {
+            p.setPen(PluginTheme::WithAlpha(marker_color, 70));
+            for(const Action::Marker& m : pack_->markers)
+            {
+                const int x = timeToX(m.ms);
+                p.drawLine(x, y, x, y + h);
+            }
+        }
 
         if(r.depth == 0 || r.target.kind == Action::TargetKind::SceneZone)
         {
-            QColor accent = QColor(90, 140, 220);
-            if(r.target.kind == Action::TargetKind::All)
+            QColor tag = QColor(90, 140, 220);
+            if(r.target.room_fx)
             {
-                accent = QColor(220, 160, 60);
+                tag = QColor(200, 110, 230);
+            }
+            else if(r.target.kind == Action::TargetKind::All)
+            {
+                tag = QColor(220, 160, 60);
             }
             else if(r.target.kind == Action::TargetKind::SceneZone)
             {
-                accent = QColor(120, 200, 140);
+                tag = QColor(120, 200, 140);
             }
-            p.fillRect(0, y, 3, row_height_, accent);
+            p.fillRect(0, y + 2, 3, h - 4, tag);
         }
         if(row_reorder_from_ >= 0 && row == row_reorder_hover_ && row != row_reorder_from_)
         {
-            p.fillRect(0, y, gutter_width_, 2, QColor(255, 220, 80));
+            p.fillRect(0, y, gutter_width_, 2, accent);
         }
         if(drag_op_ == DragOp::Move && drag_moved_ && drag_dest_row_ == row)
         {
-            p.fillRect(gutter_width_, y, width() - gutter_width_, row_height_, QColor(120, 180, 255, 28));
+            const QRect dest(gutter_width_, y, end_x - gutter_width_, h);
+            const int dest_lanes = laneCountForTrack(trackIndexForRow(row));
+            p.fillRect(drag_dest_lane_ >= 0 && dest_lanes > 1
+                           ? LaneBand(dest.adjusted(0, 3, 0, -3), dest_lanes, drag_dest_lane_)
+                           : dest,
+                       PluginTheme::WithAlpha(accent, 34));
         }
 
         const int indent = 6 + r.depth * 14;
         if(r.expandable)
         {
-            const QRect plus(indent, y + (row_height_ - expand_hit_) / 2, expand_hit_, expand_hit_);
-            p.setPen(QColor(200, 200, 210));
-            p.setBrush(QColor(55, 55, 62));
-            p.drawRect(plus);
-            p.drawText(plus, Qt::AlignCenter, r.expanded ? QStringLiteral("\u2212") : QStringLiteral("+"));
+            /* Disclosure chevron: right when collapsed, down when open. */
+            const QRectF box(indent, y + (row_height_ - expand_hit_) / 2.0, expand_hit_, expand_hit_);
+            const QPointF c = box.center();
+            QPainterPath chevron;
+            if(r.expanded)
+            {
+                chevron.moveTo(c.x() - 4, c.y() - 2);
+                chevron.lineTo(c.x(), c.y() + 2.5);
+                chevron.lineTo(c.x() + 4, c.y() - 2);
+            }
+            else
+            {
+                chevron.moveTo(c.x() - 2, c.y() - 4);
+                chevron.lineTo(c.x() + 2.5, c.y());
+                chevron.lineTo(c.x() - 2, c.y() + 4);
+            }
+            p.save();
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(QPen(PluginTheme::WithAlpha(text, 200), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(chevron);
+            p.restore();
         }
 
-        p.setPen(r.depth == 0 ? QColor(230, 230, 235) : QColor(180, 180, 190));
+        p.setPen(r.depth == 0 ? text : PluginTheme::WithAlpha(text, 185));
         const int text_x = indent + (r.expandable ? expand_hit_ + 4 : 4);
-        p.drawText(text_x, y, gutter_width_ - text_x - 4, row_height_,
+        /* Layer lanes: the row's own track may hold several lanes (folded = thin
+           stripes, shown = one full-height lane each with mute / solo). */
+        const int own_track = trackIndexForRow(row);
+        const int own_lanes = laneCountForTrack(own_track);
+        const bool own_open = own_lanes > 1 && pack_->tracks[(size_t)own_track].layers_open;
+        int label_right = own_lanes > 1 ? (own_open ? gutter_width_ - 104 : gutter_width_ - 62) : gutter_width_ - 4;
+        const QRect eye = eyeRect(row);
+        if(!eye.isEmpty())
+        {
+            label_right = eye.left() - 2;
+            PaintEyeButton(p, eye, PluginTheme::WithAlpha(text, 170));
+        }
+        p.drawText(text_x, y, std::max(10, label_right - text_x), row_height_,
                    Qt::AlignVCenter | Qt::AlignLeft, r.label);
+        if(own_lanes > 1)
+        {
+            const Action::Track& ot = pack_->tracks[(size_t)own_track];
+            const QRect lane_area(gutter_width_, y + 3, end_x - gutter_width_, h - 6);
+            const int stripe_lanes = laneStackedFold(own_track) ? 0 : own_lanes;
+            for(int lane = 0; lane < stripe_lanes; ++lane)
+            {
+                const QRect band = LaneBand(lane_area, own_lanes, lane);
+                if(!Action::TrackLayerAudible(ot, lane))
+                {
+                    p.fillRect(band, PluginTheme::WithAlpha(QColor(0, 0, 0), dark ? 80 : 28));
+                }
+                if(lane > 0)
+                {
+                    p.setPen(QPen(PluginTheme::Line(pal, 60, 70), 1, Qt::DotLine));
+                    p.drawLine(gutter_width_, band.top() - 1, end_x, band.top() - 1);
+                }
+            }
+            PaintLaneButton(p, laneFoldRect(row),
+                            own_open ? QStringLiteral("Fold") : QStringLiteral("%1 layers").arg(own_lanes),
+                            false, accent, pal);
+            if(own_open)
+            {
+                for(int lane = 0; lane < own_lanes; ++lane)
+                {
+                    const Action::TrackLayer* info = lane < (int)ot.layers.size() ? &ot.layers[(size_t)lane] : nullptr;
+                    const QString name = (info && !info->name.empty()) ? QString::fromStdString(info->name)
+                                                                        : QStringLiteral("Layer %1").arg(lane + 1);
+                    const QRect nr = laneNameRect(row, lane);
+                    p.save();
+                    QFont lf = p.font();
+                    lf.setPointSize(7);
+                    p.setFont(lf);
+                    p.setPen(PluginTheme::WithAlpha(text, Action::TrackLayerAudible(ot, lane) ? 200 : 110));
+                    p.drawText(nr, Qt::AlignVCenter | Qt::AlignRight,
+                               p.fontMetrics().elidedText(name, Qt::ElideRight, nr.width() - 4));
+                    p.restore();
+                    PaintLaneButton(p, laneMuteRect(row, lane), QStringLiteral("M"), info && info->muted,
+                                    QColor(220, 70, 60), pal);
+                    PaintLaneButton(p, laneSoloRect(row, lane), QStringLiteral("S"), info && info->solo,
+                                    QColor(230, 170, 30), pal);
+                }
+            }
+        }
 
         const QVector<PaintClip> clips = paintClipsForRow(row);
         for(const PaintClip& pb : clips)
@@ -842,8 +1186,46 @@ void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
             // Paint on every covered row (parent + LED children). A single tall
             // draw on the parent is covered by later opaque row backgrounds.
             const bool selected = isClipSelected(pb.track, pb.clip_index);
-            paintClipVisual(p, clipRect(row, *pb.clip), pb, selected);
+            /* Muted layers (or layers outside a solo) stay visible but faded. */
+            const bool audible = Action::TrackLayerAudible(pack_->tracks[(size_t)pb.track], pb.clip->layer);
+            if(!audible)
+            {
+                p.setOpacity(0.35);
+            }
+            const QRect clip_rect = clipRectOnTrack(row, pb.track, *pb.clip);
+            paintClipVisual(p, clip_rect, pb, selected);
+            if(!pb.clip->motion.empty())
+            {
+                PaintMotionKeys(p, clip_rect, *pb.clip);
+            }
+            if(laneStackedFold(pb.track) && clip_rect.width() >= 22 && clip_rect.height() >= 12)
+            {
+                /* How many other effects play under or over this one at some point. */
+                int others = 0;
+                for(const Action::Clip& o : pack_->tracks[(size_t)pb.track].clips)
+                {
+                    if(&o != pb.clip && o.start_ms < pb.clip->end_ms && pb.clip->start_ms < o.end_ms)
+                    {
+                        ++others;
+                    }
+                }
+                if(others > 0)
+                {
+                    PaintStackBadge(p, clip_rect, others);
+                }
+            }
+            if(!audible)
+            {
+                p.setOpacity(1.0);
+            }
         }
+    }
+
+    // End of the pack: a solid line through the ruler and rows.
+    {
+        const int rows_bottom = rowTop((int)visible_rows_.size());
+        p.setPen(QPen(PluginTheme::Line(pal, 150, 170), 2));
+        p.drawLine(end_x - 1, 0, end_x - 1, rows_bottom);
     }
 
     // Origin ghost + floating clip during Move.
@@ -858,11 +1240,14 @@ void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
             Action::Clip origin = b;
             origin.start_ms = drag_origin_start_;
             origin.end_ms = drag_origin_end_;
-            const QRect home = clipRect(drag_home_row_, origin);
-            p.fillRect(home, QColor(255, 255, 255, 18));
-            p.setPen(QPen(QColor(200, 200, 210, 140), 1, Qt::DashLine));
-            p.setBrush(Qt::NoBrush);
-            p.drawRect(home.adjusted(0, 0, -1, -1));
+            const QRect home = clipRectOnTrack(drag_home_row_, drag_track_, origin);
+            p.save();
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(PluginTheme::WithAlpha(text, 18));
+            p.drawRoundedRect(QRectF(home), 5, 5);
+            p.restore();
+            PluginTheme::PaintCardFrame(p, QRectF(home), RgbToQColor(b.color), false, true, pal);
         }
 
         PaintClip pb;
@@ -873,15 +1258,12 @@ void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
         int float_top = drag_float_y_ - drag_grab_offset_y_;
         const int min_top = header_height_ + 3;
         const int row_count = (int)visible_rows_.size();
-        const int max_top = header_height_ + std::max(0, row_count) * row_height_ - (row_height_ - 3);
+        const int max_top = rowTop(std::max(0, row_count)) - (row_height_ - 3);
         float_top = std::clamp(float_top, min_top, std::max(min_top, max_top));
         const QRect floating(live.x(), float_top, live.width(), row_height_ - 6);
         p.setOpacity(0.92);
         paintClipVisual(p, floating, pb, true);
         p.setOpacity(1.0);
-        p.setPen(QPen(QColor(140, 200, 255, 220), 2));
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(floating.adjusted(0, 0, -1, -1));
     }
 
     // Vertical span preview: one continuous clip covering the track rows.
@@ -896,8 +1278,8 @@ void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
         const int hi = std::max(drag_span_anchor_row_, drag_span_hover_row_);
         const int x0 = timeToX(b.start_ms);
         const int x1 = std::max(x0 + 4, timeToX(b.end_ms));
-        const int y0 = header_height_ + lo * row_height_ + 3;
-        const int y1 = header_height_ + (hi + 1) * row_height_ - 3;
+        const int y0 = rowTop(lo) + 3;
+        const int y1 = rowTop(hi + 1) - 3;
         PaintClip pb;
         pb.clip = &b;
         pb.track = drag_track_;
@@ -910,22 +1292,24 @@ void ActionTimelineWidget::paintTimelineContent(QPainter& p) const
         p.setOpacity(0.88);
         paintClipVisual(p, span, pb, true);
         p.setOpacity(1.0);
-        p.setPen(QPen(QColor(140, 200, 255, 220), 2));
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(span.adjusted(0, 0, -1, -1));
+    }
+
+    // Snap guide: shows what the dragged edge or playhead stuck to.
+    if(snap_guide_ms_ >= 0 && drag_op_ != DragOp::None && drag_op_ != DragOp::Marquee)
+    {
+        PluginTheme::PaintGuideLine(p, timeToX(snap_guide_ms_), 0, height(), PluginTheme::WithAlpha(accent, 230));
     }
 
     // Marquee rubber-band while dragging a selection box.
     if(drag_op_ == DragOp::Marquee)
     {
         const QRect box = QRect(marquee_origin_, marquee_current_).normalized();
-        p.fillRect(box, QColor(120, 180, 255, 40));
-        p.setPen(QPen(QColor(140, 200, 255, 220), 1, Qt::DashLine));
+        p.fillRect(box, PluginTheme::WithAlpha(accent, 40));
+        p.setPen(QPen(PluginTheme::WithAlpha(accent, 220), 1, Qt::DashLine));
         p.setBrush(Qt::NoBrush);
         p.drawRect(box.adjusted(0, 0, -1, -1));
     }
 
-    p.setPen(QPen(QColor(168, 168, 176), 2));
+    p.setPen(QPen(PluginTheme::Line(pal, 90, 110), 1));
     p.drawLine(gutter_width_, 0, gutter_width_, height());
 }
-

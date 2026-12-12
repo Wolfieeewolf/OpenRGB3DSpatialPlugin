@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef ROOMSAMPLECONFIGPUBLISHER_H
 #define ROOMSAMPLECONFIGPUBLISHER_H
@@ -35,11 +35,11 @@ void PublishIfNeeded(const GridContext3D& grid,
                      float effect_origin_z,
                      float room_to_world_scale);
 
-void Disable();
-
 bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out);
 
-const std::vector<std::uint32_t>& GetLastImportantCells();
+/** The mod's config request (OpenRGB SDK thread): kSdkConfigOff, kSdkConfigUnchanged, or
+    kSdkConfigFollows with the config bytes (ConfigHeader + LED texel indices) in out. */
+std::uint32_t GetConfigForMod(std::uint32_t known_config_id, std::vector<unsigned char>& out);
 
 }
 

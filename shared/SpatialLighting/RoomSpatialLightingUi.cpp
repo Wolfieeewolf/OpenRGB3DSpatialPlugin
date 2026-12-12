@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "RoomSpatialLightingUi.h"
 
@@ -36,7 +36,7 @@ void LoadParamsFromJson(const nlohmann::json& settings,
         return;
     }
 
-    const auto& rc = settings[key];
+    const nlohmann::json& rc = settings[key];
     if(rc.contains("occlusion"))
     {
         params.use_occlusion = rc["occlusion"].get<bool>();

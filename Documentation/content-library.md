@@ -2,15 +2,7 @@
 
 The plugin is the **engine** (C++ under `engines/` / `shared/`). Plugin data root and the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) use the **same folder names** (`effects/volume/`, …). **No looks ship in the DLL**; those paths are not source-tree folders.
 
-**Release installers** embed a frozen snapshot of the presets repo (feature list: `scripts/ci/content-pack-features.tsv`):
-
-| OS | How content is chosen |
-|----|------------------------|
-| **Windows** | MSI (`scripts/ci/build-msi.ps1`) — Typical / Custom / Complete UI → AppData |
-| **Linux** | `.deb` / tarball ship `content/` + `./install.sh` (Typical / Complete / Custom checklist; deb: `openrgb3d-install-content`) → `~/.config/OpenRGB/…` |
-| **macOS** | Release zip ships `./install.sh` + `content/` (same menu) → `~/.config/OpenRGB/…` |
-
-Typical = looks/tools only; Complete = + all controllers; Custom = pick packs and controller categories. The presets git repo stays the authoring source of truth — rebuild releases when you want a new content cut (roughly monthly is enough). Dev machines can still copy-paste from a presets checkout.
+**Releases ship the plugin binary only** (`.dll` / `.so` / `.dylib`). Content comes from the presets repo: copy the feature folders you want into the plugin data root below, then restart OpenRGB.
 
 ```text
 %AppData%\OpenRGB\plugins\settings\OpenRGB3DSpatialPlugin/
@@ -59,21 +51,9 @@ Each feature owns its tree.
   meshes/
 ```
 
-## Dump-to-presets audit (2026-10-31)
+## Rule
 
-Whole-plugin scan (**excluding `OpenRGB/`**): **nothing to move.** The C++ tree already has zero stock `.fs` / `.fx` / `.kernel` / action packs / controller JSONs / `effects|controllers|action-editor|triggers|movie-sync|meshes` folders.
-
-| Candidate | Verdict |
-|-----------|---------|
-| Volume/Audio/Media/Shader `.fs`, patterns, toolbox, triggers, movie-sync looks | Already in [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) only |
-| `resources/` font + plugin icon | **keep** — host UI chrome, not looks |
-| Embedded GLSL in Action/volume/particle/ribbon engines | **keep** — engine runtime, not AppData content |
-| ActionBuiltinGpu (`plasma`/`fire`/`snow`/`colorwash`) | **keep** — fail-closed builtins when toolbox missing; toolbox looks stay in presets |
-| Minecraft `REGISTER_EFFECT_3D` packs | **keep** — programmed Game engines (not `.fs` content); optional later DLL extract ≠ presets dump |
-| `integrations/minecraft` Fabric mod | **keep** with plugin |
-| Authoring docs (`shader-conversion`, recipe map) | **keep** in plugin; presets has its own `docs/` catalog/format |
-
-**Rule:** new looks → presets repo → copy into AppData. Never add stock content under this plugin checkout.
+New looks go in the presets repo, then get copied into AppData. Never add stock content (`.fs`, `.fx`, `.kernel`, packs, controller JSON) under the plugin checkout. Engine runtime GLSL, the Action builtins (`plasma` / `fire` / `snow` / `colorwash`), Minecraft game packs and `integrations/minecraft` stay in the plugin.
 
 ## Related
 

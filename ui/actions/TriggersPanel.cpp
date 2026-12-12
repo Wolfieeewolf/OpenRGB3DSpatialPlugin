@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TriggersPanel.h"
 
@@ -25,7 +25,8 @@ TriggersPanel::TriggersPanel(QWidget* parent)
 {
     ui->setupUi(this);
     timer_ = new QTimer(this);
-    timer_->setInterval(33);
+    timer_->setTimerType(Qt::PreciseTimer);
+    timer_->setInterval(Action::kPlaybackTickMs);
     connect(timer_, &QTimer::timeout, this, &TriggersPanel::onTick);
 }
 
@@ -64,6 +65,7 @@ void TriggersPanel::bindTab(OpenRGB3DSpatialTab* tab)
         {
             if(!timer_->isActive())
             {
+                last_tick_ms_ = 0;
                 timer_->start();
             }
         }
@@ -289,7 +291,7 @@ void TriggersPanel::populateList()
         {
             label += QStringLiteral("  (catalog)");
         }
-        auto* item = new QListWidgetItem(label, ui->bindingsList);
+        QListWidgetItem* item = new QListWidgetItem(label, ui->bindingsList);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         const bool on = catalog ? catalogEnabled(b.id) : b.enabled;
         item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
@@ -338,7 +340,7 @@ void TriggersPanel::onItemChanged(QListWidgetItem* item)
     const bool on = item->checkState() == Qt::Checked;
     if(isCatalogItem(item))
     {
-        auto& ids = user_.catalog_enabled;
+        std::vector<std::string>& ids = user_.catalog_enabled;
         ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
         if(on)
         {
@@ -374,34 +376,45 @@ void TriggersPanel::onItemChanged(QListWidgetItem* item)
     saveDocument();
 }
 
-bool TriggersPanel::editBindingDialog(Trigger::Binding* binding)
+void TriggersPanel::openBindingEditor(const std::string& binding_id)
 {
-    if(!binding || !tab_)
+    if(!tab_)
     {
-        return false;
+        return;
     }
 
-    QDialog dlg(this);
-    dlg.setWindowTitle(binding->id.empty() ? tr("Add binding") : tr("Edit binding"));
-    auto* form = new QFormLayout(&dlg);
-
-    auto* source_combo = new QComboBox(&dlg);
-    auto* event_combo = new QComboBox(&dlg);
-    auto* pack_combo = new QComboBox(&dlg);
-
-    for(const auto& src : registry_.sources())
+    const Trigger::Binding* existing = nullptr;
+    for(const Trigger::Binding& b : user_.bindings)
     {
-        if(!src)
+        if(!binding_id.empty() && b.id == binding_id)
         {
-            continue;
+            existing = &b;
         }
-        source_combo->addItem(QString::fromUtf8(src->displayName()), QString::fromUtf8(src->id()));
+    }
+    if(!binding_id.empty() && !existing)
+    {
+        return;
     }
 
-    auto refill_events = [&]() {
+    QDialog* dlg = new QDialog(this);
+    dlg->setWindowTitle(existing ? tr("Edit binding") : tr("Add binding"));
+    QFormLayout* form = new QFormLayout(dlg);
+
+    QComboBox* source_combo = new QComboBox(dlg);
+    QComboBox* event_combo = new QComboBox(dlg);
+    QComboBox* pack_combo = new QComboBox(dlg);
+
+    for(const std::unique_ptr<Trigger::EventSource>& src : registry_.sources())
+    {
+        if(src)
+        {
+            source_combo->addItem(QString::fromUtf8(src->displayName()), QString::fromUtf8(src->id()));
+        }
+    }
+
+    auto refill_events = [this, source_combo, event_combo]() {
         event_combo->clear();
-        const QString sid = source_combo->currentData().toString();
-        Trigger::EventSource* src = registry_.Find(sid.toStdString());
+        Trigger::EventSource* src = registry_.Find(source_combo->currentData().toString().toStdString());
         if(!src)
         {
             return;
@@ -416,7 +429,7 @@ bool TriggersPanel::editBindingDialog(Trigger::Binding* binding)
             event_combo->addItem(label, QString::fromStdString(ev.id));
         }
     };
-    connect(source_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg, [&](int) {
+    connect(source_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), dlg, [refill_events](int) {
         refill_events();
     });
     refill_events();
@@ -426,26 +439,33 @@ bool TriggersPanel::editBindingDialog(Trigger::Binding* binding)
         pack_combo->addItem(QString::fromStdString(p.name), QString::fromStdString(p.id));
     }
 
-    if(!binding->source.empty())
+    if(pack_combo->count() == 0)
     {
-        const int si = source_combo->findData(QString::fromStdString(binding->source));
+        delete dlg;
+        QMessageBox::information(this, tr("No packs"),
+                                 tr("Create a trigger action first (Object Creator → Actions)."));
+        return;
+    }
+
+    if(existing)
+    {
+        const int si = source_combo->findData(QString::fromStdString(existing->source));
         if(si >= 0)
         {
             source_combo->setCurrentIndex(si);
         }
         refill_events();
-    }
-    if(!binding->event.empty())
-    {
-        const int ei = event_combo->findData(QString::fromStdString(binding->event));
+        const int ei = event_combo->findData(QString::fromStdString(existing->event));
         if(ei >= 0)
         {
             event_combo->setCurrentIndex(ei);
         }
-    }
-    if(!binding->pack_id.empty())
-    {
-        const int pi = pack_combo->findData(QString::fromStdString(binding->pack_id));
+        const QString pack = QString::fromStdString(existing->pack_id);
+        if(!pack.isEmpty() && pack_combo->findData(pack) < 0)
+        {
+            pack_combo->addItem(tr("Missing: %1").arg(pack), pack);
+        }
+        const int pi = pack_combo->findData(pack);
         if(pi >= 0)
         {
             pack_combo->setCurrentIndex(pi);
@@ -456,46 +476,62 @@ bool TriggersPanel::editBindingDialog(Trigger::Binding* binding)
     form->addRow(tr("Event"), event_combo);
     form->addRow(tr("Trigger action"), pack_combo);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
     form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
 
-    if(pack_combo->count() == 0)
-    {
-        QMessageBox::information(this, tr("No packs"),
-                                 tr("Create a trigger action first (Object Creator \u2192 Actions)."));
-        return false;
-    }
-
-    if(!binding->pack_id.empty() && pack_combo->findData(QString::fromStdString(binding->pack_id)) < 0)
-    {
-        pack_combo->addItem(tr("Missing: %1").arg(QString::fromStdString(binding->pack_id)),
-                            QString::fromStdString(binding->pack_id));
-        pack_combo->setCurrentIndex(pack_combo->count() - 1);
-    }
-
-    if(dlg.exec() != QDialog::Accepted)
-    {
-        return false;
-    }
-
-    const std::string source = source_combo->currentData().toString().toStdString();
-    const std::string event = event_combo->currentData().toString().toStdString();
-    const std::string pack_id = pack_combo->currentData().toString().toStdString();
-    if(source.empty() || event.empty() || pack_id.empty())
-    {
-        return false;
-    }
-    binding->source = source;
-    binding->event = event;
-    binding->pack_id = pack_id;
-    if(binding->id.empty())
-    {
-        binding->id = Trigger::MakeBindingId();
-        binding->enabled = true;
-    }
-    return true;
+    tab_->OpenObjectEditor(dlg, {}, [this, binding_id, source_combo, event_combo, pack_combo](QDialog*) {
+        const std::string source = source_combo->currentData().toString().toStdString();
+        const std::string event = event_combo->currentData().toString().toStdString();
+        const std::string pack_id = pack_combo->currentData().toString().toStdString();
+        if(source.empty() || event.empty() || pack_id.empty())
+        {
+            return;
+        }
+        if(binding_id.empty())
+        {
+            Trigger::Binding b;
+            b.source = source;
+            b.event = event;
+            b.pack_id = pack_id;
+            b.id = Trigger::MakeBindingId();
+            b.enabled = true;
+            user_.bindings.push_back(std::move(b));
+        }
+        else
+        {
+            /* The binding may have been deleted while the form was open. */
+            Trigger::Binding* binding = nullptr;
+            for(Trigger::Binding& b : user_.bindings)
+            {
+                if(b.id == binding_id)
+                {
+                    binding = &b;
+                }
+            }
+            if(!binding)
+            {
+                return;
+            }
+            binding->source = source;
+            binding->event = event;
+            binding->pack_id = pack_id;
+            const bool was_playing = runtime_.IsPlaying();
+            runtime_.StopBinding(binding_id);
+            if(!runtime_.IsPlaying())
+            {
+                timer_->stop();
+                if(was_playing)
+                {
+                    clearPreviewIfIdle();
+                }
+            }
+        }
+        syncRuntime();
+        saveDocument();
+        populateList();
+    });
 }
 
 void TriggersPanel::onAdd()
@@ -506,52 +542,17 @@ void TriggersPanel::onAdd()
                              tr("Plugin data path is not available."));
         return;
     }
-    Trigger::Binding b;
-    if(!editBindingDialog(&b))
-    {
-        return;
-    }
-    user_.bindings.push_back(std::move(b));
-    syncRuntime();
-    saveDocument();
-    populateList();
+    openBindingEditor(std::string());
 }
 
 void TriggersPanel::onEdit()
 {
     QListWidgetItem* item = ui->bindingsList->currentItem();
-    if(!item)
+    if(!item || isCatalogItem(item))
     {
         return;
     }
-    if(isCatalogItem(item))
-    {
-        return;
-    }
-    const std::string id = item->data(Qt::UserRole).toString().toStdString();
-    for(Trigger::Binding& b : user_.bindings)
-    {
-        if(b.id == id)
-        {
-            if(editBindingDialog(&b))
-            {
-                const bool was_playing = runtime_.IsPlaying();
-                runtime_.StopBinding(b.id);
-                if(!runtime_.IsPlaying())
-                {
-                    timer_->stop();
-                    if(was_playing)
-                    {
-                        clearPreviewIfIdle();
-                    }
-                }
-                syncRuntime();
-                saveDocument();
-                populateList();
-            }
-            return;
-        }
-    }
+    openBindingEditor(item->data(Qt::UserRole).toString().toStdString());
 }
 
 void TriggersPanel::onDelete()
@@ -581,7 +582,7 @@ void TriggersPanel::onDelete()
             clearPreviewIfIdle();
         }
     }
-    auto& bindings = user_.bindings;
+    std::vector<Trigger::Binding>& bindings = user_.bindings;
     bindings.erase(std::remove_if(bindings.begin(), bindings.end(),
                                   [&](const Trigger::Binding& b) { return b.id == id; }),
                    bindings.end());
@@ -638,7 +639,7 @@ void TriggersPanel::onHoldToggled(bool checked)
 
 void TriggersPanel::onTick()
 {
-    if(!runtime_.Tick(timer_->interval()))
+    if(!runtime_.Tick(Action::MeasureTickMs(&last_tick_ms_)))
     {
         timer_->stop();
         clearPreviewIfIdle();

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionBuiltinGpu.h"
 #include "ActionScript.h"
@@ -17,15 +17,13 @@ namespace Action
 {
 namespace builtin_gpu
 {
-namespace
-{
 
-std::mutex g_mu;
-std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-std::string g_loaded_id;
-bool g_ready = false;
+static std::mutex g_mu;
+static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
+static std::string g_loaded_id;
+static bool g_ready = false;
 
-const char* BodyFor(const std::string& id)
+static const char* BodyFor(const std::string& id)
 {
     // Clean-room procedural fields — not ports of any third-party shadertoy/demo.
     if(id == "plasma")
@@ -109,7 +107,6 @@ void volumeMain(out vec4 out_color, vec3 p01)
     return nullptr;
 }
 
-} // namespace
 
 bool Uses(const std::string& effect_id)
 {
@@ -142,6 +139,8 @@ bool PrepareForClip(const Clip& clip, int local_ms, std::uint64_t render_sequenc
     if(!g_assist)
     {
         g_assist = std::make_unique<SpatialVolumeFieldAssist>();
+        /* One engine serves every clip and lane: never hand back another call's colours. */
+        g_assist->setDeferredPointReadback(false);
     }
     if(g_loaded_id != id)
     {
@@ -169,6 +168,30 @@ bool IsAvailable()
 {
     std::lock_guard<std::mutex> lock(g_mu);
     return g_ready && g_assist && g_assist->isAvailable();
+}
+
+bool ExportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_n)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_ready || !g_assist)
+    {
+        return false;
+    }
+    return g_assist->exportAtlasRgba8(out_rgba, out_n);
+}
+
+bool ExportAtlasGpu(unsigned int& out_tex, int& out_n)
+{
+    out_tex = 0;
+    out_n = 0;
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_ready || !g_assist || !g_assist->ensureAtlasTextureReady())
+    {
+        return false;
+    }
+    out_tex = g_assist->atlasTextureId();
+    out_n = g_assist->atlasTextureResolution();
+    return out_tex != 0 && out_n >= 2;
 }
 
 bool EvaluateAtPoints(const float* xyz01, int count, float* out_rgb)

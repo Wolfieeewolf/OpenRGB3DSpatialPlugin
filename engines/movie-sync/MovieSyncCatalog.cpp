@@ -1,10 +1,12 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MovieSyncCatalog.h"
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
 #include <system_error>
+#include <vector>
 
 namespace MovieSync
 {
@@ -18,10 +20,8 @@ filesystem::path CatalogFilePath(const filesystem::path& movie_effects_dir)
     return movie_effects_dir / "catalog.json";
 }
 
-namespace
-{
 
-bool ActionRelSafe(const std::string& action_rel)
+static bool ActionRelSafe(const std::string& action_rel)
 {
     if(action_rel.empty())
     {
@@ -42,7 +42,7 @@ bool ActionRelSafe(const std::string& action_rel)
     return true;
 }
 
-bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& candidate)
+static bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& candidate)
 {
     std::error_code ec;
     const filesystem::path root_abs = filesystem::weakly_canonical(root, ec);
@@ -55,8 +55,8 @@ bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& ca
     {
         return false;
     }
-    auto root_it = root_abs.begin();
-    auto cand_it = cand_abs.begin();
+    std::filesystem::path::iterator root_it = root_abs.begin();
+    std::filesystem::path::iterator cand_it = cand_abs.begin();
     for(; root_it != root_abs.end(); ++root_it, ++cand_it)
     {
         if(cand_it == cand_abs.end() || *cand_it != *root_it)
@@ -67,34 +67,45 @@ bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::path& ca
     return true;
 }
 
-} // namespace
 
 bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string* error)
 {
     if(!out)
     {
-        if(error) *error = "null catalog";
+        if(error)
+        {
+            *error = "null catalog";
+        }
         return false;
     }
     out->effects.clear();
     std::ifstream in(catalog_path.string(), std::ios::binary);
     if(!in)
     {
-        if(error) *error = "cannot open catalog";
+        if(error)
+        {
+            *error = "cannot open catalog";
+        }
         return false;
     }
     in.seekg(0, std::ios::end);
     const std::streamoff len = in.tellg();
     if(len < 0 || (std::size_t)len > Action::kMaxPackJsonBytes)
     {
-        if(error) *error = "catalog file too large or unreadable";
+        if(error)
+        {
+            *error = "catalog file too large or unreadable";
+        }
         return false;
     }
     in.seekg(0, std::ios::beg);
     std::string text((std::size_t)len, '\0');
     if(len > 0 && !in.read(&text[0], len))
     {
-        if(error) *error = "cannot read catalog";
+        if(error)
+        {
+            *error = "cannot read catalog";
+        }
         return false;
     }
     nlohmann::json j;
@@ -102,9 +113,12 @@ bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string
     {
         j = nlohmann::json::parse(text);
     }
-    catch(...)
+    catch(const nlohmann::json::exception& ex)
     {
-        if(error) *error = "invalid catalog json";
+        if(error)
+        {
+            *error = std::string("invalid catalog json: ") + ex.what();
+        }
         return false;
     }
     out->version = j.value("version", 1);
@@ -112,7 +126,7 @@ bool LoadCatalog(const filesystem::path& catalog_path, Catalog* out, std::string
     {
         return true;
     }
-    for(const auto& ej : j["effects"])
+    for(const nlohmann::json& ej : j["effects"])
     {
         if(!ej.is_object())
         {
@@ -143,9 +157,24 @@ void ScanCategoryFolders(const filesystem::path& movie_effects_dir, Catalog* out
     {
         return;
     }
-    for(const auto& cat_entry : filesystem::directory_iterator(movie_effects_dir, ec))
+    /* Sorted: directory order is arbitrary on Linux. */
+    auto sorted_entries = [](const filesystem::path& dir) {
+        std::vector<filesystem::directory_entry> entries;
+        std::error_code list_ec;
+        for(const std::filesystem::directory_entry& entry : filesystem::directory_iterator(dir, list_ec))
+        {
+            if(list_ec)
+            {
+                break;
+            }
+            entries.push_back(entry);
+        }
+        std::sort(entries.begin(), entries.end());
+        return entries;
+    };
+    for(const std::filesystem::directory_entry& cat_entry : sorted_entries(movie_effects_dir))
     {
-        if(ec || !cat_entry.is_directory())
+        if(!cat_entry.is_directory())
         {
             continue;
         }
@@ -154,10 +183,9 @@ void ScanCategoryFolders(const filesystem::path& movie_effects_dir, Catalog* out
         {
             continue;
         }
-        std::error_code ec2;
-        for(const auto& file_entry : filesystem::directory_iterator(cat_entry.path(), ec2))
+        for(const std::filesystem::directory_entry& file_entry : sorted_entries(cat_entry.path()))
         {
-            if(ec2 || !file_entry.is_regular_file())
+            if(!file_entry.is_regular_file())
             {
                 continue;
             }
@@ -217,18 +245,27 @@ bool LoadActionForEffect(const Catalog& catalog,
     const CatalogEffect* e = FindEffect(catalog, effect_id);
     if(!e)
     {
-        if(error) *error = "unknown effect_id: " + effect_id;
+        if(error)
+        {
+            *error = "unknown effect_id: " + effect_id;
+        }
         return false;
     }
     if(!ActionRelSafe(e->action_rel))
     {
-        if(error) *error = "unsafe action path for effect_id: " + effect_id;
+        if(error)
+        {
+            *error = "unsafe action path for effect_id: " + effect_id;
+        }
         return false;
     }
     const filesystem::path path = movie_effects_dir / e->action_rel;
     if(!PathStaysUnderRoot(movie_effects_dir, path))
     {
-        if(error) *error = "action path escapes movie-sync effects dir";
+        if(error)
+        {
+            *error = "action path escapes movie-sync effects dir";
+        }
         return false;
     }
     return Action::LoadFromFile(path, out, error);

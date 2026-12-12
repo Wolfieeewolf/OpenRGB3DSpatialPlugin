@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ScreenMirrorMonitorPanel.h"
 #include "DisplayPlaneCaptureUi.h"
@@ -10,6 +10,7 @@
 #include "EffectSliderPromote.h"
 #include "EffectUiRows.h"
 #include "PluginUiUtils.h"
+#include "PluginCardSection.h"
 #include "ScreenMirror_Internal.h"
 #include "ui_ScreenMirrorMonitorSettings.h"
 
@@ -26,11 +27,11 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 #include <cmath>
 
-namespace
-{
-void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_out)
+static void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_out)
 {
     if(!row)
     {
@@ -45,7 +46,7 @@ void BindSliderRow(EffectSliderRow* row, QSlider*& slider_out, QLabel*& label_ou
     }
 }
 
-void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
+static void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
 {
     if(!src || !field || !dest)
     {
@@ -58,7 +59,6 @@ void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
     delete taken.labelItem;
     delete taken.fieldItem;
 }
-} // namespace
 
 void ScreenMirrorMonitorPanel::PopulateLedTrimHost(ScreenMirror* effect,
                                                    ScreenMirror::MonitorSettings& settings,
@@ -70,12 +70,12 @@ void ScreenMirrorMonitorPanel::PopulateLedTrimHost(ScreenMirror* effect,
         return;
     }
 
-    auto* row = new QWidget(host);
-    auto* h   = new QHBoxLayout(row);
+    QWidget* row = new QWidget(host);
+    QHBoxLayout* h   = new QHBoxLayout(row);
     h->setContentsMargins(0, 0, 0, 0);
 
     const auto add_channel = [&](const QString& title, QSlider*& slider, QLabel*& label, float gain) {
-        auto* channel = new EffectSliderRow(row);
+        EffectSliderRow* channel = new EffectSliderRow(row);
         channel->setCaptionText(title);
         channel->setValueLabelMinimumWidth(36);
         channel->configure(50, 200, (int)std::lround(std::clamp(gain, 0.5f, 2.0f) * 100.0f),
@@ -104,7 +104,7 @@ void ScreenMirrorMonitorPanel::PopulateLedTrimHost(ScreenMirror* effect,
     add_channel(QStringLiteral("B"), settings.led_output_gain_b_slider, settings.led_output_gain_b_label,
                 settings.led_output_gain_b);
 
-    auto* host_layout = new QVBoxLayout(host);
+    QVBoxLayout* host_layout = new QVBoxLayout(host);
     host_layout->setContentsMargins(0, 0, 0, 0);
     host_layout->addWidget(row);
 }
@@ -117,7 +117,9 @@ ScreenMirrorMonitorPanel::ScreenMirrorMonitorPanel(QWidget* parent)
     ui->captureCaption->setText(DisplayPlaneCaptureUi::Caption());
     ui->captureCombo->setToolTip(DisplayPlaneCaptureUi::ComboToolTip());
     ui->captureRefreshButton->setToolTip(DisplayPlaneCaptureUi::RefreshToolTip());
-    ApplyRightAlignedCaption(ui->captureCaption, 120);
+    ApplyRightAlignedCaption(ui->captureCaption, ui->captureCaption->sizeHint().width());
+    ui->captureCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    ui->captureCombo->setMinimumContentsLength(8);
     AlignFormCaptions(ui->reachForm);
     AlignFormCaptions(ui->brightnessForm);
     AlignFormCaptions(ui->blackBarsForm);
@@ -198,7 +200,7 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
                    (int)std::lround(std::clamp(settings.scale, 0.0f, 1.0f) * 100.0f),
                    QStringLiteral("Ambilight fill radius as % of room corner distance from this "
                                   "display plane's centre (not Room light reach mm). Start near 55%; "
-                                  "raise only if far walls stay dark. Edge Softness / Falloff curve "
+                                  "raise only if far walls stay dark. Edge softness / Falloff curve "
                                   "shape the fade — overshoot past 100% is not needed."),
                    QStringLiteral("%"));
 
@@ -227,7 +229,7 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
                    100,
                    (int)settings.edge_softness,
                    QStringLiteral("Flat bright core inside Ambilight reach before fading "
-                                  "(0 = pure gradient, high values fill most of the reach and look like "
+                                  "(0–100%; 0 = pure gradient, high values fill most of the reach and look like "
                                   "a room wash — keep low unless you want that)."),
                    QString());
 
@@ -394,9 +396,9 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         effect->OnParameterChanged();
         effect->OnScreenPreviewChanged();
     });
-    auto* zones_layout = new QVBoxLayout(ui->captureZonesHost);
+    QVBoxLayout* zones_layout = new QVBoxLayout(ui->captureZonesHost);
     zones_layout->setContentsMargins(0, 0, 0, 0);
-    auto* zones_widget = new CaptureZonesWidget(
+    CaptureZonesWidget* zones_widget = new CaptureZonesWidget(
         &settings.capture_zones,
         plane,
         &settings.show_calibration_pattern,
@@ -421,48 +423,46 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
     settings.add_zone_button           = zones_widget->getAddZoneButton();
     settings.remove_zone_button        = zones_widget->getRemoveZoneButton();
 
-    auto* root = qobject_cast<QVBoxLayout*>(layout());
+    QVBoxLayout* root = qobject_cast<QVBoxLayout*>(layout());
     if(!root)
     {
         return;
     }
 
-    auto* extras_box = new QGroupBox(QStringLiteral("Color & falloff extras"), this);
-    auto* extras_form = new QFormLayout(extras_box);
-    extras_form->setContentsMargins(8, 12, 8, 8);
+    QGroupBox* extras_box = new QGroupBox(this);
+    QFormLayout* extras_form = new QFormLayout(extras_box);
+    AlignFormCaptions(extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->reachGroup->layout()), ui->falloffCurveRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->brightnessThresholdRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->whiteRolloffRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->vibranceRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->ledTrimHost, extras_form);
+    /* Smoothing joins the display's brightness: one "Picture" section instead of two one-row boxes. */
+    MoveFormRowTo(ui->blendForm, ui->smoothingRow, ui->brightnessForm);
+    ui->blendGroup->hide();
+    ui->brightnessCaption->setText(QStringLiteral("Display brightness:"));
 
-    EffectCollapsibleSection* advanced = EffectUiRows::AppendCollapsibleSection(
-        root,
-        QStringLiteral("Advanced"),
-        QStringLiteral("Black bars, capture zones, and extra color/falloff."),
-        false);
-    if(!advanced)
+    /* Every box becomes a folding card section, in the order people reach for them. */
+    const QString screen_tab = tr("Screen");
+    struct Tile { QGroupBox* box; QString title; QString tab; };
+    const std::vector<Tile> order = {
+        {ui->reachGroup,      QStringLiteral("Reach"),   QString()},
+        {ui->brightnessGroup, QStringLiteral("Picture"), QString()},
+        {zones_widget->getWaveGroup(), QStringLiteral("Wave"), QString()},
+        {extras_box,          QStringLiteral("Colour fine-tuning"), QString()},
+        {ui->blackBarsGroup,  QStringLiteral("Black bars"), screen_tab},
+        {zones_widget->getZonesGroup(), QStringLiteral("Capture zones"), screen_tab},
+        {ui->previewGroup,    QStringLiteral("Preview & calibration"), screen_tab},
+    };
+    for(const auto& [box, title, tab] : order)
     {
-        return;
-    }
-    QVBoxLayout* advanced_body = advanced->bodyLayout();
-    advanced_body->addWidget(extras_box);
-    advanced_body->addWidget(ui->blackBarsGroup);
-    if(QGroupBox* zones = zones_widget->getZonesGroup())
-    {
-        advanced_body->addWidget(zones);
-    }
-    if(QGroupBox* wave = zones_widget->getWaveGroup())
-    {
-        const int advanced_index = root->indexOf(advanced);
-        if(advanced_index >= 0)
+        if(!box)
         {
-            root->insertWidget(advanced_index, wave);
+            continue;
         }
-        else
-        {
-            root->addWidget(wave);
-        }
+        root->removeWidget(box);
+        root->addWidget(box);
+        PluginCardSection::WrapGroupBox(box, title, false)->setTab(tab);
     }
     root->removeWidget(ui->captureZonesHost);
     ui->captureZonesHost->hide();

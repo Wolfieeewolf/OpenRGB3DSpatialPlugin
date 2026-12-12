@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef GEOMETRY3DUTILS_H
 #define GEOMETRY3DUTILS_H
@@ -165,34 +165,6 @@ namespace Geometry3D
         const float inv_sy = (std::fabs(transform.scale.y) > 1e-8f) ? 1.0f / transform.scale.y : 1.0f;
         const float inv_sz = (std::fabs(transform.scale.z) > 1e-8f) ? 1.0f / transform.scale.z : 1.0f;
         return {p.x * inv_sx, p.y * inv_sy, p.z * inv_sz};
-    }
-
-    inline float ComputeFalloff(float distance, float max_range, float feather_percent = 30.0f)
-    {
-        if (max_range <= 0.0f)
-        {
-            return 1.0f;
-        }
-
-        float feather_width = max_range * (feather_percent / 100.0f);
-        float core_range = max_range - feather_width;
-
-        if (distance <= core_range)
-        {
-            return 1.0f;
-        }
-
-        if (distance >= max_range)
-        {
-            return 0.0f;
-        }
-
-        float t = (distance - core_range) / feather_width;
-        t = fmaxf(0.0f, fminf(1.0f, t));
-
-        float fade = 1.0f - (t * t * (3.0f - 2.0f * t));
-
-        return fade;
     }
 
     /** Screen Mirror UV: outside / convex sphere map (Newell dual).

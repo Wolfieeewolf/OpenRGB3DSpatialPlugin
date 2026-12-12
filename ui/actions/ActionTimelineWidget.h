@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "Action.h"
@@ -10,6 +10,7 @@
 #include <QMenu>
 #include <QPixmap>
 #include <QPoint>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -82,6 +83,20 @@ public:
     int playheadMs() const { return playhead_ms_; }
     void setPixelsPerSecond(double pps);
     double pixelsPerSecond() const { return pixels_per_second_; }
+    /** Magnetic snapping to clip edges, the playhead and pack ends (hold Alt to bypass). */
+    void setSnapEnabled(bool enabled) { snap_enabled_ = enabled; }
+    bool snapEnabled() const { return snap_enabled_; }
+    /** Place mode: a ghost card follows the mouse; click a row to add the effect there. */
+    void beginPlacement(const QString& effect_id);
+    void cancelPlacement();
+    bool isPlacing() const { return !placing_effect_id_.isEmpty(); }
+    /** Timing markers (stored on the pack): add, jump between, and snap to. */
+    void addMarkerAt(int ms);
+    /** Nearest marker before / after the time, or -1 when there is none. */
+    int previousMarkerMs(int ms) const;
+    int nextMarkerMs(int ms) const;
+    /** Widget x of a time (playhead follow, fit-to-view). */
+    int xForMs(int ms) const { return timeToX(ms); }
 
     int rowHeight() const { return row_height_; }
     int headerHeight() const { return header_height_; }
@@ -89,6 +104,8 @@ public:
     int selectedTrackIndex() const { return selected_track_; }
     int selectedClipIndex() const { return selected_clip_; }
     int selectedRowIndex() const { return selected_row_; }
+    /** Layer lane under the last press / drop / placement (for clips added there). */
+    int laneHint() const { return lane_hint_; }
     bool isClipDragging() const { return drag_op_ == DragOp::Move
                                        || drag_op_ == DragOp::ResizeStart
                                        || drag_op_ == DragOp::ResizeEnd
@@ -108,6 +125,14 @@ public slots:
 
 signals:
     void playheadChanged(int ms);
+    void placementFinished();
+    /** Markers were added, moved, renamed or removed (the pack changed). */
+    void markersChanged();
+    /** Layer lanes were added, folded, renamed, muted, soloed, resized or tidied (the pack changed). */
+    void layersChanged();
+    /** A motion key was dragged along a clip on the timeline. */
+    void motionKeysEdited(int track_index, int clip_index);
+    void zoomChanged(double pixels_per_second);
     void clipSelected(int track_index, int clip_index);
     void clipEdited(int track_index, int clip_index);
     void clipDeleteRequested(int track_index, int clip_index);
@@ -202,6 +227,17 @@ private:
     int timeToX(int ms) const;
     int xToTime(int x) const;
     int snapMs(int ms) const;
+    /** True when snapping is off or Alt is held. */
+    bool snapBypassed() const;
+    /** Times an edge can stick to: pack ends, playhead, other clips' edges (not the dragged ones). */
+    QVector<int> snapCandidates(bool include_playhead) const;
+    /** One edge (resize, scrub): nearest candidate within reach, else the fine grid. */
+    int snapEdgeMs(int ms, bool include_playhead, int* out_guide_ms) const;
+    /** Whole drag group: one shared offset so every member's edges are considered. */
+    int snapGroupDelta(int raw_delta, int* out_guide_ms) const;
+    QString effectDisplayName(const Action::Clip& clip) const;
+    /** Ruler step for the current zoom: 1, 2 or 5 times a power of ten, about 80 px apart. */
+    int rulerStepMs() const;
     int contentWidth() const;
     int contentHeight() const;
     void updateGeometrySize();
@@ -213,6 +249,37 @@ private:
     bool hitTestClip(int x, int y, int* out_row, int* out_track, int* out_clip,
                       ClipHit* out_hit = nullptr) const;
     QRect clipRect(int row, const Action::Clip& clip) const;
+    /** One lane's band inside a row's clip area (lanes stack downwards, 1 px apart). */
+    static QRect LaneBand(const QRect& full, int lanes, int lane);
+    /** clipRect narrowed to the clip's layer lane on its track. */
+    QRect clipRectOnTrack(int row, int track, const Action::Clip& clip) const;
+
+    /* Row layout: rows are row_height_ tall, except a track with its layers shown, which
+       grows to one full-height lane per layer. */
+    void layoutRows();
+    int rowTop(int row) const;
+    int rowHeightAt(int row) const;
+    /** Row under widget y: -1 above the rows, visible_rows_.size() or more below them. */
+    int rowAtY(int y) const;
+    int laneCountForTrack(int track) const;
+    /** Folded row with more lanes than read as stripes: clips draw full height, top lane in
+        front, with a "+N" badge where others play underneath. */
+    bool laneStackedFold(int track) const;
+    static constexpr int kFoldStripeLanes = 3;
+    /** Lane of the row's own track under y (0 when that track has one lane). */
+    int laneAtY(int row, int y) const;
+    QRect laneFoldRect(int row) const;
+    QRect laneMuteRect(int row, int lane) const;
+    QRect laneSoloRect(int row, int lane) const;
+    QRect laneNameRect(int row, int lane) const;
+    /** Eye button on device / zone rows: opens a live view of that row's lights. */
+    bool rowHasDeviceView(int row) const;
+    QRect eyeRect(int row) const;
+    void openDeviceView(int row);
+    /** Fold / mute / solo buttons in the gutter; true when one was hit. */
+    bool handleLaneGutterClick(int row, int x, int y);
+    /** Drop lanes no clip uses and renumber the rest (keeps names and mutes). */
+    void compactTrackLayers(int track);
     /** Absolute rect of a clip on any row it covers (for marquee hit-testing). */
     QRect clipAbsRect(int track, int clip_index) const;
     Action::Clip* mutableClip(int track, int clip);
@@ -254,6 +321,10 @@ private:
     void showRowContextMenu(int row, int ms, const QPoint& global_pos);
     void showClipContextMenu(int row, int track, int clip, const QPoint& global_pos);
     void showHeaderContextMenu(const QPoint& global_pos);
+    /** Marker index within a few pixels of x, or -1. */
+    int markerNear(int x) const;
+    /** Stretch the clip to the markers around its middle (pack ends when there are none). */
+    void fitClipBetweenMarkers(int track, int clip);
     void populateAddEffectMenu(QMenu* menu, int row, int ms);
     void applyColorToClip(int track, int clip, RGBColor color);
     bool dropAt(const QPoint& pos, const QMimeData* mime);
@@ -314,6 +385,38 @@ private:
     int edge_hit_px_ = 8;
     int min_clip_ms_ = 50;
     int snap_ms_ = 10;
+    bool snap_enabled_ = true;
+    int snap_reach_px_ = 8;
+    /** Time the last drag snapped to, for the guide line (-1 = none). */
+    int snap_guide_ms_ = -1;
+    /** Height of one lane when a track shows its layers (tracks may set their own). */
+    int open_lane_height_ = 24;
+    int laneHeightForTrack(int track) const;
+    /** Open layered row whose bottom edge (lane resize handle) is under the gutter point, or -1. */
+    int laneEdgeRowAt(int x, int y) const;
+    /** Motion key diamond under the point. */
+    bool motionKeyAt(int x, int y, int* out_row, int* out_track, int* out_clip, int* out_key) const;
+    /* Lane height drag (gutter, bottom edge of an open layered row). */
+    int lane_resize_track_ = -1;
+    int lane_resize_y0_ = 0;
+    int lane_resize_h0_ = 0;
+    /* Motion key drag along a clip. */
+    int motion_drag_row_ = -1;
+    int motion_drag_track_ = -1;
+    int motion_drag_clip_ = -1;
+    int motion_drag_key_ = -1;
+    /** Top of each visible row (relative to the header) plus the total at the end. */
+    QVector<int> row_tops_;
+    int lane_hint_ = 0;
+    /** Open device views by row target, so a second click raises the existing window. */
+    QHash<QString, QPointer<QWidget>> device_views_;
+    /** Lane under the pointer during a Move (-1 = none). */
+    int drag_dest_lane_ = -1;
+    QString placing_effect_id_;
+    int place_row_ = -1;
+    int place_ms_ = 0;
+    mutable QHash<QString, QString> effect_names_;
+    mutable bool effect_names_loaded_ = false;
     int selected_track_ = -1;
     int selected_clip_ = -1;
     int selected_row_ = -1;

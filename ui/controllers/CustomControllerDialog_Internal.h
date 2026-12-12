@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef CUSTOMCONTROLLERDIALOG_INTERNAL_H
 #define CUSTOMCONTROLLERDIALOG_INTERNAL_H
@@ -70,7 +70,7 @@ inline bool TryGetDialogGlobalLedIndex(RGBControllerInterface* controller,
     {
         return false;
     }
-    if(led_idx >= controller->GetZoneLEDsCount(zone_idx))
+    if(led_idx >= controller->GetLEDsInZone(zone_idx))
     {
         return false;
     }
@@ -116,10 +116,22 @@ inline ProfileLayoutBounds ComputeProfileLayoutBounds(const std::vector<LEDPosit
 
     for(unsigned int i = 1; i < positions.size(); i++)
     {
-        if(positions[i].local_position.x < bounds.min_x) bounds.min_x = positions[i].local_position.x;
-        if(positions[i].local_position.x > bounds.max_x) bounds.max_x = positions[i].local_position.x;
-        if(positions[i].local_position.y < bounds.min_y) bounds.min_y = positions[i].local_position.y;
-        if(positions[i].local_position.y > bounds.max_y) bounds.max_y = positions[i].local_position.y;
+        if(positions[i].local_position.x < bounds.min_x)
+        {
+            bounds.min_x = positions[i].local_position.x;
+        }
+        if(positions[i].local_position.x > bounds.max_x)
+        {
+            bounds.max_x = positions[i].local_position.x;
+        }
+        if(positions[i].local_position.y < bounds.min_y)
+        {
+            bounds.min_y = positions[i].local_position.y;
+        }
+        if(positions[i].local_position.y > bounds.max_y)
+        {
+            bounds.max_y = positions[i].local_position.y;
+        }
     }
 
     return bounds;
@@ -392,7 +404,7 @@ inline bool MappingHasZoneLed(const GridLEDMapping& mapping)
         return false;
     }
 
-    return mapping.led_idx < mapping.controller->GetZoneLEDsCount(mapping.zone_idx);
+    return mapping.led_idx < mapping.controller->GetLEDsInZone(mapping.zone_idx);
 }
 
 inline bool TryResolveZoneLedFromMatrixValue(const zone* current_zone,
@@ -473,7 +485,12 @@ inline QString ShortOpenRgbLedCellLabel(RGBControllerInterface* controller,
             return QStringLiteral("N%1").arg(rest.left(3));
         }
 
-        static const struct { const char* full; const char* short_label; } kAbbrev[] = {
+        struct KeyAbbrev
+        {
+            const char* full;
+            const char* short_label;
+        };
+        static const KeyAbbrev kAbbrev[] = {
             {"Left Control", "LCtl"}, {"Right Control", "RCtl"},
             {"Left Shift", "LSh"}, {"Right Shift", "RSh"},
             {"Left Alt", "LAlt"}, {"Right Alt", "RAlt"},
@@ -485,7 +502,7 @@ inline QString ShortOpenRgbLedCellLabel(RGBControllerInterface* controller,
             {"Space", "Sp"}, {"Escape", "Esc"}, {"Delete", "Del"}, {"Insert", "Ins"},
             {"Num Lock", "Num"}, {"Enter", "Ent"}, {"Tab", "Tab"},
         };
-        for(const auto& entry : kAbbrev)
+        for(const KeyAbbrev& entry : kAbbrev)
         {
             if(name.compare(QString::fromUtf8(entry.full), Qt::CaseInsensitive) == 0)
             {

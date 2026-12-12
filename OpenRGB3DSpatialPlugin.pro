@@ -90,6 +90,7 @@ INCLUDEPATH += \
     OpenRGB/SPDAccessor \
     OpenRGB/hidapi_wrapper \
     OpenRGB/dependencies/hidapi-win/include \
+    OpenRGB/dependencies/ColorWheel \
     OpenRGB/i2c_smbus \
     OpenRGB/RGBController \
     OpenRGB/net_port \
@@ -103,6 +104,7 @@ HEADERS += \
     OpenRGB/RGBController/RGBControllerInterface.h \
     OpenRGB/RGBController/RGBController.h \
     OpenRGB/LogManager.h \
+    OpenRGB/dependencies/ColorWheel/ColorWheel.h \
     shared/utils/PluginLog.h
 
 RESOURCES += \
@@ -159,6 +161,8 @@ HEADERS += \
     shared/GpuRoomGridOverlay.h \
     shared/effects/StackPreset3D.h \
     shared/controllers/VirtualController3D.h \
+    shared/controllers/DeviceLedSender.h \
+    shared/controllers/LampArrayLayouts.h \
     shared/scene/VirtualReferencePoint3D.h \
     shared/zones/Zone3D.h \
     shared/zones/ZoneManager3D.h \
@@ -174,7 +178,14 @@ HEADERS += \
     shared/utils/MediaTextureEffectUtils.h \
     shared/StripPatternSurface.h \
     shared/utils/QtCompat.h \
-    ui/widgets/GameTelemetryStatusPanel.h \
+    ui/widgets/MinecraftStatusCard.h \
+    ui/widgets/PluginCard.h \
+    ui/widgets/PluginCardSection.h \
+    ui/widgets/PluginInlineEditor.h \
+    ui/widgets/PluginTabBar.h \
+    ui/widgets/PluginWrapTabBar.h \
+    ui/widgets/PluginSegmented.h \
+    ui/widgets/PluginStatusChip.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/GameLightingBridge.h \
     engines/game/Game/GameLightingFormat.h \
@@ -182,6 +193,7 @@ HEADERS += \
     engines/game/Game/RoomSampleFrameProtocol.h \
     engines/game/Game/RoomSampleShmPaths.h \
     engines/game/Game/RoomSampleFrameShmReader.h \
+    engines/game/Game/RoomSampleFrameDecoder.h \
     engines/game/Game/RoomSampleConfigPublisher.h \
     engines/game/GameWrappers/GameWrapperCapture.h \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.h \
@@ -199,9 +211,11 @@ HEADERS += \
     engines/game/Minecraft/MinecraftRoomAmbilight/MinecraftRoomAmbilightEffect3D.h \
     engines/actions/Action.h \
     engines/actions/ActionMedia.h \
+    engines/actions/ActionMediaGpu.h \
     engines/actions/ActionPlayer.h \
     engines/actions/ActionApplier.h \
     engines/actions/ActionApplierDetail.h \
+    engines/actions/ActionColorMath.h \
     engines/actions/ActionClipEval.h \
     engines/actions/ActionDetail.h \
     engines/actions/ActionScript.h \
@@ -209,6 +223,7 @@ HEADERS += \
     engines/particle-field/ActionParticleField.h \
     engines/ribbon-field/ActionRibbonField.h \
     engines/actions/ActionBuiltinGpu.h \
+    engines/actions/ActionScriptGpu.h \
     engines/actions/ActionLibrary.h \
     engines/triggers/TriggerBinding.h \
     engines/triggers/TriggerSource.h \
@@ -222,7 +237,8 @@ HEADERS += \
     shared/SpatialLighting/BlockerGridOccluder.h \
     shared/SpatialLighting/OccluderSpatialIndex.h \
     shared/SpatialLighting/SpatialLightingEngine.h \
-    shared/SpatialLighting/EmitterRelayMirror.h \
+    shared/SpatialLighting/RoomLight.h \
+    shared/SpatialLighting/RoomLightScene.h \
     shared/SpatialLighting/EmitterLocalSampling.h \
     shared/SpatialLighting/SpatialLightingSceneProvider.h \
     shared/SpatialLighting/RoomSpatialLightingUi.h \
@@ -237,7 +253,10 @@ HEADERS += \
     ui/effects/EffectLibraryPanel.h \
     ui/actions/ActionsPanel.h \
     ui/actions/ActionEditorDialog.h \
+    ui/actions/ActionEditorHistory.h \
+    ui/actions/ActionEditorControllerNames.h \
     ui/actions/ActionTimelineWidget.h \
+    ui/actions/ActionDeviceView.h \
     ui/actions/ActionGradientBar.h \
     ui/actions/ActionCurveBar.h \
     ui/actions/ActionToolBar.h \
@@ -245,6 +264,9 @@ HEADERS += \
     ui/actions/ActionUserCurves.h \
     ui/actions/ActionUserGradients.h \
     ui/actions/TriggersPanel.h \
+    ui/effects/EffectLayerDelegate.h \
+    ui/effects/EffectLibraryPicker.h \
+    ui/effects/EffectPlacementSection.h \
     ui/effects/EffectStackPanel.h \
     ui/shell/ZonesPanel.h \
     ui/effects/EffectGlobalSettingsPanel.h \
@@ -256,6 +278,7 @@ HEADERS += \
     ui/controllers/ControllerDisplayUtils.h \
     ui/shell/TooltipProxy.h \
     ui/viewport/LEDViewport3D.h \
+    ui/viewport/ViewportOverlay.h \
     ui/viewport/LEDViewport3D_Internal.h \
     ui/controllers/ZoneControllerPickerDialog.h \
     ui/controllers/CustomControllerTypes.h \
@@ -266,6 +289,10 @@ HEADERS += \
     ui/controllers/CustomControllerDialog.h \
     ui/controllers/CustomControllerDialog_Internal.h \
     ui/shell/ReferencePointDialog.h \
+    ui/shell/SetupWizardDialog.h \
+    ui/shell/SetupWizardStepBar.h \
+    ui/shell/SetupWizardHowTo.h \
+    ui/shell/SetupWizardStripPath.h \
     ui/screen/DisplayPlaneDialog.h \
     ui/viewport/ScenePropDialog.h \
     ui/viewport/ScenePropPreviewWidget.h \
@@ -298,6 +325,7 @@ HEADERS += \
     ui/viewport/ViewportShaders.h \
     ui/screen/CaptureZonesWidget.h \
     ui/shell/PluginUiUtils.h \
+    ui/shell/PluginTheme.h \
     shared/EffectStratumBlend.h \
     shared/EffectColorUtils.h \
     shared/EffectUiSync.h \
@@ -309,11 +337,9 @@ HEADERS += \
     ui/widgets/EffectOutputPanel.h \
     ui/widgets/EffectGeometryPanel.h \
     ui/widgets/EffectSurfacesPanel.h \
-    ui/widgets/EffectLayerBanner.h \
-    ui/widgets/EffectStackBlendRow.h \
     ui/widgets/EffectColorPanel.h \
+    ui/widgets/EffectColorWheelDialog.h \
     ui/widgets/EffectCustomHost.h \
-    ui/widgets/EffectTransportRow.h \
     ui/widgets/EffectSliderRow.h \
     ui/widgets/EffectDoubleSliderRow.h \
     ui/widgets/EffectLabeledComboRow.h \
@@ -335,6 +361,10 @@ HEADERS += \
     engines/movie-sync/MovieSyncCatalog.h \
     engines/movie-sync/MovieSyncListener.h \
     engines/movie-sync/MovieSyncRuntime.h \
+    engines/movie-sync/MovieSyncStream.h \
+    engines/movie-sync/MovieSyncPanel.h \
+    engines/movie-sync/MovieSyncHttp.h \
+    engines/movie-sync/MovieSyncSystemMedia.h \
     shared/effects/EffectListManager3D.h \
     engines/shader-field/SpatialShaderEngine.h \
     engines/shader-field/SpatialShaderUniforms.h \
@@ -343,7 +373,11 @@ HEADERS += \
     shared/Shaders/SpatialFieldAssistBase.h \
     engines/volume-field/SpatialVolumeFieldEngine.h \
     shared/Shaders/SpatialOffscreenGlPool.h \
+    shared/Shaders/GpuReadbackRing.h \
+    shared/Shaders/SpatialOverlayHandoff.h \
     shared/Shaders/FieldFullscreenQuad410.h \
+    shared/Shaders/SpatialVfxLib410.h \
+    shared/Shaders/VolumeDisplayFinish410.h \
     engines/volume-field/SpatialVolumeFieldAssist.h \
     shared/Shaders/SpatialStripFieldEngine.h \
     shared/Shaders/SpatialStripFieldAssist.h \
@@ -352,6 +386,8 @@ HEADERS += \
     engines/reactive/ReactiveInputTypes.h \
     engines/reactive/ReactiveKeyMap.h \
     engines/reactive/ReactiveInputManager.h \
+    engines/reactive/ReactiveInputLinux.h \
+    engines/reactive/SensitiveFieldWatch.h \
     engines/reactive/Reactive.h \
     engines/folder-volume/FolderVolumeEffect.h \
     engines/screen-mirror/ScreenMirror.h \
@@ -375,17 +411,23 @@ SOURCES += \
     shared/effects/EffectInstance3D.cpp \
     shared/effects/StackPreset3D.cpp \
     shared/controllers/VirtualController3D.cpp \
+    shared/controllers/DeviceLedSender.cpp \
+    shared/controllers/LampArrayLayouts.cpp \
     shared/scene/VirtualReferencePoint3D.cpp \
     shared/zones/Zone3D.cpp \
     shared/zones/ZoneManager3D.cpp \
     shared/scene/DisplayPlane3D.cpp \
     shared/scene/SceneProp3D.cpp \
     engines/screen-mirror/ScreenCaptureManager.cpp \
-    ui/widgets/GameTelemetryStatusPanel.cpp \
+    ui/widgets/MinecraftStatusCard.cpp \
+    ui/widgets/PluginCard.cpp \
+    ui/widgets/PluginCardSection.cpp \
+    ui/widgets/PluginStatusChip.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/GameLightingBridge.cpp \
     engines/game/Game/WinsockLifetime.cpp \
     engines/game/Game/RoomSampleFrameShmReader.cpp \
+    engines/game/Game/RoomSampleFrameDecoder.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
     engines/game/GameWrappers/GameWrapperCapture.cpp \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.cpp \
@@ -402,6 +444,7 @@ SOURCES += \
     engines/game/Minecraft/MinecraftRoomAmbilight/MinecraftRoomAmbilightEffect3D.cpp \
     engines/actions/Action.cpp \
     engines/actions/ActionMedia.cpp \
+    engines/actions/ActionMediaGpu.cpp \
     engines/actions/ActionSerialize.cpp \
     engines/actions/ActionClipEvalAxis.cpp \
     engines/actions/ActionSpatial.cpp \
@@ -410,6 +453,7 @@ SOURCES += \
     engines/particle-field/ActionParticleField.cpp \
     engines/ribbon-field/ActionRibbonField.cpp \
     engines/actions/ActionBuiltinGpu.cpp \
+    engines/actions/ActionScriptGpu.cpp \
     engines/actions/ActionApplier.cpp \
     engines/actions/ActionApplierMatch.cpp \
     engines/actions/ActionApplierSpatial.cpp \
@@ -423,7 +467,8 @@ SOURCES += \
     shared/SpatialLighting/BlockerGridOccluder.cpp \
     shared/SpatialLighting/OccluderSpatialIndex.cpp \
     shared/SpatialLighting/SpatialLightingEngine.cpp \
-    shared/SpatialLighting/EmitterRelayMirror.cpp \
+    shared/SpatialLighting/RoomLight.cpp \
+    shared/SpatialLighting/RoomLightScene.cpp \
     shared/SpatialLighting/EmitterLocalSampling.cpp \
     shared/SpatialLighting/SpatialLightingSceneProvider.cpp \
     shared/SpatialLighting/RoomSpatialLightingUi.cpp \
@@ -442,6 +487,7 @@ SOURCES += \
     ui/actions/ActionEditorProps.cpp \
     ui/actions/ActionEditorTimelineBridge.cpp \
     ui/actions/ActionTimelineWidget.cpp \
+    ui/actions/ActionDeviceView.cpp \
     ui/actions/ActionTimelinePaint.cpp \
     ui/actions/ActionTimelineInteract.cpp \
     ui/actions/ActionGradientBar.cpp \
@@ -450,6 +496,9 @@ SOURCES += \
     ui/actions/ActionEffectFiles.cpp \
     ui/actions/ActionUserCurves.cpp \
     ui/actions/ActionToolBar.cpp \
+    ui/effects/EffectLayerDelegate.cpp \
+    ui/effects/EffectLibraryPicker.cpp \
+    ui/effects/EffectPlacementSection.cpp \
     ui/effects/EffectStackPanel.cpp \
     ui/shell/ZonesPanel.cpp \
     ui/effects/EffectGlobalSettingsPanel.cpp \
@@ -457,24 +506,31 @@ SOURCES += \
     ui/audio/AudioAnalyzerSettings.cpp \
     ui/effects/EffectControlsHostPanel.cpp \
     ui/shell/OpenRGB3DSpatialTab.cpp \
+    ui/shell/PluginTheme.cpp \
     ui/shell/OpenRGB3DSpatialTab_Audio.cpp \
     ui/shell/OpenRGB3DSpatialTab_Setup.cpp \
     ui/shell/SpatialTabLedHelpers.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupDisplayPlanes.cpp \
+    ui/shell/OpenRGB3DSpatialTab_Wizard.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupSceneProps.cpp \
     ui/shell/OpenRGB3DSpatialTab_Layout.cpp \
     ui/shell/OpenRGB3DSpatialTab_LayoutCustomControllers.cpp \
+    ui/shell/OpenRGB3DSpatialTab_LampArray.cpp \
+    ui/shell/OpenRGB3DSpatialTab_Rooms.cpp \
     ui/shell/OpenRGB3DSpatialTab_Scene.cpp \
     ui/controllers/ZoneControllerPickerDialog.cpp \
     ui/shell/OpenRGB3DSpatialTab_Effects.cpp \
     ui/shell/OpenRGB3DSpatialTab_EffectsRender.cpp \
+    ui/shell/OpenRGB3DSpatialTab_RoomRelay.cpp \
     ui/viewport/LEDViewport3D.cpp \
+    ui/viewport/ViewportOverlay.cpp \
     ui/viewport/LEDViewport3D_Input.cpp \
     ui/viewport/LEDViewport3D_Camera.cpp \
     ui/viewport/LEDViewport3D_Draw.cpp \
     ui/viewport/LEDViewport3D_Controllers.cpp \
     ui/viewport/LEDViewport3D_SceneObjects.cpp \
     ui/viewport/LEDViewport3D_DisplayPlanes.cpp \
+    ui/viewport/LEDViewport3D_RealLight.cpp \
     ui/viewport/LEDViewport3D_SceneProps.cpp \
     ui/controllers/CustomControllerDialog.cpp \
     ui/controllers/CustomControllerDialog_Grid.cpp \
@@ -482,6 +538,10 @@ SOURCES += \
     ui/controllers/CustomControllerDialog_Transform.cpp \
     ui/controllers/CustomControllerMappingUtils.cpp \
     ui/shell/ReferencePointDialog.cpp \
+    ui/shell/SetupWizardDialog.cpp \
+    ui/shell/SetupWizardStepBar.cpp \
+    ui/shell/SetupWizardHowTo.cpp \
+    ui/shell/SetupWizardStripPath.cpp \
     ui/screen/DisplayPlaneDialog.cpp \
     ui/viewport/ScenePropDialog.cpp \
     ui/viewport/ScenePropPreviewWidget.cpp \
@@ -508,12 +568,12 @@ SOURCES += \
     ui/widgets/StratumBandPanel.cpp \
     ui/widgets/StripKernelColormapPanel.cpp \
     ui/widgets/EffectCommonPanels.cpp \
+    ui/widgets/EffectColorWheelDialog.cpp \
+    OpenRGB/dependencies/ColorWheel/ColorWheel.cpp \
     ui/widgets/EffectRowWidgets.cpp \
     ui/widgets/RoomSpatialLightSettingsPanel.cpp \
     ui/widgets/EffectRoomOutputPanel.cpp \
     ui/widgets/RoomOutputDeviceCard.cpp \
-    ui/widgets/EffectStackBlendRow.cpp \
-    ui/widgets/EffectTransportRow.cpp \
     ui/widgets/MediaTextureAmbienceBlock.cpp \
     ui/widgets/AudioEqBandColumn.cpp \
     engines/folder-volume/FolderVolumeEffect.cpp \
@@ -525,11 +585,17 @@ SOURCES += \
     engines/movie-sync/MovieSyncCatalog.cpp \
     engines/movie-sync/MovieSyncListener.cpp \
     engines/movie-sync/MovieSyncRuntime.cpp \
+    engines/movie-sync/MovieSyncStream.cpp \
+    engines/movie-sync/MovieSyncPanel.cpp \
+    engines/movie-sync/MovieSyncHttp.cpp \
+    engines/movie-sync/MovieSyncSystemMedia.cpp \
     engines/shader-field/ShaderField.cpp \
     engines/shader-field/SpatialShaderEngine.cpp \
     engines/shader-field/SpatialShaderCatalog.cpp \
     engines/volume-field/SpatialVolumeFieldEngine.cpp \
     shared/Shaders/SpatialOffscreenGlPool.cpp \
+    shared/Shaders/GpuReadbackRing.cpp \
+    shared/Shaders/SpatialOverlayHandoff.cpp \
     shared/Shaders/FieldFullscreenQuad410.cpp \
     engines/volume-field/SpatialVolumeFieldAssist.cpp \
     shared/Shaders/SpatialStripFieldEngine.cpp \
@@ -538,6 +604,8 @@ SOURCES += \
     engines/reactive/Reactive_UI.cpp \
     engines/reactive/ReactiveKeyMap.cpp \
     engines/reactive/ReactiveInputManager.cpp \
+    engines/reactive/ReactiveInputLinux.cpp \
+    engines/reactive/SensitiveFieldWatch.cpp \
     engines/screen-mirror/ScreenMirror.cpp \
     engines/screen-mirror/ScreenMirror_Render.cpp \
     engines/screen-mirror/ScreenMirror_Settings.cpp \
@@ -545,22 +613,29 @@ SOURCES += \
     shared/SpatialPatternKernels/SpatialPatternKernels.cpp \
     shared/SpatialPatternKernels/SpatialPatternPalettes.cpp \
     engines/audio/AudioInputManager.cpp \
-    engines/audio/AudioInputManager_Wasapi.cpp
+    engines/audio/AudioInputManager_Wasapi.cpp \
+    engines/audio/AudioInputManager_Unix.cpp
 
 win32:CONFIG += QTPLUGIN
 win32:LIBS += \
     -lOle32 -lOleAut32 -lAvrt -lMmdevapi -lPropsys -luuid \
     -lgdi32 -luser32 -ld3d11 -ldxgi -ld3dcompiler \
-    -lws2_32 -lopengl32 -lWtsapi32
+    -lws2_32 -lopengl32 -lWtsapi32 -lwindowsapp -lwinhttp -lwindowscodecs -lole32
 
 # Assimp (scene-prop mesh import). Default: build into $$OUT_PWD/_deps on first link
 # via scripts/build-assimp.* (PRE_TARGETDEPS). Override ASSIMP_DIR to use a system prefix
 # (skips auto-build). Scripts stabilize Windows link name as assimp.lib.
+# MSVC Debug builds need a Debug Assimp (debug runtime and iterator checks must match),
+# so they build their own copy in separate folders.
+ASSIMP_CONFIG = Release
+win32:CONFIG(debug, debug|release): ASSIMP_CONFIG = Debug
+ASSIMP_SUFFIX =
+equals(ASSIMP_CONFIG, Debug): ASSIMP_SUFFIX = -debug
 isEmpty(ASSIMP_DIR) {
-    ASSIMP_DIR = $$OUT_PWD/_deps/assimp-install
+    ASSIMP_DIR = $$OUT_PWD/_deps/assimp-install$$ASSIMP_SUFFIX
     ASSIMP_AUTO_BUILD = 1
 }
-ASSIMP_BUILD_DIR = $$OUT_PWD/_deps/assimp-build
+ASSIMP_BUILD_DIR = $$OUT_PWD/_deps/assimp-build$$ASSIMP_SUFFIX
 ASSIMP_LIBDIR = $$ASSIMP_DIR/lib
 INCLUDEPATH += $$ASSIMP_DIR/include
 DEFINES += ASSIMP_STATIC
@@ -587,32 +662,36 @@ equals(ASSIMP_AUTO_BUILD, 1) {
     win32 {
         ASSIMP_LIB_FILE = $$ASSIMP_LIBDIR/assimp.lib
         ensure_assimp.target = $$ASSIMP_LIB_FILE
-        ensure_assimp.commands = powershell -NoProfile -ExecutionPolicy Bypass -File $$shell_quote($$shell_path($$PWD/scripts/build-assimp.ps1)) -BuildDir $$shell_quote($$shell_path($$ASSIMP_BUILD_DIR)) -InstallDir $$shell_quote($$shell_path($$ASSIMP_DIR))
+        ensure_assimp.commands = powershell -NoProfile -ExecutionPolicy Bypass -File $$shell_quote($$shell_path($$PWD/scripts/build-assimp.ps1)) -BuildDir $$shell_quote($$shell_path($$ASSIMP_BUILD_DIR)) -InstallDir $$shell_quote($$shell_path($$ASSIMP_DIR)) -Config $$ASSIMP_CONFIG
         ensure_assimp.depends = $$PWD/dependencies/assimp/CMakeLists.txt
         QMAKE_EXTRA_TARGETS += ensure_assimp
         PRE_TARGETDEPS += $$ASSIMP_LIB_FILE
+        # PRE_TARGETDEPS only waits before link; MeshImport needs headers at compile time.
+        # Build Assimp during qmake when missing so parallel make cannot race.
+        !exists($$ASSIMP_LIB_FILE) {
+            system(powershell -NoProfile -ExecutionPolicy Bypass -File $$shell_quote($$shell_path($$PWD/scripts/build-assimp.ps1)) -BuildDir $$shell_quote($$shell_path($$ASSIMP_BUILD_DIR)) -InstallDir $$shell_quote($$shell_path($$ASSIMP_DIR)) -Config $$ASSIMP_CONFIG)
+        }
     } else {
         ASSIMP_LIB_FILE = $$ASSIMP_LIBDIR/libassimp.a
         ensure_assimp.target = $$ASSIMP_LIB_FILE
-        # Force plain compilers: make may export CC='@echo compiling $< && gcc'
-        # with $< = Assimp CMakeLists.txt (breaks nested cmake under rpm %make_build).
-        # macOS: use clang (gcc is a shim and breaks Assimp on some runners).
-        macx {
-            ensure_assimp.commands = \
-                CC=clang CXX=clang++ \
-                ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) \
-                ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) \
-                $$shell_quote($$PWD/scripts/build-assimp.sh)
-        } else {
-            ensure_assimp.commands = \
-                CC=gcc CXX=g++ \
-                ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) \
-                ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR) \
-                $$shell_quote($$PWD/scripts/build-assimp.sh)
-        }
+        # Pass the qmake spec's plain compilers (gcc on linux-g++, clang on linux-clang and
+        # macOS): make may export CC='@echo compiling $< && gcc' with $< = Assimp CMakeLists.txt
+        # (breaks nested cmake under rpm %make_build), and gcc is a shim on macOS runners.
+        ASSIMP_ENV = CC=$$shell_quote($$QMAKE_CC) CXX=$$shell_quote($$QMAKE_CXX) \
+                     ASSIMP_BUILD_DIR=$$shell_quote($$ASSIMP_BUILD_DIR) \
+                     ASSIMP_INSTALL_DIR=$$shell_quote($$ASSIMP_DIR)
+        ensure_assimp.commands = $$ASSIMP_ENV $$shell_quote($$PWD/scripts/build-assimp.sh)
         ensure_assimp.depends = $$PWD/dependencies/assimp/CMakeLists.txt
         QMAKE_EXTRA_TARGETS += ensure_assimp
         PRE_TARGETDEPS += $$ASSIMP_LIB_FILE
+        # PRE_TARGETDEPS only waits before link; MeshImport needs headers at compile time.
+        # Build Assimp during qmake when missing so parallel make cannot race.
+        !exists($$ASSIMP_LIB_FILE) {
+            system($$ASSIMP_ENV $$shell_quote($$PWD/scripts/build-assimp.sh))
+        }
+    }
+    !exists($$ASSIMP_LIB_FILE) {
+        error("Assimp auto-build failed — expected $$ASSIMP_LIB_FILE")
     }
 }
 
@@ -661,21 +740,17 @@ FORMS += \
     ui/forms/ZonesPanel.ui \
     ui/forms/EffectGlobalSettingsPanel.ui \
     ui/forms/AudioInputPanel.ui \
-    ui/forms/EffectLayerBanner.ui \
     ui/forms/EffectMotionPanel.ui \
     ui/forms/EffectOutputPanel.ui \
     ui/forms/EffectSurfacesPanel.ui \
     ui/forms/EffectGeometryPanel.ui \
     ui/forms/EffectColorPanel.ui \
     ui/forms/ZoneControllerPickerDialog.ui \
-    ui/forms/EffectStackBlendRow.ui \
     ui/forms/CustomControllerDialog.ui \
     ui/forms/ReferencePointDialog.ui \
     ui/forms/DisplayPlaneDialog.ui \
     ui/forms/StratumBandPanel.ui \
     ui/forms/StripKernelColormapPanel.ui \
-    ui/forms/GameTelemetryStatusPanel.ui \
-    ui/forms/EffectTransportRow.ui \
     ui/forms/AudioEqBandColumn.ui \
     ui/forms/CustomControllerPreviewDialog.ui \
     ui/forms/CaptureZonesWidget.ui \
@@ -690,7 +765,6 @@ FORMS += \
     ui/forms/EffectCheckRow.ui \
     ui/forms/EffectInfoLabel.ui \
     ui/forms/EffectSectionHeading.ui \
-    ui/forms/EffectCollapsibleSection.ui \
     ui/forms/RoomSpatialLightSettingsPanel.ui \
     ui/forms/ScreenMirrorCapturePanel.ui \
     ui/forms/ScreenMirrorMonitorSettings.ui \
@@ -700,18 +774,32 @@ FORMS += \
 unix:!macx {
     QT += dbus
     # Q_OBJECT helper - only moc on Linux (header is #ifdef Q_OS_LINUX).
-    HEADERS += engines/triggers/LinuxLoginWatcher.h
+    HEADERS += engines/triggers/LinuxLoginWatcher.h engines/reactive/SensitiveFieldWatchLinux.h
+    # Screen Mirror on Wayland: needs only the PipeWire headers; libpipewire is loaded at runtime.
+    PIPEWIRE_CFLAGS = $$system(pkg-config --cflags libpipewire-0.3 2>/dev/null)
+    !isEmpty(PIPEWIRE_CFLAGS) {
+        QMAKE_CXXFLAGS += $$PIPEWIRE_CFLAGS
+        DEFINES += SPATIAL_HAVE_PIPEWIRE
+        HEADERS += engines/screen-mirror/WaylandScreenCast.h
+        SOURCES += engines/screen-mirror/WaylandScreenCast.cpp
+        LIBS += -ldl
+    } else {
+        message("libpipewire-0.3 headers not found: Screen Mirror will not capture on Wayland")
+    }
     # GCC 16 + Qt 6 / nlohmann json: false positives from system and bundled headers.
     QMAKE_CXXFLAGS += -Wno-psabi -Wno-array-bounds -Wno-sfinae-incomplete
     target.path = $$PREFIX/lib/openrgb/plugins/
-    metainfo.path = $$PREFIX/share/metainfo/
-    metainfo.files += flatpak/org.openrgb.OpenRGB.Plugin.Spatial.metainfo.xml
-    INSTALLS += target metainfo
+    INSTALLS += target
     LIBS += -lGL
 }
 
 QMAKE_MACOSX_DEPLOYMENT_TARGET = 10.15
 macx:LIBS += -framework OpenGL -framework CoreFoundation -framework IOKit
+# Qt 6.8's OpenGL libs pull in AGL, which macOS 26 removed and we never use: drop any
+# library nothing in the plugin references.
+macx:QMAKE_LFLAGS += -Wl,-dead_strip_dylibs
+# Find Qt frameworks OpenRGB.app does not ship next to the plugin.
+macx:QMAKE_LFLAGS += -Wl,-rpath,@loader_path
 
 message("VERSION_NUM: "$$VERSION_NUM)
 message("VERSION_STR: "$$VERSION_STR)

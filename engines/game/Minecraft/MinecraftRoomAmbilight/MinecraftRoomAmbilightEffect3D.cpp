@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MinecraftRoomAmbilightEffect3D.h"
 #include "../MinecraftGame.h"
@@ -19,22 +19,11 @@ EffectInfo3D MinecraftRoomAmbilightEffect3D::GetEffectInfo() const
     EffectInfo3D info = BaseMinecraftEffectInfo();
     info.effect_type = SPATIAL_EFFECT_MC_ROOM_AMBILIGHT;
     info.effect_description =
-        "Room LEDs mirror what you see in-game (line-of-sight). "
-        "Requires the Fabric mod (≥ 0.9.46) and shared-memory link. "
+        "Room LEDs take their colours from six game pictures drawn around the player. "
+        "Requires the Fabric mod (0.12.0 or newer) and OpenRGB's SDK server running. "
         "Place a reference point at eye height and set this effect's 3D origin there. "
         "Use Output shaping → Smoothing only if LEDs flicker.";
     return info;
-}
-
-void MinecraftRoomAmbilightEffect3D::SetupCustomUI(QWidget* parent)
-{
-    QWidget* w = MinecraftGame::CreateEffectWidget(parent,
-                                                   QString::fromUtf8("Room Ambilight"),
-                                                   mc_settings_,
-                                                   channels_,
-                                                   this,
-                                                   [this]() { emit ParametersChanged(); });
-    AddWidgetToParent(w, parent);
 }
 
 RGBColor MinecraftRoomAmbilightEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time,

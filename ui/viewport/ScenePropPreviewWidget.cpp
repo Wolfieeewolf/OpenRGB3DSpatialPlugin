@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ScenePropPreviewWidget.h"
 
@@ -16,15 +16,12 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
+static void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
 {
     *r = ((rgb >> 16) & 0xFF) / 255.0f;
     *g = ((rgb >> 8) & 0xFF) / 255.0f;
     *b = (rgb & 0xFF) / 255.0f;
 }
-} // namespace
 
 ScenePropPreviewWidget::ScenePropPreviewWidget(QWidget* parent)
     : QOpenGLWidget(parent)
@@ -311,6 +308,11 @@ void ScenePropPreviewWidget::paintGL()
         glDepthMask(GL_TRUE);
     }
     drawBatch(edges_batch_, MeshBatch::Primitive::Lines, 0.9f);
+
+    /* Same as LEDViewport3D::sealOpaqueAlpha: blending must not make the window see-through. */
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
 void ScenePropPreviewWidget::mousePressEvent(QMouseEvent* event)

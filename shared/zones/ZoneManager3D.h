@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef ZONEMANAGER3D_H
 #define ZONEMANAGER3D_H
@@ -22,7 +22,6 @@ public:
     int GetZoneCount() const { return (int)zones.size(); }
     Zone3D* GetZone(int idx);
     Zone3D* GetZoneByName(const std::string& name);
-    const std::vector<Zone3D*>& GetAllZones() const { return zones; }
 
     bool ZoneExists(const std::string& name) const;
 

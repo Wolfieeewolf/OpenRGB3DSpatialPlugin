@@ -1,19 +1,17 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MeshBatch.h"
 
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 
-namespace
-{
-QOpenGLExtraFunctions* Extra()
+static QOpenGLExtraFunctions* Extra()
 {
     QOpenGLContext* ctx = QOpenGLContext::currentContext();
     return ctx ? ctx->extraFunctions() : nullptr;
 }
 
-GLenum ToGlPrimitive(MeshBatch::Primitive primitive)
+static GLenum ToGlPrimitive(MeshBatch::Primitive primitive)
 {
     switch(primitive)
     {
@@ -23,7 +21,6 @@ GLenum ToGlPrimitive(MeshBatch::Primitive primitive)
     }
     return GL_TRIANGLES;
 }
-} // namespace
 
 MeshBatch::~MeshBatch()
 {
@@ -109,6 +106,15 @@ bool MeshBatch::Upload(Layout layout, const float* interleaved, size_t vertex_co
         return false;
     }
 
+    /* Vertex arrays are not shared between GL contexts. Qt re-creates a QOpenGLWidget's
+       context (re-parenting, moving between screens), and handles from the old one then name
+       nothing, or another object, in the new one: the mesh drew as scattered garbage until
+       something rebuilt it. Start fresh in the current context. */
+    if((vao_ || vbo_) && create_context_ != QOpenGLContext::currentContext())
+    {
+        Abandon();
+    }
+
     if(!vao_)
     {
         xf->glGenVertexArrays(1, &vao_);
@@ -157,10 +163,21 @@ bool MeshBatch::Upload(Layout layout, const float* interleaved, size_t vertex_co
     return true;
 }
 
+bool MeshBatch::IsValid() const
+{
+    return vao_ != 0 && vertex_count_ > 0
+        && (create_context_ == nullptr || create_context_ == QOpenGLContext::currentContext());
+}
+
 void MeshBatch::Draw(Primitive primitive) const
 {
     QOpenGLExtraFunctions* xf = Extra();
     if(!xf || !IsValid())
+    {
+        return;
+    }
+    /* Built in another (or an earlier) context: its vertex array is not valid here. */
+    if(create_context_ && create_context_ != QOpenGLContext::currentContext())
     {
         return;
     }

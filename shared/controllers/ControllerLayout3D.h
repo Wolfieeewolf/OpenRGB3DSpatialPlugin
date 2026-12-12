@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef CONTROLLERLAYOUT3D_H
 #define CONTROLLERLAYOUT3D_H
@@ -30,11 +30,16 @@ public:
                                                                           bool center_layout = true,
                                                                           MatrixWiringOrder linear_order = MatrixWiringOrder::HorizontalTopLeftZigzag,
                                                                           bool use_openrgb_matrix_maps = true);
-    static Vector3D CalculateWorldPosition(Vector3D local_pos, Transform3D transform);
     static Vector3D GetControllerCenterWorld(const ControllerTransform* ctrl_transform);
     /** LED AABB center in local layout space — same pivot UpdateWorldPositions / effects use. */
     static Vector3D GetLedLocalCenter(const ControllerTransform* ctrl_transform);
     static void UpdateWorldPositions(ControllerTransform* ctrl_transform);
+    /** UpdateWorldPositions only when needed: the dirty flag is set, or the transform or LED
+     *  count changed since the last update. Per-frame paths call this. */
+    static void EnsureWorldPositions(ControllerTransform* ctrl_transform);
+    /** Goes up every time any device's LED positions are recomputed. Caches of data built from
+     *  LED positions (with a device-list fingerprint) rebuild only when it moves. */
+    static unsigned int LayoutRevision();
     static void MarkWorldPositionsDirty(ControllerTransform* ctrl_transform);
     static void CalculateControllerLocalBounds(const ControllerTransform* ctrl_transform,
                                                Vector3D& min_bounds,

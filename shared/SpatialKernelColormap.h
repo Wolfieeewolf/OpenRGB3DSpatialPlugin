@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SPATIALKERNELCOLORMAP_H
 #define SPATIALKERNELCOLORMAP_H
@@ -15,7 +15,9 @@ inline RGBColor ResolveStripKernelFinalColor(int kernel_id, float palette01, flo
 {
     float p = std::fmod(palette01, 1.0f);
     if(p < 0.0f)
+    {
         p += 1.0f;
+    }
     kernel_id = SpatialPatternKernelClamp(kernel_id);
     return SampleKernelPatternPalette(kernel_id, p, time_sec);
 }
@@ -45,7 +47,7 @@ inline float StripColormapComputeS01(int unfold_mode,
                                      float& phase_out,
                                      float& time_out)
 {
-    auto mode = static_cast<StripPatternSurface::UnfoldMode>(
+    StripPatternSurface::UnfoldMode mode = static_cast<StripPatternSurface::UnfoldMode>(
         std::clamp(unfold_mode, 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1));
     phase_out = phase_eff;
     time_out = time_eff;
@@ -54,7 +56,9 @@ inline float StripColormapComputeS01(int unfold_mode,
     {
         s01 = std::fmod(phase_eff + time_eff * 0.12f, 1.0f);
         if(s01 < 0.0f)
+        {
             s01 += 1.0f;
+        }
         s01 = std::clamp(s01, 0.0f, 1.0f);
     }
     else if(mode == StripPatternSurface::UnfoldMode::StaticRoomPlane)
@@ -70,25 +74,25 @@ inline float StripColormapComputeS01(int unfold_mode,
     return s01;
 }
 
-inline void StripColormapLocalAxes(const GridContext3D& grid,
-                                   float normalized_scale,
+/** Strip coordinates in the effect's own volume box (signed −1..1 at the box faces),
+ *  zoomed by Size. `rot` is origin + volume-local delta (VolumeWorldDeltaToLocal), and
+ *  hx/hy/hz come from SpatialEffect3D::GetVolumeHalfExtents — the same box volumeMain's
+ *  p01 uses, so Scale, per-axis Effect scale and rotation all apply identically.
+ *  Size is feature size (bigger = wider bands), never occupancy. */
+inline void StripColormapLocalAxes(float hx,
+                                   float hy,
+                                   float hz,
+                                   float feature_size,
                                    const Vector3D& origin,
                                    const Vector3D& rot,
                                    float& lx,
                                    float& ly,
                                    float& lz)
 {
-    float scale_eff = std::max(0.05f, normalized_scale);
-    EffectGridAxisHalfExtents e = MakeEffectGpuAtlasHalfExtents(grid, origin, scale_eff);
-    float sw = e.hw;
-    float sh = e.hh;
-    float sd = e.hd;
-    if(sw < 1e-5f)
-        sw = 1.0f;
-    if(sh < 1e-5f)
-        sh = 1.0f;
-    if(sd < 1e-5f)
-        sd = 1.0f;
+    const float s = std::max(0.05f, feature_size);
+    const float sw = std::max(1e-5f, hx) * s;
+    const float sh = std::max(1e-5f, hy) * s;
+    const float sd = std::max(1e-5f, hz) * s;
     lx = (rot.x - origin.x) / sw;
     ly = (rot.y - origin.y) / sh;
     lz = (rot.z - origin.z) / sd;
@@ -99,7 +103,8 @@ inline void StripColormapSaveCanonical(nlohmann::json& j,
                                       int kern,
                                       float rep,
                                       int unfold,
-                                      float dir)
+                                      float dir,
+                                      int color_from = 0)
 {
     j["strip_cmap_on"] = on;
     kern = SpatialPatternKernelClamp(kern);
@@ -115,6 +120,7 @@ inline void StripColormapSaveCanonical(nlohmann::json& j,
     j["strip_cmap_rep"] = rep;
     j["strip_cmap_unfold"] = unfold;
     j["strip_cmap_dir"] = dir;
+    j["strip_cmap_color_from"] = std::clamp(color_from, 0, 1);
 }
 
 inline void StripColormapLoadCanonical(const nlohmann::json& settings,
@@ -122,13 +128,16 @@ inline void StripColormapLoadCanonical(const nlohmann::json& settings,
                                        int& kern,
                                        float& rep,
                                        int& unfold,
-                                       float& dir)
+                                       float& dir,
+                                       int& color_from)
 {
     if(settings.contains("strip_cmap_on") && settings["strip_cmap_on"].is_boolean())
+    {
         on = settings["strip_cmap_on"].get<bool>();
+    }
     if(settings.contains("strip_cmap_kernel"))
     {
-        const auto& k = settings["strip_cmap_kernel"];
+        const nlohmann::json& k = settings["strip_cmap_kernel"];
         if(k.is_string())
         {
             const int found = SpatialPatternKernelFindById(k.get<std::string>());
@@ -139,11 +148,21 @@ inline void StripColormapLoadCanonical(const nlohmann::json& settings,
         }
     }
     if(settings.contains("strip_cmap_rep") && settings["strip_cmap_rep"].is_number())
+    {
         rep = std::max(1.0f, std::min(40.0f, settings["strip_cmap_rep"].get<float>()));
+    }
     if(settings.contains("strip_cmap_unfold") && settings["strip_cmap_unfold"].is_number_integer())
+    {
         unfold = std::clamp(settings["strip_cmap_unfold"].get<int>(), 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1);
+    }
     if(settings.contains("strip_cmap_dir") && settings["strip_cmap_dir"].is_number())
+    {
         dir = std::fmod(settings["strip_cmap_dir"].get<float>() + 360.0f, 360.0f);
+    }
+    if(settings.contains("strip_cmap_color_from") && settings["strip_cmap_color_from"].is_number_integer())
+    {
+        color_from = std::clamp(settings["strip_cmap_color_from"].get<int>(), 0, 1);
+    }
 }
 
 #endif

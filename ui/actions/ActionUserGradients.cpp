@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionUserGradients.h"
 #include "ActionCatalog.h"
@@ -45,6 +45,13 @@ std::vector<RawEntry> ReadAll(const filesystem::path& path)
     std::vector<RawEntry> entries;
     std::ifstream in(path);
     if(!in)
+    {
+        return entries;
+    }
+    in.seekg(0, std::ios::end);
+    const std::streampos fsize = in.tellg();
+    in.seekg(0, std::ios::beg);
+    if(fsize < 0 || (std::size_t)fsize > Action::kMaxPackJsonBytes)
     {
         return entries;
     }
@@ -222,7 +229,7 @@ std::vector<Entry> Visible(const filesystem::path& path)
         {
             continue;
         }
-        auto found = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) {
+        std::vector<Entry>::iterator found = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) {
             return entry.id == raw.id;
         });
         if(found != entries.end())

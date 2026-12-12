@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ControllerListPanel.h"
 #include "OpenRGB3DSpatialTab.h"
@@ -59,7 +59,6 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
             "Each device has a + button to add it to the 3D scene. Set Device / Zone / LED on the card before adding. "
             "Only unassigned devices and remaining zones/LEDs are listed."));
         ui->cardListHolder->setMinimumHeight(120);
-        ui->cardListHolder->setMaximumHeight(280);
         ui->bottomRowHost->setVisible(true);
         if(ui->showUndetectedCheckBox)
         {
@@ -70,9 +69,8 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
     {
         setTitle(QStringLiteral("Controllers in 3D Scene"));
         ui->helpLabel->setText(QStringLiteral(
-            "Press − to remove from the scene. Edit opens position, rotation, and spacing for the selected object."));
+            "Press − to remove from the scene. The pencil opens position, rotation and LED gap for that object."));
         ui->cardListHolder->setMinimumHeight(120);
-        ui->cardListHolder->setMaximumHeight(280);
         ui->bottomRowHost->setVisible(false);
         if(ui->showUndetectedCheckBox)
         {
@@ -81,6 +79,9 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
     }
 
     PluginUiApplyMutedSecondaryLabel(ui->helpLabel->label());
+    /* The card list takes all spare height, so the box fills down to its bottom row. */
+    ui->verticalLayout->setStretchFactor(ui->cardListHolder, 1);
+    ui->cardListHolder->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 
     QWidget* holder = ui->cardListHolder;
     QBoxLayout* holder_lay = qobject_cast<QBoxLayout*>(holder->layout());
@@ -89,12 +90,11 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
         return;
     }
 
-    const auto card_mode = (mode == Mode::Available) ? SpatialControllerCardWidget::Mode::Available
+    const SpatialControllerCardWidget::Mode card_mode = (mode == Mode::Available) ? SpatialControllerCardWidget::Mode::Available
                                                      : SpatialControllerCardWidget::Mode::InScene;
     card_list_ = new SpatialControllerCardList(card_mode, holder);
     card_list_->setMinimumHeight(ui->cardListHolder->minimumHeight());
-    card_list_->setMaximumHeight(ui->cardListHolder->maximumHeight());
-    card_list_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    card_list_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     holder_lay->addWidget(card_list_, 1);
 
     if(mode == Mode::Available)

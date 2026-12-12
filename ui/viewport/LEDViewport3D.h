@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef LEDVIEWPORT3D_H
 #define LEDVIEWPORT3D_H
@@ -43,6 +43,7 @@ class QWidget;
 class LEDViewport3D : public QOpenGLWidget, protected QOpenGLFunctions_4_1_Core
 {
     Q_OBJECT
+    friend class ViewportOverlay;   /* its Frame / Reset view / Snap buttons run the same key actions */
 
 public:
     explicit LEDViewport3D(QWidget *parent = nullptr);
@@ -74,11 +75,6 @@ public:
     /** When true, effect tick uploads plane textures; stop the independent preview timer. */
     void SetEffectRenderOwnsScreenPreviewUploads(bool owns);
     void SetScreenPreviewTickCallback(std::function<void()> cb) { screen_preview_tick_cb = std::move(cb); }
-    bool GetShowScreenPreview() const { return show_screen_preview; }
-    bool IsScreenPreviewRefreshActive() const
-    {
-        return screen_preview_refresh_timer && screen_preview_refresh_timer->isActive();
-    }
     void SetShowCalibrationPattern(bool show) { show_calibration_pattern = show; update(); }
     void ClearDisplayPlaneTextures();
 
@@ -95,12 +91,28 @@ public:
     float GetRoomGridBrightness() const { return room_grid_brightness; }
     float GetRoomGridPointSize() const { return room_grid_point_size; }
     int GetRoomGridStep() const { return room_grid_step; }
+    /** What the room-grid overlay shows: 0 = effect field (the effects' own volume),
+        1 = real light (the room lit by every LED's actual colour, all effects combined). */
+    enum RoomGridOverlayMode : int { OverlayEffectField = 0, OverlayRealLight = 1 };
+    void SetRoomGridOverlayMode(int mode) { room_grid_overlay_mode_ = (mode == OverlayRealLight) ? OverlayRealLight : OverlayEffectField; update(); }
+    int GetRoomGridOverlayMode() const { return room_grid_overlay_mode_; }
+    /** How far one LED's light spreads in Real light mode, in mm. */
+    void SetRealLightReachMm(float mm);
+    float GetRealLightReachMm() const { return real_light_reach_mm_; }
+    /** Room exposure (1 = normal): how bright the room reads overall, like a camera. Used by
+        the Real light overlay and every Emitter + relay layer. */
+    void SetRoomExposure(float e) { room_exposure_ = std::max(0.05f, e); update(); }
+    float GetRoomExposure() const { return room_exposure_; }
     void SetRoomGridOverlayBounds(float min_x, float max_x, float min_y, float max_y, float min_z, float max_z);
     void ClearRoomGridOverlayBounds();
     void SetGpuRoomGridOverlayLayers(std::vector<GpuRoomGridOverlayLayer> layers);
     void ClearGpuRoomGridOverlayLayers();
-    /** Drop viewport-owned atlas copies (FBO tex IDs from the volume pool go stale after re-bake). */
+    /** Drop viewport-owned atlas uploads (CPU fallback / pattern / reactive). Borrowed handoffs are not owned. */
     void releaseOwnedOverlayAtlasTextures();
+    void applyPendingOverlayLayers();
+    unsigned int fillOverlayTexture(size_t& slot_index, int w, int h, unsigned int internal_format,
+                                    unsigned int format, unsigned int type, const void* data,
+                                    int filter, int unpack_alignment);
 
     void SetCamera(float distance, float yaw, float pitch,
                    float target_x, float target_y, float target_z)
@@ -113,17 +125,23 @@ public:
         camera_target_z = target_z;
         update();
     }
-    void GetCamera(float& distance, float& yaw, float& pitch,
-                   float& target_x, float& target_y, float& target_z) const
-    {
-        distance = camera_distance;
-        yaw = camera_yaw;
-        pitch = camera_pitch;
-        target_x = camera_target_x;
-        target_y = camera_target_y;
-        target_z = camera_target_z;
-    }
     void ResetCameraToDefault();
+    /** Camera at yaw/pitch looking at target, backed off until the whole box fits the narrower
+        view angle (margin > 1 leaves room around it). */
+    void FrameBox(const Bounds3D& box, const Vector3D& target, float yaw, float pitch, float margin = 1.05f);
+    /** Floor grid line spacing and move-snap step, in mm (Grid spacing). Only the grid changes. */
+    void SetGridLineSpacingMM(float mm);
+    /** Grid line spacing in grid units. */
+    float GridStepUnits() const;
+    /** Grid units changed size (grid scale): keep the same view of the room. */
+    void ScaleCameraUnits(float factor)
+    {
+        camera_distance *= factor;
+        camera_target_x *= factor;
+        camera_target_y *= factor;
+        camera_target_z *= factor;
+        update();
+    }
     static void DefaultCamera(float& distance, float& yaw, float& pitch,
                               float& target_x, float& target_y, float& target_z);
     float ledPreviewPointSizeGl() const;
@@ -131,6 +149,10 @@ public:
     void UpdateGizmoPosition();
     void NotifyControllerTransformChanged();
     bool IsGizmoDragging() const;
+    /** Gizmo tool, as GizmoMode (move / rotate / scale ...): the card's Move / Size / Turn
+        buttons set it, and GizmoModeChanged tells the card when W / E / R change it. */
+    void SetGizmoMode(int mode);
+    int GizmoModeValue() const;
 
     void AddControllerToSelection(int index);
     void RemoveControllerFromSelection(int index);
@@ -146,18 +168,9 @@ public:
     /** Stack effect volume box (gizmo target). Clears other scene-object selection. */
     void SelectEffectVolume(const EffectVolume3D& volume, const GridContext3D& grid);
     void ClearEffectVolumeSelection();
-    bool HasEffectVolumeSelection() const { return effect_volume_active_; }
-    int GetSelectedEffectStackIndex() const
-    {
-        return effect_volume_active_ ? effect_volume_.stack_index : -1;
-    }
     EffectVolume3D* ActiveEffectVolume()
     {
         return effect_volume_active_ ? &effect_volume_ : nullptr;
-    }
-    const GridContext3D* ActiveEffectVolumeGrid() const
-    {
-        return effect_volume_grid_.get();
     }
     /** Refresh the grid snapshot used by ApplyToEffect / wireframe clipping. */
     void SetEffectVolumeGrid(const GridContext3D& grid);
@@ -184,6 +197,11 @@ signals:
     void RoomViewportSelected(bool selected);
     /** Emitted when the effect-volume gizmo finishes a drag (stack index). */
     void EffectVolumeChanged(int stack_index);
+    void GizmoModeChanged(int mode);
+    /** Each step of a gizmo drag (any object). Panels refresh their numbers from the selection. */
+    void GizmoDragMoved();
+    /** Grid snap turned on or off (Q, the tool strip, or Grid Settings). */
+    void GridSnapChanged(bool enabled);
     /** Offscreen volume pool can share this context — idle overlay bake may retry. */
     void HostGlContextReady();
     /** Tab/viewport unfreeze: re-bake overlay that was skipped while paints were gated. */
@@ -254,7 +272,7 @@ private:
     void DrawReferencePoints();
     void DrawEffectVolume();
     void drawGizmo();
-    void drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model);
+    void drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model, bool has_tris);
     /** Longest half-extent of the active gizmo target in grid units (0 = screen-constant). */
     float selectedObjectGizmoRadius() const;
     void syncGizmoScreenScale();
@@ -282,15 +300,18 @@ private:
     void loadScenePickMatrices(float modelview[16], float projection[16], int viewport[4]);
     void loadPickViewport(int viewport[4]);
     void paintGlScene();
+    void sealOpaqueAlpha();
     void prepareForQtPainterInPaintGl();
     void initViewportShaderPrograms();
     void destroyViewportGlResources();
     void abandonViewportGlHandles();
-    size_t populateLedDrawBuffers(ControllerTransform* ctrl);
+    struct ControllerDrawCache;
+    size_t populateLedDrawBuffers(ControllerTransform* ctrl, const ControllerDrawCache& cache);
+    ControllerDrawCache& controllerDrawCache(ControllerTransform* ctrl, int selection_state);
     void RebuildFloorGridCache(const GridExtents& extents);
     void RebuildRoomShellCache(const GridExtents& extents);
     void DrawControllers();
-    void DrawLEDs(ControllerTransform* ctrl, const ViewportMat4& model);
+    void DrawLEDs(ControllerTransform* ctrl, const ViewportMat4& model, const ControllerDrawCache& cache);
     void DrawUserFigure();
     void DrawRoomBoundary();
     void DrawRoomGridOverlay();
@@ -331,6 +352,7 @@ private:
     bool    grid_snap_enabled;
     bool    rotate_snap_enabled_ = false;
     float   grid_scale_mm;
+    float   grid_line_mm_ = 10.0f;   /* floor grid line spacing and snap step, in mm */
 
     float   room_width;
     float   room_depth;
@@ -360,6 +382,7 @@ private:
     int                                     room_grid_overlay_last_ny;
     int                                     room_grid_overlay_last_nz;
     int                                     room_grid_overlay_last_step;
+    float                                   room_grid_overlay_last_ext_[6] = {}; /* extents the lattice was built for */
     bool                                    room_grid_overlay_use_bounds;
     float                                   room_grid_overlay_min_x, room_grid_overlay_max_x;
     float                                   room_grid_overlay_min_y, room_grid_overlay_max_y;
@@ -370,9 +393,19 @@ private:
         int width = 0;
         int height = 0;
     };
-    std::map<std::string, GLuint>           display_plane_textures;
+    /* Three textures per screen, used in turn (like the overlay textures): a new screen frame
+       never goes into the texture the GPU may still be drawing from. */
+    static constexpr int kDisplayPlaneTexTurns = 3;
+    struct DisplayPlaneTexSet
+    {
+        GLuint tex[kDisplayPlaneTexTurns] = {};
+        int width[kDisplayPlaneTexTurns] = {};
+        int height[kDisplayPlaneTexTurns] = {};
+        int turn = 0;
+    };
+    void deleteDisplayPlaneTexSet(DisplayPlaneTexSet& set);
+    std::map<std::string, DisplayPlaneTexSet> display_plane_textures;
     std::map<std::string, DisplayPlaneTexUploadState> display_plane_tex_upload_state;
-    std::map<std::string, bool>             display_plane_tex_params_set;
     QTimer*                                 screen_preview_refresh_timer;
     std::function<void()>                   screen_preview_tick_cb;
 
@@ -407,13 +440,51 @@ private:
     QTimer  gizmo_mode_feedback_timer_;
     bool    viewport_keyboard_shortcuts_installed_ = false;
     bool    viewport_paint_enabled_ = false;
+    int     room_grid_overlay_uploaded_lit_ = -1; /* lattice colour last uploaded (-1 = none) */
+    /* UpdateColors (the effect loop, every frame) redraws at most this often; the last frame is
+       always drawn. Interaction redraws (update()) are not limited. */
+    static constexpr qint64 kColorsRedrawGapMs = 33;
+    qint64  colors_redraw_last_ms_ = 0;
+    bool    colors_redraw_pending_ = false;
 
     GlProgram gl_prog_unlit_color_;
     GlProgram gl_prog_unlit_point_;
     GlProgram gl_prog_volume_atlas_point_;
+    GlProgram gl_prog_real_light_point_;
+    int   room_grid_overlay_mode_ = 0;
+    float real_light_reach_mm_ = 600.0f;
+    float room_exposure_ = 1.0f;
+    /* Three light textures used in turn (like the overlay textures): a refill never goes into
+       the one the GPU may still be drawing from. */
+    static constexpr int kRealLightTexTurns = 3;
+    unsigned int real_light_tex_[kRealLightTexTurns] = {};
+    int real_light_tex_rows_[kRealLightTexTurns] = {};
+    int real_light_turn_ = 0;
+    std::vector<float> real_light_texels_;
+    std::vector<float> real_light_uploaded_; /* what real_light_tex_[real_light_turn_] holds */
+    /** Cluster every lit LED into at most a few hundred lights; returns the light count. */
+    int buildRealLightTexels(float reach_units);
+    /** Real light pass over the room-grid points (room_grid_overlay_batch_ already uploaded). */
+    void drawRealLightOverlay();
+    /** Push KindScreenMirror per-plane uniforms (u_sm_*) for the bound overlay program. */
+    void UploadScreenMirrorOverlayUniforms(const GpuRoomGridOverlayLayer& layer);
     std::vector<GpuRoomGridOverlayLayer> gpu_room_grid_overlay_layers_;
-    /** Stable copies of volume-atlas textures for the overlay (survive pool FBO recreate). */
-    std::vector<unsigned int>            owned_overlay_atlas_textures_;
+    /** Viewport-owned overlay uploads only (not borrowed SpatialOverlayHandoff ids). */
+    struct OverlayTexSlot
+    {
+        unsigned int id = 0;
+        int w = 0;
+        int h = 0;
+        unsigned int internal_format = 0;
+    };
+    /* Three textures per slot, used in turn (slot * kOverlayTexTurns + turn): an upload never
+       goes into the texture the GPU may still be drawing from, which made the driver wait for
+       the GPU (tens of ms per redraw while a game keeps it busy). */
+    static constexpr size_t              kOverlayTexTurns = 3;
+    std::vector<OverlayTexSlot>          overlay_tex_pool_;
+    size_t                               overlay_tex_turn_ = 0;
+    std::vector<GpuRoomGridOverlayLayer> pending_overlay_layers_;
+    bool                                 overlay_layers_dirty_ = false;
     GlProgram gl_prog_textured_unlit_;
     bool      viewport_shader_programs_ok_ = false;
     MeshBatch floor_fill_batch_;
@@ -429,11 +500,37 @@ private:
     MeshBatch controller_edges_batch_;
     MeshBatch controller_leds_batch_;
     MeshBatch controller_indicator_batch_;
+
+    /* Per device: box, outline, top marker and LED sample positions, rebuilt only when its layout
+       or selection changes (they were rebuilt and re-uploaded for every device on every redraw;
+       per frame only the LED colours change). */
+    struct ControllerDrawCache
+    {
+        std::uint64_t key = 0;
+        int selection_state = -1;
+        Vector3D min_bounds{};
+        Vector3D max_bounds{};
+        std::vector<ControllerLayout3D::ViewportStripDrawSample> strip_samples;
+        std::unique_ptr<MeshBatch> faces;
+        std::unique_ptr<MeshBatch> edges;
+        std::unique_ptr<MeshBatch> indicator;
+        std::unique_ptr<MeshBatch> leds;
+        float face_alpha = 0.10f;
+        float edge_width = 1.25f;
+    };
+    std::map<const ControllerTransform*, ControllerDrawCache> controller_draw_cache_;
+    void releaseControllerDrawCache(bool gl_alive);
     MeshBatch room_grid_overlay_batch_;
     MeshBatch display_plane_batch_;
     MeshBatch scene_prop_faces_batch_;
     MeshBatch scene_prop_edges_batch_;
-    MeshBatch gizmo_lines_batch_;
+    struct ScenePropMeshGpu
+    {
+        std::unique_ptr<MeshBatch> batch;
+        unsigned int version = 0;
+    };
+    std::map<int, ScenePropMeshGpu> scene_prop_mesh_gpu_; /* imported models, one GPU buffer each */
+    std::vector<MeshBatch> gizmo_line_batches_; /* one per line width in the gizmo mesh */
     MeshBatch gizmo_tris_batch_;
     MeshBatch effect_volume_lines_batch_;
     float     room_boundary_cached_max_x_ = -1.0f;

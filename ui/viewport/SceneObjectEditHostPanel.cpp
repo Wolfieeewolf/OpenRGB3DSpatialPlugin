@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SceneObjectEditHostPanel.h"
 #include "DisplayPlaneCaptureUi.h"
@@ -181,6 +181,7 @@ void SceneObjectEditHostPanel::syncFromSceneRow(int scene_list_row)
                 if(spacingPanel())
                 {
                     spacingPanel()->setSpacingMm(x, y, z);
+                    spacingPanel()->setLightOutputLm(tab_->GetTransformLightOutputLm(transform_index));
                 }
             }
 

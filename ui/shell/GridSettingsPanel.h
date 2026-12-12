@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef GRIDSETTINGSPANEL_H
 #define GRIDSETTINGSPANEL_H
@@ -10,6 +10,8 @@ class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QSlider;
+class QComboBox;
+class QToolButton;
 
 namespace Ui {
 class GridSettingsPanel;
@@ -43,6 +45,9 @@ private slots:
     void onOverlayBrightChanged(int v);
     void onOverlayPointChanged(int v);
     void onOverlayStepChanged(int v);
+    void onOverlayModeChanged(int index);
+    void onRealLightReachChanged(int mm);
+    void onRoomExposureChanged(int pct);
     void onRoomWidthChanged(double value);
     void onRoomHeightChanged(double value);
     void onRoomDepthChanged(double value);
@@ -56,6 +61,26 @@ private:
     QSlider* overlay_bright_slider_ = nullptr;
     QSlider* overlay_point_slider_ = nullptr;
     QSlider* overlay_step_slider_ = nullptr;
+    EffectSliderRow* real_light_reach_row_ = nullptr;
+    QSlider* real_light_reach_slider_ = nullptr;
+    QLabel* real_light_reach_caption_ = nullptr;
+    EffectSliderRow* room_exposure_row_ = nullptr;
+    QSlider* room_exposure_slider_ = nullptr;
+    void syncOverlayModeUi();
+
+    /* Room picker (rooms shared by OpenRGB profiles). */
+    QComboBox*   room_combo_ = nullptr;
+    QToolButton* room_add_button_ = nullptr;
+    QToolButton* room_remove_button_ = nullptr;
+    void setupRoomPicker();
+    void refreshRoomPicker();
+    void updateRoomIcons();
+    void onRoomPicked(int index);
+    void onAddRoom();
+    void onRemoveRoom();
+
+protected:
+    void changeEvent(QEvent* event) override;
 };
 
 #endif

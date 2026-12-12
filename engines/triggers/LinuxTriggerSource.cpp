@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QtGlobal>
 #include "LinuxTriggerSource.h"
@@ -47,6 +47,12 @@ bool LinuxLoginWatcher::ResolveSessionPath()
     }
     QDBusReply<QDBusObjectPath> reply = manager.call(QStringLiteral("GetSessionByPID"),
                                                      static_cast<uint>(getpid()));
+    if(!reply.isValid())
+    {
+        /* Started by a systemd user service or autostart, OpenRGB belongs to no session;
+           "auto" picks the user's graphical session instead. */
+        reply = manager.call(QStringLiteral("GetSession"), QStringLiteral("auto"));
+    }
     if(!reply.isValid())
     {
         return false;

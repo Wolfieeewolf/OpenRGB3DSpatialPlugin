@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -35,12 +35,10 @@
 #undef far
 #endif
 
-namespace
-{
-constexpr float kRoomTurntableSpinSensitivity = 0.25f;
-constexpr float kViewportClickSlopQtPx = 3.0f;
+static constexpr float kRoomTurntableSpinSensitivity = 0.25f;
+static constexpr float kViewportClickSlopQtPx = 3.0f;
 
-void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const GLint vp[4], int& out_win_x, int& out_win_y)
+static void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const GLint vp[4], int& out_win_x, int& out_win_y)
 {
     const int qw = std::max(1, widget->width());
     const int qh = std::max(1, widget->height());
@@ -53,7 +51,6 @@ void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const
     out_win_y = vp[1] + vp_h - y_from_top;
 }
 
-} // namespace
 
 
 void LEDViewport3D::mousePressEvent(QMouseEvent *event)
@@ -89,7 +86,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
             {
                 gizmo.SetTarget(&effect_volume_);
             }
-            gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+            gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
             syncGizmoScreenScale();
             if(gizmo.HandleMousePress(event, gl_win_x, gl_win_y, modelview, projection, viewport))
             {
@@ -122,7 +119,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
                     {
                         ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
                         gizmo.SetTarget(ctrl);
-                        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+                        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
                         UpdateGizmoPosition();
                     }
                     else
@@ -137,7 +134,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
                     {
                         ControllerTransform* ctrl = (*controller_transforms)[picked_controller].get();
                         gizmo.SetTarget(ctrl);
-                        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+                        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
                         UpdateGizmoPosition();
                     }
                 }
@@ -228,9 +225,11 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
     }
     else if(event->button() == Qt::RightButton)
     {
+        /* Shift + right drag pans too: trackpads (every MacBook) have no middle button. */
+        const bool pan = (event->modifiers() & Qt::ShiftModifier) != 0;
         dragging_grab = false;
-        dragging_pan = false;
-        dragging_rotate = true;
+        dragging_pan = pan;
+        dragging_rotate = !pan;
     }
 }
 
@@ -252,7 +251,7 @@ void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
     int gl_win_y = 0;
     MapQtMouseToGlWindow(this, event, reinterpret_cast<const GLint*>(viewport), gl_win_x, gl_win_y);
 
-    gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
     syncGizmoScreenScale();
 
     const bool left_held = (event->buttons() & Qt::LeftButton) != 0;
@@ -278,6 +277,10 @@ void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
             {
                 /* Live write-back so LEDs and the wireframe track the drag. */
                 emit EffectVolumeChanged(effect_volume_.stack_index);
+            }
+            if(!effect_volume_active_)
+            {
+                emit GizmoDragMoved();
             }
         }
 
@@ -334,13 +337,19 @@ void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
         camera_yaw += delta_x * orbit_sensitivity;
         camera_pitch += delta_y * orbit_sensitivity;
 
-        if(camera_pitch > 89.0f) camera_pitch = 89.0f;
-        if(camera_pitch < -89.0f) camera_pitch = -89.0f;
+        if(camera_pitch > 89.0f)
+        {
+            camera_pitch = 89.0f;
+        }
+        if(camera_pitch < -89.0f)
+        {
+            camera_pitch = -89.0f;
+        }
 
         pick_matrices_valid_ = false;
         update();
     }
-    else if(dragging_pan && (event->buttons() & Qt::MiddleButton))
+    else if(dragging_pan && (event->buttons() & (Qt::MiddleButton | Qt::RightButton)))
     {
         float pan_sensitivity = 0.002f * camera_distance;
 
@@ -424,6 +433,7 @@ void LEDViewport3D::mouseReleaseEvent(QMouseEvent *event)
     else if(event->button() == Qt::RightButton)
     {
         dragging_rotate = false;
+        dragging_pan = false;
         const QPoint delta = MOUSE_EVENT_POS(event) - click_start_pos;
         const float distance = sqrtf((float)(delta.x() * delta.x() + delta.y() * delta.y()));
         if(distance < kViewportClickSlopQtPx && hasViewportSelectionForContextMenu())
@@ -457,8 +467,14 @@ void LEDViewport3D::wheelEvent(QWheelEvent *event)
 
     camera_distance *= zoom_factor;
 
-    if(camera_distance < 1.0f) camera_distance = 1.0f;
-    if(camera_distance > 50000.0f) camera_distance = 50000.0f;
+    if(camera_distance < 1.0f)
+    {
+        camera_distance = 1.0f;
+    }
+    if(camera_distance > 50000.0f)
+    {
+        camera_distance = 50000.0f;
+    }
 
     pick_matrices_valid_ = false;
     update();
@@ -497,7 +513,8 @@ void LEDViewport3D::applyGizmoFreeroamMode()
 void LEDViewport3D::toggleGridSnapFromKeyboard()
 {
     grid_snap_enabled = !grid_snap_enabled;
-    gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
+    emit GridSnapChanged(grid_snap_enabled);
     update();
 }
 
@@ -677,7 +694,10 @@ void LEDViewport3D::focusInEvent(QFocusEvent *event)
 
 int LEDViewport3D::PickController(const Ray3D& ray)
 {
-    if(!controller_transforms) return -1;
+    if(!controller_transforms)
+    {
+        return -1;
+    }
 
     float closest_distance = FLT_MAX;
     int closest_controller = -1;
@@ -685,8 +705,14 @@ int LEDViewport3D::PickController(const Ray3D& ray)
     for(size_t i = 0; i < controller_transforms->size(); i++)
     {
         ControllerTransform* ctrl = (*controller_transforms)[i].get();
-        if(!ctrl) continue;
-        if(ctrl->hidden_by_virtual) continue;
+        if(!ctrl)
+        {
+            continue;
+        }
+        if(ctrl->hidden_by_virtual)
+        {
+            continue;
+        }
 
         Vector3D min_bounds, max_bounds;
         CalculateControllerBounds(ctrl, min_bounds, max_bounds);
@@ -715,12 +741,30 @@ int LEDViewport3D::PickController(const Ray3D& ray)
         for(int corner = 1; corner < 8; corner++)
         {
             Vector3D world_corner = Geometry3D::TransformLocalToWorldScaled(local_corners[corner], ctrl->transform);
-            if(world_corner.x < world_min.x) world_min.x = world_corner.x;
-            if(world_corner.y < world_min.y) world_min.y = world_corner.y;
-            if(world_corner.z < world_min.z) world_min.z = world_corner.z;
-            if(world_corner.x > world_max.x) world_max.x = world_corner.x;
-            if(world_corner.y > world_max.y) world_max.y = world_corner.y;
-            if(world_corner.z > world_max.z) world_max.z = world_corner.z;
+            if(world_corner.x < world_min.x)
+            {
+                world_min.x = world_corner.x;
+            }
+            if(world_corner.y < world_min.y)
+            {
+                world_min.y = world_corner.y;
+            }
+            if(world_corner.z < world_min.z)
+            {
+                world_min.z = world_corner.z;
+            }
+            if(world_corner.x > world_max.x)
+            {
+                world_max.x = world_corner.x;
+            }
+            if(world_corner.y > world_max.y)
+            {
+                world_max.y = world_corner.y;
+            }
+            if(world_corner.z > world_max.z)
+            {
+                world_max.z = world_corner.z;
+            }
         }
 
         if(world_min.x > world_max.x) { float temp = world_min.x; world_min.x = world_max.x; world_max.x = temp; }
@@ -755,7 +799,9 @@ bool LEDViewport3D::RayBoxIntersect(const Ray3D& ray,
         if(fabsf(ray.direction[i]) < 1e-6f)
         {
             if(ray.origin[i] < box_min_val || ray.origin[i] > box_max_val)
+            {
                 return false;
+            }
         }
         else
         {
@@ -768,7 +814,9 @@ bool LEDViewport3D::RayBoxIntersect(const Ray3D& ray,
             tmax = fminf(tmax, t2);
 
             if(tmin > tmax)
+            {
                 return false;
+            }
         }
     }
 
@@ -822,7 +870,10 @@ bool LEDViewport3D::RaySphereIntersect(const Ray3D& ray,
 
 int LEDViewport3D::PickReferencePoint(const Ray3D& ray)
 {
-    if(!reference_points) return -1;
+    if(!reference_points)
+    {
+        return -1;
+    }
 
     int closest_ref_point = -1;
     float closest_distance = FLT_MAX;
@@ -831,7 +882,10 @@ int LEDViewport3D::PickReferencePoint(const Ray3D& ray)
     for(unsigned int i = 0; i < reference_points->size(); i++)
     {
         VirtualReferencePoint3D* ref_point = (*reference_points)[i].get();
-        if(!ref_point->IsVisible()) continue;
+        if(!ref_point->IsVisible())
+        {
+            continue;
+        }
 
         Vector3D pos = ref_point->GetPosition();
         float distance;
@@ -851,7 +905,10 @@ int LEDViewport3D::PickReferencePoint(const Ray3D& ray)
 
 int LEDViewport3D::PickDisplayPlane(const Ray3D& ray)
 {
-    if(!display_planes) return -1;
+    if(!display_planes)
+    {
+        return -1;
+    }
 
     float closest_distance = FLT_MAX;
     int closest_plane = -1;
@@ -859,11 +916,17 @@ int LEDViewport3D::PickDisplayPlane(const Ray3D& ray)
     for(size_t i = 0; i < display_planes->size(); i++)
     {
         DisplayPlane3D* plane = (*display_planes)[i].get();
-        if(!plane || !plane->IsVisible()) continue;
+        if(!plane || !plane->IsVisible())
+        {
+            continue;
+        }
 
         float width_units = MMToGridUnits(plane->GetWidthMM(), grid_scale_mm);
         float height_units = MMToGridUnits(plane->GetHeightMM(), grid_scale_mm);
-        if(width_units <= 0.0f || height_units <= 0.0f) continue;
+        if(width_units <= 0.0f || height_units <= 0.0f)
+        {
+            continue;
+        }
 
         float half_w = width_units * 0.5f;
         float half_h = height_units * 0.5f;

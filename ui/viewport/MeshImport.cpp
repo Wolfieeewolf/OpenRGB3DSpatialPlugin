@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MeshImport.h"
 
@@ -14,11 +14,9 @@
 
 namespace MeshImport
 {
-namespace
-{
-constexpr float kEps = 1e-5f;
+static constexpr float kEps = 1e-5f;
 
-std::string LowerExtension(const std::string& path)
+static std::string LowerExtension(const std::string& path)
 {
     std::string ext;
     const size_t slash = path.find_last_of("/\\");
@@ -35,12 +33,12 @@ std::string LowerExtension(const std::string& path)
     return ext;
 }
 
-bool ExtEquals(const std::string& ext, const char* needle)
+static bool ExtEquals(const std::string& ext, const char* needle)
 {
     return ext == needle;
 }
 
-void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleMesh* out)
+static void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleMesh* out)
 {
     if(!mesh || !out || !mesh->HasPositions() || mesh->mNumFaces == 0)
     {
@@ -73,7 +71,7 @@ void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleM
     }
 }
 
-void WalkNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& parent, TriangleMesh* out)
+static void WalkNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& parent, TriangleMesh* out)
 {
     if(!scene || !node || !out)
     {
@@ -103,7 +101,7 @@ void WalkNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& paren
     }
 }
 
-void RecomputeAabb(TriangleMesh* mesh)
+static void RecomputeAabb(TriangleMesh* mesh)
 {
     if(!mesh || mesh->positions.size() < 3)
     {
@@ -123,7 +121,6 @@ void RecomputeAabb(TriangleMesh* mesh)
     mesh->aabb_min[0] = min_x; mesh->aabb_min[1] = min_y; mesh->aabb_min[2] = min_z;
     mesh->aabb_max[0] = max_x; mesh->aabb_max[1] = max_y; mesh->aabb_max[2] = max_z;
 }
-} // namespace
 
 bool IsBlockedExtension(const std::string& path_or_ext)
 {
@@ -231,15 +228,33 @@ void AabbExtents(const TriangleMesh& mesh, float* out_sx, float* out_sy, float* 
     const float sx = std::max(mesh.aabb_max[0] - mesh.aabb_min[0], kEps);
     const float sy = std::max(mesh.aabb_max[1] - mesh.aabb_min[1], kEps);
     const float sz = std::max(mesh.aabb_max[2] - mesh.aabb_min[2], kEps);
-    if(out_sx) *out_sx = sx;
-    if(out_sy) *out_sy = sy;
-    if(out_sz) *out_sz = sz;
+    if(out_sx)
+    {
+        *out_sx = sx;
+    }
+    if(out_sy)
+    {
+        *out_sy = sy;
+    }
+    if(out_sz)
+    {
+        *out_sz = sz;
+    }
 }
 
 void AabbCenter(const TriangleMesh& mesh, float* out_cx, float* out_cy, float* out_cz)
 {
-    if(out_cx) *out_cx = 0.5f * (mesh.aabb_min[0] + mesh.aabb_max[0]);
-    if(out_cy) *out_cy = 0.5f * (mesh.aabb_min[1] + mesh.aabb_max[1]);
-    if(out_cz) *out_cz = 0.5f * (mesh.aabb_min[2] + mesh.aabb_max[2]);
+    if(out_cx)
+    {
+        *out_cx = 0.5f * (mesh.aabb_min[0] + mesh.aabb_max[0]);
+    }
+    if(out_cy)
+    {
+        *out_cy = 0.5f * (mesh.aabb_min[1] + mesh.aabb_max[1]);
+    }
+    if(out_cz)
+    {
+        *out_cz = 0.5f * (mesh.aabb_min[2] + mesh.aabb_max[2]);
+    }
 }
 } // namespace MeshImport

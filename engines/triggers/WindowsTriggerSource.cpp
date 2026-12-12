@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "WindowsTriggerSource.h"
 #include "PluginLog.h"
@@ -21,19 +21,17 @@
 #pragma comment(lib, "User32.lib")
 
 DEFINE_GUID(GUID_CONSOLE_DISPLAY_STATE_LOCAL,
-            0x6fe69556, 0x704a, 0x47a0, 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47);
+            0x6FE69556, 0x704A, 0x47A0, 0x8F, 0x24, 0xC2, 0x8D, 0x93, 0x6F, 0xDA, 0x47);
 DEFINE_GUID(GUID_BATTERY_PERCENTAGE_REMAINING_LOCAL,
-            0xa7ad8041, 0xb45a, 0x4cae, 0x87, 0xa3, 0xee, 0xcb, 0xb4, 0x68, 0xa9, 0xe1);
+            0xA7AD8041, 0xB45A, 0x4CAE, 0x87, 0xA3, 0xEE, 0xCB, 0xB4, 0x68, 0xA9, 0xE1);
 
-namespace
-{
-constexpr UINT kMsgForeground = WM_APP + 40;
-constexpr int kBatteryLowPct = 10;
-constexpr int kBatteryCriticalPct = 5;
+static constexpr UINT kMsgForeground = WM_APP + 40;
+static constexpr int kBatteryLowPct = 10;
+static constexpr int kBatteryCriticalPct = 5;
 
-Trigger::WindowsTriggerSource* g_foreground_owner = nullptr;
+static Trigger::WindowsTriggerSource* g_foreground_owner = nullptr;
 
-void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/,
+static void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/,
                                      DWORD event,
                                      HWND /*hwnd*/,
                                      LONG /*idObject*/,
@@ -51,7 +49,6 @@ void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/,
         PostMessageW(sink, kMsgForeground, 0, 0);
     }
 }
-} // namespace
 #endif
 
 namespace Trigger

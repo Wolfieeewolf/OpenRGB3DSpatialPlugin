@@ -68,9 +68,10 @@ EXTRA_CMAKE_ARGS=()
 # Bundled contrib/zlib on Apple Clang 17 / macOS 15 SDK breaks (fdopen #define vs _stdio.h).
 # Use the system zlib on Darwin; keep vendored zlib elsewhere.
 ASSIMP_BUILD_ZLIB=ON
-if cmake --help 2>/dev/null | grep -q CMAKE_POLICY_VERSION_MINIMUM \
-  || [[ "$(cmake --version | head -1)" =~ 'version 4\.' ]]; then
-  EXTRA_CMAKE_ARGS+=(-DCMAKE_POLICY_VERSION_MINIMUM=3.5)
+# (A quoted =~ pattern matches literally, so the old check never fired on CMake 4.)
+CMAKE_MAJOR="$(cmake --version | head -1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
+if [ "${CMAKE_MAJOR:-3}" -ge 4 ]; then
+  EXTRA_CMAKE_ARGS+=(-DCMAKE_POLICY_VERSION_MINIMUM=3.10)
 fi
 case "$(uname -s)" in
   Darwin)
@@ -82,6 +83,13 @@ case "$(uname -s)" in
     )
     export CC="${CC:-clang}"
     export CXX="${CXX:-clang++}"
+    ;;
+  *)
+    # Assimp's own code and its bundled libraries warn a lot on new GCC (Arch, CachyOS).
+    # Third-party code we do not change: build it quietly. CMake starts from CFLAGS/CXXFLAGS,
+    # so a distro's own flags are kept.
+    export CFLAGS="${CFLAGS:-} -w"
+    export CXXFLAGS="${CXXFLAGS:-} -w"
     ;;
 esac
 

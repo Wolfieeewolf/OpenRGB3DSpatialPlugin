@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SceneProp3D.h"
 #include "TransformJson.h"
@@ -124,14 +124,6 @@ void SceneProp3D::SetFaceKind(ScenePropFace face, ScenePropFaceKind kind)
         return;
     }
     faces[i] = kind;
-}
-
-void SceneProp3D::SetAllFaces(ScenePropFaceKind kind)
-{
-    for(int i = 0; i < kFaceCount; ++i)
-    {
-        faces[i] = kind;
-    }
 }
 
 void SceneProp3D::FaceLocalCorners(ScenePropFace face,
@@ -269,7 +261,7 @@ std::unique_ptr<SceneProp3D> SceneProp3D::FromJson(const nlohmann::json& j)
 
     if(j.contains("faces") && j["faces"].is_object())
     {
-        const auto& fj = j["faces"];
+        const nlohmann::json& fj = j["faces"];
         for(int i = 0; i < kFaceCount; ++i)
         {
             const char* key = ScenePropFaceToString((ScenePropFace)i);

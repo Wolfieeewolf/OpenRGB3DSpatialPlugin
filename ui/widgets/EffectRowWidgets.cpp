@@ -1,8 +1,10 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "PluginTheme.h"
 #include "EffectSliderRow.h"
 #include "ui_EffectSliderRow.h"
 
+#include <QRegularExpression>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -21,7 +23,19 @@ EffectSliderRow::EffectSliderRow(QWidget* parent)
     ui->captionLabel->setVisible(false);
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    ui->valueSpin->setMinimumWidth(0);
+    /* One line: slider, then a compact value box (type for an exact value). */
+    ui->valueSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    ui->valueSpin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    ui->valueSpin->setMinimumWidth(48); /* Fixed policy: width follows the range and suffix */
+    PluginTheme::MakePlainValueBox(ui->valueSpin);   /* plain bold value; box on hover / typing */
+    ui->valueLabel->setVisible(false);
+    ui->valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    ui->valueLabel->setMinimumWidth(48);
+    {
+        QFont f = ui->valueLabel->font();
+        f.setBold(true);
+        ui->valueLabel->setFont(f);
+    }
     ui->valueSlider->setMinimumWidth(0);
     wireSpinSliderLink();
 }
@@ -126,7 +140,7 @@ void EffectSliderRow::adoptExistingSpin(QSpinBox* spin)
         return;
     }
 
-    auto* spin_row = qobject_cast<QHBoxLayout*>(ui->spinRow);
+    QHBoxLayout* spin_row = qobject_cast<QHBoxLayout*>(ui->spinRow);
     if(!spin_row)
     {
         return;
@@ -168,8 +182,24 @@ void EffectSliderRow::applyFormattedLabel(int value, const std::function<QString
     {
         return;
     }
+    /* One value per row: a format that is just the number plus a unit ("55%") becomes the
+       box's suffix; anything else ("0.250", "Off") replaces the box with plain text. */
+    const QString text = format_value(value);
+    const QString number = QString::number(value);
+    if(text.startsWith(number) && !text.mid(number.size()).contains(QRegularExpression(QStringLiteral("[0-9]"))))
+    {
+        const QString suffix = text.mid(number.size());
+        if(ui->valueSpin->suffix() != suffix)
+        {
+            ui->valueSpin->setSuffix(suffix);
+        }
+        ui->valueSpin->setVisible(true);
+        ui->valueLabel->setVisible(false);
+        return;
+    }
+    ui->valueSpin->setVisible(false);
     ui->valueLabel->setVisible(true);
-    ui->valueLabel->setText(format_value(value));
+    ui->valueLabel->setText(text);
 }
 
 void EffectSliderRow::syncSliderValue(int value, const std::function<QString(int)>& format_value)
@@ -199,7 +229,11 @@ void EffectSliderRow::bindValueChanged(QObject* owner,
     applyFormattedLabel(ui->valueSpin->value(), format_value);
 
     /* Emit once from the spin (slider writes into spin). */
-    QObject::connect(ui->valueSpin, QOverload<int>::of(&QSpinBox::valueChanged), owner,
+    if(value_connection_)
+    {
+        QObject::disconnect(value_connection_);
+    }
+    value_connection_ = QObject::connect(ui->valueSpin, QOverload<int>::of(&QSpinBox::valueChanged), owner,
                      [this, apply_value, format_value, changed](int v) {
                          if(apply_value)
                          {
@@ -227,6 +261,19 @@ void EffectSliderRow::setEnabled(bool enabled)
 
 #include <cmath>
 
+namespace
+{
+/* The value at the end of a one-line row: plain bold number, no arrows, sized to its text. */
+void StyleValueSpin(QDoubleSpinBox* spin)
+{
+    spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    spin->setMinimumWidth(48);
+    spin->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    PluginTheme::MakePlainValueBox(spin);
+}
+}
+
 EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectDoubleSliderRow)
@@ -238,7 +285,7 @@ EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
     ui->captionLabel->setMinimumWidth(0);
     ui->captionLabel->setMaximumWidth(0);
     slider_->setRange(0, kSliderSteps);
-    slider_->setFixedHeight(14);
+    StyleValueSpin(spin_);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     wireSpinSliderLink();
 }
@@ -246,6 +293,16 @@ EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
 EffectDoubleSliderRow::~EffectDoubleSliderRow()
 {
     delete ui;
+}
+
+int EffectDoubleSliderRow::sliderSteps() const
+{
+    if(!spin_ || spin_->singleStep() <= 0.0)
+    {
+        return kSliderSteps;
+    }
+    const double steps = (spin_->maximum() - spin_->minimum()) / spin_->singleStep();
+    return (steps > kSliderSteps && steps <= 1000000.0) ? (int)std::lround(steps) : kSliderSteps;
 }
 
 void EffectDoubleSliderRow::syncSliderFromSpin()
@@ -257,9 +314,10 @@ void EffectDoubleSliderRow::syncSliderFromSpin()
     const double lo = spin_->minimum();
     const double hi = spin_->maximum();
     const double span = std::max(1e-9, hi - lo);
-    const int v = (int)std::lround(std::clamp((spin_->value() - lo) / span, 0.0, 1.0) * (double)kSliderSteps);
+    const int steps = sliderSteps();
+    const int v = (int)std::lround(std::clamp((spin_->value() - lo) / span, 0.0, 1.0) * (double)steps);
     QSignalBlocker b(slider_);
-    slider_->setRange(0, kSliderSteps);
+    slider_->setRange(0, steps);
     slider_->setValue(v);
 }
 
@@ -313,8 +371,17 @@ void EffectDoubleSliderRow::applySliderChrome(const QString& slider_tooltip)
     }
     slider_->setFixedHeight(14);
     const int span = std::max(1, slider_->maximum() - slider_->minimum());
-    slider_->setSingleStep(std::max(1, span / 100));
-    slider_->setPageStep(std::max(slider_->singleStep() * 5, span / 20));
+    if(span > kSliderSteps)
+    {
+        /* Fine slider: arrow keys move one spin step, Page Up / Down a hundred. */
+        slider_->setSingleStep(1);
+        slider_->setPageStep(100);
+    }
+    else
+    {
+        slider_->setSingleStep(std::max(1, span / 100));
+        slider_->setPageStep(std::max(slider_->singleStep() * 5, span / 20));
+    }
     if(!slider_tooltip.isEmpty())
     {
         slider_->setToolTip(slider_tooltip);
@@ -331,7 +398,7 @@ void EffectDoubleSliderRow::setCaptionText(const QString& text)
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     const bool show = !text.isEmpty();
     ui->captionLabel->setVisible(show);
-    ui->captionLabel->setMinimumWidth(show ? 96 : 0);
+    ui->captionLabel->setMinimumWidth(show ? EffectDoubleSliderRow::kCaptionWidth : 0);
     ui->captionLabel->setMaximumWidth(show ? QWIDGETSIZE_MAX : 0);
 }
 
@@ -404,7 +471,7 @@ void EffectDoubleSliderRow::configure(double min,
         spin_->setSingleStep(single_step);
         spin_->setRange(lo, hi);
         spin_->setValue(v);
-        slider_->setRange(0, kSliderSteps);
+        slider_->setRange(0, sliderSteps());
     }
     syncSliderFromSpin();
     applySliderChrome(slider_tooltip);
@@ -439,7 +506,8 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
         return;
     }
 
-    auto* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
+    /* One line: slider, then the value. */
+    QBoxLayout* col = qobject_cast<QBoxLayout*>(ui->controlColumn);
     if(!col)
     {
         return;
@@ -457,14 +525,14 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
 
     spin_ = spin;
     spin_->setParent(this);
-    spin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     spin_->setKeyboardTracking(false);
+    StyleValueSpin(spin_);
     spin_->show();
-    col->insertWidget(0, spin_);
+    col->addWidget(spin_);
 
     if(slider_)
     {
-        slider_->setRange(0, kSliderSteps);
+        slider_->setRange(0, sliderSteps());
         slider_->show();
     }
     syncSliderFromSpin();
@@ -479,7 +547,8 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
         return;
     }
 
-    auto* col = qobject_cast<QVBoxLayout*>(ui->controlColumn);
+    /* One line: slider, then the value. */
+    QBoxLayout* col = qobject_cast<QBoxLayout*>(ui->controlColumn);
     if(!col)
     {
         return;
@@ -506,9 +575,9 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
     slider_ = slider;
     spin_->setParent(this);
     slider_->setParent(this);
-    spin_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     slider_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     spin_->setKeyboardTracking(false);
+    StyleValueSpin(spin_);
     slider_->setFixedHeight(14);
     slider_->setMinimumWidth(48);
 
@@ -516,8 +585,8 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
     {
         col->takeAt(0);
     }
+    col->addWidget(slider_, 1);
     col->addWidget(spin_);
-    col->addWidget(slider_);
 
     applySliderChrome(spin_->toolTip().isEmpty() ? slider_->toolTip() : spin_->toolTip());
     if(link_spin_slider)
@@ -602,7 +671,7 @@ void EffectLabeledComboRow::setCaptionText(const QString& text)
 {
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui->captionLabel->setMinimumWidth(std::max(96, ui->captionLabel->sizeHint().width()));
+    ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
 QString EffectLabeledComboRow::captionText() const
@@ -642,7 +711,7 @@ void EffectLabeledSpinRow::setCaptionText(const QString& text)
 {
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui->captionLabel->setMinimumWidth(std::max(96, ui->captionLabel->sizeHint().width()));
+    ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
 QSpinBox* EffectLabeledSpinRow::spinBox() const
@@ -796,101 +865,12 @@ void EffectSectionHeading::setTitle(const QString& title)
 }
 
 #include "EffectCollapsibleSection.h"
-#include "PluginUiUtils.h"
-#include "ui_EffectCollapsibleSection.h"
-
-#include <QFont>
-#include <QFontMetrics>
-#include <QResizeEvent>
-#include <QShowEvent>
-#include <QToolButton>
-#include <QVBoxLayout>
-#include <algorithm>
 
 EffectCollapsibleSection::EffectCollapsibleSection(const QString& title,
                                                    const QString& tooltip,
                                                    QWidget* parent)
-    : QWidget(parent)
-    , ui(new Ui::EffectCollapsibleSection)
-    , title_(title)
+    : PluginCardSection(title, parent)
 {
-    ui->setupUi(this);
-
-    QFont font = ui->toggleButton->font();
-    font.setBold(true);
-    ui->toggleButton->setFont(font);
-    ui->toggleButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    if(!tooltip.isEmpty())
-    {
-        ui->toggleButton->setToolTip(tooltip);
-    }
-
-    applyHeaderChrome();
-    refreshToggleText();
-    connect(ui->toggleButton, &QToolButton::toggled, this, [this](bool expanded) {
-        ui->bodyWidget->setVisible(expanded);
-        refreshToggleText();
-        emit expandedChanged(expanded);
-    });
-}
-
-void EffectCollapsibleSection::showEvent(QShowEvent* event)
-{
-    QWidget::showEvent(event);
-    applyHeaderChrome();
-    refreshToggleText();
-}
-
-void EffectCollapsibleSection::resizeEvent(QResizeEvent* event)
-{
-    QWidget::resizeEvent(event);
-    refreshToggleText();
-}
-
-void EffectCollapsibleSection::applyHeaderChrome()
-{
-    PluginUiApplyCollapsibleSectionHeader(ui->toggleButton);
-}
-
-EffectCollapsibleSection::~EffectCollapsibleSection()
-{
-    delete ui;
-}
-
-QVBoxLayout* EffectCollapsibleSection::bodyLayout() const
-{
-    return ui->bodyLayout;
-}
-
-void EffectCollapsibleSection::setTitle(const QString& title)
-{
-    title_ = title;
-    refreshToggleText();
-}
-
-void EffectCollapsibleSection::setExpanded(bool expanded)
-{
-    if(ui->toggleButton->isChecked() == expanded)
-    {
-        ui->bodyWidget->setVisible(expanded);
-        refreshToggleText();
-        return;
-    }
-    ui->toggleButton->setChecked(expanded);
-}
-
-bool EffectCollapsibleSection::isExpanded() const
-{
-    return ui->toggleButton->isChecked();
-}
-
-void EffectCollapsibleSection::refreshToggleText()
-{
-    const QChar marker = ui->toggleButton->isChecked() ? QChar(0x25BC) : QChar(0x25B6);
-    const QString full = QStringLiteral("%1  %2").arg(marker).arg(title_);
-    ui->toggleButton->setToolTip(title_);
-    /* Elide so headers never clip mid-word against a narrow side panel. */
-    const int avail = std::max(32, ui->toggleButton->width() - 12);
-    const QFontMetrics fm(ui->toggleButton->font());
-    ui->toggleButton->setText(fm.elidedText(full, Qt::ElideRight, avail));
+    setHeaderToolTip(tooltip);
+    setExpanded(true);
 }

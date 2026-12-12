@@ -1,9 +1,12 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef GLPROGRAM_H
 #define GLPROGRAM_H
 
 #include <QString>
+
+#include <string>
+#include <unordered_map>
 
 class QOpenGLShaderProgram;
 
@@ -35,7 +38,12 @@ public:
     unsigned int Id() const;
 
 private:
+    /* Uniform location by name: looked up in the driver once per program, then from here
+       (the 3D view sets several hundred uniforms per redraw). */
+    int Location(const char* name) const;
+
     QOpenGLShaderProgram* program_ = nullptr;
+    mutable std::unordered_map<std::string, int> locations_;
 };
 
 #endif

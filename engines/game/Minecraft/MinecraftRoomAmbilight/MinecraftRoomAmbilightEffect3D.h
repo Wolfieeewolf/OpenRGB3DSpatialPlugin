@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef MINECRAFTROOMAMBILIGHTEFFECT3D_H
 #define MINECRAFTROOMAMBILIGHTEFFECT3D_H
@@ -19,7 +19,6 @@ public:
                               []() { return new MinecraftRoomAmbilightEffect3D; })
 
     EffectInfo3D GetEffectInfo() const override;
-    void SetupCustomUI(QWidget* parent) override;
     RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
 
 private:

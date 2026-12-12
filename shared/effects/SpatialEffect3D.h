@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SPATIALEFFECT3D_H
 #define SPATIALEFFECT3D_H
@@ -31,6 +31,7 @@
 #include "SpatialLayerCore.h"
 #include "EffectStratumBlend.h"
 #include "AudioReactiveCommon.h"
+#include "SpatialOverlayHandoff.h"
 #include "SpatialStripFieldAssist.h"
 #include <nlohmann/json.hpp>
 #include <cstdint>
@@ -131,9 +132,18 @@ inline EffectGridAxisHalfExtents MakeEffectGridOriginLocalHalfExtents(const Grid
     float hw = std::max(std::fabs(origin.x - grid.min_x), std::fabs(origin.x - grid.max_x)) * s;
     float hh = std::max(std::fabs(origin.y - grid.min_y), std::fabs(origin.y - grid.max_y)) * s;
     float hd = std::max(std::fabs(origin.z - grid.min_z), std::fabs(origin.z - grid.max_z)) * s;
-    if(hw < 1e-6f) hw = 1.0f;
-    if(hh < 1e-6f) hh = 1.0f;
-    if(hd < 1e-6f) hd = 1.0f;
+    if(hw < 1e-6f)
+    {
+        hw = 1.0f;
+    }
+    if(hh < 1e-6f)
+    {
+        hh = 1.0f;
+    }
+    if(hd < 1e-6f)
+    {
+        hd = 1.0f;
+    }
     return {hw, hh, hd};
 }
 
@@ -195,7 +205,14 @@ inline float RoomXZEdgeProximity01(float x, float z, const GridContext3D& grid)
  *   (that is the four-quadrant artifact). Size is feature size (ring width, etc.)
  *   via u_params, not occupancy coverage. Reconstruct world distance with
  *   MakeEffectGpuAtlasHalfExtents (same extents as the UV lookup).
- *   All origin-centric GPU volumes and Shader Field projections use this helper.
+ *
+ *   Effects (members) sample through SampleVolumeLocalUv01: the same mapping plus
+ *   gizmo rotation/shear (VolumeWorldDeltaToLocal), per-axis Effect scale X/Y/Z %, and
+ *   volume shape. At rotation 0 and 100% per-axis it equals the free helpers above.
+ *   Volume / Audio / Media / Shader Field use it; the strip colormap uses the same box
+ *   (GetVolumeHalfExtents) so palette bands track the field. Action RoomBox field clips
+ *   (no effect instance) use SampleGpuVolumeOriginLocal01 around the clip origin in grid
+ *   units, with clip size as Scale — see Action::RoomGridFieldUv.
  *
  * STRATUM Y — SampleStratumYNorm01:
  *   Room Y with anchor at 0.5 (for floor/mid/ceiling band weights).
@@ -307,13 +324,6 @@ inline float EffectGridMedianOfHalfExtents(const EffectGridAxisHalfExtents& e)
     return std::max(med, kDominantAxisFraction * max_e);
 }
 
-inline float EffectGridGpuAtlasMedianHalfExtent(const GridContext3D& grid,
-                                               const Vector3D& origin,
-                                               float normalized_scale)
-{
-    return EffectGridMedianOfHalfExtents(MakeEffectGpuAtlasHalfExtents(grid, origin, normalized_scale));
-}
-
 struct EffectInfo3D
 {
     const char*         effect_name;
@@ -394,11 +404,20 @@ public:
      * batches warped+quantized sample XYZ then BakeTrueGpuVolumeSamples before LED colors.
      */
     virtual bool PrefersTrueGpuVolumeSamples() const { return false; }
-    /** sample_xyz: interleaved warped+quantized sample positions (same space as CalculateColorGrid). */
+    /** sample_xyz: interleaved warped+quantized sample positions (same space as CalculateColorGrid).
+        append: keep what earlier calls this frame baked (a second set of samples taken on another
+        grid, e.g. Emitter + relay emitters on their emitter canvas). A sample that was not baked
+        costs a blocking GPU round trip per LED, so every grid the LEDs sample on must be baked. */
     virtual void BakeTrueGpuVolumeSamples(const float* /*sample_xyz*/,
                                           int /*count*/,
                                           float /*time*/,
-                                          const GridContext3D& /*grid*/) {}
+                                          const GridContext3D& /*grid*/,
+                                          bool /*append*/ = false) {}
+
+    /** Fill the shared overlay frame (anchor, rotation, shear, per-axis half-extents, shape,
+        room box, brightness) — the same box SampleVolumeLocalUv01 uses, so every engine's
+        overlay layer lines up with its LEDs. Call from TryFillGpuRoomGridOverlayLayer. */
+    void FillOverlayVolumeFrame(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid);
 
     /** GPU room-grid overlay layer (atlas + world→p01 + finish). Default: unsupported. */
     virtual bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& /*out*/,
@@ -415,7 +434,6 @@ public:
     void PrepareTrueGpuSamplePoint(float& x, float& y, float& z, const GridContext3D& grid) const;
 
     RGBColor EvaluateColorGrid(float x, float y, float z, float time, const GridContext3D& grid);
-    static const SpatialEffect3D* GetEvaluatingEffect();
     virtual bool UsesSpatialSamplingQuantization() const { return true; }
 
     bool EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const;
@@ -423,9 +441,6 @@ public:
     virtual void CreateCommonEffectControls(QWidget* parent, bool include_start_stop = true);
     void MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout);
     virtual void ApplyControlVisibility();
-
-    virtual void SetEffectEnabled(bool enabled) { effect_enabled = enabled; }
-    virtual bool IsEffectEnabled() { return effect_enabled; }
 
     virtual void SetSpeed(unsigned int speed) { effect_speed = speed; }
     virtual unsigned int GetSpeed() const { return effect_speed; }
@@ -438,13 +453,29 @@ public:
     virtual std::vector<RGBColor> GetColors() const;
     virtual void SetRainbowMode(bool enabled);
     virtual bool GetRainbowMode() const;
-    bool UseSpatialRoomTint() const { return spatial_mapping_mode != SpatialMappingMode::Off; }
+
+    /** Color source: Look (authored), Custom (user stops), Rainbow. */
+    enum ColorSource : int { ColorSourceLook = 0, ColorSourceCustom = 1, ColorSourceRainbow = 2 };
+    void SetColorSource(int source);
+    int GetColorSource() const { return color_source_; }
+    /** Material style: 0 = Flat/Basic, 1 = Rich/Masterpiece. Both stay first-class. */
+    void SetMaterialRich(int rich);
+    int GetMaterialRich() const { return material_rich_; }
+    void SetColorHueShiftDeg(float deg);
+    float GetColorHueShiftDeg() const { return color_hue_shift_deg_; }
+    void SetColorSatMul(float mul);
+    float GetColorSatMul() const { return color_sat_mul_; }
+    /** Snapshot authored Look stops (FolderVolume colors: / effect defaults). */
+    void SetLookColors(const std::vector<RGBColor>& look);
+    void ResetColorsToLook();
+    /** Palette for finish packing — Look/Custom stops; empty when Rainbow. */
+    std::vector<RGBColor> GetFinishPaletteColors() const;
+    /** Rich Custom: densify thin stop lists for smoother ramp sampling. Flat uses stops as-is. */
+    static void EnrichPaletteForRich(std::vector<RGBColor>& stops, int target_stops = 6);
 
     void SetSpatialMappingMode(SpatialMappingMode mode);
     virtual void SetFrequency(unsigned int frequency);
-    virtual unsigned int GetFrequency() const;
     virtual void SetDetail(unsigned int detail);
-    virtual unsigned int GetDetail() const;
     float GetScaledDetail() const;
     /** Spatial rainbow / ring density from Detail + Frequency.
      *  ~1 at low (soft blend), ~12 at mid, up to ~56 at max (LED-tight overlapping bands). */
@@ -465,11 +496,19 @@ public:
     virtual bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const;
     virtual ReferenceMode GetReferenceMode() const;
     virtual void SetGlobalReferencePoint(const Vector3D& point);
-    virtual Vector3D GetGlobalReferencePoint() const;
     virtual void SetCustomReferencePoint(const Vector3D& point);
     virtual void SetUseCustomReference(bool use_custom);
 
     QPushButton* GetStartButton() { return start_effect_button; }
+
+    /** Moves Brightness (and Speed, when the effect uses it) out of "Motion and pattern" into a
+        new widget for the top of the layer card. Hides that section if nothing else is left in it.
+        Returns nullptr when the effect has no shared controls. */
+    QWidget* TakeQuickControls(QWidget* parent);
+
+    /** Short state for the layer card's chip ("Mod linked", "Capturing"). level: 0 off, 1 active,
+        2 warning, 3 error (PluginTheme::Status). Empty text: the card shows Running / Stopped. */
+    virtual QString CardStatusText(int& level) const { level = 0; return QString(); }
     QPushButton* GetStopButton() { return stop_effect_button; }
 
     QWidget* GetCustomSettingsHost() const { return custom_effect_settings_host; }
@@ -492,8 +531,14 @@ public:
     float GetEffectStripColormapRepeats() const { return effect_strip_cmap_rep; }
     int GetEffectStripColormapUnfold() const { return effect_strip_cmap_unfold; }
     float GetEffectStripColormapDirectionDeg() const { return effect_strip_cmap_dir; }
+    /** 0 = Pattern palette, 1 = Effect Look/Custom/Rainbow (+ Hue/Sat + Flat/Rich). */
+    int GetEffectStripColormapColorFrom() const { return effect_strip_cmap_color_from_; }
+    bool UseEffectStripColormapEffectColors() const
+    {
+        return effect_strip_cmap_on && effect_strip_cmap_color_from_ != 0;
+    }
 
-    /** Once-per-frame: rebuild 1D strip-colormap atlas when Surface Look Pattern is on. */
+    /** Once-per-frame: rebuild 1D strip-colormap atlas when Apply as = Pattern is on. */
     void PrepareStripColormapAssist(std::uint64_t render_sequence, float time_sec);
 
     float SampleEffectStripColormap01(float kernel_rep,
@@ -502,7 +547,7 @@ public:
                                       float phase01,
                                       float time_sec,
                                       const GridContext3D& grid,
-                                      float normalized_scale,
+                                      float feature_size,
                                       const Vector3D& origin,
                                       const Vector3D& rot) const;
 
@@ -516,9 +561,6 @@ public:
         effect_rotation_roll = roll_deg;
     }
 
-    unsigned int GetAxisScaleX() const { return effect_scale_x; }
-    unsigned int GetAxisScaleY() const { return effect_scale_y; }
-    unsigned int GetAxisScaleZ() const { return effect_scale_z; }
     void SetAxisScalePercents(unsigned int sx, unsigned int sy, unsigned int sz)
     {
         effect_scale_x = std::clamp(sx, 1u, 400u);
@@ -537,7 +579,6 @@ public:
     {
         effect_scale = std::clamp(pct, 1u, 200u);
     }
-    unsigned int GetOccupancyScalePercent() const { return effect_scale; }
 
     float GetShearXY() const { return effect_shear_xy; }
     float GetShearXZ() const { return effect_shear_xz; }
@@ -549,14 +590,9 @@ public:
         effect_shear_yz = std::clamp(yz, -2.0f, 2.0f);
     }
 
-    /** Occupancy 0..N (1.0 = fill grid from anchor). Public for effect-volume gizmos. */
-    float GetOccupancyScale() const { return GetNormalizedScale(); }
-
     RGBColor PostProcessColorGrid(RGBColor color) const;
 
     Vector3D GetEffectOriginGrid(const GridContext3D& grid) const;
-    float GetBoundaryMultiplier(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const;
-    float ApplyEdgeToIntensity(float normalized_dist) const;
 
     SpatialRoom::SpatialRoomOutputRole GetRoomOutputRole() const { return effect_room_output_role_; }
     const std::vector<int>& roomEmitterControllerIndices() const { return effect_emitter_controller_indices_; }
@@ -565,11 +601,6 @@ public:
     bool isRoomEmitterController(int index) const;
     bool isRoomReceiverController(int index) const;
     bool appliesRoomOutputToController(int controller_index) const;
-    RGBColor SampleRelayShadeAt(float x, float y, float z, const GridContext3D& grid) const;
-    bool UsesRoomMappedCoordinates() const
-    {
-        return effect_room_coordinate_mode_ == SpatialRoom::SpatialRoomCoordinateMode::RoomMapped;
-    }
     const RoomSpatialLightingUi::RoomSpatialLightParams& roomRelayParams() const { return effect_room_relay_params_; }
     RGBColor ApplyLayerRoomAmbientShading(float room_x,
                                           float room_y,
@@ -620,6 +651,7 @@ public:
     {
         effect_volume_world_origin_valid_ = false;
     }
+    Vector3D GetVolumeWorldOrigin() const { return effect_volume_world_origin_; }
     bool HasVolumeWorldOrigin() const
     {
         return effect_volume_tools_unlocked && effect_volume_world_origin_valid_;
@@ -636,7 +668,6 @@ public:
                                      const std::function<void()>& on_changed,
                                      const std::function<QString(int)>& transform_label = {});
     void DisconnectStackRoomOutputPanel();
-    void InvalidateRelayShadeCache();
     void SyncRoomCoordinateModeFromReference();
 
 signals:
@@ -715,19 +746,33 @@ protected:
     QWidget*            color_pattern_settings_host;
     QWidget*            band_modulation_settings_host;
     StripKernelColormapPanel* shared_strip_cmap_panel = nullptr;
-    QCheckBox*          rainbow_mode_check;
+    QCheckBox*          rainbow_mode_check = nullptr; /* legacy; panel uses source combo */
+    QComboBox*          color_source_combo = nullptr;
+    QComboBox*          color_style_combo = nullptr;
+    QPushButton*        reset_look_button = nullptr;
+    class EffectDoubleSliderRow* color_hue_row_ = nullptr;
+    class EffectDoubleSliderRow* color_sat_row_ = nullptr;
 
+    QWidget*            colour_block_widget_ = nullptr;
+    QLabel*             colour_section_caption_ = nullptr;
     QWidget*            color_buttons_widget;
     QHBoxLayout*        color_buttons_layout;
+    QWidget*            hue_palette_widget_ = nullptr;
+    QHBoxLayout*        hue_palette_layout_ = nullptr;
     QPushButton*        add_color_button;
     QPushButton*        remove_color_button;
     std::vector<QPushButton*> color_buttons;
+    std::vector<QPushButton*> hue_palette_buttons_;
     std::vector<RGBColor> colors;
+    std::vector<RGBColor> look_colors_;
+    int                 color_source_ = ColorSourceCustom;
+    int                 material_rich_ = 1; /* default Rich; Flat remains one click away */
+    float               color_hue_shift_deg_ = 0.0f;
+    float               color_sat_mul_ = 1.0f;
 
     QPushButton*        start_effect_button;
     QPushButton*        stop_effect_button;
 
-    bool                effect_enabled;
     unsigned int        effect_speed;
     unsigned int        effect_brightness;
     unsigned int        effect_frequency;
@@ -799,6 +844,7 @@ protected:
     QWidget*            colors_patterns_section = nullptr;
     QWidget*            band_modulation_section = nullptr;
     QWidget*            effect_specific_section = nullptr;
+    QWidget*            motion_section = nullptr;
     QWidget*            effect_advanced_section = nullptr;
     class EffectRoomOutputPanel* room_output_panel_ = nullptr;
 
@@ -809,10 +855,6 @@ protected:
     std::vector<int> effect_emitter_controller_indices_;
     std::vector<int> effect_receiver_controller_indices_;
 
-    mutable SpatialLighting::ShadeSettings relay_shade_{};
-
-    void ApplyRelayShadeSettings(const GridContext3D& grid) const;
-    RGBColor ShadeRelayReceiversAt(float x, float y, float z, const GridContext3D& grid) const;
     QGroupBox*          path_plane_group;
     QComboBox*          path_axis_combo;
     QComboBox*          plane_combo;
@@ -825,6 +867,9 @@ protected:
     void AddWidgetToParent(QWidget* w, QWidget* container);
     QWidget* CustomSettingsPanelWidget() const;
     void SyncColorControlVisibilityForPatternMode();
+    /** Live Hue/Sat preview strip — recolors with sliders; never mutates stored stops. */
+    void RefreshHuePaletteSwatches();
+    static RGBColor PreviewColorWithHueSat(RGBColor c, float hue_deg, float sat_mul);
     void EnsureHeightBandsPanel();
     void LoadEffectStratumSettings(const nlohmann::json& settings);
     void SaveEffectStratumSettings(nlohmann::json& j) const;
@@ -843,32 +888,56 @@ protected:
     float effect_strip_cmap_rep = 4.0f;
     int effect_strip_cmap_unfold = 0;
     float effect_strip_cmap_dir = 0.0f;
+    int effect_strip_cmap_color_from_ = 0; /* 0 Pattern palette, 1 Effect colors */
     StripKernelColormapPanel* effect_strip_cmap_panel = nullptr;
     SpatialStripFieldAssist strip_cmap_assist_;
     bool strip_cmap_body_ready_ = false;
+    /** Durable W×2 pattern atlas for overlay borrow (strip + palette). Mutable: FillOverlayPattern is const. */
+    mutable SpatialOverlayHandoff pattern_overlay_handoff_;
 
-    Vector3D GetEffectOrigin() const;
     RGBColor GetRainbowColor(float hue) const;
     RGBColor GetColorAtPosition(float position) const;
     RGBColor GetPerBeatPulseColor(uint32_t color_slot) const;
     RGBColor ResolveAudioReactiveColor(const AudioReactiveSettings3D& cfg,
                                        const AudioReactiveColorParams& params) const;
 
+    /** Speed curve that drives motion: gentle 0..100 (0..~0.39), then steeper to 5x Speed 100
+        at 200 (~1.96). Not clamped to 1 — use GetSpeed01() where a 0..1 range is required. */
     float GetNormalizedSpeed() const;
+    /** Speed mapped to 0..1 for consumers that clamp (Reactive wave speed, the `motion` token). */
+    float GetSpeed01() const;
     float GetNormalizedFrequency() const;
     float GetNormalizedDetail() const;
     float GetNormalizedSize() const;
     float GetNormalizedScale() const;
-    void SetScaleInverted(bool inverted);
 
-    /** Speed slider → animation rate in cycles/sec. Speed 100 ≈ 0.33 Hz. */
+    /** Speed slider → animation rate in cycles/sec. Speed 100 ≈ 0.42 Hz. */
     float GetMotionHz() const;
+    /** GetMotionHz() at Speed 100 — the reference that makes GetMotionSeconds() real seconds. */
+    static float MotionHzAtSpeed100();
+    /** Shader `u_time` in every engine: Speed-scaled seconds. Equals wall-clock seconds at
+        Speed 100, 0 at Speed 0, scales with GetMotionHz() in between (Shadertoy iTime). */
+    float GetMotionSeconds(float time) const { return time * GetMotionHz() / MotionHzAtSpeed100(); }
+    /** GetColorCycleHz() at Frequency 100. */
+    static float ColorCycleHzAtFrequency100();
+    /** Frequency-scaled seconds for hue/palette scroll: wall seconds at Frequency 100, 0 at 0. */
+    float GetColorCycleSeconds(float time) const { return time * GetColorCycleHz() / ColorCycleHzAtFrequency100(); }
+    /** Strip-kernel palette colour with its hue scroll driven by Frequency (not wall time). */
+    RGBColor ResolveEffectStripKernelColor(int kernel_id, float palette01, float time) const;
+    /** Colors and patterns rule for every engine: the pattern's colour at this point, laid out
+     *  by position (unfold mode + effect box + Size) with the kernel's own animation. Callers
+     *  multiply by the effect's value — the effect is the shape, the pattern is the colour. */
+    RGBColor ResolvePatternColor(float time,
+                                 const GridContext3D& grid,
+                                 const Vector3D& origin,
+                                 const Vector3D& rotated_pos) const;
+    /** Copy the active pattern (strip + kernel palette) into an overlay layer so the grid
+     *  overlay applies the same rule; leaves pattern_on false when no pattern is active. */
+    void FillOverlayPattern(struct GpuRoomGridOverlayLayer& out, float time) const;
     /** Frequency slider → hue/palette cycle rate. Frequency 100 ≈ 0.11 Hz. */
     float GetColorCycleHz() const;
     /** Elapsed motion cycles: time * GetMotionHz(). */
     float CalculateProgress(float time) const;
-    /** Fractional cycle in [0,1). */
-    float GetMotionCycle01(float time) const;
 
     float ApplySpatialPalette01(float base_pos01,
                                 const SpatialLayerCore::Basis& basis,
@@ -902,12 +971,17 @@ protected:
 
 private slots:
     void OnParameterChanged();
-    void OnRainbowModeChanged();
+    void OnColorSourceChanged();
+    void OnColorStyleChanged();
+    void OnResetLookClicked();
+    void SyncColorSourceUi();
+    void ShowColorsContextMenu(const QPoint& pos);
     void OnEffectStratumBandChanged();
     void OnEffectStripColormapChanged();
     void OnAddColorClicked();
     void OnRemoveColorClicked();
     void OnColorButtonClicked();
+    void EditColorStopAt(int index);
     void OnRotationChanged();
     void OnRotationResetClicked();
     void OnAxisScaleResetClicked();

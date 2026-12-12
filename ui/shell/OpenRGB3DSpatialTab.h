@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef OPENRGB3DSPATIALTAB_H
 #define OPENRGB3DSPATIALTAB_H
@@ -24,17 +24,24 @@
 #include <QProgressBar>
 #include <QHash>
 #include <QVector3D>
+#include <utility>
 #include <vector>
 #include <string>
 #include <memory>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <nlohmann/json.hpp>
 #include "filesystem.h"
 
+class EffectLibraryPicker;
+class PluginCard;
+class EffectPlacementSection;
+class QTabBar;
 class QHideEvent;
 class QShowEvent;
 class QStackedWidget;
+struct LampArrayLayout;
 
 namespace Action
 {
@@ -61,6 +68,7 @@ struct ApplySpatialContext;
 class SpatialControllerCardList;
 class SpatialControllerCardWidget;
 class GridSettingsPanel;
+class ViewportOverlay;
 class SceneTransformPanel;
 class SceneObjectEditHostPanel;
 class ObjectCreatorTabPanel;
@@ -72,6 +80,9 @@ namespace Ui
 {
 class OpenRGB3DSpatialTab;
 }
+
+/* The biggest room the Setup tab offers, in mm (10 m). */
+constexpr double kRoomMaxMm = 10000.0;
 
 class OpenRGB3DSpatialTab : public QWidget
 {
@@ -98,13 +109,55 @@ public:
     explicit OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget *parent = nullptr);
     ~OpenRGB3DSpatialTab();
 
-    float GetGridScaleMM() const { return grid_scale_mm; }
-
     void SavePluginUiSettings();
 
     void OnProfileAboutToLoad();
     void OnProfileLoad(const nlohmann::json& profile_data);
     nlohmann::json OnProfileSave();
+
+    /* Rooms: named scene layouts (room, devices, screens, points, props, zones) saved by the
+       plugin and shared by OpenRGB profiles. A profile stores which room it uses plus a copy
+       of the layout as a fallback. Empty current room = the profile's own copy. */
+    static const char* DefaultRoomName() { return "My room"; }
+    std::vector<std::string> ListRooms() const;
+    bool ReadRoom(const std::string& name, nlohmann::json& layout_out) const;
+    bool WriteRoom(const std::string& name, const nlohmann::json& layout) const;
+    bool DeleteRoom(const std::string& name) const;
+    /** True when a saved room would use the same file as name (names that differ only in
+        characters a file name can't hold share one file). */
+    bool RoomNameTaken(const std::string& name) const;
+    /** Index of the custom controller with this name, other than skip_idx (-1: none); -1 if none. */
+    int  FindCustomController(const std::string& name, int skip_idx = -1) const;
+    /** Adds a new custom controller, saves it to its own file, and returns its index. */
+    int  AddNewCustomController(std::unique_ptr<VirtualController3D> controller);
+    bool CustomControllerNameTaken(const std::string& name, int skip_idx = -1) const
+    {
+        return FindCustomController(name, skip_idx) >= 0;
+    }
+    const std::string& CurrentRoom() const { return current_room_; }
+    /** Deletes the current room's file; the scene stays, as the profile's own copy. */
+    void DeleteCurrentRoom();
+    bool LayoutDirty() const { return layout_dirty; }
+    /** Loads a saved room into the scene and links the current profile to it. */
+    bool SwitchToRoom(const std::string& name);
+    /** Saves the current scene as a new room and links the current profile to it. */
+    bool SaveSceneAsRoom(const std::string& name);
+    /** Creates an empty room (default 3 x 3 m room, same grid, nothing placed) and switches to it. */
+    bool StartEmptyRoom(const std::string& name);
+    /** What CopyRoom takes from the source room; anything left out starts empty. */
+    enum RoomCopyPart
+    {
+        ROOM_COPY_SIZE    = 1,   /* room size and grid */
+        ROOM_COPY_MARKERS = 2,   /* where you sit and other reference points */
+        ROOM_COPY_SCREENS = 4,
+        ROOM_COPY_DEVICES = 8,   /* devices, strips, custom controllers and zones */
+        ROOM_COPY_PROPS   = 16,
+        ROOM_COPY_ALL     = 31,
+    };
+    /** Saves a copy of a room (empty source = this scene) under a new name and switches to it. */
+    bool CopyRoom(const std::string& source, const std::string& name, int parts);
+    /** True when the scene has anything placed (the New room window offers to copy it). */
+    bool LayoutHasItems() const;
 
     double EffectiveGridScaleMm() const;
     void SetScenePositionControlsMm(double x_mm, double y_mm, double z_mm);
@@ -139,6 +192,8 @@ protected:
     void hideEvent(QHideEvent* event) override;
 
 signals:
+    /** The room list or the current room changed (for the room picker). */
+    void roomsChanged();
     void GridLayoutChanged();
 
 private slots:
@@ -173,9 +228,21 @@ private slots:
     void EditDisplayPlaneForCurrentSceneSelection();
     void EditScenePropForCurrentSceneSelection();
     void FocusObjectCreatorTab();
+    /** Opens an edit form in the Object Creator's edit tile (no pop-up). show_section picks the page. */
+    void OpenObjectEditor(QDialog* dialog, const std::function<void()>& show_section,
+                          std::function<void(QDialog*)> on_accept);
 
+    /** Setup wizard (room, where you sit, screens, devices, strips) for the current room. */
+    void OpenSetupWizard();
+    /** The wizard for a room that does not exist yet: it is made, empty, when Finish is pressed. */
+    void OpenSetupWizardForNewRoom(const std::string& name);
+    /** "Add with wizard" on an Available Controllers card: the Devices page for one device. */
+    void OpenSetupWizardForDevice(int ctrl_idx);
     void createCustomControllerClicked();
     void importCustomControllerClicked();
+    /** Find layout: make a device's layout yourself, build it from the layout the device reports
+        (HID LampArray), or save its info to ask for help. */
+    void deviceInfoClicked();
     void exportCustomControllerClicked();
     void editCustomControllerClicked();
     void deleteCustomControllerClicked();
@@ -196,11 +263,13 @@ private slots:
     /** Apply stack max FPS (or current UI effect) to effect_timer while playing. */
     void SyncEffectPlaybackTimer();
     void RenderEffectStack();
+    /** Emitter + relay: light every relay layer's receivers from what its emitters show
+        right now (effect stack, Action Editor, triggers, Movie Sync). Controllers it changes
+        are added to touched when given. */
+    void ApplyRoomRelayReceivers(std::unordered_set<RGBControllerInterface*>* touched);
     void gridSnapToggled(bool enabled);
     void rotateSnapToggled(bool enabled);
     void roomGuideLabelsToggled(bool enabled);
-    void frameSelectionInView();
-    void resetViewportCamera();
     void effectChanged(int index);
     void effectOriginChanged(int index);
     void effectBoundsChanged(int index);
@@ -224,11 +293,15 @@ private slots:
     void UpdateStartStopAllButtons();
     void removeEffectFromStackClicked();
     void effectStackItemDoubleClicked(QListWidgetItem* item);
+    void effectStackEyeClicked(int row);
+    void effectStackBlendClicked(int row, const QPoint& global_pos);
+    void effectStackContextMenu(const QPoint& pos);
+    void effectStackRowsMoved(int from, int to);
+    void showEffectLibraryPicker(QWidget* anchor);
     void effectStackSelectionChanged(int index);
     void viewportEffectVolumeChanged(int stack_index);
     void stackEffectTypeChanged(int index);
     void stackEffectZoneChanged(int index);
-    void stackEffectBlendChanged(int index);
 
     void saveStackPresetClicked();
     void loadStackPresetClicked();
@@ -247,6 +320,9 @@ private slots:
     void RememberAvailableRgbSpacingDraft(int controller_index, float x_mm, float y_mm, float z_mm);
     bool GetTransformLedSpacing(int transform_index, float& x_mm, float& y_mm, float& z_mm) const;
     void ApplyLedSpacingToTransform(int transform_index, float x_mm, float y_mm, float z_mm);
+    /** Placed device's light output at full white, lumens (0 = Auto). Saved with the layout. */
+    float GetTransformLightOutputLm(int transform_index) const;
+    void SetTransformLightOutputLm(int transform_index, float lm);
     int  ControllerListRowToTransformIndex(int row) const;
 
     void ApplyPositionComponent(int axis, double value);
@@ -260,6 +336,19 @@ private:
 
     void bindUiPanels();
     void RunDeferredStartupTasks();
+    void RunSetupWizard(int only_ctrl_idx, const std::string& new_room = std::string());
+    struct SetupWizardState SetupWizardStart(int only_ctrl_idx, bool from_scene);
+    std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result);
+    ControllerTransform* AddWizardStrip(const struct SetupWizardStrip& strip, const struct SetupWizardZone& zone_info,
+                        const std::vector<RGBControllerInterface*>& controllers);
+    /** Once, on the first show of an empty layout: offer the setup wizard. */
+    void MaybeOfferSetupWizard();
+    bool setup_wizard_offer_checked_ = false;
+    /** The Wizard tab in the Setup tab's settings: how-to pages on/off and units. */
+    void BuildWizardSettingsTab();
+    void RefreshWizardSettingsTab();
+    class QCheckBox* wizard_howto_box_ = nullptr;
+    class QComboBox* wizard_units_combo_ = nullptr;
     void LoadDevices();
     nlohmann::json BuildLayoutJson() const;
     void LoadLayoutFromJSON(const nlohmann::json& layout_json);
@@ -285,7 +374,6 @@ private:
     void RebindCustomControllerDeviceMappings();
     bool LoadControllerFromJsonFile(const filesystem::path& json_path, bool replace_if_same_filename);
     void RemoveVirtualControllerFromLibrary(int index);
-    static std::string SafeControllerJsonFilename(const std::string& controller_name);
     void UpdateAvailableItemCombo();
     void RebuildAvailableControllerCards();
     void RebuildSceneControllerCards();
@@ -303,11 +391,9 @@ private:
                                    float spacing_z_mm,
                                    bool  show_messages = true);
     void LoadDefaultLedSpacingFromSettings();
-    void SaveDefaultLedSpacingToSettings();
     int  CreateControllerLinkedReferencePoint(int transform_index, const QString& base_name);
     void EnsureControllerLinkedReferencePoint(int transform_index, const QString& base_name);
     void SyncControllerLinkedReferencePoint(int transform_index);
-    void SyncAllControllerLinkedReferencePoints();
     void RemoveControllerLinkedReferencePoint(int transform_index);
     bool IsDeviceLinkedReferencePoint(int ref_index) const;
     int  ReferencePointIndexFromListRow(int list_row) const;
@@ -328,6 +414,8 @@ private:
     void UpdateZonesList();
     void UpdateEffectZoneCombo();
     void PopulateZoneTargetCombo(QComboBox* combo, int saved_value);
+    /** A layer target's plain name: "All controllers", the zone's name, or the controller's. */
+    QString ZoneTargetLabel(int value) const;
     void RefreshHiddenControllerStates();
     int ResolveZoneTargetSelection(const QComboBox* combo) const;
     void UpdateEffectCombo();
@@ -355,10 +443,29 @@ private:
     void UpdateEffectStackRowSelectorVisibility();
 
     void UpdateEffectStackList();
+    QString BlendModeName(BlendMode mode) const;
+    QString BlendModeToolTip(BlendMode mode) const;
+    /** Header of the selected layer's card: icon, name, source, blend and status chip. */
+    void RefreshLayerCard();
+    /** Rebuilds the card's tabs from the tiles the effect shows (PluginCardSection::tab()),
+        plus Placement, and shows the chosen tab's tiles. */
+    void RefreshLayerTabs();
+    void ApplyCardStyle();
+    void ApplyLayerTab();
+    /** Placement section <-> the selected layer's volume (room cm). */
+    void RefreshPlacement();
+    void PlacementBoxEdited();
+    void PlacementFillRoom();
+    void PlacementFitToZone();
+    void PlacementPlaceBox();
     void UpdateStackEffectZoneCombo();
     void LoadStackEffectControls(EffectInstance3D* instance);
     void DisplayEffectInstanceDetails(EffectInstance3D* instance);
     bool PrepareStackForPlayback();
+    /** Start the stack; `interactive` shows warnings, otherwise failures are silent. */
+    bool StartEffectPlayback(bool interactive);
+    /** Resume playback saved in an OpenRGB profile once devices are in the scene. */
+    void TryResumeProfilePlayback();
     void SetControllersToCustomMode(bool& has_valid_controller);
 
     void LoadStackPresets();
@@ -393,10 +500,8 @@ private:
     bool ControllerTransformHasVirtualController(int transform_index) const;
     int  FindVirtualControllerLibraryIndex(const VirtualController3D* vc) const;
     void InitLedViewport();
-    bool IsAmbilightEffectClass(const std::string& class_name) const;
     bool PlaybackUsesScreenMirror() const;
     void SyncScreenCaptureSession();
-    bool PlaybackUsesReactive() const;
     void SyncReactiveInputSession();
     void UpdateAudioPanelVisibility();
     bool IsAudioEffectClass(const std::string& class_name) const;
@@ -510,6 +615,7 @@ private:
     OpenRGBPluginAPIInterface*   resource_manager;
 
     LEDViewport3D*              viewport = nullptr;
+    ViewportOverlay*            viewport_overlay_ = nullptr;   /* tool strip, view buttons, keys card */
 
     std::vector<std::unique_ptr<ControllerTransform>> controller_transforms;
 
@@ -523,6 +629,13 @@ private:
     QTimer*                     effect_timer = nullptr;
     bool                        deferred_startup_done_ = false;
     bool                        effect_running = false;
+    /** Loaded profile was playing when saved; cleared on start, Stop or the next load. */
+    bool                        resume_playback_pending_ = false;
+    /** Stack layers whose effect is not installed: kept verbatim (saved position + JSON)
+        so saving a profile does not delete them. */
+    std::vector<std::pair<size_t, nlohmann::json>> unavailable_stack_layers_;
+    /** Last payload saved or loaded without error; returned if a later save fails. */
+    nlohmann::json              last_good_profile_payload_;
     float                       effect_time = 0.0f;
     QElapsedTimer               effect_elapsed;
     /** Throttle LED re-eval while the volume gizmo is dragged (full refresh on release). */
@@ -533,7 +646,11 @@ private:
     int                         custom_grid_x = 10;
     int                         custom_grid_y = 10;
     int                         custom_grid_z = 10;
-    float                       grid_scale_mm = 10.0f;
+    float                       grid_scale_mm = 10.0f;   /* mm per world unit; always kWorldUnitMm once loaded */
+    float                       grid_line_mm = 10.0f;    /* Grid spacing: floor grid lines and move snap */
+    static constexpr float      kWorldUnitMm = 10.0f;
+    /** Re-expresses every stored position in a new world unit, so nothing moves in the room. */
+    void ConvertWorldUnits(float new_unit_mm);
 
     float                       manual_room_width = 1000.0f;
     float                       manual_room_depth = 1000.0f;
@@ -555,8 +672,15 @@ private:
     bool     mapped_lights_anchor_valid_ = false;
 
     int                         last_stack_selection_index = -1;
-    QComboBox*                  stack_effect_blend_combo = nullptr;
-    QWidget*                    stack_blend_container = nullptr;
+    EffectLibraryPicker*        library_picker_ = nullptr;
+    PluginCard*                 layer_card_ = nullptr;
+    EffectPlacementSection*     placement_ = nullptr;
+    QPointer<QWidget>           layer_quick_controls_;
+    QTabBar*                    layer_tabs_ = nullptr;
+    class PluginCardSection*    anchor_tile_ = nullptr;     /* zone / anchor / bounds rows */
+    QWidget*                    layer_content_ = nullptr;   /* effect controls + audio input */
+    QString                     layer_tab_choice_;
+    QTimer*                     card_style_timer_ = nullptr;
 
     std::vector<std::unique_ptr<EffectInstance3D>> effect_stack;
     int next_effect_instance_id = 1;
@@ -601,6 +725,11 @@ private slots:
 private:
     bool layout_dirty = false;
     nlohmann::json cached_profile_layout_;
+    std::string current_room_;
+    mutable std::vector<std::string> room_names_;   /* ListRooms cache; cleared when a room file changes */
+    mutable bool room_names_valid_ = false;
+    /* Builds a custom controller from the layout the device reports; line gets a one-line summary. */
+    bool BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device, QString& line);
     QLabel* profile_unsaved_banner_ = nullptr;
 
     int                       scene_object_edit_tab_index_ = -1;
@@ -626,9 +755,14 @@ private:
     void NotifyScenePropChanged();
     void SyncDisplayPlaneControls(DisplayPlane3D* plane);
     void SyncScenePropControls(SceneProp3D* prop);
+    /** Shows a transform in the Scene object position / rotation controls (no edits). */
+    void SetSceneTransformControls(const Transform3D& transform);
+    /** Refreshes the Scene object controls from whatever the 3D view has selected (live drags). */
+    void SyncTransformControlsFromViewport();
+    /** Our effects stopped: forget the colours they showed, so the 3D view shows each
+        device's own colours (OpenRGB, other plugins). */
+    void ShowDeviceColoursInView();
     void SyncScenePropManager();
-    void SetDisplayPlaneVisibleInScene(DisplayPlane3D* plane, bool visible);
-    void SetScenePropVisibleInScene(SceneProp3D* prop, bool visible);
     bool EditReferencePointAtIndex(int ref_index);
     bool EditDisplayPlaneAtIndex(int plane_index);
     int  FindAvailableControllerRow(int type_code, int object_index) const;

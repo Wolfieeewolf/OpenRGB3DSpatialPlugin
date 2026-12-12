@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MinecraftHungerEffect3D.h"
 
@@ -13,6 +13,6 @@ EffectInfo3D MinecraftHungerEffect3D::GetEffectInfo() const
 {
     EffectInfo3D info = BaseMinecraftEffectInfo();
     info.effect_type = SPATIAL_EFFECT_MC_HUNGER;
-    info.effect_description = "Hunger gradient from Fabric UDP. Stack per controller.";
+    info.effect_description = "Hunger gradient from the Fabric mod. Stack per controller.";
     return info;
 }

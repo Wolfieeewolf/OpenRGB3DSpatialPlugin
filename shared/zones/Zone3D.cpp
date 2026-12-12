@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Zone3D.h"
 #include <algorithm>
@@ -20,15 +20,6 @@ void Zone3D::AddController(int controller_idx)
     if(!ContainsController(controller_idx))
     {
         controller_indices.push_back(controller_idx);
-    }
-}
-
-void Zone3D::RemoveController(int controller_idx)
-{
-    std::vector<int>::iterator it = std::find(controller_indices.begin(), controller_indices.end(), controller_idx);
-    if(it != controller_indices.end())
-    {
-        controller_indices.erase(it);
     }
 }
 

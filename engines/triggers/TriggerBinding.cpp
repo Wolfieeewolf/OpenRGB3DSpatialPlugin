@@ -1,8 +1,9 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TriggerBinding.h"
 #include "Action.h"
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <random>
@@ -12,10 +13,8 @@
 namespace Trigger
 {
 
-namespace
-{
 
-std::string RandomHex(size_t bytes)
+static std::string RandomHex(size_t bytes)
 {
     static thread_local std::mt19937_64 rng{
         (uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count()
@@ -31,7 +30,6 @@ std::string RandomHex(size_t bytes)
     return out;
 }
 
-} // namespace
 
 std::string MakeBindingId()
 {
@@ -88,7 +86,7 @@ bool FromJson(const nlohmann::json& j, Document* out, std::string* error)
     Document doc;
     if(j.contains("bindings") && j["bindings"].is_array())
     {
-        for(const auto& bj : j["bindings"])
+        for(const nlohmann::json& bj : j["bindings"])
         {
             if(!bj.is_object())
             {
@@ -109,7 +107,7 @@ bool FromJson(const nlohmann::json& j, Document* out, std::string* error)
     }
     if(j.contains("catalog_enabled") && j["catalog_enabled"].is_array())
     {
-        for(const auto& id : j["catalog_enabled"])
+        for(const nlohmann::json& id : j["catalog_enabled"])
         {
             if(id.is_string() && !id.get<std::string>().empty())
             {
@@ -205,13 +203,22 @@ void LoadCatalog(const filesystem::path& dir, std::vector<Binding>* out, std::ve
     {
         return;
     }
+    /* Sorted: directory order is arbitrary on Linux, and the first copy of an id wins. */
+    std::vector<filesystem::path> files;
     for(const filesystem::directory_entry& ent : filesystem::directory_iterator(dir, ec))
     {
-        if(ec || !ent.is_regular_file())
+        if(ec)
         {
-            continue;
+            break;
         }
-        const filesystem::path path = ent.path();
+        if(ent.is_regular_file())
+        {
+            files.push_back(ent.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    for(const filesystem::path& path : files)
+    {
         if(path.extension() != ".json")
         {
             continue;

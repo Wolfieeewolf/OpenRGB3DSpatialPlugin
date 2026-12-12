@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef AUDIOINPUTMANAGER_H
 #define AUDIOINPUTMANAGER_H
@@ -10,8 +10,11 @@
 #include <QTimer>
 #include <QString>
 #include <QStringList>
+#include <QByteArray>
 #include <atomic>
 #include <vector>
+
+class QProcess;
 
 class AudioInputManager : public QObject
 {
@@ -33,7 +36,13 @@ public:
     void setFFTSize(int n);
     int  getFFTSize() const { return fft_size; }
     int  getBandsCount() const;
-    void setSampleRate(int sr) { if(sr > 0) sample_rate_hz = sr; }
+    void setSampleRate(int sr)
+    {
+        if(sr > 0)
+        {
+            sample_rate_hz = sr;
+        }
+    }
     int  getSampleRate() const { return sample_rate_hz; }
 
     void setAutoLevelEnabled(bool enabled);
@@ -163,6 +172,12 @@ private:
     QStringList device_names;
     std::vector<QString> device_ids;
     std::vector<bool> device_is_loopback;
+#elif defined(__linux__)
+    /* PulseAudio / PipeWire source names; "parec" streams the chosen one as 16-bit mono. */
+    QProcess* parec = nullptr;
+    QStringList device_ids;
+    QByteArray parec_pending;
+    void readParec();
 #endif
 };
 

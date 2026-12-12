@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SCREENMIRROR_INTERNAL_H
 #define SCREENMIRROR_INTERNAL_H
@@ -10,6 +10,7 @@
 
 #include <QCheckBox>
 #include <QGroupBox>
+#include "PluginCardSection.h"
 #include <QString>
 #include <QWidget>
 
@@ -57,7 +58,10 @@ inline bool DefaultMonitorEnabledForPlane(DisplayPlane3D* plane)
     DisplayPlane3D* primary_plane = nullptr;
     for(DisplayPlane3D* p : planes)
     {
-        if(!p) continue;
+        if(!p)
+        {
+            continue;
+        }
         if(CaptureSourceIdIsPrimary(p->GetCaptureSourceId()))
         {
             primary_plane = p;
@@ -95,11 +99,9 @@ inline void SyncCalibrationChrome(QCheckBox* check)
         : QStringLiteral("Show calibration pattern"));
     for(QWidget* w = check->parentWidget(); w; w = w->parentWidget())
     {
-        if(auto* box = qobject_cast<QGroupBox*>(w))
+        if(PluginCardSection* section = qobject_cast<PluginCardSection*>(w))
         {
-            box->setTitle(on
-                ? QStringLiteral("Preview & Calibration — ACTIVE")
-                : QStringLiteral("Preview & Calibration"));
+            section->setSummary(on ? QStringLiteral("Calibrating") : QString());
             break;
         }
     }

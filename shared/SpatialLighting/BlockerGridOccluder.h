@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef BLOCKERGRIDOCCLUDER_H
 #define BLOCKERGRIDOCCLUDER_H
@@ -78,6 +78,28 @@ bool SegmentHitsBlockerGrids(float ax,
                              const std::vector<BlockerGridOccluder>& grids,
                              int also_skip_controller = -1,
                              int skip_controller = kSkipShadedController);
+
+/** Exact walk through every custom controller's own blocker grid (rotation and per-cell
+    sizes included), skipping the two given controllers. */
+bool SegmentHitsBlockerGridsExact(float ax,
+                                  float ay,
+                                  float az,
+                                  float bx,
+                                  float by,
+                                  float bz,
+                                  const std::vector<BlockerGridOccluder>& grids,
+                                  int skip_controller_a,
+                                  int skip_controller_b);
+
+/** Same, against the given blocker grids (e.g. built for the viewport's Real light). */
+bool SegmentBlockedByOwnHousingIn(const std::vector<BlockerGridOccluder>& grids,
+                                  float fx,
+                                  float fy,
+                                  float fz,
+                                  float tx,
+                                  float ty,
+                                  float tz,
+                                  int controller_index);
 
 } // namespace SpatialLighting
 

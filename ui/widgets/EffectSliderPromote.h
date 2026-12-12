@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #ifndef EFFECTSLIDERPROMOTE_H
 #define EFFECTSLIDERPROMOTE_H
 
@@ -149,7 +149,7 @@ inline EffectSliderRow* PromoteSliderLabelToEffectRow(QHBoxLayout* hbox,
     {
         return nullptr;
     }
-    auto* row = new EffectSliderRow(hbox->parentWidget());
+    EffectSliderRow* row = new EffectSliderRow(hbox->parentWidget());
     row->configure(slider->minimum(), slider->maximum(), slider->value(), slider->toolTip());
     if(!suffix.isEmpty())
     {
@@ -198,7 +198,7 @@ inline EffectSliderRow* PromoteSliderLabelInGrid(QGridLayout* grid,
     }
     grid->getItemPosition(idx, &row, &col, &row_span, &col_span);
 
-    auto* effect_row = new EffectSliderRow(grid->parentWidget());
+    EffectSliderRow* effect_row = new EffectSliderRow(grid->parentWidget());
     effect_row->configure(slider->minimum(), slider->maximum(), slider->value(), slider->toolTip());
     if(!suffix.isEmpty())
     {
@@ -219,35 +219,6 @@ inline EffectSliderRow* PromoteSliderLabelInGrid(QGridLayout* grid,
     return effect_row;
 }
 
-/** Replace a QSpinBox inside a known QHBoxLayout with EffectSliderRow (spin = row->spinBox()). */
-inline EffectSliderRow* ReplaceSpinInHBox(QHBoxLayout* hbox, QSpinBox* spin, const QString& suffix = QString())
-{
-    if(!hbox || !spin)
-    {
-        return nullptr;
-    }
-    const int idx = hbox->indexOf(spin);
-    if(idx < 0)
-    {
-        return nullptr;
-    }
-    auto* row = new EffectSliderRow(hbox->parentWidget());
-    row->configure(spin->minimum(), spin->maximum(), spin->value(), spin->toolTip());
-    if(!suffix.isEmpty())
-    {
-        row->setSuffix(suffix);
-    }
-    else if(!spin->suffix().isEmpty())
-    {
-        row->setSuffix(spin->suffix());
-    }
-    hbox->removeWidget(spin);
-    spin->hide();
-    spin->deleteLater();
-    hbox->insertWidget(idx, row, 1);
-    return row;
-}
-
 /** Wrap an existing QDoubleSpinBox in EffectDoubleSliderRow (does not insert into a layout). */
 inline EffectDoubleSliderRow* MakeDoubleSpinOverThinSliderStack(QDoubleSpinBox* spin, QWidget* parent = nullptr)
 {
@@ -255,7 +226,7 @@ inline EffectDoubleSliderRow* MakeDoubleSpinOverThinSliderStack(QDoubleSpinBox* 
     {
         return nullptr;
     }
-    auto* row = new EffectDoubleSliderRow(parent);
+    EffectDoubleSliderRow* row = new EffectDoubleSliderRow(parent);
     row->adoptExistingSpin(spin);
     return row;
 }

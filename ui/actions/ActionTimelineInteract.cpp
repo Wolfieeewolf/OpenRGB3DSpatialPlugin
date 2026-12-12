@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionTimelineWidget.h"
 #include "ActionCatalog.h"
@@ -13,6 +13,8 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QHash>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QEvent>
 #include <QKeyEvent>
 #include <QMenu>
@@ -27,20 +29,17 @@
 #include <functional>
 #include <limits>
 
-namespace
-{
 
-QColor RgbToQColor(RGBColor c)
+static QColor RgbToQColor(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
 }
 
-RGBColor QColorToRgb(const QColor& c)
+static RGBColor QColorToRgb(const QColor& c)
 {
     return ToRGBColor(c.red(), c.green(), c.blue());
 }
 
-} // namespace
 
 
 void ActionTimelineWidget::applyDrag(int mouse_x, int mouse_y)
@@ -59,16 +58,12 @@ void ActionTimelineWidget::applyDrag(int mouse_x, int mouse_y)
         return;
     }
 
-    const int t = snapMs(xToTime(mouse_x));
-    const int length = drag_origin_end_ - drag_origin_start_;
+    const int raw_t = xToTime(mouse_x);
 
     switch(drag_op_)
     {
         case DragOp::Move:
         {
-            int start = snapMs(t - drag_grab_offset_ms_);
-            start = std::clamp(start, 0, std::max(0, duration_ms_ - length));
-
             if(drag_copy_)
             {
                 if(drag_copy_source_track_ < 0)
@@ -84,48 +79,55 @@ void ActionTimelineWidget::applyDrag(int mouse_x, int mouse_y)
                 }
             }
 
-            applyDragGroupTimeDelta(start);
+            /* One shared offset for the whole group: any member edge can catch a snap target. */
+            const int raw_delta = (raw_t - drag_grab_offset_ms_) - drag_origin_start_;
+            applyDragGroupTimeDelta(drag_origin_start_ + snapGroupDelta(raw_delta, &snap_guide_ms_));
 
             drag_float_y_ = mouse_y;
             if(mouse_y >= header_height_ && drag_group_.size() <= 1)
             {
-                const int dest_row = (mouse_y - header_height_) / row_height_;
+                const int dest_row = rowAtY(mouse_y);
                 if(dest_row >= 0 && dest_row < visible_rows_.size())
                 {
                     drag_dest_row_ = dest_row;
+                    drag_dest_lane_ = laneCountForTrack(trackIndexForRow(dest_row)) > 1
+                        ? laneAtY(dest_row, mouse_y) : -1;
                 }
             }
             break;
         }
         case DragOp::ResizeStart:
+        {
+            const int t = snapEdgeMs(raw_t, true, &snap_guide_ms_);
             applyDragGroupResizeStart(std::clamp(t, 0, std::max(0, drag_origin_end_ - min_clip_ms_)));
             break;
+        }
         case DragOp::ResizeEnd:
+        {
+            const int t = snapEdgeMs(raw_t, true, &snap_guide_ms_);
             applyDragGroupResizeEnd(std::clamp(t, drag_origin_start_ + min_clip_ms_, duration_ms_));
             break;
+        }
         case DragOp::ResizeVertical:
         {
             if(mouse_y >= header_height_)
             {
-                int row = (mouse_y - header_height_) / row_height_;
+                int row = rowAtY(mouse_y);
                 row = std::clamp(row, 0, std::max(0, (int)visible_rows_.size() - 1));
                 drag_span_hover_row_ = row;
             }
             break;
         }
         case DragOp::ScrubHeader:
-            playhead_ms_ = t;
+            /* The playhead sticks to clip edges too, so previews can start exactly on a cue. */
+            playhead_ms_ = snapEdgeMs(raw_t, false, &snap_guide_ms_);
             emit playheadChanged(playhead_ms_);
             break;
         case DragOp::None:
         case DragOp::Marquee:
             break;
         default:
-        {
-            const DragOp unused = drag_op_;
-            (void)unused;
             break;
-        }
     }
     drag_moved_ = true;
     requestContentRepaint();
@@ -155,6 +157,11 @@ bool ActionTimelineWidget::trackCoversRow(const Action::Track& track, const Row&
     if(Action::TargetEquals(track.target, row.target))
     {
         return true;
+    }
+    /* Room FX clips live on their own row only (and never pick up the All row's). */
+    if(track.target.room_fx || row.target.room_fx)
+    {
+        return false;
     }
     if(!row.single_led_row || row.target.kind != Action::TargetKind::Leds
        || row.target.led_indices.empty())
@@ -253,6 +260,11 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
     for(int row = lo; row <= hi; ++row)
     {
         const Row& r = visible_rows_[row];
+        if(r.target.room_fx)
+        {
+            incompatible = true; /* Room FX never spans into device rows */
+            break;
+        }
         if(r.target.kind == Action::TargetKind::Leds && !r.target.led_indices.empty())
         {
             if(!have_device)
@@ -337,7 +349,7 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         }
         if(!Action::IsMediaClip(moved))
         {
-            moved.play_bounds = Action::PlayBounds::RoomBox;
+            moved.play_bounds = Action::DefaultPlayBoundsFor(new_target);
         }
     }
     else if(moved.axis_space == Action::AxisSpace::Sequence)
@@ -359,7 +371,7 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         }
     }
 
-    auto& src = pack_->tracks[(size_t)src_track];
+    Action::Track& src = pack_->tracks[(size_t)src_track];
     if(dest_track < 0 && src.clips.size() == 1)
     {
         src.target = new_target;
@@ -380,12 +392,12 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         track.clips.push_back(std::move(moved));
         pack_->tracks.push_back(std::move(track));
         dest_track = (int)pack_->tracks.size() - 1;
-        auto& src_clips = pack_->tracks[(size_t)src_track].clips;
+        std::vector<Action::Clip>& src_clips = pack_->tracks[(size_t)src_track].clips;
         src_clips.erase(src_clips.begin() + src_clip);
     }
     else if(dest_track != src_track)
     {
-        auto& src_clips = pack_->tracks[(size_t)src_track].clips;
+        std::vector<Action::Clip>& src_clips = pack_->tracks[(size_t)src_track].clips;
         src_clips.erase(src_clips.begin() + src_clip);
         pack_->tracks[(size_t)dest_track].clips.push_back(std::move(moved));
     }
@@ -420,7 +432,7 @@ bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int
         {
             continue;
         }
-        auto& tr = pack_->tracks[(size_t)ti];
+        Action::Track& tr = pack_->tracks[(size_t)ti];
         if(tr.target.kind != Action::TargetKind::Leds || tr.target.led_indices.empty())
         {
             continue;
@@ -571,7 +583,7 @@ QRect ActionTimelineWidget::clipAbsRect(int track, int clip_index) const
     {
         if(trackCoversRow(pack_->tracks[(size_t)track], visible_rows_[row]))
         {
-            return clipRect(row, b);
+            return clipRectOnTrack(row, track, b);
         }
     }
     return {};
@@ -694,7 +706,16 @@ void ActionTimelineWidget::applyDragGroupTimeDelta(int primary_new_start)
     {
         return;
     }
-    const int delta = primary_new_start - drag_origin_start_;
+    /* Clamp the shared offset, not each clip, so the group keeps its spacing at the pack ends. */
+    int lo = std::numeric_limits<int>::min();
+    int hi = std::numeric_limits<int>::max();
+    for(const DragMember& m : drag_group_)
+    {
+        lo = std::max(lo, -m.origin_start);
+        hi = std::min(hi, duration_ms_ - m.origin_end);
+    }
+    const int delta = (lo <= hi) ? std::clamp(primary_new_start - drag_origin_start_, lo, hi)
+                                 : primary_new_start - drag_origin_start_;
     for(const DragMember& m : drag_group_)
     {
         Action::Clip* b = mutableClip(m.track, m.clip);
@@ -703,8 +724,7 @@ void ActionTimelineWidget::applyDragGroupTimeDelta(int primary_new_start)
             continue;
         }
         const int len = m.origin_end - m.origin_start;
-        int start = snapMs(m.origin_start + delta);
-        start = std::clamp(start, 0, std::max(0, duration_ms_ - len));
+        const int start = std::clamp(m.origin_start + delta, 0, std::max(0, duration_ms_ - len));
         b->start_ms = start;
         b->end_ms = start + len;
     }
@@ -774,7 +794,7 @@ bool ActionTimelineWidget::deleteSelectedClips()
         {
             continue;
         }
-        auto& clips = pack_->tracks[(size_t)id.track].clips;
+        std::vector<Action::Clip>& clips = pack_->tracks[(size_t)id.track].clips;
         if(id.clip < 0 || id.clip >= (int)clips.size())
         {
             continue;
@@ -899,7 +919,7 @@ bool ActionTimelineWidget::pasteClipboardClipAt(int row, int ms)
                 copy.axis_space = Action::AxisSpace::Room;
                 if(!Action::IsMediaClip(copy))
                 {
-                    copy.play_bounds = Action::PlayBounds::RoomBox;
+                    copy.play_bounds = Action::DefaultPlayBoundsFor(pack_->tracks[(size_t)dest_track].target);
                 }
             }
             pack_->tracks[(size_t)dest_track].clips.push_back(std::move(copy));
@@ -919,6 +939,16 @@ bool ActionTimelineWidget::pasteClipboardClipAt(int row, int ms)
     const int start = snapMs(std::clamp(ms, 0, std::max(0, duration_ms_ - len)));
     copy.start_ms = start;
     copy.end_ms = start + len;
+    {
+        Action::Track& dest = pack_->tracks[(size_t)dest_track];
+        const int lanes_before = Action::TrackLayerCount(dest);
+        copy.layer = Action::ChooseClipLayer(dest, copy.start_ms, copy.end_ms,
+                                             (trackIndexForRow(row) == dest_track) ? lane_hint_ : 0);
+        if(copy.layer >= lanes_before && !dest.clips.empty())
+        {
+            dest.layers_open = true;
+        }
+    }
     if(dest_track >= 0 && dest_track < (int)pack_->tracks.size()
        && Action::TargetIsMultiDeviceGroup(pack_->tracks[(size_t)dest_track].target)
        && (copy.axis_space == Action::AxisSpace::Device
@@ -927,7 +957,7 @@ bool ActionTimelineWidget::pasteClipboardClipAt(int row, int ms)
         copy.axis_space = Action::AxisSpace::Room;
         if(!Action::IsMediaClip(copy))
         {
-            copy.play_bounds = Action::PlayBounds::RoomBox;
+            copy.play_bounds = Action::DefaultPlayBoundsFor(pack_->tracks[(size_t)dest_track].target);
         }
     }
     pack_->tracks[(size_t)dest_track].clips.push_back(std::move(copy));
@@ -1089,7 +1119,7 @@ bool ActionTimelineWidget::moveDragClipToTrack(int dest_track)
         return false;
     }
 
-    auto& src_clips = pack_->tracks[(size_t)drag_track_].clips;
+    std::vector<Action::Clip>& src_clips = pack_->tracks[(size_t)drag_track_].clips;
     if(drag_clip_ >= (int)src_clips.size())
     {
         return false;
@@ -1119,11 +1149,13 @@ void ActionTimelineWidget::finishDrag()
     const int span_a = drag_span_anchor_row_;
     const int span_b = drag_span_hover_row_;
     const int dest_row = drag_dest_row_;
+    const int dest_lane = drag_dest_lane_;
     const int copy_src = drag_copy_source_track_;
     const int group_n = drag_group_.size();
     const QPoint marquee_a = marquee_origin_;
     const QPoint marquee_b = marquee_current_;
     const bool marquee_add = marquee_additive_;
+    snap_guide_ms_ = -1;
     drag_op_ = DragOp::None;
     drag_track_ = -1;
     drag_clip_ = -1;
@@ -1131,6 +1163,7 @@ void ActionTimelineWidget::finishDrag()
     drag_copy_ = false;
     drag_copy_source_track_ = -1;
     drag_dest_row_ = -1;
+    drag_dest_lane_ = -1;
     drag_home_row_ = -1;
     drag_float_y_ = 0;
     drag_grab_offset_y_ = 0;
@@ -1158,6 +1191,7 @@ void ActionTimelineWidget::finishDrag()
     if(moved && op == DragOp::Move && dest_row >= 0 && track >= 0 && clip >= 0 && group_n <= 1)
     {
         const int dest_track = findOrCreateTrackForRow(dest_row);
+        bool changed_track = false;
         if(dest_track >= 0 && dest_track != track && dest_track != copy_src)
         {
             drag_track_ = track;
@@ -1167,9 +1201,23 @@ void ActionTimelineWidget::finishDrag()
                 track = drag_track_;
                 clip = drag_clip_;
                 setPrimarySelection(track, clip);
+                changed_track = true;
             }
             drag_track_ = -1;
             drag_clip_ = -1;
+        }
+        /* Layer lanes: dropping on a lane of a layered row puts the clip on that layer;
+           landing on another track takes a free lane there. */
+        if(Action::Clip* mc = mutableClip(track, clip))
+        {
+            if(dest_lane >= 0 && track == trackIndexForRow(dest_row) && laneCountForTrack(track) > 1)
+            {
+                mc->layer = std::clamp(dest_lane, 0, laneCountForTrack(track) - 1);
+            }
+            else if(changed_track)
+            {
+                mc->layer = 0; /* settled below: lane 0 when free there, else a new lane */
+            }
         }
         selected_row_ = dest_row;
     }
@@ -1192,6 +1240,41 @@ void ActionTimelineWidget::finishDrag()
     if(moved && (op == DragOp::Move || op == DragOp::ResizeStart || op == DragOp::ResizeEnd)
        && track >= 0 && clip >= 0)
     {
+        /* Moved or stretched over another effect on its lane: give it a lane of its own
+           rather than hiding one behind the other. */
+        /* A group move re-homes every moved clip, one after another, so two selected clips
+           pushed onto the same spot each end up on a lane of their own. */
+        QVector<ClipId> moved_clips;
+        if(group_n > 1 && op == DragOp::Move)
+        {
+            moved_clips = selection_;
+        }
+        if(!moved_clips.contains(ClipId{track, clip}))
+        {
+            moved_clips.push_back(ClipId{track, clip});
+        }
+        bool new_lane = false;
+        for(const ClipId& id : moved_clips)
+        {
+            Action::Clip* mc = mutableClip(id.track, id.clip);
+            if(!mc)
+            {
+                continue;
+            }
+            Action::Track& owner = pack_->tracks[(size_t)id.track];
+            const int lanes_before = Action::TrackLayerCount(owner);
+            mc->layer = Action::ChooseClipLayer(owner, mc->start_ms, mc->end_ms, mc->layer, mc);
+            if(mc->layer >= lanes_before)
+            {
+                owner.layers_open = true;
+                new_lane = true;
+            }
+        }
+        if(new_lane)
+        {
+            layoutRows();
+            emit layersChanged();
+        }
         selected_track_ = track;
         selected_clip_ = clip;
         emit clipEdited(track, clip);
@@ -1203,6 +1286,16 @@ void ActionTimelineWidget::updateHoverCursor(int x, int y)
 {
     if(drag_op_ != DragOp::None)
     {
+        return;
+    }
+    if(laneEdgeRowAt(x, y) >= 0)
+    {
+        setCursor(Qt::SizeVerCursor);
+        return;
+    }
+    if(motionKeyAt(x, y, nullptr, nullptr, nullptr, nullptr))
+    {
+        setCursor(Qt::SizeHorCursor);
         return;
     }
     ClipHit hit = ClipHit::None;
@@ -1279,7 +1372,73 @@ void ActionTimelineWidget::showRowContextMenu(int row, int ms, const QPoint& glo
     {
         expand_act = menu.addAction(r.expanded ? QStringLiteral("Collapse") : QStringLiteral("Expand"));
     }
+    /* Layer lanes: several effects playing on this row at once, each in its own lane. */
+    menu.addSeparator();
+    const int own_track = trackIndexForRow(row);
+    const int own_lanes = laneCountForTrack(own_track);
+    const int menu_lane = std::clamp(lane_hint_, 0, own_lanes - 1);
+    QAction* add_layer = menu.addAction(QStringLiteral("Add layer"));
+    add_layer->setEnabled(own_lanes < Action::kMaxTrackLayers);
+    QAction* fold_layers = nullptr;
+    QAction* rename_layer = nullptr;
+    QAction* tidy_layers = nullptr;
+    if(own_track >= 0 && own_lanes > 1)
+    {
+        const bool open = pack_->tracks[(size_t)own_track].layers_open;
+        fold_layers = menu.addAction(open ? QStringLiteral("Fold layers") : QStringLiteral("Show layers"));
+        rename_layer = menu.addAction(QStringLiteral("Rename layer %1...").arg(menu_lane + 1));
+        tidy_layers = menu.addAction(QStringLiteral("Remove empty layers"));
+    }
     QAction* chosen = menu.exec(global_pos);
+    if(chosen && chosen == add_layer)
+    {
+        const int t = findOrCreateTrackForRow(row);
+        if(t >= 0)
+        {
+            Action::Track& track = pack_->tracks[(size_t)t];
+            const int lanes = Action::TrackLayerCount(track);
+            if((int)track.layers.size() < lanes + 1)
+            {
+                track.layers.resize((size_t)std::min(lanes + 1, Action::kMaxTrackLayers));
+            }
+            track.layers_open = true;
+            requestContentRepaint();
+            emit layersChanged();
+        }
+        return;
+    }
+    if(chosen && chosen == fold_layers)
+    {
+        Action::Track& track = pack_->tracks[(size_t)own_track];
+        track.layers_open = !track.layers_open;
+        requestContentRepaint();
+        emit layersChanged();
+        return;
+    }
+    if(chosen && chosen == rename_layer)
+    {
+        Action::Track& track = pack_->tracks[(size_t)own_track];
+        if((int)track.layers.size() < own_lanes)
+        {
+            track.layers.resize((size_t)own_lanes);
+        }
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, QStringLiteral("Rename layer"), QStringLiteral("Layer name:"),
+                                                   QLineEdit::Normal,
+                                                   QString::fromStdString(track.layers[(size_t)menu_lane].name), &ok);
+        if(ok)
+        {
+            track.layers[(size_t)menu_lane].name = name.trimmed().left(64).toStdString();
+            requestContentRepaint();
+            emit layersChanged();
+        }
+        return;
+    }
+    if(chosen && chosen == tidy_layers)
+    {
+        compactTrackLayers(own_track);
+        return;
+    }
     if(chosen == preview_track)
     {
         emit previewRowRequested(row, 0);
@@ -1331,9 +1490,16 @@ void ActionTimelineWidget::showClipContextMenu(int row, int track, int clip, con
     QAction* flip_dir_act = xform->addAction(QStringLiteral("Flip direction"));
     menu.addSeparator();
     QAction* color_act = menu.addAction(QStringLiteral("Change color\u2026"));
+    QAction* fit_act = menu.addAction(QStringLiteral("Fit between markers"));
+    fit_act->setToolTip(QStringLiteral("Stretch the clip to the markers either side of its middle"));
     menu.addSeparator();
     QAction* del_act = menu.addAction(QStringLiteral("Delete\tDel"));
     QAction* chosen = menu.exec(global_pos);
+    if(chosen == fit_act)
+    {
+        fitClipBetweenMarkers(track, clip);
+        return;
+    }
     if(chosen == preview_track)
     {
         emit previewTrackRequested(track, 0);
@@ -1433,14 +1599,62 @@ void ActionTimelineWidget::showClipContextMenu(int row, int track, int clip, con
 
 void ActionTimelineWidget::showHeaderContextMenu(const QPoint& global_pos)
 {
+    const int click_x = mapFromGlobal(global_pos).x();
+    const int click_ms = snapEdgeMs(xToTime(click_x), true, nullptr);
+    const int marker = markerNear(click_x);
+
     QMenu menu(this);
-    QAction* preview_pack = menu.addAction(QStringLiteral("Preview pack\tSpace"));
-    QAction* preview_from = menu.addAction(QStringLiteral("Preview from playhead"));
+    QAction* add_marker = menu.addAction(QStringLiteral("Add marker here\tM at the playhead"));
+    QAction* rename_marker = nullptr;
+    QAction* delete_marker = nullptr;
+    if(marker >= 0)
+    {
+        rename_marker = menu.addAction(QStringLiteral("Rename marker\u2026"));
+        delete_marker = menu.addAction(QStringLiteral("Delete marker"));
+    }
+    QAction* clear_markers = menu.addAction(QStringLiteral("Clear all markers"));
+    clear_markers->setEnabled(pack_ && !pack_->markers.empty());
+    menu.addSeparator();
+    QAction* preview_pack = menu.addAction(QStringLiteral("Preview pack from the start"));
+    QAction* preview_from = menu.addAction(QStringLiteral("Preview from playhead\tSpace"));
     menu.addSeparator();
     QAction* paste_act = menu.addAction(QStringLiteral("Paste at playhead\tCtrl+V"));
     paste_act->setEnabled(clipboard_has_clip_ && selected_row_ >= 0);
     QAction* chosen = menu.exec(global_pos);
-    if(chosen == preview_pack)
+    if(!chosen)
+    {
+        return;
+    }
+    if(chosen == add_marker)
+    {
+        addMarkerAt(click_ms);
+    }
+    else if(chosen == rename_marker && pack_ && marker < (int)pack_->markers.size())
+    {
+        bool ok = false;
+        const QString label = QInputDialog::getText(this, QStringLiteral("Rename marker"), QStringLiteral("Name:"),
+                                                    QLineEdit::Normal,
+                                                    QString::fromStdString(pack_->markers[(size_t)marker].label), &ok);
+        if(ok)
+        {
+            pack_->markers[(size_t)marker].label = label.trimmed().left(64).toStdString();
+            requestContentRepaint();
+            emit markersChanged();
+        }
+    }
+    else if(chosen == delete_marker && pack_ && marker < (int)pack_->markers.size())
+    {
+        pack_->markers.erase(pack_->markers.begin() + marker);
+        requestContentRepaint();
+        emit markersChanged();
+    }
+    else if(chosen == clear_markers && pack_)
+    {
+        pack_->markers.clear();
+        requestContentRepaint();
+        emit markersChanged();
+    }
+    else if(chosen == preview_pack)
     {
         emit previewPackRequested(0);
     }
@@ -1486,11 +1700,12 @@ bool ActionTimelineWidget::dropAt(const QPoint& pos, const QMimeData* mime)
         {
             return false;
         }
-        const int row = (pos.y() - header_height_) / row_height_;
+        const int row = rowAtY(pos.y());
         if(row < 0 || row >= visible_rows_.size())
         {
             return false;
         }
+        lane_hint_ = laneAtY(row, pos.y());
         const int ms = xToTime(pos.x());
         selected_row_ = row;
         emit rowSelected(row);
@@ -1522,11 +1737,12 @@ bool ActionTimelineWidget::dropAt(const QPoint& pos, const QMimeData* mime)
         {
             return false;
         }
-        const int drop_row = (pos.y() - header_height_) / row_height_;
+        const int drop_row = rowAtY(pos.y());
         if(drop_row < 0 || drop_row >= visible_rows_.size())
         {
             return false;
         }
+        lane_hint_ = laneAtY(drop_row, pos.y());
         const int ms = xToTime(pos.x());
         selected_row_ = drop_row;
         emit rowSelected(drop_row);
@@ -1624,6 +1840,12 @@ void ActionTimelineWidget::editClipColorAt(int track, int clip, const QPoint& /*
 
 void ActionTimelineWidget::keyPressEvent(QKeyEvent* event)
 {
+    if(event->key() == Qt::Key_Escape && !placing_effect_id_.isEmpty())
+    {
+        cancelPlacement();
+        event->accept();
+        return;
+    }
     const bool ctrl = (event->modifiers() & Qt::ControlModifier) != 0;
     if(ctrl && event->key() == Qt::Key_C)
     {
@@ -1702,7 +1924,9 @@ void ActionTimelineWidget::keyPressEvent(QKeyEvent* event)
         }
         else
         {
-            emit previewPackRequested(0);
+            /* Plain Space belongs to the editor: play / stop from the playhead. */
+            event->ignore();
+            return;
         }
         event->accept();
         return;
@@ -1729,7 +1953,32 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
     const int x = event->position().toPoint().x();
     const int y = event->position().toPoint().y();
     setFocus(Qt::MouseFocusReason);
-    const int row = (y >= header_height_) ? ((y - header_height_) / row_height_) : -1;
+    const int row = rowAtY(y);
+    if(row >= 0 && row < visible_rows_.size())
+    {
+        lane_hint_ = laneAtY(row, y);
+    }
+
+    if(!placing_effect_id_.isEmpty())
+    {
+        if(event->button() == Qt::LeftButton && row >= 0 && row < visible_rows_.size() && x >= gutter_width_)
+        {
+            const QString id = placing_effect_id_;
+            const int ms = snapEdgeMs(xToTime(x), true, nullptr);
+            /* Shift keeps placing, so several copies go down quickly. */
+            if(!(event->modifiers() & Qt::ShiftModifier))
+            {
+                cancelPlacement();
+            }
+            emit effectAddRequested(row, ms, id);
+        }
+        else if(event->button() == Qt::RightButton)
+        {
+            cancelPlacement();
+        }
+        event->accept();
+        return;
+    }
 
     if(event->button() == Qt::RightButton)
     {
@@ -1779,6 +2028,38 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
 
     drag_moved_ = false;
 
+    /* Bottom edge of an open layered row in the gutter: drag to make its lanes taller. */
+    const int edge_row = laneEdgeRowAt(x, y);
+    if(edge_row >= 0)
+    {
+        lane_resize_track_ = trackIndexForRow(edge_row);
+        lane_resize_y0_ = y;
+        lane_resize_h0_ = laneHeightForTrack(lane_resize_track_);
+        setCursor(Qt::SizeVerCursor);
+        grabMouse();
+        return;
+    }
+    /* Motion key diamonds slide along their clip. */
+    {
+        int mr = -1, mt = -1, mc = -1, mk = -1;
+        if(motionKeyAt(x, y, &mr, &mt, &mc, &mk))
+        {
+            motion_drag_row_ = mr;
+            motion_drag_track_ = mt;
+            motion_drag_clip_ = mc;
+            motion_drag_key_ = mk;
+            if(selected_track_ != mt || selected_clip_ != mc)
+            {
+                setPrimarySelection(mt, mc);
+                emit clipSelected(mt, mc);
+            }
+            setCursor(Qt::SizeHorCursor);
+            grabMouse();
+            requestContentRepaint();
+            return;
+        }
+    }
+
     if(y < header_height_)
     {
         if(x >= gutter_width_)
@@ -1801,10 +2082,19 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
         const Row& r = visible_rows_[row];
         selected_row_ = row;
         emit rowSelected(row);
+        if(eyeRect(row).contains(x, y))
+        {
+            openDeviceView(row);
+            return;
+        }
+        if(handleLaneGutterClick(row, x, y))
+        {
+            return;
+        }
         if(r.expandable)
         {
             const int indent = 6 + r.depth * 14;
-            const int row_y = header_height_ + row * row_height_;
+            const int row_y = rowTop(row);
             const QRect plus(indent, row_y + (row_height_ - expand_hit_) / 2, expand_hit_, expand_hit_);
             if(plus.contains(x, y))
             {
@@ -1897,7 +2187,7 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
             drag_copy_ = (event->modifiers() & Qt::ControlModifier) != 0;
             drag_dest_row_ = hit_row;
             drag_home_row_ = hit_row;
-            const QRect home = clipRect(hit_row, *b);
+            const QRect home = clipRectOnTrack(hit_row, track, *b);
             drag_grab_offset_y_ = y - home.top();
             drag_float_y_ = y;
             setCursor(Qt::ClosedHandCursor);
@@ -1926,13 +2216,44 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
     requestContentRepaint();
 }
 
+void ActionTimelineWidget::beginPlacement(const QString& effect_id)
+{
+    cancelDrag();
+    placing_effect_id_ = effect_id;
+    place_row_ = -1;
+    setCursor(Qt::CrossCursor);
+    setFocus(Qt::OtherFocusReason);
+    update();
+}
+
+void ActionTimelineWidget::cancelPlacement()
+{
+    if(placing_effect_id_.isEmpty())
+    {
+        return;
+    }
+    placing_effect_id_.clear();
+    place_row_ = -1;
+    unsetCursor();
+    update();
+    emit placementFinished();
+}
+
 void ActionTimelineWidget::mouseMoveEvent(QMouseEvent* event)
 {
     const QPoint pt = event->position().toPoint();
+    if(!placing_effect_id_.isEmpty())
+    {
+        const int row = rowAtY(pt.y());
+        place_row_ = (row >= 0 && row < visible_rows_.size() && pt.x() >= gutter_width_) ? row : -1;
+        place_ms_ = snapEdgeMs(xToTime(pt.x()), true, nullptr);
+        update();
+        return;
+    }
     if(row_reorder_from_ >= 0 && (event->buttons() & Qt::LeftButton))
     {
         const int y = pt.y();
-        const int row = (y >= header_height_) ? ((y - header_height_) / row_height_) : -1;
+        const int row = rowAtY(y);
         if(row >= 0 && row < visible_rows_.size())
         {
             const Row& from = visible_rows_[row_reorder_from_];
@@ -1947,6 +2268,39 @@ void ActionTimelineWidget::mouseMoveEvent(QMouseEvent* event)
         requestContentRepaint();
         return;
     }
+    if(lane_resize_track_ >= 0 && (event->buttons() & Qt::LeftButton))
+    {
+        if(pack_ && lane_resize_track_ < (int)pack_->tracks.size())
+        {
+            const int lanes = std::max(1, laneCountForTrack(lane_resize_track_));
+            const int h = std::clamp(lane_resize_h0_ + (pt.y() - lane_resize_y0_) / lanes, 14, 120);
+            pack_->tracks[(size_t)lane_resize_track_].lane_height = h;
+            requestContentRepaint();
+        }
+        return;
+    }
+    if(motion_drag_track_ >= 0 && (event->buttons() & Qt::LeftButton))
+    {
+        Action::Clip* c = mutableClip(motion_drag_track_, motion_drag_clip_);
+        if(c && motion_drag_key_ >= 0 && motion_drag_key_ < (int)c->motion.size()
+           && motion_drag_row_ >= 0 && motion_drag_row_ < visible_rows_.size())
+        {
+            const QRect r = clipRectOnTrack(motion_drag_row_, motion_drag_track_, *c);
+            float at = (float)(pt.x() - r.left()) / (float)std::max(1, r.width() - 1);
+            /* Stay between the neighbouring keys so the key order never changes mid-drag. */
+            const size_t k = (size_t)motion_drag_key_;
+            const float lo = k > 0 ? c->motion[k - 1].at + 0.005f : 0.0f;
+            const float hi = k + 1 < c->motion.size() ? c->motion[k + 1].at - 0.005f : 1.0f;
+            at = std::clamp(at, lo, std::max(lo, hi));
+            if(std::fabs(c->motion[k].at - at) > 1e-5f)
+            {
+                c->motion[k].at = at;
+                requestContentRepaint();
+                emit motionKeysEdited(motion_drag_track_, motion_drag_clip_);
+            }
+        }
+        return;
+    }
     if(drag_op_ != DragOp::None && (event->buttons() & Qt::LeftButton))
     {
         applyDrag(pt.x(), pt.y());
@@ -1959,6 +2313,24 @@ void ActionTimelineWidget::mouseReleaseEvent(QMouseEvent* event)
 {
     if(event->button() == Qt::LeftButton)
     {
+        if(lane_resize_track_ >= 0)
+        {
+            lane_resize_track_ = -1;
+            releaseMouse();
+            unsetCursor();
+            emit layersChanged();
+            return;
+        }
+        if(motion_drag_track_ >= 0)
+        {
+            const int t = motion_drag_track_;
+            const int c = motion_drag_clip_;
+            motion_drag_row_ = motion_drag_track_ = motion_drag_clip_ = motion_drag_key_ = -1;
+            releaseMouse();
+            unsetCursor();
+            emit motionKeysEdited(t, c);
+            return;
+        }
         if(row_reorder_from_ >= 0)
         {
             const int from = row_reorder_from_;
@@ -2001,6 +2373,13 @@ void ActionTimelineWidget::mouseReleaseEvent(QMouseEvent* event)
 
 void ActionTimelineWidget::leaveEvent(QEvent* event)
 {
+    if(!placing_effect_id_.isEmpty())
+    {
+        place_row_ = -1;
+        update();
+        QWidget::leaveEvent(event);
+        return;
+    }
     if(drag_op_ == DragOp::None)
     {
         unsetCursor();

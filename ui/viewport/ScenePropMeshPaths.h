@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SCENEPROPMESHPATHS_H
 #define SCENEPROPMESHPATHS_H
@@ -73,8 +73,8 @@ inline bool PathStaysUnderRoot(const filesystem::path& root, const filesystem::p
     {
         return false;
     }
-    auto root_it = root_abs.begin();
-    auto cand_it = cand_abs.begin();
+    std::filesystem::path::iterator root_it = root_abs.begin();
+    std::filesystem::path::iterator cand_it = cand_abs.begin();
     for(; root_it != root_abs.end(); ++root_it, ++cand_it)
     {
         if(cand_it == cand_abs.end() || *cand_it != *root_it)

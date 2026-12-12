@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef FOLDERVOLUMEEFFECT_H
 #define FOLDERVOLUMEEFFECT_H
@@ -9,6 +9,7 @@
 
 #include <QImage>
 #include <QMutex>
+#include <QPointer>
 #include <QString>
 #include <QVector3D>
 #include <cstdint>
@@ -19,6 +20,7 @@
 #include <vector>
 
 class QCheckBox;
+class EffectSliderRow;
 class QComboBox;
 class QLabel;
 class QMovie;
@@ -129,7 +131,8 @@ public:
     void BakeTrueGpuVolumeSamples(const float* sample_xyz,
                                   int count,
                                   float time,
-                                  const GridContext3D& grid) override;
+                                  const GridContext3D& grid,
+                                  bool append = false) override;
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
@@ -159,12 +162,16 @@ private:
     void PublishDisplayFrame(const QImage& src);
     void ApplyGifPlaybackSpeed();
     void BindMediaAmbienceBlock(class QVBoxLayout* layout);
+    /** Show the loaded slider / combo / mode values; controls are built before settings load. */
+    void SyncCustomUiFromModel();
 
     FolderVolumeSpec spec_;
     QComboBox* pattern_combo = nullptr;
     int pattern_index = 0;
     std::vector<int> combo_values;
     std::vector<int> slider_values;
+    std::vector<QPointer<EffectSliderRow>> slider_rows_;
+    std::vector<QPointer<QComboBox>> combo_boxes_;
     float progress = 0.0f;
     float time_sec = 0.0f;
     float speed_mul = 1.0f;
@@ -184,6 +191,8 @@ private:
     SpatialVolumeFieldAssist volume_assist_;
     std::unordered_map<std::uint32_t, QVector3D> true_sample_map_;
     std::uint64_t true_sample_seq_ = 0;
+    /** true_sample_map_ holds finished display RGB (overlay applyFinish), not raw volumeMain. */
+    bool true_samples_are_display_ = false;
 
     AudioReactiveSettings3D audio_settings;
     float audio_smoothed = 0.0f;

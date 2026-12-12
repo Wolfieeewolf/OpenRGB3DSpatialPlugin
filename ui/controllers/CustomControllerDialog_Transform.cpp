@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "CustomControllerDialog.h"
 #include "CustomControllerDialog_Internal.h"
 #include "CustomControllerMappingUtils.h"
 #include "CustomControllerPreviewDialog.h"
+#include "PluginUiUtils.h"
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 
@@ -47,7 +48,7 @@ void CustomControllerDialog::UpdateGridColors()
             }
 
             std::vector<GridLEDMapping> cell_mappings;
-            const auto cell_it = layer_index.find(GridCellKey(col, row));
+            const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
             if(cell_it != layer_index.end())
             {
                 cell_mappings.reserve(cell_it->second.size());
@@ -141,7 +142,12 @@ void CustomControllerDialog::showPreview3dClicked()
 
     if(!preview_dialog)
     {
-        preview_dialog = new CustomControllerPreviewDialog(this);
+        /* Not a child widget of the editor: Qt switches a window to OpenGL drawing by destroying
+           and recreating it, and with the 3D view in the editor's widget family that rebuilt the
+           (modal) editor off screen, locking OpenRGB. Owned at window level instead, so it still
+           stays above the editor and isn't blocked by it. Deleted in the editor's destructor. */
+        preview_dialog = new CustomControllerPreviewDialog(nullptr);
+        PluginUiCenterOverParent(preview_dialog, this);
     }
 
     preview_dialog->UpdatePreview(
@@ -172,7 +178,7 @@ void CustomControllerDialog::WarnIfMappingCollisions() const
     }
 
     int collision_cells = 0;
-    for(const auto& entry : cell_counts)
+    for(const std::pair<const std::tuple<int, int, int>, int>& entry : cell_counts)
     {
         if(entry.second > 1)
         {
@@ -190,9 +196,7 @@ void CustomControllerDialog::WarnIfMappingCollisions() const
     }
 }
 
-namespace
-{
-bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& mappings)
+static bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& mappings)
 {
     if(!mappings.empty())
     {
@@ -203,7 +207,6 @@ bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& m
                              QCoreApplication::translate("CustomControllerDialog", "No LEDs to rotate."));
     return true;
 }
-} // namespace
 
 void CustomControllerDialog::rotateGrid90()
 {

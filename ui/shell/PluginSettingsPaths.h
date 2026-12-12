@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: GPL-2.0-only
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "OpenRGBPluginInterface.h"
@@ -12,15 +12,15 @@
  *     controllers/<category>/<brand>/      (presets-style; scanned recursively)
  *     effects/volume|audio|media|shader-field|patterns/
  *     action-editor/
- *       toolbox/<section>/*.fx
+ *       toolbox/<section>/<name>.fx
  *       gradients.json | colors.json | curves.json   (create-on-save)
  *     triggers/
- *       effects/*.action.json                        (root packs)
- *       effects/<category>/*.action.json             (optional folders; Actions Category filter)
+ *       effects/<name>.action.json                   (root packs)
+ *       effects/<category>/<name>.action.json        (optional folders; Actions Category filter)
  *       triggers.json                                (create-on-save)
  *     movie-sync/
  *       catalog.json
- *       effects/<category>/*.action.json
+ *       effects/<category>/<name>.action.json
  *       vlc/
  *     meshes/                                        (plugin-only scene props)
  *     *.stack.json                                   (plugin-only effect-stack presets)
@@ -65,8 +65,8 @@ namespace PluginSettingsPaths
         {
             return false;
         }
-        auto root_it = root_abs.begin();
-        auto cand_it = cand_abs.begin();
+        std::filesystem::path::iterator root_it = root_abs.begin();
+        std::filesystem::path::iterator cand_it = cand_abs.begin();
         for(; root_it != root_abs.end(); ++root_it, ++cand_it)
         {
             if(cand_it == cand_abs.end() || *cand_it != *root_it)
@@ -97,6 +97,24 @@ namespace PluginSettingsPaths
         return rm ? rm->GetConfigurationDirectory() : filesystem::path();
     }
 
+    /** The plugin's settings object; an empty object when none are saved yet (OpenRGB returns
+        JSON null then, and value()/operator[] throw on null). */
+    inline nlohmann::json ReadSettings(OpenRGBPluginAPIInterface* rm)
+    {
+        nlohmann::json settings = rm ? rm->GetSettings("3DSpatialPlugin") : nlohmann::json();
+        return settings.is_object() ? settings : nlohmann::json::object();
+    }
+
+    /** Stores the plugin's settings object and writes OpenRGB's settings file. */
+    inline void WriteSettings(OpenRGBPluginAPIInterface* rm, const nlohmann::json& settings)
+    {
+        if(rm)
+        {
+            rm->SetSettings("3DSpatialPlugin", settings);
+            rm->SaveSettings();
+        }
+    }
+
     inline filesystem::path PluginRoot(OpenRGBPluginAPIInterface* rm)
     {
         return ConfigRoot(rm) / "plugins" / "settings" / "OpenRGB3DSpatialPlugin";
@@ -105,6 +123,12 @@ namespace PluginSettingsPaths
 inline filesystem::path ControllersDir(OpenRGBPluginAPIInterface* rm)
 {
     return PluginRoot(rm) / "controllers";
+}
+
+/** Rooms: named scene layouts that OpenRGB profiles share (one JSON file per room). */
+inline filesystem::path RoomsDir(OpenRGBPluginAPIInterface* rm)
+{
+    return PluginRoot(rm) / "rooms";
 }
 
 inline filesystem::path MeshesDir(OpenRGBPluginAPIInterface* rm)

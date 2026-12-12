@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectControlsRoot.h"
 
@@ -20,40 +20,6 @@ EffectControlsRoot::~EffectControlsRoot() = default;
 QVBoxLayout* EffectControlsRoot::mainLayout() const
 {
     return main_layout_;
-}
-#include "EffectLayerBanner.h"
-
-#include "ui_EffectLayerBanner.h"
-
-#include <QFont>
-#include <QPushButton>
-
-EffectLayerBanner::EffectLayerBanner(bool include_start_stop, QWidget* parent)
-    : QWidget(parent)
-    , ui(new Ui::EffectLayerBanner)
-{
-    ui->setupUi(this);
-
-    QFont hf = ui->layerHeadingLabel->font();
-    hf.setBold(true);
-    ui->layerHeadingLabel->setFont(hf);
-
-    ui->transportContainer->setVisible(include_start_stop);
-}
-
-EffectLayerBanner::~EffectLayerBanner()
-{
-    delete ui;
-}
-
-QPushButton* EffectLayerBanner::startEffectButton() const
-{
-    return ui->startEffectButton;
-}
-
-QPushButton* EffectLayerBanner::stopEffectButton() const
-{
-    return ui->stopEffectButton;
 }
 #include "EffectSurfacesPanel.h"
 
@@ -134,6 +100,10 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     ui->pathAxisCombo->addItem(QStringLiteral("Y (up/down)"));
     ui->pathAxisCombo->addItem(QStringLiteral("Z (depth)"));
     ui->pathAxisCombo->setCurrentIndex(1);
+    ui->planeCombo->addItem(QStringLiteral("Floor (X\u2013Z)"));
+    ui->planeCombo->addItem(QStringLiteral("Front wall (X\u2013Y)"));
+    ui->planeCombo->addItem(QStringLiteral("Side wall (Z\u2013Y)"));
+    ui->planeCombo->setCurrentIndex(1);
     ui->thicknessSlider->setValue(15);
     ui->edgeFadeSlider->setValue(0);
     ui->countSlider->setValue(12);
@@ -153,7 +123,7 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
 
     AlignCaptionLabels({ui->speedCaption, ui->brightnessCaption, ui->frequencyCaption, ui->detailCaption,
                         ui->sizeCaption, ui->scaleCaption, ui->fpsCaption, ui->thicknessCaption,
-                        ui->edgeFadeCaption, ui->countCaption, ui->pathCaption},
+                        ui->edgeFadeCaption, ui->countCaption, ui->pathCaption, ui->planeCaption},
                        96);
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
@@ -180,6 +150,7 @@ QCheckBox* EffectMotionPanel::scaleInvertCheck() const { return ui->scaleInvertC
 QSlider* EffectMotionPanel::fpsSlider() const { return fps_row_ ? fps_row_->slider() : nullptr; }
 QLabel* EffectMotionPanel::fpsLabel() const { return fps_row_ ? fps_row_->valueLabel() : nullptr; }
 QComboBox* EffectMotionPanel::pathAxisCombo() const { return ui->pathAxisCombo; }
+QComboBox* EffectMotionPanel::planeCombo() const { return ui->planeCombo; }
 QSlider* EffectMotionPanel::thicknessSlider() const { return thickness_row_ ? thickness_row_->slider() : nullptr; }
 QLabel* EffectMotionPanel::thicknessLabel() const { return thickness_row_ ? thickness_row_->valueLabel() : nullptr; }
 QSlider* EffectMotionPanel::edgeFadeSlider() const { return edge_fade_row_ ? edge_fade_row_->slider() : nullptr; }
@@ -375,17 +346,46 @@ QLabel* EffectGeometryPanel::rotationRollLabel() const
 QPushButton* EffectGeometryPanel::rotationResetButton() const { return ui->rotationResetButton; }
 #include "EffectColorPanel.h"
 
+#include "EffectSliderPromote.h"
 #include "ui_EffectColorPanel.h"
 
-#include <QCheckBox>
+#include <QComboBox>
+#include <QFont>
+#include <QLabel>
 #include <QPushButton>
+#include <algorithm>
 
 EffectColorPanel::EffectColorPanel(bool rainbow_mode, QWidget* parent)
+    : EffectColorPanel(rainbow_mode ? 2 : 1, 1, parent)
+{
+}
+
+EffectColorPanel::EffectColorPanel(int color_source, int material_rich, QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectColorPanel)
 {
     ui->setupUi(this);
-    ui->rainbowModeCheck->setChecked(rainbow_mode);
+    if(ui->colourSectionCaption)
+    {
+        QFont heading = ui->colourSectionCaption->font();
+        heading.setBold(true);
+        ui->colourSectionCaption->setFont(heading);
+    }
+    AlignCaptionLabels({ui->sourceCaption, ui->styleCaption}, 48);
+    initCombos(color_source, material_rich);
+}
+
+void EffectColorPanel::initCombos(int color_source, int material_rich)
+{
+    if(ui->sourceCombo)
+    {
+        ui->sourceCombo->setCurrentIndex(std::clamp(color_source, 0, 2));
+    }
+    if(ui->styleCombo)
+    {
+        /* Flat = 0, Rich = 1 — combo index matches material_rich. */
+        ui->styleCombo->setCurrentIndex(material_rich != 0 ? 1 : 0);
+    }
 }
 
 EffectColorPanel::~EffectColorPanel()
@@ -393,9 +393,17 @@ EffectColorPanel::~EffectColorPanel()
     delete ui;
 }
 
-QCheckBox* EffectColorPanel::rainbowModeCheck() const { return ui->rainbowModeCheck; }
+QComboBox* EffectColorPanel::sourceCombo() const { return ui->sourceCombo; }
+QComboBox* EffectColorPanel::styleCombo() const { return ui->styleCombo; }
+QPushButton* EffectColorPanel::resetLookButton() const { return ui->resetLookButton; }
+QVBoxLayout* EffectColorPanel::tintHostLayout() const { return ui->tintHostLayout; }
+QWidget* EffectColorPanel::colourBlockWidget() const { return ui->colourBlockWidget; }
+QLabel* EffectColorPanel::colourSectionCaption() const { return ui->colourSectionCaption; }
 QWidget* EffectColorPanel::colorButtonsWidget() const { return ui->colorButtonsWidget; }
 QHBoxLayout* EffectColorPanel::colorButtonsLayout() const { return ui->colorButtonsLayout; }
+QWidget* EffectColorPanel::huePaletteWidget() const { return ui->huePaletteWidget; }
+QHBoxLayout* EffectColorPanel::huePaletteLayout() const { return ui->huePaletteLayout; }
+QLabel* EffectColorPanel::huePaletteCaption() const { return ui->huePaletteCaption; }
 QWidget* EffectColorPanel::patternHostWidget() const { return ui->patternHostWidget; }
 QVBoxLayout* EffectColorPanel::patternHostLayout() const { return ui->patternHostLayout; }
 QPushButton* EffectColorPanel::addColorButton() const { return ui->addColorButton; }

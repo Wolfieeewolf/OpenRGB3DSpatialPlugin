@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TriggerRuntime.h"
 #include "ActionLibrary.h"
@@ -32,7 +32,7 @@ void TriggerRuntime::OnEvent(const std::string& source,
             StopMatching(source, event);
             return;
         }
-        for(auto it = plays_.begin(); it != plays_.end(); )
+        for(std::vector<ActivePlay>::iterator it = plays_.begin(); it != plays_.end(); )
         {
             if(it->source != source || it->event != event)
             {
@@ -163,6 +163,10 @@ void TriggerRuntime::ApplyPlays(bool force_hw)
         return a->pack.priority < b->pack.priority;
     });
 
+    /* One composite frame: packs blend in priority order instead of each clearing the
+       lights, and every controller is flushed once at the end. */
+    const bool force_all = force_hw;
+    Action::BeginCompositeFrame();
     for(ActivePlay* p : ordered)
     {
         Action::SetGpuAnimMs(p->player.ElapsedMs());
@@ -170,6 +174,7 @@ void TriggerRuntime::ApplyPlays(bool force_hw)
         Action::SetGpuAnimMs(-1);
         force_hw = false;
     }
+    Action::EndCompositeFrame(force_all);
 }
 
 bool TriggerRuntime::Tick(int dt_ms)
@@ -179,7 +184,7 @@ bool TriggerRuntime::Tick(int dt_ms)
         return false;
     }
 
-    for(auto it = plays_.begin(); it != plays_.end(); )
+    for(std::vector<ActivePlay>::iterator it = plays_.begin(); it != plays_.end(); )
     {
         if(!it->player.Tick(dt_ms, it->event_active))
         {

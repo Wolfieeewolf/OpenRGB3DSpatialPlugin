@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "VirtualReferencePoint3D.h"
 #include "TransformJson.h"
@@ -16,11 +16,6 @@ VirtualReferencePoint3D::VirtualReferencePoint3D(const std::string& name, Refere
 }
 
 VirtualReferencePoint3D::~VirtualReferencePoint3D() = default;
-
-int VirtualReferencePoint3D::GetIconType() const
-{
-    return (int)type;
-}
 
 const char* VirtualReferencePoint3D::GetTypeName(ReferencePointType type)
 {
@@ -109,9 +104,18 @@ std::unique_ptr<VirtualReferencePoint3D> VirtualReferencePoint3D::FromJson(const
     std::unique_ptr<VirtualReferencePoint3D> ref_point =
         std::make_unique<VirtualReferencePoint3D>(name, type, pos.x, pos.y, pos.z);
 
-    if(j.contains("id")) ref_point->id = j["id"];
-    if(j.contains("visible")) ref_point->visible = j["visible"];
-    if(j.contains("display_color")) ref_point->display_color = j["display_color"];
+    if(j.contains("id"))
+    {
+        ref_point->id = j["id"];
+    }
+    if(j.contains("visible"))
+    {
+        ref_point->visible = j["visible"];
+    }
+    if(j.contains("display_color"))
+    {
+        ref_point->display_color = j["display_color"];
+    }
 
     TransformJson::ReadVec3(j["transform"], "rotation",
                             ref_point->transform.rotation.x,

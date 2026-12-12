@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 package me.wolfi.openrgb;
 
 import com.google.gson.Gson;
@@ -21,14 +23,17 @@ public final class OpenRGBSenderConfig
 
     public boolean enabled = true;
     public String host = "127.0.0.1";
-    public int port = 9876;
-    public float blocksPerMeter = 4.0f;
-    /** Room Ambilight: sparse LED cubemap SHM frames (important texels only). */
+    /** OpenRGB's SDK server (OpenRGB's default port). */
+    public int port = 6742;
+    /** Minecraft's own scale: 1 block = 1 m (true 1:1 with the room). */
+    public float blocksPerMeter = 1.0f;
+    /** 2 = blocksPerMeter defaults to 1:1 (older files had 4, which squashed heights 4x).
+        3 = the mod talks to OpenRGB's SDK server (port 6742), not the old UDP port 9876. */
+    public int configVersion = 0;
+    /** Room Ambilight: LED colours from six game pictures, sent through OpenRGB's SDK server. */
     public boolean sendRoomSampleFrames = true;
-    /** Client ticks between telemetry batches (1 = 20 Hz at 20 tps; room samples always run every tick). */
+    /** Client ticks between vitals batches (1 = 20 Hz at 20 tps). Room Ambilight goes out per new game picture. */
     public int telemetryTickDivisor = 1;
-    /** Telemetry batches between room-sample frames (rarely raised; sparse payload stays small). */
-    public int roomSampleSendInterval = 1;
 
     public static OpenRGBSenderConfig get()
     {
@@ -45,9 +50,11 @@ public final class OpenRGBSenderConfig
         Path path = configPath();
         if(!Files.isRegularFile(path))
         {
+            configVersion = 3;
             clamp();
             return;
         }
+        boolean migrated = false;
         try(Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8))
         {
             OpenRGBSenderConfig loaded = GSON.fromJson(reader, OpenRGBSenderConfig.class);
@@ -57,12 +64,20 @@ public final class OpenRGBSenderConfig
                 host = loaded.host != null ? loaded.host : host;
                 port = loaded.port;
                 blocksPerMeter = loaded.blocksPerMeter;
+                if(loaded.configVersion < 2)
+                {
+                    /* Older default was 4 blocks per metre; the game's scale is 1 block = 1 m. */
+                    blocksPerMeter = 1.0f;
+                    migrated = true;
+                }
+                if(loaded.configVersion < 3 && port == 9876)
+                {
+                    port = 6742; /* the old UDP port: now OpenRGB's SDK server */
+                    migrated = true;
+                }
+                configVersion = 3;
                 sendRoomSampleFrames = loaded.sendRoomSampleFrames;
                 telemetryTickDivisor = loaded.telemetryTickDivisor > 0 ? loaded.telemetryTickDivisor : 1;
-                if(loaded.roomSampleSendInterval > 0)
-                {
-                    roomSampleSendInterval = loaded.roomSampleSendInterval;
-                }
             }
         }
         catch(IOException | RuntimeException e)
@@ -70,6 +85,10 @@ public final class OpenRGBSenderConfig
             LOGGER.warn("Failed to load OpenRGB sender config from {}: {}", path, e.toString());
         }
         clamp();
+        if(migrated)
+        {
+            save();
+        }
     }
 
     public void save()
@@ -88,7 +107,7 @@ public final class OpenRGBSenderConfig
         {
             LOGGER.warn("Failed to save OpenRGB sender config to {}: {}", path, e.toString());
         }
-        OpenRGBSenderMod.invalidateUdpTarget();
+        OpenRGBSenderMod.linkSettingsChanged();
     }
 
     public void clamp()
@@ -101,7 +120,6 @@ public final class OpenRGBSenderConfig
         port = Math.max(1, Math.min(65535, port));
         blocksPerMeter = Math.max(0.25f, Math.min(16.0f, blocksPerMeter));
         telemetryTickDivisor = Math.max(1, Math.min(20, telemetryTickDivisor));
-        roomSampleSendInterval = Math.max(1, Math.min(32, roomSampleSendInterval));
     }
 
     private static Path configPath()

@@ -1,8 +1,12 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MinecraftSubEffect3D.h"
 #include "MinecraftGame.h"
 #include "Game/GameTelemetryBridge.h"
+#include "GpuRoomGridOverlay.h"
+
+#include <algorithm>
+#include <chrono>
 
 MinecraftSubEffect3D::MinecraftSubEffect3D(std::uint32_t channels, const char* effect_title, QWidget* parent)
     : SpatialEffect3D(parent),
@@ -47,13 +51,32 @@ void MinecraftSubEffect3D::ApplyControlVisibility()
     MinecraftGame::ApplyFabricGameEffectChrome(this);
 }
 
+QString MinecraftSubEffect3D::CardStatusText(int& level) const
+{
+    const unsigned long long now_ms = (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const unsigned long long last_ms = std::max(GameTelemetryBridge::GetTelemetrySnapshot().last_event_ms,
+                                                GameTelemetryBridge::GetLiveRates().room_last_ms);
+    if(last_ms == 0)
+    {
+        level = 2;
+        return tr("Waiting for the mod");
+    }
+    if(now_ms > last_ms && now_ms - last_ms > 5000)
+    {
+        level = 2;
+        return tr("Mod quiet");
+    }
+    level = 1;
+    return tr("Mod linked");
+}
+
 void MinecraftSubEffect3D::SetupCustomUI(QWidget* parent)
 {
     QWidget* w = MinecraftGame::CreateEffectWidget(parent,
                                                    QString::fromUtf8(effect_title_),
                                                    mc_settings_,
                                                    channels_,
-                                                   this,
                                                    [this]() { emit ParametersChanged(); });
     AddWidgetToParent(w, parent);
 }
@@ -111,4 +134,22 @@ bool MinecraftSubEffect3D::IsPointOnActiveSurface(float, float, float, const Gri
 bool MinecraftSubEffect3D::RequiresWorldSpaceCoordinates() const
 {
     return false;
+}
+
+bool MinecraftSubEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
+                                                          const GridContext3D& grid,
+                                                          float /*time_sec*/)
+{
+    if(!OverlayLayerAbiOk(out))
+    {
+        return false; /* caller built against another layout — skip, never overwrite */
+    }
+    out = GpuRoomGridOverlayLayer{};
+    out.kind = GpuRoomGridOverlayLayer::KindMinecraft;
+    FillOverlayVolumeFrame(out, grid);
+    out.sample_room = false;
+    const Vector3D origin = GetEffectOriginGrid(grid);
+    const GameTelemetryBridge::TelemetrySnapshot& t =
+        MinecraftGame::PrepareRenderFrame(grid, mc_settings_, channels_, origin.x, origin.y, origin.z);
+    return MinecraftGame::FillOverlayLayer(out, t, grid, mc_settings_, channels_, origin.x, origin.y, origin.z);
 }

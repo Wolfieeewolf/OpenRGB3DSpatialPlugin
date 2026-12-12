@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialStripFieldAssist.h"
 
@@ -34,4 +34,9 @@ float SpatialStripFieldAssist::sampleKernelSigned(float s01) const
         return 0.0f;
     }
     return engine_->sampleKernelSigned(s01);
+}
+
+bool SpatialStripFieldAssist::copyStrip01(float* out, int n) const
+{
+    return isAvailable() && engine_->copyStrip01(out, n);
 }

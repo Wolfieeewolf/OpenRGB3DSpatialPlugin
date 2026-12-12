@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialLightingEngine.h"
 
@@ -24,33 +24,31 @@
 namespace SpatialLighting
 {
 
-namespace
-{
 
-constexpr float kRayEpsilon = 1e-4f;
-constexpr float kMinSegBiasFrac = 0.02f;
+static constexpr float kRayEpsilon = 1e-4f;
+static constexpr float kMinSegBiasFrac = 0.02f;
 
-Vec3 Add(Vec3 a, Vec3 b)
+static Vec3 Add(Vec3 a, Vec3 b)
 {
     return {a.x + b.x, a.y + b.y, a.z + b.z};
 }
 
-Vec3 Sub(Vec3 a, Vec3 b)
+static Vec3 Sub(Vec3 a, Vec3 b)
 {
     return {a.x - b.x, a.y - b.y, a.z - b.z};
 }
 
-Vec3 Scale(Vec3 v, float s)
+static Vec3 Scale(Vec3 v, float s)
 {
     return {v.x * s, v.y * s, v.z * s};
 }
 
-float Len(Vec3 v)
+static float Len(Vec3 v)
 {
     return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
 }
 
-Vec3 Normalize(Vec3 v)
+static Vec3 Normalize(Vec3 v)
 {
     const float l = Len(v);
     if(l < 1e-8f)
@@ -61,12 +59,12 @@ Vec3 Normalize(Vec3 v)
     return {v.x * inv, v.y * inv, v.z * inv};
 }
 
-float Dot(Vec3 a, Vec3 b)
+static float Dot(Vec3 a, Vec3 b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-float Clamp01(float x)
+static float Clamp01(float x)
 {
     return std::max(0.0f, std::min(1.0f, x));
 }
@@ -78,12 +76,30 @@ static Vec3 ToVec3(const Vector3D& v)
 
 static void ExpandAabbFromPoint(OccluderAabb& box, Vec3 p)
 {
-    if(p.x < box.min.x) box.min.x = p.x;
-    if(p.y < box.min.y) box.min.y = p.y;
-    if(p.z < box.min.z) box.min.z = p.z;
-    if(p.x > box.max.x) box.max.x = p.x;
-    if(p.y > box.max.y) box.max.y = p.y;
-    if(p.z > box.max.z) box.max.z = p.z;
+    if(p.x < box.min.x)
+    {
+        box.min.x = p.x;
+    }
+    if(p.y < box.min.y)
+    {
+        box.min.y = p.y;
+    }
+    if(p.z < box.min.z)
+    {
+        box.min.z = p.z;
+    }
+    if(p.x > box.max.x)
+    {
+        box.max.x = p.x;
+    }
+    if(p.y > box.max.y)
+    {
+        box.max.y = p.y;
+    }
+    if(p.z > box.max.z)
+    {
+        box.max.z = p.z;
+    }
 }
 
 static bool SegmentHitsAabb(Vec3 origin, Vec3 dir, float t_min, float t_max, const OccluderAabb& box)
@@ -174,10 +190,11 @@ static bool SegmentHitsOccluderSet(Vec3 a,
                                    int skip_controller,
                                    const OccluderSpatialIndex* aabb_index,
                                    const std::vector<BlockerGridOccluder>* blocker_grids,
-                                   const RoomBlockerField* room_blocker_field)
+                                   const RoomBlockerField* room_blocker_field,
+                                   bool include_blocker_cells = true)
 {
     const RoomBlockerField* merged_field = room_blocker_field;
-    if(!merged_field || !merged_field->IsValid())
+    if(include_blocker_cells && (!merged_field || !merged_field->IsValid()))
     {
         SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
         if(provider && provider->frameRoomBlockerField().IsValid())
@@ -185,7 +202,11 @@ static bool SegmentHitsOccluderSet(Vec3 a,
             merged_field = &provider->frameRoomBlockerField();
         }
     }
-    if(merged_field && merged_field->IsValid())
+    if(!include_blocker_cells)
+    {
+        /* caller tests custom-controller blocker cells itself */
+    }
+    else if(merged_field && merged_field->IsValid())
     {
         if(SegmentHitsRoomBlockerField(a.x,
                                        a.y,
@@ -288,7 +309,8 @@ static float ComputeAmbientOcclusion(Vec3 led,
                                      float probe_span,
                                      const OccluderSpatialIndex* aabb_index,
                                      const std::vector<BlockerGridOccluder>* blocker_grids,
-                                     const RoomBlockerField* room_blocker_field)
+                                     const RoomBlockerField* room_blocker_field,
+                                     int skip_controller)
 {
     static const Vec3 kDirs[6] = {
         {1.0f, 0.0f, 0.0f},  {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
@@ -305,7 +327,7 @@ static float ComputeAmbientOcclusion(Vec3 led,
                                   aabbs,
                                   quads,
                                   -1,
-                                  SpatialLightingSceneProvider::instance()->shadingControllerIndex(),
+                                  skip_controller,
                                   aabb_index,
                                   blocker_grids,
                                   room_blocker_field))
@@ -326,21 +348,22 @@ static const OccluderSpatialIndex* ResolveAabbSpatialIndex(const std::vector<Occ
     return nullptr;
 }
 
-} // namespace
 
-float ComputeRoomAmbientShadeFactor(float room_x,
-                                    float room_y,
-                                    float room_z,
-                                    float room_center_x,
-                                    float room_center_y,
-                                    float room_center_z,
-                                    const std::vector<OccluderAabb>& aabbs,
-                                    const std::vector<OccluderQuad>& quads,
-                                    const std::vector<BlockerGridOccluder>& blocker_grids,
-                                    float ao_strength_norm,
-                                    float probe_span,
-                                    const OccluderSpatialIndex* aabb_index,
-                                    const RoomBlockerField* room_blocker_field)
+float ComputeRoomAmbientShadeFactorSkip(float room_x,
+                                        float room_y,
+                                        float room_z,
+                                        float room_center_x,
+                                        float room_center_y,
+                                        float room_center_z,
+                                        const std::vector<OccluderAabb>& aabbs,
+                                        const std::vector<OccluderQuad>& quads,
+                                        const std::vector<BlockerGridOccluder>& blocker_grids,
+                                        float ao_strength_norm,
+                                        float probe_span,
+                                        const OccluderSpatialIndex* aabb_index,
+                                        const RoomBlockerField* room_blocker_field,
+                                        int skip_controller,
+                                        bool centre_shade_follows_strength)
 {
     if(aabbs.empty() && quads.empty() && blocker_grids.empty() &&
        (!room_blocker_field || !room_blocker_field->IsValid()))
@@ -361,23 +384,18 @@ float ComputeRoomAmbientShadeFactor(float room_x,
     float shade_factor = 1.0f;
     const Vec3 led = {room_x, room_y, room_z};
     const Vec3 center = {room_center_x, room_center_y, room_center_z};
-    if(SegmentHitsOccluderSet(led,
-                             center,
-                             aabbs,
-                             quads,
-                             -1,
-                             SpatialLightingSceneProvider::instance()->shadingControllerIndex(),
-                             index,
-                             grids,
-                             merged_field))
+    if(SegmentHitsOccluderSet(led, center, aabbs, quads, -1, skip_controller, index, grids, merged_field))
     {
-        shade_factor *= 0.18f;
+        shade_factor *= centre_shade_follows_strength
+                            ? 1.0f - std::clamp(ao_strength_norm, 0.0f, 1.0f) * (1.0f - 0.18f)
+                            : 0.18f;
     }
 
-    float effective_ao = ao_strength_norm;
+    const float effective_ao = ao_strength_norm;
     if(effective_ao > 0.01f)
     {
-        const float openness = ComputeAmbientOcclusion(led, aabbs, quads, probe_span, index, grids, merged_field);
+        const float openness =
+            ComputeAmbientOcclusion(led, aabbs, quads, probe_span, index, grids, merged_field, skip_controller);
         shade_factor *= 1.0f - effective_ao * (1.0f - openness);
     }
 
@@ -395,11 +413,6 @@ void BuildOccluderAabbSpatialIndex(const std::vector<OccluderAabb>& aabbs,
                     grid.max_x,
                     grid.max_y,
                     grid.max_z);
-}
-
-Vec3 GridToVec3(float x, float y, float z)
-{
-    return {x, y, z};
 }
 
 static void PushQuad(std::vector<OccluderQuad>& out, Vec3 c0, Vec3 c1, Vec3 c2, Vec3 c3)
@@ -812,7 +825,8 @@ RGBColor ShadeLed(const RoomScene& scene, float led_x, float led_y, float led_z)
                                      scene.shade.ao_probe_span,
                                      scene.occluder_aabb_index,
                                      scene.blocker_grids.empty() ? nullptr : &scene.blocker_grids,
-                                     scene.room_blocker_field.IsValid() ? &scene.room_blocker_field : nullptr);
+                                     scene.room_blocker_field.IsValid() ? &scene.room_blocker_field : nullptr,
+                                     SpatialLightingSceneProvider::instance()->shadingControllerIndex());
         ao = 1.0f - scene.shade.ao_strength * (1.0f - ao);
     }
 
@@ -842,18 +856,20 @@ RGBColor ShadeLed(const RoomScene& scene, float led_x, float led_y, float led_z)
                       (int)(Clamp01(sum_b) * 255.0f + 0.5f));
 }
 
-bool SegmentIsOccluded(float ax,
-                       float ay,
-                       float az,
-                       float bx,
-                       float by,
-                       float bz,
-                       const std::vector<OccluderAabb>& aabbs,
-                       const std::vector<OccluderQuad>& quads,
-                       const std::vector<BlockerGridOccluder>& blocker_grids,
-                       const RoomBlockerField* room_blocker_field,
-                       const OccluderSpatialIndex* aabb_index,
-                       int skip_controller)
+bool SegmentIsOccludedSkip2(float ax,
+                            float ay,
+                            float az,
+                            float bx,
+                            float by,
+                            float bz,
+                            const std::vector<OccluderAabb>& aabbs,
+                            const std::vector<OccluderQuad>& quads,
+                            const std::vector<BlockerGridOccluder>& blocker_grids,
+                            const RoomBlockerField* room_blocker_field,
+                            const OccluderSpatialIndex* aabb_index,
+                            int skip_controller_a,
+                            int skip_controller_b,
+                            bool exact_blocker_cells)
 {
     const OccluderSpatialIndex* index = aabb_index;
     if(!index)
@@ -861,15 +877,34 @@ bool SegmentIsOccluded(float ax,
         index = ResolveAabbSpatialIndex(aabbs);
     }
     const std::vector<BlockerGridOccluder>* grids = blocker_grids.empty() ? nullptr : &blocker_grids;
+    if(!exact_blocker_cells)
+    {
+        return SegmentHitsOccluderSet({ax, ay, az},
+                                      {bx, by, bz},
+                                      aabbs,
+                                      quads,
+                                      skip_controller_a,
+                                      skip_controller_b,
+                                      index,
+                                      grids,
+                                      room_blocker_field);
+    }
+    /* Custom-controller blocker cells walked exactly in each controller's own grid (rotation
+       and cell sizes included) instead of the coarse room field. */
+    if(SegmentHitsBlockerGridsExact(ax, ay, az, bx, by, bz, blocker_grids, skip_controller_a, skip_controller_b))
+    {
+        return true;
+    }
     return SegmentHitsOccluderSet({ax, ay, az},
                                   {bx, by, bz},
                                   aabbs,
                                   quads,
-                                  -1,
-                                  skip_controller,
+                                  skip_controller_a,
+                                  skip_controller_b,
                                   index,
                                   grids,
-                                  room_blocker_field);
+                                  room_blocker_field,
+                                  false);
 }
 
 } // namespace SpatialLighting

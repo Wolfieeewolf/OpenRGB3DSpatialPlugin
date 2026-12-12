@@ -20,10 +20,10 @@ apt-get install -y -qq \
   build-essential \
   libusb-1.0-0-dev \
   libhidapi-dev \
+  libpipewire-0.3-dev \
   libgl1-mesa-dev \
   libglu1-mesa-dev \
-  dpkg-dev \
-  fakeroot \
+  patchelf \
   python3 \
   python3-pip \
   python3-venv

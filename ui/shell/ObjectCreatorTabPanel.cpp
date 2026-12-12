@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ObjectCreatorTabPanel.h"
 
@@ -8,12 +8,17 @@
 #include "EffectInfoLabel.h"
 #include "TriggersPanel.h"
 #include "OpenRGB3DSpatialTab.h"
+#include "PluginCard.h"
+#include "PluginCardSection.h"
+#include "PluginInlineEditor.h"
+#include "PluginWrapTabBar.h"
 #include "PluginUiUtils.h"
 #include "ZonesPanel.h"
 #include "ui_ObjectCreatorTabPanel.h"
 
 #include <QComboBox>
 #include <QFont>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -22,13 +27,115 @@
 #include <QVBoxLayout>
 #include <Qt>
 
+namespace
+{
+/* Puts a page's list, help and buttons into one tile named after the page (Documentation/UI-Cards.md).
+   The page's trailing spacer goes; a stretch below the tile replaces it. */
+void TilePage(QWidget* page, const QString& title)
+{
+    QBoxLayout* layout = page ? qobject_cast<QBoxLayout*>(page->layout()) : nullptr;
+    if(!layout)
+    {
+        return;
+    }
+    PluginCardSection* tile = new PluginCardSection(title, page);
+    while(layout->count() > 0)
+    {
+        const int stretch = layout->stretch(0);
+        QLayoutItem* item = layout->takeAt(0);
+        if(item->spacerItem())
+        {
+            delete item;
+        }
+        else if(QWidget* w = item->widget())
+        {
+            tile->body()->addWidget(w, stretch);
+            delete item;
+        }
+        else if(QLayout* sub = item->layout())
+        {
+            sub->setParent(nullptr);
+            tile->body()->addLayout(sub, stretch);
+        }
+    }
+    layout->addWidget(tile);
+    layout->addStretch(1);
+}
+}
+
 ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::ObjectCreatorTabPanel)
 {
     ui->setupUi(this);
     buildScenePropsPage();
-    ui->contentStack->setCurrentWidget(ui->emptyPage);
+    TilePage(ui->customPage, tr("Controller layouts"));
+    TilePage(ui->referencePage, tr("Reference points"));
+    TilePage(ui->displayPage, tr("Display planes"));
+    TilePage(scene_props_page_, tr("Scene props"));
+    TilePage(ui->zonePage, tr("Zones"));
+    TilePage(ui->actionsPage, tr("Actions"));
+    TilePage(ui->triggersPage, tr("Triggers"));
+    for(QWidget* panel : {static_cast<QWidget*>(ui->zonesPanel), static_cast<QWidget*>(ui->actionsPanel),
+                          static_cast<QWidget*>(ui->triggersPanel)})
+    {
+        if(panel && panel->layout())
+        {
+            panel->layout()->setContentsMargins(0, 0, 0, 0);
+            /* Like TilePage: spacers go, or they take the card's spare height as a gap under the buttons. */
+            QLayout* layout = panel->layout();
+            for(int i = layout->count() - 1; i >= 0; --i)
+            {
+                if(layout->itemAt(i)->spacerItem())
+                {
+                    delete layout->takeAt(i);
+                }
+            }
+        }
+        /* The tile already names the page: no second "Zones" / "Triggers" heading inside it. */
+        if(QGroupBox* box = qobject_cast<QGroupBox*>(panel))
+        {
+            box->setTitle(QString());
+            box->setFlat(true);
+            PluginCardSection::HideGroupBoxFrame(box);
+        }
+    }
+
+    /* One card: a tab per object type over its page, the status line under it. */
+    PluginCard* card = new PluginCard(this);
+    card->setTitle(tr("Object Creator"));
+    tab_bar_ = new PluginWrapTabBar(card);
+    const struct
+    {
+        const char* label;
+        const char* tip;
+        int         type;
+    } tabs[] = {{QT_TR_NOOP("Layouts"), QT_TR_NOOP("Custom controller layouts"), ObjectTypeCustomController},
+                {QT_TR_NOOP("Points"), QT_TR_NOOP("Reference points"), ObjectTypeReferencePoint},
+                {QT_TR_NOOP("Displays"), QT_TR_NOOP("Display planes (screens)"), ObjectTypeDisplayPlane},
+                {QT_TR_NOOP("Props"), QT_TR_NOOP("Scene props"), ObjectTypeSceneProp},
+                {QT_TR_NOOP("Zones"), QT_TR_NOOP("Zones"), ObjectTypeZone},
+                {QT_TR_NOOP("Actions"), QT_TR_NOOP("Trigger actions"), ObjectTypeActions},
+                {QT_TR_NOOP("Triggers"), QT_TR_NOOP("Triggers"), ObjectTypeTriggers}};
+    for(const auto& tab : tabs)
+    {
+        const int i = tab_bar_->addTab(tr(tab.label));
+        tab_bar_->setTabData(i, tab.type);
+        tab_bar_->setTabToolTip(i, tr(tab.tip));
+    }
+    ui->mainLayout->removeWidget(ui->statusLabel);
+    ui->mainLayout->removeWidget(ui->contentStack);
+    card->body()->addWidget(tab_bar_);
+    card->body()->addWidget(ui->contentStack);
+    card->body()->addWidget(ui->statusLabel);
+    ui->mainLayout->addWidget(card);
+
+    /* Edit forms open in a second card under it, not as pop-ups. */
+    inline_editor_ = new PluginInlineEditor(this);
+    ui->mainLayout->addWidget(inline_editor_);
+    ui->mainLayout->addStretch(1);
+    ui->contentStack->setCurrentWidget(ui->customPage);
+    PluginUiFitStackToCurrent(ui->contentStack);
     applyVisualStyles();
 }
 
@@ -39,21 +146,6 @@ ObjectCreatorTabPanel::~ObjectCreatorTabPanel()
 
 void ObjectCreatorTabPanel::applyVisualStyles()
 {
-    QFont bold = ui->objectTypeLabel->font();
-    bold.setBold(true);
-    ui->objectTypeLabel->setFont(bold);
-
-    ui->customListLabel->setFont(bold);
-    ui->refListLabel->setFont(bold);
-    ui->displayListLabel->setFont(bold);
-
-    ui->emptyHelpLabel->setText(QStringLiteral(
-        "Choose Custom Controller, Reference Point, Display Plane, Zone, Actions, Triggers, or Scene Prop above."));
-    PluginUiApplyMutedSecondaryLabel(ui->emptyHelpLabel->label());
-    QFont empty_font = ui->emptyHelpLabel->label()->font();
-    empty_font.setItalic(true);
-    ui->emptyHelpLabel->label()->setFont(empty_font);
-
     PluginUiApplyMutedSecondaryLabel(ui->customSubtitleLabel->label());
     PluginUiApplyItalicSecondaryLabel(ui->customControllersEmptyLabel->label());
     ui->customControllersEmptyLabel->label()->setAlignment(Qt::AlignHCenter);
@@ -65,7 +157,6 @@ void ObjectCreatorTabPanel::applyVisualStyles()
     PluginUiApplyMutedSecondaryLabel(ui->displaySubtitleLabel->label());
     PluginUiApplyItalicSecondaryLabel(ui->displayPlanesEmptyLabel->label());
     ui->displayPlanesEmptyLabel->label()->setAlignment(Qt::AlignHCenter);
-    PluginUiApplyMutedSecondaryLabel(ui->refHelpLabel->label());
 
     if(scene_props_empty_label_)
     {
@@ -98,7 +189,8 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->displayCaptureCombo->setToolTip(DisplayPlaneCaptureUi::ComboToolTip());
     ui->displayCaptureRefreshButton->setToolTip(DisplayPlaneCaptureUi::RefreshToolTip());
     ui->displaySubtitleLabel->setText(DisplayPlaneCaptureUi::ObjectCreatorSubtitle());
-    ApplyRightAlignedCaption(ui->displayCaptureCaption, 120);
+    /* Caption and picker on one line, Refresh full width under them. */
+    ui->displayCaptureCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     connect(ui->customControllersList, &QListWidget::currentRowChanged, tab,
             &OpenRGB3DSpatialTab::customControllerSelectionChanged);
@@ -106,6 +198,11 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
             &OpenRGB3DSpatialTab::createCustomControllerClicked);
     connect(ui->importCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::importCustomControllerClicked);
+    ui->fromDeviceCustomControllerButton->setToolTip(
+        tr("No layout for your device? Save its info to send in, so a preset can be made. "
+           "Devices that report their own LED positions can build a layout straight away."));
+    connect(ui->fromDeviceCustomControllerButton, &QPushButton::clicked, tab,
+            &OpenRGB3DSpatialTab::deviceInfoClicked);
     connect(ui->exportCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::exportCustomControllerClicked);
     connect(ui->editCustomControllerButton, &QPushButton::clicked, tab,
@@ -192,10 +289,8 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
             tr("Delete selected scene prop."));
     }
 
-    connect(ui->objectTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &ObjectCreatorTabPanel::onObjectTypeChanged);
-
-    ui->objectTypeCombo->setCurrentIndex(ObjectTypeSelect);
+    tab_bar_->onCurrentChanged([this](int i) { onObjectTypeChanged(tab_bar_->tabData(i).toInt()); });
+    onObjectTypeChanged(tab_bar_->tabData(tab_bar_->currentIndex()).toInt());
 }
 
 void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
@@ -205,6 +300,7 @@ void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
         return;
     }
 
+    inline_editor_->cancel();
     switch(index)
     {
         case ObjectTypeCustomController:
@@ -235,22 +331,27 @@ void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
         case ObjectTypeTriggers:
             ui->contentStack->setCurrentWidget(ui->triggersPage);
             break;
-        case ObjectTypeSelect:
         default:
-            ui->contentStack->setCurrentWidget(ui->emptyPage);
             break;
     }
 }
 
 void ObjectCreatorTabPanel::setObjectTypeIndex(int index)
 {
-    if(ui->objectTypeCombo->currentIndex() != index)
+    for(int i = 0; i < tab_bar_->count(); ++i)
     {
-        ui->objectTypeCombo->setCurrentIndex(index);
-    }
-    else
-    {
-        onObjectTypeChanged(index);
+        if(tab_bar_->tabData(i).toInt() == index)
+        {
+            if(tab_bar_->currentIndex() != i)
+            {
+                tab_bar_->setCurrentIndex(i);   /* currentChanged shows the page */
+            }
+            else
+            {
+                onObjectTypeChanged(index);
+            }
+            return;
+        }
     }
 }
 
@@ -300,24 +401,17 @@ void ObjectCreatorTabPanel::onReferencePointListRowChanged(int list_row)
 
 void ObjectCreatorTabPanel::buildScenePropsPage()
 {
-    ui->objectTypeCombo->addItem(tr("Scene Prop"));
 
     scene_props_page_ = new QWidget(ui->contentStack);
-    auto* layout = new QVBoxLayout(scene_props_page_);
+    QVBoxLayout* layout = new QVBoxLayout(scene_props_page_);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
-    auto* title = new QLabel(tr("Scene Props:"), scene_props_page_);
-    QFont bold = title->font();
-    bold.setBold(true);
-    title->setFont(bold);
-    layout->addWidget(title);
-
-    auto* subtitle = new EffectInfoLabel(scene_props_page_);
+    EffectInfoLabel* subtitle = new EffectInfoLabel(scene_props_page_);
     subtitle->setText(tr(
         "Non-RGB meshes and shapes for the room (decor / blockers). "
         "Create one here, then add it to the 3D view from Available Controllers. "
-        "Use Edit for mesh, colours, and faces; the Scene object panel positions it with the gizmo."));
+        "Place it with the gizmo; Edit changes mesh, colours and faces."));
     PluginUiApplyMutedSecondaryLabel(subtitle->label());
     layout->addWidget(subtitle);
 
@@ -327,22 +421,15 @@ void ObjectCreatorTabPanel::buildScenePropsPage()
 
     scene_props_empty_label_ = new EffectInfoLabel(scene_props_page_);
     scene_props_empty_label_->setText(
-        tr("No scene props yet. Click Create New Scene Prop to create one."));
+        tr("No scene props yet. Press New scene prop to add one."));
     scene_props_empty_label_->label()->setWordWrap(true);
     layout->addWidget(scene_props_empty_label_);
 
-    auto* help = new EffectInfoLabel(scene_props_page_);
-    help->setText(tr(
-        "Select a scene prop in the 3D view or list to position it with the Scene object tab and gizmo. "
-        "Edit opens mesh / colour / face settings."));
-    PluginUiApplyMutedSecondaryLabel(help->label());
-    layout->addWidget(help);
-
-    create_scene_prop_button_ = new QPushButton(tr("Create New Scene Prop"), scene_props_page_);
+    create_scene_prop_button_ = new QPushButton(tr("New scene prop"), scene_props_page_);
     layout->addWidget(create_scene_prop_button_);
 
-    auto* row = new QWidget(scene_props_page_);
-    auto* row_layout = new QHBoxLayout(row);
+    QWidget* row = new QWidget(scene_props_page_);
+    QHBoxLayout* row_layout = new QHBoxLayout(row);
     row_layout->setContentsMargins(0, 0, 0, 0);
     edit_scene_prop_button_ = new QPushButton(tr("Edit"), row);
     remove_scene_prop_button_ = new QPushButton(tr("Delete"), row);

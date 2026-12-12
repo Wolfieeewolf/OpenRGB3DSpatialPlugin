@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "Action.h"
@@ -16,7 +16,7 @@
 #include <QStringList>
 #include <QVariant>
 
-/** Action Editor Tools catalog (`action-editor/toolbox/<section>/*.fx`). */
+/** Action Editor Tools catalog (`action-editor/toolbox/<section>/<name>.fx`). */
 namespace ActionCatalog
 {
 
@@ -128,11 +128,26 @@ inline QStringList SectionOrder(const QList<Entry>& entries)
 inline QString SectionLabel(const QString& section)
 {
     const QString key = section.trimmed().toLower();
-    if(key == QStringLiteral("basic")) return QStringLiteral("Basic");
-    if(key == QStringLiteral("pixel")) return QStringLiteral("Pixel");
-    if(key == QStringLiteral("volume")) return QStringLiteral("Volume");
-    if(key == QStringLiteral("media")) return QStringLiteral("Media");
-    if(section.trimmed().isEmpty()) return QStringLiteral("Effects");
+    if(key == QStringLiteral("basic"))
+    {
+        return QStringLiteral("Basic");
+    }
+    if(key == QStringLiteral("pixel"))
+    {
+        return QStringLiteral("Pixel");
+    }
+    if(key == QStringLiteral("volume"))
+    {
+        return QStringLiteral("Volume");
+    }
+    if(key == QStringLiteral("media"))
+    {
+        return QStringLiteral("Media");
+    }
+    if(section.trimmed().isEmpty())
+    {
+        return QStringLiteral("Effects");
+    }
     return section.trimmed();
 }
 
@@ -303,10 +318,22 @@ inline QRectF IconBox(const QRect& r, float x, float y, float w, float h)
 
 inline QColor IconInk(const QString& name, const QColor& ink)
 {
-    if(name == QStringLiteral("hot")) return ink.lighter(145);
-    if(name == QStringLiteral("dim")) return ink.darker(165);
-    if(name == QStringLiteral("none")) return QColor(0, 0, 0, 0);
-    if(name == QStringLiteral("dark")) return QColor(24, 24, 28);
+    if(name == QStringLiteral("hot"))
+    {
+        return ink.lighter(145);
+    }
+    if(name == QStringLiteral("dim"))
+    {
+        return ink.darker(165);
+    }
+    if(name == QStringLiteral("none"))
+    {
+        return QColor(0, 0, 0, 0);
+    }
+    if(name == QStringLiteral("dark"))
+    {
+        return QColor(24, 24, 28);
+    }
     return ink;
 }
 
@@ -439,7 +466,7 @@ inline QIcon MakeEffectIcon(const Entry& e, int size = 22)
 
 inline QMimeData* MakeEffectMime(const QString& effect_id)
 {
-    auto* mime = new QMimeData();
+    QMimeData* mime = new QMimeData();
     mime->setData(QString::fromUtf8(kEffectMimeType), effect_id.toUtf8());
     mime->setText(effect_id);
     return mime;
@@ -456,7 +483,7 @@ inline QString EffectIdFromMime(const QMimeData* mime)
 
 inline QMimeData* MakeColorMime(RGBColor color)
 {
-    auto* mime = new QMimeData();
+    QMimeData* mime = new QMimeData();
     const int r = RGBGetRValue(color);
     const int g = RGBGetGValue(color);
     const int b = RGBGetBValue(color);
@@ -498,7 +525,7 @@ inline bool ColorFromMime(const QMimeData* mime, RGBColor* out)
 
 inline QMimeData* MakeGradientPresetMime(const QString& preset_id)
 {
-    auto* mime = new QMimeData();
+    QMimeData* mime = new QMimeData();
     mime->setData(QString::fromUtf8(kGradientPresetMimeType), preset_id.toUtf8());
     mime->setText(preset_id);
     return mime;
@@ -516,7 +543,7 @@ inline bool GradientPresetFromMime(const QMimeData* mime, QString* out)
 
 inline QMimeData* MakeCurvePresetMime(const QString& preset_id)
 {
-    auto* mime = new QMimeData();
+    QMimeData* mime = new QMimeData();
     mime->setData(QString::fromUtf8(kCurvePresetMimeType), preset_id.toUtf8());
     mime->setText(preset_id);
     return mime;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "RGBController.h"
@@ -9,7 +9,9 @@ inline RGBColor EffectHsv01ToBgr(float h, float s, float v)
 {
     h = std::fmod(h, 1.0f);
     if(h < 0.0f)
+    {
         h += 1.0f;
+    }
     s = std::clamp(s, 0.0f, 1.0f);
     v = std::clamp(v, 0.0f, 1.0f);
 
@@ -34,5 +36,5 @@ inline RGBColor EffectHsv01ToBgr(float h, float s, float v)
     const int ri = std::min(255, std::max(0, (int)std::lround(r * 255.0f)));
     const int gi = std::min(255, std::max(0, (int)std::lround(g * 255.0f)));
     const int bi = std::min(255, std::max(0, (int)std::lround(b * 255.0f)));
-    return (RGBColor)((bi << 16) | (gi << 8) | ri);
+    return ToRGBColor(ri, gi, bi);
 }

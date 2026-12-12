@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
 #include "SceneObjectEditHostPanel.h"
@@ -89,6 +89,12 @@ void OpenRGB3DSpatialTab::UpdateAvailableControllersList()
 
     for(unsigned int i = 0; i < controllers.size(); i++)
     {
+        /* Hidden in OpenRGB: OpenRGB leaves it out of its device list, so does the plugin
+           (devices already placed keep working, as OpenRGB keeps controlling them). */
+        if(!controllers[i] || controllers[i]->GetHidden())
+        {
+            continue;
+        }
         const int unassigned_zones = GetUnassignedZoneCount(controllers[i]);
         const int unassigned_leds  = GetUnassignedLEDCount(controllers[i]);
 
@@ -96,7 +102,11 @@ void OpenRGB3DSpatialTab::UpdateAvailableControllersList()
         {
             const QString title = ControllerDisplay::FormatRgbControllerTitle(controllers[i]);
             const QString subtitle =
-                QString("[%1 zones, %2 LEDs available]").arg(unassigned_zones).arg(unassigned_leds);
+                QString("%1 %2 · %3 %4 free")
+                    .arg(unassigned_zones)
+                    .arg(unassigned_zones == 1 ? QStringLiteral("zone") : QStringLiteral("zones"))
+                    .arg(unassigned_leds)
+                    .arg(unassigned_leds == 1 ? QStringLiteral("LED") : QStringLiteral("LEDs"));
             available_controllers_.append(title, qMakePair(static_cast<int>(i), -1), subtitle);
         }
     }
@@ -123,7 +133,7 @@ void OpenRGB3DSpatialTab::UpdateAvailableControllersList()
 
         const QString title = QString("[Custom] ") + QString::fromStdString(virtual_ctrl->GetName());
         const QString subtitle =
-            undetected ? QStringLiteral("[devices not detected]") : QString();
+            undetected ? QStringLiteral("Devices not detected") : QString();
         available_controllers_.append(title, qMakePair(-1, static_cast<int>(i)), subtitle);
     }
 
@@ -276,22 +286,6 @@ void OpenRGB3DSpatialTab::LoadDefaultLedSpacingFromSettings()
     }
 }
 
-void OpenRGB3DSpatialTab::SaveDefaultLedSpacingToSettings()
-{
-    try
-    {
-        nlohmann::json settings = GetPluginSettings();
-        settings["LEDSpacing"]["X"] = default_led_spacing_x_;
-        settings["LEDSpacing"]["Y"] = default_led_spacing_y_;
-        settings["LEDSpacing"]["Z"] = default_led_spacing_z_;
-        SetPluginSettings(settings);
-    }
-    catch(const std::exception& e)
-    {
-        LOG_WARNING("[OpenRGB3DSpatialPlugin] Failed to save LED spacing settings: %s", e.what());
-    }
-}
-
 void OpenRGB3DSpatialTab::GetSuggestedSpacingForAvailableRgb(int controller_index,
                                                            float& x_mm,
                                                            float& y_mm,
@@ -367,6 +361,31 @@ bool OpenRGB3DSpatialTab::GetTransformLedSpacing(int transform_index, float& x_m
     return true;
 }
 
+float OpenRGB3DSpatialTab::GetTransformLightOutputLm(int transform_index) const
+{
+    if(transform_index < 0 || transform_index >= (int)controller_transforms.size()
+       || !controller_transforms[(size_t)transform_index])
+    {
+        return 0.0f;
+    }
+    return controller_transforms[(size_t)transform_index]->light_output_lm;
+}
+
+void OpenRGB3DSpatialTab::SetTransformLightOutputLm(int transform_index, float lm)
+{
+    if(transform_index < 0 || transform_index >= (int)controller_transforms.size()
+       || !controller_transforms[(size_t)transform_index])
+    {
+        return;
+    }
+    controller_transforms[(size_t)transform_index]->light_output_lm = std::max(0.0f, lm);
+    SetLayoutDirty();
+    if(viewport)
+    {
+        viewport->update();
+    }
+}
+
 void OpenRGB3DSpatialTab::ApplyLedSpacingToTransform(int transform_index, float x_mm, float y_mm, float z_mm)
 {
     if(transform_index < 0 || transform_index >= (int)controller_transforms.size())
@@ -440,9 +459,18 @@ void OpenRGB3DSpatialTab::UpdateCustomControllersList()
 void OpenRGB3DSpatialTab::customControllerSelectionChanged(int row)
 {
     const bool has_selection = (row >= 0);
-    if(editCustomControllerButton())   editCustomControllerButton()->setEnabled(has_selection);
-    if(exportCustomControllerButton()) exportCustomControllerButton()->setEnabled(has_selection);
-    if(deleteCustomControllerButton()) deleteCustomControllerButton()->setEnabled(has_selection);
+    if(editCustomControllerButton())
+    {
+        editCustomControllerButton()->setEnabled(has_selection);
+    }
+    if(exportCustomControllerButton())
+    {
+        exportCustomControllerButton()->setEnabled(has_selection);
+    }
+    if(deleteCustomControllerButton())
+    {
+        deleteCustomControllerButton()->setEnabled(has_selection);
+    }
 }
 
 int OpenRGB3DSpatialTab::FindAvailableControllerRow(int type_code, int object_index) const
@@ -554,14 +582,20 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
                     displayPlanesList()->clearSelection();
                 }
                 current_display_plane_index = -1;
-                if(viewport) viewport->SelectDisplayPlane(-1);
+                if(viewport)
+                {
+                    viewport->SelectDisplayPlane(-1);
+                }
                 if(scenePropsList())
                 {
                     QSignalBlocker block(scenePropsList());
                     scenePropsList()->clearSelection();
                 }
                 current_scene_prop_index_ = -1;
-                if(viewport) viewport->SelectSceneProp(-1);
+                if(viewport)
+                {
+                    viewport->SelectSceneProp(-1);
+                }
             return;
         }
         if(metadata.first == -3)
@@ -591,23 +625,65 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
                         scenePropsList()->clearSelection();
                     }
                     current_scene_prop_index_ = -1;
-                    if(viewport) viewport->SelectSceneProp(-1);
+                    if(viewport)
+                    {
+                        viewport->SelectSceneProp(-1);
+                    }
                     DisplayPlane3D* plane = display_planes[plane_index].get();
                     SyncDisplayPlaneControls(plane);
                     RefreshDisplayPlaneDetails();
-                    if(viewport) viewport->SelectDisplayPlane(plane_index);
-                    if(posXSpin()) posXSpin()->setEnabled(true);
-                    if(posYSpin()) posYSpin()->setEnabled(true);
-                    if(posZSpin()) posZSpin()->setEnabled(true);
-                    if(posXSlider()) posXSlider()->setEnabled(true);
-                    if(posYSlider()) posYSlider()->setEnabled(true);
-                    if(posZSlider()) posZSlider()->setEnabled(true);
-                    if(rotXSpin()) rotXSpin()->setEnabled(true);
-                    if(rotYSpin()) rotYSpin()->setEnabled(true);
-                    if(rotZSpin()) rotZSpin()->setEnabled(true);
-                    if(rotXSlider()) rotXSlider()->setEnabled(true);
-                    if(rotYSlider()) rotYSlider()->setEnabled(true);
-                    if(rotZSlider()) rotZSlider()->setEnabled(true);
+                    if(viewport)
+                    {
+                        viewport->SelectDisplayPlane(plane_index);
+                    }
+                    if(posXSpin())
+                    {
+                        posXSpin()->setEnabled(true);
+                    }
+                    if(posYSpin())
+                    {
+                        posYSpin()->setEnabled(true);
+                    }
+                    if(posZSpin())
+                    {
+                        posZSpin()->setEnabled(true);
+                    }
+                    if(posXSlider())
+                    {
+                        posXSlider()->setEnabled(true);
+                    }
+                    if(posYSlider())
+                    {
+                        posYSlider()->setEnabled(true);
+                    }
+                    if(posZSlider())
+                    {
+                        posZSlider()->setEnabled(true);
+                    }
+                    if(rotXSpin())
+                    {
+                        rotXSpin()->setEnabled(true);
+                    }
+                    if(rotYSpin())
+                    {
+                        rotYSpin()->setEnabled(true);
+                    }
+                    if(rotZSpin())
+                    {
+                        rotZSpin()->setEnabled(true);
+                    }
+                    if(rotXSlider())
+                    {
+                        rotXSlider()->setEnabled(true);
+                    }
+                    if(rotYSlider())
+                    {
+                        rotYSlider()->setEnabled(true);
+                    }
+                    if(rotZSlider())
+                    {
+                        rotZSlider()->setEnabled(true);
+                    }
             }
             return;
         }
@@ -633,7 +709,10 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
                     displayPlanesList()->clearSelection();
                 }
                 current_display_plane_index = -1;
-                if(viewport) viewport->SelectDisplayPlane(-1);
+                if(viewport)
+                {
+                    viewport->SelectDisplayPlane(-1);
+                }
                 if(referencePointsList())
                 {
                     QSignalBlocker block(referencePointsList());
@@ -641,19 +720,58 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
                 }
                 SceneProp3D* prop = scene_props_[(size_t)prop_index].get();
                 SyncScenePropControls(prop);
-                if(viewport) viewport->SelectSceneProp(prop_index);
-                if(posXSpin()) posXSpin()->setEnabled(true);
-                if(posYSpin()) posYSpin()->setEnabled(true);
-                if(posZSpin()) posZSpin()->setEnabled(true);
-                if(posXSlider()) posXSlider()->setEnabled(true);
-                if(posYSlider()) posYSlider()->setEnabled(true);
-                if(posZSlider()) posZSlider()->setEnabled(true);
-                if(rotXSpin()) rotXSpin()->setEnabled(true);
-                if(rotYSpin()) rotYSpin()->setEnabled(true);
-                if(rotZSpin()) rotZSpin()->setEnabled(true);
-                if(rotXSlider()) rotXSlider()->setEnabled(true);
-                if(rotYSlider()) rotYSlider()->setEnabled(true);
-                if(rotZSlider()) rotZSlider()->setEnabled(true);
+                if(viewport)
+                {
+                    viewport->SelectSceneProp(prop_index);
+                }
+                if(posXSpin())
+                {
+                    posXSpin()->setEnabled(true);
+                }
+                if(posYSpin())
+                {
+                    posYSpin()->setEnabled(true);
+                }
+                if(posZSpin())
+                {
+                    posZSpin()->setEnabled(true);
+                }
+                if(posXSlider())
+                {
+                    posXSlider()->setEnabled(true);
+                }
+                if(posYSlider())
+                {
+                    posYSlider()->setEnabled(true);
+                }
+                if(posZSlider())
+                {
+                    posZSlider()->setEnabled(true);
+                }
+                if(rotXSpin())
+                {
+                    rotXSpin()->setEnabled(true);
+                }
+                if(rotYSpin())
+                {
+                    rotYSpin()->setEnabled(true);
+                }
+                if(rotZSpin())
+                {
+                    rotZSpin()->setEnabled(true);
+                }
+                if(rotXSlider())
+                {
+                    rotXSlider()->setEnabled(true);
+                }
+                if(rotYSlider())
+                {
+                    rotYSlider()->setEnabled(true);
+                }
+                if(rotZSlider())
+                {
+                    rotZSlider()->setEnabled(true);
+                }
             }
             return;
         }
@@ -665,14 +783,20 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
         displayPlanesList()->clearSelection();
     }
     current_display_plane_index = -1;
-    if(viewport) viewport->SelectDisplayPlane(-1);
+    if(viewport)
+    {
+        viewport->SelectDisplayPlane(-1);
+    }
     if(scenePropsList())
     {
         QSignalBlocker block(scenePropsList());
         scenePropsList()->clearSelection();
     }
     current_scene_prop_index_ = -1;
-    if(viewport) viewport->SelectSceneProp(-1);
+    if(viewport)
+    {
+        viewport->SelectSceneProp(-1);
+    }
 
     int transform_index = index;
     if(index >= 0 && index < scene_controllers_.count() && !scene_controllers_.hasUserRole(index))
@@ -758,18 +882,54 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
         }
         else
         {
-            if(posXSpin()) posXSpin()->setEnabled(true);
-            if(posYSpin()) posYSpin()->setEnabled(true);
-            if(posZSpin()) posZSpin()->setEnabled(true);
-            if(posXSlider()) posXSlider()->setEnabled(true);
-            if(posYSlider()) posYSlider()->setEnabled(true);
-            if(posZSlider()) posZSlider()->setEnabled(true);
-            if(rotXSpin()) rotXSpin()->setEnabled(true);
-            if(rotYSpin()) rotYSpin()->setEnabled(true);
-            if(rotZSpin()) rotZSpin()->setEnabled(true);
-            if(rotXSlider()) rotXSlider()->setEnabled(true);
-            if(rotYSlider()) rotYSlider()->setEnabled(true);
-            if(rotZSlider()) rotZSlider()->setEnabled(true);
+            if(posXSpin())
+            {
+                posXSpin()->setEnabled(true);
+            }
+            if(posYSpin())
+            {
+                posYSpin()->setEnabled(true);
+            }
+            if(posZSpin())
+            {
+                posZSpin()->setEnabled(true);
+            }
+            if(posXSlider())
+            {
+                posXSlider()->setEnabled(true);
+            }
+            if(posYSlider())
+            {
+                posYSlider()->setEnabled(true);
+            }
+            if(posZSlider())
+            {
+                posZSlider()->setEnabled(true);
+            }
+            if(rotXSpin())
+            {
+                rotXSpin()->setEnabled(true);
+            }
+            if(rotYSpin())
+            {
+                rotYSpin()->setEnabled(true);
+            }
+            if(rotZSpin())
+            {
+                rotZSpin()->setEnabled(true);
+            }
+            if(rotXSlider())
+            {
+                rotXSlider()->setEnabled(true);
+            }
+            if(rotYSlider())
+            {
+                rotYSlider()->setEnabled(true);
+            }
+            if(rotZSlider())
+            {
+                rotZSlider()->setEnabled(true);
+            }
         }
 
         if(referencePointsList())
@@ -779,18 +939,54 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
             referencePointsList()->blockSignals(false);
         }
 
-        if(posXSpin()) posXSpin()->setEnabled(true);
-        if(posYSpin()) posYSpin()->setEnabled(true);
-        if(posZSpin()) posZSpin()->setEnabled(true);
-        if(posXSlider()) posXSlider()->setEnabled(true);
-        if(posYSlider()) posYSlider()->setEnabled(true);
-        if(posZSlider()) posZSlider()->setEnabled(true);
-        if(rotXSpin()) rotXSpin()->setEnabled(true);
-        if(rotYSpin()) rotYSpin()->setEnabled(true);
-        if(rotZSpin()) rotZSpin()->setEnabled(true);
-        if(rotXSlider()) rotXSlider()->setEnabled(true);
-        if(rotYSlider()) rotYSlider()->setEnabled(true);
-        if(rotZSlider()) rotZSlider()->setEnabled(true);
+        if(posXSpin())
+        {
+            posXSpin()->setEnabled(true);
+        }
+        if(posYSpin())
+        {
+            posYSpin()->setEnabled(true);
+        }
+        if(posZSpin())
+        {
+            posZSpin()->setEnabled(true);
+        }
+        if(posXSlider())
+        {
+            posXSlider()->setEnabled(true);
+        }
+        if(posYSlider())
+        {
+            posYSlider()->setEnabled(true);
+        }
+        if(posZSlider())
+        {
+            posZSlider()->setEnabled(true);
+        }
+        if(rotXSpin())
+        {
+            rotXSpin()->setEnabled(true);
+        }
+        if(rotYSpin())
+        {
+            rotYSpin()->setEnabled(true);
+        }
+        if(rotZSpin())
+        {
+            rotZSpin()->setEnabled(true);
+        }
+        if(rotXSlider())
+        {
+            rotXSlider()->setEnabled(true);
+        }
+        if(rotYSlider())
+        {
+            rotYSlider()->setEnabled(true);
+        }
+        if(rotZSlider())
+        {
+            rotZSlider()->setEnabled(true);
+        }
     }
     else if(transform_index == -1 || index == -1)
     {
@@ -800,18 +996,54 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
             sceneControllerCards()->setSelectedSceneRow(-1, false);
         }
 
-        if(posXSpin()) posXSpin()->setEnabled(false);
-        if(posYSpin()) posYSpin()->setEnabled(false);
-        if(posZSpin()) posZSpin()->setEnabled(false);
-        if(rotXSpin()) rotXSpin()->setEnabled(false);
-        if(rotYSpin()) rotYSpin()->setEnabled(false);
-        if(rotZSpin()) rotZSpin()->setEnabled(false);
-        if(posXSlider()) posXSlider()->setEnabled(false);
-        if(posYSlider()) posYSlider()->setEnabled(false);
-        if(posZSlider()) posZSlider()->setEnabled(false);
-        if(rotXSlider()) rotXSlider()->setEnabled(false);
-        if(rotYSlider()) rotYSlider()->setEnabled(false);
-        if(rotZSlider()) rotZSlider()->setEnabled(false);
+        if(posXSpin())
+        {
+            posXSpin()->setEnabled(false);
+        }
+        if(posYSpin())
+        {
+            posYSpin()->setEnabled(false);
+        }
+        if(posZSpin())
+        {
+            posZSpin()->setEnabled(false);
+        }
+        if(rotXSpin())
+        {
+            rotXSpin()->setEnabled(false);
+        }
+        if(rotYSpin())
+        {
+            rotYSpin()->setEnabled(false);
+        }
+        if(rotZSpin())
+        {
+            rotZSpin()->setEnabled(false);
+        }
+        if(posXSlider())
+        {
+            posXSlider()->setEnabled(false);
+        }
+        if(posYSlider())
+        {
+            posYSlider()->setEnabled(false);
+        }
+        if(posZSlider())
+        {
+            posZSlider()->setEnabled(false);
+        }
+        if(rotXSlider())
+        {
+            rotXSlider()->setEnabled(false);
+        }
+        if(rotYSlider())
+        {
+            rotYSlider()->setEnabled(false);
+        }
+        if(rotZSlider())
+        {
+            rotZSlider()->setEnabled(false);
+        }
 
         MaybeHideSceneObjectEditOnDeselect();
     }
@@ -1008,9 +1240,14 @@ void OpenRGB3DSpatialTab::PopulateAvailableItemCombo(const SpatialControllerEntr
 bool OpenRGB3DSpatialTab::AddCustomControllerToScene(int virtual_controller_index)
 {
     if(virtual_controller_index < 0 || virtual_controller_index >= (int)virtual_controllers.size())
+    {
         return false;
+    }
     VirtualController3D* virtual_ctrl = virtual_controllers[virtual_controller_index].get();
-    if(!virtual_ctrl) return false;
+    if(!virtual_ctrl)
+    {
+        return false;
+    }
 
     std::unique_ptr<ControllerTransform> ctrl_transform = std::make_unique<ControllerTransform>();
     ctrl_transform->controller = nullptr;
@@ -1028,7 +1265,7 @@ bool OpenRGB3DSpatialTab::AddCustomControllerToScene(int virtual_controller_inde
     ControllerLayout3D::MarkWorldPositionsDirty(ctrl_transform.get());
     int hue = (controller_transforms.size() * 137) % 360;
     QColor color = QColor::fromHsv(hue, 200, 255);
-    ctrl_transform->display_color = (color.blue() << 16) | (color.green() << 8) | color.red();
+    ctrl_transform->display_color = ToRGBColor(color.red(), color.green(), color.blue());
     ControllerLayout3D::UpdateWorldPositions(ctrl_transform.get());
     controller_transforms.push_back(std::move(ctrl_transform));
     int new_transform_index = (int)controller_transforms.size() - 1;
@@ -1217,14 +1454,6 @@ void OpenRGB3DSpatialTab::SyncControllerLinkedReferencePoint(int transform_index
     ref_point->SetPosition(ControllerLayout3D::GetControllerCenterWorld(transform));
 }
 
-void OpenRGB3DSpatialTab::SyncAllControllerLinkedReferencePoints()
-{
-    for(size_t i = 0; i < controller_transforms.size(); i++)
-    {
-        SyncControllerLinkedReferencePoint(static_cast<int>(i));
-    }
-}
-
 void OpenRGB3DSpatialTab::RemoveControllerLinkedReferencePoint(int transform_index)
 {
     if(transform_index < 0 || transform_index >= (int)controller_transforms.size())
@@ -1362,7 +1591,10 @@ void OpenRGB3DSpatialTab::AddControllerEntryToScene(int  ctrl_idx,
         QString name = QString("[Ref Point] ") + QString::fromStdString(ref_point->GetName());
         scene_controllers_.append(name, qMakePair(-2, item_row));
 
-        if(viewport) viewport->update();
+        if(viewport)
+        {
+            viewport->update();
+        }
         SetLayoutDirty();
         UpdateAvailableControllersList();
         UpdateAvailableItemCombo();
@@ -1559,7 +1791,7 @@ void OpenRGB3DSpatialTab::AddControllerEntryToScene(int  ctrl_idx,
 
     int hue = (controller_transforms.size() * 137) % 360;
     QColor color = QColor::fromHsv(hue, 200, 255);
-    ctrl_transform->display_color = (color.blue() << 16) | (color.green() << 8) | color.red();
+    ctrl_transform->display_color = ToRGBColor(color.red(), color.green(), color.blue());
 
     ControllerLayout3D::MarkWorldPositionsDirty(ctrl_transform.get());
     ControllerLayout3D::UpdateWorldPositions(ctrl_transform.get());
@@ -1823,7 +2055,6 @@ void OpenRGB3DSpatialTab::sceneControllerCardsSelectionChanged(int row)
         ui->sceneObjectEditHostPanel->syncFromSceneRow(row);
     }
 }
-
 
 int OpenRGB3DSpatialTab::FindDisplayPlaneIndexById(int plane_id) const
 {

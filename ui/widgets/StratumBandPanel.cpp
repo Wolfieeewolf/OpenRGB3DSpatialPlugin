@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "StratumBandPanel.h"
 #include "EffectSliderPromote.h"
@@ -12,9 +12,7 @@
 
 #include <algorithm>
 
-namespace
-{
-void PopulateMotionKindCombo(QComboBox* combo)
+static void PopulateMotionKindCombo(QComboBox* combo)
 {
     if(!combo || combo->count() > 0)
     {
@@ -28,7 +26,6 @@ void PopulateMotionKindCombo(QComboBox* combo)
     combo->addItem(QStringLiteral("Phase drift CCW"), 5);
     combo->addItem(QStringLiteral("Roll (around origin)"), 6);
 }
-} // namespace
 
 StratumBandPanel::StratumBandPanel(QWidget* parent)
     : QWidget(parent)

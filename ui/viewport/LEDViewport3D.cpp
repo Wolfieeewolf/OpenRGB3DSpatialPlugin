@@ -1,9 +1,11 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QHideEvent>
 #include <QShowEvent>
 #include <QEvent>
+#include <QNativeGestureEvent>
 #include <QTimer>
+#include <QDateTime>
 #include <QSurfaceFormat>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -107,11 +109,7 @@ LEDViewport3D::LEDViewport3D(QWidget *parent)
     setUpdateBehavior(QOpenGLWidget::NoPartialUpdate);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
-    setToolTip(QStringLiteral(
-        "Left: select / gizmo · Middle-drag: pan · Right-drag: orbit · Wheel: zoom\n"
-        "W move · E rotate · R scale · Y skew · T freeroam · Q toggle grid snap\n"
-        "Delete / Backspace: remove controller from view · F: frame selection · Home: reset camera\n"
-        "Right-click (no drag) on a selection: context menu"));
+    /* Keys and mouse are listed on the view's keys card (ViewportOverlay). */
 
     gizmo_mode_feedback_timer_.setSingleShot(true);
     connect(&gizmo_mode_feedback_timer_, &QTimer::timeout, this, [this]()
@@ -132,11 +130,9 @@ LEDViewport3D::~LEDViewport3D()
     if(ensureGlCurrent())
     {
         destroyViewportGlResources();
-        for(std::map<std::string, GLuint>::iterator it = display_plane_textures.begin();
-            it != display_plane_textures.end();
-            ++it)
+        for(std::pair<const std::string, DisplayPlaneTexSet>& entry : display_plane_textures)
         {
-            glDeleteTextures(1, &it->second);
+            deleteDisplayPlaneTexSet(entry.second);
         }
         doneCurrent();
     }
@@ -198,7 +194,9 @@ bool LEDViewport3D::AnyDisplayPlaneWantsScreenPreview() const
 void LEDViewport3D::SetShowScreenPreview(bool show)
 {
     if(show_screen_preview == show)
+    {
         return;
+    }
     show_screen_preview = show;
     SyncScreenPreviewTimer();
     update();
@@ -286,7 +284,21 @@ void LEDViewport3D::SetGridScaleMM(float mm_per_unit)
     if(std::fabs(next_scale - grid_scale_mm) > 0.0001f)
     {
         grid_scale_mm = next_scale;
+        cached_floor_grid_max_x = -1.0f;   /* grid line spacing in units changed */
     }
+}
+
+void LEDViewport3D::SetGridLineSpacingMM(float mm)
+{
+    grid_line_mm_ = std::max(0.1f, mm);
+    cached_floor_grid_max_x = -1.0f;   /* rebuild the floor grid */
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
+    update();
+}
+
+float LEDViewport3D::GridStepUnits() const
+{
+    return std::max(0.01f, grid_line_mm_ / std::max(0.001f, grid_scale_mm));
 }
 
 void LEDViewport3D::SetControllerTransforms(std::vector<std::unique_ptr<ControllerTransform>>* transforms)
@@ -358,13 +370,12 @@ void LEDViewport3D::SelectController(int index)
         selected_ref_point_idx = -1;
         selected_controller_idx = index;
 
-        if(!IsControllerSelected(index))
-        {
-            AddControllerToSelection(index);
-        }
+        /* Selecting one controller replaces the selection (Ctrl+click in the view adds instead). */
+        selected_controller_indices.clear();
+        AddControllerToSelection(index);
 
         gizmo.SetTarget(ctrl);
-        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
         UpdateGizmoPosition();
 
         update();
@@ -395,7 +406,7 @@ void LEDViewport3D::SelectReferencePoint(int index)
 
         VirtualReferencePoint3D* ref_point = (*reference_points)[index].get();
         gizmo.SetTarget(ref_point);
-        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
         UpdateGizmoPosition();
 
         update();
@@ -423,7 +434,27 @@ void LEDViewport3D::UpdateColors()
     {
         return;
     }
-    update();
+    /* About 30 redraws a second is plenty to watch effects by. Each redraw shares the window
+       thread with the effect loop (and waits on a GPU a game keeps busy), so drawing at the
+       full effect rate took time away from the LEDs. */
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 since = now - colors_redraw_last_ms_;
+    if(since >= kColorsRedrawGapMs || since < 0)
+    {
+        colors_redraw_last_ms_ = now;
+        update();
+        return;
+    }
+    if(colors_redraw_pending_)
+    {
+        return;
+    }
+    colors_redraw_pending_ = true;
+    QTimer::singleShot((int)(kColorsRedrawGapMs - since), this, [this]() {
+        colors_redraw_pending_ = false;
+        colors_redraw_last_ms_ = QDateTime::currentMSecsSinceEpoch();
+        update();
+    });
 }
 
 bool LEDViewport3D::FocusSelectionInView()
@@ -560,7 +591,13 @@ void LEDViewport3D::SetRotateSnapEnabled(bool enabled)
 
 void LEDViewport3D::SetGridSnapEnabled(bool enabled)
 {
+    if(grid_snap_enabled == enabled)
+    {
+        return;
+    }
     grid_snap_enabled = enabled;
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
+    emit GridSnapChanged(enabled);
 }
 
 void LEDViewport3D::SetRoomDimensions(float width, float depth, float height, bool use_manual)
@@ -809,6 +846,8 @@ void LEDViewport3D::initViewportShaderPrograms()
     const bool ok_tex = compile_one("textured_unlit", &ViewportShaders::CompileTexturedUnlit, gl_prog_textured_unlit_);
     const bool ok_atlas = compile_one("volume_atlas_point", &ViewportShaders::CompileVolumeAtlasPoint,
                                       gl_prog_volume_atlas_point_);
+    /* Optional: Real light overlay falls back to the effect field when this fails. */
+    compile_one("real_light_point", &ViewportShaders::CompileRealLightPoint, gl_prog_real_light_point_);
     viewport_shader_programs_ok_ = ok_color && ok_point && ok_tex && ok_atlas;
     if(viewport_shader_programs_ok_)
     {
@@ -820,6 +859,8 @@ void LEDViewport3D::destroyViewportGlResources()
 {
     releaseOwnedOverlayAtlasTextures();
     gpu_room_grid_overlay_layers_.clear();
+    pending_overlay_layers_.clear();
+    overlay_layers_dirty_ = false;
     floor_fill_batch_.Destroy();
     floor_grid_batch_.Destroy();
     floor_border_batch_.Destroy();
@@ -833,11 +874,23 @@ void LEDViewport3D::destroyViewportGlResources()
     controller_edges_batch_.Destroy();
     controller_leds_batch_.Destroy();
     controller_indicator_batch_.Destroy();
+    releaseControllerDrawCache(true);
     room_grid_overlay_batch_.Destroy();
     display_plane_batch_.Destroy();
     scene_prop_faces_batch_.Destroy();
     scene_prop_edges_batch_.Destroy();
-    gizmo_lines_batch_.Destroy();
+    for(std::pair<const int, ScenePropMeshGpu>& kv : scene_prop_mesh_gpu_)
+    {
+        if(kv.second.batch)
+        {
+            kv.second.batch->Destroy();
+        }
+    }
+    scene_prop_mesh_gpu_.clear();
+    for(MeshBatch& batch : gizmo_line_batches_)
+    {
+        batch.Destroy();
+    }
     gizmo_tris_batch_.Destroy();
     room_boundary_cached_max_x_ = -1.0f;
     room_boundary_cached_max_y_ = -1.0f;
@@ -846,14 +899,34 @@ void LEDViewport3D::destroyViewportGlResources()
     gl_prog_unlit_point_.Destroy();
     gl_prog_textured_unlit_.Destroy();
     gl_prog_volume_atlas_point_.Destroy();
+    gl_prog_real_light_point_.Destroy();
+    for(int t = 0; t < kRealLightTexTurns; t++)
+    {
+        if(real_light_tex_[t] != 0)
+        {
+            GLuint id = real_light_tex_[t];
+            glDeleteTextures(1, &id);
+            real_light_tex_[t] = 0;
+        }
+        real_light_tex_rows_[t] = 0;
+    }
+    real_light_uploaded_.clear();
     viewport_shader_programs_ok_ = false;
 }
 
 void LEDViewport3D::abandonViewportGlHandles()
 {
     /* Context is going away — drop IDs without glDelete. */
-    owned_overlay_atlas_textures_.clear();
+    overlay_tex_pool_.clear();
+    for(int t = 0; t < kRealLightTexTurns; t++)
+    {
+        real_light_tex_[t] = 0;
+        real_light_tex_rows_[t] = 0;
+    }
+    real_light_uploaded_.clear();
     gpu_room_grid_overlay_layers_.clear();
+    pending_overlay_layers_.clear();
+    overlay_layers_dirty_ = false;
     floor_fill_batch_.Abandon();
     floor_grid_batch_.Abandon();
     floor_border_batch_.Abandon();
@@ -867,22 +940,34 @@ void LEDViewport3D::abandonViewportGlHandles()
     controller_edges_batch_.Abandon();
     controller_leds_batch_.Abandon();
     controller_indicator_batch_.Abandon();
+    releaseControllerDrawCache(false);
     room_grid_overlay_batch_.Abandon();
     display_plane_batch_.Abandon();
     scene_prop_faces_batch_.Abandon();
     scene_prop_edges_batch_.Abandon();
-    gizmo_lines_batch_.Abandon();
+    for(std::pair<const int, ScenePropMeshGpu>& kv : scene_prop_mesh_gpu_)
+    {
+        if(kv.second.batch)
+        {
+            kv.second.batch->Abandon();
+        }
+    }
+    scene_prop_mesh_gpu_.clear();
+    for(MeshBatch& batch : gizmo_line_batches_)
+    {
+        batch.Abandon();
+    }
     gizmo_tris_batch_.Abandon();
     room_boundary_cached_max_x_ = -1.0f;
     room_boundary_cached_max_y_ = -1.0f;
     room_boundary_cached_max_z_ = -1.0f;
     display_plane_textures.clear();
     display_plane_tex_upload_state.clear();
-    display_plane_tex_params_set.clear();
     gl_prog_unlit_color_.Destroy();
     gl_prog_unlit_point_.Destroy();
     gl_prog_textured_unlit_.Destroy();
     gl_prog_volume_atlas_point_.Destroy();
+    gl_prog_real_light_point_.Destroy();
     viewport_shader_programs_ok_ = false;
 }
 
@@ -890,6 +975,7 @@ void LEDViewport3D::hideEvent(QHideEvent* event)
 {
     QOpenGLWidget::hideEvent(event);
     viewport_paint_enabled_ = false;
+    SyncScreenPreviewTimer(); /* the 50 ms preview timer kept waking while hidden */
 }
 
 void LEDViewport3D::showEvent(QShowEvent* event)
@@ -897,6 +983,7 @@ void LEDViewport3D::showEvent(QShowEvent* event)
     QOpenGLWidget::showEvent(event);
     const bool was_frozen = !viewport_paint_enabled_;
     viewport_paint_enabled_ = true;
+    SyncScreenPreviewTimer();
     update();
     if(was_frozen)
     {
@@ -927,8 +1014,14 @@ int LEDViewport3D::viewportFramebufferHeight(int logical_h) const
 
 void LEDViewport3D::resizeGL(int w, int h)
 {
-    if(h == 0) h = 1;
-    if(w == 0) w = 1;
+    if(h == 0)
+    {
+        h = 1;
+    }
+    if(w == 0)
+    {
+        w = 1;
+    }
 
     const int fb_w = viewportFramebufferWidth(w);
     const int fb_h = viewportFramebufferHeight(h);
@@ -939,6 +1032,19 @@ void LEDViewport3D::resizeGL(int w, int h)
 
 bool LEDViewport3D::event(QEvent* event)
 {
+    /* Trackpad pinch (macOS; some Linux touchpads): zoom like the wheel. */
+    if(event->type() == QEvent::NativeGesture)
+    {
+        const QNativeGestureEvent* gesture = static_cast<QNativeGestureEvent*>(event);
+        if(gesture->gestureType() == Qt::ZoomNativeGesture)
+        {
+            camera_distance *= std::clamp(1.0f - (float)gesture->value(), 0.5f, 2.0f);
+            camera_distance = std::clamp(camera_distance, 1.0f, 50000.0f);
+            pick_matrices_valid_ = false;
+            update();
+            return true;
+        }
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     if(event->type() == QEvent::DevicePixelRatioChange)
     {
@@ -1005,12 +1111,16 @@ Vector3D LEDViewport3D::TransformLocalToWorld(const Vector3D& local_pos, const T
 void LEDViewport3D::AddControllerToSelection(int index)
 {
     if(index < 0 || !controller_transforms || index >= (int)controller_transforms->size())
+    {
         return;
+    }
 
     for(unsigned int i = 0; i < selected_controller_indices.size(); i++)
     {
         if(selected_controller_indices[i] == index)
+        {
             return;
+        }
     }
 
     selected_controller_indices.push_back(index);
@@ -1048,7 +1158,7 @@ void LEDViewport3D::SelectEffectVolume(const EffectVolume3D& volume, const GridC
     effect_volume_grid_ = std::make_unique<GridContext3D>(grid);
     effect_volume_active_ = true;
     gizmo.SetTarget(&effect_volume_);
-    gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
     update();
 }
 
@@ -1114,7 +1224,7 @@ void LEDViewport3D::SelectDisplayPlane(int index)
         selected_scene_prop_idx_ = -1;
         selected_display_plane_idx = index;
         gizmo.SetTarget((*display_planes)[index].get());
-        gizmo.SetGridSnap(grid_snap_enabled, 1.0f);
+        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
         UpdateGizmoPosition();
     }
     else

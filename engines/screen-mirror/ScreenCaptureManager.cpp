@@ -1,22 +1,26 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ScreenCaptureManager.h"
 #include "PluginLog.h"
 #include "ScreenCaptureDownscale.h"
+#include "WaylandScreenCast.h"
 #include <chrono>
 #include <algorithm>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <vector>
+#include <QCoreApplication>
 #include <QGuiApplication>
+#include <QMetaObject>
+#include <QObject>
 #include <QScreen>
 #include <QImage>
 
-namespace
-{
-QImage BoxScaleRgbaImage(const QImage& src, int dst_w, int dst_h)
+static QImage BoxScaleRgbaImage(const QImage& src, int dst_w, int dst_h)
 {
     if(src.isNull())
     {
@@ -64,7 +68,7 @@ QImage BoxScaleRgbaImage(const QImage& src, int dst_w, int dst_h)
 }
 
 #ifdef _WIN32
-std::shared_ptr<CapturedFrame> MakeCapturedFrameFromBgra(const uint8_t* bgra,
+static std::shared_ptr<CapturedFrame> MakeCapturedFrameFromBgra(const uint8_t* bgra,
                                                           int w,
                                                           int h,
                                                           int stride,
@@ -87,7 +91,6 @@ std::shared_ptr<CapturedFrame> MakeCapturedFrameFromBgra(const uint8_t* bgra,
     return frame;
 }
 #endif
-} // namespace
 
 #ifdef _WIN32
     #include <Windows.h>
@@ -237,7 +240,10 @@ bool ScreenCaptureManager::StartCapture(const std::string& source_id)
                     sit != sources.end();
                     ++sit)
                 {
-                    if(!available.empty()) available += ", ";
+                    if(!available.empty())
+                    {
+                        available += ", ";
+                    }
                     available += sit->first;
                 }
                 LOG_WARNING("[ScreenCapture] StartCapture rejected unknown source '%s' (available: [%s])",
@@ -284,40 +290,6 @@ bool ScreenCaptureManager::StartCapture(const std::string& source_id)
     }
 
     return true;
-}
-
-void ScreenCaptureManager::StopCapture(const std::string& source_id)
-{
-    {
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        std::map<std::string, std::atomic<bool>>::iterator active_it = capture_active.find(source_id);
-        if(active_it != capture_active.end())
-        {
-            active_it->second.store(false);
-        }
-    }
-
-    std::thread thread_to_join;
-    {
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        std::map<std::string, std::thread>::iterator thread_it = capture_threads.find(source_id);
-        if(thread_it != capture_threads.end())
-        {
-            thread_to_join = std::move(thread_it->second);
-            capture_threads.erase(thread_it);
-        }
-    }
-    if(thread_to_join.joinable())
-    {
-        thread_to_join.join();
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        capture_active.erase(source_id);
-    }
-
-    StopCapturePlatform(source_id);
 }
 
 bool ScreenCaptureManager::IsCapturing(const std::string& source_id) const
@@ -424,7 +396,10 @@ void ScreenCaptureManager::EnumerateSourcesPlatform()
     for(int i = 0; i < screens.size(); i++)
     {
         QScreen* screen = screens[i];
-        if(!screen) continue;
+        if(!screen)
+        {
+            continue;
+        }
 
         CaptureSourceInfo info;
         info.id = "screen_" + std::to_string(i);
@@ -482,7 +457,9 @@ void ScreenCaptureManager::StopCapturePlatform(const std::string& /*source_id*/)
 static void SafeDupReleaseFrame(IDXGIOutputDuplication* dup, bool& acquired_flag)
 {
     if(!dup || !acquired_flag)
+    {
         return;
+    }
     __try
     {
         dup->ReleaseFrame();
@@ -701,7 +678,9 @@ struct GpuFrameBlit
               float hdr_scale)
     {
         if(!ctx || !srv || !rtv || !vs || !ps || !cbuf || !samp)
+        {
             return false;
+        }
 
         struct CbParams
         {
@@ -724,7 +703,9 @@ struct GpuFrameBlit
 
         D3D11_MAPPED_SUBRESOURCE mr = {};
         if(FAILED(ctx->Map(cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr)))
+        {
             return false;
+        }
         std::memcpy(mr.pData, &params, sizeof(params));
         ctx->Unmap(cbuf, 0);
 
@@ -753,7 +734,9 @@ struct GpuFrameBlit
     bool CopyToStaging(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging_bgra8) const
     {
         if(!ctx || !rt || !staging_bgra8)
+        {
             return false;
+        }
         ctx->CopyResource(staging_bgra8, rt);
         return true;
     }
@@ -873,7 +856,9 @@ struct DXGICaptureState
 static long long dxgi_rect_area(int w, int h)
 {
     if(w <= 0 || h <= 0)
+    {
         return 0;
+    }
     return (long long)w * (long long)h;
 }
 
@@ -903,7 +888,9 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     IDXGIFactory1* factory = nullptr;
     HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory);
     if(FAILED(hr) || !factory)
+    {
         return false;
+    }
 
     long long best_overlap = -1;
     IDXGIOutput* best_output = nullptr;
@@ -913,18 +900,26 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     {
         IDXGIAdapter* adapter = nullptr;
         if(factory->EnumAdapters(adapter_index, &adapter) == DXGI_ERROR_NOT_FOUND)
+        {
             break;
+        }
         if(!adapter)
+        {
             continue;
+        }
 
         for(UINT output_index = 0; ; output_index++)
         {
             IDXGIOutput* output = nullptr;
             HRESULT e = adapter->EnumOutputs(output_index, &output);
             if(e == DXGI_ERROR_NOT_FOUND)
+            {
                 break;
+            }
             if(FAILED(e) || !output)
+            {
                 continue;
+            }
 
             DXGI_OUTPUT_DESC desc;
             if(FAILED(output->GetDesc(&desc)))
@@ -941,9 +936,13 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
             if(overlap > best_overlap)
             {
                 if(best_output)
+                {
                     best_output->Release();
+                }
                 if(best_adapter)
+                {
                     best_adapter->Release();
+                }
                 adapter->AddRef();
                 best_adapter = adapter;
                 best_output = output;
@@ -963,9 +962,13 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     if(!best_output || !best_adapter || best_overlap <= 0 || (target_area > 0 && best_overlap < target_area / 4))
     {
         if(best_output)
+        {
             best_output->Release();
+        }
         if(best_adapter)
+        {
             best_adapter->Release();
+        }
         return false;
     }
 
@@ -984,7 +987,9 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     if(FAILED(hr) || !device || !context)
     {
         if(best_output)
+        {
             best_output->Release();
+        }
         return false;
     }
 
@@ -1346,9 +1351,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                 // Desktop unchanged — keep last frame; mark healthy so Auto does not
                 // treat a static desktop as a stall and flip to GDI.
                 if(dxgi_state.staging_ready >= 0)
+                {
                     last_frame_produced = frame_start;
+                }
                 else
+                {
                     republish_dxgi_staging();
+                }
             }
             else if(hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_ACCESS_DENIED || hr == DXGI_ERROR_DEVICE_REMOVED)
             {
@@ -1378,9 +1387,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                     SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
                     // Empty present = no pixels changed. Hold last frame; never GDI mid-DXGI.
                     if(dxgi_state.staging_ready >= 0)
+                    {
                         last_frame_produced = frame_start;
+                    }
                     else
+                    {
                         republish_dxgi_staging();
+                    }
                 }
                 else
                 {
@@ -1423,9 +1436,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                             if(need_tonemap)
                             {
                                 if(dxgi_state.wide_gamut_hdr)
+                                {
                                     hdr_scale = is_r10 ? 6.0f : 1.0f;
+                                }
                                 else
+                                {
                                     hdr_scale = is_r10 ? 1.5f : 1.0f;
+                                }
                             }
                             if(dxgi_state.gpu_blit.Init(dxgi_state.device, (UINT)out_w, (UINT)out_h, dxgi_state.format) &&
                                dxgi_state.EnsureStaging((UINT)out_w, (UINT)out_h, DXGI_FORMAT_B8G8R8A8_UNORM) &&
@@ -1452,7 +1469,9 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                         tex = nullptr;
 
                         if(dxgi_state.desktop_frame_acquired)
+                        {
                             SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
+                        }
 
                         if(gpu_ok)
                         {
@@ -1487,7 +1506,9 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                                     {
                                         dxgi_state.context->Unmap(dxgi_state.staging_texture[written], 0);
                                         if(allow_gdi)
+                                        {
                                             drop_to_gdi("staging pitch mismatch");
+                                        }
                                         else
                                         {
                                             dxgi_state.Release();
@@ -1501,7 +1522,9 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                     else
                     {
                         if(dxgi_state.desktop_frame_acquired)
+                        {
                             SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
+                        }
                     }
                 }
             }
@@ -1511,9 +1534,13 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
                             (unsigned long)hr, source_id.c_str());
                 if(resource) { resource->Release(); resource = nullptr; }
                 if(dxgi_state.desktop_frame_acquired)
+                {
                     SafeDupReleaseFrame(dxgi_state.duplication, dxgi_state.desktop_frame_acquired);
+                }
                 if(allow_gdi)
+                {
                     drop_to_gdi("AcquireNextFrame failed");
+                }
                 else
                 {
                     dxgi_state.Release();
@@ -1547,13 +1574,48 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
 
 #else
 
+/* Receives grab requests on the GUI thread. Deleting it drops requests still queued, so none
+   can run after the capture threads stop or the plugin unloads. */
+static QObject* g_grab_context = nullptr;
+
+#if defined(Q_OS_LINUX) && defined(SPATIAL_HAVE_PIPEWIRE)
+/* Created and deleted with the capture session, on the GUI thread; capture threads are joined
+   before it goes away. */
+static WaylandScreenCast* g_screen_cast = nullptr;
+#endif
+
 bool ScreenCaptureManager::InitializePlatform()
 {
+    if(!g_grab_context && QCoreApplication::instance())
+    {
+        g_grab_context = new QObject();
+        g_grab_context->moveToThread(QCoreApplication::instance()->thread());
+    }
+#if defined(Q_OS_LINUX) && defined(SPATIAL_HAVE_PIPEWIRE)
+    if(!g_screen_cast && QCoreApplication::instance() && WaylandScreenCast::IsUsable())
+    {
+        g_screen_cast = new WaylandScreenCast();
+        g_screen_cast->SetRestoreToken(QString::fromStdString(screen_share_token));
+        g_screen_cast->SetTokenSaver([this](const QString& token) {
+            screen_share_token = token.toStdString();
+            if(screen_share_token_saver)
+            {
+                screen_share_token_saver(screen_share_token);
+            }
+        });
+    }
+#endif
     return true;
 }
 
 void ScreenCaptureManager::ShutdownPlatform()
 {
+#if defined(Q_OS_LINUX) && defined(SPATIAL_HAVE_PIPEWIRE)
+    delete g_screen_cast;
+    g_screen_cast = nullptr;
+#endif
+    delete g_grab_context;
+    g_grab_context = nullptr;
 }
 
 void ScreenCaptureManager::EnumerateSourcesPlatform()
@@ -1640,6 +1702,52 @@ static QImage GrabScreenQt(QScreen* screen)
     return image;
 }
 
+namespace
+{
+struct GrabRequest
+{
+    std::mutex              mutex;
+    std::condition_variable ready;
+    QImage                  image;
+    bool                    screen_found = false;
+    bool                    done         = false;
+};
+
+/* QScreen::grabWindow and QPixmap belong to the GUI thread. Waits in short steps so a stop
+   request (which joins this thread from the GUI thread) can never deadlock. */
+bool GrabScreenFromWorker(int screen_index, const std::atomic<bool>& active, QImage& image, bool& screen_found)
+{
+    if(!g_grab_context)
+    {
+        return false;
+    }
+    std::shared_ptr<GrabRequest> request = std::make_shared<GrabRequest>();
+    QMetaObject::invokeMethod(g_grab_context, [request, screen_index]() {
+        QList<QScreen*> screens = QGuiApplication::screens();
+        QScreen* screen = (screen_index >= 0 && screen_index < screens.size()) ? screens[screen_index] : nullptr;
+        QImage grabbed = GrabScreenQt(screen);
+        std::lock_guard<std::mutex> lock(request->mutex);
+        request->image        = grabbed;
+        request->screen_found = (screen != nullptr);
+        request->done         = true;
+        request->ready.notify_one();
+    }, Qt::QueuedConnection);
+
+    std::unique_lock<std::mutex> lock(request->mutex);
+    while(!request->done)
+    {
+        if(!active.load())
+        {
+            return false;
+        }
+        request->ready.wait_for(lock, std::chrono::milliseconds(20));
+    }
+    image        = request->image;
+    screen_found = request->screen_found;
+    return true;
+}
+} // namespace
+
 void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
 {
     std::atomic<bool>* active_flag = nullptr;
@@ -1671,7 +1779,27 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
         return;
     }
 
+    /* Wayland has no direct screen grab: frames come from the ScreenCast portal over PipeWire. */
+    WaylandScreenCast* screen_cast = nullptr;
+    if(QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+    {
+#if defined(Q_OS_LINUX) && defined(SPATIAL_HAVE_PIPEWIRE)
+        screen_cast = g_screen_cast;
+#endif
+        if(!screen_cast)
+        {
+            LOG_WARNING("[ScreenCapture] Wayland screen capture needs PipeWire and xdg-desktop-portal; "
+                        "Screen Mirror stays dark.");
+            while(active_flag->load())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            return;
+        }
+    }
+
     uint64_t frame_counter = 0;
+    uint64_t cast_serial = 0;
     bool logged_screen_unavailable = false;
     bool logged_grab_failed = false;
 
@@ -1681,14 +1809,40 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
         const int target_frame_time_ms = 1000 / (loop_fps > 0 ? loop_fps : 1);
         std::chrono::steady_clock::time_point frame_start = std::chrono::steady_clock::now();
 
-        QList<QScreen*> screens = QGuiApplication::screens();
-        QScreen* screen = nullptr;
-        if(screen_index >= 0 && screen_index < screens.size())
+        QImage image;
+        bool screen_found = false;
+        if(screen_cast)
         {
-            screen = screens[screen_index];
+#if defined(Q_OS_LINUX) && defined(SPATIAL_HAVE_PIPEWIRE)
+            /* Grab at twice the working size so the box filter below still averages. */
+            screen_cast->SetFrameLimits(target_width.load() * 2, target_height.load() * 2, loop_fps);
+            screen_cast->RequestSession();
+            if(screen_cast->HasFailed())
+            {
+                while(active_flag->load())
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                return;
+            }
+            /* Compositors only send a frame when the screen changes; the last one stays shown. */
+            if(!screen_cast->TakeFrame(screen_index, cast_serial, image))
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(std::max(5, target_frame_time_ms / 2)));
+                continue;
+            }
+            screen_found = true;
+#endif
         }
-
-        if(!screen)
+        else if(!GrabScreenFromWorker(screen_index, *active_flag, image, screen_found))
+        {
+            if(active_flag->load())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            continue;
+        }
+        if(!screen_found)
         {
             if(!logged_screen_unavailable)
             {
@@ -1703,13 +1857,12 @@ void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
             logged_screen_unavailable = false;
         }
 
-        QImage image = GrabScreenQt(screen);
         if(image.isNull())
         {
             if(!logged_grab_failed)
             {
                 LOG_WARNING("[ScreenCapture] QScreen::grabWindow failed for screen %d "
-                            "(Wayland may require portal permission; macOS needs Screen Recording)",
+                            "(macOS needs Screen Recording permission)",
                             screen_index);
                 logged_grab_failed = true;
             }

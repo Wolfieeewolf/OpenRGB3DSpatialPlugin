@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef CUSTOMCONTROLLERHISTORY_H
 #define CUSTOMCONTROLLERHISTORY_H
@@ -44,11 +44,6 @@ public:
         baseline_ = std::move(snapshot);
     }
 
-    const CustomControllerHistorySnapshot& Baseline() const
-    {
-        return baseline_;
-    }
-
     void PushUndoFromBaseline()
     {
         undo_.push_back(baseline_);
@@ -65,6 +60,11 @@ public:
         {
             undo_.pop_back();
         }
+    }
+
+    const CustomControllerHistorySnapshot& Baseline() const
+    {
+        return baseline_;
     }
 
     void CommitBaseline(CustomControllerHistorySnapshot snapshot)

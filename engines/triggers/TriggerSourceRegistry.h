@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "TriggerSource.h"
@@ -22,8 +22,6 @@ public:
 
     EventSource* Find(const std::string& source_id) const;
     ManualTriggerSource* manual() const { return manual_; }
-
-    bool HasSource(const std::string& source_id) const { return Find(source_id) != nullptr; }
 
 private:
     std::vector<std::unique_ptr<EventSource>> sources_;

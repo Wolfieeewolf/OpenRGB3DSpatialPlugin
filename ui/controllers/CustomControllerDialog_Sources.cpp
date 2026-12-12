@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "CustomControllerDialog.h"
 #include "CustomControllerDialog_Internal.h"
@@ -7,6 +7,7 @@
 #include "ControllerDisplayUtils.h"
 #include "CustomControllerDeviceList.h"
 #include "ControllerLayout3D.h"
+#include "DeviceLedSender.h"
 #include "MatrixWiringOrder.h"
 #include "SpatialTabLedHelpers.h"
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
@@ -190,7 +191,7 @@ void CustomControllerDialog::removeSourceFromGrid(const CustomControllerSourceRe
     std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
     std::vector<GridLEDMapping> removed_mappings;
 
-    for(auto it = led_mappings.begin(); it != led_mappings.end();)
+    for(std::vector<GridLEDMapping>::iterator it = led_mappings.begin(); it != led_mappings.end();)
     {
         const GridLEDMapping& mapping = *it;
         if(!CustomControllerMapping::MappingOwnedByController(mapping, controller, controllers))
@@ -839,7 +840,7 @@ bool CustomControllerDialog::PlaceProfileLayout(RGBControllerInterface* controll
 
         for(unsigned int z = 0; z < controller->GetZoneCount(); z++)
         {
-            if(ZoneHasOpenRgbMatrixMap(controller, z) || controller->GetZoneLEDsCount(z) == 0)
+            if(ZoneHasOpenRgbMatrixMap(controller, z) || controller->GetLEDsInZone(z) == 0)
             {
                 continue;
             }
@@ -1019,6 +1020,20 @@ void CustomControllerDialog::fitDeviceLayoutClicked()
     CommitHistoryBaseline();
 }
 
+/* Devices OpenRGB has right now. Identify keeps device pointers while the dialog is open; one
+   unplugged since must not be written to. Empty while OpenRGB is removing or rescanning devices. */
+static std::unordered_set<RGBControllerInterface*> LiveControllers(OpenRGBPluginAPIInterface* resource_manager)
+{
+    std::unordered_set<RGBControllerInterface*> live;
+    if(!resource_manager || DeviceLedSender::IsPaused())
+    {
+        return live;
+    }
+    const std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    live.insert(controllers.begin(), controllers.end());
+    return live;
+}
+
 void CustomControllerDialog::RestoreAllIdentifiedLeds()
 {
     if(identified_leds.empty())
@@ -1026,11 +1041,12 @@ void CustomControllerDialog::RestoreAllIdentifiedLeds()
         return;
     }
 
+    const std::unordered_set<RGBControllerInterface*> live = LiveControllers(resource_manager);
     std::set<RGBControllerInterface*> updated_controllers;
     for(const std::pair<const std::pair<RGBControllerInterface*, unsigned int>, RGBColor>& entry : identified_leds)
     {
         RGBControllerInterface* controller = entry.first.first;
-        if(!controller)
+        if(!controller || live.count(controller) == 0)
         {
             continue;
         }
@@ -1054,10 +1070,11 @@ void CustomControllerDialog::RestoreIdentifyForMappings(const std::vector<GridLE
         return;
     }
 
+    const std::unordered_set<RGBControllerInterface*> live = LiveControllers(resource_manager);
     std::set<RGBControllerInterface*> updated_controllers;
     for(const GridLEDMapping& mapping : mappings)
     {
-        if(!mapping.controller)
+        if(!mapping.controller || live.count(mapping.controller) == 0)
         {
             continue;
         }
@@ -1068,8 +1085,8 @@ void CustomControllerDialog::RestoreIdentifyForMappings(const std::vector<GridLE
             continue;
         }
 
-        const auto led_key = std::make_pair(mapping.controller, global_led_idx);
-        const auto it = identified_leds.find(led_key);
+        const std::pair<RGBControllerInterface*, unsigned int> led_key = std::make_pair(mapping.controller, global_led_idx);
+        const std::map<std::pair<RGBControllerInterface*, unsigned int>, RGBColor>::iterator it = identified_leds.find(led_key);
         if(it == identified_leds.end())
         {
             continue;
@@ -1100,18 +1117,23 @@ void CustomControllerDialog::SetIdentifyForCells(const std::set<std::pair<int, i
         return;
     }
 
+    const std::unordered_set<RGBControllerInterface*> live = LiveControllers(resource_manager);
     std::set<RGBControllerInterface*> updated_controllers;
     std::set<std::pair<RGBControllerInterface*, unsigned int>> seen_leds;
 
     for(const GridLEDMapping& mapping : cell_mappings)
     {
+        if(live.count(mapping.controller) == 0)
+        {
+            continue;
+        }
         unsigned int global_led_idx = 0;
         if(!TryGetDialogGlobalLedIndex(mapping.controller, mapping.zone_idx, mapping.led_idx, &global_led_idx))
         {
             continue;
         }
 
-        const auto led_key = std::make_pair(mapping.controller, global_led_idx);
+        const std::pair<RGBControllerInterface*, unsigned int> led_key = std::make_pair(mapping.controller, global_led_idx);
         if(!seen_leds.insert(led_key).second)
         {
             continue;
@@ -1130,7 +1152,7 @@ void CustomControllerDialog::SetIdentifyForCells(const std::set<std::pair<int, i
         }
         else
         {
-            const auto it = identified_leds.find(led_key);
+            const std::map<std::pair<RGBControllerInterface*, unsigned int>, RGBColor>::iterator it = identified_leds.find(led_key);
             if(it == identified_leds.end())
             {
                 continue;
@@ -1328,7 +1350,7 @@ void CustomControllerDialog::saveClicked()
             QString("Some invalid mappings (outside current grid bounds) were removed."));
     }
 
-    for(auto it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
+    for(std::unordered_set<uint64_t>::iterator it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
     {
         int x = 0;
         int y = 0;
@@ -1436,7 +1458,9 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
             }
             unsigned int global_led_idx = 0;
             if(!TryGetDialogGlobalLedIndex(controller, mappings[i].zone_idx, mappings[i].led_idx, &global_led_idx))
+            {
                 continue;
+            }
             if(global_led_idx == (unsigned int)item_idx)
             {
                 return true;
@@ -1462,6 +1486,7 @@ void CustomControllerDialog::LoadExistingController(const std::string& name,
                                                     const std::string& model)
 {
     setWindowTitle(tr("Edit Custom 3D Controller"));
+    start_locked_ = true;
     name_edit->setText(QString::fromStdString(name));
     SetPresetMetaFields(category, brand, model);
 
@@ -1510,7 +1535,10 @@ void CustomControllerDialog::LoadExistingController(const std::string& name,
 
 QColor CustomControllerDialog::GetItemColor(RGBControllerInterface* controller, int granularity, int item_idx) const
 {
-    if(!controller) return QColor(128, 128, 128);
+    if(!controller)
+    {
+        return QColor(128, 128, 128);
+    }
 
     if(granularity == 0)
     {
@@ -1535,40 +1563,53 @@ QColor CustomControllerDialog::GetItemColor(RGBControllerInterface* controller, 
 
 QColor CustomControllerDialog::GetAverageZoneColor(RGBControllerInterface* controller, unsigned int zone_idx) const
 {
-    if(zone_idx >= controller->GetZoneCount()) return QColor(128, 128, 128);
+    if(zone_idx >= controller->GetZoneCount())
+    {
+        return QColor(128, 128, 128);
+    }
 
-    const zone z = controller->GetZone(zone_idx);
-    if(z.leds_count == 0) return QColor(128, 128, 128);
+    const unsigned int zone_start = controller->GetZoneStartIndex(zone_idx);
+    const unsigned int zone_leds = controller->GetLEDsInZone(zone_idx);
+    if(zone_leds == 0)
+    {
+        return QColor(128, 128, 128);
+    }
 
     unsigned int total_r = 0, total_g = 0, total_b = 0;
     unsigned int led_count = 0;
 
-    for(unsigned int i = 0; i < z.leds_count && (z.start_idx + i) < controller->GetLEDCount(); i++)
+    for(unsigned int i = 0; i < zone_leds && (zone_start + i) < controller->GetLEDCount(); i++)
     {
-        unsigned int color = controller->GetColor(z.start_idx + i);
+        unsigned int color = controller->GetColor(zone_start + i);
         total_r += (color >> 0) & 0xFF;
         total_g += (color >> 8) & 0xFF;
         total_b += (color >> 16) & 0xFF;
         led_count++;
     }
 
-    if(led_count == 0) return QColor(128, 128, 128);
+    if(led_count == 0)
+    {
+        return QColor(128, 128, 128);
+    }
 
     return QColor(static_cast<int>(total_r / led_count), static_cast<int>(total_g / led_count), static_cast<int>(total_b / led_count));
 }
 
 QColor CustomControllerDialog::GetAverageDeviceColor(RGBControllerInterface* controller) const
 {
-    if(!controller || controller->GetLEDCount() == 0) return QColor(128, 128, 128);
+    if(!controller || controller->GetLEDCount() == 0)
+    {
+        return QColor(128, 128, 128);
+    }
 
     unsigned long long total_r = 0, total_g = 0, total_b = 0;
 
     for(unsigned int i = 0; i < controller->GetLEDCount(); i++)
     {
         const RGBColor c = controller->GetColor(i);
-        total_r += (c >> 0) & 0xFF;
-        total_g += (c >> 8) & 0xFF;
-        total_b += (c >> 16) & 0xFF;
+        total_r += RGBGetRValue(c);
+        total_g += RGBGetGValue(c);
+        total_b += RGBGetBValue(c);
     }
 
     size_t count = controller->GetLEDCount();
@@ -1582,16 +1623,21 @@ QColor CustomControllerDialog::GetAverageDeviceColor(RGBControllerInterface* con
 QColor CustomControllerDialog::GetMappingColor(const GridLEDMapping& mapping) const
 {
     if(!mapping.controller)
+    {
         return QColor(128, 128, 128);
+    }
 
     if(mapping.zone_idx >= mapping.controller->GetZoneCount())
+    {
         return QColor(128, 128, 128);
+    }
 
-    const zone z = mapping.controller->GetZone(mapping.zone_idx);
-    unsigned int global_led_idx = z.start_idx + mapping.led_idx;
+    const unsigned int global_led_idx = mapping.controller->GetZoneStartIndex(mapping.zone_idx) + mapping.led_idx;
 
     if(global_led_idx >= mapping.controller->GetLEDCount())
+    {
         return QColor(128, 128, 128);
+    }
 
     return RGBToQColor(mapping.controller->GetColor(global_led_idx));
 }

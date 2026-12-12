@@ -1,9 +1,10 @@
-name: Release builds
+name: Release
 
-# Multi-platform Qt6 pipeline builds for OpenRGB 1.0 / Plugin API 5.
-# GitHub covers the public runner subset. GitLab org CI (see .gitlab-ci.yml)
-# matches OpenRGBEffectsPlugin Qt6: Win32/64, Linux i386/amd64/armhf/arm64,
-# Debian Bookworm+Trixie debs, Fedora 44 rpm, Flatpak vs OpenRGB master, macOS.
+# One plugin binary per OS, plus the two Qt modules OpenRGB does not ship
+# (Network and OpenGLWidgets):
+#   Windows  OpenRGB3DSpatialPlugin.dll        (x64, Qt 6.8.3 MSVC) + 2 DLLs
+#   Linux    libOpenRGB3DSpatialPlugin.so      (amd64, Qt 6.8.3)    + 2 .so.6
+#   macOS    libOpenRGB3DSpatialPlugin.dylib   (universal, Qt 6.8.3) + frameworks zip
 on:
   push:
     tags:
@@ -24,25 +25,22 @@ concurrency:
 
 jobs:
   build-windows:
-    name: Windows 64
+    name: Windows
     runs-on: windows-2022
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
           cache: true
           modules: ''
 
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
@@ -53,59 +51,31 @@ jobs:
       - name: Build
         shell: cmd
         run: |
-          qmake -v
           qmake OpenRGB3DSpatialPlugin.pro CONFIG+=release
           nmake
 
-      - name: Package
+      # Official OpenRGB 1.0 for Windows does not ship these two Qt modules;
+      # without them the plugin silently fails to load.
+      - name: Collect Qt DLLs OpenRGB does not ship
         shell: pwsh
-        env:
-          QT_MAJOR: '6'
-          DIST_VARIANT: Windows_64
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/package-windows.ps1
+          Copy-Item "$env:QT_ROOT_DIR\bin\Qt6Network.dll" release\
+          Copy-Item "$env:QT_ROOT_DIR\bin\Qt6OpenGLWidgets.dll" release\
 
-      - name: Checkout presets content pack
-        uses: actions/checkout@v5
+      - uses: actions/upload-artifact@v6
         with:
-          repository: Wolfieeewolf/OpenRGB3DSpatialPresets
-          path: OpenRGB3DSpatialPresets
-          fetch-depth: 1
-
-      - name: Build MSI installer
-        shell: pwsh
-        env:
-          PRESETS_ROOT: ${{ github.workspace }}/OpenRGB3DSpatialPresets
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/build-msi.ps1
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
-        with:
-          name: Windows_64
+          name: windows
           path: |
-            dist/*.zip
             release/OpenRGB3DSpatialPlugin.dll
+            release/Qt6Network.dll
+            release/Qt6OpenGLWidgets.dll
           if-no-files-found: error
 
   build-linux:
-    name: Linux ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-            qt_arch: linux_gcc_64
-            artifact: Linux_amd64
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            qt_arch: linux_gcc_arm64
-            artifact: Linux_arm64
+    name: Linux
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
           fetch-depth: 0
@@ -115,65 +85,57 @@ jobs:
           chmod +x scripts/ci/*.sh
           sudo bash scripts/ci/install-linux-deps.sh 6
 
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
-          arch: ${{ matrix.qt_arch }}
+          arch: linux_gcc_64
           cache: true
           modules: ''
 
       - name: Build Assimp
-        run: |
-          chmod +x scripts/build-assimp.sh
-          bash scripts/build-assimp.sh
+        run: bash scripts/build-assimp.sh
 
       - name: Build
+        env:
+          QT_BIN_DIR: ${{ env.QT_ROOT_DIR }}/bin
         run: bash scripts/ci/build-linux.sh 6 release
 
-      - name: Checkout presets content pack
-        uses: actions/checkout@v5
-        with:
-          repository: Wolfieeewolf/OpenRGB3DSpatialPresets
-          path: OpenRGB3DSpatialPresets
-          fetch-depth: 1
+      # OpenRGB's AppImage does not bundle these; a distro's own copy is usually a
+      # different Qt version and will not load next to the AppImage's Qt.
+      - name: Collect Qt libraries OpenRGB does not ship
+        run: |
+          for lib in Network OpenGLWidgets; do
+            cp -L "$QT_ROOT_DIR/lib/libQt6${lib}.so.6" "libQt6${lib}.so.6"
+            patchelf --set-rpath '$ORIGIN' "libQt6${lib}.so.6"
+          done
+          readelf -d libOpenRGB3DSpatialPlugin.so | grep -E 'NEEDED|RUNPATH'
 
-      - name: Package
-        env:
-          QT_AQT_VERSION: '6.8.3'
-          PRESETS_ROOT: ${{ github.workspace }}/OpenRGB3DSpatialPresets
-        run: bash scripts/ci/package-linux.sh 6 ${{ matrix.arch }}
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.artifact }}
+          name: linux
           path: |
-            dist/*
             libOpenRGB3DSpatialPlugin.so
+            libQt6Network.so.6
+            libQt6OpenGLWidgets.so.6
           if-no-files-found: error
 
   build-macos:
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: false
       matrix:
         include:
-          # Qt mac desktop packages are universal (clang_64 = X86_64-ARM64).
           - arch: arm64
             runner: macos-15
-          - arch: intel
+          - arch: x86_64
             runner: macos-15-intel
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           host: mac
@@ -184,211 +146,189 @@ jobs:
           aqtversion: '>=3.2.0'
 
       - name: Build Assimp
-        id: assimp
         run: |
-          set -euo pipefail
-          chmod +x scripts/build-assimp.sh
-          cmake --version
-          # Match qmake OUT_PWD/_deps when configuring in the repo root.
           export ASSIMP_BUILD_DIR="${GITHUB_WORKSPACE}/_deps/assimp-build"
           export ASSIMP_INSTALL_DIR="${GITHUB_WORKSPACE}/_deps/assimp-install"
           export CC=clang CXX=clang++
-          set +e
-          bash scripts/build-assimp.sh 2>&1 | tee assimp-build.log
-          rc=${PIPESTATUS[0]}
-          set -e
-          if [[ "$rc" -ne 0 ]]; then
-            echo "::group::assimp-build.log (tail)"
-            tail -n 120 assimp-build.log || true
-            echo "::endgroup::"
-            echo "::error::Assimp build failed (exit $rc). See assimp-build.log artifact / group above."
-            exit "$rc"
-          fi
-          test -f "${ASSIMP_INSTALL_DIR}/lib/libassimp.a"
+          bash scripts/build-assimp.sh
 
-      - name: Upload Assimp failure log
-        if: failure() && steps.assimp.outcome == 'failure'
-        uses: actions/upload-artifact@v6
-        with:
-          name: assimp-log-macOS-${{ matrix.arch }}
-          path: |
-            assimp-build.log
-            _deps/assimp-build/CMakeFiles/CMakeError.log
-            _deps/assimp-build/CMakeFiles/CMakeOutput.log
-          if-no-files-found: ignore
-
-      - name: Build plugin
+      - name: Build
         run: |
-          chmod +x scripts/ci/*.sh
-          which qmake
-          qmake -v
           bash scripts/ci/build-macos.sh 6 release
+          otool -L libOpenRGB3DSpatialPlugin.dylib
 
-      - name: Checkout presets content pack
-        uses: actions/checkout@v5
+      # Official Qt frameworks are universal, so one job packs them.
+      - name: Pack Qt frameworks OpenRGB.app does not ship
+        if: matrix.arch == 'arm64'
+        run: |
+          mkdir -p qtfw
+          for fw in QtNetwork QtOpenGLWidgets; do
+            cp -R "$QT_ROOT_DIR/lib/${fw}.framework" qtfw/
+            rm -rf "qtfw/${fw}.framework/Headers" "qtfw/${fw}.framework/Versions/A/Headers"
+            codesign --force --sign - "qtfw/${fw}.framework/Versions/A"
+          done
+          (cd qtfw && zip -qry ../macOS-Qt-frameworks.zip .)
+
+      - uses: actions/upload-artifact@v6
+        if: matrix.arch == 'arm64'
         with:
-          repository: Wolfieeewolf/OpenRGB3DSpatialPresets
-          path: OpenRGB3DSpatialPresets
-          fetch-depth: 1
-
-      - name: Package
-        env:
-          DIST_VARIANT: macOS_${{ matrix.arch }}
-          PRESETS_ROOT: ${{ github.workspace }}/OpenRGB3DSpatialPresets
-        run: bash scripts/ci/package-macos.sh 6 ${{ matrix.arch }}
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
-        with:
-          name: macOS_${{ matrix.arch }}
-          path: |
-            dist/*.zip
-            libOpenRGB3DSpatialPlugin.dylib
+          name: qtfw-macos
+          path: macOS-Qt-frameworks.zip
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-${{ matrix.arch }}
+          path: libOpenRGB3DSpatialPlugin.dylib
+          if-no-files-found: error
+
+  macos-universal:
+    name: macOS universal
+    needs: build-macos
+    runs-on: macos-15
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: macos-*
+      - name: lipo
+        run: |
+          lipo -create \
+            macos-arm64/libOpenRGB3DSpatialPlugin.dylib \
+            macos-x86_64/libOpenRGB3DSpatialPlugin.dylib \
+            -output libOpenRGB3DSpatialPlugin.dylib
+          codesign --force --sign - libOpenRGB3DSpatialPlugin.dylib
+          lipo -info libOpenRGB3DSpatialPlugin.dylib
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: libOpenRGB3DSpatialPlugin.dylib
+          if-no-files-found: error
+
+  # Companion Fabric mod (integrations/minecraft) — stays in this repo, not presets.
   build-minecraft:
-    name: Minecraft Fabric sender
+    name: Minecraft Fabric mod
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
           cache: gradle
-
-      - name: Build Fabric mod
+          cache-dependency-path: integrations/minecraft/**/gradle-wrapper.properties
+      - name: Build mod
         working-directory: integrations/minecraft
         run: |
-          set -euo pipefail
           chmod +x gradlew
-          # Terraformers maven sometimes times out from Actions — retry a few times.
-          ok=0
-          for attempt in 1 2 3 4 5; do
-            echo "Fabric build attempt ${attempt}/5"
-            if ./gradlew --no-daemon build; then
-              ok=1
-              break
-            fi
-            echo "Build failed; waiting before retry..."
-            sleep $((attempt * 20))
-          done
-          if [[ "$ok" -ne 1 ]]; then
-            echo "Fabric mod build failed after retries"
+          ./gradlew build --no-daemon
+          mkdir -p "$GITHUB_WORKSPACE/minecraft-out"
+          # Remap jar only (skip -sources / -dev / -javadoc).
+          mapfile -t jars < <(find build/libs -maxdepth 1 -type f -name 'openrgb-minecraft-sender-*.jar' \
+            ! -name '*-sources.jar' ! -name '*-dev.jar' ! -name '*-javadoc.jar')
+          if [[ ${#jars[@]} -ne 1 ]]; then
+            echo "expected exactly one remapped jar, found:" >&2
+            ls -la build/libs >&2
             exit 1
           fi
-          ls -la build/libs/
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
+          cp "${jars[0]}" "$GITHUB_WORKSPACE/minecraft-out/"
+          ls -la "$GITHUB_WORKSPACE/minecraft-out"
+      - uses: actions/upload-artifact@v6
         with:
-          name: Minecraft_Fabric
-          path: |
-            integrations/minecraft/build/libs/openrgb-minecraft-sender-*.jar
-            !integrations/minecraft/build/libs/*-sources.jar
+          name: minecraft
+          path: minecraft-out/*.jar
+          if-no-files-found: error
+
+  # Movie Sync browser extension (integrations/browser-extension): Chromium + Firefox zips.
+  build-extension:
+    name: Movie Sync browser extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build extension
+        working-directory: integrations/browser-extension
+        run: |
+          chmod +x build.sh
+          ./build.sh
+          ls -la dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: browser-extension
+          path: integrations/browser-extension/dist/movie-sync-*.zip
           if-no-files-found: error
 
   release:
     name: Publish GitHub release
-    needs: [build-windows, build-linux, build-macos, build-minecraft]
-    if: >-
-      always() &&
-      !cancelled() &&
-      (startsWith(github.ref, 'refs/tags/v') ||
-       (github.event_name == 'workflow_dispatch' && inputs.create_release))
+    needs: [build-windows, build-linux, macos-universal, build-minecraft, build-extension]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      # Licence and notices ship with every release (the Qt libraries are LGPL).
+      - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          sparse-checkout: |
+            LICENSE
+            THIRD-PARTY-NOTICES.md
+          sparse-checkout-cone-mode: false
 
-      - name: Download all artifacts
-        uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
-
-      - name: Collect release assets
-        id: assets
-        run: |
-          set -euo pipefail
-          mkdir -p release-assets
-          # Packaged plugin downloads + Minecraft companion JAR (exclude *-sources.jar).
-          find artifacts -type f \( -name '*.zip' -o -name '*.deb' -o -name '*.tar.gz' -o -name 'openrgb-minecraft-sender-*.jar' \) -print0 \
-            | while IFS= read -r -d '' f; do
-                base="$(basename "$f")"
-                case "$base" in
-                  *-sources.jar) continue ;;
-                esac
-                cp -v "$f" "release-assets/$base"
-              done
-          echo "files=$(find release-assets -type f | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
-          ls -la release-assets
-
-      - name: Fail if no packages
-        if: steps.assets.outputs.files == '0'
-        run: |
-          echo "No packaged artifacts found — at least one OS build must succeed."
-          exit 1
-
-      - name: Resolve tag name
-        id: tag
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=v0.0.0-ci-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Create or update release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.tag.outputs.name }}"
-          NOTES="$(cat <<EOF
-          ## OpenRGB 3D Spatial Plugin ${TAG}
+          mkdir assets
+          cp artifacts/windows/OpenRGB3DSpatialPlugin.dll \
+             artifacts/windows/Qt6Network.dll \
+             artifacts/windows/Qt6OpenGLWidgets.dll \
+             artifacts/linux/libOpenRGB3DSpatialPlugin.so \
+             artifacts/linux/libQt6Network.so.6 \
+             artifacts/linux/libQt6OpenGLWidgets.so.6 \
+             artifacts/macos/libOpenRGB3DSpatialPlugin.dylib \
+             artifacts/qtfw-macos/macOS-Qt-frameworks.zip \
+             artifacts/minecraft/*.jar \
+             artifacts/browser-extension/movie-sync-*.zip \
+             LICENSE THIRD-PARTY-NOTICES.md assets/
+          ls -la assets
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v0.0.0-ci-${GITHUB_SHA::7}"
+          fi
+          NOTES="$(cat <<'EOF'
+          Pre-built plugins for OpenRGB 1.0 (Qt 6.8.3). Download the one for your OS:
 
-          Pre-built **Qt6** plugins. Filenames follow OpenRGB-style suffixes so the package type is obvious.
-
-          ### Which file do I want?
-
-          | You have… | Download |
+          | OS | File |
           | --- | --- |
-          | **Windows** official OpenRGB 1.0 (Qt 6.8.3) | \`OpenRGB_3D_Spatial_Plugin_Windows_64_msi.zip\` (DLL + content: Typical / Custom / Complete) or \`OpenRGB3DSpatialPlugin_Windows_64.zip\` (DLL only) |
-          | **Linux** AppImage / Debian pipeline (Qt 6.8.x) | \`OpenRGB3DSpatialPlugin_Linux_amd64_plugin.tar.gz\` or the \`.deb\` — run \`./install.sh\` / \`openrgb3d-install-content\` (Typical / Complete / Custom menu) |
-          | **CachyOS / Arch / Fedora** system OpenRGB | rebuild with \`scripts/install-linux-user.sh\` (pipeline \`.so\` is for AppImage; may not match distro Qt); content script still works against \`~/.config/OpenRGB\` |
-          | **Linux Flatpak** OpenRGB (KDE Flatpak runtime) | Flatpak extension via \`scripts/build-flatpak-plugin.sh\` / \`flatpak/\` — do not Install Plugin a host \`.so\` |
-          | **Linux** ARM64 | \`…_arm64.deb\` or \`…_Linux_arm64_plugin.tar.gz\` (+ content install script) |
-          | **macOS** Apple Silicon | \`OpenRGB3DSpatialPlugin_macOS_arm64.zip\` — run \`./install.sh\` (Typical / Complete / Custom) |
-          | **macOS** Intel | \`OpenRGB3DSpatialPlugin_macOS_intel.zip\` (same \`./install.sh\` menu) |
-          | **Minecraft** (Fabric) Room Ambilight + vitals | \`openrgb-minecraft-sender-*.jar\` |
+          | Windows (x64) | `OpenRGB3DSpatialPlugin.dll` **plus** `Qt6Network.dll` and `Qt6OpenGLWidgets.dll` |
+          | Linux (x86_64, OpenRGB **AppImage**) | `libOpenRGB3DSpatialPlugin.so` **plus** `libQt6Network.so.6` and `libQt6OpenGLWidgets.so.6` |
+          | macOS (Apple Silicon + Intel) | `libOpenRGB3DSpatialPlugin.dylib` **plus** `macOS-Qt-frameworks.zip` |
+          | Minecraft (Fabric) | `openrgb-minecraft-sender-*.jar` → drop in the Minecraft `mods` folder |
+          | Movie Sync for streaming | `movie-sync-chromium-*.zip` (Chrome, Edge, Brave, Opera, Vivaldi) or `movie-sync-firefox-*.zip` (Firefox 128+) |
 
-          Match **OpenRGB → Information → Qt Version**. Restart OpenRGB after installing.
+          1. **Windows only:** put `Qt6Network.dll` and `Qt6OpenGLWidgets.dll` in the folder that contains `OpenRGB.exe` (OpenRGB 1.0 does not ship them; without them the plugin will not load).
+          2. **Linux AppImage:** put the two `libQt6*.so.6` files in `~/.config/OpenRGB/plugins/`, next to the plugin. Using your distro's OpenRGB package instead? Do not use these files; build with `scripts/install-linux-user.sh` so the plugin matches your Qt.
+          3. **macOS:** unzip `macOS-Qt-frameworks.zip` into the same folder as the plugin (`~/.config/OpenRGB/plugins/`).
+          4. Install the plugin via OpenRGB → Settings → Plugins → Install Plugin, then restart OpenRGB.
+          5. Get the **current** looks from [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) — the plugin ships with no effects of its own, and older copies run at the wrong speed with this version.
+          6. **Minecraft Room Ambilight / Game effects:** install the Fabric jar from this release into `.minecraft/mods` (see `integrations/minecraft/README.md`). Sources stay in this plugin repo — not the presets pack.
+          7. **Movie Sync with Netflix, Prime Video, Crunchyroll and others:** unzip the browser extension for your browser and load it (see `integrations/browser-extension/README.md`; Firefox needs it signed, or Developer Edition / Nightly).
+
+          **Status:** tested on Windows only. Please [report](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues/new/choose) what you see, with your GPU, driver and OpenRGB log.
+          - **Linux:** audio effects need `pactl` and `parec` (pulseaudio-utils; libpulse on Arch). On Wayland, Screen Mirror asks once which monitors to share (needs PipeWire and xdg-desktop-portal). Reactive keyboard/mouse needs your user in the `input` group.
+          - **macOS (experimental, untested):** audio effects do not work (OpenRGB does not ask macOS for audio permission); Reactive keyboard/mouse is not available yet. Screen Mirror needs Screen Recording permission. Everything else should work.
+
+          Getting started guide: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started
+
+          Licence: GPL-2.0-or-later (`LICENSE`). Third-party components, including the LGPL Qt libraries above, are listed in `THIRD-PARTY-NOTICES.md`.
           EOF
           )"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # Drop legacy asset names from earlier v0.1.0 uploads.
-            gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r name; do
-              case "$name" in
-                *.msi|\
-                *Qt6.10.3*|\
-                OpenRGB_3D_Spatial_Plugin_Windows_64.zip|\
-                OpenRGB3DSpatialPlugin_Linux_amd64.tar.gz|\
-                OpenRGB3DSpatialPlugin_Linux_arm64.tar.gz)
-                  gh release delete-asset "$TAG" "$name" --yes || true
-                  ;;
-              esac
-            done
             gh release edit "$TAG" --notes "$NOTES"
-            gh release upload "$TAG" release-assets/* --clobber
+            gh release upload "$TAG" assets/* --clobber
           else
-            gh release create "$TAG" release-assets/* \
-              --title "$TAG" \
-              --notes "$NOTES"
+            gh release create "$TAG" assets/* --title "$TAG" --notes "$NOTES" --target "$GITHUB_SHA"
           fi

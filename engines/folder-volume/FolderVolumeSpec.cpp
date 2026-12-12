@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "FolderVolumeEffect.h"
 #include "EffectListManager3D.h"
@@ -7,6 +7,7 @@
 #include "SpatialShaderCatalog.h"
 #include "SpatialPatternKernels/SpatialPatternKernels.h"
 #include "AudioReactiveCommon.h"
+#include "SpatialVolumeFieldEngine.h"
 
 #include "filesystem.h"
 
@@ -17,9 +18,7 @@
 #include <QString>
 #include <algorithm>
 
-namespace
-{
-RGBColor ColorFromHex(const QString& text)
+static RGBColor ColorFromHex(const QString& text)
 {
     bool ok = false;
     const unsigned int rgb = text.toUInt(&ok, 16);
@@ -30,11 +29,11 @@ RGBColor ColorFromHex(const QString& text)
     const unsigned int r = (rgb >> 16) & 0xFF;
     const unsigned int g = (rgb >> 8) & 0xFF;
     const unsigned int b = rgb & 0xFF;
-    return (b << 16) | (g << 8) | r;
+    return ToRGBColor(r, g, b);
 }
 
 
-FolderVolumeSpec ReadSpec(const QString& path)
+static FolderVolumeSpec ReadSpec(const QString& path)
 {
     FolderVolumeSpec spec;
     spec.shader_id = QFileInfo(path).completeBaseName().toStdString();
@@ -76,25 +75,82 @@ FolderVolumeSpec ReadSpec(const QString& path)
             const QStringList names = val.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             for(const QString& name : names)
             {
-                if(name == QStringLiteral("speed")) spec.show_speed = true;
-                else if(name == QStringLiteral("brightness")) spec.show_brightness = true;
-                else if(name == QStringLiteral("frequency")) spec.show_frequency = true;
-                else if(name == QStringLiteral("detail")) spec.show_detail = true;
-                else if(name == QStringLiteral("size")) spec.show_size = true;
-                else if(name == QStringLiteral("scale")) spec.show_scale = true;
-                else if(name == QStringLiteral("fps")) spec.show_fps = true;
-                else if(name == QStringLiteral("color")) spec.show_color = true;
-                else if(name == QStringLiteral("surface")) spec.show_surface = true;
-                else if(name == QStringLiteral("position")) spec.show_position = true;
-                else if(name == QStringLiteral("axis") || name == QStringLiteral("path")) spec.show_path = true;
-                else if(name == QStringLiteral("thickness")) spec.show_thickness = true;
-                else if(name == QStringLiteral("edge")) spec.show_edge = true;
-                else if(name == QStringLiteral("count")) spec.show_count = true;
-                else if(name == QStringLiteral("plane")) spec.show_plane = true;
-                else if(name == QStringLiteral("strip")) spec.strip_colormap = true;
-                else if(name == QStringLiteral("bands")) spec.height_bands = true;
-                else if(name == QStringLiteral("media")) spec.uses_media = true;
-                else if(name == QStringLiteral("audio")) spec.uses_audio = true;
+                if(name == QStringLiteral("speed"))
+                {
+                    spec.show_speed = true;
+                }
+                else if(name == QStringLiteral("brightness"))
+                {
+                    spec.show_brightness = true;
+                }
+                else if(name == QStringLiteral("frequency"))
+                {
+                    spec.show_frequency = true;
+                }
+                else if(name == QStringLiteral("detail"))
+                {
+                    spec.show_detail = true;
+                }
+                else if(name == QStringLiteral("size"))
+                {
+                    spec.show_size = true;
+                }
+                else if(name == QStringLiteral("scale"))
+                {
+                    spec.show_scale = true;
+                }
+                else if(name == QStringLiteral("fps"))
+                {
+                    spec.show_fps = true;
+                }
+                else if(name == QStringLiteral("color"))
+                {
+                    spec.show_color = true;
+                }
+                else if(name == QStringLiteral("surface"))
+                {
+                    spec.show_surface = true;
+                }
+                else if(name == QStringLiteral("position"))
+                {
+                    spec.show_position = true;
+                }
+                else if(name == QStringLiteral("axis") || name == QStringLiteral("path"))
+                {
+                    spec.show_path = true;
+                }
+                else if(name == QStringLiteral("thickness"))
+                {
+                    spec.show_thickness = true;
+                }
+                else if(name == QStringLiteral("edge"))
+                {
+                    spec.show_edge = true;
+                }
+                else if(name == QStringLiteral("count"))
+                {
+                    spec.show_count = true;
+                }
+                else if(name == QStringLiteral("plane"))
+                {
+                    spec.show_plane = true;
+                }
+                else if(name == QStringLiteral("strip"))
+                {
+                    spec.strip_colormap = true;
+                }
+                else if(name == QStringLiteral("bands"))
+                {
+                    spec.height_bands = true;
+                }
+                else if(name == QStringLiteral("media"))
+                {
+                    spec.uses_media = true;
+                }
+                else if(name == QStringLiteral("audio"))
+                {
+                    spec.uses_audio = true;
+                }
             }
         }
         else if(key == QStringLiteral("pattern_source") && val == QStringLiteral("kernels"))
@@ -231,7 +287,8 @@ FolderVolumeSpec ReadSpec(const QString& path)
         }
         else if(key == QStringLiteral("resolution"))
         {
-            spec.resolution = val.toInt();
+            /* Overlay denseness only — LEDs point-eval. Clamp to engine max. */
+            spec.resolution = std::clamp(val.toInt(), 0, SpatialVolumeFieldEngine::kMaxResolution);
         }
         else if(key == QStringLiteral("rainbow") && val == QStringLiteral("true"))
         {
@@ -240,11 +297,6 @@ FolderVolumeSpec ReadSpec(const QString& path)
         else if(key == QStringLiteral("needs_frequency"))
         {
             spec.needs_frequency = val == QStringLiteral("true");
-        }
-        else if(key == QStringLiteral("needs_arms") || key == QStringLiteral("show_axis")
-                || key == QStringLiteral("soft_catch"))
-        {
-            /* Catalog / UI hints — ignore so later finish/param/slider lines still parse. */
         }
         else if(key == QStringLiteral("user_colors"))
         {
@@ -316,10 +368,7 @@ FolderVolumeSpec ReadSpec(const QString& path)
                 && key != QStringLiteral("audio_media")
                 && key != QStringLiteral("shader")
                 && key != QStringLiteral("media_layout")
-                && key != QStringLiteral("instances")
-                && key != QStringLiteral("needs_arms")
-                && key != QStringLiteral("show_axis")
-                && key != QStringLiteral("soft_catch"))
+                && key != QStringLiteral("instances"))
         {
             break;
         }
@@ -338,7 +387,7 @@ FolderVolumeSpec ReadSpec(const QString& path)
         else if(!spec.patterns.empty())
         {
             bool has_pattern_step = false;
-            for(const auto& step : spec.steps)
+            for(const FolderVolumeSpec::Step& step : spec.steps)
             {
                 if(step.kind == 0)
                 {
@@ -364,7 +413,6 @@ FolderVolumeSpec ReadSpec(const QString& path)
     return spec;
 }
 
-} // namespace
 
 void RegisterFolderVolumeEffects()
 {
@@ -373,7 +421,7 @@ void RegisterFolderVolumeEffects()
         return;
     }
     PluginSettingsPaths::EnsurePluginDataLayout(OpenRGB3DSpatialPlugin::APIPointer);
-    auto* rm = OpenRGB3DSpatialPlugin::APIPointer;
+    OpenRGBPluginAPIInterface* rm = OpenRGB3DSpatialPlugin::APIPointer;
     const filesystem::path scan_roots[] = {
         PluginSettingsPaths::VolumeEffectsDir(rm),
         PluginSettingsPaths::AudioEffectsDir(rm),

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SPATIALLAYERCORE_H
 #define SPATIALLAYERCORE_H
@@ -97,7 +97,10 @@ float CompassStratumPalettePosition01(const CompassStratumSample& css,
 inline float ShiftGradient01WithCompassHue(float pos01, float compass_hue_deg)
 {
     float p = std::fmod(pos01 + compass_hue_deg / 360.0f, 1.0f);
-    if(p < 0.0f) p += 1.0f;
+    if(p < 0.0f)
+    {
+        p += 1.0f;
+    }
     return p;
 }
 

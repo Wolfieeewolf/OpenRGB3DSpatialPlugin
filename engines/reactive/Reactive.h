@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef REACTIVE_H
 #define REACTIVE_H
@@ -18,9 +18,16 @@ public:
     explicit Reactive(QWidget* parent = nullptr);
 
     EffectInfo3D GetEffectInfo() const override;
+
+    /* Which presses start waves (the Keyboard / Mouse / Gamepad ticks). */
+    bool SourceEnabled(ReactiveSourceKind kind) const;
     void SetupCustomUI(QWidget* parent) override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
     RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
+    /** Overlay: active waves packed for the GPU; same per-wave numbers as the LEDs. */
+    bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
+                                        const GridContext3D& grid,
+                                        float time_sec) override;
     bool RequiresWorldSpaceCoordinates() const override { return false; }
     bool UsesSpatialSamplingQuantization() const override { return false; }
 
@@ -105,7 +112,6 @@ private:
         int      press_glow_pct = 0;
         int      press_glow_deci_sec = 20;
         uint32_t color_slot = 0;
-        uint64_t source_key = 0;
     };
 
     static const char* TriggerName(int mode);
@@ -117,7 +123,6 @@ private:
     static uint64_t OriginKey(const Vector3D& p);
     static uint64_t PulseKey(uint64_t source_key, const Vector3D& origin);
 
-    bool SourceEnabled(ReactiveSourceKind kind) const;
     bool ShouldSpawnOnEdge(bool down) const;
     bool UsesHeldRepeats() const;
     int  PulseBudget() const;

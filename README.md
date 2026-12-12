@@ -1,139 +1,112 @@
 # OpenRGB 3D Spatial LED Control
 
-Plugin for [OpenRGB](https://openrgb.org/) built around one idea: **drive lighting from a 3D layout**—where devices and surfaces sit in space—not only from zone order on a single strip. You place hardware in a **3D room**, run **spatial effects** across that model, and can add **screen capture** (ambilight-style onto geometry), **display planes**, and **game-linked** lighting.
+A plugin for [OpenRGB](https://openrgb.org/) that treats your RGB devices as one 3D room rather than separate strips.
 
-This started as a **for-me** plugin and is still **alpha**, but the core path is solid enough to use daily: room layout, effect stack, Screen Mirror, and the presets content pack. Shared so others can try it, break it, or extend it—not as a finished product for everyone.
+Each device is placed in a 3D model of your room at its real position and size. Effects are then calculated for the room as a whole, so a wave or colour field travels across every device in its path: keyboard, PC case, monitor, light strips and walls. The project was inspired by the Philips amBX ambient lighting system.
 
-## Engine + content
+## Status
 
-This repo is the **raw engine**: spatial layout, Effect Library loaders, Ambilight, Reactive, Minecraft codecs, Action Editor / Triggers / Movie Sync **players**. It ships **no looks**.
+The plugin is in alpha.
 
-All drop-in content (`.fs`, `.kernel`, Action Tools `.fx`, trigger/Movie Sync actions, catalogs, VLC helper, controller layouts) comes from [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) — copy into AppData.
+* **Windows:** tested and in daily use.
+* **Linux:** supported, with less testing than Windows. See [Linux notes](#linux-notes).
+* **macOS:** builds, but is experimental and untested. Audio effects are not available.
 
-| Engine (in the DLL) | Content folder (presets pack) |
-|---------------------|-------------------------------|
-| **Volume** | `effects/volume/*.fs` |
-| **Audio** | `effects/audio/*.fs` |
-| **Media** | `effects/media/*.fs` (textures/GIF — not movies) |
-| **Shader Field** | `effects/shader-field/*.fs` |
-| **Patterns** | `effects/patterns/*.kernel` |
-| **Actions** (Action Editor) | `action-editor/toolbox/` + timelines in `triggers/` / `movie-sync/` |
-| **Movie Sync** | `movie-sync/` + video sidecars |
-| **Triggers** | `triggers/triggers.json` + `triggers/effects/` |
-| **Ambilight / Reactive / Game** | codecs in the DLL (Minecraft bridge mod under `integrations/minecraft/`) |
+Some effects and parts of the interface are still being worked on. Bug reports are welcome.
 
-```text
-<OpenRGB config>/plugins/settings/OpenRGB3DSpatialPlugin/
-  controllers/                         (nested OK — same as presets pack)
-  effects/volume|audio|media|shader-field|patterns/
-  action-editor/
-    toolbox/
-    gradients.json | colors.json | curves.json   (create-on-save)
-  triggers/
-    effects/
-    triggers.json                                (create-on-save)
-  movie-sync/
-    catalog.json
-    effects/<category>/
-    vlc/
-  meshes/                                        (scene props; plugin-only)
-```
+## Features
 
-Map: [Documentation/content-library.md](Documentation/content-library.md).
-
-## Who it is for
-
-- You already use OpenRGB and are OK reading a short **README** and poking at options.
-- You want **3D-aware** effects and layout (not only “strip modes” on a single device).
-- You can tolerate **sharp edges**: features still in motion, and setup that assumes you will experiment.
-
-If you expect plug-and-play with zero reading, this will probably frustrate you—OpenRGB itself is already a lot for many users.
+* Place devices in a 3D room model using real-world sizes in millimetres
+* Effects that play across the whole room, layered in a stack with blend modes
+* Grid overlay in the 3D view with two modes: **Effect field** shows each room effect's own 3D shape exactly as the LEDs sample it, and **Real light** shows the room lit by what every LED is actually showing (all effects, Action Editor layers, blends, trails, triggers and Movie Sync combined), with an adjustable light reach
+* Emitter + relay room output: chosen devices (the emitters) light the others (the receivers) the way real light spills into a room. Light fades out with distance, mixes in linear light, and is blocked by walls, props and light blockers. Receivers follow whatever the emitters show: any effect, Action Editor shows, triggers or Movie Sync, whether or not the effect stack is playing. It uses the same falloff and colour mixing as the Real light overlay.
+* Audio-reactive effects
+* Screen Mirror (Ambilight): screen colours carried outward from the monitor into the room
+* Reactive effects: waves that start at the key, mouse button or gamepad button pressed
+* Actions: a timeline editor for your own light shows
+* Triggers: play an action on a system or game event
+* Movie Sync: lighting cues in time with video in VLC and on streaming services (Netflix, Prime Video, Crunchyroll, Disney+, YouTube and others) through a browser extension, with a Now Playing panel
+* Minecraft integration: a Fabric mod draws the game around the player, so every LED shows what the game shows in its direction (Room Ambilight), plus health, hunger, air and damage effects
+* Custom controllers: group devices, for example a PC case with its fans and RAM inside. The editor opens in a Basic view (grid, size, rotate and flip); Advanced tools adds layers, light blockers, copy and paste, and viewport options. Saved layouts open view only until you press Allow editing; scrolling over an unfocused box never changes it, and shrinking a grid asks before it removes LEDs or blockers
+* Layouts and effect stacks are saved in OpenRGB profiles
 
 ## Requirements
 
-- **OpenRGB 1.0** (Plugin API **5**), **Qt 6** matching the host (pipeline builds use **6.8.3**). Check **Information → Software Info**.
-- Room viewport needs **OpenGL 4.1 Core**. Qt5 hosts are not supported.
-- Release packages embed the [presets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) content pack (same feature list on every OS):
-  - **Typical** — effect looks + Action tools + Triggers + Movie Sync (no controller layouts).
-  - **Complete** — Typical plus every controller layout.
-  - **Custom** — pick effect families and only the controller brands you own.
-- **Windows:** prefer the **MSI** (`OpenRGB_3D_Spatial_Plugin_Windows_64_msi.zip`) — Typical / Custom / Complete in the installer UI. Bare `.dll` zip is plugin-only.
-- **Linux:** `.deb` or `*_plugin.tar.gz` — run `./install.sh` (or `openrgb3d-install-content` after a `.deb`) for the same Typical / Complete / Custom menu as Windows. Distro OpenRGB: rebuild with `scripts/install-linux-user.sh` if the pipeline `.so` Qt does not match.
-- **macOS:** release zip — run `./install.sh` for Typical / Complete / Custom (plugin + content under `~/.config/OpenRGB/…`).
-- Flatpak OpenRGB needs the Flatpak extension — do not load a host `.so`.
+* OpenRGB 1.0 with Qt 6 (Plugin API 5). Earlier versions and Qt 5 builds are not supported.
+* A GPU with OpenGL 4.1 or newer.
 
-### Building from source
+## Installation
 
-Baseline toolchain matches upstream OpenRGB ([`OpenRGB/Documentation/Compiling.md`](OpenRGB/Documentation/Compiling.md)): Git, Qt, and a C++ compiler (MSVC on Windows).
+Download the files for your system from the [latest release](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/releases/latest):
 
-**Extras for this plugin:**
+| OS | Files |
+| --- | --- |
+| Windows | `OpenRGB3DSpatialPlugin.dll`, `Qt6Network.dll`, `Qt6OpenGLWidgets.dll` |
+| Linux (OpenRGB AppImage) | `libOpenRGB3DSpatialPlugin.so`, `libQt6Network.so.6`, `libQt6OpenGLWidgets.so.6` |
+| macOS | `libOpenRGB3DSpatialPlugin.dylib`, `macOS-Qt-frameworks.zip` |
 
-1. Clone with submodules: `git clone --recurse-submodules …` (or `git submodule update --init`).
-2. **CMake** (needed once so the first Build can compile Assimp for mesh import — OpenRGB itself does not require it):
-   - **Windows:** Qt Maintenance Tool → *Build Tools* → **CMake**, **or** Visual Studio Installer → **C++ CMake tools for Windows** (either is enough). Ninja is optional. If you use **VS 2026**, prefer a CMake that lists the `Visual Studio 18 2026` generator (VS’s own CMake tools, or CMake 4.x) — Qt’s older *Build Tools* CMake may only know VS 2022.
-   - **Linux:** install `cmake` from your distro (`apt` / `dnf` / …).
-   - **macOS:** `brew install cmake`.
-3. Open `OpenRGB3DSpatialPlugin.pro` in Qt Creator (or qmake) and Build. Assimp is built automatically into the build tree (`_deps/`) on first link. Normal **Clean** keeps `_deps` (so the next Build stays fast); deleting the whole build folder or `scripts/build-assimp.* -Clean` / `--clean` forces an Assimp rebuild. You do not need to run those scripts by hand for day-to-day work.
+1. Add the two Qt modules OpenRGB does not include. The plugin will not load without them.
+   * **Windows:** copy both `.dll` files into the folder that contains `OpenRGB.exe`.
+   * **Linux:** copy both `libQt6*.so.6` files into `~/.config/OpenRGB/plugins/`.
+   * **macOS:** unzip `macOS-Qt-frameworks.zip` into `~/.config/OpenRGB/plugins/`.
+2. In OpenRGB, open **Settings → Plugins → Install Plugin**, select the plugin file and restart OpenRGB.
+3. Install the effects. The plugin itself contains no effects; they are in the [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) repository. Download it (**Code → Download ZIP**) and copy its folders into:
 
-More detail: [CONTRIBUTING.md](CONTRIBUTING.md).
+   | OS | Folder |
+   | --- | --- |
+   | Windows | `%AppData%\OpenRGB\plugins\settings\OpenRGB3DSpatialPlugin\` |
+   | Linux / macOS | `~/.config/OpenRGB/plugins/settings/OpenRGB3DSpatialPlugin/` |
 
-## What exists (high level)
+   Restart OpenRGB. An empty Effect Library means this step is missing.
 
-A map of areas that have real code today:
+### Linux notes
 
-- **3D viewport** — place/rotate devices, grid snap, room turntable, gizmo. OpenGL 4.1 Core (MeshBatch / GLSL 410). Pick/gizmo/camera use DPR-aware mapping (logical feel, framebuffer pick).
-- **Reference points, display planes, capture zones** — for Screen Mirror / ambilight-style mapping onto geometry.
-- **Effect stack** — pick an **engine** in the library, then a look that engine plays (Volume / Audio / Media / Shader Field files; Reactive / Ambilight / Game codecs).
-- **Actions + Triggers** — Action Editor timelines; Manual / OS / game-style Triggers. Design notes: [Documentation/effect-event-maker.md](Documentation/effect-event-maker.md).
-- **OpenRGB profiles** — layout + effects round-trip through the host profile payload (current schema only).
-- **Minecraft bridge** — Room Ambilight over **sparse cubemap SHM** (mod ≥ 0.9.46) plus UDP vitals/damage. Fabric mod under [integrations/minecraft/](integrations/minecraft/). Works well enough on **vanilla**; not a modpack matrix.
+* The release `.so` is built for the OpenRGB AppImage. With a distribution package of OpenRGB (Arch, CachyOS, Fedora and others), build the plugin against your system Qt with `scripts/install-linux-user.sh` and do not add the `libQt6*.so.6` files.
+* The Flatpak version of OpenRGB cannot load external plugins.
+* Audio effects need `pactl` and `parec` (the `pulseaudio-utils` package, or `libpulse` on Arch). They work with PulseAudio and PipeWire.
+* Reactive effects read input devices directly, which requires your user to be in the `input` group.
+* On Wayland, Screen Mirror asks once which monitors to share. It needs PipeWire and xdg-desktop-portal, which most desktops include.
+
+## Getting started
+
+1. **Grid Settings:** enter the size of your room or desk area in millimetres, or press **Wizard...** under the room picker to measure it step by step (on a room that is already set up it asks first, then starts from what is there). To add another room, press **+** next to the room picker: use the setup wizard (it measures the room, where you sit, your screens, devices and strips step by step while a small 3D view builds up), copy a layout you already have (all of it or just some parts), or start a plain 3 x 3 m room and set it up by hand. The first time you open the tab with an empty layout, a welcome offers to run the wizard (or skip it). Before Finish, the wizard's **Test** step sweeps a rainbow band across your real lights and the 3D view (left to right, front to back, floor to ceiling) so anything placed wrong shows up; **Fix it** takes you to that device's or strip's settings and **Back to Test** returns. On the Finish page, **Edit** opens a step and **Back to Finish** returns. For an angled screen, measure its left and right ends to the front wall and the wizard works out the turn (**Face me** gives you the two distances instead). On the Devices step, press **+** on a device to place it; click a device to see its settings. The wizard sets up the basic layout for most rooms; fans, GPUs and LEDs in layers or 3D shapes go in as a simple shape, so for an exact layout build them in the custom controller editor (before or after the wizard). Pick mm, cm or inches with **Measure in** at the bottom of the wizard (it is remembered); each step starts with a short "What to do" list, and **Back** shows a step's how-to picture again. The Setup tab's **Wizard** page also turns the how-to pages on or off and picks the units.
+2. **Setup:** select devices under **Available Controllers** and choose **Add to 3D scene**, or press the marker button on a device card to place it with the wizard (it lights the device so you know which one you are measuring).
+3. **3D view:** select each device and move it to its real position with the gizmo, or enter exact values in the side panel.
+4. **Run:** choose an effect in the **Effect Library**, select **Add to stack**, then **Start all**.
+
+The closer the layout matches your room, the better the effects line up. Unless set otherwise, LEDs are spaced 10 mm apart.
+
+### 3D view controls
+
+| Input | Action |
+| --- | --- |
+| Right-drag | Orbit |
+| Middle-drag, or Shift + right-drag | Pan |
+| Mouse wheel or trackpad pinch | Zoom |
+| Left-click | Select |
+| W / E / R | Move / rotate / scale gizmo |
+| Q | Snap to grid |
+| F / Home | Frame selection / reset camera |
+| Delete | Remove the selected device from the scene |
 
 ## Documentation
 
-Browsable guide: **[Wiki](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki)** (user + developer pages).
+* [Wiki](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki): [Getting Started](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started), [FAQ](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Frequently-Asked-Questions), Screen Mirror and Minecraft guides.
+* Developer documentation, including how effects are rendered and how to write your own, starts at [How It Works](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/How-It-Works).
+* File formats and contracts that ship with the code are in [Documentation/](Documentation/).
 
-Contracts that ship with the code live under **[Documentation/](Documentation/)**:
+## Contributing
 
-| Doc | When to read it |
-| --- | --- |
-| [effects-engines.md](Documentation/effects-engines.md) | Engines as players; library categories; FolderVolume / codecs |
-| [shader-conversion.md](Documentation/shader-conversion.md) | Porting 1D / 2D / 3D shaders into those engines |
-| [PluginSpatialMeasurement.md](Documentation/PluginSpatialMeasurement.md) | Layout math, mm ↔ grid, RoomGrid, spacing, viewport / effects contracts |
-| [SpatialMeasurement.md](Documentation/SpatialMeasurement.md) | Minecraft / telemetry bridge (RoomGrid → game world, sparse cubemap SHM) |
-| [effect-event-maker.md](Documentation/effect-event-maker.md) | Actions + Triggers design |
-| [content-library.md](Documentation/content-library.md) | AppData folder map (content lives in the presets repo) |
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [Building from Source](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Building-from-Source). When reporting a bug, please include your OS, OpenRGB version, plugin version, GPU and the OpenRGB log.
 
-Looks, layouts, tools: **[OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets)**.
-
-Upstream OpenRGB docs stay in the `OpenRGB/` submodule (`OpenRGB/Documentation/…`). Day-to-day contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## What to expect (honest status)
-
-Still **alpha**, with uneven polish by area:
-
-- **Spatial layout / viewport** — Backbone. Furthest along; pivots, wipe directions, and DPI can still confuse.
-- **File-loaded looks** — Volume / Audio / Media / Shader Field content on disk; missing files means missing rows. UX is early but usable.
-- **Actions / Triggers** — Real path, not a mock — authoring UX is still early.
-- **Screen Mirror / ambilight** — Daily-driver capable for plane + Reach setups. UV mapping is an **outside / convex** sphere from the plane (light out from the glass). Clips that dive *into* a tunnel will feel wrong by design. Capture stays on the CPU; room fields use a GPU volume atlas.
-- **Reactive** — Keyboard / mouse / gamepad pulses from layout positions (privacy: no key logging). Mapping depends on OpenRGB LED names.
-- **Gaming** — Minecraft path above is **vanilla-shaped alpha**. Other games are “bring your own telemetry story.”
-
-Until you have tried a feature on **your** PC, treat it as **unproven** for you—not “done” for everyone.
-
-## Contributing / issues
-
-Source of truth and PRs: **GitHub** (see [CONTRIBUTING.md](CONTRIBUTING.md)). The GitLab copy is a mirror/backup. Bug reports need versions and steps; “it doesn’t work” without that may get closed.
-
-Controller JSON and all effect/content files: **[OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets)**.
+GitHub is the main repository; GitLab is a mirror.
 
 ## License
 
-GPL-2.0-only — see [LICENSE](LICENSE).
+GPL-2.0-or-later, the same as OpenRGB. See [LICENSE](LICENSE). Third-party components and credits are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Support
 
-This is still a for-me alpha. If you want to throw something in the tip jar anyway, I like **pizza** more than coffee:
+If you would like to support development:
 
 <a href="https://buymeacoffee.com/wolfieee"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20pizza&emoji=%F0%9F%8D%95&slug=wolfieee&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a pizza" /></a>
-
-[buymeacoffee.com/wolfieee](https://buymeacoffee.com/wolfieee)

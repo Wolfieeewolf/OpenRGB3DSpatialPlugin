@@ -1,11 +1,14 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include "RGBController.h"
 #include "filesystem.h"
 #include <nlohmann/json.hpp>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace Action
@@ -79,6 +82,23 @@ enum class AxisMode
     Custom,
 };
 
+/** How a clip's colour combines with the tracks painted before it this frame. */
+enum class ClipBlend
+{
+    Normal,   // replace what is below (classic behaviour)
+    Add,      // light adds up: flashes and hits punch through
+    Screen,   // soft add, never blows out as hard as Add
+    Lighten,  // brightest channel wins
+    Multiply, // tint / dim what is below
+    Darken,   // darkest channel wins (shadows, cut-outs)
+};
+
+/** Longest light trail a clip may leave behind (ms). */
+constexpr int kMaxTrailMs = 10000;
+
+const char* ClipBlendToString(ClipBlend blend);
+bool ClipBlendFromString(const std::string& s, ClipBlend* out);
+
 struct Target
 {
     TargetKind kind = TargetKind::All;
@@ -87,11 +107,14 @@ struct Target
     std::string scene_zone_name; // TargetKind::SceneZone
     bool flatten_leds = false;
     std::vector<int> led_indices;
+    /** Room FX (kind All): paints after every other track, over the whole show, e.g. a
+        Multiply colour as a grade or dim, an Add flash. Its own timeline row. */
+    bool room_fx = false;
 };
 
 inline bool TargetEquals(const Target& a, const Target& b)
 {
-    if(a.kind != b.kind || a.flatten_leds != b.flatten_leds)
+    if(a.kind != b.kind || a.flatten_leds != b.flatten_leds || a.room_fx != b.room_fx)
     {
         return false;
     }
@@ -118,6 +141,14 @@ inline bool TargetIsMultiDeviceGroup(const Target& t)
     return t.kind == TargetKind::All || t.kind == TargetKind::SceneZone;
 }
 
+/** Canvas a new clip gets on this row. "All" plays on the whole room; a scene zone is its
+    own little room (centred on the zone, offsets and size relative to it); device, zone
+    and LED rows stay on their own lights. */
+inline PlayBounds DefaultPlayBoundsFor(const Target& t)
+{
+    return t.kind == TargetKind::All ? PlayBounds::RoomBox : PlayBounds::TrackLights;
+}
+
 struct GradientStop
 {
     float pos = 0.0f;
@@ -129,6 +160,24 @@ struct CurvePoint
     float pos = 0.0f;
     float value = 1.0f;
 };
+
+/**
+ * Motion keyframe: where the clip's centre, size and axis are at one moment.
+ * `at` is a fraction of the clip's length (0 = start, 1 = end), so keys stretch with it.
+ */
+struct MotionKey
+{
+    float at = 0.0f;
+    float offset_x = 0.0f;   /* % of half-room, like Clip::origin_offset_x */
+    float offset_y = 0.0f;
+    float offset_z = 0.0f;
+    float size = 1.0f;       /* like Clip::effect_size */
+    float yaw_deg = 0.0f;    /* like Clip::axis_yaw_deg (Custom axis) */
+    float pitch_deg = 0.0f;
+};
+
+/** Fail-closed ceiling on motion keys per clip read from a pack file. */
+constexpr std::size_t kMaxMotionKeys = 64;
 
 struct Clip
 {
@@ -177,13 +226,52 @@ struct Clip
     std::string media_path;
     std::string media_text;
     bool media_scroll = false;
+    /** Layering: how this clip combines with lower tracks. */
+    ClipBlend blend = ClipBlend::Normal;
+    /** Afterglow: lights this clip touched fade out over this many ms (0 = cut instantly). */
+    int trail_ms = 0;
+    /** Layer lane inside its track: 0 paints first; each higher lane paints over the ones before it. */
+    int layer = 0;
+    /** Keyframed centre / size / axis over the clip, sorted by `at`. Empty = static placement. */
+    std::vector<MotionKey> motion;
+    /** Straight moves between keys instead of easing in and out of each. */
+    bool motion_linear = false;
 };
+
+/** Most layer lanes one track may hold. */
+/* Safety cap only: rows take as many layers as there are effects to stack. */
+constexpr int kMaxTrackLayers = 256;
+
+/** One effect layer inside a track (xLights / Vixen style). */
+struct TrackLayer
+{
+    std::string name;
+    bool muted = false;
+    /** Editor audition only; never saved. */
+    bool solo = false;
+};
+
+/** Timing marker on the pack timeline (a beat, a cue). Authoring aid only: playback ignores it. */
+struct Marker
+{
+    int ms = 0;
+    std::string label;
+};
+
+/** Fail-closed ceiling on markers read from a pack file. */
+constexpr std::size_t kMaxMarkers = 4000;
 
 struct Track
 {
     std::string name;
     Target target;
     std::vector<Clip> clips;
+    /** Per-lane settings; may be shorter than the lane count (missing lanes use defaults). */
+    std::vector<TrackLayer> layers;
+    /** Timeline shows each layer as its own full-height lane. */
+    bool layers_open = false;
+    /** Height of one open lane in the timeline, in pixels (0 = default). */
+    int lane_height = 0;
 };
 
 struct Pack
@@ -195,6 +283,8 @@ struct Pack
     int priority = 0;
     std::vector<std::string> devices;
     std::vector<Track> tracks;
+    /** Sorted by time. Optional in the file ("markers"); older builds ignore it. */
+    std::vector<Marker> markers;
 };
 
 bool MapPlaybackTime(const Pack& pack, int elapsed_ms, bool event_active, int* out_local_ms);
@@ -229,6 +319,27 @@ void ModulateClipIntensity(const Clip& clip, float clip_progress, float period_p
  */
 void SetGpuAnimMs(int anim_ms);
 int GpuAnimMsOr(int local_ms);
+
+/**
+ * Several packs in one frame (trigger and Movie Sync runtimes): call Begin once,
+ * ApplyPackFrame for each pack in priority order, then End once. Later packs blend
+ * over earlier ones instead of clearing them, and controllers are flushed once.
+ */
+void BeginCompositeFrame();
+
+/** Playback tick for Action previews and runtimes (~60 fps). */
+constexpr int kPlaybackTickMs = 16;
+
+/** Wall-clock frame step for a playback timer: the real time since the last tick,
+    or one nominal tick after a pause (so resuming never jumps ahead). */
+int MeasureTickMs(std::int64_t* last_tick_ms);
+void EndCompositeFrame(bool force_hw_update);
+
+/** Runs after a frame has painted every LED and right before it is flushed to the
+    hardware (once per composite frame). The Emitter + relay pass uses it to light its
+    receivers from whatever the emitters show; add any controller it changes to touched. */
+using PostPaintHook = std::function<void(std::unordered_set<RGBControllerInterface*>& touched)>;
+void SetPostPaintHook(PostPaintHook hook);
 /** Rotate (CW quarters) then flip H/V around UV center. */
 void ApplyClipUvTransform(const Clip& clip, float* u, float* v);
 /** 1D axis mirror: flip_h and 180° rotate (90/270 leave axis unchanged). */
@@ -270,7 +381,27 @@ bool EvaluateTrackColorAtLed(const Track& track,
                              RGBColor* out_color,
                              float* out_intensity);
 
+/** Placement at a fraction of the clip (0..1) with its motion keys applied (needs keys). */
+MotionKey SampleClipMotion(const Clip& clip, float at);
+/** Fraction of the clip's length that pack-local time `local_ms` falls on (clamped 0..1). */
+float ClipFractionAt(const Clip& clip, int local_ms);
+/** Overwrite the clip's offsets, size and yaw / pitch with its motion at `local_ms` (no-op without keys). */
+void ApplyClipMotion(Clip* clip, int local_ms);
+/** Insert or replace (within half a percent) a key, keeping keys sorted; returns its index. */
+int UpsertMotionKey(Clip* clip, const MotionKey& key);
+
+/** Topmost clip playing on an audible layer (highest lane; what a single-colour readout shows). */
 const Clip* FindActiveClip(const Track& track, int local_ms);
+/** Clip playing on one layer lane (last one wins when clips overlap on that lane). */
+const Clip* FindActiveClipOnLayer(const Track& track, int local_ms, int layer);
+/** Lanes in a track: at least 1, enough for every clip and named layer, at most kMaxTrackLayers. */
+int TrackLayerCount(const Track& track);
+/** False when the layer is muted, or another layer on the track is soloed. */
+bool TrackLayerAudible(const Track& track, int layer);
+/** Lane for a clip over [start_ms, end_ms): `preferred` when nothing else plays there then,
+    else a new lane on top, so every stacked effect gets a lane of its own (a free lane is
+    only reused at the kMaxTrackLayers cap). `ignore` skips a clip already on the track. */
+int ChooseClipLayer(const Track& track, int start_ms, int end_ms, int preferred, const Clip* ignore = nullptr);
 
 bool DirectionInvertsAxis(Direction dir);
 int DirectionPreferredAxis(Direction dir);

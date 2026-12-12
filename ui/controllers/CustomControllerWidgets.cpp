@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "CustomControllerDeviceWidget.h"
 #include "CustomControllerDeviceList.h"
@@ -125,15 +125,9 @@ void CustomControllerDeviceWidget::applyGranularityComboStyle(QComboBox* combo)
 
     combo->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    const QFontMetrics metrics(combo->font());
-    int text_width = 0;
-    for(int i = 0; i < combo->count(); i++)
-    {
-        text_width = std::max(text_width, metrics.horizontalAdvance(combo->itemText(i)));
-    }
-
-    constexpr int dropdown_chrome = 28;
-    combo->setFixedWidth(text_width + dropdown_chrome);
+    /* The style knows its own arrow and padding: size to the longest item through it. */
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    combo->setFixedWidth(combo->sizeHint().width());
 }
 
 void CustomControllerDeviceWidget::applyItemComboStyle(QComboBox* combo)
@@ -399,7 +393,7 @@ void CustomControllerDeviceList::rebuild(OpenRGBPluginAPIInterface* resource_man
             continue;
         }
 
-        auto* widget = new CustomControllerDeviceWidget(controller, static_cast<int>(controller_index), host,
+        CustomControllerDeviceWidget* widget = new CustomControllerDeviceWidget(controller, static_cast<int>(controller_index), host,
                                                         content_widget_);
 
         connect(widget, &CustomControllerDeviceWidget::deviceActivated, this,

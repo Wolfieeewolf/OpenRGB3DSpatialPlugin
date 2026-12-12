@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include <cmath>
 #include "SceneProp3D.h"
 #include "ControllerDisplayUtils.h"
 #include "SpatialTabLedHelpers.h"
@@ -16,12 +17,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace
-{
-constexpr int kLayoutVersion = 7;
-constexpr int kMinSupportedLayoutVersion = 7;
+static constexpr int kLayoutVersion = 7;
+static constexpr int kMinSupportedLayoutVersion = 7;
 
-void DestroyPluginOwnedController(RGBControllerInterface* controller)
+static void DestroyPluginOwnedController(RGBControllerInterface* controller)
 {
     if(!controller)
     {
@@ -38,7 +37,7 @@ void DestroyPluginOwnedController(RGBControllerInterface* controller)
 #endif
 }
 
-std::string ValidateLayoutDocument(const nlohmann::json& j)
+static std::string ValidateLayoutDocument(const nlohmann::json& j)
 {
     if(!j.is_object())
     {
@@ -71,7 +70,7 @@ std::string ValidateLayoutDocument(const nlohmann::json& j)
     return {};
 }
 
-bool LayoutSavedLocationMatches(const std::string& saved_location, RGBControllerInterface* candidate)
+static bool LayoutSavedLocationMatches(const std::string& saved_location, RGBControllerInterface* candidate)
 {
     if(!candidate)
     {
@@ -104,7 +103,7 @@ bool LayoutSavedLocationMatches(const std::string& saved_location, RGBController
     return false;
 }
 
-bool LayoutSavedNameMatches(const std::string& saved_name,
+static bool LayoutSavedNameMatches(const std::string& saved_name,
                             const std::string& saved_display_name,
                             RGBControllerInterface* candidate)
 {
@@ -127,7 +126,7 @@ bool LayoutSavedNameMatches(const std::string& saved_name,
     return false;
 }
 
-RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInterface* api,
+static RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInterface* api,
                                                              const std::string& saved_name,
                                                              const std::string& saved_location,
                                                              const std::string& saved_display_name,
@@ -217,7 +216,69 @@ RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInt
 
     return nullptr;
 }
-} // namespace
+
+void OpenRGB3DSpatialTab::ConvertWorldUnits(float new_unit_mm)
+{
+    const float old_scale = grid_scale_mm;
+    const float new_scale = std::max(0.1f, new_unit_mm);
+    /* Positions are kept in world units; the room, LED spacing and object sizes are in mm.
+       Scale every position (and the camera) by old/new so nothing moves in the real room. */
+    if(old_scale > 0.0f && std::fabs(old_scale - new_scale) > 1e-6f)
+    {
+        const float k = old_scale / new_scale;
+        auto scaled = [k](const Vector3D& p) { return Vector3D{p.x * k, p.y * k, p.z * k}; };
+        for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
+        {
+            if(t)
+            {
+                t->transform.position = scaled(t->transform.position);
+            }
+        }
+        for(const std::unique_ptr<VirtualReferencePoint3D>& r : reference_points)
+        {
+            if(r)
+            {
+                r->SetPosition(scaled(r->GetPosition()));
+            }
+        }
+        for(const std::unique_ptr<DisplayPlane3D>& d : display_planes)
+        {
+            if(d)
+            {
+                d->GetTransform().position = scaled(d->GetTransform().position);
+            }
+        }
+        for(const std::unique_ptr<SceneProp3D>& s : scene_props_)
+        {
+            if(s)
+            {
+                s->GetTransform().position = scaled(s->GetTransform().position);
+            }
+        }
+        for(const std::unique_ptr<EffectInstance3D>& inst : effect_stack)
+        {
+            if(inst && inst->effect && inst->effect->HasVolumeWorldOrigin())
+            {
+                const Vector3D o = scaled(inst->effect->GetVolumeWorldOrigin());
+                inst->effect->SetVolumeWorldOrigin(o.x, o.y, o.z);
+            }
+        }
+        if(viewport)
+        {
+            viewport->ScaleCameraUnits(k);
+        }
+    }
+    grid_scale_mm = new_scale;
+    if(viewport)
+    {
+        viewport->SetGridScaleMM(grid_scale_mm);
+    }
+    for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
+    {
+        RegenerateLEDPositions(t.get());
+        ControllerLayout3D::UpdateWorldPositions(t.get());
+    }
+}
 
 nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
 {
@@ -232,6 +293,7 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["grid"]["snap_enabled"] = (viewport && viewport->IsGridSnapEnabled());
     layout_json["grid"]["rotate_snap_enabled"] = (viewport && viewport->IsRotateSnapEnabled());
     layout_json["grid"]["scale_mm"] = grid_scale_mm;
+    layout_json["grid"]["line_spacing_mm"] = grid_line_mm;
 
     layout_json["room"]["width"] = manual_room_width;
     layout_json["room"]["depth"] = manual_room_depth;
@@ -291,6 +353,10 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
         controller_json["linked_reference_point_index"] = ct->linked_reference_point_index;
 
         controller_json["display_color"] = ct->display_color;
+        if(ct->light_output_lm > 0.0f)
+        {
+            controller_json["light_output_lm"] = ct->light_output_lm;
+        }
 
         layout_json["controllers"].push_back(controller_json);
     }
@@ -298,7 +364,10 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["reference_points"] = nlohmann::json::array();
     for(size_t i = 0; i < reference_points.size(); i++)
     {
-        if(!reference_points[i]) continue;
+        if(!reference_points[i])
+        {
+            continue;
+        }
 
         layout_json["reference_points"].push_back(reference_points[i]->ToJson());
     }
@@ -306,14 +375,20 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["display_planes"] = nlohmann::json::array();
     for(size_t i = 0; i < display_planes.size(); i++)
     {
-        if(!display_planes[i]) continue;
+        if(!display_planes[i])
+        {
+            continue;
+        }
         layout_json["display_planes"].push_back(display_planes[i]->ToJson());
     }
 
     layout_json["scene_props"] = nlohmann::json::array();
     for(size_t i = 0; i < scene_props_.size(); i++)
     {
-        if(!scene_props_[i]) continue;
+        if(!scene_props_[i])
+        {
+            continue;
+        }
         layout_json["scene_props"].push_back(scene_props_[i]->ToJson());
     }
 
@@ -373,10 +448,17 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     {
         throw std::runtime_error("layout grid.scale_mm must be greater than zero");
     }
+    /* Older layouts used scale_mm as the grid spacing too. */
+    grid_line_mm = grid_json.value("line_spacing_mm", grid_scale_mm);
+    if(viewport)
+    {
+        viewport->SetGridScaleMM(grid_scale_mm);
+        viewport->SetGridLineSpacingMM(grid_line_mm);
+    }
     if(gridScaleSpin())
     {
         gridScaleSpin()->blockSignals(true);
-        gridScaleSpin()->setValue(grid_scale_mm);
+        gridScaleSpin()->setValue(grid_line_mm);
         gridScaleSpin()->blockSignals(false);
     }
 
@@ -385,6 +467,16 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     manual_room_depth               = room_json["depth"].get<float>();
     manual_room_height              = room_json["height"].get<float>();
 
+    /* A saved room bigger than the usual 10 m limit keeps its size. */
+    for(QDoubleSpinBox* spin : {roomWidthSpin(), roomDepthSpin(), roomHeightSpin()})
+    {
+        if(spin)
+        {
+            const float value = spin == roomWidthSpin() ? manual_room_width
+                              : spin == roomDepthSpin() ? manual_room_depth : manual_room_height;
+            spin->setMaximum(std::max((double)kRoomMaxMm, (double)value));
+        }
+    }
     if(roomWidthSpin())
     {
         roomWidthSpin()->blockSignals(true);
@@ -511,7 +603,7 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     if(layout_json.contains("scene_props") && layout_json["scene_props"].is_array())
     {
         const int ref_count = (int)reference_points.size();
-        for(const auto& pj : layout_json["scene_props"])
+        for(const nlohmann::json& pj : layout_json["scene_props"])
         {
             std::unique_ptr<SceneProp3D> prop = SceneProp3D::FromJson(pj);
             if(!prop)
@@ -533,7 +625,10 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     for(size_t i = 0; i < display_planes.size(); i++)
     {
         DisplayPlane3D* plane = display_planes[i].get();
-        if(!plane || !plane->IsVisible()) continue;
+        if(!plane || !plane->IsVisible())
+        {
+            continue;
+        }
 
         scene_controllers_.append(QString("[Display] ") + QString::fromStdString(plane->GetName()),
                                   qMakePair(-3, plane->GetId()));
@@ -548,7 +643,10 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     for(size_t i = 0; i < scene_props_.size(); i++)
     {
         SceneProp3D* prop = scene_props_[i].get();
-        if(!prop || !prop->IsVisible()) continue;
+        if(!prop || !prop->IsVisible())
+        {
+            continue;
+        }
 
         scene_controllers_.append(QString("[Prop] ") + QString::fromStdString(prop->GetName()),
                                   qMakePair(-4, prop->GetId()));
@@ -566,9 +664,15 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
 
     for(size_t i = 0; i < reference_points.size(); i++)
     {
-        if(ref_added[i] || IsDeviceLinkedReferencePoint(static_cast<int>(i))) continue;
+        if(ref_added[i] || IsDeviceLinkedReferencePoint(static_cast<int>(i)))
+        {
+            continue;
+        }
         VirtualReferencePoint3D* ref_pt = reference_points[i].get();
-        if(!ref_pt || !ref_pt->IsVisible()) continue;
+        if(!ref_pt || !ref_pt->IsVisible())
+        {
+            continue;
+        }
 
         scene_controllers_.append(QString("[Ref Point] ") + QString::fromStdString(ref_pt->GetName()),
                                   qMakePair(-2, static_cast<int>(i)));
@@ -594,11 +698,29 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     RebindCustomControllerDeviceMappings();
     SyncSpatialLightingSceneForUi();
     RefreshMappedLightsAnchor();
+    /* Positions saved in another world unit are converted once to the fixed one, so markers,
+       the gizmo and the LED dots keep their usual size. */
+    const bool converted = std::fabs(grid_scale_mm - kWorldUnitMm) > 1e-4f;
+    if(converted)
+    {
+        ConvertWorldUnits(kWorldUnitMm);
+        if(viewport)
+        {
+            viewport->SetControllerTransforms(&controller_transforms);
+        }
+        NotifyDisplayPlaneChanged();
+        NotifyScenePropChanged();
+        SyncSpatialLightingSceneForUi();
+    }
     if(viewport)
     {
         viewport->ResetCameraToDefault();
     }
     ClearLayoutDirty();
+    if(converted)
+    {
+        SetLayoutDirty();   /* save in the fixed unit next time */
+    }
 }
 
 bool OpenRGB3DSpatialTab::LayoutControllerEntryIsInScene(const nlohmann::json& controller_json) const
@@ -792,9 +914,11 @@ bool OpenRGB3DSpatialTab::AppendLayoutControllerEntry(
             const unsigned int led_idx  = led_mapping["led_index"].get<unsigned int>();
             const std::uint64_t key =
                 (static_cast<std::uint64_t>(zone_idx) << 32) | static_cast<std::uint64_t>(led_idx);
-            const auto it = position_by_zone_led.find(key);
+            const std::unordered_map<std::uint64_t, size_t>::iterator it = position_by_zone_led.find(key);
             if(it != position_by_zone_led.end())
+            {
                 ctrl_transform->led_positions.push_back(all_positions[it->second]);
+            }
         }
 
         if(!ctrl_transform->led_positions.empty())
@@ -866,6 +990,7 @@ bool OpenRGB3DSpatialTab::AppendLayoutControllerEntry(
     TransformJson::ReadTransform(controller_json, ctrl_transform->transform);
 
     ctrl_transform->display_color = controller_json["display_color"].get<unsigned int>();
+    ctrl_transform->light_output_lm = std::max(0.0f, controller_json.value("light_output_lm", 0.0f));
     ctrl_transform->linked_reference_point_index =
         controller_json.value("linked_reference_point_index", -1);
 
@@ -947,6 +1072,13 @@ bool OpenRGB3DSpatialTab::AppendLayoutControllerEntry(
 
 void OpenRGB3DSpatialTab::TryAttachMissingLayoutControllers()
 {
+    /* Runs after every attach attempt: a profile that was playing may be waiting for devices. */
+    struct ResumeOnExit
+    {
+        OpenRGB3DSpatialTab* tab;
+        ~ResumeOnExit() { tab->TryResumeProfilePlayback(); }
+    } resume_on_exit{this};
+
     if(!resource_manager || cached_profile_layout_.empty() || !cached_profile_layout_.contains("controllers"))
     {
         return;
@@ -990,6 +1122,13 @@ void OpenRGB3DSpatialTab::TryAttachMissingLayoutControllers()
 
     RebindCustomControllerDeviceMappings();
 
+    if(effect_running)
+    {
+        /* Late device while playing: it needs custom mode too. */
+        bool has_valid_controller = false;
+        SetControllersToCustomMode(has_valid_controller);
+    }
+
     if(viewport)
     {
         viewport->SetControllerTransforms(&controller_transforms);
@@ -1003,7 +1142,10 @@ void OpenRGB3DSpatialTab::TryAttachMissingLayoutControllers()
 
 void OpenRGB3DSpatialTab::RegenerateLEDPositions(ControllerTransform* transform)
 {
-    if(!transform) return;
+    if(!transform)
+    {
+        return;
+    }
 
     if(transform->virtual_controller)
     {

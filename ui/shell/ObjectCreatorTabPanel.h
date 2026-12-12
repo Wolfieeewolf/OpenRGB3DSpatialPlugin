@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef OBJECTCREATORTABPANEL_H
 #define OBJECTCREATORTABPANEL_H
@@ -13,6 +13,8 @@ class QComboBox;
 class ZonesPanel;
 class ActionsPanel;
 class TriggersPanel;
+class PluginInlineEditor;
+class PluginWrapTabBar;
 
 namespace Ui {
 class ObjectCreatorTabPanel;
@@ -37,6 +39,9 @@ public:
     void showZoneSection();
     void showActionsSection();
     void showTriggersSection();
+
+    /** The edit tile under the lists: reference point, display plane and scene prop forms open here. */
+    PluginInlineEditor* inlineEditor() const { return inline_editor_; }
 
     QLabel*         statusLabel() const;
     QListWidget*    customControllersList() const;
@@ -72,7 +77,6 @@ private slots:
 private:
     enum ObjectTypeIndex
     {
-        ObjectTypeSelect = 0,
         ObjectTypeCustomController = 1,
         ObjectTypeReferencePoint = 2,
         ObjectTypeDisplayPlane = 3,
@@ -96,6 +100,8 @@ private:
     QPushButton*    create_scene_prop_button_ = nullptr;
     QPushButton*    edit_scene_prop_button_ = nullptr;
     QPushButton*    remove_scene_prop_button_ = nullptr;
+    PluginInlineEditor* inline_editor_ = nullptr;
+    PluginWrapTabBar*   tab_bar_ = nullptr;
 };
 
 #endif

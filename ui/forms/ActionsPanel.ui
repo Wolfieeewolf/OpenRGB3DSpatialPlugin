@@ -53,6 +53,54 @@
      </property>
     </widget>
    </item>
+     <item>
+      <widget class="QPushButton" name="newButton">
+       <property name="text">
+        <string>New action</string>
+       </property>
+      </widget>
+     </item>
+   <item>
+    <layout class="QHBoxLayout" name="editRow">
+     <item>
+      <widget class="QPushButton" name="editButton">
+       <property name="text">
+        <string>Edit</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="deleteButton">
+       <property name="text">
+        <string>Delete</string>
+       </property>
+       <property name="toolTip">
+        <string>Remove the selected action pack from disk. Also: Delete / Backspace when the list is focused, or right-click → Delete action pack.</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="importButton">
+       <property name="text">
+        <string>Import…</string>
+       </property>
+       <property name="toolTip">
+        <string>Import into the selected Category folder (or root when All/(root))</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="exportButton">
+       <property name="text">
+        <string>Export…</string>
+       </property>
+       <property name="toolTip">
+        <string>Save the selected action somewhere you can share</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
    <item>
     <layout class="QHBoxLayout" name="buttonRow">
      <item>
@@ -76,44 +124,6 @@
        </property>
        <property name="enabled">
         <bool>false</bool>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="editRow">
-     <item>
-      <widget class="QPushButton" name="newButton">
-       <property name="text">
-        <string>New…</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="editButton">
-       <property name="text">
-        <string>Edit…</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="importButton">
-       <property name="text">
-        <string>Import…</string>
-       </property>
-       <property name="toolTip">
-        <string>Import into the selected Category folder (or root when All/(root))</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="exportButton">
-       <property name="text">
-        <string>Export…</string>
-       </property>
-       <property name="toolTip">
-        <string>Save the selected action somewhere you can share</string>
        </property>
       </widget>
      </item>
