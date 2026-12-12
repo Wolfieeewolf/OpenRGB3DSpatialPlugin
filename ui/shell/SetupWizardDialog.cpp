@@ -1589,7 +1589,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
            sin(turn) = (left - right) / width. It works both ways: a typed turn or Face me fills in
            the two distances, so the screen can be set to match. */
         QLabel* ends_note = Wrapped(tr("Angled screen? From above, measure how far each end of it is from the front "
-                                       "wall. The turn is worked out for you."), where);
+                                       "wall. The turn is worked out for you. The screen turns about its middle, so "
+                                       "moving one end moves the other the opposite way."), where);
         ends_note->setForegroundRole(QPalette::PlaceholderText);
         where->body()->addWidget(ends_note);
         EffectDoubleSliderRow* left_row = MmRow(where, tr("Left end to front wall"), 0.0, 10000.0, 0.0);
@@ -1614,19 +1615,30 @@ QWidget* SetupWizardDialog::BuildScreensPage()
             right_box->setValue(std::round(z - s));
             *syncing = false;
         };
-        auto turn_from_ends = [turn_box, left_box, right_box, width_box, syncing]() {
+        /* Moving one end turns the screen about its middle (its depth is measured above), so the
+           other end moves the opposite way and the turn follows. */
+        auto end_moved = [this, depth, turn_box, width_box, syncing](QDoubleSpinBox* moved, QDoubleSpinBox* other,
+                                                                     double sign) {
             if(*syncing)
             {
                 return;
             }
             *syncing = true;
-            const double ratio = std::clamp((left_box->value() - right_box->value()) / std::max(1.0, width_box->value()),
-                                            -1.0, 1.0);
-            turn_box->setValue(std::round(std::asin(ratio) * 180.0 / 3.14159265));
+            const double z = depth->Position(RoomDepth());
+            const double half = std::max(1.0, width_box->value()) * 0.5;
+            const double offset = std::clamp(moved->value() - z, -half, half);
+            if(std::fabs(moved->value() - (z + offset)) > 0.5)
+            {
+                moved->setValue(z + offset);
+            }
+            other->setValue(z - offset);
+            turn_box->setValue(std::round(std::asin(sign * offset / half) * 180.0 / 3.14159265));
             *syncing = false;
         };
-        connect(left_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, turn_from_ends);
-        connect(right_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, turn_from_ends);
+        connect(left_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+                [end_moved, left_box, right_box]() { end_moved(left_box, right_box, 1.0); });
+        connect(right_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+                [end_moved, left_box, right_box]() { end_moved(right_box, left_box, -1.0); });
         connect(turn_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, ends_from_turn);
         connect(width_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, ends_from_turn);
         depth->OnChange(this, ends_from_turn);
