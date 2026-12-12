@@ -80,6 +80,9 @@ namespace Ui
 class OpenRGB3DSpatialTab;
 }
 
+/* The biggest room the Setup tab offers, in mm (10 m). */
+constexpr double kRoomMaxMm = 10000.0;
+
 class OpenRGB3DSpatialTab : public QWidget
 {
     Q_OBJECT

@@ -75,8 +75,10 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     selection_font.setBold(true);
     ui->selectionInfoLabel->setFont(selection_font);
 
+    /* Rooms go up to 10 m; a layout saved with a bigger room keeps its size (the range stretches
+       to fit it) so nothing already placed ends up outside. */
     auto setup_room_spin = [](QDoubleSpinBox* spin, double value, const QString& tooltip) {
-        spin->setRange(100.0, 50000.0);
+        spin->setRange(100.0, std::max(kRoomMaxMm, value));
         spin->setSingleStep(10.0);
         spin->setValue(value);
         spin->setSuffix(" mm");
