@@ -656,10 +656,19 @@ private:
         Oval(p, QPointF(430, 322), 50, 5, kShadow);
         Box(p, QRectF(440, 120, 14, 128), 5, Tone(0.14f));
         Box(p, QRectF(378, 244, 90, 13), 5, Lin(QPointF(0, 244), QPointF(0, 257), Tone(0.18f), Tone(0.09f)));
-        p.fillRect(QRectF(420, 257, 9, 52), Tone(0.08f));
-        Box(p, QRectF(390, 307, 70, 6), 3, Tone(0.08f));
-        Oval(p, QPointF(394, 316), 4.5f, 4.5f, Tone(0.08f));
-        Oval(p, QPointF(456, 316), 4.5f, 4.5f, Tone(0.08f));
+        /* Gas lift and a five-star base with castors, in light metal so they show on the dark floor. */
+        Box(p, QRectF(420, 257, 9, 50), 2, Lin(QPointF(420, 0), QPointF(429, 0), Tone(0.42f), Tone(0.22f)));
+        const QPointF hub(424.5f, 306);
+        const QPointF feet[] = {QPointF(384, 314), QPointF(465, 314), QPointF(404, 318), QPointF(445, 318), QPointF(424.5f, 319)};
+        for(const QPointF& foot : feet)
+        {
+            Stroke(p, hub, foot, Tone(0.32f), 5);
+        }
+        Oval(p, hub, 7, 4, Tone(0.38f));
+        for(const QPointF& foot : feet)
+        {
+            Oval(p, foot + QPointF(0, 3), 4.5f, 4.5f, Tone(0.26f));
+        }
         Stroke(p, QPointF(408, 236), QPointF(336, 238), Tone(0.18f), 20);   /* thigh */
         Stroke(p, QPointF(336, 238), QPointF(330, 316), Tone(0.15f), 15);   /* shin */
         Stroke(p, QPointF(330, 318), QPointF(308, 320), Tone(0.1f), 10);    /* foot */
