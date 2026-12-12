@@ -381,6 +381,10 @@ private:
     std::vector<std::pair<QPointer<QWidget>, int>> wall_rows_;
     int reached_ = 0;               /* furthest step so far: the 3D view shows up to here */
     QLabel* summary_ = nullptr;
+    QLabel* finish_title_ = nullptr;
+    QVBoxLayout* finish_cards_ = nullptr;
+    QLabel* sweep_status_ = nullptr;
+    void UpdateSweepStatus(int axis);
 };
 
 #endif

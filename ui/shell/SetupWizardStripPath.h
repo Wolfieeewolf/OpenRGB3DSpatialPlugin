@@ -36,7 +36,7 @@ public:
     int   heightForWidth(int width) const override;
 
 signals:
-    void Changed();              /* corners moved, added or removed */
+    void Changed();              /* a corner moved */
     void SelectedChanged(int corner);
 
 protected:

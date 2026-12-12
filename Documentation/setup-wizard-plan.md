@@ -465,6 +465,16 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add the next piece"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Strips, Test and Finish rework (2026-12-12): a tester kept adding bends by clicking the
+     drawing and gave up. Clicking now only moves the chosen point (or drags it); bends come from
+     **Add a bend** (halfway between the last point and the end, LED halfway too). The points are
+     a row of buttons (Start, Bend n, End); a "Now:" line says what to do for the chosen one, and
+     choosing a point lights its LED on the real strip. The chosen point's section ("Bend 1: where
+     is it?") has its distances, ◀ LED ▶ for bends, Remove this bend and Next point.
+     Test: three big direction buttons with a line saying what is happening; each item is a tile
+     (name, Device / LED strip and LED count, Show it, Fix it). Finish: a title, a count line,
+     then a card per step (Room, Screens, Devices, LED strips) with tiles and an Edit button; a
+     strip without a name shows its zone's name.
    - Devices how-to (2026-12-12): testers clicked their real keyboard and mouse to identify
      them. The drawing now opens on a list card with its Identify button pressed (the device
      lights up), then X, Y and a from-above Z measure from the device's middle. Parts are

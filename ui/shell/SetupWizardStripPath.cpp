@@ -225,18 +225,6 @@ void SetupWizardStripPath::mousePressEvent(QMouseEvent* event)
 {
     const QPointF at = event->position();
     const int hit = CornerAt(at);
-    if(event->button() == Qt::RightButton)
-    {
-        if(hit >= 0 && strip_.corners.size() > 2)
-        {
-            strip_.corners.erase(strip_.corners.begin() + hit);
-            selected_ = std::min(selected_, (int)strip_.corners.size() - 1);
-            update();
-            emit Changed();
-            emit SelectedChanged(selected_);
-        }
-        return;
-    }
     if(event->button() != Qt::LeftButton)
     {
         return;
@@ -247,15 +235,15 @@ void SetupWizardStripPath::mousePressEvent(QMouseEvent* event)
         SetSelected(hit);
         return;
     }
-    /* A new corner after the last one, at the same depth: the old end becomes a bend. */
-    SetupWizardStripCorner next = strip_.corners.empty() ? SetupWizardStripCorner() : strip_.corners.back();
-    next.led = -1;
-    strip_.corners.push_back(next);
-    dragging_ = (int)strip_.corners.size() - 1;
+    /* Clicking only ever moves the chosen point there: bends are added with "Add a bend". */
+    if(selected_ < 0 || selected_ >= (int)strip_.corners.size())
+    {
+        return;
+    }
+    dragging_ = selected_;
     PlaceCorner(dragging_, at);
     update();
     emit Changed();
-    SetSelected(dragging_);
 }
 
 void SetupWizardStripPath::mouseMoveEvent(QMouseEvent* event)
@@ -425,8 +413,9 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
         p.setBrush(i == 0 ? accent : pal.color(QPalette::Base));
         p.drawEllipse(c, r, r);
         p.setBrush(Qt::NoBrush);
-        const QString label = i < leds.size() ? tr("LED %1").arg(leds[i]) : QString();
+        const QString name = i == 0 ? tr("Start") : i + 1 == strip_.corners.size() ? tr("End") : tr("Bend %1").arg(i);
+        const QString label = i < leds.size() ? tr("%1 · LED %2").arg(name).arg(leds[i]) : name;
         p.setPen(selected ? text : muted);
-        p.drawText(QRectF(c.x() + 9, c.y() - 20, 90, 16), Qt::AlignLeft | Qt::AlignVCenter, label);
+        p.drawText(QRectF(c.x() + 9, c.y() - 20, 130, 16), Qt::AlignLeft | Qt::AlignVCenter, label);
     }
 }

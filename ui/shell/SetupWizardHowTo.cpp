@@ -1274,9 +1274,14 @@ void SetupWizardHowTo::SetKind(int kind)
         break;
     default:
         title_->setText(tr("Drawing strips"));
-        text_->setText(tr("Click where the strip starts (its first LED), each bend, and where it ends. Use the view "
-                          "tabs to follow it up a wall or over the ceiling. Then light each bend's LED on the real "
-                          "strip and nudge it with the arrows until it sits on the bend."));
+        text_->setText(tr("You tell the wizard where the strip runs one point at a time: its <b>start</b>, any "
+                          "<b>bends</b> (corners), and its <b>end</b>.<ul>"
+                          "<li>Pick a point. Its LED lights up on your real strip, so you can see where it is.</li>"
+                          "<li>Click the drawing where that LED really is, or measure it with the sliders.</li>"
+                          "<li>The strip turns a corner? Press <b>Add a bend</b>, then move the lit LED onto the corner "
+                          "with ◀ ▶ and click where the corner is.</li></ul>"
+                          "Clicking the drawing only moves the chosen point, never adds one. A strip up a wall or "
+                          "on the ceiling? Pick that wall's tab first."));
         example_->setText(tr("Example: round the back of the desk, %1 up the left side, %2 along the back, then "
                              "%3 down the right side.").arg(L(600), L(1600), L(600)));
         break;
