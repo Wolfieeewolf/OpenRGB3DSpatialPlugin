@@ -308,6 +308,40 @@ void OpenRGB3DSpatialTab::OpenSetupWizardForDevice(int ctrl_idx)
     RunSetupWizard(ctrl_idx);
 }
 
+
+/* A line-shaped zone that is most likely an LED strip or light bar: an LED strip or light
+   device, a zone whose length can be set (an addressable header with a strip on it), or a name
+   that says so. Fans, rings and logos are not, unless their length can be set. The rest still
+   show on the Strips step when "My strip isn't listed" is ticked, so nothing is lost. */
+static bool SetupWizardLooksLikeStrip(device_type type, const zone& z)
+{
+    if(type == DEVICE_TYPE_LEDSTRIP || type == DEVICE_TYPE_LIGHT)
+    {
+        return true;
+    }
+    const bool sizable = (z.flags & ZONE_FLAG_MANUALLY_CONFIGURABLE_SIZE) || z.leds_min != z.leds_max;
+    if(sizable)
+    {
+        return true;
+    }
+    const QString name = QString::fromStdString(z.name).toLower();
+    for(const char* no : {"fan", "ring", "logo", "pump", "dimm", "dram", "key", "mouse"})
+    {
+        if(name.contains(QLatin1String(no)))
+        {
+            return false;
+        }
+    }
+    for(const char* yes : {"strip", "bar", "underglow", "argb", "addressable", "header", "channel", "d_led", "d-led", "edge"})
+    {
+        if(name.contains(QLatin1String(yes)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The wizard's start values: the room as it is now (from_scene), or fresh defaults for a new room. */
 SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool from_scene)
 {
@@ -607,6 +641,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             strip_zone.zone_idx = (int)z;
             strip_zone.led_count = (int)leds;
             strip_zone.name = device.name + " - " + zone_data.name;
+            strip_zone.likely = SetupWizardLooksLikeStrip(controller->GetDeviceType(), zone_data);
             start.zones.push_back(strip_zone);
         }
     }

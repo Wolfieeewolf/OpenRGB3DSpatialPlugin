@@ -106,6 +106,7 @@ struct SetupWizardZone
     int         zone_idx = -1;
     std::string name;
     int         led_count = 0;
+    bool        likely = true; /* looks like a strip or light bar; the rest show only when asked */
 };
 
 /* One corner of a strip: a point in the room (mm). */
@@ -373,6 +374,10 @@ private:
     bool PartCovers(size_t ui, unsigned int led) const;
     bool Held(size_t ui, unsigned int led) const; /* in a custom controller in the scene */
     std::vector<class StripEditor*> strip_editors_;
+    bool show_all_zones_ = false; /* "My strip isn't listed": every line-shaped zone */
+public:
+    bool ShowAllZones() const { return show_all_zones_; }
+private:
     class QVBoxLayout* strips_layout_ = nullptr;
     std::function<void(int, int, int)> light_;
     class QPushButton* light_owner_ = nullptr;

@@ -556,11 +556,7 @@ public:
         PluginCardSection* which = new PluginCardSection(QObject::tr("Which strip"), this);
         body()->addWidget(which);
         zone_ = new QComboBox(this);
-        for(const SetupWizardZone& z : dialog_->Zones())
-        {
-            zone_->addItem(QObject::tr("%1 (%2 LEDs)").arg(QString::fromStdString(z.name)).arg(z.led_count));
-        }
-        zone_->setCurrentIndex(std::max(0, strip.zone));
+        FillZones(strip.zone);
         which->body()->addWidget(CaptionRow(QObject::tr("Strip"), zone_, which));
         name_ = new QLineEdit(QString::fromStdString(strip.name), this);
         which->body()->addWidget(CaptionRow(QObject::tr("Name"), name_, which));
@@ -634,7 +630,7 @@ public:
 
         /* Put the strip in, then wire up. */
         SetupWizardStrip start = strip;
-        start.zone = zone_->currentIndex();
+        start.zone = ZoneIndex();
         path_->SetContext(dialog_->Result());
         path_->SetLedCount(LedCount());
         if(start.corners.size() < 2)
@@ -698,10 +694,29 @@ public:
 
     QPushButton* RemoveButton() const { return remove_; }
 
+    /* The strip picker: likely strips, or every line-shaped zone when asked; the zone already
+       picked always stays. Items hold the zone's index. */
+    void FillZones(int keep)
+    {
+        const QSignalBlocker block(zone_);
+        zone_->clear();
+        const std::vector<SetupWizardZone>& zones = dialog_->Zones();
+        for(int i = 0; i < (int)zones.size(); i++)
+        {
+            const SetupWizardZone& z = zones[(size_t)i];
+            if(z.likely || dialog_->ShowAllZones() || i == keep)
+            {
+                zone_->addItem(QObject::tr("%1 (%2 LEDs)").arg(QString::fromStdString(z.name)).arg(z.led_count), i);
+            }
+        }
+        zone_->setCurrentIndex(std::max(0, zone_->findData(keep)));
+    }
+    int ZoneIndex() const { return zone_->currentData().isValid() ? zone_->currentData().toInt() : -1; }
+
     SetupWizardStrip Strip() const
     {
         SetupWizardStrip strip = path_->Strip();
-        strip.zone = zone_->currentIndex();
+        strip.zone = ZoneIndex();
         strip.name = name_->text().trimmed().toStdString();
         return strip;
     }
@@ -759,7 +774,7 @@ private:
 
     const SetupWizardZone* CurrentZone() const
     {
-        const int i = zone_->currentIndex();
+        const int i = ZoneIndex();
         return (i >= 0 && i < (int)dialog_->Zones().size()) ? &dialog_->Zones()[(size_t)i] : nullptr;
     }
     int Ctrl() const { return CurrentZone() ? CurrentZone()->ctrl_idx : -1; }
@@ -2306,19 +2321,40 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     strips_layout_ = new QVBoxLayout();
     v->addLayout(strips_layout_);
     QPushButton* add = new QPushButton(tr("Add a strip"), page);
-    add->setEnabled(!state_.zones.empty());
     QHBoxLayout* add_row = new QHBoxLayout();
     add_row->addWidget(add);
     add_row->addStretch(1);
     v->addLayout(add_row);
-    if(state_.zones.empty())
-    {
-        v->addWidget(Wrapped(tr("OpenRGB has no strips or light bars right now."), page));
-    }
+    /* Only zones that look like strips are listed; the rest are a tick away, so a strip
+       OpenRGB names oddly is never lost. */
+    const bool any_likely = std::any_of(state_.zones.begin(), state_.zones.end(),
+                                        [](const SetupWizardZone& z) { return z.likely; });
+    const bool any_other = std::any_of(state_.zones.begin(), state_.zones.end(),
+                                       [](const SetupWizardZone& z) { return !z.likely; });
+    QCheckBox* show_all = new QCheckBox(tr("My strip isn't listed: show every line of LEDs (fans, rings and more)"), page);
+    show_all->setVisible(any_other);
+    v->addWidget(show_all);
+    QLabel* none = Wrapped(state_.zones.empty() ? tr("OpenRGB has no strips or light bars right now.")
+                                                : tr("No strips or light bars found. If you have one, tick the box above."),
+                           page);
+    none->setVisible(!any_likely);
+    v->addWidget(none);
+    add->setEnabled(any_likely);
+    connect(show_all, &QCheckBox::toggled, this, [this, add, none, any_likely](bool on) {
+        show_all_zones_ = on;
+        add->setEnabled(any_likely || (on && !state_.zones.empty()));
+        none->setVisible(!any_likely && !on);
+        for(StripEditor* editor : strip_editors_)
+        {
+            editor->FillZones(editor->Strip().zone);
+        }
+    });
     v->addStretch(1);
     connect(add, &QPushButton::clicked, this, [this]() {
         SetupWizardStrip strip;
-        strip.zone = 0;
+        const auto first = std::find_if(state_.zones.begin(), state_.zones.end(),
+                                        [this](const SetupWizardZone& z) { return z.likely || show_all_zones_; });
+        strip.zone = first == state_.zones.end() ? 0 : (int)(first - state_.zones.begin());
         AddStripEditor(strip);
         UpdateSketch();
     });
