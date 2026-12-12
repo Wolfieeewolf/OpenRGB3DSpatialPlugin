@@ -1331,6 +1331,40 @@ private:
     bool placed_ = false;
 };
 
+/* A line across the page with a caption in the middle, in the theme's line and muted text colours. */
+class SetupWizardDivider : public QWidget
+{
+public:
+    SetupWizardDivider(const QString& caption, QWidget* parent) : QWidget(parent), caption_(caption)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    QSize sizeHint() const override { return QSize(100, fontMetrics().height() + 16); }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        QFont font = painter.font();
+        font.setBold(true);
+        painter.setFont(font);
+        const QFontMetrics metrics(font);
+        const int text_w = metrics.horizontalAdvance(caption_);
+        const int mid = height() / 2;
+        const int gap = 10;
+        const int text_x = (width() - text_w) / 2;
+        painter.setPen(QPen(PluginTheme::Line(palette(), 90, 110), 1.0));
+        painter.drawLine(QPointF(0, mid + 0.5), QPointF(text_x - gap, mid + 0.5));
+        painter.drawLine(QPointF(text_x + text_w + gap, mid + 0.5), QPointF(width(), mid + 0.5));
+        painter.setPen(PluginTheme::MutedText(palette()));
+        painter.drawText(QRect(text_x, 0, text_w, height()), Qt::AlignCenter, caption_);
+    }
+
+private:
+    QString caption_;
+};
+
 namespace
 {
 /* Global LED range of a zone; empty when there is no such zone. */
@@ -1385,7 +1419,7 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         made.ctrl_idx = device.ctrl_idx;
         PluginCard* card = new PluginCard(devices_page_layout_->parentWidget());
         made.card = card;
-        card->setTitle(tr("Settings for %1").arg(QString::fromStdString(device.name)));
+        card->setTitle(QString::fromStdString(device.name));
         QString subtitle = device.custom_idx >= 0 ? tr("Custom controller, %1 LEDs").arg(device.led_count)
                                                   : tr("%1 LEDs").arg(device.led_count);
         if(!device.in_custom.empty())
@@ -1943,7 +1977,9 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     device_list_card_->body()->addWidget(list);
     v->addWidget(device_list_card_);
-    v->addSpacing(8);
+    v->addSpacing(6);
+    v->addWidget(new SetupWizardDivider(tr("Settings"), page));
+    v->addSpacing(2);
     device_hint_ = Wrapped(QString(), page);
     v->addWidget(device_hint_);
     devices_page_layout_ = new QVBoxLayout();

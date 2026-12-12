@@ -461,7 +461,7 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      half its size (as turned) short of each wall, so it can't be put through one. Identify on a
      custom controller runs the slow rainbow over its LEDs, whichever devices they are on. Placed cards are
      tinted with the system highlight colour, the picked one framed in it. The list sits in a
-     "Your devices" card (how many are placed); the settings card below is "Settings for ...". "Add another part"
+     "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add another part"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
    - Devices in parts (2026-12-12): each device's settings have "What to place" (the whole device,
