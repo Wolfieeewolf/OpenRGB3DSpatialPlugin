@@ -467,6 +467,16 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     manual_room_depth               = room_json["depth"].get<float>();
     manual_room_height              = room_json["height"].get<float>();
 
+    /* A saved room bigger than the usual 10 m limit keeps its size. */
+    for(QDoubleSpinBox* spin : {roomWidthSpin(), roomDepthSpin(), roomHeightSpin()})
+    {
+        if(spin)
+        {
+            const float value = spin == roomWidthSpin() ? manual_room_width
+                              : spin == roomDepthSpin() ? manual_room_depth : manual_room_height;
+            spin->setMaximum(std::max((double)kRoomMaxMm, (double)value));
+        }
+    }
     if(roomWidthSpin())
     {
         roomWidthSpin()->blockSignals(true);
