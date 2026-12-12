@@ -2261,7 +2261,9 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
                            "the floor (Y) and the front wall (Z). Then pick which way it faces."),
                         tr("One device in two places, like speakers? Set Put in the room to Just one zone, then "
                            "Add the next piece for the other one. Most devices don't need this."),
-                        tr("LED strips are drawn on the next step.")},
+                        tr("LED strips are drawn on the next step."),
+                        tr("Fans, GPUs and LEDs in layers or 3D shapes go in as a simple shape here. For an exact "
+                           "layout, build them as a custom controller (before or after the wizard) and place that.")},
                        page));
     const PickList list = MakePickList(page, v, tr("Your devices"));
     device_list_card_ = list.card;
@@ -2332,6 +2334,8 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     const bool any_other = std::any_of(state_.zones.begin(), state_.zones.end(),
                                        [](const SetupWizardZone& z) { return !z.likely; });
     QCheckBox* show_all = new QCheckBox(tr("My strip isn't listed: show every line of LEDs (fans, rings and more)"), page);
+    show_all->setToolTip(tr("Fan rings and other round or layered LEDs come out better built as a custom controller "
+                            "than drawn as a strip"));
     show_all->setVisible(any_other);
     v->addWidget(show_all);
     QLabel* none = Wrapped(state_.zones.empty() ? tr("OpenRGB has no strips or light bars right now.")
@@ -2403,7 +2407,9 @@ QWidget* SetupWizardDialog::BuildFinishPage()
     finish_cards_->setContentsMargins(0, 0, 0, 0);
     v->addLayout(finish_cards_);
     QLabel* note = Wrapped(tr("Anything already in the room is updated, not added twice. You can change it all later in "
-                              "the Setup tab."), page);
+                              "the Setup tab.\n\nThe wizard sets up the basic layout. Fans, GPUs and LEDs in layers or "
+                              "3D shapes are placed as a simple shape; for an exact layout, build them in the custom "
+                              "controller editor and place that in the Setup tab."), page);
     note->setForegroundRole(QPalette::PlaceholderText);
     v->addWidget(note);
     v->addStretch(1);

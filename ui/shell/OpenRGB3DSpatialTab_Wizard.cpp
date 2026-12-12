@@ -1012,6 +1012,9 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
            "you press Finish.\n\n"
            "Handy to have: a tape measure (one that reaches across the room), and a step stool if you have "
            "strips up high.\n\n"
+           "It gets the basic layout right for most rooms. Detailed devices, like fans, GPUs, or LEDs in "
+           "layers or 3D shapes, go in as a simple shape; for an exact layout, build them in the custom "
+           "controller editor, before or after the wizard.\n\n"
            "Rather look around first? Skip it. The Wizard... button under the room picker (Grid Settings) "
            "starts it any time."));
     QPushButton* start = welcome.addButton(tr("Set up my room"), QMessageBox::AcceptRole);
