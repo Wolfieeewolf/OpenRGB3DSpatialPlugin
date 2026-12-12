@@ -530,8 +530,13 @@ void GridSettingsPanel::setupRoomPicker()
     ui->roomPickerRow->addWidget(room_remove_button_);
     QPushButton* wizard_button = new QPushButton(tr("Wizard..."), this);
     wizard_button->setToolTip(tr("Measure this room, where you sit, your screens, devices and strips, step by step"));
-    ui->roomPickerRow->addWidget(wizard_button);
+    ui->roomToolsRow->addWidget(wizard_button, 1);
     connect(wizard_button, &QPushButton::clicked, host_tab_, &OpenRGB3DSpatialTab::OpenSetupWizard);
+    QPushButton* test_button = new QPushButton(tr("Test lights..."), this);
+    test_button->setToolTip(tr("Sweep a soft band of light across the room, left to right, front to back or "
+                               "bottom to top, so anything placed wrong shows up"));
+    ui->roomToolsRow->addWidget(test_button, 1);
+    connect(test_button, &QPushButton::clicked, host_tab_, &OpenRGB3DSpatialTab::OpenLightTest);
 
     connect(room_combo_, QOverload<int>::of(&QComboBox::activated), this, &GridSettingsPanel::onRoomPicked);
     connect(room_add_button_, &QToolButton::clicked, this, &GridSettingsPanel::onAddRoom);

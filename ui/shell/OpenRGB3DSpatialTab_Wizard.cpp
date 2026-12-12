@@ -683,8 +683,53 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
                 effects_paused = true;
                 stopAllEffectsClicked();
             }
-            measure_again = RunSetupWizardCheck(placed, first_strip, lights);
+            std::vector<bool> strips(placed.size(), false);
+            for(size_t i = first_strip; i < placed.size(); i++)
+            {
+                strips[i] = true;
+            }
+            measure_again = RunSetupWizardCheck(placed, strips, lights);
         }
+    }
+    if(effects_paused)
+    {
+        startAllEffectsClicked();
+    }
+    if(measure_again >= 0)
+    {
+        OpenSetupWizardForDevice(measure_again);
+    }
+}
+
+void OpenRGB3DSpatialTab::OpenLightTest()
+{
+    std::vector<ControllerTransform*> placed;
+    std::vector<bool> strips;
+    for(const std::unique_ptr<ControllerTransform>& ct : controller_transforms)
+    {
+        if(ct && (ct->controller || ct->virtual_controller))
+        {
+            placed.push_back(ct.get());
+            /* Strips the wizard drew keep their path, so Reverse LEDs can follow them. */
+            strips.push_back(ct->virtual_controller && ct->virtual_controller->GetWizardPath().is_object());
+        }
+    }
+    if(placed.empty() || !resource_manager)
+    {
+        QMessageBox::information(this, tr("Test lights"),
+                                 tr("Nothing is placed in this room yet. Add devices first, or run the setup wizard."));
+        return;
+    }
+    /* The sweep needs the LEDs to itself: effects pause and start again after. */
+    const bool effects_paused = effect_running;
+    if(effects_paused)
+    {
+        stopAllEffectsClicked();
+    }
+    int measure_again = -1;
+    {
+        WizardLights lights(resource_manager);
+        measure_again = RunSetupWizardCheck(placed, strips, lights);
     }
     if(effects_paused)
     {
@@ -719,8 +764,8 @@ void QuarterTurn(ControllerTransform* ct)
 /* Step 6, Check: a soft band of white moves slowly across the room (no flashing) so anything lit
    out of turn shows up; each placed item has one-click fixes. Returns a device index to measure
    again, or -1. */
-int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed, size_t first_strip,
-                                              WizardLights& lights)
+int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransform*>& placed,
+                                              const std::vector<bool>& strips, WizardLights& lights)
 {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Check the layout"));
@@ -749,7 +794,7 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
     {
         ControllerTransform* ct = placed[(size_t)row];
         /* Wizard strips can have their LEDs reversed; other custom controllers keep theirs. */
-        const bool strip = ct->virtual_controller != nullptr && (size_t)row >= first_strip;
+        const bool strip = ct->virtual_controller != nullptr && (size_t)row < strips.size() && strips[(size_t)row];
         QString name = ct->virtual_controller ? QString::fromStdString(ct->virtual_controller->GetName())
                                    : ControllerDisplay::FormatRgbControllerTitle(ct->controller);
         if(!ct->virtual_controller && ct->controller && ct->granularity == 1
@@ -1118,10 +1163,21 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
     settings[kWizardOfferedKey] = true;
     SetPluginSettings(settings);
 
-    if(QMessageBox::question(this, tr("Set up your room"),
-                             tr("This room is empty. Run the setup wizard to measure the room, where you sit "
-                                "and your screens? You can run it any time from the Wizard button next to the "
-                                "room picker.")) == QMessageBox::Yes)
+    QMessageBox welcome(this);
+    welcome.setWindowTitle(tr("Welcome to 3D Spatial"));
+    welcome.setText(tr("Hi, you look new here. Let's set up your room."));
+    welcome.setInformativeText(
+        tr("The setup wizard walks you through it a step at a time: how big the room is, where you sit, "
+           "your screens, then where each device and LED strip is. Measure with a tape and type the numbers in; "
+           "nothing changes until you press Finish.\n\n"
+           "Rather look around first? Skip it. The Wizard... button under the room picker (Grid Settings) "
+           "starts it any time."));
+    QPushButton* start = welcome.addButton(tr("Set up my room"), QMessageBox::AcceptRole);
+    welcome.addButton(tr("Skip for now"), QMessageBox::RejectRole);
+    welcome.setDefaultButton(start);
+    PluginUiCenterOverParent(&welcome);
+    welcome.exec();
+    if(welcome.clickedButton() == start)
     {
         OpenSetupWizard();
     }

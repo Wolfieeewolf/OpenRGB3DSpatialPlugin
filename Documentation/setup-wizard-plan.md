@@ -14,6 +14,9 @@ Status (7 December 2026, branch `feature/setup-wizard`):
 - **Wizard button (12 December 2026):** **Wizard...** by the room picker; on a room that is already
   set up it asks before running again. Also reached from **+** (new room), a device card's
   measure button, or the empty-layout offer.
+- **Welcome and Test lights (12 December 2026):** the empty-layout offer is a welcome ("Set up my
+  room" / "Skip for now"). **Test lights...** sits with **Wizard...** on a line under the room
+  picker and opens the Check sweep on any layout; Reverse LEDs shows for strips the wizard drew.
 - **New room window built:** **+** by the room picker asks how to start: the setup wizard (fresh;
   the room is only made when Finish is pressed), copy a layout (which room, when
   there is more than one, and which parts: room size, reference points, screens, devices and
