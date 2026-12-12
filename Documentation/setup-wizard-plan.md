@@ -468,6 +468,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
    - Limits note (2026-12-12): the welcome, the Devices bullets, the Strips tick box tooltip and
      the Finish page say the wizard does the basic layout; fans, GPUs and LEDs in layers or 3D
      shapes go in as a simple shape and are better built in the custom controller editor.
+     The Test step has a card for it ("A device still looks a bit off?"): it's expected, and the
+     editor is an advanced tool, best tried after the basic setup.
    - Which zones are strips (2026-12-12): the Strips step lists only line-shaped zones that look
      like strips or light bars: an LED strip or light device, a zone whose length can be set (an
      addressable header), or a name with strip / bar / underglow / ARGB / header / channel / edge

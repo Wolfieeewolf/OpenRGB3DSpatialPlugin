@@ -2468,6 +2468,21 @@ QWidget* SetupWizardDialog::BuildTestPage()
     test_empty_ = Wrapped(tr("Nothing to test yet: go back and add a device or a strip."), items);
     items->body()->addWidget(test_empty_);
     v->addWidget(items);
+
+    /* Fans, GPUs and layered LEDs go in as a simple shape: say so here, where it shows. */
+    PluginCard* advanced = new PluginCard(page);
+    advanced->setTitle(tr("A device still looks a bit off?"));
+    advanced->setSubtitle(tr("Fans, GPUs and LEDs in layers or 3D shapes"));
+    advanced->body()->addWidget(Wrapped(
+        tr("The wizard places every device as a simple shape. That's fine for most things, but a fan ring, a GPU or "
+           "LEDs stacked in layers may light in the wrong order or shape. That's expected, not something you did wrong."),
+        advanced));
+    advanced->body()->addWidget(Wrapped(
+        tr("For an exact layout, use the custom controller editor (Setup tab, Custom controllers). It's an advanced "
+           "tool: finish this basic setup first, use it for a while, and come back to it once you know your way "
+           "around."),
+        advanced));
+    v->addWidget(advanced);
     v->addStretch(1);
 
     sweep_timer_ = new QTimer(this);
