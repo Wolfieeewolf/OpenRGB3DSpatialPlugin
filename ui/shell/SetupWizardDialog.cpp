@@ -876,6 +876,10 @@ void SetupWizardDialog::FrameRoom()
 
 void SetupWizardDialog::done(int result)
 {
+    if(sketch_timer_)
+    {
+        sketch_timer_->stop();
+    }
     light_owner_ = nullptr;
     if(light_)
     {
@@ -1790,15 +1794,21 @@ void SetupWizardDialog::GoTo(int page, bool forward)
 
 void SetupWizardDialog::UpdateSketch()
 {
-    if(!view_ || sketch_pending_)
+    if(!view_)
     {
         return;
     }
-    sketch_pending_ = true;
-    QTimer::singleShot(16, this, [this]() {
-        sketch_pending_ = false;
-        RebuildSketch();
-    });
+    if(!sketch_timer_)
+    {
+        sketch_timer_ = new QTimer(this);
+        sketch_timer_->setSingleShot(true);
+        sketch_timer_->setInterval(16);
+        connect(sketch_timer_, &QTimer::timeout, this, &SetupWizardDialog::RebuildSketch);
+    }
+    if(!sketch_timer_->isActive())
+    {
+        sketch_timer_->start();
+    }
 }
 
 void SetupWizardDialog::RebuildSketch()
@@ -1887,7 +1897,7 @@ void SetupWizardDialog::RebuildSketch()
                  SetupWizardPartLeds(device.controller,
                                      own ? device.layout
                                          : ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-                                               device.controller, 10, 10, sx, sy, sz, scale),
+                                               device.controller, r.grid_cols, r.grid_rows, sx, sy, sz, scale),
                                      device.part, device.item),
                  units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
     }

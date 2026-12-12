@@ -155,6 +155,8 @@ struct SetupWizardState
     bool        new_room = false;      /* the room is only made when Finish is pressed */
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
     float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
+    int         grid_cols = 10;        /* columns linear zones wrap at (the scene's grid size) */
+    int         grid_rows = 10;
     std::string room_name;
     float width_mm = kRoomDefaultWidthMm;   /* left wall to right wall */
     float depth_mm = kRoomDefaultDepthMm;   /* front wall to back wall */
@@ -239,7 +241,7 @@ private:
     std::vector<std::unique_ptr<VirtualReferencePoint3D>> view_points_;
     std::vector<std::unique_ptr<DisplayPlane3D>>          view_planes_;
     float           framed_size_[3] = {0.0f, 0.0f, 0.0f};
-    bool            sketch_pending_ = false;
+    class QTimer*   sketch_timer_ = nullptr;
     void            RebuildSketch();
 
     QDoubleSpinBox* room_w_ = nullptr;

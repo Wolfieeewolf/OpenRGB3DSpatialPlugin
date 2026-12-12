@@ -272,6 +272,8 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
     SetupWizardState start;
     start.room_name = CurrentRoom();
     start.grid_scale_mm = static_cast<float>(EffectiveGridScaleMm());
+    start.grid_cols = custom_grid_x;
+    start.grid_rows = custom_grid_y;
     if(layout.contains("room") && layout["room"].is_object())
     {
         const nlohmann::json& room = layout["room"];

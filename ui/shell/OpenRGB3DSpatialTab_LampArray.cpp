@@ -355,8 +355,10 @@ bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout
         mappings.push_back(mapping);
     }
 
-    const std::string name = PluginUiUniqueName(device->GetName() + " (from device)",
-                                                [this](const std::string& n) { return CustomControllerNameTaken(n, -1); });
+    /* "Keyboard (from device)", then "Keyboard (from device 2)" and on. */
+    const std::string name = PluginUiUniqueName(device->GetName() + " (from device",
+                                                [this](const std::string& n) { return CustomControllerNameTaken(n + ")"); })
+                             + ")";
 
     /* Depth: keep a layer only where LEDs are; each run of empty depth becomes one layer
        of the same total depth (a 180 mm speaker with LEDs at 55-63 mm gets 4 layers, not 18). */
