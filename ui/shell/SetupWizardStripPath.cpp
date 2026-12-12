@@ -179,14 +179,40 @@ int SetupWizardStripPath::CornerAt(QPointF pixel) const
     return best;
 }
 
+QColor SetupWizardStripPath::WallColour(int view, const QPalette& palette)
+{
+    const bool dark = palette.color(QPalette::Base).lightnessF() < 0.5f;
+    int hue = -1;
+    switch(view)
+    {
+    case FRONT: hue = 215; break;  /* blue */
+    case BACK:  hue = 35;  break;  /* amber */
+    case LEFT:  hue = 320; break;  /* pink */
+    case RIGHT: hue = 175; break;  /* teal */
+    default: break;
+    }
+    if(hue < 0)
+    {
+        return PluginTheme::MutedText(palette);
+    }
+    return QColor::fromHslF(hue / 360.0f, 0.65f, dark ? 0.66f : 0.4f);
+}
+
+/* The grid that is drawn: 100 mm when there is room for it, else a metre. */
+float SetupWizardStripPath::GridStep() const
+{
+    return 100.0f * Scale() >= 6.0f ? 100.0f : 1000.0f;
+}
+
 /* Moves a corner in this view's two directions; its depth (the third) stays. */
 void SetupWizardStripPath::PlaceCorner(int corner, QPointF pixel)
 {
     const float s = Scale();
     const float left = (width() - ExtentU() * s) * 0.5f;
     const float top = (height() - ExtentV() * s) * 0.5f;
-    float u = std::clamp(std::round(((float)pixel.x() - left) / s / kSnapMm) * kSnapMm, 0.0f, ExtentU());
-    float v = std::clamp(std::round(((float)pixel.y() - top) / s / kSnapMm) * kSnapMm, 0.0f, ExtentV());
+    const float snap = snap_ ? GridStep() : kSnapMm;
+    float u = std::clamp(std::round(((float)pixel.x() - left) / s / snap) * snap, 0.0f, ExtentU());
+    float v = std::clamp(std::round(((float)pixel.y() - top) / s / snap) * snap, 0.0f, ExtentV());
     /* Line up with the corner before or after when nearly straight, so runs come out square. */
     const float near_mm = kAlignPx / s;
     for(int other : {corner - 1, corner + 1})
@@ -298,32 +324,67 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
     p.setPen(QPen(pal.color(QPalette::Mid), 1.0));
     p.drawRect(area);
 
-    /* Which wall is where, round the edge. */
-    QString top = tr("ceiling");
-    QString bottom = tr("floor");
-    QString left = tr("left wall");
-    QString right = tr("right wall");
+    /* Which wall is where, round the edge: each wall in its own colour with a stripe along its
+       edge, and which axis it is (X left to right, Y floor to ceiling, Z front to back). */
+    struct Edge
+    {
+        int     wall;   /* a View, TOP for floor and ceiling */
+        QString name;
+        QString axis;
+        float   at_mm;
+    };
+    const float w_mm = context_.width_mm;
+    const float h_mm = context_.height_mm;
+    const float d_mm = context_.depth_mm;
+    const Edge ceiling{TOP, tr("ceiling"), QStringLiteral("Y"), h_mm};
+    const Edge floor{TOP, tr("floor"), QStringLiteral("Y"), 0.0f};
+    const Edge left_wall{LEFT, tr("left wall"), QStringLiteral("X"), 0.0f};
+    const Edge right_wall{RIGHT, tr("right wall"), QStringLiteral("X"), w_mm};
+    const Edge front_wall{FRONT, tr("front wall"), QStringLiteral("Z"), 0.0f};
+    const Edge back_wall{BACK, tr("back wall"), QStringLiteral("Z"), d_mm};
+    Edge edges[4] = {ceiling, floor, left_wall, right_wall};   /* top, bottom, left, right */
     switch(view_)
     {
-    case TOP:   top = tr("front wall (your screen)"); bottom = tr("back wall"); break;
-    case BACK:  left = tr("right wall"); right = tr("left wall"); break;
-    case LEFT:  left = tr("back wall"); right = tr("front wall"); break;
-    case RIGHT: left = tr("front wall"); right = tr("back wall"); break;
+    case TOP:   edges[0] = front_wall; edges[0].name = tr("front wall (your screen)"); edges[1] = back_wall; break;
+    case BACK:  edges[2] = right_wall; edges[3] = left_wall; break;
+    case LEFT:  edges[2] = back_wall;  edges[3] = front_wall; break;
+    case RIGHT: edges[2] = front_wall; edges[3] = back_wall; break;
     default: break;
     }
-    p.setPen(muted);
-    p.drawText(QRectF(area.left(), area.top() - kMarginPx, area.width(), kMarginPx), Qt::AlignCenter, top);
-    p.drawText(QRectF(area.left(), area.bottom(), area.width(), kMarginPx), Qt::AlignCenter, bottom);
-    for(int side = 0; side < 2; side++)
+    auto edge_text = [](const Edge& e) {
+        return tr("%1 · %2 = %3").arg(e.name, e.axis, SetupWizardLengthText(e.at_mm));
+    };
+    const QLineF lines[4] = {QLineF(area.topLeft(), area.topRight()), QLineF(area.bottomLeft(), area.bottomRight()),
+                             QLineF(area.topLeft(), area.bottomLeft()), QLineF(area.topRight(), area.bottomRight())};
+    QFont bold = small;
+    bold.setBold(true);
+    p.setFont(bold);
+    for(int e = 0; e < 4; e++)
     {
+        const QColor colour = WallColour(edges[e].wall, pal);
+        if(edges[e].wall != TOP)
+        {
+            p.setPen(QPen(colour, 3.0, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(lines[e]);
+        }
+        p.setPen(colour);
+        if(e < 2)
+        {
+            const QRectF r = e == 0 ? QRectF(area.left(), area.top() - kMarginPx, area.width(), kMarginPx)
+                                    : QRectF(area.left(), area.bottom(), area.width(), kMarginPx);
+            p.drawText(r, Qt::AlignCenter, edge_text(edges[e]));
+            continue;
+        }
         p.save();
-        const float x = side ? (float)area.right() + kMarginPx * 0.5f : (float)area.left() - kMarginPx * 0.5f;
+        const bool right_side = e == 3;
+        const float x = right_side ? (float)area.right() + kMarginPx * 0.5f : (float)area.left() - kMarginPx * 0.5f;
         p.translate(x, area.center().y());
-        p.rotate(side ? 90.0 : -90.0);
+        p.rotate(right_side ? 90.0 : -90.0);
         p.drawText(QRectF(-area.height() * 0.5, -kMarginPx * 0.5, area.height(), kMarginPx), Qt::AlignCenter,
-                   side ? right : left);
+                   edge_text(edges[e]));
         p.restore();
     }
+    p.setFont(small);
 
     /* Where you sit and the screens, faint, to trace against. */
     p.setPen(QPen(muted, 1.5));

@@ -43,7 +43,9 @@
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
+#include <QIcon>
 #include <QPainter>
+#include <QPixmap>
 #include <QMouseEvent>
 #include <QColor>
 #include <QDateTime>
@@ -583,14 +585,43 @@ public:
         draw->body()->addWidget(now_);
         views_ = new QTabBar(draw);
         views_->setExpanding(false);
+        int view_index = 0;
         for(const QString& view : {QObject::tr("From above"), QObject::tr("Front wall"), QObject::tr("Back wall"),
                                    QObject::tr("Left wall"), QObject::tr("Right wall")})
         {
-            views_->addTab(view);
+            /* A dot in the wall's colour, the same as its edge on the grid. */
+            if(view_index == SetupWizardStripPath::TOP)
+            {
+                views_->addTab(view);
+            }
+            else
+            {
+                QPixmap dot(12, 12);
+                dot.fill(Qt::transparent);
+                QPainter painter(&dot);
+                painter.setRenderHint(QPainter::Antialiasing, true);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(SetupWizardStripPath::WallColour(view_index, palette()));
+                painter.drawEllipse(QRectF(1, 1, 10, 10));
+                painter.end();
+                views_->addTab(QIcon(dot), view);
+            }
+            view_index++;
         }
-        draw->body()->addWidget(views_);
+        snap_ = new QPushButton(QObject::tr("Snap to grid"), draw);
+        snap_->setCheckable(true);
+        snap_->setChecked(true);
+        snap_->setToolTip(QObject::tr("On: points jump to the nearest grid line (every 100 mm, or every metre when "
+                                      "the grid is small). Off: points go exactly where you click. The point rows "
+                                      "below always take exact numbers."));
+        QHBoxLayout* view_row = new QHBoxLayout();
+        view_row->addWidget(views_);
+        view_row->addStretch(1);
+        view_row->addWidget(snap_);
+        draw->body()->addLayout(view_row);
         path_ = new SetupWizardStripPath(draw);
         draw->body()->addWidget(path_);
+        QObject::connect(snap_, &QPushButton::toggled, path_, &SetupWizardStripPath::SetSnap);
 
         /* The chosen point: its distances, which LED it is (bends), light it, next point. */
         point_ = new PluginCardSection(QObject::tr("Start"), this);
@@ -929,6 +960,7 @@ private:
     QPushButton*          identify_ = nullptr;
     QPushButton*          remove_ = nullptr;
     QTabBar*              views_ = nullptr;
+    QPushButton*          snap_ = nullptr;
     SetupWizardStripPath* path_ = nullptr;
     WallDistanceRow*      side_ = nullptr;
     WallDistanceRow*      depth_ = nullptr;
@@ -1146,9 +1178,9 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     /* Steps hidden in "Add with wizard" are skipped. */
     auto step = [this](int dir) {
-        if(dir > 0 && return_to_test_)
+        if(dir > 0 && return_to_ >= 0)
         {
-            GoTo(PAGE_TEST, false);
+            GoTo(return_to_, false);
             return;
         }
         int page = pages_->currentIndex() + dir;
@@ -1459,8 +1491,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
                         tr("Screen size: the width and height of the lit area, not the frame."),
                         tr("Find the middle of the screen. Measure from that point, not the edges: to a side wall, "
                            "to the front wall, and down to the floor."),
-                        tr("Turn: only for a screen angled towards you, like a second monitor. Flat to the front wall "
-                           "is 0°; Face me works it out for you."),
+                        tr("Angled screen, like a second monitor? Measure its left end and right end to the front "
+                           "wall; the turn is worked out. Face me does the reverse: it gives you the two distances."),
                         tr("Each screen becomes a display plane for Screen Mirror (Ambilight).")},
                        page));
     const PickList list = MakePickList(page, v, tr("Your screens"));
@@ -1533,7 +1565,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         FixValueWidth(turn->spinBox());
         turn->setToolTip(tr("Only for a screen angled towards you, like a second monitor. 0° is flat to the front "
                             "wall, facing back into the room. Turning it towards the right wall is plus, towards "
-                            "the left wall is minus. Face me works it out from where you sit."));
+                            "the left wall is minus. Easiest: measure both ends to the front wall below, or press "
+                            "Face me to face where you sit."));
         ui.turn = turn->spinBox();
         QPushButton* face_me = new QPushButton(tr("Face me"), turn);
         face_me->setToolTip(tr("Turn it to face where you sit"));
@@ -1550,6 +1583,54 @@ QWidget* SetupWizardDialog::BuildScreensPage()
             const float dz = seat_depth_->Position(RoomDepth()) - depth->Position(RoomDepth());
             turn_box->setValue(std::round(std::atan2(dx, dz) * 180.0f / 3.14159265f));
         });
+
+        /* The turn from two tape measurements: each end of the screen to the front wall. A turn
+           towards the right wall brings the right end nearer the wall, so
+           sin(turn) = (left - right) / width. It works both ways: a typed turn or Face me fills in
+           the two distances, so the screen can be set to match. */
+        QLabel* ends_note = Wrapped(tr("Angled screen? From above, measure how far each end of it is from the front "
+                                       "wall. The turn is worked out for you."), where);
+        ends_note->setForegroundRole(QPalette::PlaceholderText);
+        where->body()->addWidget(ends_note);
+        EffectDoubleSliderRow* left_row = MmRow(where, tr("Left end to front wall"), 0.0, 10000.0, 0.0);
+        EffectDoubleSliderRow* right_row = MmRow(where, tr("Right end to front wall"), 0.0, 10000.0, 0.0);
+        left_row->setToolTip(tr("From the front wall to the left end of the screen, seen from above"));
+        right_row->setToolTip(tr("From the front wall to the right end of the screen, seen from above"));
+        where->body()->addWidget(left_row);
+        where->body()->addWidget(right_row);
+        QDoubleSpinBox* left_box = left_row->spinBox();
+        QDoubleSpinBox* right_box = right_row->spinBox();
+        QDoubleSpinBox* width_box = ui.width;
+        std::shared_ptr<bool> syncing = std::make_shared<bool>(false);
+        auto ends_from_turn = [this, depth, turn_box, left_box, right_box, width_box, syncing]() {
+            if(*syncing)
+            {
+                return;
+            }
+            *syncing = true;
+            const double z = depth->Position(RoomDepth());
+            const double s = std::sin(turn_box->value() * 3.14159265 / 180.0) * width_box->value() * 0.5;
+            left_box->setValue(std::round(z + s));
+            right_box->setValue(std::round(z - s));
+            *syncing = false;
+        };
+        auto turn_from_ends = [turn_box, left_box, right_box, width_box, syncing]() {
+            if(*syncing)
+            {
+                return;
+            }
+            *syncing = true;
+            const double ratio = std::clamp((left_box->value() - right_box->value()) / std::max(1.0, width_box->value()),
+                                            -1.0, 1.0);
+            turn_box->setValue(std::round(std::asin(ratio) * 180.0 / 3.14159265));
+            *syncing = false;
+        };
+        connect(left_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, turn_from_ends);
+        connect(right_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, turn_from_ends);
+        connect(turn_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, ends_from_turn);
+        connect(width_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, ends_from_turn);
+        depth->OnChange(this, ends_from_turn);
+        ends_from_turn();
         card->hide();
         v->addWidget(card);
 
@@ -2748,8 +2829,8 @@ void SetupWizardDialog::FixItem(int item)
         return;
     }
     GoTo(page, false);
-    return_to_test_ = true;
-    next_->setText(tr("Back to Test"));
+    return_to_ = PAGE_TEST;
+    next_->setText(ReturnText());
     /* After the page is laid out, scroll its card into view. */
     QScrollArea* scroll = qobject_cast<QScrollArea*>(pages_->widget(page));
     QPointer<QWidget> keep(target);
@@ -2807,6 +2888,11 @@ bool SetupWizardDialog::HasHowTo(int page) const
     return howto_ && state_.show_howto && !HowToHidden() && page < PAGE_TEST;
 }
 
+QString SetupWizardDialog::ReturnText() const
+{
+    return return_to_ == PAGE_TEST ? tr("Back to Test") : tr("Back to Finish");
+}
+
 void SetupWizardDialog::GoTo(int page, bool forward)
 {
     page = std::clamp(page, first_page_, pages_->count() - 1);
@@ -2826,11 +2912,11 @@ void SetupWizardDialog::GoTo(int page, bool forward)
     reached_ = std::max(reached_, page);
     steps_->SetCurrent(page, reached_);
     back_->setEnabled(page > first_page_ || (!howto_showing_ && HasHowTo(page)));
-    if(page == PAGE_TEST)
+    if(page == return_to_)
     {
-        return_to_test_ = false;
+        return_to_ = -1;
     }
-    next_->setText(page == pages_->count() - 1 ? tr("Finish") : return_to_test_ ? tr("Back to Test") : tr("Next"));
+    next_->setText(page == pages_->count() - 1 ? tr("Finish") : return_to_ >= 0 ? ReturnText() : tr("Next"));
     if(page == pages_->count() - 1)
     {
         RefreshSummary();
@@ -3068,7 +3154,11 @@ void SetupWizardDialog::RefreshSummary()
         {
             QPushButton* edit = new QPushButton(tr("Edit"), made);
             edit->setToolTip(tr("Go back to this step"));
-            connect(edit, &QPushButton::clicked, this, [this, page]() { GoTo(page, false); });
+            connect(edit, &QPushButton::clicked, this, [this, page]() {
+                GoTo(page, false);
+                return_to_ = pages_->count() - 1;
+                next_->setText(ReturnText());
+            });
             made->setHeaderWidget(edit);
         }
         finish_cards_->addWidget(made);

@@ -258,7 +258,8 @@ private:
     std::map<LedKey, Vector3D> sweep_where_;        /* 0..1 across the room on each axis */
     std::vector<std::vector<std::pair<size_t, LedKey>>> item_leds_; /* each preview item: LED slot, device LED */
     void ShowColours(const Colour& colour);          /* on the real LEDs and the 3D view; null = back to normal */
-    bool return_to_test_ = false;                    /* Fix it was pressed: Next goes back to Test */
+    int  return_to_ = -1;   /* Fix it (Test) or Edit (Finish) was pressed: Next goes back to that page */
+    QString ReturnText() const;
     /* A slow rainbow drifting along these LEDs, first to last (Show it; Identify on a custom
        controller, whose LEDs span several devices). */
     std::map<LedKey, int> wave_index_;

@@ -465,6 +465,17 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add the next piece"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Pictures and turn (2026-12-12): each how-to step's caption sits on the picture in a
+     numbered card over the floor (centred, as wide as its text, so tapes stay in view); the
+     summary text moved under the picture. Screens and devices share one front-wall room (desk
+     strip, monitor, speaker, plant, shelf in the same places), and every view from above is the
+     same card (front wall on top, desk, keyboard, you). Turn: measure the screen's left and right
+     ends to the front wall and sin(turn) = (left - right) / width; a typed turn or Face me fills in
+     the two distances to set the screen to match.
+   - Strip grid (2026-12-12): each wall has its own colour (edge stripe, label, view tab dot) and
+     its axis and value (left wall · X = 0); Snap to grid (on by default) puts points on the grid.
+   - Back to Finish (2026-12-12): Edit on the Finish page sets Next to Back to Finish, like Fix it
+     and Back to Test.
    - Limits note (2026-12-12): the welcome, the Devices bullets, the Strips tick box tooltip and
      the Finish page say the wizard does the basic layout; fans, GPUs and LEDs in layers or 3D
      shapes go in as a simple shape and are better built in the custom controller editor.

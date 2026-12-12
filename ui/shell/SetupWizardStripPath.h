@@ -28,6 +28,11 @@ public:
     /* Room size, seat and screens, drawn behind the path. */
     void SetContext(const SetupWizardState& state);
     void SetView(int view);
+    /* Snap to grid: a dragged or placed corner lands on the nearest grid line. */
+    void SetSnap(bool on) { snap_ = on; }
+    /* Each wall's own colour, the same on the grid's edge and on its view tab; floor and
+       ceiling are muted. view is a View (TOP for the floor and ceiling). */
+    static QColor WallColour(int view, const QPalette& palette);
     int  Selected() const { return selected_; }
     void SetSelected(int corner);
 
@@ -73,6 +78,8 @@ private:
     int  led_count_ = 0;
     int  selected_ = 0;
     int  dragging_ = -1;
+    bool snap_ = true;
+    float GridStep() const;
 };
 
 #endif

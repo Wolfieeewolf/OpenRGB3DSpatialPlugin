@@ -18,8 +18,8 @@
 namespace
 {
 constexpr float kW = 640.0f;      /* drawing space; scaled to fit */
-constexpr float kScene = 360.0f;  /* the picture; the phase dots and the caption sit under it */
-constexpr float kH = 432.0f;
+constexpr float kScene = 360.0f;  /* the picture; the step's caption sits on it, the phase dots under it */
+constexpr float kH = 382.0f;
 constexpr float kFloor = 320.0f;  /* side views: where the floor starts */
 constexpr float kPhaseS = 5.0f;   /* each measurement shows this long */
 constexpr float kGrowS = 2.2f;    /* the tape draws itself over this long */
@@ -137,6 +137,7 @@ protected:
         default:                        foot = DrawStrips(p, seconds); break;
         }
         Vignette(p);
+        Banner(p, foot);
         p.restore();
         Footer(p, foot);
     }
@@ -319,7 +320,41 @@ private:
         g.setColorAt(1.0, QColor(0, 0, 0, 128));
         p.fillRect(QRectF(0, 0, kW, kScene), g);
     }
-    /* Under the picture: one dot per step (the current one long) and the step's caption. */
+    /* On the picture, over the floor at the bottom: the step's number and what to do, in a card
+       that stands out from the scene. Centred and only as wide as its text, so the tapes and their
+       ends (on the floor or out at the sides) stay in view. */
+    void Banner(QPainter& p, const Footing& foot) const
+    {
+        if(foot.caption.isEmpty())
+        {
+            return;
+        }
+        const QFont f = LabelFont(1.12f, QFont::DemiBold);
+        const QFontMetricsF fm(f);
+        const float badge = (float)fm.height() + 4.0f;
+        const float pad = 9.0f;
+        const float max_text = kW - 90.0f - badge - pad * 3.0f;
+        const QRectF text = fm.boundingRect(QRectF(0, 0, max_text, 400), Qt::TextWordWrap | Qt::AlignLeft, foot.caption);
+        const float h = std::max(badge, (float)text.height()) + 10.0f;
+        const float w = badge + pad * 3.0f + (float)text.width() + 2.0f;
+        const QRectF box(kW * 0.5f - w * 0.5f, kScene - 7.0f - h, w, h);
+        p.setPen(QPen(Alpha(Accent(), 0.85f), 1.3));
+        p.setBrush(Alpha(Paper(), 0.94f));
+        p.drawRoundedRect(box, 9, 9);
+        const QPointF c(box.left() + pad + badge * 0.5f, box.center().y());
+        Oval(p, c, badge * 0.5f, badge * 0.5f, Accent());
+        QFont number = f;
+        number.setWeight(QFont::Bold);
+        p.setFont(number);
+        p.setPen(palette().color(QPalette::HighlightedText));
+        p.drawText(QRectF(c.x() - badge * 0.5f, c.y() - badge * 0.5f, badge, badge), Qt::AlignCenter,
+                   QString::number(foot.phase + 1));
+        p.setFont(f);
+        p.setPen(Ink());
+        p.drawText(QRectF(box.left() + pad * 2.0f + badge, box.top(), (float)text.width() + 2.0f, h),
+                   Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, foot.caption);
+    }
+    /* Under the picture: one dot per step, the current one long. */
     void Footer(QPainter& p, const Footing& foot) const
     {
         float x = kW * 0.5f - (18.0f + (foot.phases - 1) * 13.0f) * 0.5f;
@@ -329,10 +364,6 @@ private:
             Box(p, QRectF(x, kScene + 10, w, 7), 3.5f, i == foot.phase ? Accent() : Shade(0.3f));
             x += w + 6.0f;
         }
-        p.setFont(LabelFont(1.1f));
-        p.setPen(Ink());
-        p.drawText(QRectF(0, kScene + 23, kW, kH - kScene - 23), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
-                   foot.caption);
     }
     /* A card drawn over the scene for a view from above. */
     void Card(QPainter& p, const QRectF& r) const
@@ -709,20 +740,53 @@ private:
         }
         const float fade = Ease(local / 0.6f);
         p.setOpacity(fade);
-        Card(p, QRectF(392, 18, 226, 150));
-        Hatch(p, QRectF(404, 30, 10, 128));
-        Hatch(p, QRectF(404, 30, 202, 8));
-        Label(p, tr("seen from above"), QPointF(512, 154), Qt::AlignHCenter, Muted());
-        Box(p, QRectF(450, 38, 120, 26), 3, WoodTop());
-        p.fillRect(QRectF(480, 42, 60, 4), Plastic(0.0f));
-        TopYou(p, QPointF(510, 80), 1.0f);
+        TopCard(p, true);
         p.setOpacity(1.0);
         if(fade > 0.9f)
         {
-            Measure(p, QPointF(500, 86), QPointF(414, 86), Ease((local - 0.6f) / 2.0f), tr("to the wall"), 1500,
-                    QPointF(0, -16));
+            Measure(p, QPointF(310, 200), QPointF(132, 200), Ease((local - 0.6f) / 2.0f), tr("to the side wall"), 1500,
+                    QPointF(0, -18));
         }
         return {phase, 3, tr("Seen from above: sideways to the nearer side wall")};
+    }
+
+    /* Facing the front wall, the same room for the screens and the devices: side wall on the
+       left, the desk with its LED strip along the front edge, the monitor in the middle, a speaker,
+       a plant and the shelf on the right. lit = false keeps the strip and shelf dark (Identify
+       lights just one device). Returns the monitor's lit area. */
+    static constexpr float kDeskTop = 174.0f;
+    QRectF FrontRoom(QPainter& p, float seconds, bool lit) const
+    {
+        const float hue = seconds * 20.0f;
+        const float top = kDeskTop;
+        const QRectF picture(226, 86, 128, 72);
+        SideScene(p);
+        Label(p, tr("side wall"), QPointF(80, 24), Qt::AlignLeft, Muted());
+        Pool(p, picture.center(), 120, Alpha(kScreenLight, 0.16f));
+        if(lit)
+        {
+            Pool(p, QPointF(270, top + 10), 150, Hue(hue, 0.55f, 0.16f));
+        }
+        Shelf(p, 530, 612, 120, lit ? hue : 0.0f);
+        Plant(p, 488, kFloor, 1.0f);
+        DeskFront(p, 100, 440, top);
+        Pedestal(p, 372, 428, top + 7);
+        for(int i = 0; i < 60; i++)
+        {
+            const QRectF led(104 + i * 5.55f, top + 7, 2.6f, 1.4f);
+            if(lit)
+            {
+                Led(p, led, Hue(hue + i * 6), 6);
+            }
+            else
+            {
+                p.fillRect(led, Plastic(0.3f));
+            }
+        }
+        DeskKit(p, (float)picture.center().x(), top, seconds);
+        Speaker(p, 412, top);
+        MonitorFront(p, picture, seconds);
+        return picture;
     }
 
     /* Facing the front wall: a side wall on the left, the screen on the desk. */
@@ -731,28 +795,9 @@ private:
         float grow = 0.0f;
         float local = 0.0f;
         const int phase = Phase(seconds, 5, &grow, &local);
-        const float hue = seconds * 18.0f;
-        SideScene(p);
-        Label(p, tr("side wall"), QPointF(80, 24), Qt::AlignLeft, Muted());
-        const float top = 150.0f;
-        const QRectF picture(268, 50, 144, 80);
+        const QRectF picture = FrontRoom(p, seconds, true);
         const float cx = (float)picture.center().x();
         const float cy = (float)picture.center().y();
-        Pool(p, QPointF(cx, cy), 170, Hue(hue, 0.55f, 0.28f));
-        Pool(p, QPointF(picture.left() - 10, cy), 80, Hue(hue + 60, 0.55f, 0.22f));
-        Pool(p, QPointF(picture.right() + 10, cy), 80, Hue(hue + 180, 0.55f, 0.22f));
-        Plant(p, 118, kFloor, 1.1f);
-        DeskFront(p, 172, 508, top);
-        Pedestal(p, 444, 498, top + 7);
-        for(int i = 0; i < 60; i++)
-        {
-            Led(p, QRectF(176 + i * 5.5f, top + 7, 2.6f, 1.4f), Hue(hue + i * 6), 6);
-        }
-        Pool(p, QPointF(cx, kFloor), 170, Hue(hue, 0.55f, 0.12f));
-        DeskKit(p, cx, top, seconds);
-        Speaker(p, 240, top);
-        Speaker(p, 448, top);
-        MonitorFront(p, picture, seconds);
         const QPointF middle(cx, cy);
         if(phase < 2)
         {
@@ -777,40 +822,51 @@ private:
         }
         /* From above: first the distance to the front wall, then how far the screen is turned. */
         p.setOpacity(Ease(local / 0.6f));
-        Card(p, QRectF(150, 30, 340, 260));
-        Hatch(p, QRectF(162, 42, 316, 10));
-        Label(p, tr("front wall (seen from above)"), QPointF(320, 72), Qt::AlignHCenter, Muted());
-        const QPointF c(320, 150);
+        TopCard(p, false, false);
+        const QPointF c(320, 100);
         if(phase == 3)
         {
-            Box(p, QRectF(c.x() - 80, c.y() - 5, 160, 9), 3, Plastic(0.0f));
-            Led(p, QRectF(c.x() - 74, c.y() + 4, 148, 2.5f), Hue(220), 14);
+            Box(p, QRectF(c.x() - 60, c.y() - 4, 120, 8), 3, Plastic(0.0f));
+            Led(p, QRectF(c.x() - 55, c.y() + 4, 110, 2.5f), Hue(220), 14);
             Oval(p, c, 6, 6, Alpha(Accent(), 0.5f));
-            Label(p, tr("screen"), c + QPointF(-110, 4), Qt::AlignRight, Muted());
-            TopYou(p, QPointF(320, 220), 1.1f);
-            Label(p, tr("you"), QPointF(320, 278), Qt::AlignHCenter, Muted());
+            Label(p, tr("screen"), c + QPointF(-70, 5), Qt::AlignRight, Ink(), 0.85f);
             p.setOpacity(1.0);
-            Measure(p, c, QPointF(c.x(), 52), grow, tr("to the front wall"), 300, QPointF(96, 0));
-            return {phase, 5, tr("Seen from above: from the middle of the screen straight to the front wall")};
+            Measure(p, c, QPointF(c.x(), kTopWall), grow, tr("to the front wall"), 300, QPointF(100, 0));
+            return {phase, 5, tr("From above: the middle of the screen to the front wall")};
         }
-        const float turn = 28.0f * std::sin(seconds * 0.7f);
-        p.setPen(Qt::NoPen);
-        p.setBrush(Alpha(Accent(), 0.16f));
-        p.drawPie(QRectF(c.x() - 70, c.y() - 70, 140, 140), 0, (int)std::lround(-turn * 16.0f));
+        /* An angled screen: measure each end to the front wall; the turn follows from the two
+           (the nearer end is the way it turns). Same scale as the step before: 48 px = 300 mm. */
+        const float turn = 22.0f;
+        const float rad = turn * kPi / 180.0f;
+        const float half = 60.0f;
+        const float mm_per_px = 300.0f / ((float)c.y() - kTopWall);
+        const QPointF right_end = c + QPointF(half * std::cos(rad), -half * std::sin(rad));
+        const QPointF left_end = c + QPointF(-half * std::cos(rad), half * std::sin(rad));
         QPen straight(Shade(0.4f), 1.0, Qt::DashLine);
         p.setPen(straight);
-        p.drawLine(c - QPointF(90, 0), c + QPointF(90, 0));
+        p.drawLine(c - QPointF(80, 0), c + QPointF(80, 0));
         p.save();
         p.translate(c);
-        p.rotate(turn);
-        Box(p, QRectF(-80, -5, 160, 9), 3, Plastic(0.0f));
-        Led(p, QRectF(-74, 4, 148, 2.5f), Hue(220), 14);
+        p.rotate(-turn);
+        Box(p, QRectF(-half, -4, half * 2.0f, 8), 3, Plastic(0.0f));
+        Led(p, QRectF(-55, 4, 110, 2.5f), Hue(220), 14);
         p.restore();
-        Pill(p, c + QPointF(120, 0), tr("%1°").arg(std::lround(turn)));
-        TopYou(p, QPointF(320, 220), 1.1f);
-        Label(p, tr("you"), QPointF(320, 278), Qt::AlignHCenter, Muted());
         p.setOpacity(1.0);
-        return {phase, 5, tr("Turn: only if it is angled towards you, like a second monitor. 0° = flat to the front wall")};
+        Measure(p, left_end, QPointF(left_end.x(), kTopWall), grow, tr("left end"),
+                std::round(((float)left_end.y() - kTopWall) * mm_per_px), QPointF(-70, 0));
+        Measure(p, right_end, QPointF(right_end.x(), kTopWall), grow, tr("right end"),
+                std::round(((float)right_end.y() - kTopWall) * mm_per_px), QPointF(70, 0));
+        const float shown = Ease(std::clamp((local - kGrowS) / 0.8f, 0.0f, 1.0f));
+        if(shown > 0.0f)
+        {
+            p.setOpacity(shown);
+            p.setPen(Qt::NoPen);
+            p.setBrush(Alpha(Accent(), 0.18f));
+            p.drawPie(QRectF(c.x() - 50, c.y() - 50, 100, 100), 0, (int)std::lround(turn * 16.0f));
+            Pill(p, QPointF(450, 190), tr("turn %1°").arg(std::lround(turn)));
+            p.setOpacity(1.0);
+        }
+        return {phase, 5, tr("Angled screen? Measure both ends to the front wall: the turn is worked out")};
     }
 
     /* A PC on the desk, against the side wall; Identify lights just it. */
@@ -824,19 +880,10 @@ private:
         if(phase == 3)
         {
             DrawDeviceFromAbove(p, grow, local);
-            return {phase, 4, tr("Z, seen from above: from the middle of the device straight to the front wall")};
+            return {phase, 4, tr("Z, from above: the middle of the device to the front wall")};
         }
-        SideScene(p);
-        Label(p, tr("side wall"), QPointF(80, 24), Qt::AlignLeft, Muted());
-        const float top = 174.0f;
-        Pool(p, QPointF(290, 125), 110, Alpha(kScreenLight, 0.14f));
-        Shelf(p, 530, 612, 120, hue);
-        Plant(p, 488, kFloor, 1.0f);
-        DeskFront(p, 100, 440, top);
-        Pedestal(p, 372, 428, top + 7);
-        MonitorFront(p, QRectF(232, 92, 116, 66), seconds);
-        DeskKit(p, 290, top, seconds);
-        Speaker(p, 412, top);
+        FrontRoom(p, seconds, !identify);
+        const float top = kDeskTop;
 
         const QRectF box(112, top - 88, 50, 85);
         const QPointF middle(box.center().x(), top - 44);
@@ -927,7 +974,7 @@ private:
             p.drawPath(arrow);
             Curve(p, QPointF(row.left() + 20, row.bottom() + 4), QPointF(230, 70), QPointF(middle.x() + 20, box.top() - 6),
                   Alpha(Accent(), 0.7f), 1.4f);
-            return {phase, 4, tr("Press Identify in the list (next page): just that device lights up, so you know which it is")};
+            return {phase, 4, tr("On the next page, press Identify: only that device lights up")};
         }
         Oval(p, middle, 6, 6, Alpha(Accent(), 0.35f));
         if(phase == 1)
@@ -941,26 +988,42 @@ private:
 
     /* From above: the desk against the front wall, the PC case on it, and the tape from its middle
        to the front wall. */
+    /* Every view from above is the same card: the front wall along the top (and the side wall
+       down the left when it is measured to), the desk against the front wall, keyboard, and you
+       in the same place. The caller draws what is measured on top. */
+    static constexpr float kTopWall = 52.0f;          /* the front wall's inside edge */
+    void TopCard(QPainter& p, bool side_wall, bool monitor = true) const
+    {
+        Card(p, QRectF(110, 30, 420, 260));
+        Hatch(p, QRectF(122, 42, 396, 10));
+        if(side_wall)
+        {
+            Hatch(p, QRectF(122, 42, 10, 236));
+        }
+        Label(p, tr("seen from above: the front wall is at the top"), QPointF(320, 282), Qt::AlignHCenter, Muted());
+        Box(p, QRectF(190, 84, 260, 70), 3, Lin(QPointF(0, 84), QPointF(0, 154), WoodTop(), WoodLow()));
+        Label(p, tr("desk"), QPointF(440, 148), Qt::AlignRight, Ink(), 0.85f);
+        if(monitor)
+        {
+            Box(p, QRectF(272, 96, 96, 8), 2, Plastic(0.05f));
+        }
+        Box(p, QRectF(290, 126, 60, 14), 3, Plastic(0.15f));          /* keyboard */
+        TopYou(p, QPointF(320, 205), 1.1f);
+        Label(p, tr("you"), QPointF(320, 262), Qt::AlignHCenter, Muted());
+    }
+
     void DrawDeviceFromAbove(QPainter& p, float grow, float local) const
     {
         SideScene(p);
         p.setOpacity(Ease(local / 0.6f));
-        Card(p, QRectF(150, 30, 340, 260));
-        Hatch(p, QRectF(162, 42, 316, 10));
-        Label(p, tr("seen from above: the front wall is at the top"), QPointF(320, 282), Qt::AlignHCenter, Muted());
-        Box(p, QRectF(186, 84, 268, 74), 3, Lin(QPointF(0, 84), QPointF(0, 158), WoodTop(), WoodLow()));
-        Label(p, tr("desk"), QPointF(440, 150), Qt::AlignRight, Ink(), 0.85f);
-        Box(p, QRectF(290, 96, 96, 8), 2, Plastic(0.05f));            /* monitor */
-        Box(p, QRectF(296, 126, 70, 16), 3, Plastic(0.15f));          /* keyboard */
-        const QRectF pc(200, 92, 44, 58);
+        TopCard(p, false);
+        const QRectF pc(202, 92, 44, 56);
         Box(p, pc, 3, Lin(pc.topLeft(), pc.topRight(), Plastic(0.27f), Plastic(0.05f)));
         Label(p, tr("PC case"), QPointF(pc.center().x(), pc.bottom() + 16), Qt::AlignHCenter, Ink(), 0.85f);
-        TopYou(p, QPointF(330, 200), 1.1f);
-        Label(p, tr("you"), QPointF(330, 258), Qt::AlignHCenter, Muted());
         p.setOpacity(1.0);
         const QPointF middle = pc.center();
         Oval(p, middle, 6, 6, Alpha(Accent(), 0.5f));
-        Measure(p, middle, QPointF(middle.x(), 52), grow, tr("to the front wall"), 450, QPointF(84, -16));
+        Measure(p, middle, QPointF(middle.x(), kTopWall), grow, tr("to the front wall"), 450, QPointF(90, -10));
     }
 
     /* You from above, in your chair at the desk, hands on the keyboard and mouse. */
@@ -1206,12 +1269,13 @@ SetupWizardHowTo::SetupWizardHowTo(QWidget* parent)
     big.setBold(true);
     title_->setFont(big);
     v->addWidget(title_);
+    /* The picture shows each step; the text under it sums up the whole step for readers. */
+    picture_ = new SetupWizardHowToPicture(this);
+    v->addWidget(picture_);
     text_ = new QLabel(this);
     text_->setTextFormat(Qt::RichText);
     text_->setWordWrap(true);
     v->addWidget(text_);
-    picture_ = new SetupWizardHowToPicture(this);
-    v->addWidget(picture_);
     example_ = new QLabel(this);
     example_->setWordWrap(true);
     v->addWidget(example_);
@@ -1260,8 +1324,9 @@ void SetupWizardHowTo::SetKind(int kind)
         text_->setText(tr("Find the middle of the screen: the centre of the lit area. Measure from that point, not "
                           "the screen's edges: across to the nearer side wall, down to the floor, and (from above) "
                           "straight to the front wall. Then measure the lit area's width and height, not the frame. "
-                          "Turn is only for a screen angled towards you, like a second monitor: flat to the front "
-                          "wall is 0°, and Face me works it out for you."));
+                          "Is the screen angled towards you, like a second monitor? Measure its left end and its "
+                          "right end to the front wall: the wizard works out the turn from the two. Or press Face me "
+                          "and it gives you the two distances, so you can set the screen to match."));
         example_->setText(tr("Example: a 27-inch monitor, lit area %1 × %2, middle %3 up and %4 from the front wall.")
                               .arg(L(597), L(336), L(1100), L(300)));
         break;
