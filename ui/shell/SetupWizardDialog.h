@@ -296,9 +296,12 @@ private:
     WallDistanceRow* seat_depth_ = nullptr;
     WallDistanceRow* seat_height_ = nullptr;
 
+    /* Like the devices: a card in the list (+ / -) and settings shown while picked and added. */
     struct ScreenUi
     {
-        class QCheckBox* use = nullptr;
+        class SetupWizardPickRow* row = nullptr;
+        class PluginCard* card = nullptr;
+        bool             on = false;
         QComboBox*       capture = nullptr;
         QDoubleSpinBox*  width = nullptr;
         QDoubleSpinBox*  height = nullptr;
@@ -309,6 +312,10 @@ private:
         std::string      name;
     };
     std::vector<ScreenUi> screen_ui_;
+    class PluginCard*     screen_list_card_ = nullptr;
+    QLabel*               screen_hint_ = nullptr;
+    void PickScreen(int screen);
+    void UpdateScreenCount();
 
     struct DeviceUi
     {
@@ -336,7 +343,7 @@ private:
        show below the list only while it is picked and placed. Its parts each have a DeviceUi. */
     struct DeviceCardUi
     {
-        class SetupWizardDeviceRow* row = nullptr;
+        class SetupWizardPickRow* row = nullptr;
         class PluginCard*  card = nullptr;   /* the settings */
         bool               on = false;       /* placed in the room */
         bool               splittable = false;

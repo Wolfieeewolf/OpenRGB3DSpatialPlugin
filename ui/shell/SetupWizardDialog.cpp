@@ -363,6 +363,131 @@ std::vector<Vector3D> SetupWizardStripLeds(const SetupWizardStrip& strip, int le
 /* One strip on the Strips page: which zone, and its path drawn through the room on view tabs
    (from above, or each wall from inside). The chosen point can be set to the exact mm, and
    each corner's LED is checked by lighting it on the real strip. */
+/* A device or screen in its step's list: name, a line about it, Identify (devices) and + / -.
+   Added ones are tinted with the system highlight colour; the picked one has the highlight frame. */
+class SetupWizardPickRow : public QWidget
+{
+public:
+    SetupWizardPickRow(const QString& title, const QString& subtitle, bool can_place, bool can_identify,
+                       QWidget* parent)
+        : QWidget(parent)
+    {
+        setCursor(Qt::PointingHandCursor);
+        QHBoxLayout* h = new QHBoxLayout(this);
+        h->setContentsMargins(10, 6, 6, 6);
+        QVBoxLayout* text = new QVBoxLayout();
+        text->setSpacing(0);
+        QLabel* name = new QLabel(title, this);
+        PluginUiApplyBoldLabel(name);
+        QLabel* more = new QLabel(subtitle, this);
+        more->setForegroundRole(QPalette::PlaceholderText);
+        more->setWordWrap(true);
+        text->addWidget(name);
+        text->addWidget(more);
+        h->addLayout(text, 1);
+        identify_ = new QPushButton(QObject::tr("Identify"), this);
+        identify_->setCheckable(true);
+        identify_->setToolTip(QObject::tr("Light the whole device"));
+        toggle_ = PluginTheme::MakeToolButton(PluginTheme::Icon::Add, QString(), this);
+        toggle_->setEnabled(can_place);
+        identify_->setVisible(can_identify);
+        h->addWidget(identify_);
+        h->addWidget(toggle_);
+        SetPlaced(false);
+    }
+
+    QPushButton* Identify() const { return identify_; }
+    QToolButton* Toggle() const { return toggle_; }
+    std::function<void()> on_click;
+
+    void SetPicked(bool picked)
+    {
+        picked_ = picked;
+        update();
+    }
+    void SetPlaced(bool placed)
+    {
+        placed_ = placed;
+        toggle_->setIcon(PluginTheme::MakeIcon(placed ? PluginTheme::Icon::Remove : PluginTheme::Icon::Add, palette()));
+        toggle_->setToolTip(placed ? QObject::tr("Take it out of the room") : QObject::tr("Place it in the room"));
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        const QColor base = PluginTheme::TileFill(palette());
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(base);
+        painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
+        if(placed_)
+        {
+            painter.setBrush(PluginTheme::WithAlpha(PluginTheme::Accent(palette()), 70));
+            painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
+        }
+        PluginTheme::PaintCardFrame(painter, r, base, picked_, false, palette(), PluginTheme::kCardRadius);
+    }
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        QWidget::mousePressEvent(event);
+        if(on_click)
+        {
+            on_click();
+        }
+    }
+    void changeEvent(QEvent* event) override
+    {
+        QWidget::changeEvent(event);
+        if(event->type() == QEvent::PaletteChange)
+        {
+            SetPlaced(placed_);
+        }
+    }
+
+private:
+    QPushButton* identify_ = nullptr;
+    QToolButton* toggle_ = nullptr;
+    bool picked_ = false;
+    bool placed_ = false;
+};
+
+/* A line across the page with a caption in the middle, in the theme's line and muted text colours. */
+class SetupWizardDivider : public QWidget
+{
+public:
+    SetupWizardDivider(const QString& caption, QWidget* parent) : QWidget(parent), caption_(caption)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    QSize sizeHint() const override { return QSize(100, fontMetrics().height() + 16); }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        QFont font = painter.font();
+        font.setBold(true);
+        painter.setFont(font);
+        const QFontMetrics metrics(font);
+        const int text_w = metrics.horizontalAdvance(caption_);
+        const int mid = height() / 2;
+        const int gap = 10;
+        const int text_x = (width() - text_w) / 2;
+        painter.setPen(QPen(PluginTheme::Line(palette(), 90, 110), 1.0));
+        painter.drawLine(QPointF(0, mid + 0.5), QPointF(text_x - gap, mid + 0.5));
+        painter.drawLine(QPointF(text_x + text_w + gap, mid + 0.5), QPointF(width(), mid + 0.5));
+        painter.setPen(PluginTheme::MutedText(palette()));
+        painter.drawText(QRect(text_x, 0, text_w, height()), Qt::AlignCenter, caption_);
+    }
+
+private:
+    QString caption_;
+};
+
 class StripEditor : public PluginCard
 {
 public:
@@ -702,6 +827,49 @@ QLabel* Wrapped(const QString& text, QWidget* parent)
     QLabel* label = new QLabel(text, parent);
     label->setWordWrap(true);
     return label;
+}
+
+/* The Devices and Screens steps: a titled card with a short list that scrolls on its own (so the
+   picked one's settings stay just below), then a "Settings" divider. */
+struct PickList
+{
+    PluginCard*  card = nullptr;
+    QVBoxLayout* rows = nullptr;
+    QScrollArea* list = nullptr;
+};
+
+PickList MakePickList(QWidget* page, QVBoxLayout* v, const QString& title)
+{
+    PickList made;
+    made.card = new PluginCard(page);
+    made.card->setTitle(title);
+    QWidget* rows = new QWidget(made.card);
+    made.rows = new QVBoxLayout(rows);
+    made.rows->setContentsMargins(0, 0, 0, 0);
+    made.rows->setSpacing(4);
+    made.list = new QScrollArea(made.card);
+    made.list->setWidgetResizable(true);
+    made.list->setFrameShape(QFrame::NoFrame);
+    made.list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    made.list->setWidget(rows);
+    made.card->body()->addWidget(made.list);
+    v->addWidget(made.card);
+    v->addSpacing(6);
+    v->addWidget(new SetupWizardDivider(QObject::tr("Settings"), page));
+    v->addSpacing(2);
+    return made;
+}
+
+/* Once the rows are in: about five tall, half a row more when it scrolls, so it shows it does. */
+void FitPickList(const PickList& made, const std::vector<QWidget*>& rows)
+{
+    made.rows->addStretch(1);
+    int tall = 0;
+    for(size_t i = 0; i < rows.size() && i < 5; i++)
+    {
+        tall += rows[i]->sizeHint().height() + made.rows->spacing();
+    }
+    made.list->setFixedHeight(tall + (rows.size() > 5 ? rows[0]->sizeHint().height() / 2 : 0));
 }
 }
 
@@ -1104,17 +1272,39 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Each screen becomes a display plane for Screen Mirror (Ambilight)."), page));
+    v->addWidget(Wrapped(tr("Each screen you add becomes a display plane for Screen Mirror (Ambilight). "
+                            "Measure the lit picture, not the frame."), page));
+    const PickList list = MakePickList(page, v, tr("Your screens"));
+    screen_list_card_ = list.card;
+    screen_hint_ = Wrapped(QString(), page);
+    v->addWidget(screen_hint_);
+    std::vector<QWidget*> rows;
     for(const SetupWizardScreen& screen : state_.screens)
     {
         ScreenUi ui;
         ui.name = screen.name;
+        ui.on = screen.use;
         PluginCard* card = new PluginCard(page);
+        ui.card = card;
         card->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Ambilight, palette(), 16));
         card->setTitle(QString::fromStdString(screen.name));
-        ui.use = new QCheckBox(tr("Add"), card);
-        ui.use->setChecked(screen.use);
-        card->setHeaderWidget(ui.use);
+        ui.row = new SetupWizardPickRow(QString::fromStdString(screen.name),
+                                        tr("%1 × %2").arg(SetupWizardLengthText(screen.width_mm),
+                                                          SetupWizardLengthText(screen.height_mm)),
+                                        true, false, list.rows->parentWidget());
+        ui.row->SetPlaced(ui.on);
+        list.rows->addWidget(ui.row);
+        rows.push_back(ui.row);
+        const int screen_index = (int)screen_ui_.size();
+        ui.row->on_click = [this, screen_index]() { PickScreen(screen_index); };
+        connect(ui.row->Toggle(), &QToolButton::clicked, this, [this, screen_index]() {
+            ScreenUi& s = screen_ui_[(size_t)screen_index];
+            s.on = !s.on;
+            s.row->SetPlaced(s.on);
+            UpdateScreenCount();
+            PickScreen(screen_index);
+            UpdateSketch();
+        });
 
         PluginCardSection* picture = new PluginCardSection(tr("Picture"), card);
         picture->addHelp(tr("The lit picture only, not the frame."));
@@ -1167,16 +1357,10 @@ QWidget* SetupWizardDialog::BuildScreensPage()
             const float dz = seat_depth_->Position(RoomDepth()) - depth->Position(RoomDepth());
             turn_box->setValue(std::round(std::atan2(dx, dz) * 180.0f / 3.14159265f));
         });
+        card->hide();
         v->addWidget(card);
-        auto enable = [picture, where](bool on) {
-            picture->setEnabled(on);
-            where->setEnabled(on);
-        };
-        enable(screen.use);
-        connect(ui.use, &QCheckBox::toggled, this, enable);
 
         auto changed = [this]() { UpdateSketch(); };
-        connect(ui.use, &QCheckBox::toggled, this, changed);
         connect(ui.turn, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
@@ -1188,7 +1372,15 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     }
     if(state_.screens.empty())
     {
-        v->addWidget(Wrapped(tr("No screens found."), page));
+        screen_list_card_->hide();
+        screen_hint_->setText(tr("No screens found."));
+    }
+    else
+    {
+        FitPickList(list, rows);
+        UpdateScreenCount();
+        const auto first_on = std::find_if(screen_ui_.begin(), screen_ui_.end(), [](const ScreenUi& s) { return s.on; });
+        PickScreen(first_on == screen_ui_.end() ? 0 : (int)(first_on - screen_ui_.begin()));
     }
     v->addStretch(1);
     scroll->setWidget(page);
@@ -1241,129 +1433,6 @@ std::string SetupWizardPartName(const SetupWizardDevice& device)
                                                                                     : std::string();
     return QObject::tr("LED %1").arg(device.item + 1).toStdString() + (led.empty() ? std::string() : ": " + led);
 }
-
-/* A device in the Devices list: name, LED count, Identify and + / -. Placed ones are tinted with
-   the system highlight colour; the picked one has the highlight frame. */
-class SetupWizardDeviceRow : public QWidget
-{
-public:
-    SetupWizardDeviceRow(const QString& title, const QString& subtitle, bool can_place, QWidget* parent)
-        : QWidget(parent)
-    {
-        setCursor(Qt::PointingHandCursor);
-        QHBoxLayout* h = new QHBoxLayout(this);
-        h->setContentsMargins(10, 6, 6, 6);
-        QVBoxLayout* text = new QVBoxLayout();
-        text->setSpacing(0);
-        QLabel* name = new QLabel(title, this);
-        PluginUiApplyBoldLabel(name);
-        QLabel* more = new QLabel(subtitle, this);
-        more->setForegroundRole(QPalette::PlaceholderText);
-        more->setWordWrap(true);
-        text->addWidget(name);
-        text->addWidget(more);
-        h->addLayout(text, 1);
-        identify_ = new QPushButton(QObject::tr("Identify"), this);
-        identify_->setCheckable(true);
-        identify_->setToolTip(QObject::tr("Light the whole device"));
-        toggle_ = PluginTheme::MakeToolButton(PluginTheme::Icon::Add, QString(), this);
-        toggle_->setEnabled(can_place);
-        h->addWidget(identify_);
-        h->addWidget(toggle_);
-        SetPlaced(false);
-    }
-
-    QPushButton* Identify() const { return identify_; }
-    QToolButton* Toggle() const { return toggle_; }
-    std::function<void()> on_click;
-
-    void SetPicked(bool picked)
-    {
-        picked_ = picked;
-        update();
-    }
-    void SetPlaced(bool placed)
-    {
-        placed_ = placed;
-        toggle_->setIcon(PluginTheme::MakeIcon(placed ? PluginTheme::Icon::Remove : PluginTheme::Icon::Add, palette()));
-        toggle_->setToolTip(placed ? QObject::tr("Take it out of the room") : QObject::tr("Place it in the room"));
-        update();
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        const QColor base = PluginTheme::TileFill(palette());
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(base);
-        painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
-        if(placed_)
-        {
-            painter.setBrush(PluginTheme::WithAlpha(PluginTheme::Accent(palette()), 70));
-            painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
-        }
-        PluginTheme::PaintCardFrame(painter, r, base, picked_, false, palette(), PluginTheme::kCardRadius);
-    }
-    void mousePressEvent(QMouseEvent* event) override
-    {
-        QWidget::mousePressEvent(event);
-        if(on_click)
-        {
-            on_click();
-        }
-    }
-    void changeEvent(QEvent* event) override
-    {
-        QWidget::changeEvent(event);
-        if(event->type() == QEvent::PaletteChange)
-        {
-            SetPlaced(placed_);
-        }
-    }
-
-private:
-    QPushButton* identify_ = nullptr;
-    QToolButton* toggle_ = nullptr;
-    bool picked_ = false;
-    bool placed_ = false;
-};
-
-/* A line across the page with a caption in the middle, in the theme's line and muted text colours. */
-class SetupWizardDivider : public QWidget
-{
-public:
-    SetupWizardDivider(const QString& caption, QWidget* parent) : QWidget(parent), caption_(caption)
-    {
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    }
-    QSize sizeHint() const override { return QSize(100, fontMetrics().height() + 16); }
-    QSize minimumSizeHint() const override { return sizeHint(); }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter painter(this);
-        QFont font = painter.font();
-        font.setBold(true);
-        painter.setFont(font);
-        const QFontMetrics metrics(font);
-        const int text_w = metrics.horizontalAdvance(caption_);
-        const int mid = height() / 2;
-        const int gap = 10;
-        const int text_x = (width() - text_w) / 2;
-        painter.setPen(QPen(PluginTheme::Line(palette(), 90, 110), 1.0));
-        painter.drawLine(QPointF(0, mid + 0.5), QPointF(text_x - gap, mid + 0.5));
-        painter.drawLine(QPointF(text_x + text_w + gap, mid + 0.5), QPointF(width(), mid + 0.5));
-        painter.setPen(PluginTheme::MutedText(palette()));
-        painter.drawText(QRect(text_x, 0, text_w, height()), Qt::AlignCenter, caption_);
-    }
-
-private:
-    QString caption_;
-};
 
 namespace
 {
@@ -1455,8 +1524,8 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         card->hide();
         devices_page_layout_->addWidget(card);
 
-        made.row = new SetupWizardDeviceRow(QString::fromStdString(device.name), subtitle, device.in_custom.empty(),
-                                            device_rows_->parentWidget());
+        made.row = new SetupWizardPickRow(QString::fromStdString(device.name), subtitle, device.in_custom.empty(), true,
+                                          device_rows_->parentWidget());
         /* SetLight comes after the pages are built, so light_ is only checked when pressed. */
         made.row->Identify()->setEnabled(device.ctrl_idx >= 0 || device.custom_idx >= 0);
         made.row->SetPlaced(made.on);
@@ -1928,6 +1997,30 @@ void SetupWizardDialog::PickDevice(int card)
                                     .arg(QString::fromStdString(device.name)));
 }
 
+void SetupWizardDialog::PickScreen(int screen)
+{
+    if(screen < 0 || screen >= (int)screen_ui_.size())
+    {
+        return;
+    }
+    for(size_t i = 0; i < screen_ui_.size(); i++)
+    {
+        const ScreenUi& s = screen_ui_[i];
+        s.row->SetPicked((int)i == screen);
+        s.card->setVisible((int)i == screen && s.on);
+    }
+    const ScreenUi& picked = screen_ui_[(size_t)screen];
+    screen_hint_->setVisible(!picked.on);
+    screen_hint_->setText(tr("Press + on %1 to add it; its settings show here.").arg(QString::fromStdString(picked.name)));
+}
+
+void SetupWizardDialog::UpdateScreenCount()
+{
+    const int added = (int)std::count_if(screen_ui_.begin(), screen_ui_.end(), [](const ScreenUi& s) { return s.on; });
+    screen_list_card_->setSubtitle(tr("%1 of %2 added. + adds one, − takes it out; click one to see its settings.")
+                                       .arg(added).arg(screen_ui_.size()));
+}
+
 void SetupWizardDialog::UpdateDeviceCount()
 {
     const int placed = (int)std::count_if(device_cards_.begin(), device_cards_.end(),
@@ -1964,22 +2057,9 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     v->addWidget(Wrapped(tr("Place each device you want in the room, then measure to its middle. A device in separate "
                             "pieces, like speakers, can be placed a zone at a time. LED strips are drawn on the next page."),
                          page));
-    /* The list scrolls on its own inside its card, so the picked device's settings stay just below. */
-    device_list_card_ = new PluginCard(page);
-    device_list_card_->setTitle(tr("Your devices"));
-    QWidget* rows = new QWidget(device_list_card_);
-    device_rows_ = new QVBoxLayout(rows);
-    device_rows_->setContentsMargins(0, 0, 0, 0);
-    device_rows_->setSpacing(4);
-    QScrollArea* list = new QScrollArea(device_list_card_);
-    list->setWidgetResizable(true);
-    list->setFrameShape(QFrame::NoFrame);
-    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    device_list_card_->body()->addWidget(list);
-    v->addWidget(device_list_card_);
-    v->addSpacing(6);
-    v->addWidget(new SetupWizardDivider(tr("Settings"), page));
-    v->addSpacing(2);
+    const PickList list = MakePickList(page, v, tr("Your devices"));
+    device_list_card_ = list.card;
+    device_rows_ = list.rows;
     device_hint_ = Wrapped(QString(), page);
     v->addWidget(device_hint_);
     devices_page_layout_ = new QVBoxLayout();
@@ -1989,8 +2069,6 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     {
         AddDevicePart(i);
     }
-    device_rows_->addStretch(1);
-    list->setWidget(rows);
     for(int c = 0; c < (int)device_cards_.size(); c++)
     {
         RefreshDeviceCard(c);
@@ -2003,13 +2081,12 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     }
     else
     {
-        /* About five devices tall; a longer list scrolls. */
-        int tall = 0;
-        for(size_t i = 0; i < device_cards_.size() && i < 5; i++)
+        std::vector<QWidget*> rows;
+        for(const DeviceCardUi& c : device_cards_)
         {
-            tall += device_cards_[i].row->sizeHint().height() + device_rows_->spacing();
+            rows.push_back(c.row);
         }
-        list->setFixedHeight(tall + (device_cards_.size() > 5 ? device_cards_[0].row->sizeHint().height() / 2 : 0));
+        FitPickList(list, rows);
         const auto first_on = std::find_if(device_cards_.begin(), device_cards_.end(),
                                            [](const DeviceCardUi& c) { return c.on; });
         PickDevice(first_on == device_cards_.end() ? 0 : (int)(first_on - device_cards_.begin()));
@@ -2668,7 +2745,7 @@ SetupWizardState SetupWizardDialog::Result() const
     {
         const ScreenUi& ui = screen_ui_[i];
         SetupWizardScreen& screen = r.screens[i];
-        screen.use = ui.use->isChecked();
+        screen.use = ui.on;
         screen.width_mm = static_cast<float>(ui.width->value());
         screen.height_mm = static_cast<float>(ui.height->value());
         screen.x_mm = ui.side->Position(r.width_mm);

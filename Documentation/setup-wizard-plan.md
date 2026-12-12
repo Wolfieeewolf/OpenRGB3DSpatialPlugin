@@ -464,6 +464,9 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add another part"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Screens list (2026-12-12): the Screens step works the same way: a "Your screens" card
+     (+ adds a screen, - takes it out), the "Settings" divider, and only the picked screen's
+     Picture and Where it is below, once added.
    - Devices in parts (2026-12-12): each device's settings have "What to place" (the whole device,
      one zone or one LED, the scene's granularity 0 / 1 / 2) and "Add another part", so a
      speaker pair can be placed as its left and right zones, each with its own position and
