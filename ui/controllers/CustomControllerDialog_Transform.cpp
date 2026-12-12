@@ -4,6 +4,7 @@
 #include "CustomControllerDialog_Internal.h"
 #include "CustomControllerMappingUtils.h"
 #include "CustomControllerPreviewDialog.h"
+#include "PluginUiUtils.h"
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 
@@ -141,7 +142,12 @@ void CustomControllerDialog::showPreview3dClicked()
 
     if(!preview_dialog)
     {
-        preview_dialog = new CustomControllerPreviewDialog(this);
+        /* Not a child widget of the editor: Qt switches a window to OpenGL drawing by destroying
+           and recreating it, and with the 3D view in the editor's widget family that rebuilt the
+           (modal) editor off screen, locking OpenRGB. Owned at window level instead, so it still
+           stays above the editor and isn't blocked by it. Deleted in the editor's destructor. */
+        preview_dialog = new CustomControllerPreviewDialog(nullptr);
+        PluginUiCenterOverParent(preview_dialog, this);
     }
 
     preview_dialog->UpdatePreview(

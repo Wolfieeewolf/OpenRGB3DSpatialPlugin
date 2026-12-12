@@ -41,6 +41,7 @@ class QTabBar;
 class QHideEvent;
 class QShowEvent;
 class QStackedWidget;
+struct LampArrayLayout;
 
 namespace Action
 {
@@ -114,6 +115,50 @@ public:
     void OnProfileLoad(const nlohmann::json& profile_data);
     nlohmann::json OnProfileSave();
 
+    /* Rooms: named scene layouts (room, devices, screens, points, props, zones) saved by the
+       plugin and shared by OpenRGB profiles. A profile stores which room it uses plus a copy
+       of the layout as a fallback. Empty current room = the profile's own copy. */
+    static const char* DefaultRoomName() { return "My room"; }
+    std::vector<std::string> ListRooms() const;
+    bool ReadRoom(const std::string& name, nlohmann::json& layout_out) const;
+    bool WriteRoom(const std::string& name, const nlohmann::json& layout) const;
+    bool DeleteRoom(const std::string& name) const;
+    /** True when a saved room would use the same file as name (names that differ only in
+        characters a file name can't hold share one file). */
+    bool RoomNameTaken(const std::string& name) const;
+    /** Index of the custom controller with this name, other than skip_idx (-1: none); -1 if none. */
+    int  FindCustomController(const std::string& name, int skip_idx = -1) const;
+    /** Adds a new custom controller, saves it to its own file, and returns its index. */
+    int  AddNewCustomController(std::unique_ptr<VirtualController3D> controller);
+    bool CustomControllerNameTaken(const std::string& name, int skip_idx = -1) const
+    {
+        return FindCustomController(name, skip_idx) >= 0;
+    }
+    const std::string& CurrentRoom() const { return current_room_; }
+    /** Deletes the current room's file; the scene stays, as the profile's own copy. */
+    void DeleteCurrentRoom();
+    bool LayoutDirty() const { return layout_dirty; }
+    /** Loads a saved room into the scene and links the current profile to it. */
+    bool SwitchToRoom(const std::string& name);
+    /** Saves the current scene as a new room and links the current profile to it. */
+    bool SaveSceneAsRoom(const std::string& name);
+    /** Creates an empty room (default 3 x 3 m room, same grid, nothing placed) and switches to it. */
+    bool StartEmptyRoom(const std::string& name);
+    /** What CopyRoom takes from the source room; anything left out starts empty. */
+    enum RoomCopyPart
+    {
+        ROOM_COPY_SIZE    = 1,   /* room size and grid */
+        ROOM_COPY_MARKERS = 2,   /* where you sit and other reference points */
+        ROOM_COPY_SCREENS = 4,
+        ROOM_COPY_DEVICES = 8,   /* devices, strips, custom controllers and zones */
+        ROOM_COPY_PROPS   = 16,
+        ROOM_COPY_ALL     = 31,
+    };
+    /** Saves a copy of a room (empty source = this scene) under a new name and switches to it. */
+    bool CopyRoom(const std::string& source, const std::string& name, int parts);
+    /** True when the scene has anything placed (the New room window offers to copy it). */
+    bool LayoutHasItems() const;
+
     double EffectiveGridScaleMm() const;
     void SetScenePositionControlsMm(double x_mm, double y_mm, double z_mm);
     void ApplyScenePositionAbsoluteMm(int axis, double value_mm);
@@ -147,6 +192,8 @@ protected:
     void hideEvent(QHideEvent* event) override;
 
 signals:
+    /** The room list or the current room changed (for the room picker). */
+    void roomsChanged();
     void GridLayoutChanged();
 
 private slots:
@@ -185,8 +232,17 @@ private slots:
     void OpenObjectEditor(QDialog* dialog, const std::function<void()>& show_section,
                           std::function<void(QDialog*)> on_accept);
 
+    /** Setup wizard (room, where you sit, screens, devices, strips) for the current room. */
+    void OpenSetupWizard();
+    /** The wizard for a room that does not exist yet: it is made, empty, when Finish is pressed. */
+    void OpenSetupWizardForNewRoom(const std::string& name);
+    /** "Add with wizard" on an Available Controllers card: the Devices page for one device. */
+    void OpenSetupWizardForDevice(int ctrl_idx);
     void createCustomControllerClicked();
     void importCustomControllerClicked();
+    /** Find layout: make a device's layout yourself, build it from the layout the device reports
+        (HID LampArray), or save its info to ask for help. */
+    void deviceInfoClicked();
     void exportCustomControllerClicked();
     void editCustomControllerClicked();
     void deleteCustomControllerClicked();
@@ -280,6 +336,19 @@ private:
 
     void bindUiPanels();
     void RunDeferredStartupTasks();
+    void RunSetupWizard(int only_ctrl_idx, const std::string& new_room = std::string());
+    struct SetupWizardState SetupWizardStart(int only_ctrl_idx, bool from_scene);
+    std::vector<ControllerTransform*> ApplySetupWizard(const struct SetupWizardState& result);
+    ControllerTransform* AddWizardStrip(const struct SetupWizardStrip& strip, const struct SetupWizardZone& zone_info,
+                        const std::vector<RGBControllerInterface*>& controllers);
+    /** Once, on the first show of an empty layout: offer the setup wizard. */
+    void MaybeOfferSetupWizard();
+    bool setup_wizard_offer_checked_ = false;
+    /** The Wizard tab in the Setup tab's settings: how-to pages on/off and units. */
+    void BuildWizardSettingsTab();
+    void RefreshWizardSettingsTab();
+    class QCheckBox* wizard_howto_box_ = nullptr;
+    class QComboBox* wizard_units_combo_ = nullptr;
     void LoadDevices();
     nlohmann::json BuildLayoutJson() const;
     void LoadLayoutFromJSON(const nlohmann::json& layout_json);
@@ -656,6 +725,11 @@ private slots:
 private:
     bool layout_dirty = false;
     nlohmann::json cached_profile_layout_;
+    std::string current_room_;
+    mutable std::vector<std::string> room_names_;   /* ListRooms cache; cleared when a room file changes */
+    mutable bool room_names_valid_ = false;
+    /* Builds a custom controller from the layout the device reports; line gets a one-line summary. */
+    bool BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device, QString& line);
     QLabel* profile_unsaved_banner_ = nullptr;
 
     int                       scene_object_edit_tab_index_ = -1;

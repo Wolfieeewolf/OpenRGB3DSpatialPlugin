@@ -162,6 +162,18 @@ private slots:
 
 private:
     void SetupUI();
+    /* Basic hides layers, blockers, clipboard and viewport-only tools so beginners see a plain
+       grid; Advanced shows everything. Hiding never removes data. */
+    void ApplyEditorMode(bool advanced);
+    class QCheckBox* advanced_check_ = nullptr;
+    bool editor_mode_checked_ = false;
+    /* View only until Allow editing is pressed (existing layouts open this way), so a stray
+       click or scroll can't change anything. */
+    void SetEditable(bool editable);
+    class QPushButton* edit_button_ = nullptr;
+    bool start_locked_ = false;
+    bool editable_ = true;
+    std::vector<class QShortcut*> edit_shortcuts_;
     CustomControllerHistorySnapshot CaptureHistorySnapshot() const;
     void ApplyHistorySnapshot(const CustomControllerHistorySnapshot& snapshot);
     void RecordUndoPoint();
@@ -205,6 +217,7 @@ private:
     bool IsLightBlockerCell(int x, int y, int layer) const;
     void TransformLightBlockerCells(const std::function<void(int& x, int& y, int& z)>& transform_fn);
     void TrimLightBlockerCells(int max_width, int max_height, int max_depth);
+    size_t LightBlockersOutside(int max_width, int max_height, int max_depth) const;
     void TransformMatrixHoleCells(const std::function<void(int& x, int& y, int& z)>& transform_fn);
     void TrimMatrixHoleCells(int max_width, int max_height, int max_depth);
     void EnsureDialogGridSizeArrays() const;

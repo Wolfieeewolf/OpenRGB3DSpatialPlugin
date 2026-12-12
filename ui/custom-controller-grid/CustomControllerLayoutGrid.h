@@ -30,6 +30,8 @@ public:
     void SetAnchorCell(int column, int row);
     void SetDraggableCells(const std::set<std::pair<int, int>>& cells);
     void FitGridInView();
+    /* View only: select and look, but no moving, nudging, resizing or context menu. */
+    void SetReadOnly(bool read_only);
     void ClearSelection();
     void SelectCellAt(int column, int row);
     bool CellAtViewPos(const QPoint& view_pos, int* column, int* row) const;
@@ -61,6 +63,7 @@ protected:
     void contextMenuEvent(QContextMenuEvent* event) override;
     bool event(QEvent* event) override;
 private:
+    bool read_only_ = false;
     enum class ResizeMode
     {
         None,

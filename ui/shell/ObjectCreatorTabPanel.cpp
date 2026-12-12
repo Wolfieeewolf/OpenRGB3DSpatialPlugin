@@ -198,6 +198,11 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
             &OpenRGB3DSpatialTab::createCustomControllerClicked);
     connect(ui->importCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::importCustomControllerClicked);
+    ui->fromDeviceCustomControllerButton->setToolTip(
+        tr("No layout for your device? Save its info to send in, so a preset can be made. "
+           "Devices that report their own LED positions can build a layout straight away."));
+    connect(ui->fromDeviceCustomControllerButton, &QPushButton::clicked, tab,
+            &OpenRGB3DSpatialTab::deviceInfoClicked);
     connect(ui->exportCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::exportCustomControllerClicked);
     connect(ui->editCustomControllerButton, &QPushButton::clicked, tab,

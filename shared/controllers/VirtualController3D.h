@@ -74,6 +74,7 @@ public:
     void CellLocalBoundsMm(int x, int y, int z, Vector3D* out_min, Vector3D* out_max) const;
 
     const std::vector<GridLEDMapping>& GetMappings() const { return led_mappings; }
+    void SetMappings(std::vector<GridLEDMapping> mappings) { led_mappings = std::move(mappings); }
     const std::vector<CustomControllerLightBlocker>& GetLightBlockers() const { return light_blockers; }
     /** Whole device's light output at full white, in lumens (0 = not set: a default by device
         type is used). JSON "light_output_lm", optional. */
@@ -81,6 +82,15 @@ public:
     void SetLightOutputLm(float lm) { light_output_lm = lm > 0.0f ? lm : 0.0f; }
 
     int GetLedsPerCluster() const { return leds_per_cluster; }
+
+    /** Setup wizard strip drawing this controller was made from (room name and corners in room
+        mm), so the wizard can reopen it. JSON "wizard_path", optional; null when the controller
+        was not made by the wizard or was edited since. Left out of portable presets. */
+    const json& GetWizardPath() const { return wizard_path; }
+    void SetWizardPath(json path) { wizard_path = std::move(path); }
+    /** Each zone's LEDs run the other way (first LED at the far end); the wizard path's corners
+        follow, so the strip still draws from where it starts. */
+    void ReverseLedOrder();
 
     std::vector<LEDPosition3D> GenerateLEDPositions(float grid_scale_mm = 10.0f);
 
@@ -128,6 +138,7 @@ private:
     std::vector<CustomControllerLightBlocker> light_blockers;
     int leds_per_cluster = 1;
     float light_output_lm = 0.0f;
+    json wizard_path;
 };
 
 #endif

@@ -100,13 +100,15 @@ SpatialControllerCardWidget::SpatialControllerCardWidget(Mode mode,
     ui->actionButton->setToolTip(mode_ == Mode::Available ? tr("Add to 3D scene") : tr("Remove from 3D scene"));
     connect(ui->actionButton, &QToolButton::clicked, this, &SpatialControllerCardWidget::actionClicked);
 
-    ui->editButton->setVisible(mode_ == Mode::InScene);
+    /* In the scene: edit. Available OpenRGB device: place it with the setup wizard. */
+    ui->editButton->setVisible(mode_ == Mode::InScene || key_.first >= 0);
     ui->editButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     ui->editButton->setAutoRaise(true);
     ui->editButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     ui->editButton->setFixedSize(28, 28);
     ui->editButton->setIconSize(QSize(16, 16));
-    ui->editButton->setToolTip(tr("Edit position, rotation and LED gap"));
+    ui->editButton->setToolTip(mode_ == Mode::InScene ? tr("Edit position, rotation and LED gap")
+                                                      : tr("Add with wizard: identify it, measure where it is"));
     connect(ui->editButton, &QToolButton::clicked, this, &SpatialControllerCardWidget::editClicked);
 
     ui->granularityCombo->addItem(tr("Device"));
@@ -378,7 +380,9 @@ void SpatialControllerCardWidget::updateActionIcon()
     ui->actionButton->setIcon(PluginTheme::MakeIcon(mode_ == Mode::Available ? PluginTheme::Icon::Add
                                                                              : PluginTheme::Icon::Remove,
                                                     pal, 16));
-    ui->editButton->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Edit, pal, 16));
+    ui->editButton->setIcon(PluginTheme::MakeIcon(mode_ == Mode::InScene ? PluginTheme::Icon::Edit
+                                                                         : PluginTheme::Icon::Marker,
+                                                  pal, 16));
 }
 
 void SpatialControllerCardWidget::updateActionEnabled()
@@ -485,6 +489,10 @@ void SpatialControllerCardWidget::editClicked()
     if(mode_ == Mode::InScene)
     {
         emit editRequested(scene_list_row_);
+    }
+    else if(host_ && key_.first >= 0)
+    {
+        host_->OpenSetupWizardForDevice(key_.first);
     }
 }
 

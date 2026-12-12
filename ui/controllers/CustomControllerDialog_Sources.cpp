@@ -1486,6 +1486,7 @@ void CustomControllerDialog::LoadExistingController(const std::string& name,
                                                     const std::string& model)
 {
     setWindowTitle(tr("Edit Custom 3D Controller"));
+    start_locked_ = true;
     name_edit->setText(QString::fromStdString(name));
     SetPresetMetaFields(category, brand, model);
 

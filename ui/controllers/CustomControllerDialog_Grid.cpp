@@ -1135,15 +1135,30 @@ void CustomControllerDialog::TransformLightBlockerCells(const std::function<void
     light_blocker_cells_ = std::move(transformed);
 }
 
+namespace
+{
+bool CellOutside(uint64_t key, int max_width, int max_height, int max_depth)
+{
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    DecodeGridCellKey3D(key, &x, &y, &z);
+    return x < 0 || x >= max_width || y < 0 || y >= max_height || z < 0 || z >= max_depth;
+}
+}
+
+size_t CustomControllerDialog::LightBlockersOutside(int max_width, int max_height, int max_depth) const
+{
+    return (size_t)std::count_if(light_blocker_cells_.begin(), light_blocker_cells_.end(), [=](uint64_t key) {
+        return CellOutside(key, max_width, max_height, max_depth);
+    });
+}
+
 void CustomControllerDialog::TrimLightBlockerCells(int max_width, int max_height, int max_depth)
 {
     for(std::unordered_set<uint64_t>::iterator it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
     {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(*it, &x, &y, &z);
-        if(x < 0 || x >= max_width || y < 0 || y >= max_height || z < 0 || z >= max_depth)
+        if(CellOutside(*it, max_width, max_height, max_depth))
         {
             it = light_blocker_cells_.erase(it);
         }

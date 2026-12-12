@@ -14,6 +14,7 @@
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 #include "MatrixWiringOrder.h"
 #include "PluginUiUtils.h"
+#include "PluginSettingsPaths.h"
 #include "VirtualController3D.h"
 
 #include <functional>
@@ -21,6 +22,9 @@
 #include <QCloseEvent>
 #include <QHideEvent>
 #include <QShowEvent>
+#include <QAbstractSpinBox>
+#include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSignalBlocker>
@@ -125,10 +129,86 @@ void CustomControllerDialog::showEvent(QShowEvent* event)
     EnsureGridAnchorSelected();
     refreshDeviceList();
 
+    if(!editor_mode_checked_ && advanced_check_)
+    {
+        /* A layout that already uses layers or blockers opens in Advanced (not saved as the
+           user's choice), so nothing it holds is hidden. */
+        editor_mode_checked_ = true;
+        if(depth_spin && (depth_spin->value() > 1 || !light_blocker_cells_.empty()))
+        {
+            const QSignalBlocker block(advanced_check_);
+            advanced_check_->setChecked(true);
+        }
+        ApplyEditorMode(advanced_check_->isChecked());
+        if(edit_button_)
+        {
+            const QSignalBlocker block(edit_button_);
+            edit_button_->setChecked(!start_locked_);
+        }
+        SetEditable(!start_locked_);
+    }
+    PluginUiGuardWheelIn(this);
+
     if(color_refresh_timer && !color_refresh_timer->isActive())
     {
         refresh_colors();
         color_refresh_timer->start();
+    }
+}
+
+void CustomControllerDialog::ApplyEditorMode(bool advanced)
+{
+    if(!ui)
+    {
+        return;
+    }
+    QWidget* const advanced_only[] = {
+        ui->depthCaption, ui->depthSpin, ui->layerDepthCaption, ui->layerDepthSpin,
+        ui->addLayerButton, ui->removeLayerButton,
+        ui->copyButton, ui->cutButton, ui->pasteButton, ui->addLightBlockerButton,
+        ui->ledsPerClusterCaption, ui->ledsPerSectionCombo,
+    };
+    for(QWidget* widget : advanced_only)
+    {
+        if(widget)
+        {
+            widget->setVisible(advanced);
+        }
+    }
+    if(layer_tabs && layer_tabs->tabBar())
+    {
+        layer_tabs->tabBar()->setVisible(advanced);
+    }
+}
+
+void CustomControllerDialog::SetEditable(bool editable)
+{
+    editable_ = editable;
+    if(!ui)
+    {
+        return;
+    }
+    if(edit_button_)
+    {
+        edit_button_->setText(editable ? tr("Editing") : tr("Allow editing"));
+    }
+    QWidget* const edit_widgets[] = {ui->controllerBox, ui->gridBox, ui->editBox, ui->transformGroup,
+                                     ui->fitLayoutButton, ui->ledsPerSectionCombo, ui->saveButton,
+                                     device_list, fill_order_combo};
+    for(QWidget* widget : edit_widgets)
+    {
+        if(widget)
+        {
+            widget->setEnabled(editable);
+        }
+    }
+    for(QShortcut* shortcut : edit_shortcuts_)
+    {
+        shortcut->setEnabled(editable);
+    }
+    if(layout_grid)
+    {
+        layout_grid->SetReadOnly(!editable);
     }
 }
 
@@ -171,6 +251,38 @@ void CustomControllerDialog::SetupUI()
     PluginCardSection::ApplyCardStyleOnShow(this);
 
     PluginUiApplyBoldLabel(ui->titleLabel);
+    {
+        /* Title row: title on the left, Basic / Advanced switch on the right. */
+        const int title_index = ui->mainLayout->indexOf(ui->titleLabel);
+        ui->mainLayout->removeWidget(ui->titleLabel);
+        QHBoxLayout* title_row = new QHBoxLayout();
+        title_row->addWidget(ui->titleLabel);
+        title_row->addStretch(1);
+        advanced_check_ = new QCheckBox(tr("Advanced tools"), this);
+        advanced_check_->setToolTip(tr("Show layers, light blockers, copy and paste, and viewport options. "
+                                       "Basic keeps only what a simple layout needs; nothing is removed when "
+                                       "tools are hidden."));
+        title_row->addWidget(advanced_check_);
+        edit_button_ = new QPushButton(tr("Allow editing"), this);
+        edit_button_->setCheckable(true);
+        edit_button_->setChecked(true);
+        edit_button_->setToolTip(tr("Saved layouts open view only, so a stray click or scroll can't change them. "
+                                    "Press to edit; press again to lock."));
+        connect(edit_button_, &QPushButton::toggled, this, [this](bool on) { SetEditable(on); });
+        title_row->addWidget(edit_button_);
+        ui->mainLayout->insertLayout(title_index, title_row);
+        const nlohmann::json settings = PluginSettingsPaths::ReadSettings(resource_manager);
+        const bool advanced = settings.contains("custom_controller_advanced")
+                              && settings["custom_controller_advanced"].is_boolean()
+                              && settings["custom_controller_advanced"].get<bool>();
+        advanced_check_->setChecked(advanced);
+        connect(advanced_check_, &QCheckBox::toggled, this, [this](bool on) {
+            ApplyEditorMode(on);
+            nlohmann::json saved = PluginSettingsPaths::ReadSettings(resource_manager);
+            saved["custom_controller_advanced"] = on;
+            PluginSettingsPaths::WriteSettings(resource_manager, saved);
+        });
+    }
     summary_label = ui->summaryLabel;
     PluginUiApplyBoldLabel(summary_label);
     PluginUiApplyMutedSecondaryLabel(ui->helpLabel->label());
@@ -396,6 +508,8 @@ void CustomControllerDialog::SetupUI()
     connect(redo_shortcut, &QShortcut::activated, this, &CustomControllerDialog::redoClicked);
     QShortcut* redo_shortcut_y = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Y), this);
     connect(redo_shortcut_y, &QShortcut::activated, this, &CustomControllerDialog::redoClicked);
+    edit_shortcuts_ = {save_shortcut, delete_shortcut, backspace_shortcut, cut_shortcut, paste_shortcut,
+                       undo_shortcut, redo_shortcut, redo_shortcut_y};
 
     if(paste_button)
     {
@@ -452,7 +566,7 @@ void CustomControllerDialog::layerTabChanged(int index)
 
 void CustomControllerDialog::layerTabDoubleClicked(int index)
 {
-    if(index < 0 || !layer_tabs)
+    if(index < 0 || !layer_tabs || !editable_)
     {
         return;
     }
@@ -491,14 +605,38 @@ void CustomControllerDialog::layerTabDoubleClicked(int index)
 
 void CustomControllerDialog::dimensionChanged()
 {
-    if(!applying_history_)
-    {
-        RecordUndoPoint();
-    }
-
     const int new_width = width_spin->value();
     const int new_height = height_spin->value();
     const int new_depth = depth_spin->value();
+
+    if(!applying_history_)
+    {
+        /* Shrinking that would drop LEDs or blockers asks first; No puts the size back. */
+        size_t lost_leds = 0;
+        for(const GridLEDMapping& m : led_mappings)
+        {
+            if(m.x >= new_width || m.y >= new_height || m.z >= new_depth)
+            {
+                lost_leds++;
+            }
+        }
+        const size_t lost_blockers = LightBlockersOutside(new_width, new_height, new_depth);
+        if(lost_leds > 0 || lost_blockers > 0)
+        {
+            const QMessageBox::StandardButton answer = QMessageBox::question(
+                this, tr("Remove from the grid?"),
+                tr("This size removes %1 LED(s) and %2 light blocker cell(s) that sit outside it. Continue?")
+                    .arg(static_cast<qlonglong>(lost_leds)).arg(static_cast<qlonglong>(lost_blockers)),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if(answer != QMessageBox::Yes)
+            {
+                const CustomControllerHistorySnapshot restore = history_.Baseline();
+                ApplyHistorySnapshot(restore);
+                return;
+            }
+        }
+        RecordUndoPoint();
+    }
 
     auto trim_out_of_bounds = [&](std::vector<GridLEDMapping>& mappings) -> size_t
     {
@@ -518,22 +656,8 @@ void CustomControllerDialog::dimensionChanged()
         return count;
     };
 
-    size_t removed = trim_out_of_bounds(led_mappings);
-    if(removed > 0 && !applying_history_)
-    {
-        QMessageBox::information(this, "Grid Resized",
-            QString("%1 mapping(s) were outside the new grid and were removed.").arg(static_cast<qlonglong>(removed)));
-    }
-
-    const size_t blockers_before = light_blocker_cells_.size();
+    trim_out_of_bounds(led_mappings);
     TrimLightBlockerCells(new_width, new_height, new_depth);
-    if(light_blocker_cells_.size() < blockers_before && !applying_history_)
-    {
-        QMessageBox::information(this,
-                                 tr("Grid resized"),
-                                 tr("%1 light blocker cell(s) outside the new grid were removed.")
-                                     .arg(static_cast<qlonglong>(blockers_before - light_blocker_cells_.size())));
-    }
     TrimMatrixHoleCells(new_width, new_height, new_depth);
 
     if(current_layer >= new_depth)

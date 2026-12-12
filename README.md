@@ -27,7 +27,7 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 * Triggers: play an action on a system or game event
 * Movie Sync: lighting cues in time with video in VLC and on streaming services (Netflix, Prime Video, Crunchyroll, Disney+, YouTube and others) through a browser extension, with a Now Playing panel
 * Minecraft integration: a Fabric mod draws the game around the player, so every LED shows what the game shows in its direction (Room Ambilight), plus health, hunger, air and damage effects
-* Custom controllers: group devices, for example a PC case with its fans and RAM inside
+* Custom controllers: group devices, for example a PC case with its fans and RAM inside. The editor opens in a Basic view (grid, size, rotate and flip); Advanced tools adds layers, light blockers, copy and paste, and viewport options. Saved layouts open view only until you press Allow editing; scrolling over an unfocused box never changes it, and shrinking a grid asks before it removes LEDs or blockers
 * Layouts and effect stacks are saved in OpenRGB profiles
 
 ## Requirements
@@ -69,8 +69,8 @@ Download the files for your system from the [latest release](https://github.com/
 
 ## Getting started
 
-1. **Grid Settings:** enter the size of your room or desk area in millimetres.
-2. **Setup:** select devices under **Available Controllers** and choose **Add to 3D scene**.
+1. **Grid Settings:** enter the size of your room or desk area in millimetres, or press **Wizard...** under the room picker to measure it step by step (on a room that is already set up it asks first, then starts from what is there). To add another room, press **+** next to the room picker: use the setup wizard (it measures the room, where you sit, your screens, devices and strips step by step while a small 3D view builds up), copy a layout you already have (all of it or just some parts), or start a plain 3 x 3 m room and set it up by hand. The first time you open the tab with an empty layout, a welcome offers to run the wizard (or skip it). Before Finish, the wizard's **Test** step sweeps a rainbow band across your real lights and the 3D view (left to right, front to back, floor to ceiling) so anything placed wrong shows up; **Fix it** takes you to that device's or strip's settings and **Back to Test** returns. On the Finish page, **Edit** opens a step and **Back to Finish** returns. For an angled screen, measure its left and right ends to the front wall and the wizard works out the turn (**Face me** gives you the two distances instead). On the Devices step, press **+** on a device to place it; click a device to see its settings. The wizard sets up the basic layout for most rooms; fans, GPUs and LEDs in layers or 3D shapes go in as a simple shape, so for an exact layout build them in the custom controller editor (before or after the wizard). Pick mm, cm or inches with **Measure in** at the bottom of the wizard (it is remembered); each step starts with a short "What to do" list, and **Back** shows a step's how-to picture again. The Setup tab's **Wizard** page also turns the how-to pages on or off and picks the units.
+2. **Setup:** select devices under **Available Controllers** and choose **Add to 3D scene**, or press the marker button on a device card to place it with the wizard (it lights the device so you know which one you are measuring).
 3. **3D view:** select each device and move it to its real position with the gizmo, or enter exact values in the side panel.
 4. **Run:** choose an effect in the **Effect Library**, select **Add to stack**, then **Start all**.
 

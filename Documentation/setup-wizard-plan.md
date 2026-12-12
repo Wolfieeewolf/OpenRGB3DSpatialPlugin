@@ -1,6 +1,54 @@
 # Setup wizard and real-size presets (plan)
 
-Status: plan, nothing built yet. Written 6 December 2026.
+Status (7 December 2026, branch `feature/setup-wizard`):
+
+- **Stage 1a built:** the wizard opens Room, Where you sit,
+  Screens, Devices and Finish pages. It writes the room size, moves or
+  adds your seat point, and updates or adds a display plane per screen (matched by capture),
+  all put in the 3D scene. Screen sizes come from the OS (`QScreen::physicalSize`, EDID on
+  every OS). An empty layout offers the wizard once (`setup_wizard_offered`).
+- **Live 3D view built:** **Wizard...** starts from the room as it is; a new room's wizard
+  starts fresh (default room, nothing placed). A small 3D view beside the pages builds up one step at a
+  time: the room first, then you, screens, devices and strips, each as you reach its page.
+  It works on copies; nothing in the scene changes until Finish.
+- **Wizard button (12 December 2026):** **Wizard...** by the room picker; on a room that is already
+  set up it asks before running again. Also reached from **+** (new room), a device card's
+  measure button, or the empty-layout offer.
+- **Welcome (12 December 2026):** the empty-layout offer is a welcome ("Set up my room" /
+  "Skip for now") that says what to have handy. **Wizard...** has its own line under the room picker.
+- **New room window built:** **+** by the room picker asks how to start: the setup wizard (fresh;
+  the room is only made when Finish is pressed), copy a layout (which room, when
+  there is more than one, and which parts: room size, reference points, screens, devices and
+  zones, props; shared reference points are kept and renumbered), or by hand (a plain 3 x 3 m
+  room). The name is asked on the second page.
+- **Stage 1b, first part built:** the Devices page places OpenRGB devices as a **Point** (every
+  LED in one spot) or a **Grid** (OpenRGB's matrix map spread over a measured width x height;
+  keyboards default to the 19.05 mm key pitch), by the centre to three walls and a facing
+  (standing towards you or a wall, or lying flat). **Identify** lights one device with a slow
+  rainbow drifting from its first LED towards its last (smooth, no blinking), the rest dark, and puts every colour and mode back
+  afterwards; running effects pause while it is used. A device already in the scene is moved,
+  not added again. **Add with wizard** (marker button on Available Controllers device cards)
+  opens just this page for that device.
+- **Stage 1c built:** a Strips page. Each strip is an OpenRGB linear zone: Identify shows it
+  (red end = first LED), the first LED is measured to three walls, then straight runs (direction
+  and length; **To the wall** takes the length from the room). Bends are found with a steady
+  white LED on the dimmed strip (-10 / -1 / +1 / +10, **Corner here**; **No bend here** joins
+  runs). LEDs are spread evenly along each run. Each strip is saved as its own custom controller:
+  cells as big as the closest LED gap allows (at most 10 mm), the axis it spans least as the
+  layer axis, turned so it lines up with the room. Not yet: the "around the room edge" quick
+  pick, "measure the end instead", and "stuck to" blockers.
+- **Stage 1d built (Test step):** step 6, before Finish, so nothing in the scene has changed yet.
+  Left to right / Front to back / Floor to ceiling send a hard-edged rainbow band (red leading) across the room, and the
+  3D view, over
+  and over (about 8 s a pass, no flashing) until stopped, from the 3D preview's LED positions on
+  the real devices. Each item has **Show it** (just that one, a slow rainbow first LED to last) and **Fix it** (back to its
+  settings on the Devices or Strips step; **Back to Test** returns). Colours and modes are put back when the
+  step is left; effects pause meanwhile. (Replaced the after-Finish Check window and its
+  Turn 90° / Swap ends buttons, which gave no feedback.)
+- **Next:** stage 2 (rings, boxes and their blockers, fill-in props), and the stage 1 extras
+  not built yet ("around the room edge", "measure the end instead", "stuck to" blockers).
+
+Written 6 December 2026.
 
 ## Goal
 
@@ -28,7 +76,8 @@ makes stays editable.
 
 ## Wizard window
 
-The wizard is its own window (steps down the side, one step per page, Back / Next), opened
+The wizard is its own window (numbered steps across the top, ticked when done and clickable
+once reached; one step per page, Back / Next), opened
 from the Setup tab and on first run when the layout is empty. It writes the same layout the
 Setup tab edits.
 
@@ -40,8 +89,15 @@ gets set up once per profile, and fixing it in one leaves the others out of date
 
 Plan: split the room from the lighting.
 
-- **Named layouts** are saved by the plugin (e.g. "My room", "Gaming corner"). A layout is the
-  room, devices, screens, reference points, props and zones.
+- **Rooms** (named layouts; "Layouts" already means custom controller layouts) are saved by the
+  plugin in `rooms/<name>.json` (e.g. "My room", "Gaming corner"). A room is the room size,
+  devices, screens, reference points, props and zones. Built: picker in the Room setup tile
+  (+ saves the scene as a new room, - deletes one); profiles store `"room"` next to the layout
+  copy, `profile_version` stays 1 so older builds still load them. A profile whose room is
+  gone loads its own copy. A new room starts as a copy of the scene or empty (same room size
+  and grid).
+- **Later idea:** rooms as the building blocks of a house map (rooms linked by position),
+  e.g. for Home Assistant. Not planned.
 - A profile stores **which layout it uses** (by name) plus its effects. It also keeps a copy
   of the layout as a fallback, for a profile moved to another PC or a layout that was deleted.
 - **Default:** every profile uses the one layout, "My room". Users who don't know about
@@ -86,7 +142,7 @@ wall, etc., or a turn in degrees). The room itself is measured wall to wall once
 
 ## Wizard steps
 
-1. **Room.** Width, depth, height, and which corner is 0,0,0. A picture shows how to measure
+1. **Room.** Width, depth, height, and which corner is 0,0,0. The 3D view shows the room as you type; the text says how to measure
    (tape from that corner, along the floor, up the wall).
 2. **Where you sit.** Head position, saved as a reference point. Placement, ambilight and
    facing effects use it.
@@ -98,8 +154,8 @@ wall, etc., or a turn in degrees). The room itself is measured wall to wall once
      another.
    - With a preset: measure one point and pick which way it faces.
    - Without one: pick a shape (below) and measure it.
-6. **Check.** Sweeps left to right, front to back, bottom to top. Per device: reverse strip,
-   turn 90°, swap ends, or go back and re-measure.
+6. **Test.** Sweeps left to right, front to back, floor to ceiling. Per item: show it, or go
+   back and fix it.
 7. **Save** as a normal layout.
 
 An **Add with wizard** button on Available Controllers cards runs step 5 for one new device.
@@ -124,23 +180,26 @@ Strips are mostly custom: cut to length, any LED density, often bent round corne
 ceiling or floor strip going round the room). The wizard never asks for LED density or
 spacing; it comes out of the numbers below.
 
-A strip is a **start point plus straight runs**, each run ending at a bend:
+A strip is **drawn as a path through the room** on to-scale grids, like a 2D custom
+controller seen from each side:
 
-1. **Start:** measure the first LED to three walls (the rainbow shows which end is first).
-2. **Find the corners, no counting:** the wizard lights one LED steady white on a dim strip;
-   the user moves it with buttons (+1 / -1, +10 / -10) or a slider until it sits on the
-   LED at the bend, then presses "Corner here". Repeat for each bend; the last run ends at the
-   strip's last LED. Users who already counted can type the number instead.
-3. **Each run:** pick its direction (along the left wall, towards the back wall, up, etc.)
-   and its length. Length can be typed, or taken from the room: a run "to the corner" along a
-   wall uses the room size minus the start distance, so a strip round the ceiling edge needs
-   no tape at all.
-4. LEDs are spaced evenly along each run (run length / LEDs in the run).
+1. **Views:** tabs for the room from above (front wall at the top) and each of the four
+   walls seen from inside the room. The corners are room points, so every view shows the same
+   strip; a strip can run along the floor, up a wall and over the ceiling.
+2. **Draw it:** click the start (first LED; Identify's rainbow drifts from the first LED towards the last), then
+   each bend, then the end (last LED). A new point starts at the same depth as the last one;
+   switch views to go round a corner of the room. Drag a point to move it in that view's two
+   directions, right-click or Remove to drop it. Points snap to 10 mm and line up with the
+   point before or after when nearly straight. Where you sit and the screens show faintly to
+   trace against. Each run shows its real length.
+3. **Exact mm:** choosing a point (on the drawing or its Start / Bend / End button) shows its
+   three wall rows, in 1 mm steps.
+4. **Check the bends, no counting:** each bend shows the LED the lengths put there. "Light its
+   LED" shows it steady white on the dimmed strip; the arrows step it one LED until it sits on
+   the real bend, which also corrects the spacing either side.
+5. LEDs are spaced evenly between known corners (length / LEDs); spacing is never asked.
 
-"Around the room edge" is offered as a quick pick: height (floor, ceiling or a number), gap
-from the wall, which corner and direction it starts in; the corners are then found as in
-step 2. Odd angles: "measure the end instead" swaps a run's direction and length for a
-second three-wall measurement.
+Later: an "around the room edge" quick pick.
 
 ## Multi-part devices
 
@@ -298,7 +357,11 @@ in this order:
    colour (so Dynamic Lighting doesn't take the device). Match to the OpenRGB controller by
    USB VID / PID in the device ID and OpenRGB's location string. Used by the wizard and the
    Custom Controller dialog as "Import layout from device", as a starting preset the user can
-   correct. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
+   correct. Built: **Find layout** button in Object Creator > Layouts (saves a device's info
+   to send in, on every OS; **Build layout** there for native LampArray only; see
+   `lamparray-data.md`)
+   (`LampArrayLayouts.cpp`, `OpenRGB3DSpatialTab_LampArray.cpp`); lamp i -> OpenRGB LED i,
+   cells 10 / 5 / 2 / 1 mm (largest that keeps lamps apart), layers front to back. Linux / macOS have no such API (only raw HID, which could collide with OpenRGB),
    so there it's the wizard only.
 
 ## Linked LEDs
@@ -363,6 +426,148 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
 5. **Library growth:** a "measure your device and send it in" guide in the presets repo, the
    existing Custom Controller export as the way to contribute, meshes as they arrive.
 
+## Next up (agreed 2026-12-11)
+
+1. **Devices keep their layouts.**
+   - Shape "Its own layout" is the default: OpenRGB's zones laid out by their type (matrix
+     map, linear line, single point).
+   - A device already in the layout keeps its LEDs and is only moved and turned.
+   - Point is only for one-spot things (bulb, mouse).
+   - Devices whose LEDs sit in a custom controller show as "in custom controller X" with
+     nothing to tick; the custom controller gets its own card (move and turn, layout kept).
+   - LED strip devices (OpenRGB device type LED strip) and linear zones go to the Strips
+     page, not the Devices page.
+2. **How-to pages and a Wizard settings tab.**
+   - Before Room, Where you sit, Screens, Devices and Strips: a short how-to page with a
+     simple, slow drawing (dotted line drawing itself wall to wall, a face with dotted lines
+     to the walls and floor, a monitor with its turn arc, a strip drawn corner by corner)
+     and a worked example with real numbers (for example a 3600 x 4000 mm bedroom with a
+     2400 mm ceiling). Part of the same step on the step bar. Nothing blinks or flashes.
+   - The Room how-to also lists what you need: a long tape, a laser measure (optional),
+     a phone measuring app for rough distances, a helper.
+   - A Wizard tab in the Setup tab's settings: how-to pages on or off (each how-to page
+     also has "Don't show these again"), and units (mm, cm or inches).
+   - Built 2026-12-12: the how-to page shows the first time each step is reached going
+     forward (Next goes on to the step's page; Back on a step's page shows its how-to again).
+     The Room drawing is a computer desk: you sit right up to it, the monitor above your head. Each has a slow drawing, plain steps and an
+     example in the chosen units. Settings keys `setup_wizard_howto` (bool) and
+     `setup_wizard_units` (0 mm, 1 cm, 2 inches). Length boxes still hold mm and step 1 mm;
+     only what they show and take changes.
+   - Device facings are all fixed to the room (back, front, left, right wall; flat up with
+     its top edge towards the front wall; flat down; as it is now). Nothing turns towards
+     where you sit any more, so moving a device with the sliders never turns it.
+   - Devices list (2026-12-12): the Devices step lists every device as a card (name, LEDs,
+     Identify, + / -), about five tall, scrolling. Clicking a card picks it; only the picked
+     device's settings show, below the list, and only once + has placed it. Its wall sliders stop
+     half its size (as turned) short of each wall, so it can't be put through one. Identify on a
+     custom controller runs the slow rainbow over its LEDs, whichever devices they are on. Placed cards are
+     tinted with the system highlight colour, the picked one framed in it. The list sits in a
+     "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add the next piece"
+     and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
+     device and the Next button reads **Back to Test**.
+   - Pictures and turn (2026-12-12): each how-to step's caption sits on the picture in a
+     numbered card over the floor (centred, as wide as its text, so tapes stay in view); the
+     summary text moved under the picture. Screens and devices share one front-wall room (desk
+     strip, monitor, speaker, plant, shelf in the same places), and every view from above is the
+     same card (front wall on top, desk, keyboard, you). Turn: measure the screen's left and right
+     ends to the front wall and sin(turn) = (left - right) / width; a typed turn or Face me fills in
+     the two distances to set the screen to match.
+   - Strip grid (2026-12-12): each wall has its own colour (edge stripe, label, view tab dot) and
+     its axis and value (left wall · X = 0); Snap to grid (on by default) puts points on the grid.
+   - Settings under the row (2026-12-12): on the Devices and Screens steps each row's settings
+     open right under it instead of below the whole list. + opens them, − closes them unless the
+     user opened them by hand; the arrow at the end of the row (or clicking the row) opens or
+     closes them by hand and they stay that way. The list no longer scrolls on its own.
+   - Back to Finish (2026-12-12): Edit on the Finish page sets Next to Back to Finish, like Fix it
+     and Back to Test.
+   - Limits note (2026-12-12): the welcome, the Devices bullets, the Strips tick box tooltip and
+     the Finish page say the wizard does the basic layout; fans, GPUs and LEDs in layers or 3D
+     shapes go in as a simple shape and are better built in the custom controller editor.
+     The Test step has a card for it ("A device still looks a bit off?"): it's expected, and the
+     editor is an advanced tool, best tried after the basic setup.
+   - Which zones are strips (2026-12-12): the Strips step lists only line-shaped zones that look
+     like strips or light bars: an LED strip or light device, a zone whose length can be set (an
+     addressable header), or a name with strip / bar / underglow / ARGB / header / channel / edge
+     (not fan, ring, logo, pump, DIMM, key, mouse). "My strip isn't listed" shows every other
+     line-shaped zone, so an oddly named strip is never lost; a zone already drawn always stays.
+   - Strips, Test and Finish rework (2026-12-12): a tester kept adding bends by clicking the
+     drawing and gave up. Clicking now only moves the chosen point (or drags it); bends come from
+     **Add a bend** (halfway between the last point and the end, LED halfway too). The points are
+     a row of buttons (Start, Bend n, End); a "Now:" line says what to do for the chosen one, and
+     choosing a point lights its LED on the real strip. The chosen point's section ("Bend 1: where
+     is it?") has its distances, ◀ LED ▶ for bends, Remove this bend and Next point.
+     Test: three big direction buttons with a line saying what is happening; each item is a tile
+     (name, Device / LED strip and LED count, Show it, Fix it). Finish: a title, a count line,
+     then a card per step (Room, Screens, Devices, LED strips) with tiles and an Edit button; a
+     strip without a name shows its zone's name.
+   - Devices how-to (2026-12-12): testers clicked their real keyboard and mouse to identify
+     them. The drawing now opens on a list card with its Identify button pressed (the device
+     lights up), then X, Y and a from-above Z measure from the device's middle. Parts are
+     "pieces": "All in one place?" / "Put in the room: All of it in one spot (most devices),
+     Just one zone of it (like the left speaker), Just one LED of it" and "Add the next piece".
+   - Axes and screens (2026-12-12): room sizes read Width (X), Depth (Z), Height (Y) with a
+     plain line each (how wide / long / tall); wall pickers read "left wall (X)" etc. Screens
+     start not added (the user presses +), unless the room already has that screen.
+   - Clearer wording (2026-12-12): each wall row reads "Distance to [left wall]" (a distance
+     to one wall, not a size across the room). Screens and devices say under Where it is that
+     it is from the middle, not the edges; "picture" is now "screen" / "lit area". The Screens
+     how-to has a from-above phase for the front-wall distance, and says Turn is only for a
+     screen angled towards you.
+   - Reminders and units (2026-12-12): each step's page starts with a short "What to do"
+     bullet list. A "Measure in" picker (mm, cm, inches) sits by the Back / Next buttons from
+     the start; changing it redraws every length box and text at once, and the choice is
+     saved to `setup_wizard_units` for next time (the Wizard settings page shows it too).
+   - Screens list (2026-12-12): the Screens step works the same way: a "Your screens" card
+     (+ adds a screen, - takes it out), the "Settings" divider, and only the picked screen's
+     Picture and Where it is below, once added.
+   - Devices in parts (2026-12-12): each device's settings have "What to place" (the whole device,
+     one zone or one LED, the scene's granularity 0 / 1 / 2) and "Add the next piece", so a
+     speaker pair can be placed as its left and right zones, each with its own position and
+     facing. The card says what is placed and what is left; zones and LEDs another part
+     already covers can't be picked again, and the whole device can't share a card with
+     parts. Zones and LEDs already in the scene come back as parts. A device placed whole
+     must be removed in the Setup tab before it can be split.
+     LEDs a custom controller in the scene already holds can't be taken by a part; only a
+     device whose LEDs are all held is skipped ("place that custom controller instead").
+3. **Strips in 3D with view tabs.** Built 2026-12-11:
+   - Corners are room points; tabs From above, Front, Back, Left, Right wall. Clicking adds a
+     corner at the last corner's depth; dragging moves it in that view's two axes (snaps to
+     10 mm). Floor to wall to ceiling in one strip. Run lengths sit on the drawing.
+   - Point rows: Start / Bend n / End (click to choose), its LED, arrows for a bend. The
+     chosen point has wall rows to the exact mm and "Light its LED".
+   - Reopening (built 2026-12-11): the drawing is saved in the strip's custom controller file
+     ("wizard_path": room name and corners in room mm, left out of portable presets). The
+     Strips page reopens the strips drawn in this room, and Finish swaps that controller in
+     place (same scene entry) instead of making a second one. Editing it in the Custom
+     Controller creator drops the drawing, so the wizard then treats it as an ordinary custom
+     controller. Reverse LEDs reverses the saved drawing too. Removing a reopened strip only
+     takes it off the page; the controller stays.
+
+## Later: measuring tools
+
+Ideas for after the wizard works. None of these is planned for a stage yet.
+
+- **Typed units (do first).** The mm boxes accept `3.215 m`, `321.5 cm` or `3215`. Then any
+  Bluetooth laser meter in keyboard mode (for example the Leica DISTO range) types readings
+  straight into the box that has focus, with no Bluetooth code in the plugin.
+- **Direct laser Bluetooth (probably not).** OpenRGB does not ship Qt Bluetooth, so this means
+  bundling it or writing separate Windows, Linux and Mac code, plus one protocol per brand.
+  Only worth it for a meter that has no keyboard mode.
+- **Phone remote.** The wizard shows a QR code that opens a small page served by the plugin on
+  the home network, with a pairing code, so numbers can be entered while standing at the spot.
+- **Room scan (iPhone only).** Apple RoomPlan gives walls, doors, windows and big objects (TV,
+  table and so on) as boxes with size, position and facing. Import that for the room size,
+  the screen and the desk. It does not find PC cases, fans or LED strips.
+- **LED mapping by camera.** The plugin lights one LED at a time through the OpenRGB SDK, in
+  a steady colour with no blinking or coded flash patterns, and a camera finds each dot.
+  - First step: a webcam or one phone photo gives a flat map, which is enough for a case
+    panel or a desk strip.
+  - Later: a phone app with AR tracking (ARKit on iPhone, ARCore on Android) knows where the
+    phone is in every frame, so walking around gives each LED's 3D position. This is the way
+    to map PC cases.
+  - Needs a native phone app; a web page cannot use RoomPlan, and on iPhone it cannot use AR
+    tracking. Hidden or reflected LEDs get fixed by hand afterwards.
+
 ## Decided
 
 - The wizard is its own window.
@@ -374,8 +579,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
   stuck to. No separate blocker step.
 - Identify is a slow rainbow on the chosen device or zone with everything else dark; no
   blinking anywhere in the wizard.
-- Strips are a start plus straight runs; bends are found by moving a lit LED, not by
-  counting, and spacing is worked out, never asked.
+- Strips are drawn as a path on one flat surface; bends are checked by moving a lit LED, not
+  by counting, and spacing is worked out, never asked.
 - Profiles share named layouts; "My room" is the default for every profile.
 - Positions are measured as distances to three walls (one per axis, any wall), from the
   object's facing edge when its size is known, else from its centre.

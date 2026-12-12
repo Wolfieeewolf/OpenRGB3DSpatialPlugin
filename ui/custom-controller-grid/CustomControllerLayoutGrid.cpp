@@ -20,7 +20,6 @@
 namespace
 {
 constexpr qreal kFitMarginPx      = 20.0;
-constexpr qreal kMinCellPx        = 22.0;
 constexpr qreal kMaxCellPx        = 32.0;
 constexpr int   kMinViewportPx    = 80;
 constexpr qreal kResizeHitSlopPx  = 3.0;
@@ -233,18 +232,10 @@ void CustomControllerLayoutGrid::FitGridInView()
     {
         avg_cell_scene = std::min(content_w / gw, content_h / gh);
     }
-    const qreal min_scale = kMinCellPx / avg_cell_scene;
-    const qreal max_scale = kMaxCellPx / avg_cell_scene;
-    qreal target_scale    = fit_scale;
-    const qreal max_dim   = std::max(grid_w, grid_h);
-    if(max_dim <= 64.0)
-    {
-        target_scale = std::min(std::max(fit_scale, min_scale), max_scale);
-    }
-    else
-    {
-        target_scale = std::max(fit_scale, min_scale);
-    }
+    /* The whole grid always fits (big layouts get small cells; the wheel zooms in). Small
+       layouts stop growing at a sensible cell size. */
+    const qreal max_scale    = kMaxCellPx / avg_cell_scene;
+    const qreal target_scale = std::min(fit_scale, max_scale);
     resetTransform();
     scale(target_scale, target_scale);
     centerOn(bounds.center());
@@ -516,9 +507,19 @@ void CustomControllerLayoutGrid::EndCellContentDrag(bool commit_drop, int drop_c
     }
 }
 
+void CustomControllerLayoutGrid::SetReadOnly(bool read_only)
+{
+    read_only_ = read_only;
+    if(read_only_)
+    {
+        EndPointerGesture();
+        unsetCursor();
+    }
+}
+
 void CustomControllerLayoutGrid::UpdateResizeCursor(const QPoint& view_pos)
 {
-    if(!grid_item_)
+    if(!grid_item_ || read_only_)
     {
         unsetCursor();
         return;
@@ -613,8 +614,8 @@ void CustomControllerLayoutGrid::mousePressEvent(QMouseEvent* event)
         const int col_resize = grid_item_->ColumnResizeIndexAtScenePos(scene_pos, slop);
         const int row_resize = grid_item_->RowResizeIndexAtScenePos(scene_pos, slop);
 
-        const bool allow_col_resize = !on_cell && col_resize >= 0;
-        const bool allow_row_resize = !on_cell && row_resize >= 0;
+        const bool allow_col_resize = !read_only_ && !on_cell && col_resize >= 0;
+        const bool allow_row_resize = !read_only_ && !on_cell && row_resize >= 0;
 
         if(allow_col_resize)
         {
@@ -741,6 +742,7 @@ void CustomControllerLayoutGrid::mouseMoveEvent(QMouseEvent* event)
     {
         const bool force_select = (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
         if(!force_select
+           && !read_only_
            && pressed_cell_col_ >= 0
            && pressed_cell_row_ >= 0
            && CellIsDraggable(pressed_cell_col_, pressed_cell_row_))
@@ -875,7 +877,7 @@ void CustomControllerLayoutGrid::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if(selected_cells_.size() != 1)
+    if(read_only_ || selected_cells_.size() != 1)
     {
         QGraphicsView::keyPressEvent(event);
         return;
@@ -933,7 +935,10 @@ void CustomControllerLayoutGrid::mouseDoubleClickEvent(QMouseEvent* event)
     if(event->button() == Qt::LeftButton && CellAtViewPos(event->pos(), &col, &row))
     {
         SelectSingleCell(col, row);
-        emit cellDoubleClicked(col, row);
+        if(!read_only_)
+        {
+            emit cellDoubleClicked(col, row);
+        }
         event->accept();
         return;
     }
@@ -957,7 +962,10 @@ void CustomControllerLayoutGrid::contextMenuEvent(QContextMenuEvent* event)
 {
     if(event)
     {
-        emit contextMenuRequested(event->globalPos());
+        if(!read_only_)
+        {
+            emit contextMenuRequested(event->globalPos());
+        }
         event->accept();
         return;
     }

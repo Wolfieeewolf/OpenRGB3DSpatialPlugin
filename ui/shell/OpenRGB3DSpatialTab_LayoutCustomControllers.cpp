@@ -54,6 +54,27 @@ static filesystem::path ControllerImportRelativePath(const filesystem::path& src
 }
 
 
+int OpenRGB3DSpatialTab::FindCustomController(const std::string& name, int skip_idx) const
+{
+    for(size_t i = 0; i < virtual_controllers.size(); i++)
+    {
+        if((int)i != skip_idx && virtual_controllers[i] && virtual_controllers[i]->GetName() == name)
+        {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+int OpenRGB3DSpatialTab::AddNewCustomController(std::unique_ptr<VirtualController3D> controller)
+{
+    const int index = (int)virtual_controllers.size();
+    virtual_controllers.push_back(std::move(controller));
+    virtual_controller_json_files.push_back(std::string());
+    SaveCustomController((unsigned int)index);
+    return index;
+}
+
 void OpenRGB3DSpatialTab::createCustomControllerClicked()
 {
     CustomControllerDialog dialog(resource_manager, this);
@@ -67,15 +88,7 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
     QString controller_name = dialog.GetControllerName();
     std::string name_str = controller_name.toStdString();
 
-    int existing_index = -1;
-    for(size_t i = 0; i < virtual_controllers.size(); i++)
-    {
-        if(virtual_controllers[i] && virtual_controllers[i]->GetName() == name_str)
-        {
-            existing_index = static_cast<int>(i);
-            break;
-        }
-    }
+    const int existing_index = FindCustomController(name_str);
     if(existing_index >= 0)
     {
         QMessageBox::StandardButton reply = QMessageBox::question(this, "Duplicate Name",
@@ -164,11 +177,7 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
     virtual_ctrl->SetModel(dialog.GetPresetModel().toStdString());
     virtual_ctrl->SetLightOutputLm(dialog.GetLightOutputLm());
 
-    int new_index = (int)virtual_controllers.size();
-    virtual_controllers.push_back(std::move(virtual_ctrl));
-    virtual_controller_json_files.push_back(std::string());
-
-    SaveCustomController(static_cast<unsigned int>(new_index));
+    const int new_index = AddNewCustomController(std::move(virtual_ctrl));
     UpdateCustomControllersList();
     UpdateAvailableControllersList();
     SelectAvailableControllerEntry(-1, new_index);
@@ -467,15 +476,7 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
     {
         std::string new_name = dialog.GetControllerName().toStdString();
 
-        int other_index = -1;
-        for(size_t i = 0; i < virtual_controllers.size(); i++)
-        {
-            if((int)i != list_row && virtual_controllers[i] && virtual_controllers[i]->GetName() == new_name)
-            {
-                other_index = static_cast<int>(i);
-                break;
-            }
-        }
+        const int other_index = FindCustomController(new_name, list_row);
         if(other_index >= 0)
         {
             QMessageBox::StandardButton reply = QMessageBox::question(this, "Duplicate Name",

@@ -20,6 +20,9 @@ class EffectDoubleSliderRow : public QWidget
 {
     Q_OBJECT
 public:
+    /** Width every slider row's caption gets, so rows on one card line up. */
+    static constexpr int kCaptionWidth = 96;
+
     explicit EffectDoubleSliderRow(QWidget* parent = nullptr);
     ~EffectDoubleSliderRow() override;
 
@@ -72,6 +75,9 @@ private:
     QSlider* slider_ = nullptr;
     bool spin_slider_linked_ = false;
     static constexpr int kSliderSteps = 1000;
+    /* One slider position per spin step when that is finer than kSliderSteps (a 10 m range in
+       1 mm steps), so the slider and its arrow keys move one step at a time. */
+    int sliderSteps() const;
 };
 
 #endif

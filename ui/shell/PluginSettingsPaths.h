@@ -97,6 +97,24 @@ namespace PluginSettingsPaths
         return rm ? rm->GetConfigurationDirectory() : filesystem::path();
     }
 
+    /** The plugin's settings object; an empty object when none are saved yet (OpenRGB returns
+        JSON null then, and value()/operator[] throw on null). */
+    inline nlohmann::json ReadSettings(OpenRGBPluginAPIInterface* rm)
+    {
+        nlohmann::json settings = rm ? rm->GetSettings("3DSpatialPlugin") : nlohmann::json();
+        return settings.is_object() ? settings : nlohmann::json::object();
+    }
+
+    /** Stores the plugin's settings object and writes OpenRGB's settings file. */
+    inline void WriteSettings(OpenRGBPluginAPIInterface* rm, const nlohmann::json& settings)
+    {
+        if(rm)
+        {
+            rm->SetSettings("3DSpatialPlugin", settings);
+            rm->SaveSettings();
+        }
+    }
+
     inline filesystem::path PluginRoot(OpenRGBPluginAPIInterface* rm)
     {
         return ConfigRoot(rm) / "plugins" / "settings" / "OpenRGB3DSpatialPlugin";
@@ -105,6 +123,12 @@ namespace PluginSettingsPaths
 inline filesystem::path ControllersDir(OpenRGBPluginAPIInterface* rm)
 {
     return PluginRoot(rm) / "controllers";
+}
+
+/** Rooms: named scene layouts that OpenRGB profiles share (one JSON file per room). */
+inline filesystem::path RoomsDir(OpenRGBPluginAPIInterface* rm)
+{
+    return PluginRoot(rm) / "rooms";
 }
 
 inline filesystem::path MeshesDir(OpenRGBPluginAPIInterface* rm)

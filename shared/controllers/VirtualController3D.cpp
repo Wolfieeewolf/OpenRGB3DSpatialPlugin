@@ -7,6 +7,7 @@
 #include "DeviceTypeUtils.h"
 
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 
 static constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";
@@ -592,6 +593,10 @@ json VirtualController3D::ToJson() const
     {
         j["light_output_lm"] = light_output_lm;
     }
+    if(wizard_path.is_object())
+    {
+        j["wizard_path"] = wizard_path;
+    }
 
     return j;
 }
@@ -599,6 +604,7 @@ json VirtualController3D::ToJson() const
 json VirtualController3D::ToPortablePresetJson() const
 {
     json j = ToJson();
+    j.erase("wizard_path"); /* room-specific */
 
     for(json& mapping : j["mappings"])
     {
@@ -854,5 +860,47 @@ std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j
     {
         controller->SetLightOutputLm(j["light_output_lm"].get<float>());
     }
+    if(controller && j.contains("wizard_path") && j["wizard_path"].is_object())
+    {
+        controller->SetWizardPath(j["wizard_path"]);
+    }
     return controller;
+}
+
+void VirtualController3D::ReverseLedOrder()
+{
+    std::map<unsigned int, std::pair<unsigned int, unsigned int>> range; /* zone -> lowest, highest LED */
+    for(const GridLEDMapping& m : led_mappings)
+    {
+        auto it = range.find(m.zone_idx);
+        if(it == range.end())
+        {
+            range[m.zone_idx] = {m.led_idx, m.led_idx};
+        }
+        else
+        {
+            it->second.first = std::min(it->second.first, m.led_idx);
+            it->second.second = std::max(it->second.second, m.led_idx);
+        }
+    }
+    for(GridLEDMapping& m : led_mappings)
+    {
+        const std::pair<unsigned int, unsigned int>& r = range[m.zone_idx];
+        m.led_idx = r.first + r.second - m.led_idx;
+        CustomControllerMapping::FinalizeMapping(m);
+    }
+    /* The drawing now starts at the other end. */
+    if(wizard_path.is_object() && wizard_path.contains("corners") && wizard_path["corners"].is_array())
+    {
+        const int last_led = (int)led_mappings.size() - 1;
+        json reversed = json::array();
+        for(auto it = wizard_path["corners"].rbegin(); it != wizard_path["corners"].rend(); ++it)
+        {
+            json corner = *it;
+            const int led = corner.value("led", -1);
+            corner["led"] = led >= 0 ? last_led - led : -1;
+            reversed.push_back(corner);
+        }
+        wizard_path["corners"] = reversed;
+    }
 }

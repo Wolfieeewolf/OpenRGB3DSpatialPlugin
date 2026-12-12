@@ -9,6 +9,18 @@
 #include "ui_GridSettingsPanel.h"
 
 #include <QComboBox>
+#include <QEvent>
+#include <QDialog>
+#include <QHBoxLayout>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QCheckBox>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QToolButton>
+#include "PluginTheme.h"
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QFont>
@@ -49,6 +61,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     }
 
     host_tab_ = tab;
+    setupRoomPicker();
 
     ui->gridScaleSpin->setRange(1.0, 1000.0);
     ui->gridScaleSpin->setSingleStep(5.0);
@@ -497,3 +510,333 @@ QDoubleSpinBox* GridSettingsPanel::roomHeightSpin() const { return ui->roomHeigh
 QDoubleSpinBox* GridSettingsPanel::roomDepthSpin() const { return ui->roomDepthSpin; }
 QCheckBox* GridSettingsPanel::roomGridOverlayCheckbox() const { return ui->roomGridOverlayCheckbox; }
 QCheckBox* GridSettingsPanel::roomGuideLabelsCheckbox() const { return ui->roomGuideLabelsCheckbox; }
+
+void GridSettingsPanel::setupRoomPicker()
+{
+    if(room_combo_ || !host_tab_)
+    {
+        return;
+    }
+    room_combo_ = new QComboBox(this);
+    room_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    room_combo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    room_combo_->setMinimumContentsLength(6);
+    room_combo_->setToolTip(tr("The room this OpenRGB profile uses. Profiles that use the same room share "
+                               "its layout, so editing it updates all of them. Save the profile to keep a change of room."));
+    room_add_button_ = PluginTheme::MakeToolButton(PluginTheme::Icon::Add,
+                                                   tr("New room: with the setup wizard, a copy of a layout, or by hand"), this);
+    room_remove_button_ = PluginTheme::MakeToolButton(PluginTheme::Icon::Remove,
+                                                      tr("Delete this room (profiles using it keep their own copy)"), this);
+    ui->roomPickerRow->addWidget(room_combo_, 1);
+    ui->roomPickerRow->addWidget(room_add_button_);
+    ui->roomPickerRow->addWidget(room_remove_button_);
+    QPushButton* wizard_button = new QPushButton(tr("Wizard..."), this);
+    wizard_button->setToolTip(tr("Measure this room, where you sit, your screens, devices and strips, step by step"));
+    ui->roomToolsRow->addWidget(wizard_button, 1);
+    connect(wizard_button, &QPushButton::clicked, host_tab_, &OpenRGB3DSpatialTab::OpenSetupWizard);
+
+    connect(room_combo_, QOverload<int>::of(&QComboBox::activated), this, &GridSettingsPanel::onRoomPicked);
+    connect(room_add_button_, &QToolButton::clicked, this, &GridSettingsPanel::onAddRoom);
+    connect(room_remove_button_, &QToolButton::clicked, this, &GridSettingsPanel::onRemoveRoom);
+    connect(host_tab_, &OpenRGB3DSpatialTab::roomsChanged, this, &GridSettingsPanel::refreshRoomPicker);
+    refreshRoomPicker();
+}
+
+void GridSettingsPanel::updateRoomIcons()
+{
+    if(room_add_button_)
+    {
+        room_add_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Add, palette(), 16));
+        room_remove_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Remove, palette(), 16));
+    }
+}
+
+void GridSettingsPanel::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if(event->type() == QEvent::PaletteChange)
+    {
+        updateRoomIcons();
+    }
+}
+
+void GridSettingsPanel::refreshRoomPicker()
+{
+    if(!room_combo_ || !host_tab_)
+    {
+        return;
+    }
+    const QSignalBlocker block(room_combo_);
+    room_combo_->clear();
+    const std::string& current = host_tab_->CurrentRoom();
+    if(current.empty())
+    {
+        room_combo_->addItem(tr("This profile's own layout"), QString());
+    }
+    for(const std::string& name : host_tab_->ListRooms())
+    {
+        room_combo_->addItem(QString::fromStdString(name), QString::fromStdString(name));
+    }
+    const int index = room_combo_->findData(QString::fromStdString(current));
+    room_combo_->setCurrentIndex(index >= 0 ? index : 0);
+    room_remove_button_->setEnabled(!current.empty());
+}
+
+void GridSettingsPanel::onRoomPicked(int index)
+{
+    if(!host_tab_ || index < 0)
+    {
+        return;
+    }
+    const std::string name = room_combo_->itemData(index).toString().toStdString();
+    if(name.empty() || name == host_tab_->CurrentRoom())
+    {
+        return;
+    }
+    if(host_tab_->LayoutDirty())
+    {
+        const QMessageBox::StandardButton answer = QMessageBox::question(
+            this, tr("Switch room"),
+            tr("This layout has unsaved changes. Switching to \"%1\" replaces the scene with that room.\n\n"
+               "Switch anyway?").arg(QString::fromStdString(name)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if(answer != QMessageBox::Yes)
+        {
+            refreshRoomPicker();
+            return;
+        }
+    }
+    if(!host_tab_->SwitchToRoom(name))
+    {
+        QMessageBox::warning(this, tr("Switch room"), tr("Could not load the room \"%1\".").arg(QString::fromStdString(name)));
+        refreshRoomPicker();
+    }
+}
+
+/* New room: first pick how (wizard, copy a layout, or set it up by hand), then a second page
+   asks for the name, and for a copy which layout and what to take from it. */
+void GridSettingsPanel::onAddRoom()
+{
+    if(!host_tab_)
+    {
+        return;
+    }
+    const QString suggestion = QString::fromStdString(PluginUiUniqueName(
+        OpenRGB3DSpatialTab::DefaultRoomName(), [this](const std::string& name) { return host_tab_->RoomNameTaken(name); }));
+
+    /* Layouts to copy, as (shown, room name): the saved rooms, plus this scene (room name empty)
+       when it is not saved as a room. */
+    std::vector<std::pair<QString, QString>> sources;
+    if(host_tab_->CurrentRoom().empty() && host_tab_->LayoutHasItems())
+    {
+        sources.emplace_back(tr("This layout"), QString());
+    }
+    for(const std::string& room : host_tab_->ListRooms())
+    {
+        sources.emplace_back(QString::fromStdString(room), QString::fromStdString(room));
+    }
+
+    enum Way { WIZARD, COPY, MANUAL };
+    int way = WIZARD;
+    bool warned_dirty = false;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("New room"));
+    QVBoxLayout* layout = new QVBoxLayout(&dialog);
+    QStackedWidget* pages = new QStackedWidget(&dialog);
+    layout->addWidget(pages);
+
+    /* Page 1: how to start. */
+    QWidget* choose = new QWidget(pages);
+    QVBoxLayout* choose_v = new QVBoxLayout(choose);
+    choose_v->setContentsMargins(0, 0, 0, 0);
+    struct Choice { int way; QString title; QString text; };
+    const std::vector<Choice> choices = {
+        {WIZARD, tr("Use the setup wizard"),
+         tr("Measure the room, where you sit, your screens, devices and strips step by step.")},
+        {COPY, tr("Copy a layout"), tr("Start from a room you already have, all of it or just some parts.")},
+        {MANUAL, tr("Set it up by hand"), tr("A plain 3 x 3 m room with nothing in it; place everything yourself.")},
+    };
+
+    /* Page 2: name, and for a copy which layout and what to take. */
+    QWidget* details = new QWidget(pages);
+    QVBoxLayout* details_v = new QVBoxLayout(details);
+    details_v->setContentsMargins(0, 0, 0, 0);
+    QLabel* details_title = new QLabel(details);
+    PluginUiApplyBoldLabel(details_title);
+    details_v->addWidget(details_title);
+    QFormLayout* form = new QFormLayout();
+    QComboBox* source_combo = new QComboBox(details);
+    for(const std::pair<QString, QString>& source : sources)
+    {
+        source_combo->addItem(source.first, source.second);
+    }
+    QLabel* source_label = new QLabel(tr("Copy from:"), details);
+    form->addRow(source_label, source_combo);
+    QLineEdit* name_edit = new QLineEdit(suggestion, details);
+    form->addRow(tr("Name:"), name_edit);
+    details_v->addLayout(form);
+    QWidget* parts = new QWidget(details);
+    QVBoxLayout* parts_v = new QVBoxLayout(parts);
+    parts_v->setContentsMargins(0, 0, 0, 0);
+    parts_v->addWidget(new QLabel(tr("What to copy:"), parts));
+    std::vector<std::pair<QCheckBox*, int>> part_boxes;
+    const std::pair<QString, int> part_list[] = {
+        {tr("Room size and grid"), OpenRGB3DSpatialTab::ROOM_COPY_SIZE},
+        {tr("Where you sit and other reference points"), OpenRGB3DSpatialTab::ROOM_COPY_MARKERS},
+        {tr("Screens"), OpenRGB3DSpatialTab::ROOM_COPY_SCREENS},
+        {tr("Devices, strips and zones"), OpenRGB3DSpatialTab::ROOM_COPY_DEVICES},
+        {tr("Props"), OpenRGB3DSpatialTab::ROOM_COPY_PROPS},
+    };
+    for(const std::pair<QString, int>& part : part_list)
+    {
+        QCheckBox* box = new QCheckBox(part.first, parts);
+        box->setChecked(true);
+        parts_v->addWidget(box);
+        part_boxes.push_back({box, part.second});
+    }
+    details_v->addWidget(parts);
+    QLabel* name_error = new QLabel(details);
+    name_error->setWordWrap(true);
+    name_error->hide();
+    details_v->addWidget(name_error);
+    details_v->addStretch(1);
+
+    /* Back, then the step forward, then Cancel, in that order on every platform. */
+    QHBoxLayout* buttons = new QHBoxLayout();
+    QPushButton* back = new QPushButton(tr("Back"), &dialog);
+    QPushButton* go = new QPushButton(tr("Create"), &dialog);
+    QPushButton* cancel = new QPushButton(tr("Cancel"), &dialog);
+    go->setDefault(true);
+    buttons->addStretch(1);
+    buttons->addWidget(back);
+    buttons->addWidget(go);
+    buttons->addWidget(cancel);
+    layout->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+
+    auto show_details = [&](int chosen) {
+        way = chosen;
+        details_title->setText(choices[chosen].title);
+        const bool copy = chosen == COPY;
+        source_label->setVisible(copy && sources.size() > 1);
+        source_combo->setVisible(copy && sources.size() > 1);
+        parts->setVisible(copy);
+        go->setText(chosen == WIZARD ? tr("Start wizard") : tr("Create"));
+        name_error->hide();
+        warned_dirty = false;
+        pages->setCurrentWidget(details);
+        back->show();
+        go->show();
+        name_edit->setFocus();
+        name_edit->selectAll();
+    };
+    for(const Choice& choice : choices)
+    {
+        if(choice.way == COPY && sources.empty())
+        {
+            continue;
+        }
+        QPushButton* button = new QPushButton(choice.title, choose);
+        PluginUiApplyBoldLabel(button);
+        button->setMinimumHeight(36);
+        QLabel* text = new QLabel(choice.text, choose);
+        text->setWordWrap(true);
+        PluginUiApplyMutedSecondaryLabel(text);
+        choose_v->addWidget(button);
+        choose_v->addWidget(text);
+        choose_v->addSpacing(6);
+        const int chosen = choice.way;
+        connect(button, &QPushButton::clicked, &dialog, [&show_details, chosen]() { show_details(chosen); });
+    }
+    choose_v->addStretch(1);
+    pages->addWidget(choose);
+    pages->addWidget(details);
+    pages->setCurrentWidget(choose);
+    back->hide();
+    go->hide();
+    connect(back, &QPushButton::clicked, &dialog, [&]() {
+        pages->setCurrentWidget(choose);
+        back->hide();
+        go->hide();
+    });
+
+    connect(go, &QPushButton::clicked, &dialog, [&]() {
+        const QString name = name_edit->text().trimmed();
+        /* Copying the room on screen carries its unsaved changes along, so no warning then. */
+        const std::string source = source_combo->currentData().toString().toStdString();
+        const bool keeps_scene = way == COPY && (source.empty() || source == host_tab_->CurrentRoom());
+        QString error;
+        if(name.isEmpty())
+        {
+            error = tr("Type a name for the room.");
+        }
+        else if(host_tab_->RoomNameTaken(name.toStdString()))
+        {
+            error = tr("A room named \"%1\" already exists.").arg(name);
+        }
+        else if(host_tab_->LayoutDirty() && !keeps_scene && !warned_dirty)
+        {
+            warned_dirty = true;
+            error = tr("This layout has unsaved changes; the new room replaces the scene. Press %1 again to continue.")
+                        .arg(go->text());
+        }
+        if(!error.isEmpty())
+        {
+            name_error->setText(error);
+            name_error->show();
+            name_edit->setFocus();
+            return;
+        }
+        dialog.accept();
+    });
+    PluginUiCenterOverParent(&dialog);
+    if(dialog.exec() != QDialog::Accepted)
+    {
+        return;
+    }
+
+    const std::string name = name_edit->text().trimmed().toStdString();
+    bool saved = true;
+    if(way == WIZARD)
+    {
+        /* The wizard makes the room when Finish is pressed; Cancel there leaves no room behind. */
+        host_tab_->OpenSetupWizardForNewRoom(name);
+    }
+    else if(way == COPY)
+    {
+        int copy_parts = 0;
+        for(const std::pair<QCheckBox*, int>& part : part_boxes)
+        {
+            copy_parts |= part.first->isChecked() ? part.second : 0;
+        }
+        saved = host_tab_->CopyRoom(source_combo->currentData().toString().toStdString(), name, copy_parts);
+    }
+    else
+    {
+        saved = host_tab_->StartEmptyRoom(name);
+    }
+    if(!saved)
+    {
+        QMessageBox::warning(this, tr("New room"), tr("Could not save the room \"%1\".").arg(QString::fromStdString(name)));
+    }
+}
+
+void GridSettingsPanel::onRemoveRoom()
+{
+    if(!host_tab_ || host_tab_->CurrentRoom().empty())
+    {
+        return;
+    }
+    const QString name = QString::fromStdString(host_tab_->CurrentRoom());
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Delete room"),
+        tr("Delete the room \"%1\"? This can't be undone.\n\n"
+           "The scene stays as it is, and profiles that used this room keep their own copy of it.").arg(name),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if(answer != QMessageBox::Yes)
+    {
+        return;
+    }
+    host_tab_->DeleteCurrentRoom();
+}

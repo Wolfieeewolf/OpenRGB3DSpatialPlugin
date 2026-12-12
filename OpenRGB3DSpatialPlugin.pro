@@ -162,6 +162,7 @@ HEADERS += \
     shared/effects/StackPreset3D.h \
     shared/controllers/VirtualController3D.h \
     shared/controllers/DeviceLedSender.h \
+    shared/controllers/LampArrayLayouts.h \
     shared/scene/VirtualReferencePoint3D.h \
     shared/zones/Zone3D.h \
     shared/zones/ZoneManager3D.h \
@@ -281,6 +282,10 @@ HEADERS += \
     ui/controllers/CustomControllerDialog.h \
     ui/controllers/CustomControllerDialog_Internal.h \
     ui/shell/ReferencePointDialog.h \
+    ui/shell/SetupWizardDialog.h \
+    ui/shell/SetupWizardStepBar.h \
+    ui/shell/SetupWizardHowTo.h \
+    ui/shell/SetupWizardStripPath.h \
     ui/screen/DisplayPlaneDialog.h \
     ui/viewport/ScenePropDialog.h \
     ui/viewport/ScenePropPreviewWidget.h \
@@ -400,6 +405,7 @@ SOURCES += \
     shared/effects/StackPreset3D.cpp \
     shared/controllers/VirtualController3D.cpp \
     shared/controllers/DeviceLedSender.cpp \
+    shared/controllers/LampArrayLayouts.cpp \
     shared/scene/VirtualReferencePoint3D.cpp \
     shared/zones/Zone3D.cpp \
     shared/zones/ZoneManager3D.cpp \
@@ -493,9 +499,12 @@ SOURCES += \
     ui/shell/OpenRGB3DSpatialTab_Setup.cpp \
     ui/shell/SpatialTabLedHelpers.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupDisplayPlanes.cpp \
+    ui/shell/OpenRGB3DSpatialTab_Wizard.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupSceneProps.cpp \
     ui/shell/OpenRGB3DSpatialTab_Layout.cpp \
     ui/shell/OpenRGB3DSpatialTab_LayoutCustomControllers.cpp \
+    ui/shell/OpenRGB3DSpatialTab_LampArray.cpp \
+    ui/shell/OpenRGB3DSpatialTab_Rooms.cpp \
     ui/shell/OpenRGB3DSpatialTab_Scene.cpp \
     ui/controllers/ZoneControllerPickerDialog.cpp \
     ui/shell/OpenRGB3DSpatialTab_Effects.cpp \
@@ -517,6 +526,10 @@ SOURCES += \
     ui/controllers/CustomControllerDialog_Transform.cpp \
     ui/controllers/CustomControllerMappingUtils.cpp \
     ui/shell/ReferencePointDialog.cpp \
+    ui/shell/SetupWizardDialog.cpp \
+    ui/shell/SetupWizardStepBar.cpp \
+    ui/shell/SetupWizardHowTo.cpp \
+    ui/shell/SetupWizardStripPath.cpp \
     ui/screen/DisplayPlaneDialog.cpp \
     ui/viewport/ScenePropDialog.cpp \
     ui/viewport/ScenePropPreviewWidget.cpp \

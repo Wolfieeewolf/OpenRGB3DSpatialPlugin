@@ -12,6 +12,27 @@ struct Vector3D
     float z;
 };
 
+/* An axis-aligned box grown point by point; empty until the first Add. */
+struct Bounds3D
+{
+    Vector3D lo{0.0f, 0.0f, 0.0f};
+    Vector3D hi{0.0f, 0.0f, 0.0f};
+    bool     valid = false;
+
+    void Add(const Vector3D& p)
+    {
+        if(!valid)
+        {
+            lo = hi = p;
+            valid = true;
+            return;
+        }
+        lo = {lo.x < p.x ? lo.x : p.x, lo.y < p.y ? lo.y : p.y, lo.z < p.z ? lo.z : p.z};
+        hi = {hi.x > p.x ? hi.x : p.x, hi.y > p.y ? hi.y : p.y, hi.z > p.z ? hi.z : p.z};
+    }
+    Vector3D Centre() const { return {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f}; }
+};
+
 struct Rotation3D
 {
     float x;

@@ -295,6 +295,16 @@ EffectDoubleSliderRow::~EffectDoubleSliderRow()
     delete ui;
 }
 
+int EffectDoubleSliderRow::sliderSteps() const
+{
+    if(!spin_ || spin_->singleStep() <= 0.0)
+    {
+        return kSliderSteps;
+    }
+    const double steps = (spin_->maximum() - spin_->minimum()) / spin_->singleStep();
+    return (steps > kSliderSteps && steps <= 1000000.0) ? (int)std::lround(steps) : kSliderSteps;
+}
+
 void EffectDoubleSliderRow::syncSliderFromSpin()
 {
     if(!spin_ || !slider_)
@@ -304,9 +314,10 @@ void EffectDoubleSliderRow::syncSliderFromSpin()
     const double lo = spin_->minimum();
     const double hi = spin_->maximum();
     const double span = std::max(1e-9, hi - lo);
-    const int v = (int)std::lround(std::clamp((spin_->value() - lo) / span, 0.0, 1.0) * (double)kSliderSteps);
+    const int steps = sliderSteps();
+    const int v = (int)std::lround(std::clamp((spin_->value() - lo) / span, 0.0, 1.0) * (double)steps);
     QSignalBlocker b(slider_);
-    slider_->setRange(0, kSliderSteps);
+    slider_->setRange(0, steps);
     slider_->setValue(v);
 }
 
@@ -360,8 +371,17 @@ void EffectDoubleSliderRow::applySliderChrome(const QString& slider_tooltip)
     }
     slider_->setFixedHeight(14);
     const int span = std::max(1, slider_->maximum() - slider_->minimum());
-    slider_->setSingleStep(std::max(1, span / 100));
-    slider_->setPageStep(std::max(slider_->singleStep() * 5, span / 20));
+    if(span > kSliderSteps)
+    {
+        /* Fine slider: arrow keys move one spin step, Page Up / Down a hundred. */
+        slider_->setSingleStep(1);
+        slider_->setPageStep(100);
+    }
+    else
+    {
+        slider_->setSingleStep(std::max(1, span / 100));
+        slider_->setPageStep(std::max(slider_->singleStep() * 5, span / 20));
+    }
     if(!slider_tooltip.isEmpty())
     {
         slider_->setToolTip(slider_tooltip);
@@ -378,7 +398,7 @@ void EffectDoubleSliderRow::setCaptionText(const QString& text)
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     const bool show = !text.isEmpty();
     ui->captionLabel->setVisible(show);
-    ui->captionLabel->setMinimumWidth(show ? 96 : 0);
+    ui->captionLabel->setMinimumWidth(show ? EffectDoubleSliderRow::kCaptionWidth : 0);
     ui->captionLabel->setMaximumWidth(show ? QWIDGETSIZE_MAX : 0);
 }
 
@@ -451,7 +471,7 @@ void EffectDoubleSliderRow::configure(double min,
         spin_->setSingleStep(single_step);
         spin_->setRange(lo, hi);
         spin_->setValue(v);
-        slider_->setRange(0, kSliderSteps);
+        slider_->setRange(0, sliderSteps());
     }
     syncSliderFromSpin();
     applySliderChrome(slider_tooltip);
@@ -512,7 +532,7 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
 
     if(slider_)
     {
-        slider_->setRange(0, kSliderSteps);
+        slider_->setRange(0, sliderSteps());
         slider_->show();
     }
     syncSliderFromSpin();
@@ -651,7 +671,7 @@ void EffectLabeledComboRow::setCaptionText(const QString& text)
 {
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui->captionLabel->setMinimumWidth(std::max(96, ui->captionLabel->sizeHint().width()));
+    ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
 QString EffectLabeledComboRow::captionText() const
@@ -691,7 +711,7 @@ void EffectLabeledSpinRow::setCaptionText(const QString& text)
 {
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui->captionLabel->setMinimumWidth(std::max(96, ui->captionLabel->sizeHint().width()));
+    ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
 QSpinBox* EffectLabeledSpinRow::spinBox() const
