@@ -166,7 +166,8 @@ int WallPickerWidth()
 }
 
 /* One axis of "distance to a wall": a slider row (caption, which wall, slider, mm box). The
-   slider spans the room along that axis, so it follows the Room page's size. */
+   slider spans the room along that axis, so it follows the Room page's size. A device's rows
+   stop half its size short of each wall (SetMargin), so it always stays inside the room. */
 class WallDistanceRow : public EffectDoubleSliderRow
 {
 public:
@@ -190,7 +191,20 @@ public:
     /* The far end of the slider is the far wall. */
     void SetRoom(float room_mm)
     {
-        configure(0.0, std::max(100.0f, room_mm), spinBox()->value(), 0, 1.0);
+        room_ = std::max(100.0f, room_mm);
+        const float margin = std::min(margin_, room_ * 0.5f);
+        configure(margin, room_ - margin, spinBox()->value(), 0, 1.0);
+    }
+
+    /* Half the thing's size along this axis (mm), measured to its middle. */
+    void SetMargin(float margin_mm)
+    {
+        if(std::fabs(margin_mm - margin_) < 0.5f)
+        {
+            return;
+        }
+        margin_ = std::max(0.0f, margin_mm);
+        SetRoom(room_);
     }
 
     /* Start on the nearer wall, as the plan says (one click switches). */
@@ -216,6 +230,8 @@ public:
 
 private:
     QComboBox* wall_ = nullptr;
+    float      room_ = kRoomDefaultWidthMm;
+    float      margin_ = 0.0f;
 };
 
 /* A slider row for a size in mm. */
@@ -908,6 +924,10 @@ void SetupWizardDialog::done(int result)
 
 void SetupWizardDialog::Light(QPushButton* owner, bool on, int ctrl, int zone, int led)
 {
+    if(on || owner == light_owner_)
+    {
+        StopWave();
+    }
     if(on)
     {
         if(light_owner_ && light_owner_ != owner)
@@ -928,6 +948,60 @@ void SetupWizardDialog::Light(QPushButton* owner, bool on, int ctrl, int zone, i
         {
             light_(-1, -1, -1);
         }
+    }
+}
+
+void SetupWizardDialog::LightKeys(QPushButton* owner, bool on, const std::vector<LedKey>& keys)
+{
+    if(on)
+    {
+        if(light_owner_ && light_owner_ != owner)
+        {
+            QSignalBlocker block(light_owner_);
+            light_owner_->setChecked(false);
+        }
+        light_owner_ = owner;
+        StartWave(keys, false);
+    }
+    else if(owner == light_owner_)
+    {
+        light_owner_ = nullptr;
+        StopWave();
+        if(light_)
+        {
+            light_(-1, -1, -1);
+        }
+    }
+}
+
+void SetupWizardDialog::StartWave(const std::vector<LedKey>& keys, bool in_view)
+{
+    wave_index_.clear();
+    for(const LedKey& key : keys)
+    {
+        wave_index_.emplace(key, (int)wave_index_.size());
+    }
+    wave_count_ = (int)wave_index_.size();
+    wave_in_view_ = in_view;
+    sweep_started_ms_ = QDateTime::currentMSecsSinceEpoch();
+    if(sweep_timer_)
+    {
+        sweep_timer_->start();
+    }
+    PaintSweepFrame();
+}
+
+void SetupWizardDialog::StopWave()
+{
+    if(wave_count_ == 0)
+    {
+        return;
+    }
+    wave_index_.clear();
+    wave_count_ = 0;
+    if(sweep_timer_ && sweep_axis_ < 0)
+    {
+        sweep_timer_->stop();
     }
 }
 
@@ -1349,7 +1423,8 @@ void SetupWizardDialog::AddDevicePart(size_t index)
 
         made.row = new SetupWizardDeviceRow(QString::fromStdString(device.name), subtitle, device.in_custom.empty(),
                                             device_rows_->parentWidget());
-        made.row->Identify()->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
+        /* SetLight comes after the pages are built, so light_ is only checked when pressed. */
+        made.row->Identify()->setEnabled(device.ctrl_idx >= 0 || device.custom_idx >= 0);
         made.row->SetPlaced(made.on);
         device_rows_->addWidget(made.row);
         device_cards_.push_back(made);
@@ -1357,12 +1432,28 @@ void SetupWizardDialog::AddDevicePart(size_t index)
 
         const int ctrl_idx = device.ctrl_idx;
         QPushButton* identify = made.row->Identify();
-        connect(identify, &QPushButton::toggled, this, [this, identify, ctrl_idx, card_idx](bool on) {
+        const size_t device_index = index;
+        connect(identify, &QPushButton::toggled, this, [this, identify, ctrl_idx, card_idx, device_index](bool on) {
             if(on)
             {
                 PickDevice(card_idx);
             }
-            Light(identify, on, ctrl_idx, -1, -1);
+            if(ctrl_idx >= 0)
+            {
+                Light(identify, on, ctrl_idx, -1, -1);
+                return;
+            }
+            /* A custom controller: its LEDs in its own order, wherever they live. */
+            std::vector<LedKey> keys;
+            for(const LEDPosition3D& led : state_.devices[device_index].layout)
+            {
+                unsigned int global = 0;
+                if(led.controller && DeviceLedSender::GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+                {
+                    keys.push_back({led.controller, global});
+                }
+            }
+            LightKeys(identify, on, keys);
         });
         made.row->on_click = [this, card_idx]() { PickDevice(card_idx); };
         connect(made.row->Toggle(), &QToolButton::clicked, this, [this, card_idx]() {
@@ -1471,7 +1562,7 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     ui.item->setMinimumContentsLength(14);
     ui.part_identify = new QPushButton(tr("Identify"), ui.part_tile);
     ui.part_identify->setCheckable(true);
-    ui.part_identify->setEnabled(static_cast<bool>(light_) && device.ctrl_idx >= 0);
+    ui.part_identify->setEnabled(device.ctrl_idx >= 0);
     ui.part_identify->setToolTip(tr("Light just this part"));
     ui.remove = new QPushButton(tr("Remove"), ui.part_tile);
     ui.remove->setToolTip(tr("Take this part out again"));
@@ -2025,7 +2116,7 @@ void SetupWizardDialog::RefreshTestPage()
         grid->addWidget(new QLabel(view_sources_[i].name, test_rows_), item, 0);
         QPushButton* show = new QPushButton(tr("Show it"), test_rows_);
         show->setCheckable(true);
-        show->setToolTip(tr("Light just this one, steady, so you can see which it is"));
+        show->setToolTip(tr("Light just this one as a slow rainbow, first LED to last, so you can see which it is"));
         QPushButton* fix = new QPushButton(tr("Fix it"), test_rows_);
         fix->setToolTip(view_sources_[i].strip >= 0 ? tr("Back to this strip on the Strips step")
                                                     : tr("Back to this device on the Devices step"));
@@ -2044,6 +2135,7 @@ void SetupWizardDialog::RefreshTestPage()
 
 void SetupWizardDialog::StartSweep(int axis)
 {
+    StopWave();
     shown_item_ = -1;
     sweep_axis_ = axis;
     for(size_t i = 0; i < show_buttons_.size(); i++)
@@ -2092,11 +2184,37 @@ void SetupWizardDialog::ShowColours(const Colour& colour)
 
 void SetupWizardDialog::PaintSweepFrame()
 {
+    const float seconds = (float)(QDateTime::currentMSecsSinceEpoch() - sweep_started_ms_) / 1000.0f;
+    if(sweep_axis_ < 0 && wave_count_ > 0)
+    {
+        /* Red at the first LED, drifting on towards the last: smooth, never blinking. */
+        const float drift = seconds * 40.0f;
+        const int count = wave_count_;
+        const Colour colour = [this, drift, count](RGBControllerInterface* c, unsigned int led) -> unsigned int {
+            const auto it = wave_index_.find({c, led});
+            if(it == wave_index_.end())
+            {
+                return 0;
+            }
+            const float along = count > 1 ? 300.0f * it->second / (count - 1) : 0.0f;
+            const int hue = (int)std::fmod(std::fmod(along - drift, 360.0f) + 360.0f, 360.0f);
+            const QColor q = QColor::fromHsv(hue, 255, 255);
+            return (unsigned int)q.red() | ((unsigned int)q.green() << 8) | ((unsigned int)q.blue() << 16);
+        };
+        if(wave_in_view_)
+        {
+            ShowColours(colour);
+        }
+        else if(paint_)
+        {
+            paint_(colour);
+        }
+        return;
+    }
     if(sweep_axis_ < 0)
     {
         return;
     }
-    const float seconds = (float)(QDateTime::currentMSecsSinceEpoch() - sweep_started_ms_) / 1000.0f;
     const float t = std::fmod(seconds / 6.0f, 1.3f) - 0.15f;
     const float band = 0.12f;
     const int axis = sweep_axis_;
@@ -2138,18 +2256,17 @@ void SetupWizardDialog::ShowOnly(int item)
         StopTest();
         return;
     }
-    std::set<LedKey> lit;
+    std::vector<LedKey> keys;
     for(const std::pair<size_t, LedKey>& led : item_leds_[(size_t)item])
     {
-        lit.insert(led.second);
+        keys.push_back(led.second);
     }
-    ShowColours([&lit](RGBControllerInterface* c, unsigned int led) -> unsigned int {
-        return lit.count({c, led}) ? 0xC8C8C8u : 0u;
-    });
+    StartWave(keys, true);
 }
 
 void SetupWizardDialog::StopTest()
 {
+    StopWave();
     if(sweep_timer_)
     {
         sweep_timer_->stop();
@@ -2390,6 +2507,23 @@ void SetupWizardDialog::RebuildSketch()
                                                device.controller, r.grid_cols, r.grid_rows, sx, sy, sz, scale),
                                      device.part, device.item),
                  units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
+
+        /* Its size as turned now keeps its sliders inside the room. */
+        const ControllerTransform* placed = view_items_.back().get();
+        float half[3] = {0.0f, 0.0f, 0.0f};
+        for(const LEDPosition3D& led : placed->led_positions)
+        {
+            half[0] = std::max(half[0], std::fabs(led.world_position.x - placed->transform.position.x));
+            half[1] = std::max(half[1], std::fabs(led.world_position.y - placed->transform.position.y));
+            half[2] = std::max(half[2], std::fabs(led.world_position.z - placed->transform.position.z));
+        }
+        if(index < device_ui_.size())
+        {
+            const DeviceUi& ui = device_ui_[index];
+            ui.side->SetMargin(half[0] * scale);
+            ui.up->SetMargin(half[1] * scale);
+            ui.depth->SetMargin(half[2] * scale);
+        }
     }
     for(size_t index = 0; index < r.strips.size(); index++)
     {

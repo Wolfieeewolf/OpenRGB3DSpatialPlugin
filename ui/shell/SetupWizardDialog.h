@@ -252,6 +252,14 @@ private:
     std::vector<std::vector<std::pair<size_t, LedKey>>> item_leds_; /* each preview item: LED slot, device LED */
     void ShowColours(const Colour& colour);          /* on the real LEDs and the 3D view; null = back to normal */
     bool return_to_test_ = false;                    /* Fix it was pressed: Next goes back to Test */
+    /* A slow rainbow drifting along these LEDs, first to last (Show it; Identify on a custom
+       controller, whose LEDs span several devices). */
+    std::map<LedKey, int> wave_index_;
+    int                   wave_count_ = 0;
+    bool                  wave_in_view_ = false;   /* also on the 3D view (Test step) */
+    void StartWave(const std::vector<LedKey>& keys, bool in_view);
+    void StopWave();
+    void LightKeys(class QPushButton* owner, bool on, const std::vector<LedKey>& keys);
     QWidget*             test_rows_ = nullptr;
     QLabel*              test_empty_ = nullptr;
     void RefreshSummary();

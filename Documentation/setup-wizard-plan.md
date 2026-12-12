@@ -41,7 +41,7 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   Left to right / Front to back / Floor to ceiling send a hard-edged rainbow band (red leading) across the room, and the
   3D view, over
   and over (about 8 s a pass, no flashing) until stopped, from the 3D preview's LED positions on
-  the real devices. Each item has **Show it** (just that one, steady) and **Fix it** (back to its
+  the real devices. Each item has **Show it** (just that one, a slow rainbow first LED to last) and **Fix it** (back to its
   settings on the Devices or Strips step; **Back to Test** returns). Colours and modes are put back when the
   step is left; effects pause meanwhile. (Replaced the after-Finish Check window and its
   Turn 90° / Swap ends buttons, which gave no feedback.)
@@ -457,7 +457,9 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      where you sit any more, so moving a device with the sliders never turns it.
    - Devices list (2026-12-12): the Devices step lists every device as a card (name, LEDs,
      Identify, + / -), about five tall, scrolling. Clicking a card picks it; only the picked
-     device's settings show, below the list, and only once + has placed it. Placed cards are
+     device's settings show, below the list, and only once + has placed it. Its wall sliders stop
+     half its size (as turned) short of each wall, so it can't be put through one. Identify on a
+     custom controller runs the slow rainbow over its LEDs, whichever devices they are on. Placed cards are
      tinted with the system highlight colour, the picked one framed in it. "Add another part"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.

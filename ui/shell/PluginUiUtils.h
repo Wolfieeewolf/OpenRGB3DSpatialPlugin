@@ -8,6 +8,7 @@
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QScrollBar>
 #include <QEvent>
 #include <QPainter>
 
@@ -568,11 +569,16 @@ inline void PluginUiGuardWheel(QWidget* widget)
     widget->installEventFilter(guard);
 }
 
-/* Guards every spin box, slider and combo under root (call again after adding more). */
+/* Guards every spin box, slider and combo under root (call again after adding more). Scroll bars
+   are left alone: a scroll area hands them the wheel, and that is how it scrolls. */
 inline void PluginUiGuardWheelIn(QWidget* root)
 {
     for(QWidget* w : root->findChildren<QWidget*>())
     {
+        if(qobject_cast<QScrollBar*>(w))
+        {
+            continue;
+        }
         if(qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QAbstractSlider*>(w) || qobject_cast<QComboBox*>(w))
         {
             PluginUiGuardWheel(w);
