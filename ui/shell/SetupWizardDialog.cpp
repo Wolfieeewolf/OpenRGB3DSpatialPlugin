@@ -999,14 +999,26 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
         }
         GoTo(page, dir > 0);
     };
-    connect(back_, &QPushButton::clicked, this, [step]() { step(-1); });
+    connect(back_, &QPushButton::clicked, this, [this, step]() {
+        /* Back from a step's page shows its how-to again first, so the picture can be looked at again. */
+        const int page = pages_->currentIndex();
+        if(!howto_showing_ && HasHowTo(page))
+        {
+            howto_showing_ = true;
+            howto_->SetKind(page);
+            front_->setCurrentIndex(1);
+            back_->setEnabled(page > first_page_);
+            return;
+        }
+        step(-1);
+    });
     connect(next_, &QPushButton::clicked, this, [this, step]() {
         if(howto_showing_)
         {
             /* Past the how-to: the step's own page. */
             howto_showing_ = false;
             front_->setCurrentIndex(0);
-            back_->setEnabled(pages_->currentIndex() > first_page_);
+            back_->setEnabled(true);
             return;
         }
         if(pages_->currentIndex() == pages_->count() - 1)
@@ -2462,6 +2474,11 @@ bool SetupWizardDialog::HowToHidden() const
     return howto_ && howto_->HideBox()->isChecked();
 }
 
+bool SetupWizardDialog::HasHowTo(int page) const
+{
+    return howto_ && state_.show_howto && !HowToHidden() && page < PAGE_TEST;
+}
+
 void SetupWizardDialog::GoTo(int page, bool forward)
 {
     page = std::clamp(page, first_page_, pages_->count() - 1);
@@ -2471,8 +2488,7 @@ void SetupWizardDialog::GoTo(int page, bool forward)
     }
     pages_->setCurrentIndex(page);
     /* The first time a step is reached going forward, its how-to comes first. */
-    howto_showing_ = forward && state_.show_howto && !HowToHidden() && page < PAGE_TEST
-                     && !(howto_seen_ & (1 << page));
+    howto_showing_ = forward && HasHowTo(page) && !(howto_seen_ & (1 << page));
     if(howto_showing_)
     {
         howto_seen_ |= 1 << page;
@@ -2481,7 +2497,7 @@ void SetupWizardDialog::GoTo(int page, bool forward)
     front_->setCurrentIndex(howto_showing_ ? 1 : 0);
     reached_ = std::max(reached_, page);
     steps_->SetCurrent(page, reached_);
-    back_->setEnabled(page > first_page_);
+    back_->setEnabled(page > first_page_ || (!howto_showing_ && HasHowTo(page)));
     if(page == PAGE_TEST)
     {
         return_to_test_ = false;

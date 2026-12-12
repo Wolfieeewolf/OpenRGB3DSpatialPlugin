@@ -571,30 +571,42 @@ private:
         Label(p, tr("right wall"), QPointF(545, 150), Qt::AlignHCenter, Muted());
         Label(p, tr("back wall: behind you"), QPointF(320, 30), Qt::AlignHCenter, Shade(0.4f));
 
-        Box(p, QRectF(255, 196, 130, 7), 2, Lin(QPointF(0, 196), QPointF(0, 203), WoodTop(), WoodLow()));
-        p.fillRect(QRectF(262, 203, 5, 24), WoodDark());
-        p.fillRect(QRectF(373, 203, 5, 24), WoodDark());
-        for(int i = 0; i < 26; i++)
+        /* A computer desk, not a TV across the room: the desk sits a little out from the front wall
+           and you sit right up to it, the monitor just above your head. */
+        const float desk_top = 230.0f;
+        const float desk_floor = Room(0, 0, 0.38f).y();
+        Oval(p, QPointF(320, desk_floor + 2), 140, 6, kShadow);
+        p.fillRect(QRectF(204, desk_top + 6, 7, desk_floor - desk_top - 6), WoodDark());
+        p.fillRect(QRectF(429, desk_top + 6, 7, desk_floor - desk_top - 6), WoodDark());
+        Box(p, QRectF(194, desk_top, 252, 8), 2, Lin(QPointF(0, desk_top), QPointF(0, desk_top + 8), WoodTop(), WoodLow()));
+        for(int i = 0; i < 40; i++)
         {
-            Led(p, QRectF(258 + i * 4.9f, 203.5f, 2.4f, 1.6f), Hue(hue + i * 8), 5);
+            Led(p, QRectF(198 + i * 6.1f, desk_top + 8.5f, 3.0f, 1.8f), Hue(hue + i * 6), 6);
         }
-        MonitorFront(p, QRectF(286, 144, 68, 38), seconds);
-        p.fillRect(QRectF(317, 187, 6, 9), Plastic(0.2f));
-        Box(p, QRectF(304, 193, 32, 3), 1.5f, Plastic(0.2f));
-        PersonBack(p, 320, 352, 0.8f);
+        Speaker(p, 214, desk_top, 18, 30);
+        Speaker(p, 408, desk_top, 18, 30);
+        MonitorFront(p, QRectF(262, 152, 116, 58), seconds);
+        DeskKit(p, 320, desk_top, seconds);
 
+        /* The measuring lines go behind you, so you stay in front of them. */
+        Footing foot;
         switch(phase)
         {
         case 0:
-            Measure(p, Room(0, 0, 0), Room(1, 0, 0), grow, tr("width"), 3600, QPointF(0, -18));
-            return {phase, 3, tr("Width: left wall to right wall")};
+            Measure(p, Room(0, 0, 0.62f), Room(1, 0, 0.62f), grow, tr("width"), 3600, QPointF(150, -16));
+            foot = {phase, 3, tr("Width: left wall to right wall")};
+            break;
         case 1:
             Measure(p, Room(1, 0, 0), Room(1, 0, 1), grow, tr("depth"), 4000, QPointF(46, -6));
-            return {phase, 3, tr("Depth: front wall to the wall behind you")};
+            foot = {phase, 3, tr("Depth: front wall to the wall behind you")};
+            break;
         default:
             Measure(p, Room(1, 0, 0), Room(1, 1, 0), grow, tr("height"), 2400, QPointF(52, 0));
-            return {phase, 3, tr("Height: floor to ceiling")};
+            foot = {phase, 3, tr("Height: floor to ceiling")};
+            break;
         }
+        PersonBack(p, 320, 352, 1.0f);
+        return foot;
     }
 
     /* From the side: the front wall on the left, you on your chair at the desk facing it. */

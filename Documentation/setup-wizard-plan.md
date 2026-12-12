@@ -448,7 +448,8 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
    - A Wizard tab in the Setup tab's settings: how-to pages on or off (each how-to page
      also has "Don't show these again"), and units (mm, cm or inches).
    - Built 2026-12-12: the how-to page shows the first time each step is reached going
-     forward (Next goes on to the step's page). Each has a slow drawing, plain steps and an
+     forward (Next goes on to the step's page; Back on a step's page shows its how-to again).
+     The Room drawing is a computer desk: you sit right up to it, the monitor above your head. Each has a slow drawing, plain steps and an
      example in the chosen units. Settings keys `setup_wizard_howto` (bool) and
      `setup_wizard_units` (0 mm, 1 cm, 2 inches). Length boxes still hold mm and step 1 mm;
      only what they show and take changes.

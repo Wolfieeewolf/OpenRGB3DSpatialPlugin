@@ -187,6 +187,7 @@ public:
     SetupWizardState Result() const;
     /* "Don't show these again" was ticked on a how-to page. */
     bool HowToHidden() const;
+    bool HasHowTo(int page) const;
 
     /* light(ctrl, zone, led): zone -1 = whole device as a rainbow that drifts slowly from the
        first LED towards the last; led -1 = that zone as one; else that one LED white on the dimmed zone. Every other LED dark.
