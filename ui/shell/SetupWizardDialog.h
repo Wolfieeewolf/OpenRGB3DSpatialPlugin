@@ -33,7 +33,7 @@ struct ControllerTransform;
 
 struct SetupWizardScreen
 {
-    bool        use = true;
+    bool        use = false; /* the user adds each one; true when the room already has it */
     std::string name;
     std::string capture_id;
     std::string capture_label;

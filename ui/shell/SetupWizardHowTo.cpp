@@ -594,15 +594,15 @@ private:
         {
         case 0:
             Measure(p, Room(0, 0, 0.62f), Room(1, 0, 0.62f), grow, tr("width"), 3600, QPointF(150, -16));
-            foot = {phase, 3, tr("Width: left wall to right wall")};
+            foot = {phase, 3, tr("Width (X): left wall to right wall, across the room")};
             break;
         case 1:
             Measure(p, Room(1, 0, 0), Room(1, 0, 1), grow, tr("depth"), 4000, QPointF(46, -6));
-            foot = {phase, 3, tr("Depth: front wall to the wall behind you")};
+            foot = {phase, 3, tr("Depth (Z): front wall to the wall behind you")};
             break;
         default:
             Measure(p, Room(1, 0, 0), Room(1, 1, 0), grow, tr("height"), 2400, QPointF(52, 0));
-            foot = {phase, 3, tr("Height: floor to ceiling")};
+            foot = {phase, 3, tr("Height (Y): floor to ceiling")};
             break;
         }
         PersonBack(p, 320, 352, 1.0f);
@@ -1140,6 +1140,7 @@ SetupWizardHowTo::SetupWizardHowTo(QWidget* parent)
     title_->setFont(big);
     v->addWidget(title_);
     text_ = new QLabel(this);
+    text_->setTextFormat(Qt::RichText);
     text_->setWordWrap(true);
     v->addWidget(text_);
     picture_ = new SetupWizardHowToPicture(this);
@@ -1168,7 +1169,10 @@ void SetupWizardHowTo::SetKind(int kind)
     case ROOM:
         title_->setText(tr("Measuring the room"));
         text_->setText(tr("The front wall is the wall you look at when you sit at your desk; the back wall is behind "
-                          "you. Measure wall to wall along the floor (width, then depth), then floor to ceiling. "
+                          "you. Three numbers make the room's size:<ul>"
+                          "<li><b>Width (X)</b>: how wide the room is. Left wall to right wall, along the floor.</li>"
+                          "<li><b>Depth (Z)</b>: how long the room is. Front wall to back wall, along the floor.</li>"
+                          "<li><b>Height (Y)</b>: how tall the room is. Floor to ceiling.</li></ul>"
                           "Rough is fine to start: every number can be fine-tuned later."));
         example_->setText(tr("Example: %1 wide, %2 deep, %3 high.").arg(L(3600), L(4000), L(2400)));
         needs_->setText(tr("<b>You'll need</b><ul>"

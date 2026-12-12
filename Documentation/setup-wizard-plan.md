@@ -465,6 +465,9 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add another part"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Axes and screens (2026-12-12): room sizes read Width (X), Depth (Z), Height (Y) with a
+     plain line each (how wide / long / tall); wall pickers read "left wall (X)" etc. Screens
+     start not added (the user presses +), unless the room already has that screen.
    - Clearer wording (2026-12-12): each wall row reads "Distance to [left wall]" (a distance
      to one wall, not a size across the room). Screens and devices say under Where it is that
      it is from the middle, not the edges; "picture" is now "screen" / "lit area". The Screens

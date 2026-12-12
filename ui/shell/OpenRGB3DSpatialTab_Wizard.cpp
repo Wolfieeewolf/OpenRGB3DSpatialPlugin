@@ -396,6 +396,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
                 screen.y_mm = to_mm(t.position.y);
                 screen.z_mm = to_mm(t.position.z);
                 screen.yaw_deg = t.rotation.y;
+                screen.use = true;
                 break;
             }
         }

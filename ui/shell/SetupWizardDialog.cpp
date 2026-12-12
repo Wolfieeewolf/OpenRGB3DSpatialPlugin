@@ -155,8 +155,8 @@ int WallPickerWidth()
     if(width == 0)
     {
         QComboBox probe;
-        for(const char* wall : {QT_TR_NOOP("left wall"), QT_TR_NOOP("right wall"), QT_TR_NOOP("front wall"),
-                                QT_TR_NOOP("back wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("ceiling")})
+        for(const char* wall : {QT_TR_NOOP("left wall (X)"), QT_TR_NOOP("right wall (X)"), QT_TR_NOOP("front wall (Z)"),
+                                QT_TR_NOOP("back wall (Z)"), QT_TR_NOOP("floor (Y)"), QT_TR_NOOP("ceiling (Y)")})
         {
             probe.addItem(QObject::tr(wall));
         }
@@ -1226,8 +1226,8 @@ WallDistanceRow* SetupWizardDialog::MakeWallRow(int axis, QWidget* parent)
 {
     /* Each row is a distance to one wall ("Distance to [left wall]"), not a size across the room. */
     static const char* const captions[] = {QT_TR_NOOP("Distance to"), QT_TR_NOOP("Distance to"), QT_TR_NOOP("Distance to")};
-    static const char* const near_walls[] = {QT_TR_NOOP("left wall"), QT_TR_NOOP("floor"), QT_TR_NOOP("front wall")};
-    static const char* const far_walls[] = {QT_TR_NOOP("right wall"), QT_TR_NOOP("ceiling"), QT_TR_NOOP("back wall")};
+    static const char* const near_walls[] = {QT_TR_NOOP("left wall (X)"), QT_TR_NOOP("floor (Y)"), QT_TR_NOOP("front wall (Z)")};
+    static const char* const far_walls[] = {QT_TR_NOOP("right wall (X)"), QT_TR_NOOP("ceiling (Y)"), QT_TR_NOOP("back wall (Z)")};
     axis = std::clamp(axis, 0, 2);
     WallDistanceRow* row = new WallDistanceRow(tr(captions[axis]), tr(near_walls[axis]), tr(far_walls[axis]), parent);
     wall_rows_.push_back({QPointer<QWidget>(row), axis});
@@ -1252,9 +1252,9 @@ QWidget* SetupWizardDialog::BuildRoomPage()
     QWidget* page = new QWidget(this);
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Steps({tr("The front wall is the one you face at your screen; the back wall is behind you."),
-                        tr("Width: left wall to right wall, along the floor."),
-                        tr("Depth: front wall to the wall behind you, along the floor."),
-                        tr("Height: floor to ceiling."),
+                        tr("Width (X): how wide the room is. Left wall to right wall, along the floor."),
+                        tr("Depth (Z): how long the room is. Front wall to the wall behind you, along the floor."),
+                        tr("Height (Y): how tall the room is. Floor to ceiling."),
                         tr("Rough is fine to start; every number can be fine-tuned later.")},
                        page));
     v->addWidget(Wrapped(state_.new_room
@@ -1265,15 +1265,15 @@ QWidget* SetupWizardDialog::BuildRoomPage()
                          page));
     PluginCard* card = new PluginCard(page);
     card->setTitle(tr("Room size"));
-    card->setSubtitle(tr("Wall to wall along the floor, and floor to ceiling"));
+    card->setSubtitle(tr("Width (X) left to right, depth (Z) front to back, height (Y) floor to ceiling"));
     /* One scale for all three, so the sliders compare: a longer wall sits further along. */
     const double room_max = 10000.0;
-    EffectDoubleSliderRow* w = MmRow(card, tr("Width"), 100.0, room_max, state_.width_mm, false);
-    EffectDoubleSliderRow* d = MmRow(card, tr("Depth"), 100.0, room_max, state_.depth_mm, false);
-    EffectDoubleSliderRow* h = MmRow(card, tr("Height"), 100.0, room_max, state_.height_mm, false);
-    w->spinBox()->setToolTip(tr("Left wall to right wall"));
-    d->spinBox()->setToolTip(tr("Front wall to back wall"));
-    h->spinBox()->setToolTip(tr("Floor to ceiling"));
+    EffectDoubleSliderRow* w = MmRow(card, tr("Width (X)"), 100.0, room_max, state_.width_mm, false);
+    EffectDoubleSliderRow* d = MmRow(card, tr("Depth (Z)"), 100.0, room_max, state_.depth_mm, false);
+    EffectDoubleSliderRow* h = MmRow(card, tr("Height (Y)"), 100.0, room_max, state_.height_mm, false);
+    w->setToolTip(tr("How wide the room is: left wall to right wall, along the floor"));
+    d->setToolTip(tr("How long the room is: front wall to back wall, along the floor"));
+    h->setToolTip(tr("How tall the room is: floor to ceiling"));
     room_w_ = w->spinBox();
     room_d_ = d->spinBox();
     room_h_ = h->spinBox();
