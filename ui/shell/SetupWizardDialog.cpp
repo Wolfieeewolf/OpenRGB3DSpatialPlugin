@@ -1488,6 +1488,10 @@ QWidget* SetupWizardDialog::BuildScreensPage()
                 s.open = !s.open;
                 s.manual = s.open;
             }
+            if(s.open)
+            {
+                CloseAutoOpened(-1, screen_index);
+            }
             PickScreen(screen_index);
         };
         ui.row->on_click = by_hand;
@@ -1499,6 +1503,7 @@ QWidget* SetupWizardDialog::BuildScreensPage()
             if(s.on)
             {
                 s.open = true;
+                CloseAutoOpened(-1, screen_index);
             }
             else if(!s.manual)
             {
@@ -1792,7 +1797,6 @@ void SetupWizardDialog::AddDevicePart(size_t index)
             subtitle += tr(", %n in custom controller %1", "", (int)device.held_leds.size())
                             .arg(QString::fromStdString(device.held_by));
         }
-        card->setSubtitle(subtitle);
         made.on = device.use && device.in_custom.empty();
         made.splittable = controller && device.custom_idx < 0
                           && (controller->GetZoneCount() > 1 || controller->GetLEDCount() > 1);
@@ -1853,6 +1857,10 @@ void SetupWizardDialog::AddDevicePart(size_t index)
             {
                 c.open = !c.open;
                 c.manual = c.open;
+            }
+            if(c.open)
+            {
+                CloseAutoOpened(card_idx, -1);
             }
             PickDevice(card_idx);
         };
@@ -2325,6 +2333,27 @@ void SetupWizardDialog::UpdateDeviceCount()
                                        .arg(placed).arg(device_cards_.size()));
 }
 
+/* Settings that + opened close again when another row opens; ones opened by hand stay. */
+void SetupWizardDialog::CloseAutoOpened(int keep_card, int keep_screen)
+{
+    for(int i = 0; i < (int)device_cards_.size(); i++)
+    {
+        DeviceCardUi& c = device_cards_[(size_t)i];
+        if(i != keep_card && !c.manual)
+        {
+            c.open = false;
+        }
+    }
+    for(int i = 0; i < (int)screen_ui_.size(); i++)
+    {
+        ScreenUi& s = screen_ui_[(size_t)i];
+        if(i != keep_screen && !s.manual)
+        {
+            s.open = false;
+        }
+    }
+}
+
 void SetupWizardDialog::SetDevicePlaced(int card, bool on)
 {
     DeviceCardUi& c = device_cards_[(size_t)card];
@@ -2340,6 +2369,7 @@ void SetupWizardDialog::SetDevicePlaced(int card, bool on)
     if(on)
     {
         c.open = true;
+        CloseAutoOpened(card, -1);
     }
     else if(!c.manual)
     {

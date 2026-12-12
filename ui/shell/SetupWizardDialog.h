@@ -374,6 +374,7 @@ private:
     void UpdateDeviceCount();
     int                picked_card_ = -1;
     void PickDevice(int card);
+    void CloseAutoOpened(int keep_card, int keep_screen);
     void SetDevicePlaced(int card, bool on);
     void AddDevicePart(size_t index);
     void RefreshDeviceCard(int card);
