@@ -783,8 +783,8 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     view_column->addWidget(view_, 1);
     view_column->addWidget(view_hint);
     split->addWidget(view_box);
-    split->setStretchFactor(0, 3);
-    split->setStretchFactor(1, 2);
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 1);
 
     QDialogButtonBox* buttons = new QDialogButtonBox(this);
     back_ = buttons->addButton(tr("Back"), QDialogButtonBox::ActionRole);
@@ -822,7 +822,7 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     GoTo(first_page_);
 
     /* Wide enough for the pages and a useful 3D view, but never bigger than the screen. */
-    QSize want = minimumSizeHint().expandedTo(QSize(page_width + 520, 720));
+    QSize want = minimumSizeHint().expandedTo(QSize(page_width + 640, 660));
     if(QScreen* screen = (parentWidget() ? parentWidget()->window()->screen() : this->screen()))
     {
         want = want.boundedTo(screen->availableGeometry().size() - QSize(40, 60));

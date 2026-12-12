@@ -338,10 +338,11 @@ void LEDViewport3D::FrameBox(const Bounds3D& box, const Vector3D& target, float 
     const float dy = box.hi.y - box.lo.y;
     const float dz = box.hi.z - box.lo.z;
     const float radius = std::max(1.0f, 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz));
-    const float aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
-    const float aspect_ok = std::clamp(aspect, 0.75f, 2.5f); /* not laid out yet on first open */
+    /* Before the first layout the size is meaningless: frame for a square view until then. */
+    const bool laid_out = width() >= 50 && height() >= 50;
+    const float aspect = laid_out ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
     const float half_v = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
-    const float half_h = std::atan(std::tan(half_v) * aspect_ok);
+    const float half_h = std::atan(std::tan(half_v) * aspect);
     SetCamera(radius / std::sin(std::min(half_v, half_h)) * margin, yaw, pitch, target.x, target.y, target.z);
 }
 
