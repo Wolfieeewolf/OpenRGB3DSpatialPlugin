@@ -1170,8 +1170,8 @@ void SetupWizardHowTo::SetKind(int kind)
         break;
     case DEVICES:
         title_->setText(tr("Measuring devices"));
-        text_->setText(tr("Tick Place on a device and press Identify: only that device lights up, so you know which one "
-                          "you're measuring. Measure to its middle from a side wall, the front wall and the floor, "
+        text_->setText(tr("Press Identify on a device: only that device lights up, so you know which one you're "
+                          "measuring. Press + to place it and its settings appear. Measure to its middle from a side wall, the front wall and the floor, "
                           "then pick which way it faces. Something in separate pieces, like a pair of speakers, can "
                           "be placed one zone at a time."));
         example_->setText(tr("Example: a PC case on the desk, middle %1 up, %2 from the left wall, %3 from the "

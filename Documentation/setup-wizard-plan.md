@@ -38,10 +38,11 @@ Status (7 December 2026, branch `feature/setup-wizard`):
   layer axis, turned so it lines up with the room. Not yet: the "around the room edge" quick
   pick, "measure the end instead", and "stuck to" blockers.
 - **Stage 1d built (Test step):** step 6, before Finish, so nothing in the scene has changed yet.
-  Left to right / Front to back / Floor to ceiling send a soft rainbow band (red leading) across the room over
+  Left to right / Front to back / Floor to ceiling send a hard-edged rainbow band (red leading) across the room, and the
+  3D view, over
   and over (about 8 s a pass, no flashing) until stopped, from the 3D preview's LED positions on
   the real devices. Each item has **Show it** (just that one, steady) and **Fix it** (back to its
-  card on the Devices or Strips step; Next comes back). Colours and modes are put back when the
+  settings on the Devices or Strips step; **Back to Test** returns). Colours and modes are put back when the
   step is left; effects pause meanwhile. (Replaced the after-Finish Check window and its
   Turn 90° / Swap ends buttons, which gave no feedback.)
 - **Next:** stage 2 (rings, boxes and their blockers, fill-in props), and the stage 1 extras
@@ -454,7 +455,13 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
    - Device facings are all fixed to the room (back, front, left, right wall; flat up with
      its top edge towards the front wall; flat down; as it is now). Nothing turns towards
      where you sit any more, so moving a device with the sliders never turns it.
-   - Devices in parts (2026-12-12): each device card has "What to place" (the whole device,
+   - Devices list (2026-12-12): the Devices step lists every device as a card (name, LEDs,
+     Identify, + / -), about five tall, scrolling. Clicking a card picks it; only the picked
+     device's settings show, below the list, and only once + has placed it. Placed cards are
+     tinted with the system highlight colour, the picked one framed in it. "Add another part"
+     and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
+     device and the Next button reads **Back to Test**.
+   - Devices in parts (2026-12-12): each device's settings have "What to place" (the whole device,
      one zone or one LED, the scene's granularity 0 / 1 / 2) and "Add another part", so a
      speaker pair can be placed as its left and right zones, each with its own position and
      facing. The card says what is placed and what is left; zones and LEDs another part

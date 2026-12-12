@@ -249,7 +249,9 @@ private:
     std::vector<class QPushButton*> show_buttons_;
     using LedKey = std::pair<RGBControllerInterface*, unsigned int>; /* device, device LED index */
     std::map<LedKey, Vector3D> sweep_where_;        /* 0..1 across the room on each axis */
-    std::vector<std::vector<LedKey>> item_leds_;    /* each preview item's LEDs */
+    std::vector<std::vector<std::pair<size_t, LedKey>>> item_leds_; /* each preview item: LED slot, device LED */
+    void ShowColours(const Colour& colour);          /* on the real LEDs and the 3D view; null = back to normal */
+    bool return_to_test_ = false;                    /* Fix it was pressed: Next goes back to Test */
     QWidget*             test_rows_ = nullptr;
     QLabel*              test_empty_ = nullptr;
     void RefreshSummary();
@@ -322,11 +324,14 @@ private:
         WallDistanceRow*   up = nullptr;
     };
     std::vector<DeviceUi> device_ui_;
-    /* One card per device; its parts each have a DeviceUi. */
+    /* One per device: a card in the list (+ places it, - takes it out) and its settings, which
+       show below the list only while it is picked and placed. Its parts each have a DeviceUi. */
     struct DeviceCardUi
     {
-        class PluginCard*  card = nullptr;
-        class QCheckBox*   use = nullptr;
+        class SetupWizardDeviceRow* row = nullptr;
+        class PluginCard*  card = nullptr;   /* the settings */
+        bool               on = false;       /* placed in the room */
+        bool               splittable = false;
         QLabel*            status = nullptr;
         class QPushButton* add = nullptr;
         class QVBoxLayout* parts = nullptr;
@@ -334,7 +339,12 @@ private:
         std::vector<size_t> uis;
     };
     std::vector<DeviceCardUi> device_cards_;
-    class QVBoxLayout* devices_page_layout_ = nullptr;
+    class QVBoxLayout* devices_page_layout_ = nullptr; /* the settings cards */
+    class QVBoxLayout* device_rows_ = nullptr;          /* the list */
+    QLabel*            device_hint_ = nullptr;
+    int                picked_card_ = -1;
+    void PickDevice(int card);
+    void SetDevicePlaced(int card, bool on);
     void AddDevicePart(size_t index);
     void RefreshDeviceCard(int card);
     bool PartCovers(size_t ui, unsigned int led) const;
