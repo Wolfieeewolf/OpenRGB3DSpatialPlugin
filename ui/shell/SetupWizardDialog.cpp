@@ -379,11 +379,11 @@ public:
         text->setSpacing(0);
         QLabel* name = new QLabel(title, this);
         PluginUiApplyBoldLabel(name);
-        QLabel* more = new QLabel(subtitle, this);
-        more->setForegroundRole(QPalette::PlaceholderText);
-        more->setWordWrap(true);
+        more_ = new QLabel(subtitle, this);
+        more_->setForegroundRole(QPalette::PlaceholderText);
+        more_->setWordWrap(true);
         text->addWidget(name);
-        text->addWidget(more);
+        text->addWidget(more_);
         h->addLayout(text, 1);
         identify_ = new QPushButton(QObject::tr("Identify"), this);
         identify_->setCheckable(true);
@@ -398,6 +398,7 @@ public:
 
     QPushButton* Identify() const { return identify_; }
     QToolButton* Toggle() const { return toggle_; }
+    void SetSubtitle(const QString& subtitle) { more_->setText(subtitle); }
     std::function<void()> on_click;
 
     void SetPicked(bool picked)
@@ -448,6 +449,7 @@ protected:
     }
 
 private:
+    QLabel*      more_ = nullptr;
     QPushButton* identify_ = nullptr;
     QToolButton* toggle_ = nullptr;
     bool picked_ = false;
@@ -829,6 +831,20 @@ QLabel* Wrapped(const QString& text, QWidget* parent)
     return label;
 }
 
+/* A step's reminder: what to do, as a short bullet list. */
+QLabel* Steps(const QStringList& items, QWidget* parent)
+{
+    QString html = QStringLiteral("<b>") + QObject::tr("What to do") + QStringLiteral("</b><ul style=\"-qt-list-indent:1; margin-top:2px;\">");
+    for(const QString& item : items)
+    {
+        html += QStringLiteral("<li>") + item.toHtmlEscaped() + QStringLiteral("</li>");
+    }
+    QLabel* label = new QLabel(html + QStringLiteral("</ul>"), parent);
+    label->setTextFormat(Qt::RichText);
+    label->setWordWrap(true);
+    return label;
+}
+
 /* The Devices and Screens steps: a titled card with a short list that scrolls on its own (so the
    picked one's settings stay just below), then a "Settings" divider. */
 struct PickList
@@ -979,11 +995,28 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     split->setStretchFactor(0, 1);
     split->setStretchFactor(1, 1);
 
+    /* Units can be picked from the start and changed any time; lengths are still kept in mm. */
+    QHBoxLayout* bottom = new QHBoxLayout();
+    QLabel* units_label = new QLabel(tr("Measure in"), this);
+    units_ = new QComboBox(this);
+    units_->addItem(tr("Millimetres (mm)"), (int)SETUP_WIZARD_MM);
+    units_->addItem(tr("Centimetres (cm)"), (int)SETUP_WIZARD_CM);
+    units_->addItem(tr("Inches (in)"), (int)SETUP_WIZARD_INCHES);
+    units_->setCurrentIndex(std::max(0, units_->findData(g_units)));
+    units_->setToolTip(tr("What the wizard shows and takes lengths in"));
+    units_label->setBuddy(units_);
+    bottom->addWidget(units_label);
+    bottom->addWidget(units_);
+    bottom->addStretch(1);
     QDialogButtonBox* buttons = new QDialogButtonBox(this);
     back_ = buttons->addButton(tr("Back"), QDialogButtonBox::ActionRole);
     next_ = buttons->addButton(tr("Next"), QDialogButtonBox::ActionRole);
     buttons->addButton(QDialogButtonBox::Cancel);
-    outer->addWidget(buttons);
+    bottom->addWidget(buttons);
+    outer->addLayout(bottom);
+    connect(units_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        SetUnits(units_->currentData().toInt());
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     /* Steps hidden in "Add with wizard" are skipped. */
     auto step = [this](int dir) {
@@ -1217,7 +1250,12 @@ QWidget* SetupWizardDialog::BuildRoomPage()
 {
     QWidget* page = new QWidget(this);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("The front wall is the one you face at your screen. Measure wall to wall along the floor."), page));
+    v->addWidget(Steps({tr("The front wall is the one you face at your screen; the back wall is behind you."),
+                        tr("Width: left wall to right wall, along the floor."),
+                        tr("Depth: front wall to the wall behind you, along the floor."),
+                        tr("Height: floor to ceiling."),
+                        tr("Rough is fine to start; every number can be fine-tuned later.")},
+                       page));
     v->addWidget(Wrapped(state_.new_room
                              ? tr("This sets up the new room \"%1\". It is made when you press Finish.")
                                    .arg(QString::fromStdString(state_.room_name))
@@ -1257,7 +1295,13 @@ QWidget* SetupWizardDialog::BuildSeatPage()
 {
     QWidget* page = new QWidget(this);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Sit as you normally do and measure to between your eyes. Use whichever wall is easier on each line."), page));
+    v->addWidget(Steps({tr("Sit the way you normally do."),
+                        tr("Measure from the spot between your eyes."),
+                        tr("Side to side: to whichever side wall is easier."),
+                        tr("Front to back: straight ahead to the front wall."),
+                        tr("Height: down to the floor."),
+                        tr("Lighting effects are aimed at this point.")},
+                       page));
     PluginCard* card = new PluginCard(page);
     card->setTitle(tr("Your head"));
     card->setSubtitle(tr("The middle of your head, between your eyes"));
@@ -1284,8 +1328,12 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Each screen you add becomes a display plane for Screen Mirror (Ambilight). "
-                            "Measure the lit picture, not the frame."), page));
+    v->addWidget(Steps({tr("Press + on each screen you want; click one to see its settings."),
+                        tr("Width and height: the lit picture, not the frame."),
+                        tr("Measure to the middle of the picture from a side wall, the front wall and the floor."),
+                        tr("Face me turns it towards where you sit."),
+                        tr("Each screen becomes a display plane for Screen Mirror (Ambilight).")},
+                       page));
     const PickList list = MakePickList(page, v, tr("Your screens"));
     screen_list_card_ = list.card;
     screen_hint_ = Wrapped(QString(), page);
@@ -1373,6 +1421,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         v->addWidget(card);
 
         auto changed = [this]() { UpdateSketch(); };
+        connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this]() { UpdateScreenSizes(); });
+        connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this]() { UpdateScreenSizes(); });
         connect(ui.turn, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
         connect(ui.height, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, changed);
@@ -2066,9 +2116,12 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Place each device you want in the room, then measure to its middle. A device in separate "
-                            "pieces, like speakers, can be placed a zone at a time. LED strips are drawn on the next page."),
-                         page));
+    v->addWidget(Steps({tr("Identify lights just that device, so you know which one it is."),
+                        tr("Press + to place it; its settings show below."),
+                        tr("Measure to its middle from a side wall, the front wall and the floor, then pick which way it faces."),
+                        tr("Something in pieces, like speakers: Add another part places it a zone at a time."),
+                        tr("LED strips are drawn on the next step.")},
+                       page));
     const PickList list = MakePickList(page, v, tr("Your devices"));
     device_list_card_ = list.card;
     device_rows_ = list.rows;
@@ -2115,7 +2168,11 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Draw each strip where it runs: its start, each bend, its end. Each strip becomes a custom controller."), page));
+    v->addWidget(Steps({tr("Click where the strip starts (its first LED), each bend, and where it ends."),
+                        tr("Use the view tabs to follow it up a wall or over the ceiling."),
+                        tr("Light each bend's LED on the real strip and nudge it with the arrows until it sits on the bend."),
+                        tr("Each strip becomes a custom controller.")},
+                       page));
     strips_layout_ = new QVBoxLayout();
     v->addLayout(strips_layout_);
     QPushButton* add = new QPushButton(tr("Add a strip"), page);
@@ -2177,9 +2234,11 @@ QWidget* SetupWizardDialog::BuildTestPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Check it with your own eyes before anything changes. Pick a direction: a rainbow band "
-                            "moves slowly across the room, and the 3D view, over and over. Each light should glow as the "
-                            "band passes the spot where it really is."), page));
+    v->addWidget(Steps({tr("Check it with your own eyes before anything changes."),
+                        tr("Pick a direction: a rainbow band moves slowly across the room and the 3D view, over and over."),
+                        tr("Each light should glow as the band passes the spot where it really is."),
+                        tr("Show it lights just one thing; Fix it takes you to its settings, and Back to Test brings you here.")},
+                       page));
 
     PluginCard* sweep = new PluginCard(page);
     sweep->setTitle(tr("Sweep the room"));
@@ -2467,6 +2526,42 @@ void SetupWizardDialog::FixItem(int item)
             scroll->ensureWidgetVisible(keep, 0, 40);
         }
     });
+}
+
+int SetupWizardDialog::Units() const
+{
+    return g_units;
+}
+
+void SetupWizardDialog::SetUnits(int units)
+{
+    g_units = std::clamp(units, (int)SETUP_WIZARD_MM, (int)SETUP_WIZARD_INCHES);
+    state_.units = g_units;
+    for(QDoubleSpinBox* spin : findChildren<QDoubleSpinBox*>())
+    {
+        if(LengthSpin* length = dynamic_cast<LengthSpin*>(spin))
+        {
+            length->setSuffix(UnitSuffix()); /* also redraws the number in the new units */
+        }
+    }
+    UpdateScreenSizes();
+    if(howto_showing_)
+    {
+        howto_->SetKind(pages_->currentIndex());
+    }
+    if(pages_->currentIndex() == pages_->count() - 1)
+    {
+        RefreshSummary();
+    }
+}
+
+void SetupWizardDialog::UpdateScreenSizes()
+{
+    for(const ScreenUi& s : screen_ui_)
+    {
+        s.row->SetSubtitle(tr("%1 × %2").arg(SetupWizardLengthText((float)s.width->value()),
+                                              SetupWizardLengthText((float)s.height->value())));
+    }
 }
 
 bool SetupWizardDialog::HowToHidden() const

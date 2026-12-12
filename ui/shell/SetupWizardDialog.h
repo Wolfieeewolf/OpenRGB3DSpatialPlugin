@@ -187,7 +187,12 @@ public:
     SetupWizardState Result() const;
     /* "Don't show these again" was ticked on a how-to page. */
     bool HowToHidden() const;
+    /* The units picked in the wizard (SetupWizardUnit), to remember for next time. */
+    int Units() const;
     bool HasHowTo(int page) const;
+    QComboBox* units_ = nullptr;
+    void SetUnits(int units);
+    void UpdateScreenSizes();
 
     /* light(ctrl, zone, led): zone -1 = whole device as a rainbow that drifts slowly from the
        first LED towards the last; led -1 = that zone as one; else that one LED white on the dimmed zone. Every other LED dark.

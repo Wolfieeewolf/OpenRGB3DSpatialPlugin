@@ -719,10 +719,14 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
     });
     PluginUiCenterOverParent(&wizard);
     bool accepted = wizard.exec() == QDialog::Accepted;
-    if(wizard.HowToHidden())
     {
+        /* The units picked in the wizard are used next time too (and show on the Wizard settings page). */
         nlohmann::json settings = GetPluginSettings();
-        settings[kSetupWizardHowToKey] = false;
+        settings[kSetupWizardUnitsKey] = wizard.Units();
+        if(wizard.HowToHidden())
+        {
+            settings[kSetupWizardHowToKey] = false;
+        }
         SetPluginSettings(settings);
         RefreshWizardSettingsTab();
     }

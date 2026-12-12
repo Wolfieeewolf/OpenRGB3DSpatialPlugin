@@ -465,6 +465,10 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      "Your devices" card (how many are placed); a "Settings" divider line splits it from the settings card below. "Add another part"
      and what is placed so far sit at the top of the settings. Test's **Fix it** picks the
      device and the Next button reads **Back to Test**.
+   - Reminders and units (2026-12-12): each step's page starts with a short "What to do"
+     bullet list. A "Measure in" picker (mm, cm, inches) sits by the Back / Next buttons from
+     the start; changing it redraws every length box and text at once, and the choice is
+     saved to `setup_wizard_units` for next time (the Wizard settings page shows it too).
    - Screens list (2026-12-12): the Screens step works the same way: a "Your screens" card
      (+ adds a screen, - takes it out), the "Settings" divider, and only the picked screen's
      Picture and Where it is below, once added.
