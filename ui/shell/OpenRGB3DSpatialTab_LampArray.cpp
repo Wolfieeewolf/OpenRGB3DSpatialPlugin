@@ -7,6 +7,7 @@
    can also build a layout straight away; virtual ones (the maker's driver's sketch) cannot. */
 
 #include "OpenRGB3DSpatialTab.h"
+#include "PluginUiUtils.h"
 #include "LampArrayLayouts.h"
 #include "VirtualController3D.h"
 #include "PluginLog.h"
@@ -14,9 +15,11 @@
 
 #include <fstream>
 
+#include <QApplication>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -30,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include <set>
+#include <thread>
 #include <tuple>
 
 namespace
@@ -114,6 +118,22 @@ SideHint HintFromName(const std::string& text)
    but OpenRGB drivers may order LEDs differently (the G560 driver: Left Front, Right Front,
    Left Rear, Right Rear; the lamps: left, left, right, right). When OpenRGB's names say a
    side, LEDs are paired with the lamps on that side; otherwise LED i is lamp i. */
+/* The zone a device-wide LED index falls in, and its index inside that zone. */
+bool ZoneOfLed(RGBControllerInterface* device, unsigned int led, unsigned int* zone, unsigned int* led_in_zone)
+{
+    for(unsigned int z = 0; z < device->GetZoneCount(); z++)
+    {
+        const unsigned int start = device->GetZoneStartIndex(z);
+        if(led >= start && led < start + device->GetLEDsInZone(z))
+        {
+            *zone = z;
+            *led_in_zone = led - start;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const LampArrayLayout& layout, unsigned int count)
 {
     std::vector<unsigned int> order(count);
@@ -126,13 +146,10 @@ std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const
     for(unsigned int i = 0; i < count; i++)
     {
         std::string names = device->GetLEDName(i);
-        for(unsigned int zone = 0; zone < device->GetZoneCount(); zone++)
+        unsigned int zone = 0, in_zone = 0;
+        if(ZoneOfLed(device, i, &zone, &in_zone))
         {
-            const unsigned int start = device->GetZoneStartIndex(zone);
-            if(i >= start && i < start + device->GetLEDsInZone(zone))
-            {
-                names += " " + device->GetZoneName(zone);
-            }
+            names += " " + device->GetZoneName(zone);
         }
         hints[i] = HintFromName(names);
         any_hint = any_hint || hints[i].x || hints[i].y || hints[i].z;
@@ -179,7 +196,8 @@ std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const
     return best;
 }
 
-/* Preset category for a LampArrayKind (the Custom Controller editor's category ids). */
+/* Preset category for a LampArrayKind (the Custom Controller editor's category ids); null if
+   the kind says nothing more than OpenRGB's device type. */
 const char* CategoryForKind(int kind)
 {
     switch(kind)
@@ -189,7 +207,7 @@ const char* CategoryForKind(int kind)
         case 7: return "cases";
         case 11: return "headsets";
         case 13: return "speakers";
-        default: return "other";
+        default: return nullptr;
     }
 }
 
@@ -304,15 +322,6 @@ nlohmann::json LampArrayInfo(const LampArrayLayout& layout)
     return hid;
 }
 
-std::string FileStem(const std::string& name)
-{
-    std::string stem;
-    for(const char c : name)
-    {
-        stem += std::isalnum((unsigned char)c) ? (char)std::tolower((unsigned char)c) : '_';
-    }
-    return stem.empty() ? std::string("device") : stem;
-}
 }
 
 bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device,
@@ -340,27 +349,14 @@ bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout
         mapping.z = std::clamp((int)std::floor(lamp.z_mm / cell), 0, depth - 1);
         mapping.controller = device;
         mapping.granularity = 2;
-        for(unsigned int zone = 0; zone < device->GetZoneCount(); zone++)
-        {
-            const unsigned int start = device->GetZoneStartIndex(zone);
-            if(i >= start && i < start + device->GetLEDsInZone(zone))
-            {
-                mapping.zone_idx = zone;
-                mapping.led_idx = i - start;
-            }
-        }
+        ZoneOfLed(device, i, &mapping.zone_idx, &mapping.led_idx);
         mapping.controller_name = device->GetName();
         mapping.controller_location = device->GetLocation();
         mappings.push_back(mapping);
     }
 
-    std::string name = device->GetName() + " (from device)";
-    for(int n = 2; std::any_of(virtual_controllers.begin(), virtual_controllers.end(),
-                               [&name](const std::unique_ptr<VirtualController3D>& v) { return v && v->GetName() == name; });
-        n++)
-    {
-        name = device->GetName() + " (from device " + std::to_string(n) + ")";
-    }
+    const std::string name = PluginUiUniqueName(device->GetName() + " (from device)",
+                                                [this](const std::string& n) { return CustomControllerNameTaken(n, -1); });
 
     /* Depth: keep a layer only where LEDs are; each run of empty depth becomes one layer
        of the same total depth (a 180 mm speaker with LEDs at 55-63 mm gets 4 layers, not 18). */
@@ -397,13 +393,12 @@ bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout
         name, width, height, (int)layer_depths.size(), mappings, cell, cell, cell,
         std::vector<CustomControllerLightBlocker>(), std::vector<float>(), std::vector<float>(),
         layer_depths, layer_names);
-    layout_ctrl->SetCategory(CategoryForKind(layout.kind));
-    layout_ctrl->SetBrand(BrandForVendor(layout.vendor_id));
+    const char* category = CategoryForKind(layout.kind);
+    const std::string brand = BrandForVendor(layout.vendor_id);
+    layout_ctrl->SetCategory(category ? category : VirtualController3D::InferCategoryFromDevice(device));
+    layout_ctrl->SetBrand(!brand.empty() ? brand : VirtualController3D::InferBrandFromDevice(device));
     layout_ctrl->SetModel(layout.device_name);
-    const int last_index = (int)virtual_controllers.size();
-    virtual_controllers.push_back(std::move(layout_ctrl));
-    virtual_controller_json_files.push_back(std::string());
-    SaveCustomController((unsigned int)last_index);
+    const int last_index = AddNewCustomController(std::move(layout_ctrl));
 
     line = tr("%1: %2 LEDs, %3 x %4 x %5 mm (%6 mm cells, %7 layers)")
                        .arg(QString::fromStdString(name)).arg(count)
@@ -442,7 +437,19 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     }
 
     /* Which OpenRGB devices also report a layout through HID LampArray (Windows only for now). */
-    const std::vector<LampArrayLayout> layouts = ReadLampArrayLayouts();
+    std::vector<LampArrayLayout> layouts;
+    {
+        /* Windows can take a while to list them: keep the window painting meanwhile. */
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QEventLoop wait;
+        std::thread reader([&layouts, &wait]() {
+            layouts = ReadLampArrayLayouts();
+            QMetaObject::invokeMethod(&wait, "quit", Qt::QueuedConnection);
+        });
+        wait.exec(QEventLoop::ExcludeUserInputEvents);
+        reader.join();
+        QApplication::restoreOverrideCursor();
+    }
     std::vector<int> layout_for(devices.size(), -1);
     for(size_t i = 0; i < layouts.size(); i++)
     {
@@ -590,7 +597,7 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     user["size_mm"] = {size_spins[0]->value(), size_spins[1]->value(), size_spins[2]->value()};
     user["leds"] = notes->toPlainText().toStdString();
 
-    const std::string stem = FileStem(device->GetName());
+    const std::string stem = VirtualController3D::PresetFilenameSlug(device->GetName());
     const filesystem::path dir = PluginSettingsPaths::PluginRoot(resource_manager) / "device-info" / stem;
     std::error_code ec;
     filesystem::create_directories(dir, ec);

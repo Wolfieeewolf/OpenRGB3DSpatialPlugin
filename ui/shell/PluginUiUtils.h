@@ -5,6 +5,9 @@
 
 #include "EffectCollapsibleSection.h"
 #include "PluginTheme.h"
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QComboBox>
 #include <QEvent>
 #include <QPainter>
 
@@ -34,6 +37,7 @@
 #include <QString>
 #include <QWidget>
 #include <algorithm>
+#include <string>
 
 inline QColor PluginUiPaletteColor(const QWidget* w, QPalette::ColorRole role)
 {
@@ -528,6 +532,63 @@ inline void PluginUiCenterOverParent(QWidget* dialog, QWidget* anchor = nullptr)
         area.moveTop(std::max(room.top(), std::min(area.top(), room.bottom() - area.height())));
     }
     dialog->move(area.topLeft());
+}
+
+/* Wheel over a spin box, slider or combo that has no focus scrolls the page instead of changing
+   the value (a stray wheel once removed whole layers). */
+class PluginUiWheelGuard : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if(event->type() == QEvent::Wheel)
+        {
+            QWidget* w = qobject_cast<QWidget*>(watched);
+            if(w && !w->hasFocus())
+            {
+                event->ignore();
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+inline void PluginUiGuardWheel(QWidget* widget)
+{
+    static PluginUiWheelGuard* guard = new PluginUiWheelGuard();
+    if(widget->focusPolicy() == Qt::WheelFocus)
+    {
+        widget->setFocusPolicy(Qt::StrongFocus);
+    }
+    widget->removeEventFilter(guard);
+    widget->installEventFilter(guard);
+}
+
+/* Guards every spin box, slider and combo under root (call again after adding more). */
+inline void PluginUiGuardWheelIn(QWidget* root)
+{
+    for(QWidget* w : root->findChildren<QWidget*>())
+    {
+        if(qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QAbstractSlider*>(w) || qobject_cast<QComboBox*>(w))
+        {
+            PluginUiGuardWheel(w);
+        }
+    }
+}
+
+/* base, or "base 2", "base 3"... the first one taken() says is free. */
+template<typename Taken> std::string PluginUiUniqueName(const std::string& base, Taken taken)
+{
+    std::string name = base;
+    for(int n = 2; taken(name); n++)
+    {
+        name = base + " " + std::to_string(n);
+    }
+    return name;
 }
 
 #endif

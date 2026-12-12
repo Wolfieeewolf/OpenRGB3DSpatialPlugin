@@ -57,7 +57,18 @@ private:
     float   Scale() const;
 
     SetupWizardStrip strip_;
-    SetupWizardState context_;
+    /* The room, seat and screens it draws behind the strip; nothing else of the wizard. */
+    struct Backdrop
+    {
+        float width_mm = 0.0f;
+        float depth_mm = 0.0f;
+        float height_mm = 0.0f;
+        float seat_x_mm = 0.0f;
+        float seat_y_mm = 0.0f;
+        float seat_z_mm = 0.0f;
+        std::vector<SetupWizardScreen> screens;
+    };
+    Backdrop context_;
     int  view_ = TOP;
     int  led_count_ = 0;
     int  selected_ = 0;

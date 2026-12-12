@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SetupWizardStripPath.h"
+#include "PluginTheme.h"
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -18,7 +19,6 @@ constexpr float kSnapMm = 10.0f;     /* dragging snaps to 10 mm; the point rows 
 SetupWizardStripPath::SetupWizardStripPath(QWidget* parent)
     : QWidget(parent)
 {
-    setMouseTracking(false);
     setCursor(Qt::CrossCursor);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     setToolTip(tr("Click to add the next corner, drag a corner to move it, right-click a corner to remove it."));
@@ -41,7 +41,25 @@ void SetupWizardStripPath::SetContext(const SetupWizardState& state)
 {
     const bool resized = state.width_mm != context_.width_mm || state.depth_mm != context_.depth_mm
                          || state.height_mm != context_.height_mm;
-    context_ = state;
+    auto same_screen = [](const SetupWizardScreen& a, const SetupWizardScreen& b) {
+        return a.use == b.use && a.name == b.name && a.width_mm == b.width_mm && a.height_mm == b.height_mm
+               && a.x_mm == b.x_mm && a.y_mm == b.y_mm && a.z_mm == b.z_mm && a.yaw_deg == b.yaw_deg;
+    };
+    const bool same = !resized && state.seat_x_mm == context_.seat_x_mm && state.seat_y_mm == context_.seat_y_mm
+                      && state.seat_z_mm == context_.seat_z_mm
+                      && std::equal(state.screens.begin(), state.screens.end(), context_.screens.begin(),
+                                    context_.screens.end(), same_screen);
+    if(same)
+    {
+        return;
+    }
+    context_.width_mm = state.width_mm;
+    context_.depth_mm = state.depth_mm;
+    context_.height_mm = state.height_mm;
+    context_.seat_x_mm = state.seat_x_mm;
+    context_.seat_y_mm = state.seat_y_mm;
+    context_.seat_z_mm = state.seat_z_mm;
+    context_.screens = state.screens;
     if(resized)
     {
         updateGeometry();
@@ -261,8 +279,8 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
     p.setRenderHint(QPainter::Antialiasing, true);
     const QPalette& pal = palette();
     const QColor text = pal.color(QPalette::Text);
-    const QColor muted = pal.color(QPalette::PlaceholderText);
-    const QColor accent = pal.color(QPalette::Highlight);
+    const QColor muted = PluginTheme::MutedText(pal);
+    const QColor accent = PluginTheme::Accent(pal);
     QFont small = font();
     small.setPointSizeF(std::max(7.0, small.pointSizeF() * 0.85));
     p.setFont(small);
@@ -279,9 +297,7 @@ void SetupWizardStripPath::paintEvent(QPaintEvent*)
         {
             continue;
         }
-        QColor line = text;
-        line.setAlphaF(major ? 0.22f : 0.08f);
-        p.setPen(QPen(line, 1.0));
+        p.setPen(QPen(major ? PluginTheme::Line(pal, 56, 56) : PluginTheme::Line(pal, 20, 20), 1.0));
         for(float u = step; u < ExtentU(); u += step)
         {
             p.drawLine(QPointF(area.left() + u * s, area.top()), QPointF(area.left() + u * s, area.bottom()));

@@ -44,9 +44,15 @@
 
 namespace
 {
+/* Index of the first element that matches, or -1. */
+template<typename Container, typename Pred> int IndexWhere(const Container& items, Pred pred)
+{
+    const auto it = std::find_if(items.begin(), items.end(), pred);
+    return it == items.end() ? -1 : (int)(it - items.begin());
+}
+
 constexpr const char* kWizardOfferedKey = "setup_wizard_offered";
 constexpr float kKeyPitchMm = 19.05f;   /* standard keyboard key pitch */
-constexpr float kPointSpacingMm = 0.01f; /* "Point": every LED in one spot */
 
 /* The largest matrix zone OpenRGB reports (only zones whose LEDs we may all address). */
 void LargestMatrix(RGBControllerInterface* controller, int* cols, int* rows)
@@ -91,6 +97,14 @@ public:
         {
             return;
         }
+        /* Already showing this: writing every device again would only cost time. */
+        if(!saved_.empty() && shown_ctrl_ == ctrl_idx && shown_zone_ == zone_idx && shown_led_ == one_led)
+        {
+            return;
+        }
+        shown_ctrl_ = ctrl_idx;
+        shown_zone_ = zone_idx;
+        shown_led_ = one_led;
         const std::vector<RGBControllerInterface*> controllers = Prepare();
         for(size_t i = 0; i < controllers.size(); i++)
         {
@@ -137,6 +151,7 @@ public:
         {
             return;
         }
+        shown_ctrl_ = -1;
         for(RGBControllerInterface* c : Prepare())
         {
             if(!c)
@@ -154,6 +169,7 @@ public:
 
     void Restore()
     {
+        shown_ctrl_ = -1;
         if(saved_.empty() || !api_ || DeviceLedSender::IsPaused())
         {
             saved_.clear();
@@ -209,12 +225,15 @@ private:
     };
     OpenRGBPluginAPIInterface*                    api_;
     std::map<RGBControllerInterface*, Saved>      saved_;
+    int shown_ctrl_ = -1; /* what Show last lit; -1 when nothing (or the sweep) is showing */
+    int shown_zone_ = -1;
+    int shown_led_ = -1;
 };
 
 void OpenRGB3DSpatialTab::OpenSetupWizard()
 {
     /* A room that is already set up: the wizard starts from it and updates it, so check first. */
-    if(!controller_transforms.empty() || !reference_points.empty() || !display_planes.empty())
+    if(LayoutHasItems())
     {
         if(QMessageBox::question(this, tr("Run the wizard again?"),
                                  tr("This room is already set up. Run the setup wizard on it again? It starts from "
@@ -417,10 +436,11 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             device.part = -1;
             for(unsigned int z = 0; z < controller->GetZoneCount() && device.part < 0; z++)
             {
-                bool free = controller->GetLEDsInZone(z) > 0;
-                for(unsigned int l = 0; l < controller->GetLEDsInZone(z) && free; l++)
+                unsigned int zone_first = 0, zone_count = 0;
+                bool free = DeviceLedSender::ZoneRange(controller, z, &zone_first, &zone_count) && zone_count > 0;
+                for(unsigned int l = zone_first; l < zone_first + zone_count && free; l++)
                 {
-                    free = !held.count((int)(controller->GetZoneStartIndex(z) + l));
+                    free = !held.count((int)l);
                 }
                 if(free && controller->GetZoneCount() > 1)
                 {
@@ -549,12 +569,9 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
            && path.contains("corners") && path["corners"].is_array() && path["corners"].size() >= 2)
         {
             const GridLEDMapping& first = vc->GetMappings().front();
-            int zone = -1;
-            for(int z = 0; z < (int)start.zones.size() && zone < 0; z++)
-            {
-                zone = (start.zones[z].controller == first.controller
-                        && start.zones[z].zone_idx == (int)first.zone_idx) ? z : -1;
-            }
+            const int zone = IndexWhere(start.zones, [&first](const SetupWizardZone& z) {
+                return z.controller == first.controller && z.zone_idx == (int)first.zone_idx;
+            });
             if(zone >= 0)
             {
                 SetupWizardStrip strip;
@@ -618,6 +635,9 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         start.show_howto = settings.value(kSetupWizardHowToKey, true);
         start.units = settings.value(kSetupWizardUnitsKey, (int)SETUP_WIZARD_MM);
     }
+    /* Identify needs the LEDs to itself: effects pause while it is in use and start again after. */
+    WizardLights lights(resource_manager);
+    bool effects_paused = false;
     SetupWizardDialog wizard(
         start,
         [this](QComboBox* combo, const std::string& prefer) { FillDisplayPlaneCaptureCombo(combo, prefer, true); },
@@ -625,16 +645,13 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         [](const QComboBox* combo) { return CaptureComboSourceLabel(combo); },
         this);
 
-    /* Identify needs the LEDs to itself: effects pause while it is in use and start again after. */
-    std::shared_ptr<WizardLights> lights = std::make_shared<WizardLights>(resource_manager);
-    bool effects_paused = false;
-    wizard.SetLight([this, lights, &effects_paused](int ctrl_idx, int zone_idx, int led) {
+    wizard.SetLight([this, &lights, &effects_paused](int ctrl_idx, int zone_idx, int led) {
         if(ctrl_idx >= 0 && effect_running && !effects_paused)
         {
             effects_paused = true;
             stopAllEffectsClicked();
         }
-        lights->Show(ctrl_idx, zone_idx, led);
+        lights.Show(ctrl_idx, zone_idx, led);
     });
     PluginUiCenterOverParent(&wizard);
     bool accepted = wizard.exec() == QDialog::Accepted;
@@ -645,7 +662,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         SetPluginSettings(settings);
         RefreshWizardSettingsTab();
     }
-    lights->Restore();
+    lights.Restore();
     int measure_again = -1;
     if(accepted && !new_room.empty() && !StartEmptyRoom(new_room))
     {
@@ -664,7 +681,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
                 effects_paused = true;
                 stopAllEffectsClicked();
             }
-            measure_again = RunSetupWizardCheck(placed, first_strip, *lights);
+            measure_again = RunSetupWizardCheck(placed, first_strip, lights);
         }
     }
     if(effects_paused)
@@ -758,53 +775,14 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
             items->addWidget(reverse, row, 3);
             connect(reverse, &QPushButton::clicked, &dialog, [this, ct]() {
                 VirtualController3D* vc = ct->virtual_controller;
-                std::vector<GridLEDMapping> mappings = vc->GetMappings();
-                std::map<unsigned int, std::pair<unsigned int, unsigned int>> range; /* zone -> lowest, highest LED */
-                for(const GridLEDMapping& m : mappings)
-                {
-                    auto it = range.find(m.zone_idx);
-                    if(it == range.end())
-                    {
-                        range[m.zone_idx] = {m.led_idx, m.led_idx};
-                    }
-                    else
-                    {
-                        it->second.first = std::min(it->second.first, m.led_idx);
-                        it->second.second = std::max(it->second.second, m.led_idx);
-                    }
-                }
-                for(GridLEDMapping& m : mappings)
-                {
-                    const std::pair<unsigned int, unsigned int>& r = range[m.zone_idx];
-                    m.led_idx = r.first + r.second - m.led_idx;
-                    CustomControllerMapping::FinalizeMapping(m);
-                }
-                vc->SetMappings(mappings);
-                /* The drawing now starts at the other end. */
-                nlohmann::json path = vc->GetWizardPath();
-                if(path.is_object() && path.contains("corners") && path["corners"].is_array())
-                {
-                    const int last_led = (int)mappings.size() - 1;
-                    nlohmann::json reversed = nlohmann::json::array();
-                    for(auto it = path["corners"].rbegin(); it != path["corners"].rend(); ++it)
-                    {
-                        nlohmann::json corner = *it;
-                        const int led = corner.value("led", -1);
-                        corner["led"] = led >= 0 ? last_led - led : -1;
-                        reversed.push_back(corner);
-                    }
-                    path["corners"] = reversed;
-                    vc->SetWizardPath(path);
-                }
+                vc->ReverseLedOrder();
                 ct->led_positions = vc->GenerateLEDPositions(grid_scale_mm);
                 ControllerLayout3D::MarkWorldPositionsDirty(ct);
                 ControllerLayout3D::UpdateWorldPositions(ct);
-                for(size_t i = 0; i < virtual_controllers.size(); i++)
+                const int vc_index = IndexOfVirtualController(vc);
+                if(vc_index >= 0)
                 {
-                    if(virtual_controllers[i].get() == vc)
-                    {
-                        SaveCustomController((unsigned int)i);
-                    }
+                    SaveCustomController((unsigned int)vc_index);
                 }
                 SetLayoutDirty();
             });
@@ -844,15 +822,15 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
 
     /* LED -> where it is along the sweep (0 at the start wall, 1 at the far one). */
     const float scale = static_cast<float>(EffectiveGridScaleMm());
-    const float room[3] = {MMToGridUnits(roomWidthSpin() ? (float)roomWidthSpin()->value() : 3000.0f, scale),
-                           MMToGridUnits(roomDepthSpin() ? (float)roomDepthSpin()->value() : 3000.0f, scale),
-                           MMToGridUnits(roomHeightSpin() ? (float)roomHeightSpin()->value() : 2500.0f, scale)};
+    const float room[3] = {MMToGridUnits(roomWidthSpin() ? (float)roomWidthSpin()->value() : kRoomDefaultWidthMm, scale),
+                           MMToGridUnits(roomDepthSpin() ? (float)roomDepthSpin()->value() : kRoomDefaultDepthMm, scale),
+                           MMToGridUnits(roomHeightSpin() ? (float)roomHeightSpin()->value() : kRoomDefaultHeightMm, scale)};
     int axis = -1;
     QElapsedTimer clock;
     QTimer timer;
     timer.setInterval(50);
-    std::map<std::pair<RGBControllerInterface*, unsigned int>, Vector3D> where;
-    auto collect = [this, &where]() {
+    std::map<std::pair<RGBControllerInterface*, unsigned int>, float> where;
+    auto collect = [this, &where, &room, &axis]() {
         where.clear();
         for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
         {
@@ -866,7 +844,9 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
                 unsigned int global = 0;
                 if(led.controller && DeviceLedSender::GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
                 {
-                    where[{led.controller, global}] = led.world_position;
+                    const Vector3D& p = led.world_position;
+                    const float pos = axis == 0 ? p.x : axis == 1 ? p.z : p.y;
+                    where[{led.controller, global}] = pos / std::max(1.0f, room[axis]);
                 }
             }
         }
@@ -885,9 +865,7 @@ int OpenRGB3DSpatialTab::RunSetupWizardCheck(const std::vector<ControllerTransfo
             {
                 return 0;
             }
-            const float pos = axis == 0 ? it->second.x : axis == 1 ? it->second.z : it->second.y;
-            const float along = pos / std::max(1.0f, room[axis]);
-            const float level = std::max(0.0f, 1.0f - std::fabs(along - t) / band);
+            const float level = std::max(0.0f, 1.0f - std::fabs(it->second - t) / band);
             const int value = (int)(255.0f * level);
             return ToRGBColor(value, value, value);
         });
@@ -1036,10 +1014,9 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
                 continue;
             }
             const VirtualController3D* vc = virtual_controllers[device.custom_idx].get();
-            for(int i = 0; i < (int)controller_transforms.size() && index < 0; i++)
-            {
-                index = (controller_transforms[i] && controller_transforms[i]->virtual_controller == vc) ? i : -1;
-            }
+            index = IndexWhere(controller_transforms, [vc](const std::unique_ptr<ControllerTransform>& ct) {
+                return ct && ct->virtual_controller == vc;
+            });
             if(index < 0)
             {
                 const size_t before = controller_transforms.size();
@@ -1057,21 +1034,14 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
                 continue;
             }
             RGBControllerInterface* controller = controllers[device.ctrl_idx];
-            const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT;
-            const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
-            const float sx = own ? 10.0f : grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f)
-                                                : kPointSpacingMm;
-            const float sy = own ? 10.0f : grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f)
-                                                : kPointSpacingMm;
-            const float sz = (own || grid) ? 10.0f : kPointSpacingMm;
+            float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+            SetupWizardDeviceSpacing(device, &sx, &sy, &sz);
             /* The whole device, or the zone or LED this part places. */
             const int item = device.part == SetupWizardDevice::WHOLE ? 0 : device.item;
-            for(int i = 0; i < (int)controller_transforms.size() && index < 0; i++)
-            {
-                const ControllerTransform* ct = controller_transforms[i].get();
-                index = (ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == device.part
-                         && (device.part == SetupWizardDevice::WHOLE || ct->item_idx == item)) ? i : -1;
-            }
+            index = IndexWhere(controller_transforms, [&](const std::unique_ptr<ControllerTransform>& ct) {
+                return ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == device.part
+                       && (device.part == SetupWizardDevice::WHOLE || ct->item_idx == item);
+            });
             if(index < 0)
             {
                 const size_t before = controller_transforms.size();
@@ -1082,7 +1052,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
                 }
                 index = (int)controller_transforms.size() - 1;
             }
-            else if(!own)
+            else if(device.shape != SetupWizardDevice::OWN_LAYOUT)
             {
                 /* Point and Grid re-space the LEDs; Own layout leaves them as they are. */
                 ControllerTransform* ct = controller_transforms[index].get();
@@ -1134,7 +1104,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
 
 void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
 {
-    if(!resource_manager || !controller_transforms.empty() || !reference_points.empty() || !display_planes.empty())
+    if(!resource_manager || LayoutHasItems())
     {
         return;
     }
@@ -1167,7 +1137,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
         return nullptr;
     }
     RGBControllerInterface* controller = controllers[zone_info.ctrl_idx];
-    const std::vector<SetupWizardPoint> leds = SetupWizardStripLeds(strip, zone_info.led_count);
+    const std::vector<Vector3D> leds = SetupWizardStripLeds(strip, zone_info.led_count);
 
     float pitch = 10.0f;
     const std::vector<int> corner_leds = SetupWizardStripCornerLeds(strip, zone_info.led_count);
@@ -1182,13 +1152,13 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     }
     const float cell = std::clamp(std::floor(pitch), 1.0f, 10.0f);
 
-    SetupWizardPoint lo = leds.front();
-    SetupWizardPoint hi = leds.front();
-    for(const SetupWizardPoint& p : leds)
+    Bounds3D box;
+    for(const Vector3D& p : leds)
     {
-        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        box.Add(p);
     }
+    const Vector3D lo = box.lo;
+    const Vector3D hi = box.hi;
     const float span_x = hi.x - lo.x;
     const float span_y = hi.y - lo.y;
     const float span_z = hi.z - lo.z;
@@ -1209,7 +1179,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     int w = 1, h = 1, d = 1;
     for(int i = 0; i < (int)leds.size(); i++)
     {
-        const SetupWizardPoint& p = leds[(size_t)i];
+        const Vector3D& p = leds[(size_t)i];
         GridLEDMapping mapping;
         switch(layout)
         {
@@ -1243,21 +1213,8 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     /* A reopened strip updates the custom controller it was made as; a new one gets its own. */
     const int reopened = (strip.custom_idx >= 0 && strip.custom_idx < (int)virtual_controllers.size()
                           && virtual_controllers[strip.custom_idx]) ? strip.custom_idx : -1;
-    std::string name = strip.name.empty() ? zone_info.name : strip.name;
-    const std::string base = name;
-    for(int n = 2;; n++)
-    {
-        bool taken = false;
-        for(int i = 0; i < (int)virtual_controllers.size(); i++)
-        {
-            taken = taken || (i != reopened && virtual_controllers[i] && virtual_controllers[i]->GetName() == name);
-        }
-        if(!taken)
-        {
-            break;
-        }
-        name = base + " " + std::to_string(n);
-    }
+    const std::string name = PluginUiUniqueName(strip.name.empty() ? zone_info.name : strip.name,
+                                                [this, reopened](const std::string& n) { return CustomControllerNameTaken(n, reopened); });
 
     /* The drawing goes in the controller's file so the wizard can reopen it in this room. */
     nlohmann::json path;
@@ -1302,14 +1259,12 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
             }
         }
         index = reopened;
+        SaveCustomController(static_cast<unsigned int>(index));
     }
     else
     {
-        index = (int)virtual_controllers.size();
-        virtual_controllers.push_back(std::move(virtual_ctrl));
-        virtual_controller_json_files.push_back(std::string());
+        index = AddNewCustomController(std::move(virtual_ctrl));
     }
-    SaveCustomController(static_cast<unsigned int>(index));
     UpdateCustomControllersList();
 
     if(transform_index < 0)

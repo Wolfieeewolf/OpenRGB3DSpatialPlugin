@@ -18,29 +18,14 @@
 
 namespace
 {
-struct WorldBox
+Bounds3D LedWorldBox(ControllerTransform* transform)
 {
-    Vector3D lo{0.0f, 0.0f, 0.0f};
-    Vector3D hi{0.0f, 0.0f, 0.0f};
-    bool valid = false;
-};
-
-WorldBox LedWorldBox(ControllerTransform* transform)
-{
-    WorldBox box;
+    Bounds3D box;
     ControllerLayout3D::MarkWorldPositionsDirty(transform);
     ControllerLayout3D::UpdateWorldPositions(transform);
     for(const LEDPosition3D& led : transform->led_positions)
     {
-        const Vector3D& p = led.world_position;
-        if(!box.valid)
-        {
-            box.lo = box.hi = p;
-            box.valid = true;
-            continue;
-        }
-        box.lo = {std::min(box.lo.x, p.x), std::min(box.lo.y, p.y), std::min(box.lo.z, p.z)};
-        box.hi = {std::max(box.hi.x, p.x), std::max(box.hi.y, p.y), std::max(box.hi.z, p.z)};
+        box.Add(led.world_position);
     }
     return box;
 }
@@ -48,7 +33,7 @@ WorldBox LedWorldBox(ControllerTransform* transform)
 /* Keep the layout over the floor (and not under it) after a gizmo move; never re-centres. */
 void KeepOverFloor(ControllerTransform* transform, int grid_x, int grid_z)
 {
-    const WorldBox box = LedWorldBox(transform);
+    const Bounds3D box = LedWorldBox(transform);
     if(!box.valid)
     {
         return;
@@ -272,7 +257,18 @@ void CustomControllerPreviewDialog::RebuildPreviewScene(const std::string& name,
         layer_names   = source_editor->GetLayerNames();
         blockers      = source_editor->GetLightBlockers();
     }
-    const std::vector<float> column_widths_for_scale = column_widths;
+    /* Floor squares follow the layout's own cell spacing, so they line up with the LED cells. */
+    float preview_scale_mm = spacing_x_mm > 0.0f ? spacing_x_mm : grid_scale_mm;
+    if(!column_widths.empty())
+    {
+        float total = 0.0f;
+        for(float w : column_widths)
+        {
+            total += w;
+        }
+        preview_scale_mm = total / static_cast<float>(column_widths.size());
+    }
+    preview_scale_mm = std::max(1.0f, preview_scale_mm);
     virtual_controller = std::make_unique<VirtualController3D>(
         display_name, grid_w, grid_h, grid_d, mappings, spacing_x_mm, spacing_y_mm, spacing_z_mm, blockers,
         std::move(column_widths), std::move(row_heights), std::move(layer_depths), std::move(layer_names),
@@ -291,24 +287,12 @@ void CustomControllerPreviewDialog::RebuildPreviewScene(const std::string& name,
     transform->granularity = -1;
     transform->item_idx = -1;
     transform->display_color = 0x00FFFFFF;
-    /* Floor squares follow the layout's own cell spacing, so they line up with the LED cells. */
-    float preview_scale_mm = spacing_x_mm > 0.0f ? spacing_x_mm : grid_scale_mm;
-    if(!column_widths_for_scale.empty())
-    {
-        float total = 0.0f;
-        for(float w : column_widths_for_scale)
-        {
-            total += w;
-        }
-        preview_scale_mm = total / static_cast<float>(column_widths_for_scale.size());
-    }
-    preview_scale_mm = std::max(1.0f, preview_scale_mm);
     transform->led_positions = virtual_controller->GenerateLEDPositions(preview_scale_mm);
 
     /* Square floor a buffer bigger than the layout on every side; the layout hovers a little. */
     const Vector3D keep_position = transform->transform.position;
     transform->transform.position = {0.0f, 0.0f, 0.0f};
-    const WorldBox box = LedWorldBox(transform.get());
+    const Bounds3D box = LedWorldBox(transform.get());
     const float dx = box.valid ? box.hi.x - box.lo.x : 1.0f;
     const float dy = box.valid ? box.hi.y - box.lo.y : 1.0f;
     const float dz = box.valid ? box.hi.z - box.lo.z : 1.0f;
@@ -359,30 +343,16 @@ void CustomControllerPreviewDialog::ClampTransformToPreviewGrid()
 void CustomControllerPreviewDialog::FrameCameraOnLayout()
 {
     /* Everything in view by default (the floor grid and the layout hovering above it); zoom and
-       pan from there. Fit a sphere around it all into the narrower of the two view angles. */
-    Vector3D lo{0.0f, 0.0f, 0.0f};
-    Vector3D hi{static_cast<float>(preview_grid_x), 0.0f, static_cast<float>(preview_grid_z)};
+       pan from there. */
+    Bounds3D box;
+    box.Add({0.0f, 0.0f, 0.0f});
+    box.Add({static_cast<float>(preview_grid_x), 0.0f, static_cast<float>(preview_grid_z)});
     if(!transforms.empty() && transforms[0])
     {
         for(const LEDPosition3D& led : transforms[0]->led_positions)
         {
-            const Vector3D& p = led.world_position;
-            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            box.Add(led.world_position);
         }
     }
-    const Vector3D target{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
-    const float dx = hi.x - lo.x;
-    const float dy = hi.y - lo.y;
-    const float dz = hi.z - lo.z;
-    const float radius = std::max(1.0f, 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz));
-    const float aspect = (viewport && viewport->height() > 0)
-                             ? static_cast<float>(viewport->width()) / static_cast<float>(viewport->height())
-                             : 1.0f;
-    const float aspect_ok = std::clamp(aspect, 0.75f, 2.5f); /* not laid out yet on first open */
-    const float half_v = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
-    const float half_h = std::atan(std::tan(half_v) * aspect_ok);
-    const float half = std::min(half_v, half_h);
-    const float distance = radius / std::sin(half) * 1.05f;
-    viewport->SetCamera(distance, 45.0f, 28.0f, target.x, target.y, target.z);
+    viewport->FrameBox(box, box.Centre(), 45.0f, 28.0f);
 }

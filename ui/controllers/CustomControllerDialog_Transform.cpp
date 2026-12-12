@@ -13,7 +13,6 @@
 #include <QSpinBox>
 #include <QString>
 #include <QWidget>
-#include <QWindow>
 
 #include <cstdint>
 #include <functional>

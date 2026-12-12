@@ -70,7 +70,6 @@ protected:
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
-    bool eventFilter(QObject* watched, QEvent* event) override;
 
 public:
     void LoadExistingController(const std::string& name,
@@ -218,6 +217,7 @@ private:
     bool IsLightBlockerCell(int x, int y, int layer) const;
     void TransformLightBlockerCells(const std::function<void(int& x, int& y, int& z)>& transform_fn);
     void TrimLightBlockerCells(int max_width, int max_height, int max_depth);
+    size_t LightBlockersOutside(int max_width, int max_height, int max_depth) const;
     void TransformMatrixHoleCells(const std::function<void(int& x, int& y, int& z)>& transform_fn);
     void TrimMatrixHoleCells(int max_width, int max_height, int max_depth);
     void EnsureDialogGridSizeArrays() const;

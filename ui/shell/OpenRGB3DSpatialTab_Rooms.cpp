@@ -7,6 +7,7 @@
 #include "OpenRGB3DSpatialTab.h"
 #include "PluginLog.h"
 #include "PluginSettingsPaths.h"
+#include "SetupWizardDialog.h"
 
 #include <algorithm>
 #include <cctype>
@@ -34,6 +35,17 @@ std::string RoomFileStem(const std::string& name)
     return stem.empty() ? std::string("room") : stem;
 }
 
+/* The room's file, or an empty path when its name can't make a safe file name. */
+filesystem::path RoomFile(OpenRGBPluginAPIInterface* rm, const std::string& name)
+{
+    const std::string leaf = RoomFileStem(name) + ".json";
+    if(!rm || name.empty() || !PluginSettingsPaths::IsSafePathLeaf(leaf))
+    {
+        return filesystem::path();
+    }
+    return PluginSettingsPaths::RoomsDir(rm) / leaf;
+}
+
 bool ReadJsonFile(const filesystem::path& path, nlohmann::json& out)
 {
     try
@@ -56,44 +68,50 @@ bool ReadJsonFile(const filesystem::path& path, nlohmann::json& out)
 
 std::vector<std::string> OpenRGB3DSpatialTab::ListRooms() const
 {
-    std::vector<std::string> names;
-    if(!resource_manager)
+    if(room_names_valid_ || !resource_manager)
     {
-        return names;
+        return room_names_;
     }
+    room_names_.clear();
+    room_names_valid_ = true;
     const filesystem::path dir = PluginSettingsPaths::RoomsDir(resource_manager);
     std::error_code ec;
     if(!filesystem::is_directory(dir, ec))
     {
-        return names;
+        return room_names_;
     }
     for(const filesystem::directory_entry& entry : filesystem::directory_iterator(dir, ec))
     {
-        if(!entry.is_regular_file() || entry.path().extension() != ".json")
-        {
-            continue;
-        }
         nlohmann::json room;
-        if(ReadJsonFile(entry.path(), room) && room.contains("name") && room["name"].is_string()
-           && room.contains("layout") && room["layout"].is_object())
+        if(entry.is_regular_file() && entry.path().extension() == ".json" && ReadJsonFile(entry.path(), room)
+           && room.contains("name") && room["name"].is_string() && room.contains("layout") && room["layout"].is_object())
         {
-            names.push_back(room["name"].get<std::string>());
+            room_names_.push_back(room["name"].get<std::string>());
         }
     }
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    return names;
+    std::sort(room_names_.begin(), room_names_.end());
+    room_names_.erase(std::unique(room_names_.begin(), room_names_.end()), room_names_.end());
+    return room_names_;
+}
+
+bool OpenRGB3DSpatialTab::RoomNameTaken(const std::string& name) const
+{
+    const std::string stem = RoomFileStem(name);
+    for(const std::string& room : ListRooms())
+    {
+        if(RoomFileStem(room) == stem)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool OpenRGB3DSpatialTab::ReadRoom(const std::string& name, nlohmann::json& layout_out) const
 {
-    if(!resource_manager || name.empty())
-    {
-        return false;
-    }
-    const filesystem::path path = PluginSettingsPaths::RoomsDir(resource_manager) / (RoomFileStem(name) + ".json");
+    const filesystem::path path = RoomFile(resource_manager, name);
     nlohmann::json room;
-    if(!ReadJsonFile(path, room) || !room.contains("layout") || !room["layout"].is_object())
+    if(path.empty() || !ReadJsonFile(path, room) || !room.contains("layout") || !room["layout"].is_object())
     {
         return false;
     }
@@ -103,20 +121,16 @@ bool OpenRGB3DSpatialTab::ReadRoom(const std::string& name, nlohmann::json& layo
 
 bool OpenRGB3DSpatialTab::WriteRoom(const std::string& name, const nlohmann::json& layout) const
 {
-    if(!resource_manager || name.empty() || !layout.is_object())
+    const filesystem::path path = RoomFile(resource_manager, name);
+    if(path.empty() || !layout.is_object())
     {
         return false;
     }
-    const filesystem::path dir = PluginSettingsPaths::RoomsDir(resource_manager);
     std::error_code ec;
-    filesystem::create_directories(dir, ec);
-    const std::string stem = RoomFileStem(name);
-    if(!PluginSettingsPaths::IsSafePathLeaf(stem + ".json"))
-    {
-        return false;
-    }
-    const filesystem::path path = dir / (stem + ".json");
-    const filesystem::path temp = dir / (stem + ".json.tmp");
+    filesystem::create_directories(path.parent_path(), ec);
+    filesystem::path temp = path;
+    temp += ".tmp";
+    room_names_valid_ = false;
     try
     {
         nlohmann::json room;
@@ -153,13 +167,22 @@ bool OpenRGB3DSpatialTab::WriteRoom(const std::string& name, const nlohmann::jso
 
 bool OpenRGB3DSpatialTab::DeleteRoom(const std::string& name) const
 {
-    if(!resource_manager || name.empty())
-    {
-        return false;
-    }
+    const filesystem::path path = RoomFile(resource_manager, name);
     std::error_code ec;
-    const bool removed = filesystem::remove(PluginSettingsPaths::RoomsDir(resource_manager) / (RoomFileStem(name) + ".json"), ec);
-    return removed && !ec;
+    room_names_valid_ = false;
+    return !path.empty() && filesystem::remove(path, ec) && !ec;
+}
+
+void OpenRGB3DSpatialTab::DeleteCurrentRoom()
+{
+    if(current_room_.empty())
+    {
+        return;
+    }
+    DeleteRoom(current_room_);
+    current_room_.clear();
+    SetLayoutDirty();
+    emit roomsChanged();
 }
 
 bool OpenRGB3DSpatialTab::SwitchToRoom(const std::string& name)
@@ -183,7 +206,7 @@ bool OpenRGB3DSpatialTab::SwitchToRoom(const std::string& name)
     current_room_ = name;
     /* The profile now points at another room: save the profile to keep that. */
     SetLayoutDirty();
-    NotifyRoomsChanged();
+    emit roomsChanged();
     return true;
 }
 
@@ -195,7 +218,7 @@ bool OpenRGB3DSpatialTab::SaveSceneAsRoom(const std::string& name)
     }
     current_room_ = name;
     SetLayoutDirty();
-    NotifyRoomsChanged();
+    emit roomsChanged();
     return true;
 }
 
@@ -236,9 +259,9 @@ bool OpenRGB3DSpatialTab::CopyRoom(const std::string& source, const std::string&
     };
     if(!(parts & ROOM_COPY_SIZE))
     {
-        layout["room"]["width"] = 3000.0f;
-        layout["room"]["depth"] = 3000.0f;
-        layout["room"]["height"] = 2500.0f;
+        layout["room"]["width"] = kRoomDefaultWidthMm;
+        layout["room"]["depth"] = kRoomDefaultDepthMm;
+        layout["room"]["height"] = kRoomDefaultHeightMm;
     }
 
     struct Linked { const char* list; const char* key; int part; };
@@ -297,12 +320,4 @@ bool OpenRGB3DSpatialTab::CopyRoom(const std::string& source, const std::string&
         return false;
     }
     return SwitchToRoom(name);
-}
-
-void OpenRGB3DSpatialTab::NotifyRoomsChanged()
-{
-    if(on_rooms_changed)
-    {
-        on_rooms_changed();
-    }
 }

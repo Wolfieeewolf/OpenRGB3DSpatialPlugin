@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectPlacementSection.h"
+#include "PluginUiUtils.h"
 #include "PluginSegmented.h"
 #include "PluginTheme.h"
 
@@ -148,8 +149,8 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
             grid->addWidget(caption, i, 0);
             grid->addWidget(slider, i, 1);
             grid->addWidget(spin, i, 2);
-            spin->installEventFilter(this);
-            slider->installEventFilter(this);
+            PluginUiGuardWheel(spin);
+            PluginUiGuardWheel(slider);
             connect(slider, &QSlider::valueChanged, this, [spin](int v) {
                 if(std::lround(spin->value()) != v)
                 {
@@ -183,20 +184,6 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     body()->addWidget(volume_rows_);
     setTool(Move);
     updateSummary();
-}
-
-bool EffectPlacementSection::eventFilter(QObject* watched, QEvent* event)
-{
-    if(event->type() == QEvent::Wheel)
-    {
-        QWidget* w = qobject_cast<QWidget*>(watched);
-        if(w && !w->hasFocus())
-        {
-            event->ignore();
-            return true;   /* let the card scroll instead */
-        }
-    }
-    return PluginCardSection::eventFilter(watched, event);
 }
 
 void EffectPlacementSection::setTool(Tool tool)

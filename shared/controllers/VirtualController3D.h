@@ -88,6 +88,9 @@ public:
         was not made by the wizard or was edited since. Left out of portable presets. */
     const json& GetWizardPath() const { return wizard_path; }
     void SetWizardPath(json path) { wizard_path = std::move(path); }
+    /** Each zone's LEDs run the other way (first LED at the far end); the wizard path's corners
+        follow, so the strip still draws from where it starts. */
+    void ReverseLedOrder();
 
     std::vector<LEDPosition3D> GenerateLEDPositions(float grid_scale_mm = 10.0f);
 

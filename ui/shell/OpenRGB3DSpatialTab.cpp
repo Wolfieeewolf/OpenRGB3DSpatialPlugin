@@ -2141,18 +2141,7 @@ void OpenRGB3DSpatialTab::effectVolumeShapeChanged(int index)
 
 nlohmann::json OpenRGB3DSpatialTab::GetPluginSettings() const
 {
-    if(!resource_manager)
-    {
-        return nlohmann::json::object();
-    }
-    /* OpenRGB returns JSON null when the key is absent. nlohmann::value()/operator[]
-       throw on null, which aborts plugin Load() on first run. */
-    nlohmann::json settings = resource_manager->GetSettings("3DSpatialPlugin");
-    if(!settings.is_object())
-    {
-        return nlohmann::json::object();
-    }
-    return settings;
+    return PluginSettingsPaths::ReadSettings(resource_manager);
 }
 
 void OpenRGB3DSpatialTab::OnProfileAboutToLoad()
@@ -2259,7 +2248,7 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
             /* The profile doesn't name the room yet: saving it makes the link. */
             SetLayoutDirty();
         }
-        NotifyRoomsChanged();
+        emit roomsChanged();
 
         /* After OpenRGB finishes loading: start now, or when devices attach. */
         QTimer::singleShot(0, this, [this]() { TryResumeProfilePlayback(); });
@@ -2300,12 +2289,7 @@ nlohmann::json OpenRGB3DSpatialTab::OnProfileSave()
 
 void OpenRGB3DSpatialTab::SetPluginSettings(const nlohmann::json& settings)
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-    resource_manager->SetSettings("3DSpatialPlugin", settings);
-    resource_manager->SaveSettings();
+    PluginSettingsPaths::WriteSettings(resource_manager, settings);
 }
 
 void OpenRGB3DSpatialTab::PersistRoomGridOverlayToSettings()

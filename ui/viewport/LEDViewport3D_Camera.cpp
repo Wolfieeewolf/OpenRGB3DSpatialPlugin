@@ -332,6 +332,19 @@ void LEDViewport3D::applyViewportClickPick(int gl_win_x, int gl_win_y)
     emit ScenePropSelected(-1);
 }
 
+void LEDViewport3D::FrameBox(const Bounds3D& box, const Vector3D& target, float yaw, float pitch, float margin)
+{
+    const float dx = box.hi.x - box.lo.x;
+    const float dy = box.hi.y - box.lo.y;
+    const float dz = box.hi.z - box.lo.z;
+    const float radius = std::max(1.0f, 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz));
+    const float aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
+    const float aspect_ok = std::clamp(aspect, 0.75f, 2.5f); /* not laid out yet on first open */
+    const float half_v = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
+    const float half_h = std::atan(std::tan(half_v) * aspect_ok);
+    SetCamera(radius / std::sin(std::min(half_v, half_h)) * margin, yaw, pitch, target.x, target.y, target.z);
+}
+
 void LEDViewport3D::ResetCameraToDefault()
 {
     DefaultCamera(camera_distance, camera_yaw, camera_pitch,

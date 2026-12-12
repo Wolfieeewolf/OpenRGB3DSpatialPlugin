@@ -126,6 +126,9 @@ public:
         update();
     }
     void ResetCameraToDefault();
+    /** Camera at yaw/pitch looking at target, backed off until the whole box fits the narrower
+        view angle (margin > 1 leaves room around it). */
+    void FrameBox(const Bounds3D& box, const Vector3D& target, float yaw, float pitch, float margin = 1.05f);
     /** Floor grid line spacing and move-snap step, in mm (Grid spacing). Only the grid changes. */
     void SetGridLineSpacingMM(float mm);
     /** Grid line spacing in grid units. */

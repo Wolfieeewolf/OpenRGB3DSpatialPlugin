@@ -20,6 +20,9 @@ class EffectDoubleSliderRow : public QWidget
 {
     Q_OBJECT
 public:
+    /** Width every slider row's caption gets, so rows on one card line up. */
+    static constexpr int kCaptionWidth = 96;
+
     explicit EffectDoubleSliderRow(QWidget* parent = nullptr);
     ~EffectDoubleSliderRow() override;
 

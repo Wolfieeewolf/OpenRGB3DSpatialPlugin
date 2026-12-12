@@ -120,7 +120,21 @@ public:
     bool ReadRoom(const std::string& name, nlohmann::json& layout_out) const;
     bool WriteRoom(const std::string& name, const nlohmann::json& layout) const;
     bool DeleteRoom(const std::string& name) const;
+    /** True when a saved room would use the same file as name (names that differ only in
+        characters a file name can't hold share one file). */
+    bool RoomNameTaken(const std::string& name) const;
+    /** Index of the custom controller with this name, other than skip_idx (-1: none); -1 if none. */
+    int  FindCustomController(const std::string& name, int skip_idx = -1) const;
+    /** Adds a new custom controller, saves it to its own file, and returns its index. */
+    int  AddNewCustomController(std::unique_ptr<VirtualController3D> controller);
+    bool CustomControllerNameTaken(const std::string& name, int skip_idx = -1) const
+    {
+        return FindCustomController(name, skip_idx) >= 0;
+    }
     const std::string& CurrentRoom() const { return current_room_; }
+    /** Deletes the current room's file; the scene stays, as the profile's own copy. */
+    void DeleteCurrentRoom();
+    bool LayoutDirty() const { return layout_dirty; }
     /** Loads a saved room into the scene and links the current profile to it. */
     bool SwitchToRoom(const std::string& name);
     /** Saves the current scene as a new room and links the current profile to it. */
@@ -141,8 +155,6 @@ public:
     bool CopyRoom(const std::string& source, const std::string& name, int parts);
     /** True when the scene has anything placed (the New room window offers to copy it). */
     bool LayoutHasItems() const;
-    /** Fired when the room list or the current room changes (for the room picker). */
-    std::function<void()> on_rooms_changed;
 
     double EffectiveGridScaleMm() const;
     void SetScenePositionControlsMm(double x_mm, double y_mm, double z_mm);
@@ -177,6 +189,8 @@ protected:
     void hideEvent(QHideEvent* event) override;
 
 signals:
+    /** The room list or the current room changed (for the room picker). */
+    void roomsChanged();
     void GridLayoutChanged();
 
 private slots:
@@ -223,8 +237,8 @@ private slots:
     void OpenSetupWizardForDevice(int ctrl_idx);
     void createCustomControllerClicked();
     void importCustomControllerClicked();
-    /** "My device has no layout": save its info to send in; builds a layout when the device
-        reports its own (native HID LampArray). */
+    /** Find layout: make a device's layout yourself, build it from the layout the device reports
+        (HID LampArray), or save its info to ask for help. */
     void deviceInfoClicked();
     void exportCustomControllerClicked();
     void editCustomControllerClicked();
@@ -710,8 +724,10 @@ private:
     bool layout_dirty = false;
     nlohmann::json cached_profile_layout_;
     std::string current_room_;
-    void NotifyRoomsChanged();
-    bool BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device, QString& summary);
+    mutable std::vector<std::string> room_names_;   /* ListRooms cache; cleared when a room file changes */
+    mutable bool room_names_valid_ = false;
+    /* Builds a custom controller from the layout the device reports; line gets a one-line summary. */
+    bool BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device, QString& line);
     QLabel* profile_unsaved_banner_ = nullptr;
 
     int                       scene_object_edit_tab_index_ = -1;

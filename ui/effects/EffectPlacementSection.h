@@ -48,7 +48,6 @@ signals:
     void toolChanged(int tool);
 
 protected:
-    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void updateSummary();

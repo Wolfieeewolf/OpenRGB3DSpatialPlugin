@@ -14,6 +14,7 @@
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 #include "MatrixWiringOrder.h"
 #include "PluginUiUtils.h"
+#include "PluginSettingsPaths.h"
 #include "VirtualController3D.h"
 
 #include <functional>
@@ -24,7 +25,6 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCheckBox>
-#include <QWheelEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSignalBlocker>
@@ -147,8 +147,7 @@ void CustomControllerDialog::showEvent(QShowEvent* event)
         }
         SetEditable(!start_locked_);
     }
-    /* Wheel over an unfocused spin box or list must not change it (that removed whole layers). */
-    qApp->installEventFilter(this);
+    PluginUiGuardWheelIn(this);
 
     if(color_refresh_timer && !color_refresh_timer->isActive())
     {
@@ -180,24 +179,6 @@ void CustomControllerDialog::ApplyEditorMode(bool advanced)
     {
         layer_tabs->tabBar()->setVisible(advanced);
     }
-}
-
-bool CustomControllerDialog::eventFilter(QObject* watched, QEvent* event)
-{
-    if(event->type() == QEvent::Wheel)
-    {
-        QWidget* widget = qobject_cast<QWidget*>(watched);
-        while(widget && !qobject_cast<QAbstractSpinBox*>(widget) && !qobject_cast<QComboBox*>(widget)
-              && widget != this)
-        {
-            widget = widget->parentWidget();
-        }
-        if(widget && widget != this && isAncestorOf(widget) && !widget->hasFocus())
-        {
-            return true;
-        }
-    }
-    return QDialog::eventFilter(watched, event);
 }
 
 void CustomControllerDialog::SetEditable(bool editable)
@@ -233,7 +214,6 @@ void CustomControllerDialog::SetEditable(bool editable)
 
 void CustomControllerDialog::hideEvent(QHideEvent* event)
 {
-    qApp->removeEventFilter(this);
     if(color_refresh_timer)
     {
         color_refresh_timer->stop();
@@ -291,21 +271,16 @@ void CustomControllerDialog::SetupUI()
         connect(edit_button_, &QPushButton::toggled, this, [this](bool on) { SetEditable(on); });
         title_row->addWidget(edit_button_);
         ui->mainLayout->insertLayout(title_index, title_row);
-        nlohmann::json settings = resource_manager->GetSettings("3DSpatialPlugin");
-        const bool advanced = settings.is_object() && settings.contains("custom_controller_advanced")
+        const nlohmann::json settings = PluginSettingsPaths::ReadSettings(resource_manager);
+        const bool advanced = settings.contains("custom_controller_advanced")
                               && settings["custom_controller_advanced"].is_boolean()
                               && settings["custom_controller_advanced"].get<bool>();
         advanced_check_->setChecked(advanced);
         connect(advanced_check_, &QCheckBox::toggled, this, [this](bool on) {
             ApplyEditorMode(on);
-            nlohmann::json saved = resource_manager->GetSettings("3DSpatialPlugin");
-            if(!saved.is_object())
-            {
-                saved = nlohmann::json::object();
-            }
+            nlohmann::json saved = PluginSettingsPaths::ReadSettings(resource_manager);
             saved["custom_controller_advanced"] = on;
-            resource_manager->SetSettings("3DSpatialPlugin", saved);
-            resource_manager->SaveSettings();
+            PluginSettingsPaths::WriteSettings(resource_manager, saved);
         });
     }
     summary_label = ui->summaryLabel;
@@ -645,10 +620,7 @@ void CustomControllerDialog::dimensionChanged()
                 lost_leds++;
             }
         }
-        const std::unordered_set<uint64_t> saved_blockers = light_blocker_cells_;
-        TrimLightBlockerCells(new_width, new_height, new_depth);
-        const size_t lost_blockers = saved_blockers.size() - light_blocker_cells_.size();
-        light_blocker_cells_ = saved_blockers;
+        const size_t lost_blockers = LightBlockersOutside(new_width, new_height, new_depth);
         if(lost_leds > 0 || lost_blockers > 0)
         {
             const QMessageBox::StandardButton answer = QMessageBox::question(

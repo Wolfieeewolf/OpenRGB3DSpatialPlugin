@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SetupWizardDialog.h"
+#include "DeviceLedSender.h"
 #include "EffectDoubleSliderRow.h"
 #include "PluginCard.h"
 #include "PluginCardSection.h"
@@ -26,7 +27,6 @@
 #include <QPushButton>
 #include <QShowEvent>
 #include <QScrollArea>
-#include <QSpinBox>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSplitter>
@@ -40,6 +40,7 @@
 #include <QValidator>
 #include <QTabBar>
 #include <QStyle>
+#include <QTimer>
 #include <QStyleOption>
 
 namespace
@@ -174,7 +175,7 @@ public:
             row->insertWidget(1, wall_);
         }
         adoptExistingSpin(new LengthSpin(this));
-        SetRoom(3000.0f);
+        SetRoom(kRoomDefaultWidthMm);
         FixValueWidth(spinBox());
     }
 
@@ -235,7 +236,7 @@ QWidget* CaptionRow(const QString& caption, QWidget* field, QWidget* parent)
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(6);
     QLabel* label = new QLabel(caption, row);
-    label->setMinimumWidth(96);
+    label->setMinimumWidth(EffectDoubleSliderRow::kCaptionWidth);
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     h->addWidget(label);
     field->setParent(row);
@@ -310,20 +311,20 @@ std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int l
     return leds;
 }
 
-std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count)
+std::vector<Vector3D> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count)
 {
-    std::vector<SetupWizardPoint> leds;
+    std::vector<Vector3D> leds;
     if(led_count <= 0 || strip.corners.empty())
     {
         return leds;
     }
     const SetupWizardStripCorner& start = strip.corners.front();
-    leds.resize((size_t)led_count, SetupWizardPoint{start.x_mm, start.y_mm, start.z_mm});
+    leds.resize((size_t)led_count, Vector3D{start.x_mm, start.y_mm, start.z_mm});
     const std::vector<int> at = SetupWizardStripCornerLeds(strip, led_count);
     for(size_t k = 0; k + 1 < strip.corners.size(); k++)
     {
-        const SetupWizardPoint a{strip.corners[k].x_mm, strip.corners[k].y_mm, strip.corners[k].z_mm};
-        const SetupWizardPoint b{strip.corners[k + 1].x_mm, strip.corners[k + 1].y_mm, strip.corners[k + 1].z_mm};
+        const Vector3D a{strip.corners[k].x_mm, strip.corners[k].y_mm, strip.corners[k].z_mm};
+        const Vector3D b{strip.corners[k + 1].x_mm, strip.corners[k + 1].y_mm, strip.corners[k + 1].z_mm};
         const int first = at[k];
         const int last = at[k + 1];
         for(int i = first; i <= last; i++)
@@ -422,10 +423,9 @@ public:
         QObject::connect(zone_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
             identify_->setChecked(false);
             light_->setChecked(false);
-            const int i = zone_->currentIndex();
-            if(i >= 0 && i < (int)dialog_->Zones().size())
+            if(const SetupWizardZone* zone = CurrentZone())
             {
-                name_->setText(QString::fromStdString(dialog_->Zones()[i].name));
+                name_->setText(QString::fromStdString(zone->name));
             }
             SetupWizardStrip s = path_->Strip();
             for(SetupWizardStripCorner& c : s.corners)
@@ -485,21 +485,14 @@ private:
         QPushButton* remove = nullptr;
     };
 
-    int Ctrl() const
+    const SetupWizardZone* CurrentZone() const
     {
         const int i = zone_->currentIndex();
-        return (i >= 0 && i < (int)dialog_->Zones().size()) ? dialog_->Zones()[i].ctrl_idx : -1;
+        return (i >= 0 && i < (int)dialog_->Zones().size()) ? &dialog_->Zones()[(size_t)i] : nullptr;
     }
-    int Zone() const
-    {
-        const int i = zone_->currentIndex();
-        return (i >= 0 && i < (int)dialog_->Zones().size()) ? dialog_->Zones()[i].zone_idx : -1;
-    }
-    int LedCount() const
-    {
-        const int i = zone_->currentIndex();
-        return (i >= 0 && i < (int)dialog_->Zones().size()) ? dialog_->Zones()[i].led_count : 0;
-    }
+    int Ctrl() const { return CurrentZone() ? CurrentZone()->ctrl_idx : -1; }
+    int Zone() const { return CurrentZone() ? CurrentZone()->zone_idx : -1; }
+    int LedCount() const { return CurrentZone() ? CurrentZone()->led_count : 0; }
 
     /* A first guess: a metre across the room at desk height, in front of where you sit. */
     std::vector<SetupWizardStripCorner> DefaultCorners() const
@@ -850,6 +843,8 @@ SetupWizardDialog::~SetupWizardDialog()
 void SetupWizardDialog::showEvent(QShowEvent* event)
 {
     QDialog::showEvent(event);
+    /* Scrolling a page must not turn the box under the mouse. */
+    PluginUiGuardWheelIn(this);
     if(view_)
     {
         view_->SetViewportPaintingEnabled(true);
@@ -870,17 +865,13 @@ void SetupWizardDialog::hideEvent(QHideEvent* event)
 void SetupWizardDialog::FrameRoom()
 {
     const float scale = std::max(0.001f, state_.grid_scale_mm);
-    const float w = RoomWidth() / scale;
-    const float d = RoomDepth() / scale;
-    const float h = RoomHeight() / scale;
     framed_size_[0] = RoomWidth();
     framed_size_[1] = RoomDepth();
     framed_size_[2] = RoomHeight();
-    const float radius = 0.5f * std::sqrt(w * w + d * d + h * h);
-    const float half_fov = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
-    const float aspect = (view_->height() > 0) ? (float)view_->width() / (float)view_->height() : 1.0f;
-    const float distance = radius / std::sin(half_fov) / std::min(1.0f, aspect) * 0.95f;
-    view_->SetCamera(distance, 65.0f, 30.0f, w * 0.5f, h * 0.4f, d * 0.5f);
+    Bounds3D room;
+    room.Add({0.0f, 0.0f, 0.0f});
+    room.Add({RoomWidth() / scale, RoomHeight() / scale, RoomDepth() / scale});
+    view_->FrameBox(room, {room.hi.x * 0.5f, room.hi.y * 0.4f, room.hi.z * 0.5f}, 65.0f, 30.0f, 0.95f);
 }
 
 void SetupWizardDialog::done(int result)
@@ -1118,14 +1109,25 @@ std::vector<LEDPosition3D> SetupWizardPartLeds(RGBControllerInterface* controlle
     std::vector<LEDPosition3D> leds;
     for(const LEDPosition3D& led : all_leds)
     {
-        if(part == SetupWizardDevice::ZONE ? (int)led.zone_idx == item
-                                           : (led.zone_idx < controller->GetZoneCount()
-                                              && (int)(controller->GetZoneStartIndex(led.zone_idx) + led.led_idx) == item))
+        unsigned int global = 0;
+        if(part == SetupWizardDevice::ZONE
+               ? (int)led.zone_idx == item
+               : (DeviceLedSender::GlobalLedIndex(controller, led.zone_idx, led.led_idx, &global) && (int)global == item))
         {
             leds.push_back(led);
         }
     }
     return leds;
+}
+
+void SetupWizardDeviceSpacing(const SetupWizardDevice& device, float* sx, float* sy, float* sz)
+{
+    constexpr float kPointMm = 0.01f;
+    const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT;
+    const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
+    *sx = own ? 10.0f : grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f) : kPointMm;
+    *sy = own ? 10.0f : grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f) : kPointMm;
+    *sz = (own || grid) ? 10.0f : kPointMm;
 }
 
 std::string SetupWizardPartName(const SetupWizardDevice& device)
@@ -1146,15 +1148,13 @@ std::string SetupWizardPartName(const SetupWizardDevice& device)
 
 namespace
 {
-/* Global LED range of a zone. */
+/* Global LED range of a zone; empty when there is no such zone. */
 void ZoneLeds(RGBControllerInterface* c, int zone, unsigned int* first, unsigned int* count)
 {
-    *first = 0;
-    *count = 0;
-    if(c && zone >= 0 && zone < (int)c->GetZoneCount())
+    if(!c || zone < 0 || !DeviceLedSender::ZoneRange(c, (unsigned int)zone, first, count))
     {
-        *first = c->GetZoneStartIndex(zone);
-        *count = c->GetZoneLEDsCount(zone);
+        *first = 0;
+        *count = 0;
     }
 }
 }
@@ -1189,11 +1189,10 @@ void SetupWizardDialog::AddDevicePart(size_t index)
 {
     const SetupWizardDevice& device = state_.devices[index];
     RGBControllerInterface* controller = device.controller;
-    int card_idx = -1;
-    for(int c = 0; c < (int)device_cards_.size() && device.ctrl_idx >= 0; c++)
-    {
-        card_idx = device_cards_[c].ctrl_idx == device.ctrl_idx ? c : card_idx;
-    }
+    const auto card_it = std::find_if(device_cards_.begin(), device_cards_.end(), [&device](const DeviceCardUi& c) {
+        return device.ctrl_idx >= 0 && c.ctrl_idx == device.ctrl_idx;
+    });
+    int card_idx = card_it == device_cards_.end() ? -1 : (int)(card_it - device_cards_.begin());
     if(card_idx < 0)
     {
         /* The device's card: its name, Identify for the whole device, Place, then its parts. */
@@ -1343,7 +1342,6 @@ void SetupWizardDialog::AddDevicePart(size_t index)
 
     DeviceUi ui;
     ui.card = card_idx;
-    ui.use = card_ui.use;
     ui.box = new QWidget(card);
     QVBoxLayout* box = new QVBoxLayout(ui.box);
     box->setContentsMargins(0, 0, 0, 0);
@@ -1380,7 +1378,8 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     which_row->addWidget(ui.part_identify);
     which_row->addWidget(ui.remove);
     ui.part_tile->body()->addWidget(CaptionRow(tr("Place"), ui.part, ui.part_tile));
-    ui.part_tile->body()->addWidget(CaptionRow(tr("Which"), which, ui.part_tile));
+    ui.which_row = CaptionRow(tr("Which"), which, ui.part_tile);
+    ui.part_tile->body()->addWidget(ui.which_row);
     ui.part_tile->setVisible(device.custom_idx < 0 && ui.part->count() > 1);
     /* A part already in the scene stays that part; it is only moved and turned. */
     ui.part->setEnabled(!device.placed);
@@ -1532,6 +1531,7 @@ void SetupWizardDialog::AddDevicePart(size_t index)
     {
         row->OnChange(this, changed);
     }
+    PluginUiGuardWheelIn(device_cards_[(size_t)card_idx].card);
 }
 
 void SetupWizardDialog::RefreshDeviceCard(int card_idx)
@@ -1573,7 +1573,7 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
         any_whole = any_whole || part == SetupWizardDevice::WHOLE;
         u.part_tile->setTitle(live.size() > 1 ? tr("Part %1").arg(n + 1) : tr("What to place"));
         /* "Which" (the zone or LED, Identify, Remove) is only for a part. */
-        u.item->parentWidget()->parentWidget()->setVisible(part != SetupWizardDevice::WHOLE);
+        u.which_row->setVisible(part != SetupWizardDevice::WHOLE);
         u.remove->setVisible(n > 0 && !state_.devices[live[n]].placed);
         u.shape_tile->setVisible(state_.devices[live[n]].custom_idx < 0 && part != SetupWizardDevice::ONE_LED);
         /* The whole device can't share the card with other parts; zones and LEDs other parts
@@ -1593,10 +1593,10 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
             bool taken = false;
             if(part == SetupWizardDevice::ZONE)
             {
-                unsigned int first = 0;
+                unsigned int zone_first = 0;
                 unsigned int count = 0;
-                ZoneLeds(c, item, &first, &count);
-                for(unsigned int l = first; l < first + count && !taken; l++)
+                ZoneLeds(c, item, &zone_first, &count);
+                for(unsigned int l = zone_first; l < zone_first + count && !taken; l++)
                 {
                     taken = covered_by_others(live[n], l);
                 }
@@ -1627,11 +1627,11 @@ void SetupWizardDialog::RefreshDeviceCard(int card_idx)
     unsigned int left_leds = 0;
     for(unsigned int z = 0; z < c->GetZoneCount(); z++)
     {
-        unsigned int first = 0;
+        unsigned int zone_first = 0;
         unsigned int count = 0;
-        ZoneLeds(c, (int)z, &first, &count);
+        ZoneLeds(c, (int)z, &zone_first, &count);
         unsigned int open = 0;
-        for(unsigned int l = first; l < first + count; l++)
+        for(unsigned int l = zone_first; l < zone_first + count; l++)
         {
             open += covered_by_others((size_t)-1, l) ? 0 : 1;
         }
@@ -1736,6 +1736,7 @@ void SetupWizardDialog::AddStripEditor(const SetupWizardStrip& strip)
 {
     StripEditor* editor = new StripEditor(this, strip, strips_layout_->parentWidget());
     strips_layout_->addWidget(editor);
+    PluginUiGuardWheelIn(editor);
     strip_editors_.push_back(editor);
     connect(editor->RemoveButton(), &QPushButton::clicked, this, [this, editor]() {
         if(light_owner_ && editor->isAncestorOf(light_owner_))
@@ -1789,10 +1790,19 @@ void SetupWizardDialog::GoTo(int page, bool forward)
 
 void SetupWizardDialog::UpdateSketch()
 {
-    if(!view_)
+    if(!view_ || sketch_pending_)
     {
         return;
     }
+    sketch_pending_ = true;
+    QTimer::singleShot(16, this, [this]() {
+        sketch_pending_ = false;
+        RebuildSketch();
+    });
+}
+
+void SetupWizardDialog::RebuildSketch()
+{
     const SetupWizardState r = Result();
     for(StripEditor* editor : strip_editors_)
     {
@@ -1870,15 +1880,14 @@ void SetupWizardDialog::UpdateSketch()
         {
             continue;
         }
-        const bool grid = device.shape == SetupWizardDevice::GRID && device.matrix_cols > 0;
-        const float sx = grid ? (device.matrix_cols > 1 ? device.width_mm / (device.matrix_cols - 1) : 10.0f) : 0.01f;
-        const float sy = grid ? (device.matrix_rows > 1 ? device.height_mm / (device.matrix_rows - 1) : 10.0f) : 0.01f;
+        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+        SetupWizardDeviceSpacing(device, &sx, &sy, &sz);
         const bool own = device.shape == SetupWizardDevice::OWN_LAYOUT || device.custom_idx >= 0;
         add_item(device.controller,
                  SetupWizardPartLeds(device.controller,
                                      own ? device.layout
                                          : ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-                                               device.controller, 10, 10, sx, sy, grid ? 10.0f : 0.01f, scale),
+                                               device.controller, 10, 10, sx, sy, sz, scale),
                                      device.part, device.item),
                  units(device.x_mm, device.y_mm, device.z_mm), {device.rot_x, device.rot_y, device.rot_z});
     }
@@ -1891,9 +1900,8 @@ void SetupWizardDialog::UpdateSketch()
         }
         const SetupWizardZone& zone = r.zones[strip.zone];
         std::vector<LEDPosition3D> leds;
-        Vector3D lo{0, 0, 0};
-        Vector3D hi{0, 0, 0};
-        const std::vector<SetupWizardPoint> points = SetupWizardStripLeds(strip, zone.led_count);
+        Bounds3D box;
+        const std::vector<Vector3D> points = SetupWizardStripLeds(strip, zone.led_count);
         for(size_t i = 0; i < points.size(); i++)
         {
             LEDPosition3D led{};
@@ -1901,14 +1909,11 @@ void SetupWizardDialog::UpdateSketch()
             led.zone_idx = (unsigned int)zone.zone_idx;
             led.led_idx = (unsigned int)i;
             led.local_position = units(points[i].x, points[i].y, points[i].z);
-            const Vector3D& p = led.local_position;
-            lo = i ? Vector3D{std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)} : p;
-            hi = i ? Vector3D{std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)} : p;
+            box.Add(led.local_position);
             leds.push_back(led);
         }
         /* Local positions are already in the room; the transform sits on their centre. */
-        add_item(zone.controller, std::move(leds),
-                 {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f}, {0.0f, 0.0f, 0.0f});
+        add_item(zone.controller, std::move(leds), box.Centre(), {0.0f, 0.0f, 0.0f});
     }
     view_->SetControllerTransforms(&view_items_);
     view_->update();
@@ -2000,7 +2005,7 @@ SetupWizardState SetupWizardDialog::Result() const
     {
         const DeviceUi& ui = device_ui_[i];
         SetupWizardDevice& device = r.devices[i];
-        device.use = ui.use->isChecked() && !ui.removed && device.in_custom.empty();
+        device.use = device_cards_[(size_t)ui.card].use->isChecked() && !ui.removed && device.in_custom.empty();
         device.part = device.custom_idx >= 0 ? (int)SetupWizardDevice::WHOLE : ui.part->currentData().toInt();
         device.item = device.part == SetupWizardDevice::WHOLE ? 0 : ui.item->currentData().toInt();
         device.shape = device.custom_idx >= 0 ? SetupWizardDevice::OWN_LAYOUT : ui.shape->currentIndex();
@@ -2012,38 +2017,22 @@ SetupWizardState SetupWizardDialog::Result() const
         device.y_mm = ui.up->Position(r.height_mm);
 
         /* Layouts are drawn rows-down (row 0 at local y = 0), face towards local -Z; the plugin
-           turns them Rx * Ry * Rz. Standing: Rz 180 puts row 0 on top, Ry turns it round.
-           Flat: Rx 90 lays it down with row 0 away from you, Rz turns it on the desk. */
-        float yaw = 0.0f;
-        switch(device.facing)
-        {
-        case SetupWizardDevice::FACE_BACK_WALL:  yaw = 0.0f;    break;
-        case SetupWizardDevice::FACE_FRONT_WALL: yaw = 180.0f;  break;
-        case SetupWizardDevice::FACE_LEFT_WALL:  yaw = -90.0f;  break;
-        case SetupWizardDevice::FACE_RIGHT_WALL: yaw = 90.0f;   break;
-        default: break;
-        }
-        if(device.facing == SetupWizardDevice::KEEP_TURN)
-        {
-            /* rot_x / rot_y / rot_z stay as read from the scene. */
-        }
-        else if(device.facing == SetupWizardDevice::FLAT_UP)
-        {
-            device.rot_x = 90.0f;
-            device.rot_y = 0.0f;
-            device.rot_z = 0.0f;
-        }
-        else if(device.facing == SetupWizardDevice::FLAT_DOWN)
-        {
-            device.rot_x = -90.0f;
-            device.rot_y = 0.0f;
-            device.rot_z = 0.0f;
-        }
-        else
-        {
+           turns them Rx * Ry * Rz. Standing: Rz 180 puts row 0 on top, Ry turns it to face a wall.
+           Flat: Rx +-90 lays it face up or face down. Keep: the turn read from the scene stays. */
+        auto stand = [&device](float yaw) {
             device.rot_x = 0.0f;
             device.rot_y = std::remainder(yaw + 180.0f, 360.0f);
             device.rot_z = 180.0f;
+        };
+        switch(device.facing)
+        {
+        case SetupWizardDevice::KEEP_TURN:       break;
+        case SetupWizardDevice::FLAT_UP:         device.rot_x = 90.0f;  device.rot_y = device.rot_z = 0.0f; break;
+        case SetupWizardDevice::FLAT_DOWN:       device.rot_x = -90.0f; device.rot_y = device.rot_z = 0.0f; break;
+        case SetupWizardDevice::FACE_FRONT_WALL: stand(180.0f); break;
+        case SetupWizardDevice::FACE_LEFT_WALL:  stand(-90.0f); break;
+        case SetupWizardDevice::FACE_RIGHT_WALL: stand(90.0f);  break;
+        default:                                 stand(0.0f);   break; /* facing the back wall */
         }
     }
     return r;

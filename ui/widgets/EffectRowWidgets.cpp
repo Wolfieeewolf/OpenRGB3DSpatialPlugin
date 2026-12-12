@@ -398,7 +398,7 @@ void EffectDoubleSliderRow::setCaptionText(const QString& text)
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     const bool show = !text.isEmpty();
     ui->captionLabel->setVisible(show);
-    ui->captionLabel->setMinimumWidth(show ? 96 : 0);
+    ui->captionLabel->setMinimumWidth(show ? EffectDoubleSliderRow::kCaptionWidth : 0);
     ui->captionLabel->setMaximumWidth(show ? QWIDGETSIZE_MAX : 0);
 }
 
@@ -671,7 +671,7 @@ void EffectLabeledComboRow::setCaptionText(const QString& text)
 {
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui->captionLabel->setMinimumWidth(std::max(96, ui->captionLabel->sizeHint().width()));
+    ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
 QString EffectLabeledComboRow::captionText() const
@@ -711,7 +711,7 @@ void EffectLabeledSpinRow::setCaptionText(const QString& text)
 {
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui->captionLabel->setMinimumWidth(std::max(96, ui->captionLabel->sizeHint().width()));
+    ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
 QSpinBox* EffectLabeledSpinRow::spinBox() const

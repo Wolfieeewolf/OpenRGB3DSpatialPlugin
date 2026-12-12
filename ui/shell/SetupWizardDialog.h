@@ -92,6 +92,9 @@ struct SetupWizardDevice
 std::vector<LEDPosition3D> SetupWizardPartLeds(RGBControllerInterface* controller, const std::vector<LEDPosition3D>& all_leds,
                                                int part, int item);
 /* "Left speaker", "LED 3: Logo"; empty for the whole device. */
+/* LED spacing (mm) a device is laid out with: a grid spreads over its measured size, a point
+   puts every LED in one spot, its own layout keeps 10 mm cells. Preview and Finish share it. */
+void SetupWizardDeviceSpacing(const SetupWizardDevice& device, float* sx, float* sy, float* sz);
 std::string SetupWizardPartName(const SetupWizardDevice& device);
 
 /* An OpenRGB zone the wizard can lay out as a strip. */
@@ -124,19 +127,17 @@ struct SetupWizardStrip
     std::vector<SetupWizardStripCorner> corners;
 };
 
-struct SetupWizardPoint
-{
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
-};
-
 /* Straight-line distance between two corners (mm). */
 float SetupWizardStripSpan(const SetupWizardStripCorner& a, const SetupWizardStripCorner& b);
 /* The LED at each corner: first 0, last led_count - 1, the rest as set or spread by length. */
 std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int led_count);
 /* Room position (mm) of each LED of the strip, LED 0 first. */
-std::vector<SetupWizardPoint> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count);
+std::vector<Vector3D> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count);
+
+/* A new room's size until it is measured. */
+constexpr float kRoomDefaultWidthMm = 3000.0f;
+constexpr float kRoomDefaultDepthMm = 3000.0f;
+constexpr float kRoomDefaultHeightMm = 2500.0f;
 
 /* Plugin settings (Setup tab, Wizard settings). */
 constexpr const char* kSetupWizardHowToKey = "setup_wizard_howto"; /* bool, default true */
@@ -155,9 +156,9 @@ struct SetupWizardState
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
     float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
     std::string room_name;
-    float width_mm = 3000.0f;   /* left wall to right wall */
-    float depth_mm = 3000.0f;   /* front wall to back wall */
-    float height_mm = 2500.0f;  /* floor to ceiling */
+    float width_mm = kRoomDefaultWidthMm;   /* left wall to right wall */
+    float depth_mm = kRoomDefaultDepthMm;   /* front wall to back wall */
+    float height_mm = kRoomDefaultHeightMm;  /* floor to ceiling */
     float seat_x_mm = 1500.0f;  /* your head when sitting */
     float seat_y_mm = 1150.0f;
     float seat_z_mm = 900.0f;
@@ -197,6 +198,7 @@ public:
     const std::vector<SetupWizardZone>& Zones() const { return state_.zones; }
     /* A wall-distance row; axis 0 = side to side, 1 = height, 2 = front to back. Its slider spans the room. */
     WallDistanceRow* MakeWallRow(int axis, QWidget* parent);
+    /* Redraw the 3D preview and the strip views; changes within one frame share one rebuild. */
     void UpdateSketch();
 
 protected:
@@ -237,6 +239,8 @@ private:
     std::vector<std::unique_ptr<VirtualReferencePoint3D>> view_points_;
     std::vector<std::unique_ptr<DisplayPlane3D>>          view_planes_;
     float           framed_size_[3] = {0.0f, 0.0f, 0.0f};
+    bool            sketch_pending_ = false;
+    void            RebuildSketch();
 
     QDoubleSpinBox* room_w_ = nullptr;
     QDoubleSpinBox* room_d_ = nullptr;
@@ -267,11 +271,11 @@ private:
         QWidget*           box = nullptr;   /* this part's tiles */
         QComboBox*         part = nullptr;
         QComboBox*         item = nullptr;
+        QWidget*           which_row = nullptr; /* the zone or LED, Identify, Remove */
         class QPushButton* part_identify = nullptr;
         class QPushButton* remove = nullptr;
         class PluginCardSection* part_tile = nullptr;
         class PluginCardSection* shape_tile = nullptr;
-        class QCheckBox*   use = nullptr;
         QComboBox*         shape = nullptr;
         QComboBox*         facing = nullptr;
         QWidget*           grid_size = nullptr;

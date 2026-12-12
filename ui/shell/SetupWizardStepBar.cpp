@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SetupWizardStepBar.h"
+#include "PluginTheme.h"
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -104,10 +105,10 @@ void SetupWizardStepBar::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     const QPalette& pal = palette();
-    const QColor accent = pal.color(QPalette::Highlight);
+    const QColor accent = PluginTheme::Accent(pal);
     const QColor on_accent = pal.color(QPalette::HighlightedText);
     const QColor text = pal.color(QPalette::WindowText);
-    const QColor muted = pal.color(QPalette::PlaceholderText);
+    const QColor muted = PluginTheme::MutedText(pal);
     const QColor idle = pal.color(QPalette::Mid);
     const std::vector<int> steps = Visible();
     const int slot_count = (int)steps.size();
