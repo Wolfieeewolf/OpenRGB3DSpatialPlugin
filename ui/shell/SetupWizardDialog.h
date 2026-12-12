@@ -309,7 +309,10 @@ private:
     {
         class SetupWizardPickRow* row = nullptr;
         class PluginCard* card = nullptr;
+        QWidget*         fold = nullptr;
         bool             on = false;
+        bool             open = false;
+        bool             manual = false;
         QComboBox*       capture = nullptr;
         QDoubleSpinBox*  width = nullptr;
         QDoubleSpinBox*  height = nullptr;
@@ -354,6 +357,9 @@ private:
         class SetupWizardPickRow* row = nullptr;
         class PluginCard*  card = nullptr;   /* the settings */
         bool               on = false;       /* placed in the room */
+        bool               open = false;     /* settings showing under the row */
+        bool               manual = false;   /* opened by hand: only closed by hand */
+        QWidget*           fold = nullptr;   /* holds the settings under the row */
         bool               splittable = false;
         QLabel*            status = nullptr;
         class QPushButton* add = nullptr;
@@ -362,7 +368,6 @@ private:
         std::vector<size_t> uis;
     };
     std::vector<DeviceCardUi> device_cards_;
-    class QVBoxLayout* devices_page_layout_ = nullptr; /* the settings cards */
     class QVBoxLayout* device_rows_ = nullptr;          /* the list */
     QLabel*            device_hint_ = nullptr;
     class PluginCard*  device_list_card_ = nullptr;

@@ -393,13 +393,20 @@ public:
         toggle_ = PluginTheme::MakeToolButton(PluginTheme::Icon::Add, QString(), this);
         toggle_->setEnabled(can_place);
         identify_->setVisible(can_identify);
+        expand_ = new QToolButton(this);
+        expand_->setAutoRaise(true);
+        expand_->setArrowType(Qt::RightArrow);
+        expand_->setToolTip(QObject::tr("Show or hide its settings"));
         h->addWidget(identify_);
         h->addWidget(toggle_);
+        h->addWidget(expand_);
         SetPlaced(false);
     }
 
     QPushButton* Identify() const { return identify_; }
     QToolButton* Toggle() const { return toggle_; }
+    QToolButton* Expand() const { return expand_; }
+    void SetExpanded(bool open) { expand_->setArrowType(open ? Qt::DownArrow : Qt::RightArrow); }
     void SetSubtitle(const QString& subtitle) { more_->setText(subtitle); }
     std::function<void()> on_click;
 
@@ -413,6 +420,7 @@ public:
         placed_ = placed;
         toggle_->setIcon(PluginTheme::MakeIcon(placed ? PluginTheme::Icon::Remove : PluginTheme::Icon::Add, palette()));
         toggle_->setToolTip(placed ? QObject::tr("Take it out of the room") : QObject::tr("Place it in the room"));
+        expand_->setEnabled(placed);
         update();
     }
 
@@ -454,6 +462,7 @@ private:
     QLabel*      more_ = nullptr;
     QPushButton* identify_ = nullptr;
     QToolButton* toggle_ = nullptr;
+    QToolButton* expand_ = nullptr;
     bool picked_ = false;
     bool placed_ = false;
 };
@@ -495,40 +504,6 @@ protected:
 
 private:
     QHBoxLayout* buttons_ = nullptr;
-};
-
-/* A line across the page with a caption in the middle, in the theme's line and muted text colours. */
-class SetupWizardDivider : public QWidget
-{
-public:
-    SetupWizardDivider(const QString& caption, QWidget* parent) : QWidget(parent), caption_(caption)
-    {
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    }
-    QSize sizeHint() const override { return QSize(100, fontMetrics().height() + 16); }
-    QSize minimumSizeHint() const override { return sizeHint(); }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter painter(this);
-        QFont font = painter.font();
-        font.setBold(true);
-        painter.setFont(font);
-        const QFontMetrics metrics(font);
-        const int text_w = metrics.horizontalAdvance(caption_);
-        const int mid = height() / 2;
-        const int gap = 10;
-        const int text_x = (width() - text_w) / 2;
-        painter.setPen(QPen(PluginTheme::Line(palette(), 90, 110), 1.0));
-        painter.drawLine(QPointF(0, mid + 0.5), QPointF(text_x - gap, mid + 0.5));
-        painter.drawLine(QPointF(text_x + text_w + gap, mid + 0.5), QPointF(width(), mid + 0.5));
-        painter.setPen(PluginTheme::MutedText(palette()));
-        painter.drawText(QRect(text_x, 0, text_w, height()), Qt::AlignCenter, caption_);
-    }
-
-private:
-    QString caption_;
 };
 
 class StripEditor : public PluginCard
@@ -1005,11 +980,11 @@ QLabel* Steps(const QStringList& items, QWidget* parent)
 
 /* The Devices and Screens steps: a titled card with a short list that scrolls on its own (so the
    picked one's settings stay just below), then a "Settings" divider. */
+/* A card listing devices or screens; each row's settings open right under it (Fold). */
 struct PickList
 {
     PluginCard*  card = nullptr;
     QVBoxLayout* rows = nullptr;
-    QScrollArea* list = nullptr;
 };
 
 PickList MakePickList(QWidget* page, QVBoxLayout* v, const QString& title)
@@ -1017,33 +992,24 @@ PickList MakePickList(QWidget* page, QVBoxLayout* v, const QString& title)
     PickList made;
     made.card = new PluginCard(page);
     made.card->setTitle(title);
-    QWidget* rows = new QWidget(made.card);
-    made.rows = new QVBoxLayout(rows);
+    made.rows = new QVBoxLayout();
     made.rows->setContentsMargins(0, 0, 0, 0);
     made.rows->setSpacing(4);
-    made.list = new QScrollArea(made.card);
-    made.list->setWidgetResizable(true);
-    made.list->setFrameShape(QFrame::NoFrame);
-    made.list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    made.list->setWidget(rows);
-    made.card->body()->addWidget(made.list);
+    made.card->body()->addLayout(made.rows);
     v->addWidget(made.card);
-    v->addSpacing(6);
-    v->addWidget(new SetupWizardDivider(QObject::tr("Settings"), page));
-    v->addSpacing(2);
     return made;
 }
 
-/* Once the rows are in: about five tall, half a row more when it scrolls, so it shows it does. */
-void FitPickList(const PickList& made, const std::vector<QWidget*>& rows)
+/* Holds a row's settings card under the row, set in a little so it reads as the row's. */
+QWidget* Fold(QWidget* settings, QWidget* parent)
 {
-    made.rows->addStretch(1);
-    int tall = 0;
-    for(size_t i = 0; i < rows.size() && i < 5; i++)
-    {
-        tall += rows[i]->sizeHint().height() + made.rows->spacing();
-    }
-    made.list->setFixedHeight(tall + (rows.size() > 5 ? rows[0]->sizeHint().height() / 2 : 0));
+    QWidget* fold = new QWidget(parent);
+    QVBoxLayout* v = new QVBoxLayout(fold);
+    v->setContentsMargins(18, 0, 0, 8);
+    v->addWidget(settings);
+    settings->show();
+    fold->hide();
+    return fold;
 }
 }
 
@@ -1487,7 +1453,7 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Steps({tr("Press + on each screen you want; click one to see its settings."),
+    v->addWidget(Steps({tr("Press + on each screen you want; its settings open right under it. The arrow opens or closes them."),
                         tr("Screen size: the width and height of the lit area, not the frame."),
                         tr("Find the middle of the screen. Measure from that point, not the edges: to a side wall, "
                            "to the front wall, and down to the floor."),
@@ -1498,8 +1464,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     const PickList list = MakePickList(page, v, tr("Your screens"));
     screen_list_card_ = list.card;
     screen_hint_ = Wrapped(QString(), page);
+    screen_hint_->hide();
     v->addWidget(screen_hint_);
-    std::vector<QWidget*> rows;
     for(const SetupWizardScreen& screen : state_.screens)
     {
         ScreenUi ui;
@@ -1507,21 +1473,37 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         ui.on = screen.use;
         PluginCard* card = new PluginCard(page);
         ui.card = card;
-        card->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Ambilight, palette(), 16));
-        card->setTitle(QString::fromStdString(screen.name));
+        card->setTitle(tr("Settings"));
         ui.row = new SetupWizardPickRow(QString::fromStdString(screen.name),
                                         tr("%1 × %2").arg(SetupWizardLengthText(screen.width_mm),
                                                           SetupWizardLengthText(screen.height_mm)),
                                         true, false, list.rows->parentWidget());
         ui.row->SetPlaced(ui.on);
         list.rows->addWidget(ui.row);
-        rows.push_back(ui.row);
         const int screen_index = (int)screen_ui_.size();
-        ui.row->on_click = [this, screen_index]() { PickScreen(screen_index); };
+        auto by_hand = [this, screen_index]() {
+            ScreenUi& s = screen_ui_[(size_t)screen_index];
+            if(s.on)
+            {
+                s.open = !s.open;
+                s.manual = s.open;
+            }
+            PickScreen(screen_index);
+        };
+        ui.row->on_click = by_hand;
+        connect(ui.row->Expand(), &QToolButton::clicked, this, by_hand);
         connect(ui.row->Toggle(), &QToolButton::clicked, this, [this, screen_index]() {
             ScreenUi& s = screen_ui_[(size_t)screen_index];
             s.on = !s.on;
             s.row->SetPlaced(s.on);
+            if(s.on)
+            {
+                s.open = true;
+            }
+            else if(!s.manual)
+            {
+                s.open = false;
+            }
             UpdateScreenCount();
             PickScreen(screen_index);
             UpdateSketch();
@@ -1643,8 +1625,8 @@ QWidget* SetupWizardDialog::BuildScreensPage()
         connect(width_box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, ends_from_turn);
         depth->OnChange(this, ends_from_turn);
         ends_from_turn();
-        card->hide();
-        v->addWidget(card);
+        ui.fold = Fold(card, list.rows->parentWidget());
+        list.rows->addWidget(ui.fold);
 
         auto changed = [this]() { UpdateSketch(); };
         connect(ui.width, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this]() { UpdateScreenSizes(); });
@@ -1662,10 +1644,10 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     {
         screen_list_card_->hide();
         screen_hint_->setText(tr("No screens found."));
+        screen_hint_->show();
     }
     else
     {
-        FitPickList(list, rows);
         UpdateScreenCount();
         const auto first_on = std::find_if(screen_ui_.begin(), screen_ui_.end(), [](const ScreenUi& s) { return s.on; });
         PickScreen(first_on == screen_ui_.end() ? 0 : (int)(first_on - screen_ui_.begin()));
@@ -1774,9 +1756,9 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         /* The device's card: its name, Identify for the whole device, Place, then its parts. */
         DeviceCardUi made;
         made.ctrl_idx = device.ctrl_idx;
-        PluginCard* card = new PluginCard(devices_page_layout_->parentWidget());
+        PluginCard* card = new PluginCard(device_rows_->parentWidget());
         made.card = card;
-        card->setTitle(QString::fromStdString(device.name));
+        card->setTitle(tr("Settings"));
         QString subtitle = device.custom_idx >= 0 ? tr("Custom controller, %1 LEDs").arg(device.led_count)
                                                   : tr("%1 LEDs").arg(device.led_count);
         if(!device.in_custom.empty())
@@ -1810,8 +1792,6 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         made.parts = new QVBoxLayout();
         made.parts->setContentsMargins(0, 0, 0, 0);
         card->body()->addLayout(made.parts);
-        card->hide();
-        devices_page_layout_->addWidget(card);
 
         made.row = new SetupWizardPickRow(QString::fromStdString(device.name), subtitle, device.in_custom.empty(), true,
                                           device_rows_->parentWidget());
@@ -1819,6 +1799,8 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         made.row->Identify()->setEnabled(device.ctrl_idx >= 0 || device.custom_idx >= 0);
         made.row->SetPlaced(made.on);
         device_rows_->addWidget(made.row);
+        made.fold = Fold(card, device_rows_->parentWidget());
+        device_rows_->addWidget(made.fold);
         device_cards_.push_back(made);
         card_idx = (int)device_cards_.size() - 1;
 
@@ -1847,7 +1829,18 @@ void SetupWizardDialog::AddDevicePart(size_t index)
             }
             LightKeys(identify, on, keys);
         });
-        made.row->on_click = [this, card_idx]() { PickDevice(card_idx); };
+        /* The row or its arrow opens or closes the settings by hand; they then stay as left. */
+        auto by_hand = [this, card_idx]() {
+            DeviceCardUi& c = device_cards_[(size_t)card_idx];
+            if(c.on)
+            {
+                c.open = !c.open;
+                c.manual = c.open;
+            }
+            PickDevice(card_idx);
+        };
+        made.row->on_click = by_hand;
+        connect(made.row->Expand(), &QToolButton::clicked, this, by_hand);
         connect(made.row->Toggle(), &QToolButton::clicked, this, [this, card_idx]() {
             SetDevicePlaced(card_idx, !device_cards_[(size_t)card_idx].on);
         });
@@ -2279,16 +2272,9 @@ void SetupWizardDialog::PickDevice(int card)
     {
         const DeviceCardUi& c = device_cards_[i];
         c.row->SetPicked((int)i == card);
-        c.card->setVisible((int)i == card && c.on);
+        c.fold->setVisible(c.open && c.on);
+        c.row->SetExpanded(c.open && c.on);
     }
-    const DeviceCardUi& picked = device_cards_[(size_t)card];
-    const SetupWizardDevice& device = state_.devices[picked.uis.front()];
-    device_hint_->setVisible(!picked.on);
-    device_hint_->setText(!device.in_custom.empty()
-                              ? tr("All of %1's LEDs are in custom controller %2: place that instead.")
-                                    .arg(QString::fromStdString(device.name), QString::fromStdString(device.in_custom))
-                              : tr("Press + on %1 to place it in the room; its settings show here.")
-                                    .arg(QString::fromStdString(device.name)));
 }
 
 void SetupWizardDialog::PickScreen(int screen)
@@ -2301,17 +2287,15 @@ void SetupWizardDialog::PickScreen(int screen)
     {
         const ScreenUi& s = screen_ui_[i];
         s.row->SetPicked((int)i == screen);
-        s.card->setVisible((int)i == screen && s.on);
+        s.fold->setVisible(s.open && s.on);
+        s.row->SetExpanded(s.open && s.on);
     }
-    const ScreenUi& picked = screen_ui_[(size_t)screen];
-    screen_hint_->setVisible(!picked.on);
-    screen_hint_->setText(tr("Press + on %1 to add it; its settings show here.").arg(QString::fromStdString(picked.name)));
 }
 
 void SetupWizardDialog::UpdateScreenCount()
 {
     const int added = (int)std::count_if(screen_ui_.begin(), screen_ui_.end(), [](const ScreenUi& s) { return s.on; });
-    screen_list_card_->setSubtitle(tr("%1 of %2 added. + adds one, − takes it out; click one to see its settings.")
+    screen_list_card_->setSubtitle(tr("%1 of %2 added. + adds one and opens its settings under it; − takes it out. The arrow opens or closes the settings.")
                                        .arg(added).arg(screen_ui_.size()));
 }
 
@@ -2319,8 +2303,8 @@ void SetupWizardDialog::UpdateDeviceCount()
 {
     const int placed = (int)std::count_if(device_cards_.begin(), device_cards_.end(),
                                           [](const DeviceCardUi& c) { return c.on; });
-    device_list_card_->setSubtitle(tr("%1 of %2 placed. + places one, − takes it out; click one to see its settings. "
-                                      "Identify lights just that one, so you know which it is.")
+    device_list_card_->setSubtitle(tr("%1 of %2 placed. + places one and opens its settings under it; − takes it "
+                                      "out. The arrow opens or closes the settings. Identify lights just that one.")
                                        .arg(placed).arg(device_cards_.size()));
 }
 
@@ -2335,6 +2319,15 @@ void SetupWizardDialog::SetDevicePlaced(int card, bool on)
     }
     c.on = on;
     c.row->SetPlaced(on);
+    /* + opens its settings under it; − closes them, unless they were opened by hand. */
+    if(on)
+    {
+        c.open = true;
+    }
+    else if(!c.manual)
+    {
+        c.open = false;
+    }
     UpdateDeviceCount();
     PickDevice(card);
     RefreshDeviceCard(card);
@@ -2349,7 +2342,7 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
     v->addWidget(Steps({tr("Press Identify on a card below: just that device lights up, so you know which it is."),
-                        tr("Press + to place it; its settings show below."),
+                        tr("Press + to place it; its settings open right under it. The arrow opens or closes them."),
                         tr("Find the middle of the device. Measure from that point, not its edges: to a side wall (X), "
                            "the floor (Y) and the front wall (Z). Then pick which way it faces."),
                         tr("One device in two places, like speakers? Set Put in the room to Just one zone, then "
@@ -2362,10 +2355,8 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     device_list_card_ = list.card;
     device_rows_ = list.rows;
     device_hint_ = Wrapped(QString(), page);
+    device_hint_->hide();
     v->addWidget(device_hint_);
-    devices_page_layout_ = new QVBoxLayout();
-    devices_page_layout_->setContentsMargins(0, 0, 0, 0);
-    v->addLayout(devices_page_layout_);
     for(size_t i = 0; i < state_.devices.size(); i++)
     {
         AddDevicePart(i);
@@ -2379,15 +2370,10 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     {
         device_list_card_->hide();
         device_hint_->setText(tr("OpenRGB has no devices right now."));
+        device_hint_->show();
     }
     else
     {
-        std::vector<QWidget*> rows;
-        for(const DeviceCardUi& c : device_cards_)
-        {
-            rows.push_back(c.row);
-        }
-        FitPickList(list, rows);
         const auto first_on = std::find_if(device_cards_.begin(), device_cards_.end(),
                                            [](const DeviceCardUi& c) { return c.on; });
         PickDevice(first_on == device_cards_.end() ? 0 : (int)(first_on - device_cards_.begin()));
@@ -2833,6 +2819,9 @@ void SetupWizardDialog::FixItem(int item)
     else if(source.device >= 0 && source.device < (int)device_ui_.size())
     {
         const DeviceUi& ui = device_ui_[(size_t)source.device];
+        DeviceCardUi& c = device_cards_[(size_t)ui.card];
+        c.open = true;
+        c.manual = true;
         PickDevice(ui.card);
         target = device_cards_[(size_t)ui.card].card;
     }

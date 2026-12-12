@@ -474,6 +474,10 @@ Props are saved by size, so a contributed mesh can replace a fill-in prop in pla
      the two distances to set the screen to match.
    - Strip grid (2026-12-12): each wall has its own colour (edge stripe, label, view tab dot) and
      its axis and value (left wall · X = 0); Snap to grid (on by default) puts points on the grid.
+   - Settings under the row (2026-12-12): on the Devices and Screens steps each row's settings
+     open right under it instead of below the whole list. + opens them, − closes them unless the
+     user opened them by hand; the arrow at the end of the row (or clicking the row) opens or
+     closes them by hand and they stay that way. The list no longer scrolls on its own.
    - Back to Finish (2026-12-12): Edit on the Finish page sets Next to Back to Finish, like Fix it
      and Back to Test.
    - Limits note (2026-12-12): the welcome, the Devices bullets, the Strips tick box tooltip and
