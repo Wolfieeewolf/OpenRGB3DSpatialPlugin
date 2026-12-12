@@ -2,7 +2,7 @@
 
 Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer** and **amBX** (`ambxrt.dll`, Win32) are live; Logitech / iCUE are stub lanes.
 
-**amBX:** end users must **not** need Philips hardware or the amBX driver/engine install. Prefer our fake `ambxrt` or a game inject/hook that pretends the runtime is present. Lights use Philips’ **3×3×3 cube** (compass × Top/Mid/Bot) on the wire as a **9×3** Keyboard DeviceGrid.
+**amBX:** end users must **not** need Philips hardware or the amBX driver/engine install. Prefer our fake `ambxrt` or a game inject/hook that pretends the runtime is present. Lights use Philips’ **3×3×3 cube** (compass × Top/Mid/Bot) on the wire as a **9×3** Keyboard DeviceGrid. Pre-authored amBX events/movies (the `<ambx>` markup) are played in-process by the portable player in `tools/game_wrappers/ambx/player/` and go out on the same grid.
 
 Vendor code is isolated under `tools/game_wrappers/<vendor>/` so changing one SDK cannot break another. Only the shared wire (`common/`) and the plugin capture effect are cross-vendor.
 

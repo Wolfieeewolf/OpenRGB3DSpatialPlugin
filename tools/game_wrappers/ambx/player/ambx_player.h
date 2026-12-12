@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+/*
+ * amBX markup player — plays pre-authored amBX experience files (the XML-like
+ * "<ambx>" language games send to the amBX engine) without any Philips software.
+ *
+ * Portable C++17: no Windows, no Qt. Used by the ambxrt shim (IamBX_Event /
+ * IamBX_Movie) and by the command-line test player; a future replacement of the
+ * amBX COM server can feed it the same text.
+ *
+ * Model (inferred from shipped game files — the SDK never documented it):
+ *   <media>      a library: <asset> (light RGB 0-100 / fan 0-100 / rumble
+ *                "waveform intensity speed loop") and <effect> (amBX_fade +
+ *                <parameter> time), each bound to one or more <state> labels.
+ *   <experience> named, with <level> (low/normal/high/urgent) and <exclusive>;
+ *                holds <fragment>s of <object>s. Re-sending an experience name
+ *                merges fragments (a fragment of the same name is replaced).
+ *   <object>     <state> labels, <location> compass list, <start_time> /
+ *                <end_time> | <duration> relative to when the document arrived
+ *                ("now", "+hh:mm:ss.cc", "forever"), <importance>, <when>
+ *                windows on local time, <repeat><count>N<gap>…, <at_end><retract>.
+ *   <retract>    removes experiences / media, or one fragment of them.
+ *
+ * Output is amBX's 3x3 compass (N at the top, row-major NW N NE / W C E /
+ * SW S SE). The markup has no heights, so callers spread it over all heights.
+ */
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace AmbxPlayer
+{
+
+constexpr int kCompassCells = 9;
+
+/** Compass cell index (row-major, row 0 = North). */
+enum Cell : int
+{
+    NW = 0, N = 1, NE = 2,
+    W = 3, C = 4, E = 5,
+    SW = 6, S = 7, SE = 8,
+};
+
+struct Rgb
+{
+    float r = 0.f;
+    float g = 0.f;
+    float b = 0.f;
+};
+
+struct Rumble
+{
+    std::string waveform; /* e.g. amBX_explosion, amBX_road */
+    float intensity = 0.f; /* 0..1 */
+    float speed = 1.f;
+};
+
+/** One rendered moment. `*_set` is false where nothing in the scene drives that cell. */
+struct Frame
+{
+    Rgb light[kCompassCells];
+    bool light_set[kCompassCells] = {};
+    int light_rank[kCompassCells] = {}; /* higher wins when frames are merged */
+
+    float fan[kCompassCells] = {};
+    bool fan_set[kCompassCells] = {};
+
+    Rumble rumble[kCompassCells];
+    bool rumble_set[kCompassCells] = {};
+
+    void Clear();
+};
+
+/** Overlay `top` onto `base` cell by cell where `top` is set and ranks at least as high. */
+void MergeFrame(Frame& base, const Frame& top);
+
+/** Rank used for direct IamBX_Light colours (normal level, medium importance). */
+int DirectLightRank();
+
+struct SubmitResult
+{
+    bool ok = false;
+    std::string error;
+    std::vector<std::string> experiences; /* names created or extended */
+    std::vector<std::string> media;       /* names created or extended */
+    int objects = 0;
+    int states = 0;
+    int retracts = 0;
+};
+
+class Player
+{
+public:
+    Player();
+    ~Player();
+    Player(const Player&) = delete;
+    Player& operator=(const Player&) = delete;
+
+    /** Apply one markup document at scene time `now` (seconds). */
+    SubmitResult Submit(const char* text, std::size_t len, double now);
+
+    /** Remove these experiences / media (what an IamBX_Event::stop needs). */
+    void Retract(const std::vector<std::string>& experiences,
+                 const std::vector<std::string>& media);
+
+    /** Render the scene at `now` (seconds, never decreasing except after Seek). */
+    void Render(double now, Frame& out);
+
+    /** Drop everything, including media. */
+    void Clear();
+
+    /** Media lookups fall back to `other` (e.g. movies using event preload media). */
+    void SetFallbackMedia(const Player* other);
+
+    bool Empty() const;
+    std::size_t ActiveObjectCount() const;
+
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> impl_;
+};
+
+/** True when `data` looks like amBX markup text (vs the SDK's binary .amBX_bn). */
+bool LooksLikeMarkup(const void* data, std::size_t len);
+
+} // namespace AmbxPlayer
