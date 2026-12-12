@@ -350,6 +350,8 @@ private:
     class QVBoxLayout* devices_page_layout_ = nullptr; /* the settings cards */
     class QVBoxLayout* device_rows_ = nullptr;          /* the list */
     QLabel*            device_hint_ = nullptr;
+    class PluginCard*  device_list_card_ = nullptr;
+    void UpdateDeviceCount();
     int                picked_card_ = -1;
     void PickDevice(int card);
     void SetDevicePlaced(int card, bool on);

@@ -1296,7 +1296,7 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        const QColor base = PluginTheme::CardFill(palette());
+        const QColor base = PluginTheme::TileFill(palette());
         painter.setPen(Qt::NoPen);
         painter.setBrush(base);
         painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
@@ -1385,7 +1385,7 @@ void SetupWizardDialog::AddDevicePart(size_t index)
         made.ctrl_idx = device.ctrl_idx;
         PluginCard* card = new PluginCard(devices_page_layout_->parentWidget());
         made.card = card;
-        card->setTitle(QString::fromStdString(device.name));
+        card->setTitle(tr("Settings for %1").arg(QString::fromStdString(device.name)));
         QString subtitle = device.custom_idx >= 0 ? tr("Custom controller, %1 LEDs").arg(device.led_count)
                                                   : tr("%1 LEDs").arg(device.led_count);
         if(!device.in_custom.empty())
@@ -1894,6 +1894,15 @@ void SetupWizardDialog::PickDevice(int card)
                                     .arg(QString::fromStdString(device.name)));
 }
 
+void SetupWizardDialog::UpdateDeviceCount()
+{
+    const int placed = (int)std::count_if(device_cards_.begin(), device_cards_.end(),
+                                          [](const DeviceCardUi& c) { return c.on; });
+    device_list_card_->setSubtitle(tr("%1 of %2 placed. + places one, − takes it out; click one to see its settings. "
+                                      "Identify lights just that one, so you know which it is.")
+                                       .arg(placed).arg(device_cards_.size()));
+}
+
 void SetupWizardDialog::SetDevicePlaced(int card, bool on)
 {
     DeviceCardUi& c = device_cards_[(size_t)card];
@@ -1905,6 +1914,7 @@ void SetupWizardDialog::SetDevicePlaced(int card, bool on)
     }
     c.on = on;
     c.row->SetPlaced(on);
+    UpdateDeviceCount();
     PickDevice(card);
     RefreshDeviceCard(card);
     UpdateSketch();
@@ -1917,20 +1927,23 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     scroll->setFrameShape(QFrame::NoFrame);
     QWidget* page = new QWidget(scroll);
     QVBoxLayout* v = new QVBoxLayout(page);
-    v->addWidget(Wrapped(tr("Press + on each device you want in the room, then measure to its middle. Click a device "
-                            "to see its settings; Identify lights just that one, so you know which it is. A device in "
-                            "separate pieces, like speakers, can be placed a zone at a time. LED strips are drawn on "
-                            "the next page."), page));
-    /* The list scrolls on its own, so the picked device's settings stay just below it. */
-    QWidget* rows = new QWidget(page);
+    v->addWidget(Wrapped(tr("Place each device you want in the room, then measure to its middle. A device in separate "
+                            "pieces, like speakers, can be placed a zone at a time. LED strips are drawn on the next page."),
+                         page));
+    /* The list scrolls on its own inside its card, so the picked device's settings stay just below. */
+    device_list_card_ = new PluginCard(page);
+    device_list_card_->setTitle(tr("Your devices"));
+    QWidget* rows = new QWidget(device_list_card_);
     device_rows_ = new QVBoxLayout(rows);
     device_rows_->setContentsMargins(0, 0, 0, 0);
     device_rows_->setSpacing(4);
-    QScrollArea* list = new QScrollArea(page);
+    QScrollArea* list = new QScrollArea(device_list_card_);
     list->setWidgetResizable(true);
     list->setFrameShape(QFrame::NoFrame);
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    v->addWidget(list);
+    device_list_card_->body()->addWidget(list);
+    v->addWidget(device_list_card_);
+    v->addSpacing(8);
     device_hint_ = Wrapped(QString(), page);
     v->addWidget(device_hint_);
     devices_page_layout_ = new QVBoxLayout();
@@ -1946,9 +1959,10 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     {
         RefreshDeviceCard(c);
     }
+    UpdateDeviceCount();
     if(state_.devices.empty())
     {
-        list->hide();
+        device_list_card_->hide();
         device_hint_->setText(tr("OpenRGB has no devices right now."));
     }
     else
