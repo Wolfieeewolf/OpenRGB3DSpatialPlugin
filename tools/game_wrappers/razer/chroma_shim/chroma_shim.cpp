@@ -15,6 +15,7 @@
 #endif
 
 #include "../../common/gw_udp_emit.h"
+#include "../../common/gw_sdk_client.h"
 #include "../../common/gw_capture_log.h"
 
 #include <cstdint>
@@ -588,11 +589,11 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
     }
     else if(reason == DLL_PROCESS_DETACH)
     {
-        GwUdp::FlushDevices(Source());
         {
             std::lock_guard<std::mutex> lock(g_fx_mutex);
             g_effects.clear();
         }
+        GwUdp::PushEndSession(Source());
         GwCapture::LogApi("DllMain", "DETACH");
         GwCapture::EndSession();
     }
@@ -617,13 +618,14 @@ extern "C" __declspec(dllexport) RZRESULT InitSDK(ChromaSDK::APPINFOTYPE* info)
 
 extern "C" __declspec(dllexport) RZRESULT UnInit()
 {
-    GwUdp::FlushDevices(Source());
-    GwUdp::ClearDevices();
     {
         std::lock_guard<std::mutex> lock(g_fx_mutex);
         g_effects.clear();
     }
     g_initialized = false;
+    /* Blocking clear while the game is still alive (DETACH uses async only). */
+    GwUdp::ClearDevices();
+    GwSdk::EndSession(Source());
     GwCapture::LogApi("UnInit", "");
     GwCapture::EndSession(); /* some titles UnInit without process exit */
     return RZRESULT_SUCCESS;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Game-wrapper UDP frames → GameLightingBridge (127.0.0.1:9877).
+// Game-wrapper GW01 frames → GameLightingBridge (OpenRGB SDK pkt 12).
 // Keep tools/game_wrappers/common/gw_udp_emit.* (shared by every vendor shim) in sync with this layout.
 
 #ifndef GAMELIGHTINGFORMAT_H
@@ -11,12 +11,12 @@
 namespace GameLightingFormat
 {
 
-inline constexpr std::uint16_t kListenPort = 9877;
 inline constexpr char kMagic[4] = {'G', 'W', '0', '1'};
 
 enum class FrameType : std::uint8_t
 {
     DeviceGrid = 2, /**< RGB888 matrix; value 2 is on-wire stable */
+    AmbxAux = 3,    /**< amBX fan/rumble: 1×9 RGB=(fan,rumble,speed)×255, then 9×u8 waveform ids */
 };
 
 enum class DeviceId : std::uint8_t

@@ -5,6 +5,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <share.h>
 #endif
 
 #include "gw_capture_log.h"
@@ -300,7 +301,14 @@ void BeginSession()
     std::snprintf(g_path, MAX_PATH, "%sopenrgb_gw_capture_%s_%lu.log", temp, g_exe, (unsigned long)g_pid);
     std::snprintf(g_latest, MAX_PATH, "%sopenrgb_gw_capture_latest.log", temp);
 
-    if(fopen_s(&g_file, g_path, "w") != 0 || !g_file)
+#ifdef _WIN32
+    /* Allow other tools to read the live capture log (HH diagnose). */
+    g_file = _fsopen(g_path, "w", _SH_DENYWR);
+#else
+    if(fopen_s(&g_file, g_path, "w") != 0)
+        g_file = nullptr;
+#endif
+    if(!g_file)
     {
         g_file = nullptr;
         return;

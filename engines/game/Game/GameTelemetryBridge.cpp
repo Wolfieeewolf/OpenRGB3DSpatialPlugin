@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -7,11 +7,9 @@
 #endif
 
 #include "GameTelemetryBridge.h"
-#include "RoomSampleFrameShmReader.h"
 #include "RoomSampleFrameDecoder.h"
 #include "RoomSampleConfigPublisher.h"
 #include "RoomSampleFrameProtocol.h"
-#include "WinsockLifetime.h"
 #include "PluginLog.h"
 #include <vector>
 #include <chrono>
@@ -21,26 +19,6 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
-
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#pragma comment(lib, "ws2_32.lib")
-typedef int socklen_t;
-#else
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <errno.h>
-#endif
-
-namespace
-{
-static const unsigned short kGameUdpPort = 9876;
-
-std::atomic<std::uint64_t> g_telemetry_data_revision{0};
-std::atomic<bool> g_bridge_wanted{false};
 
 static unsigned long long NowMs()
 {
@@ -128,177 +106,47 @@ static void ApplyHealthStateEvent(GameTelemetryBridge::TelemetrySnapshot& teleme
 }
 
 
-static void CloseSocketFd(int& fd)
-{
-    if(fd < 0)
-    {
-        return;
-    }
-#ifdef _WIN32
-    closesocket((SOCKET)fd);
-#else
-    close(fd);
-#endif
-    fd = -1;
-}
-}
-
 std::mutex GameTelemetryBridge::stats_mutex;
 GameTelemetryBridge::Stats GameTelemetryBridge::stats;
 GameTelemetryBridge::TelemetrySnapshot GameTelemetryBridge::telemetry;
 
-static RoomSampleFrameShmReader g_room_sample_shm_reader;
+static std::atomic<bool> g_bridge_wanted{false};
+static std::atomic<std::uint64_t> g_room_frames{0};
+static std::atomic<std::uint64_t> g_led_frames{0};
+static std::atomic<long long> g_room_delay_ms{-1};
+static std::atomic<unsigned long long> g_room_last_ms{0};
+static std::atomic<double> g_led_frame_ms{0.0};
+static std::atomic<int> g_game_fps{0};
+static std::atomic<int> g_six_views_ps{0};
+static std::atomic<int> g_six_view_ms_x100{0};
+static std::atomic<int> g_six_read_kbps{0};
 
-GameTelemetryBridge::GameTelemetryBridge()
+void GameTelemetryBridge::NoteLedFrameOutput(double frame_ms)
 {
-    udp_running = false;
-    udp_socket_fd = -1;
+    g_led_frames.fetch_add(1, std::memory_order_relaxed);
+    if(frame_ms > 0.0)
+    {
+        /* Smoothed: about the last 20 updates. */
+        const double prev = g_led_frame_ms.load(std::memory_order_relaxed);
+        g_led_frame_ms.store(prev <= 0.0 ? frame_ms : prev * 0.95 + frame_ms * 0.05, std::memory_order_relaxed);
+    }
 }
 
-GameTelemetryBridge::~GameTelemetryBridge()
+GameTelemetryBridge::LiveRates GameTelemetryBridge::GetLiveRates()
 {
-    StopUdpListener();
+    LiveRates r;
+    r.room_frames = g_room_frames.load(std::memory_order_relaxed);
+    r.led_frames = g_led_frames.load(std::memory_order_relaxed);
+    r.room_delay_ms = g_room_delay_ms.load(std::memory_order_relaxed);
+    r.room_last_ms = g_room_last_ms.load(std::memory_order_relaxed);
+    r.led_frame_ms = g_led_frame_ms.load(std::memory_order_relaxed);
+    r.game_fps = g_game_fps.load(std::memory_order_relaxed);
+    r.six_views_per_sec = g_six_views_ps.load(std::memory_order_relaxed);
+    r.six_view_ms = g_six_view_ms_x100.load(std::memory_order_relaxed) / 100.0;
+    r.six_read_kbps = g_six_read_kbps.load(std::memory_order_relaxed);
+    return r;
 }
 
-bool GameTelemetryBridge::Register(OpenRGBPluginAPIInterface* rm)
-{
-    (void)rm;
-    StartUdpListener();
-    g_room_sample_shm_reader.Start();
-    return true;
-}
-
-void GameTelemetryBridge::Unregister(OpenRGBPluginAPIInterface* rm)
-{
-    (void)rm;
-    g_room_sample_shm_reader.Stop();
-    StopUdpListener();
-}
-
-void GameTelemetryBridge::StartUdpListener()
-{
-    if(udp_running)
-    {
-        return;
-    }
-
-    if(!WinsockLifetime::Acquire())
-    {
-        LOG_ERROR("[3DSpatial] game telemetry UDP: WinSock init failed");
-        return;
-    }
-
-    int fd = (int)socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if(fd < 0)
-    {
-#ifdef _WIN32
-        LOG_ERROR("[3DSpatial] game telemetry UDP: socket() failed (WSA error %d)", (int)WSAGetLastError());
-#else
-        LOG_ERROR("[3DSpatial] game telemetry UDP: socket() failed (errno %d)", errno);
-#endif
-        WinsockLifetime::Release();
-        return;
-    }
-
-    int reuse = 1;
-    if(setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&reuse, (socklen_t)sizeof(reuse)) != 0)
-    {
-        LOG_ERROR("[3DSpatial] game telemetry UDP: setsockopt(SO_REUSEADDR) failed");
-    }
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(kGameUdpPort);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-    if(bind(fd,
-            reinterpret_cast<sockaddr*>(&addr),
-            static_cast<socklen_t>(sizeof(addr))) != 0)
-    {
-#ifdef _WIN32
-        LOG_ERROR("[3DSpatial] game telemetry UDP: bind failed on 127.0.0.1:%u (WSA error %d, port busy or blocked?)",
-                  (unsigned int)kGameUdpPort,
-                  (int)WSAGetLastError());
-#else
-        LOG_ERROR("[3DSpatial] game telemetry UDP: bind failed on 127.0.0.1:%u (errno %d, port busy?)",
-                  (unsigned int)kGameUdpPort,
-                  errno);
-#endif
-        CloseSocketFd(fd);
-        WinsockLifetime::Release();
-        return;
-    }
-
-    udp_socket_fd = fd;
-    udp_running = true;
-    udp_thread = std::thread(&GameTelemetryBridge::UdpListenLoop, this);
-    LOG_INFO("[3DSpatial] game telemetry UDP listening on 127.0.0.1:%u", (unsigned int)kGameUdpPort);
-}
-
-void GameTelemetryBridge::StopUdpListener()
-{
-    if(!udp_running)
-    {
-        return;
-    }
-
-    udp_running = false;
-    CloseSocketFd(udp_socket_fd);
-
-    if(udp_thread.joinable())
-    {
-        udp_thread.join();
-    }
-
-    WinsockLifetime::Release();
-}
-
-void GameTelemetryBridge::UdpListenLoop()
-{
-    std::vector<char> buf(65507);
-    while(udp_running)
-    {
-        if(udp_socket_fd < 0)
-        {
-            break;
-        }
-
-        sockaddr_in src_addr;
-        socklen_t src_len = (socklen_t)sizeof(src_addr);
-        int n = static_cast<int>(
-            recvfrom(udp_socket_fd,
-                     buf.data(),
-                     static_cast<int>(buf.size()),
-                     0,
-                     reinterpret_cast<sockaddr*>(&src_addr),
-                     &src_len));
-        if(n <= 0)
-        {
-            if(!udp_running)
-            {
-                break;
-            }
-            continue;
-        }
-
-        std::string source;
-        std::string type;
-        bool valid = ProcessIncomingJson(buf.data(), (size_t)n, source, type);
-
-        std::lock_guard<std::mutex> guard(stats_mutex);
-        stats.packets_total++;
-        if(valid)
-        {
-            stats.packets_valid++;
-            stats.last_source = source;
-            stats.last_type = type;
-        }
-        else
-        {
-            stats.packets_error++;
-        }
-    }
-}
 
 void GameTelemetryBridge::SetWanted(bool wanted)
 {
@@ -346,6 +194,8 @@ unsigned char* GameTelemetryBridge::HandleSdkCommand(unsigned int pkt_id, const 
             return nullptr;
         case RoomSampleFrameProtocol::kSdkGetRoomConfig:
         {
+            /* Request: uint32 config id the mod has (0 = none). Reply: uint32 status, then the
+               config (ConfigHeader + LED texel indices) when it changed. */
             std::uint32_t known_id = 0;
             if(data && in_size >= sizeof(known_id))
             {
@@ -396,8 +246,6 @@ bool GameTelemetryBridge::ProcessIncomingJson(const char* data, size_t size, std
                 out_type = msg["type"].get<std::string>();
                 out_source = msg["source"].get<std::string>();
 
-                bool apply_room_sample_shm = false;
-
                 {
                 std::lock_guard<std::mutex> guard(stats_mutex);
                 telemetry.last_source = out_source;
@@ -420,16 +268,6 @@ bool GameTelemetryBridge::ProcessIncomingJson(const char* data, size_t size, std
                 {
                     ApplyHealthStateEvent(telemetry, msg);
                 }
-                else if(out_type == "room_sample_shm_notify")
-                {
-                    apply_room_sample_shm = true;
-                }
-                g_telemetry_data_revision.fetch_add(1, std::memory_order_relaxed);
-                }
-
-                if(apply_room_sample_shm)
-                {
-                    RoomSampleFrameShmReader::TryApplyLatest();
                 }
                 return true;
             }
@@ -455,25 +293,16 @@ GameTelemetryBridge::TelemetrySnapshot GameTelemetryBridge::GetTelemetrySnapshot
     return telemetry;
 }
 
-std::uint64_t GameTelemetryBridge::TelemetryDataRevision()
-{
-    return g_telemetry_data_revision.load(std::memory_order_relaxed);
-}
-
-void GameTelemetryBridge::NotifyTelemetryDataUpdated()
-{
-    g_telemetry_data_revision.fetch_add(1, std::memory_order_relaxed);
-}
-
-void GameTelemetryBridge::ApplyRoomSampleShmFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
-                                                  std::vector<unsigned char> rgba)
+void GameTelemetryBridge::ApplyRoomSampleFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
+                                               std::vector<std::uint32_t> flats,
+                                               std::vector<unsigned char> rgba)
 {
     RoomSampleFrameProtocol::ConfigHeader cfg{};
     if(!RoomSampleConfigPublisher::GetLastPublishedConfig(cfg))
     {
         return;
     }
-    // Accept frames while the mod catches up after a settings toggle (sky/UV/face).
+    // Accept frames while the mod catches up after a settings change.
     // Only reject when the cubemap dimensions disagree — config_id churn used to black out LEDs.
     if(hdr.size_x != cfg.size_x || hdr.size_y != cfg.size_y || hdr.size_z != cfg.size_z)
     {
@@ -481,35 +310,45 @@ void GameTelemetryBridge::ApplyRoomSampleShmFrame(const RoomSampleFrameProtocol:
     }
     std::size_t expect_bytes = 0;
     if(!RoomSampleFrameProtocol::TryComputeRgbaBytes(hdr.size_x, hdr.size_y, hdr.size_z, expect_bytes)
-       || rgba.size() != expect_bytes)
+       || rgba.size() != flats.size() * 4u)
     {
         return;
     }
 
+    {
+        /* The mod stamps frames with the wall clock (same computer): how long it took to get here. */
+        const long long wall_now = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       std::chrono::system_clock::now().time_since_epoch())
+                                       .count();
+        const long long stamp = (long long)hdr.timestamp_ms;
+        g_room_delay_ms.store(stamp > 1000000000000LL && wall_now >= stamp && wall_now - stamp < 60000 ? wall_now - stamp : -1,
+                              std::memory_order_relaxed);
+        g_room_last_ms.store(NowMs(), std::memory_order_relaxed);
+        /* Live stats the mod puts in reserved[0..11] (older mods: zeros). */
+        std::uint16_t s16[4] = {};
+        std::uint32_t kbps = 0;
+        std::memcpy(s16, hdr.reserved, sizeof(s16));
+        std::memcpy(&kbps, hdr.reserved + 8, sizeof(kbps));
+        g_game_fps.store(s16[0], std::memory_order_relaxed);
+        g_six_views_ps.store(s16[1], std::memory_order_relaxed);
+        g_six_view_ms_x100.store(s16[2], std::memory_order_relaxed);
+        g_six_read_kbps.store((int)kbps, std::memory_order_relaxed);
+        g_room_frames.fetch_add(1, std::memory_order_relaxed);
+    }
     std::lock_guard<std::mutex> guard(stats_mutex);
     telemetry.room_sample.has_frame = true;
     telemetry.room_sample.frame_id = hdr.frame_id;
-    telemetry.room_sample.config_id = hdr.config_id;
     telemetry.room_sample.flags = cfg.flags;
     telemetry.room_sample.size_x = hdr.size_x;
     telemetry.room_sample.size_y = hdr.size_y;
     telemetry.room_sample.size_z = hdr.size_z;
-    telemetry.room_sample.room_min_x = cfg.room_min_x;
-    telemetry.room_sample.room_min_y = cfg.room_min_y;
-    telemetry.room_sample.room_min_z = cfg.room_min_z;
-    telemetry.room_sample.room_max_x = cfg.room_max_x;
-    telemetry.room_sample.room_max_y = cfg.room_max_y;
-    telemetry.room_sample.room_max_z = cfg.room_max_z;
     telemetry.room_sample.effect_origin_x = cfg.effect_origin_x;
     telemetry.room_sample.effect_origin_y = cfg.effect_origin_y;
     telemetry.room_sample.effect_origin_z = cfg.effect_origin_z;
     telemetry.room_sample.room_to_world_scale = cfg.room_to_world_scale;
+    telemetry.room_sample.heading_offset_deg = std::isfinite(cfg.heading_offset_deg) ? cfg.heading_offset_deg : 0.0f;
+    telemetry.room_sample.texel_flats = std::make_shared<const std::vector<std::uint32_t>>(std::move(flats));
     telemetry.room_sample.rgba = std::make_shared<const std::vector<unsigned char>>(std::move(rgba));
-    telemetry.room_sample.received_ms =
-        (hdr.timestamp_ms > 0) ? hdr.timestamp_ms
-                               : (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     std::chrono::steady_clock::now().time_since_epoch())
-                                     .count();
 }
 
 void GameTelemetryBridge::GetStats(unsigned int& packets_total,

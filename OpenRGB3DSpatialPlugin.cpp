@@ -6,6 +6,7 @@
 #include "PlayerEngines.h"
 #include "Game/GameTelemetryBridge.h"
 #include "Game/GameLightingBridge.h"
+#include "Game/GameWrapperSdk.h"
 #include "MovieSyncListener.h"
 #include "ResourceManagerCallback.h"
 #include "ProfileManager.h"
@@ -90,12 +91,6 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
         }
     }
 
-    if(!game_telemetry_bridge)
-    {
-        game_telemetry_bridge = std::make_unique<GameTelemetryBridge>();
-    }
-    game_telemetry_bridge->Register(APIPointer);
-
     if(!game_lighting_bridge)
     {
         game_lighting_bridge = std::make_unique<GameLightingBridge>();
@@ -123,12 +118,6 @@ void OpenRGB3DSpatialPlugin::Unload()
 {
     DeviceLedSender::Shutdown();
     GameTelemetryBridge::SetWanted(false); /* drop the game's SDK packets from here on */
-
-    if(game_telemetry_bridge)
-    {
-        game_telemetry_bridge->Unregister(APIPointer);
-        game_telemetry_bridge.reset();
-    }
 
     if(game_lighting_bridge)
     {
@@ -186,6 +175,10 @@ unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int pkt_id, unsigne
     if(pkt_id == MovieSync::kSdkRequest)
     {
         return MovieSync::ScriptListener::HandleSdkRequest(pkt_data, pkt_size);
+    }
+    if(unsigned char* gw = GameWrapperSdk::HandleSdkCommand(pkt_id, pkt_data, pkt_size))
+    {
+        return gw;
     }
     return GameTelemetryBridge::HandleSdkCommand(pkt_id, pkt_data, pkt_size);
 }

@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#endif
+//
+// GW01 frame builder → OpenRGB SDK push (async). No UDP.
 
 #include "gw_udp_emit.h"
+#include "gw_sdk_client.h"
 
 #include <algorithm>
 #include <atomic>
@@ -15,22 +12,12 @@
 #include <mutex>
 #include <vector>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#pragma comment(lib, "ws2_32.lib")
-#else
-#include <arpa/inet.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
-
 namespace
 {
 constexpr char kMagic[4] = {'G', 'W', '0', '1'};
-constexpr std::uint16_t kPort = 9877;
 constexpr std::uint8_t kDeviceCount = 6;
 constexpr std::uint8_t kFrameDeviceGrid = 2;
+constexpr std::uint8_t kFrameAmbxAux = 3;
 constexpr std::uint8_t kMaxRows = 16;
 constexpr std::uint8_t kMaxCols = 32;
 constexpr std::uint16_t kMaxCells = static_cast<std::uint16_t>(kMaxRows) * kMaxCols;
@@ -65,40 +52,23 @@ struct DeviceGridState
 
 std::atomic<std::uint32_t> g_sequence{0};
 std::mutex g_mutex;
-int g_sock = -1;
-bool g_wsa_started = false;
 
 DeviceGridState g_grids[kDeviceCount]{};
 char g_source[24]{};
 unsigned long long g_last_flush_ms = 0;
 bool g_dirty = false;
 
+/* Latest AmbxAux — flushed with DeviceGrids in one SDK blob so PushFramesAsync
+ * cannot drop the grid when aux follows 1ms later (Defender SetLight path). */
+bool g_aux_dirty = false;
+std::uint8_t g_aux_rgb[9 * 3]{};
+std::uint8_t g_aux_waves[9]{};
+
 static unsigned long long NowMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
-}
-
-static bool EnsureSocketUnlocked()
-{
-    if(g_sock >= 0)
-    {
-        return true;
-    }
-#ifdef _WIN32
-    if(!g_wsa_started)
-    {
-        WSADATA wsa{};
-        if(WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
-        {
-            return false;
-        }
-        g_wsa_started = true;
-    }
-#endif
-    g_sock = (int)socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    return g_sock >= 0;
 }
 
 static void ColorRefToRgb8(std::uint32_t color, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b)
@@ -108,35 +78,18 @@ static void ColorRefToRgb8(std::uint32_t color, std::uint8_t& r, std::uint8_t& g
     b = (std::uint8_t)((color >> 16) & 0xFF);
 }
 
-static bool SendBytes(const char* data, int size)
-{
-    if(!EnsureSocketUnlocked())
-    {
-        return false;
-    }
-    sockaddr_in dest{};
-    dest.sin_family = AF_INET;
-    dest.sin_port = htons(kPort);
-    dest.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const int sent = sendto(g_sock, data, size, 0, reinterpret_cast<sockaddr*>(&dest), (socklen_t)sizeof(dest));
-    return sent == size;
-}
-
-static bool SendDeviceGridUnlocked(unsigned idx, const DeviceGridState& st)
+static bool AppendDeviceGridPacket(std::vector<char>& out, unsigned idx, const DeviceGridState& st)
 {
     if(!st.active || st.rows == 0 || st.cols == 0)
-    {
         return true;
-    }
 
     const unsigned cells = (unsigned)st.rows * (unsigned)st.cols;
     if(cells == 0 || cells > kMaxCells)
-    {
         return false;
-    }
 
-    std::vector<char> packet(sizeof(DeviceGridHeader) + cells * 3u);
-    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(packet.data());
+    const std::size_t off = out.size();
+    out.resize(off + sizeof(DeviceGridHeader) + cells * 3u);
+    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(out.data() + off);
     std::memset(hdr, 0, sizeof(*hdr));
     std::memcpy(hdr->magic, kMagic, 4);
     hdr->sequence = ++g_sequence;
@@ -147,50 +100,91 @@ static bool SendDeviceGridUnlocked(unsigned idx, const DeviceGridState& st)
     hdr->rows = st.rows;
     hdr->cols = st.cols;
     hdr->flags = kGridFlagActive;
-    std::memcpy(packet.data() + sizeof(DeviceGridHeader), st.rgb, cells * 3u);
-    return SendBytes(packet.data(), (int)packet.size());
+    std::memcpy(out.data() + off + sizeof(DeviceGridHeader), st.rgb, cells * 3u);
+    return true;
+}
+
+/** Queue GW01 blob on the SDK worker (never blocks the game thread). */
+static bool EmitBlob(const char* blob, int size)
+{
+    if(!blob || size <= 0)
+        return true;
+    return GwSdk::PushFramesAsync(blob, (std::size_t)size);
+}
+
+static bool AppendAmbxAuxPacket(std::vector<char>& out)
+{
+    if(!g_aux_dirty)
+        return true;
+    const std::size_t off = out.size();
+    out.resize(off + sizeof(DeviceGridHeader) + 9u * 3u + 9u);
+    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(out.data() + off);
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memcpy(hdr->magic, kMagic, 4);
+    hdr->sequence = ++g_sequence;
+    hdr->timestamp_ms = NowMs();
+    hdr->frame_type = kFrameAmbxAux;
+    std::memcpy(hdr->source, g_source, sizeof(hdr->source));
+    hdr->device_id = (std::uint8_t)GwUdp::DeviceId::Keyboard;
+    hdr->rows = 1;
+    hdr->cols = 9;
+    hdr->flags = kGridFlagActive;
+    std::memcpy(out.data() + off + sizeof(DeviceGridHeader), g_aux_rgb, 9u * 3u);
+    std::memcpy(out.data() + off + sizeof(DeviceGridHeader) + 9u * 3u, g_aux_waves, 9u);
+    return true;
 }
 
 static void FlushDevicesUnlocked()
 {
-    if(!g_dirty)
+    if(!g_dirty && !g_aux_dirty)
+        return;
+
+    std::vector<char> blob;
+    blob.reserve(2048);
+    bool build_ok = true;
+    for(unsigned i = 0; i < kDeviceCount; ++i)
     {
+        /* Re-send active grids whenever aux flushes so a lone aux push cannot
+         * starve the plugin of DeviceGrid (RenderColor needs has_devices). */
+        if(!g_grids[i].dirty && !(g_aux_dirty && g_grids[i].active))
+            continue;
+        if(!AppendDeviceGridPacket(blob, i, g_grids[i]))
+        {
+            build_ok = false;
+            continue;
+        }
+    }
+    if(!AppendAmbxAuxPacket(blob))
+        build_ok = false;
+
+    if(blob.empty())
+    {
+        if(build_ok)
+        {
+            g_last_flush_ms = NowMs();
+            g_dirty = false;
+            g_aux_dirty = false;
+        }
         return;
     }
 
-    bool ok = true;
-    for(unsigned i = 0; i < kDeviceCount; ++i)
+    if(EmitBlob(blob.data(), (int)blob.size()))
     {
-        if(!g_grids[i].dirty)
-        {
-            continue;
-        }
-        if(!SendDeviceGridUnlocked(i, g_grids[i]))
-        {
-            ok = false;
-            continue;
-        }
-        g_grids[i].dirty = false;
-    }
-
-    if(ok)
-    {
+        for(unsigned i = 0; i < kDeviceCount; ++i)
+            g_grids[i].dirty = false;
         g_last_flush_ms = NowMs();
         g_dirty = false;
+        g_aux_dirty = false;
     }
 }
 
 static void MaybeAutoFlushUnlocked()
 {
-    if(!g_dirty)
-    {
+    if(!g_dirty && !g_aux_dirty)
         return;
-    }
     const unsigned long long now = NowMs();
     if(g_last_flush_ms != 0 && (now - g_last_flush_ms) < kFlushIntervalMs)
-    {
         return;
-    }
     FlushDevicesUnlocked();
 }
 
@@ -201,9 +195,7 @@ static void StoreGridUnlocked(unsigned idx,
                               const char* source)
 {
     if(idx >= kDeviceCount || !colors || rows <= 0 || cols <= 0)
-    {
         return;
-    }
 
     const int use_rows = std::min(rows, (int)kMaxRows);
     const int use_cols = std::min(cols, (int)kMaxCols);
@@ -236,7 +228,8 @@ static void StoreGridUnlocked(unsigned idx,
 
     st.dirty = true;
     g_dirty = true;
-    MaybeAutoFlushUnlocked();
+    /* No auto-flush here — callers FlushDevices / EmitAmbxAux so grid+aux
+     * can share one SDK blob (PushFramesAsync keeps only the latest pending). */
 }
 
 } // namespace
@@ -249,6 +242,8 @@ void SetDeviceColorRef(DeviceId id, std::uint32_t color, const char* source)
     const std::uint32_t one = color;
     std::lock_guard<std::mutex> lock(g_mutex);
     StoreGridUnlocked(static_cast<unsigned>(id), &one, 1, 1, source);
+    /* Chroma ApplyEffect only stores — must auto-flush or SDK never sees grids. */
+    MaybeAutoFlushUnlocked();
 }
 
 void SetDeviceGridColorRef(DeviceId id,
@@ -262,9 +257,43 @@ void SetDeviceGridColorRef(DeviceId id,
     {
         const std::uint32_t zero = 0;
         StoreGridUnlocked(static_cast<unsigned>(id), &zero, 1, 1, source);
+        MaybeAutoFlushUnlocked();
         return;
     }
     StoreGridUnlocked(static_cast<unsigned>(id), colors, rows, cols, source);
+    MaybeAutoFlushUnlocked();
+}
+
+void EmitAmbxAux(const float* fan9,
+                 const float* rumble9,
+                 const float* speed9,
+                 const char* source,
+                 const std::uint8_t* wave9)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if(source)
+    {
+        std::memset(g_source, 0, sizeof(g_source));
+        std::strncpy(g_source, source, sizeof(g_source) - 1);
+    }
+
+    auto u8 = [](float v) -> std::uint8_t {
+        if(v < 0.f)
+            v = 0.f;
+        if(v > 1.f)
+            v = 1.f;
+        return (std::uint8_t)(v * 255.f + 0.5f);
+    };
+    for(int i = 0; i < 9; ++i)
+    {
+        g_aux_rgb[i * 3 + 0] = fan9 ? u8(fan9[i]) : 0;
+        g_aux_rgb[i * 3 + 1] = rumble9 ? u8(rumble9[i]) : 0;
+        g_aux_rgb[i * 3 + 2] = speed9 ? u8(speed9[i] > 1.f ? 1.f : (speed9[i] < 0.f ? 0.f : speed9[i])) : 0;
+        g_aux_waves[i] = wave9 ? wave9[i] : 0;
+    }
+    g_aux_dirty = true;
+    /* Always flush with any cached grids — do not EmitBlob(aux) alone. */
+    FlushDevicesUnlocked();
 }
 
 void FlushDevices(const char* source)
@@ -282,10 +311,37 @@ void ClearDevices()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     for(unsigned i = 0; i < kDeviceCount; ++i)
-    {
         g_grids[i] = DeviceGridState{};
-    }
     g_dirty = false;
+    g_aux_dirty = false;
+    std::memset(g_aux_rgb, 0, sizeof(g_aux_rgb));
+    std::memset(g_aux_waves, 0, sizeof(g_aux_waves));
+}
+
+void PushEndSession(const char* source)
+{
+    char ended[24]{};
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for(unsigned i = 0; i < kDeviceCount; ++i)
+            g_grids[i] = DeviceGridState{};
+        g_dirty = false;
+        g_aux_dirty = false;
+        std::memset(g_aux_rgb, 0, sizeof(g_aux_rgb));
+        std::memset(g_aux_waves, 0, sizeof(g_aux_waves));
+        if(source && source[0])
+        {
+            std::memset(g_source, 0, sizeof(g_source));
+            std::strncpy(g_source, source, sizeof(g_source) - 1);
+            std::memcpy(ended, g_source, sizeof(ended));
+        }
+        else
+        {
+            std::memcpy(ended, g_source, sizeof(ended));
+        }
+    }
+    /* Async so inject threads / DETACH do not block on TCP. */
+    GwSdk::EndSessionAsync(ended[0] ? ended : nullptr);
 }
 
 } // namespace GwUdp

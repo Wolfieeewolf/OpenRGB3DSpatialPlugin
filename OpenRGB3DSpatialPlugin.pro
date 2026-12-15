@@ -189,12 +189,12 @@ HEADERS += \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/GameLightingBridge.h \
     engines/game/Game/GameLightingFormat.h \
-    engines/game/Game/WinsockLifetime.h \
+    engines/game/Game/GameWrapperSdk.h \
+    engines/game/Game/GameWrapperSdkProtocol.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
-    engines/game/Game/RoomSampleShmPaths.h \
-    engines/game/Game/RoomSampleFrameShmReader.h \
     engines/game/Game/RoomSampleFrameDecoder.h \
     engines/game/Game/RoomSampleConfigPublisher.h \
+    engines/game/GameWrappers/GameArtLookup.h \
     engines/game/GameWrappers/GameWrapperCapture.h \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
@@ -425,10 +425,10 @@ SOURCES += \
     ui/widgets/PluginStatusChip.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/GameLightingBridge.cpp \
-    engines/game/Game/WinsockLifetime.cpp \
-    engines/game/Game/RoomSampleFrameShmReader.cpp \
+    engines/game/Game/GameWrapperSdk.cpp \
     engines/game/Game/RoomSampleFrameDecoder.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
+    engines/game/GameWrappers/GameArtLookup.cpp \
     engines/game/GameWrappers/GameWrapperCapture.cpp \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.cpp \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
@@ -657,7 +657,7 @@ macx {
 
 equals(ASSIMP_AUTO_BUILD, 1) {
     !exists($$PWD/dependencies/assimp/CMakeLists.txt) {
-        error("Assimp submodule missing â€” run: git submodule update --init dependencies/assimp")
+        error("Assimp submodule missing — run: git submodule update --init dependencies/assimp")
     }
     win32 {
         ASSIMP_LIB_FILE = $$ASSIMP_LIBDIR/assimp.lib
@@ -691,7 +691,7 @@ equals(ASSIMP_AUTO_BUILD, 1) {
         }
     }
     !exists($$ASSIMP_LIB_FILE) {
-        error("Assimp auto-build failed â€” expected $$ASSIMP_LIB_FILE")
+        error("Assimp auto-build failed — expected $$ASSIMP_LIB_FILE")
     }
 }
 

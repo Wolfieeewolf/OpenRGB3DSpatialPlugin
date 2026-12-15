@@ -22,7 +22,8 @@
  *   <retract>    removes experiences / media, or one fragment of them.
  *
  * Output is amBX's 3x3 compass (N at the top, row-major NW N NE / W C E /
- * SW S SE). The markup has no heights, so callers spread it over all heights.
+ * SW S SE). Markup usually has no heights — EmitPlayerFrame defaults to Every
+ * (all bands); OPENRGB_AMBX_MARKUP_HEIGHT can force middle/top/bottom.
  */
 
 #include <cstddef>
@@ -35,6 +36,13 @@ namespace AmbxPlayer
 {
 
 constexpr int kCompassCells = 9;
+/** Heights, as amBX names them: layer 0 = top, 1 = middle, 2 = bottom. */
+constexpr int kHeightLayers = 3;
+/** Lights are kept per compass cell *and* height: index = layer * 9 + compass. */
+constexpr int kLightCells = kHeightLayers * kCompassCells;
+constexpr std::uint8_t kAllLayers = 0x7;
+
+constexpr int LightCell(int layer, int compass) { return layer * kCompassCells + compass; }
 
 /** Compass cell index (row-major, row 0 = North). */
 enum Cell : int
@@ -58,12 +66,13 @@ struct Rumble
     float speed = 1.f;
 };
 
-/** One rendered moment. `*_set` is false where nothing in the scene drives that cell. */
+/** One rendered moment. `*_set` is false where nothing in the scene drives that cell.
+ *  Lights are per height (kLightCells); fans and rumblers are compass only, as in amBX. */
 struct Frame
 {
-    Rgb light[kCompassCells];
-    bool light_set[kCompassCells] = {};
-    int light_rank[kCompassCells] = {}; /* higher wins when frames are merged */
+    Rgb light[kLightCells];
+    bool light_set[kLightCells] = {};
+    int light_rank[kLightCells] = {}; /* higher wins when frames are merged */
 
     float fan[kCompassCells] = {};
     bool fan_set[kCompassCells] = {};
@@ -91,6 +100,15 @@ struct SubmitResult
     int retracts = 0;
 };
 
+/** Snappier lights: fades shorter than `below` seconds (the smoothing on realtime
+ *  colour streams) are cut to `cap`; longer, deliberate fades are kept.
+ *  Process-wide; below <= 0 turns it off (the default). */
+void SetQuickFades(double below, double cap);
+
+/** Heights used by lights whose markup names none (bit 0 top, 1 middle, 2 bottom).
+ *  Default all three. Process-wide. */
+void SetDefaultLayers(std::uint8_t layers);
+
 class Player
 {
 public:
@@ -109,11 +127,24 @@ public:
     /** Render the scene at `now` (seconds, never decreasing except after Seek). */
     void Render(double now, Frame& out);
 
+    /** As Render, with light fades timed on `fade_now` (real time) while
+     *  objects follow `now` (e.g. a movie clock that freezes and seeks).
+     *  Philips hands fades to the devices, which run them in real time. */
+    void Render(double now, double fade_now, Frame& out);
+
     /** Drop everything, including media. */
     void Clear();
 
     /** Media lookups fall back to `other` (e.g. movies using event preload media). */
     void SetFallbackMedia(const Player* other);
+
+    /** Take over `other`'s shown lights, fades and cell holders, as if this
+     *  player had been running. `shift` moves the fade clock (0 when fades
+     *  run on real time).
+     *  Used when a movie seeks back and the script is started again, so the
+     *  devices carry on from what they show instead of blinking. Both players
+     *  must hold the same markup (cell holders are kept by object number). */
+    void CarryStateFrom(const Player& other, double shift);
 
     bool Empty() const;
     std::size_t ActiveObjectCount() const;

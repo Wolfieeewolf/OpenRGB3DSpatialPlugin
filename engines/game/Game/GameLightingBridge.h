@@ -5,16 +5,14 @@
 
 #include "GameLightingFormat.h"
 
-#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <array>
 
 class OpenRGBPluginAPIInterface;
 
-/** UDP listener for universal game-wrapper shims (port 9877). */
+/** Game-wrapper GW01 ingest via OpenRGB SDK pkt 12 (`GameWrapperSdk`). */
 class GameLightingBridge
 {
 public:
@@ -43,6 +41,14 @@ public:
         float b = 0.0f;
         std::array<DeviceSample, GameLightingFormat::kDeviceCount> devices{};
         std::string source;
+        /** amBX AmbxAux sideband (FrameType=3): 9 compass fan / rumble / speed 0..1. */
+        bool has_ambx_aux = false;
+        std::array<float, 9> ambx_fan{};
+        std::array<float, 9> ambx_rumble{};
+        std::array<float, 9> ambx_rumble_speed{};
+        /** AmbxWave::Id per compass cell (0 = none); present when wire payload ≥ 36 bytes. */
+        std::array<std::uint8_t, 9> ambx_rumble_wave{};
+        bool has_ambx_waveforms = false;
     };
 
     GameLightingBridge();
@@ -60,15 +66,14 @@ public:
     static unsigned long long SnapshotAgeMs();
     static bool IsConnected(unsigned long long stale_ms = 5000);
 
-private:
-    void StartUdpListener();
-    void StopUdpListener();
-    void UdpListenLoop();
-    static bool ProcessIncomingFrame(const char* data, std::size_t size, std::string& out_source);
+    /** Ingest one GW01 datagram (OpenRGB SDK push). Bumps DataRevision on success. */
+    static bool IngestFrame(const char* data, std::size_t size);
 
-    std::atomic<bool> udp_running;
-    std::thread udp_thread;
-    int udp_socket_fd;
+    /** Drop all device / aux state (game exit / session_watch). Bumps DataRevision. */
+    static void ClearSnapshot(const char* ended_by = nullptr);
+
+private:
+    static bool ProcessIncomingFrame(const char* data, std::size_t size, std::string& out_source);
 
     struct Stats
     {

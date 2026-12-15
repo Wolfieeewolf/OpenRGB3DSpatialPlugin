@@ -1,26 +1,31 @@
 # Game wrappers
 
-Per-vendor SDK proxies that divert game lighting into OpenRGB over **UDP :9877** (`GW01` DeviceGrid). The plugin effect **Game → Game Wrappers → Game wrapper capture** remaps channels to OpenRGB destinations.
+Per-vendor SDK proxies that divert game lighting into OpenRGB over **SDK `:6742`** (pkt **12** push / **11** poll / **13** end-session). Inject shims push async so the game thread never waits on TCP. The plugin effect **Game → Game Wrappers → Game wrapper capture** remaps channels to OpenRGB destinations.
 
 **Not for** mod-loader games (Stardew/SMAPI, Minecraft/Fabric) — those use **game integrations**, not these DLLs.
+
+## Session lifecycle
+
+Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw_session_watch`](common/gw_session_watch/) detects catalogued Chroma/amBX processes, starts only that vendor’s helpers while the game runs, and on exit kills soft capture + clears Spatial via pkt **13** so leftover amBX/Chroma frames cannot mix. Catalog: [`common/gw_session_catalog.txt`](common/gw_session_catalog.txt). Install: [`common/install_gw_session_watch.ps1`](common/install_gw_session_watch.ps1) (also hooked from `ambx/install_ambx_bridge.ps1`).
 
 ## Layout
 
 | Folder | Vendor / SDK | Status |
 |--------|--------------|--------|
-| [`common/`](common/) | Shared `GW01` UDP emit + capture log | Live — used by every vendor shim |
+| [`common/`](common/) | Shared GW01 emit + SDK client + session watch + capture log + `gw_sdk_tap.py` | Live — used by every vendor shim |
 | [`razer/`](razer/) | Razer Chroma (`RzChromaSDK*`) | **Live** |
 | [`logitech/`](logitech/) | Logitech G Hub / LED Illumination | Stub — not started |
 | [`icue/`](icue/) | Corsair iCUE SDK | Stub — not started |
 | [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll`) | **Live** (Win32; LoadLibrary titles only) |
 
-Keep each vendor’s shim, install scripts, and catalogs **inside its own folder**. Do not share vendor-specific code across lanes — only `common/` (wire format) and the plugin capture effect are shared.
+Keep each vendor’s shim, install scripts, and catalogs **inside its own folder**. Do not share vendor-specific code across lanes — only `common/` (wire format + session watch) and the plugin capture effect are shared.
 
 ## Plugin (shared)
 
-- Listener: `engines/game/Game/GameLightingBridge.cpp` — `127.0.0.1:9877`
+- Ingest: `GameLightingBridge::IngestFrame` (SDK pkt 12) / `ClearSnapshot` (pkt 13)
 - Format: `engines/game/Game/GameLightingFormat.h` (keep `common/gw_udp_emit.*` in sync)
-- Effect: **Game wrapper capture** — multi-destination remap + per-game profiles
+- SDK helpers: `common/gw_sdk_client.{h,cpp,py}` — connect `:6742`, find Spatial, push/poll/end
+- Effect: **Game wrapper capture** — multi-destination remap + per-game profiles (ignores stale snaps after ~2s)
 
 See [`Documentation/GAME_WRAPPERS.md`](../../Documentation/GAME_WRAPPERS.md).
 

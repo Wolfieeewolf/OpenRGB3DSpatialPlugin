@@ -198,7 +198,7 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 Target GPUs (Arc / 1050 Ti verified; typical 3060+) have headroom — prefer denser overlay atlases and point-eval over CPU field sampling.
 
-**Game wrappers** (per-vendor SDK proxies): UDP **9877** → `GameLightingBridge` → **Game wrapper capture**. Shims live in `tools/game_wrappers/<vendor>/` (Razer live; Logitech / iCUE / amBX stubs); shared wire in `tools/game_wrappers/common/`. See [`GAME_WRAPPERS.md`](GAME_WRAPPERS.md). Telemetry remains on **9876**.
+**Game wrappers** (per-vendor SDK proxies): OpenRGB SDK `:6742` pkt **12** → `GameLightingBridge` → **Game wrapper capture**. Shims live in `tools/game_wrappers/<vendor>/` (Razer / amBX live; Logitech / iCUE stubs); shared wire in `tools/game_wrappers/common/`. See [`GAME_WRAPPERS.md`](GAME_WRAPPERS.md).
 
 ## Quick chooser
 

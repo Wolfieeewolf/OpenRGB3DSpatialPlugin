@@ -1,0 +1,28 @@
+# OpenRGB game-wrapper session catalog
+# exe_name<TAB>vendor<TAB>helpers
+# vendor: chroma | ambx
+# helpers: none | soft_desktop | soft_meter | com
+# Comments (#) and blank lines ignored. Match is case-insensitive on the exe basename.
+#
+# DLL shims stay pre-installed beside games; this catalog only drives
+# gw_session_watch helper lifecycle + exclusive vendor sessions.
+
+# --- amBX ---
+amOEBA.exe	ambx	com
+amBX_Defender.exe	ambx	com
+amBX Defender.exe	ambx	com
+amBX_Demo-Operation_Flashpoint_DR_720p.exe	ambx	com
+illuminate.exe	ambx	com
+wmplayer.exe	ambx	soft_meter
+TestTool.exe	ambx	none
+ambx_play.exe	ambx	none
+biahh.exe	ambx	com
+RD3.exe	ambx	com
+
+# --- Chroma (shimmed titles we care about; extend as you install) ---
+Obduction-Win64-Shipping.exe	chroma	none
+Cat_Quest_II.exe	chroma	none
+Cat Quest II.exe	chroma	none
+DubWars.exe	chroma	none
+DOOMx64.exe	chroma	none
+DOOMEternalx64vk.exe	chroma	none

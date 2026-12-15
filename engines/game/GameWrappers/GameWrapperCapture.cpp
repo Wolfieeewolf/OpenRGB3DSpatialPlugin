@@ -4,6 +4,7 @@
 #include "ControllerLayout3D.h"
 #include "Geometry3DUtils.h"
 #include "LEDPosition3D.h"
+#include "VirtualController3D.h"
 #include "SpatialEffect3D.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 
@@ -88,12 +89,6 @@ static void ControllerLocalUv01(const ControllerTransform* ctrl,
     }
 }
 
-/** amBX cube on the wire: 9×3 = Top/Mid/Bot strata × 3×3 compass (N at top of each stratum). */
-static bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample)
-{
-    return sample.has_grid && sample.grid_rows == 9 && sample.grid_cols == 3;
-}
-
 static void ReadGridCell(const GameLightingBridge::DeviceSample& sample,
                          int row,
                          int col,
@@ -136,6 +131,169 @@ static bool SampleAmbxCubeAnyLit(const GameLightingBridge::DeviceSample& sample,
     return best > 0.02f;
 }
 
+/** amBX room radar, as the Philips software placed devices: every light belongs to
+ *  the compass direction it sits in seen from the seat (Spatial Anchor) — eight
+ *  45° wedges, N = front wall (Z min), E = +X — plus C at the seat itself, and
+ *  a height band (Top / Middle / Bottom). Distances are normalised to the walls
+ *  on each side of the seat, so room corners are the diagonals even when the
+ *  seat is off-centre. Neighbouring wedges blend only across a narrow band at
+ *  their shared edge so each direction reads as itself, not as a muddy mix. */
+static void SampleAmbxRadar(const GameLightingBridge::DeviceSample& sample,
+                            float grid_x,
+                            float grid_y,
+                            float grid_z,
+                            float origin_x,
+                            float origin_z,
+                            const GridContext3D& grid,
+                            float& out_r,
+                            float& out_g,
+                            float& out_b,
+                            int pinned_cell = -1)
+{
+    /* Wedges clockwise from N → GW01 compass cell (NW0 N1 NE2 / W3 C4 E5 / SW6 S7 SE8). */
+    static const int kSectorCell[8] = {1, 2, 5, 8, 7, 6, 3, 0};
+    constexpr int kCellC = 4;
+    constexpr float kEdgeBlend = 0.30f;  /* fraction of a wedge spent blending at each edge */
+    constexpr float kCentreIn = 0.12f;   /* fully C inside this (0 = seat, 1 = wall) */
+    constexpr float kCentreOut = 0.30f;  /* no C beyond this */
+
+    const float left = std::max(1e-4f, origin_x - grid.min_x);
+    const float right = std::max(1e-4f, grid.max_x - origin_x);
+    const float front = std::max(1e-4f, origin_z - grid.min_z);
+    const float back = std::max(1e-4f, grid.max_z - origin_z);
+    const float dx = grid_x - origin_x;
+    const float dz = grid_z - origin_z;
+    const float east = dx <= 0.f ? dx / left : dx / right;     /* -1 west wall … +1 east wall */
+    const float north = dz <= 0.f ? -dz / front : -dz / back;  /* +1 front wall … -1 back wall */
+    const float radius = std::sqrt(east * east + north * north);
+
+    /* Height band: absolute room height, 0 floor … 1 ceiling. Layer 0 = Top. */
+    const float h = NormalizeGridAxis01(grid_y, grid.min_y, grid.max_y);
+    auto smooth = [](float e0, float e1, float x) {
+        const float t = std::clamp((x - e0) / (e1 - e0), 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    const float w_top = smooth(0.58f, 0.75f, h);
+    const float w_bot = 1.f - smooth(0.25f, 0.42f, h);
+    const float w_mid = std::max(0.f, 1.f - w_top - w_bot);
+    auto cell_rgb = [&](int cell, float rgb[3]) {
+        const int crow = cell / 3;
+        const int ccol = cell % 3;
+        const float w[3] = {w_top, w_mid, w_bot};
+        rgb[0] = rgb[1] = rgb[2] = 0.f;
+        for(int layer = 0; layer < 3; ++layer)
+        {
+            if(w[layer] <= 0.f)
+                continue;
+            float r, g, b;
+            ReadGridCell(sample, layer * 3 + crow, ccol, r, g, b);
+            rgb[0] += r * w[layer];
+            rgb[1] += g * w[layer];
+            rgb[2] += b * w[layer];
+        }
+    };
+
+    if(pinned_cell >= 0 && pinned_cell < 9)
+    {
+        /* Pinned device: that one zone, still split by its height. */
+        float rgb[3];
+        cell_rgb(pinned_cell, rgb);
+        out_r = std::clamp(rgb[0], 0.f, 1.f);
+        out_g = std::clamp(rgb[1], 0.f, 1.f);
+        out_b = std::clamp(rgb[2], 0.f, 1.f);
+        return;
+    }
+
+    float dir[3] = {0.f, 0.f, 0.f};
+    if(radius > 1e-4f)
+    {
+        float az = std::atan2(east, north); /* 0 = N, +π/2 = E */
+        if(az < 0.f)
+            az += 6.28318530718f;
+        const float pos = az / 0.785398163397f; /* 0..8, wedge centres on integers */
+        const int i0 = ((int)std::floor(pos)) & 7;
+        const int i1 = (i0 + 1) & 7;
+        const float t = pos - std::floor(pos);
+        const float w1 = smooth(0.5f - kEdgeBlend * 0.5f, 0.5f + kEdgeBlend * 0.5f, t);
+        float a[3], c[3];
+        cell_rgb(kSectorCell[i0], a);
+        cell_rgb(kSectorCell[i1], c);
+        for(int k = 0; k < 3; ++k)
+            dir[k] = a[k] + (c[k] - a[k]) * w1;
+    }
+    const float wc = 1.f - smooth(kCentreIn, kCentreOut, radius);
+    float cen[3];
+    cell_rgb(kCellC, cen);
+    out_r = std::clamp(dir[0] + (cen[0] - dir[0]) * wc, 0.f, 1.f);
+    out_g = std::clamp(dir[1] + (cen[1] - dir[1]) * wc, 0.f, 1.f);
+    out_b = std::clamp(dir[2] + (cen[2] - dir[2]) * wc, 0.f, 1.f);
+}
+
+/** Chroma keyboard/matrix → room: ONE mood colour for the whole room.
+ *  Obduction (and similar) run spectrum waves across the keyboard; L/R lerp
+ *  still painted a rainbow across the room on every colour change. Use the
+ *  center column band so the room tracks the wave over time, not over space.
+ *  The physical keyboard still gets the full grid via peripheral UV sampling. */
+static void SampleChromaGridRoomMood(const GameLightingBridge::DeviceSample& sample,
+                                     float /*x01*/,
+                                     float& out_r,
+                                     float& out_g,
+                                     float& out_b)
+{
+    const int rows = (int)sample.grid_rows;
+    const int cols = (int)sample.grid_cols;
+    if(rows <= 0 || cols <= 0)
+    {
+        out_r = sample.r;
+        out_g = sample.g;
+        out_b = sample.b;
+        return;
+    }
+
+    auto avg_cols = [&](int c0, int c1, float& ar, float& ag, float& ab) -> bool {
+        double sr = 0, sg = 0, sb = 0;
+        int n = 0;
+        c0 = std::clamp(c0, 0, cols - 1);
+        c1 = std::clamp(c1, 0, cols - 1);
+        if(c1 < c0)
+            std::swap(c0, c1);
+        for(int row = 0; row < rows; ++row)
+        {
+            for(int col = c0; col <= c1; ++col)
+            {
+                float r, g, b;
+                ReadGridCell(sample, row, col, r, g, b);
+                if((r + g + b) < 0.02f)
+                    continue;
+                sr += r;
+                sg += g;
+                sb += b;
+                ++n;
+            }
+        }
+        if(n <= 0)
+        {
+            ar = ag = ab = 0.f;
+            return false;
+        }
+        ar = (float)(sr / n);
+        ag = (float)(sg / n);
+        ab = (float)(sb / n);
+        return true;
+    };
+
+    /* Center third of columns — follows spectrum/ambient without room splat. */
+    const int c0 = cols / 3;
+    const int c1 = std::max(c0, (2 * cols) / 3);
+    if(avg_cols(c0, c1, out_r, out_g, out_b))
+        return;
+    if(avg_cols(0, cols - 1, out_r, out_g, out_b))
+        return;
+    out_r = sample.r;
+    out_g = sample.g;
+    out_b = sample.b;
+}
+
 static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
                               float u01,
                               float v01,
@@ -161,8 +319,9 @@ static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
 
     if(IsAmbxCubeGrid(sample))
     {
-        /* u = west→east, d = south→north within a 3×3 stratum. */
-        const int compass_row = std::clamp((int)std::lround((1.0f - d) * 2.0f), 0, 2);
+        /* Room: X west→east (u), Z front→back (d). amBX North faces the Front wall
+           (Z=min, d=0); South is the back wall (Z=max). Was inverted (1-d). */
+        const int compass_row = std::clamp((int)std::lround(d * 2.0f), 0, 2);
         const int col = std::clamp((int)std::lround(u * 2.0f), 0, 2);
         if(flatten_ambx_heights)
         {
@@ -176,32 +335,21 @@ static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
                 out_g = std::max(out_g, g);
                 out_b = std::max(out_b, b);
             }
-            if(out_r + out_g + out_b < 0.02f)
-            {
-                SampleAmbxCubeAnyLit(sample, out_r, out_g, out_b);
-            }
+            /* No any-lit fallback — that painted the whole device one colour. */
             return;
         }
 
-        /* Spatial: v = height (0 floor → 1 ceiling) → stratum 2 Bottom … 0 Top. */
-        const int layer = std::clamp((int)std::lround((1.0f - v) * 2.0f), 0, 2);
-        ReadGridCell(sample, layer * 3 + compass_row, col, out_r, out_g, out_b);
-        if(out_r + out_g + out_b < 0.02f)
+        /* Spatial: v = height (0 floor → 1 ceiling) → stratum 2 Bottom … 0 Top.
+           Only this compass cell (max across heights). Never SampleAmbxCubeAnyLit —
+           that made the whole room grid one colour when a single direction was lit. */
+        out_r = out_g = out_b = 0.f;
+        for(int L = 0; L < 3; ++L)
         {
-            /* Same compass, any height, then any lit cell. */
-            out_r = out_g = out_b = 0.f;
-            for(int L = 0; L < 3; ++L)
-            {
-                float r, g, b;
-                ReadGridCell(sample, L * 3 + compass_row, col, r, g, b);
-                out_r = std::max(out_r, r);
-                out_g = std::max(out_g, g);
-                out_b = std::max(out_b, b);
-            }
-            if(out_r + out_g + out_b < 0.02f)
-            {
-                SampleAmbxCubeAnyLit(sample, out_r, out_g, out_b);
-            }
+            float r, g, b;
+            ReadGridCell(sample, L * 3 + compass_row, col, r, g, b);
+            out_r = std::max(out_r, r);
+            out_g = std::max(out_g, g);
+            out_b = std::max(out_b, b);
         }
         return;
     }
@@ -218,6 +366,41 @@ static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
 }
 
 } // namespace
+
+bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample)
+{
+    return sample.has_grid && sample.grid_rows == 9 && sample.grid_cols == 3;
+}
+
+bool IsAmbxSource(const std::string& source)
+{
+    const std::string key = NormalizeGameKey(source);
+    if(key.size() < 4)
+    {
+        return false;
+    }
+    char a[4];
+    for(int i = 0; i < 4; ++i)
+    {
+        a[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(key[static_cast<size_t>(i)])));
+    }
+    return a[0] == 'a' && a[1] == 'm' && a[2] == 'b' && a[3] == 'x';
+}
+
+bool IsAmbxLive(const GameLightingBridge::LightingSnapshot& snap)
+{
+    if(IsAmbxSource(snap.source))
+    {
+        return true;
+    }
+    if(!snap.has_devices)
+    {
+        return false;
+    }
+    const GameLightingBridge::DeviceSample& kb =
+        snap.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+    return kb.active && IsAmbxCubeGrid(kb);
+}
 
 bool IsPeripheralTarget(TargetDevice target)
 {
@@ -315,6 +498,18 @@ std::string NormalizeGameKey(const std::string& source)
     return s;
 }
 
+/** Old default / UI: Keyboard → whole room (no Keyboard dest) → upgrade. */
+static bool IsKeyboardOnlyWholeRoomMap(const DeviceMapArray& m)
+{
+    const size_t kb_i = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
+    if(!m[kb_i].enabled || !m[kb_i].HasTarget(TargetDevice::WholeRoom))
+        return false;
+    /* Already has Keyboard dest — user intentionally mixed room + keys. */
+    if(m[kb_i].HasTarget(TargetDevice::Keyboard))
+        return false;
+    return true;
+}
+
 void SyncActiveGameProfile(Settings& settings,
                            const std::string& live_source,
                            const GameLightingBridge::LightingSnapshot* snap_for_new)
@@ -324,8 +519,19 @@ void SyncActiveGameProfile(Settings& settings,
     {
         return;
     }
+
+    auto maybe_upgrade_keyboard_only = [&]() {
+        if(!snap_for_new || !snap_for_new->has_devices)
+            return;
+        if(!IsKeyboardOnlyWholeRoomMap(settings.devices))
+            return;
+        ApplySeenChannelsDefault(settings.devices, *snap_for_new);
+        settings.game_profiles[key] = settings.devices;
+    };
+
     if(settings.active_game == key)
     {
+        maybe_upgrade_keyboard_only();
         settings.game_profiles[key] = settings.devices;
         return;
     }
@@ -338,6 +544,7 @@ void SyncActiveGameProfile(Settings& settings,
     if(it != settings.game_profiles.end())
     {
         settings.devices = it->second;
+        maybe_upgrade_keyboard_only();
     }
     else
     {
@@ -355,19 +562,21 @@ void SyncActiveGameProfile(Settings& settings,
 
 void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::LightingSnapshot& snap)
 {
+    /* Follow the game: each live Chroma channel → its matching controller.
+     * Dropdown default is peripheral identity — not whole room. */
     Settings::ApplyIdentityMap(out);
+    if(!snap.has_devices)
+        return;
+
     bool any_seen = false;
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
-        const bool seen = snap.has_devices && snap.devices[i].active;
+        const bool seen = snap.devices[i].active;
         out[i].enabled = seen;
-        out[i].targets = TargetBit(TargetDevice::WholeRoom);
         any_seen = any_seen || seen;
     }
     if(!any_seen)
-    {
         Settings::ApplyIdentityMap(out);
-    }
 }
 
 void ApplyPresetDefault(Settings& s)
@@ -386,19 +595,20 @@ void ApplyPresetDefault(Settings& s)
 
 void ApplyPresetPeripheralIdentity(Settings& s)
 {
+    ApplyPresetDefault(s); /* identity map is already peripheral */
+}
+
+void ApplyPresetKeyboardWholeRoom(Settings& s)
+{
     ApplyPresetDefault(s);
-    auto set_one = [&](GameLightingFormat::DeviceId id, TargetDevice dest) {
-        DeviceMapping& m = s.devices[static_cast<size_t>(id)];
-        m.enabled = true;
-        m.ClearTargets();
-        m.SetTarget(dest, true);
-    };
-    set_one(GameLightingFormat::DeviceId::Keyboard, TargetDevice::Keyboard);
-    set_one(GameLightingFormat::DeviceId::Mouse, TargetDevice::Mouse);
-    set_one(GameLightingFormat::DeviceId::Mousepad, TargetDevice::Mousepad);
-    set_one(GameLightingFormat::DeviceId::Headset, TargetDevice::Headset);
-    set_one(GameLightingFormat::DeviceId::Keypad, TargetDevice::Keypad);
-    set_one(GameLightingFormat::DeviceId::ChromaLink, TargetDevice::RoomLights);
+    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    {
+        s.devices[i].enabled = false;
+        s.devices[i].ClearTargets();
+        s.devices[i].SetTarget(TargetDevice::WholeRoom, true);
+    }
+    DeviceMapping& kb = s.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+    kb.enabled = true;
     if(!s.active_game.empty())
     {
         s.game_profiles[s.active_game] = s.devices;
@@ -418,6 +628,37 @@ void ApplyPresetAllWholeRoom(Settings& s)
     {
         s.game_profiles[s.active_game] = s.devices;
     }
+}
+
+void ApplyPresetAmbxCube(Settings& s)
+{
+    ApplyPresetDefault(s);
+    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    {
+        s.devices[i].enabled = false;
+        s.devices[i].ClearTargets();
+        s.devices[i].SetTarget(TargetDevice::WholeRoom, true);
+    }
+    DeviceMapping& kb = s.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+    kb.enabled = true;
+    if(!s.active_game.empty())
+    {
+        s.game_profiles[s.active_game] = s.devices;
+    }
+}
+
+std::string AmbxPinKey(const ControllerTransform* ctrl)
+{
+    if(!ctrl)
+        return {};
+    if(ctrl->virtual_controller)
+        return "custom:" + ctrl->virtual_controller->GetName();
+    if(!ctrl->controller)
+        return {};
+    std::string key = ctrl->controller->GetName() + "@" + ctrl->controller->GetLocation();
+    if(ctrl->granularity != 0 && ctrl->item_idx >= 0)
+        key += "#" + std::to_string(ctrl->granularity) + ":" + std::to_string(ctrl->item_idx);
+    return key;
 }
 
 RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
@@ -447,13 +688,14 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
 
     const float x01 = NormalizeGridAxis01(grid_x, grid.min_x, grid.max_x);
     const float y01 = SampleStratumYNorm01(grid_y, grid, Vector3D{origin_x, origin_y, origin_z});
-    const float z01 = NormalizeGridAxis01(grid_z, grid.min_z, grid.max_z);
 
     RGBColor out = 0;
     bool any = false;
     RGBColor wash = 0;
     bool have_wash = false;
     int wash_cells = -1;
+
+    const bool ambx_only = IsAmbxSource(snap.source);
 
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
@@ -462,10 +704,57 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         {
             continue;
         }
+        /* amBX feed: only the 9×3 cube — ignore leftover Chroma matrices. */
+        if(ambx_only && !IsAmbxCubeGrid(sample))
+        {
+            continue;
+        }
+        /* amBX is a room format: every LED (room or peripheral) takes the radar
+         * colour of where it sits, as Philips placed devices by location. The
+         * Chroma device→destination mapping does not apply (its default sends the
+         * cube's channel to keyboards only, which left the room dark). */
+        if(IsAmbxCubeGrid(sample))
+        {
+            const AmbxPin* pin = nullptr;
+            if(ctrl && !settings.ambx_pins.empty())
+            {
+                const auto it = settings.ambx_pins.find(AmbxPinKey(ctrl));
+                if(it != settings.ambx_pins.end())
+                    pin = &it->second;
+            }
+            if(pin && !pin->enabled)
+            {
+                continue;
+            }
+            float r, g, b;
+            SampleAmbxRadar(sample, grid_x, grid_y, grid_z, origin_x, origin_z, grid, r, g, b, pin ? pin->zone : -1);
+            if(pin && pin->brightness < 100)
+            {
+                const float k = std::clamp(pin->brightness, 0, 100) / 100.f;
+                r *= k;
+                g *= k;
+                b *= k;
+            }
+            const RGBColor c = MakeRgb(r, g, b);
+            out = any ? MaxRgb(out, c) : c;
+            any = true;
+            continue;
+        }
 
-        /* Failsafe wash: prefer densest grid (keyboard over ChromaLink). */
+        const bool is_chroma_link =
+            i == static_cast<std::uint8_t>(GameLightingFormat::DeviceId::ChromaLink);
+        const size_t kb_i = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
+        const GameLightingBridge::DeviceSample& kb = snap.devices[kb_i];
+        const DeviceMapping& kb_map = settings.devices[kb_i];
+        const bool kb_matrix_room = kb_map.enabled && kb_map.HasTarget(TargetDevice::WholeRoom) &&
+                                    kb.active && kb.has_grid &&
+                                    ((int)kb.grid_rows * (int)kb.grid_cols) > 1;
+
+        /* Failsafe wash: prefer densest grid (keyboard over ChromaLink). Never for
+         * the amBX cube — it painted unmapped LEDs one colour (whole-room blob);
+         * amBX lights only what the compass radar places. */
         const int cells = sample.has_grid ? (int)sample.grid_rows * (int)sample.grid_cols : 1;
-        if(cells >= wash_cells)
+        if(cells >= wash_cells && !IsAmbxCubeGrid(sample))
         {
             RGBColor candidate = MakeRgb(sample.r, sample.g, sample.b);
             if(candidate == 0 && sample.has_grid)
@@ -499,6 +788,12 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         bool hit_spatial = false;
         for(TargetDevice dest : map.ListedTargets())
         {
+            /* Link + keyboard WholeRoom: ignore Link's WholeRoom so it cannot
+             * max-blend over the mood; Floor/Ceiling/peripheral Link still hit. */
+            if(is_chroma_link && kb_matrix_room && dest == TargetDevice::WholeRoom)
+            {
+                continue;
+            }
             if(IsPeripheralTarget(dest))
             {
                 if(ctrl && ctrl->controller && ControllerMatchesTarget(ctrl_type, dest))
@@ -523,24 +818,48 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         float sample_v = local_v;
         float sample_d = 0.5f;
         bool flatten_heights = false;
-        if(hit_spatial)
+        bool chroma_room_mood = false;
+        bool ambx_radar = false;
+        /* Faithful device first: if this LED is the matching peripheral, sample
+         * the game's grid/solid on device UV. Room mood only for spatial-only. */
+        if(hit_peripheral)
         {
-            sample_u = x01;
-            sample_v = y01;
-            sample_d = z01;
+            if(IsAmbxCubeGrid(sample))
+            {
+                sample_u = local_u;
+                sample_v = 0.5f;
+                sample_d = local_v;
+                flatten_heights = true;
+            }
+            else
+            {
+                sample_u = local_u;
+                sample_v = local_v;
+                sample_d = 0.5f;
+            }
         }
-        else if(IsAmbxCubeGrid(sample))
+        else if(hit_spatial)
         {
-            /* Keyboard etc.: compass on device UV; max-blend heights so Top-only
-               lights still show (Test Tool often uses a single height). */
-            sample_u = local_u;
-            sample_v = 0.5f;
-            sample_d = local_v;
-            flatten_heights = true;
+            if(IsAmbxCubeGrid(sample))
+            {
+                ambx_radar = true;
+            }
+            else
+            {
+                /* Chroma DeviceGrid on spatial targets: mood wash (soft L→R),
+                 * not keyboard-key UV splat across the room. */
+                chroma_room_mood = true;
+                sample_u = x01;
+            }
         }
 
         float r, g, b;
-        SampleDeviceColor(sample, sample_u, sample_v, r, g, b, sample_d, flatten_heights);
+        if(ambx_radar)
+            SampleAmbxRadar(sample, grid_x, grid_y, grid_z, origin_x, origin_z, grid, r, g, b);
+        else if(chroma_room_mood)
+            SampleChromaGridRoomMood(sample, sample_u, r, g, b);
+        else
+            SampleDeviceColor(sample, sample_u, sample_v, r, g, b, sample_d, flatten_heights);
         const RGBColor c = MakeRgb(r, g, b);
         if(!any)
         {

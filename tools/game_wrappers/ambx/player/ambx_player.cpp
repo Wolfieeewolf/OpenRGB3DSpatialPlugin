@@ -3,6 +3,7 @@
 
 #include "ambx_player.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -218,15 +219,25 @@ bool ParseTime(const std::string& raw, double* out)
     return true;
 }
 
-std::uint16_t ParseLocations(const std::string& text, bool* any)
+/** Philips' engine ranks equal-importance objects by how they name their
+ * location (measured against amBX_Service): one or two compass names beat
+ * "everywhere", which beats three or more names, and fewer names beat more.
+ * Spread is that order: 2 per compass name, 5 for everywhere/anywhere. */
+constexpr std::uint8_t kSpreadEverywhere = 5;
+
+std::uint16_t ParseLocations(const std::string& text, bool* any, std::uint8_t* spread = nullptr)
 {
     *any = false;
     std::uint16_t mask = 0;
+    bool everywhere = false;
     for(const std::string& w : Words(Lower(text)))
     {
         *any = true;
-        if(w == "everywhere" || w == "all" || w == "any")
+        if(w == "everywhere" || w == "anywhere" || w == "all" || w == "any")
+        {
             mask |= kAllCells;
+            everywhere = true;
+        }
         else if(w == "nw")
             mask |= 1u << NW;
         else if(w == "n")
@@ -246,8 +257,53 @@ std::uint16_t ParseLocations(const std::string& text, bool* any)
         else if(w == "se")
             mask |= 1u << SE;
     }
+    if(spread)
+    {
+        int names = 0;
+        for(int c = 0; c < kCompassCells; ++c)
+            names += (mask >> c) & 1u;
+        *spread = everywhere || !names ? kSpreadEverywhere : (std::uint8_t)(names * 2);
+    }
     return mask;
 }
+
+/** amBX heights -> layer bits (top 1, middle 2, bottom 4). `any` set when a word was seen. */
+std::uint8_t ParseHeights(const std::string& text, bool* any)
+{
+    *any = false;
+    std::uint8_t mask = 0;
+    for(const std::string& w : Words(Lower(text)))
+    {
+        if(w == "top" || w == "high" || w == "upper")
+            mask |= 1u;
+        else if(w == "middle" || w == "mid" || w == "centre" || w == "center")
+            mask |= 2u;
+        else if(w == "bottom" || w == "low" || w == "lower" || w == "floor")
+            mask |= 4u;
+        else if(w == "every_height" || w == "any_height" || w == "everywhere" || w == "all")
+            mask |= kAllLayers;
+        else
+            continue;
+        *any = true;
+    }
+    return mask;
+}
+
+/** Heights of a <location> (nested <height>, Philips' form) or a sibling <height>. */
+std::uint8_t ParseHeightsOf(const Node& n, bool* any)
+{
+    *any = false;
+    std::string text;
+    if(const Node* loc = Child(n, "location"))
+        if(const Node* h = Child(*loc, "height"))
+            text = h->text;
+    if(text.empty())
+        if(const Node* h = Child(n, "height"))
+            text = h->text;
+    return text.empty() ? 0 : ParseHeights(text, any);
+}
+
+std::atomic<std::uint8_t> g_default_layers{kAllLayers};
 
 int LevelRank(const std::string& raw)
 {
@@ -322,7 +378,10 @@ struct When
     double after = -kForever;
     double before = kForever;
     std::uint16_t loc = 0;
+    std::uint8_t spread = kSpreadEverywhere;
     bool has_loc = false;
+    std::uint8_t layers = 0;
+    bool has_height = false;
     std::vector<std::string> states; /* lower case */
 };
 
@@ -331,7 +390,10 @@ struct Object
     std::string name;
     std::vector<std::string> states; /* lower case */
     std::uint16_t loc = kAllCells;
+    std::uint8_t spread = kSpreadEverywhere;
     bool has_loc = false;
+    std::uint8_t layers = 0; /* 0 = none named: use the default heights */
+    bool has_height = false;
     double start = 0.0;   /* absolute scene time */
     double length = kForever; /* one play */
     double gap = 0.0;
@@ -398,7 +460,7 @@ void Frame::Clear()
 
 void MergeFrame(Frame& base, const Frame& top)
 {
-    for(int i = 0; i < kCompassCells; ++i)
+    for(int i = 0; i < kLightCells; ++i)
     {
         if(top.light_set[i] && (!base.light_set[i] || top.light_rank[i] >= base.light_rank[i]))
         {
@@ -406,6 +468,9 @@ void MergeFrame(Frame& base, const Frame& top)
             base.light_set[i] = true;
             base.light_rank[i] = top.light_rank[i];
         }
+    }
+    for(int i = 0; i < kCompassCells; ++i)
+    {
         if(top.fan_set[i])
         {
             base.fan[i] = std::max(base.fan_set[i] ? base.fan[i] : 0.f, top.fan[i]);
@@ -441,11 +506,38 @@ bool LooksLikeMarkup(const void* data, std::size_t len)
     return std::strcmp(tag, "ambx") == 0 || p[i + 1] == '?';
 }
 
+static std::atomic<double> g_quick_below{0.0};
+static std::atomic<double> g_quick_cap{0.0};
+
+void SetDefaultLayers(std::uint8_t layers)
+{
+    g_default_layers.store((std::uint8_t)((layers & kAllLayers) ? (layers & kAllLayers) : kAllLayers));
+}
+
+void SetQuickFades(double below, double cap)
+{
+    g_quick_below.store(below > 0.0 && std::isfinite(below) ? below : 0.0);
+    g_quick_cap.store(cap > 0.0 && std::isfinite(cap) ? cap : 0.0);
+}
+
+static double QuickFade(double fade)
+{
+    const double below = g_quick_below.load(std::memory_order_relaxed);
+    if(below > 0.0 && fade < below)
+        return std::min(fade, g_quick_cap.load(std::memory_order_relaxed));
+    return fade;
+}
+
 struct Player::Impl
 {
     std::map<std::string, StateDef> states; /* lower-case label → def */
     std::vector<Experience> experiences;
-    CellFade light[kCompassCells];
+    CellFade light[kLightCells];
+    /* Object (seq) holding each cell: Philips never hands a held cell to a
+     * newcomer of the same rank, however narrow it is. 0 = free. */
+    std::uint64_t light_holder[kLightCells] = {};
+    std::uint64_t fan_holder[kCompassCells] = {};
+    std::uint64_t rumble_holder[kCompassCells] = {};
     const Player* fallback = nullptr;
     std::uint64_t next_seq = 1;
     double last_now = 0.0;
@@ -621,7 +713,8 @@ struct Player::Impl
             else if(words[i] == "before" && ParseTime(words[i + 1], &t))
                 w.before = t;
         }
-        w.loc = ParseLocations(ChildText(n, "location"), &w.has_loc);
+        w.loc = ParseLocations(ChildText(n, "location"), &w.has_loc, &w.spread);
+        w.layers = ParseHeightsOf(n, &w.has_height);
         CollectStates(n, w.states);
         return w;
     }
@@ -632,9 +725,13 @@ struct Player::Impl
         o.name = NameOf(n);
         o.seq = next_seq++;
         CollectStates(n, o.states);
-        o.loc = ParseLocations(ChildText(n, "location"), &o.has_loc);
+        o.loc = ParseLocations(ChildText(n, "location"), &o.has_loc, &o.spread);
         if(!o.has_loc)
+        {
             o.loc = kAllCells;
+            o.spread = kSpreadEverywhere;
+        }
+        o.layers = ParseHeightsOf(n, &o.has_height);
         o.importance = ImportanceRank(ChildText(n, "importance"));
 
         double start = 0.0;
@@ -757,6 +854,8 @@ struct Player::Impl
     {
         bool active = false;
         std::uint16_t loc = 0;
+        std::uint8_t spread = kSpreadEverywhere;
+        std::uint8_t layers = 0; /* 0 = default heights */
         const StateDef* light = nullptr;
         const StateDef* fan = nullptr;
         const StateDef* rumble = nullptr;
@@ -775,7 +874,7 @@ struct Player::Impl
             case StateDef::Light: r.light = d; break;
             case StateDef::Fan: r.fan = d; break;
             case StateDef::RumbleKind: r.rumble = d; break;
-            case StateDef::Fade: r.fade = d->fade; break;
+            case StateDef::Fade: r.fade = QuickFade(d->fade); break;
             }
         }
     }
@@ -795,13 +894,20 @@ struct Player::Impl
                 return r; /* in the gap between repeats */
         }
         r.loc = o.loc;
+        r.spread = o.spread;
+        r.layers = o.has_height ? o.layers : 0;
         ApplyStates(o.states, r);
         for(const When& w : o.whens)
         {
             if(local < w.after || local >= w.before)
                 continue;
             if(w.has_loc)
+            {
                 r.loc = w.loc;
+                r.spread = w.spread;
+            }
+            if(w.has_height)
+                r.layers = w.layers;
             ApplyStates(w.states, r);
         }
         r.active = r.loc != 0 && (r.light || r.fan || r.rumble);
@@ -840,6 +946,11 @@ void Player::Retract(const std::vector<std::string>& experiences, const std::vec
 
 void Player::Render(double now, Frame& out)
 {
+    Render(now, now, out);
+}
+
+void Player::Render(double now, double fade_now, Frame& out)
+{
     Impl& s = *impl_;
     out.Clear();
     s.Expire(now);
@@ -865,15 +976,37 @@ void Player::Render(double now, Frame& out)
     struct Best
     {
         int rank = -1;
+        std::uint8_t spread = 0xFF;
         std::uint64_t seq = 0;
         const Impl::Resolved* r = nullptr;
     };
-    Best light[kCompassCells];
-    Best fan[kCompassCells];
-    Best rumble[kCompassCells];
-    auto consider = [](Best& b, int rank, std::uint64_t seq, const Impl::Resolved* r) {
-        if(rank > b.rank || (rank == b.rank && seq > b.seq))
-            b = Best{rank, seq, r};
+    /* Per cell: the best contender, and the current holder if still live. */
+    struct Pick
+    {
+        Best best;
+        Best held;
+    };
+    const std::uint8_t default_layers = g_default_layers.load(std::memory_order_relaxed);
+    Pick light_pick[kLightCells];
+    Pick fan_pick[kCompassCells];
+    Pick rumble_pick[kCompassCells];
+    /* Philips' order: higher rank, then narrower location, then (not yet
+     * pinned down: an internal order in the engine) the later object. */
+    auto consider = [](Pick& p, std::uint64_t holder, int rank, const Impl::Resolved* r, std::uint64_t seq) {
+        const Best cand{rank, r->spread, seq, r};
+        if(seq == holder)
+            p.held = cand;
+        Best& b = p.best;
+        if(rank > b.rank || (rank == b.rank && (cand.spread < b.spread || (cand.spread == b.spread && seq > b.seq))))
+            b = cand;
+    };
+    /* The holder keeps its cell unless something of higher rank arrives. */
+    auto settle = [](Pick* picks, std::uint64_t* holders, int n, Best* out) {
+        for(int i = 0; i < n; ++i)
+        {
+            out[i] = picks[i].held.r && picks[i].held.rank >= picks[i].best.rank ? picks[i].held : picks[i].best;
+            holders[i] = out[i].r ? out[i].seq : 0;
+        }
     };
 
     for(std::size_t ei = 0; ei < s.experiences.size(); ++ei)
@@ -889,24 +1022,33 @@ void Player::Render(double now, Frame& out)
                 if(!r.active)
                     continue;
                 const int rank = Rank(e.level, o.importance);
+                const std::uint8_t layers = r.layers ? r.layers : default_layers;
                 for(int c = 0; c < kCompassCells; ++c)
                 {
                     if(!(r.loc & (1u << c)))
                         continue;
                     if(r.light)
-                        consider(light[c], rank, o.seq, &r);
+                        for(int l = 0; l < kHeightLayers; ++l)
+                            if(layers & (1u << l))
+                                consider(light_pick[LightCell(l, c)], s.light_holder[LightCell(l, c)], rank, &r, o.seq);
                     if(r.fan)
-                        consider(fan[c], rank, o.seq, &r);
+                        consider(fan_pick[c], s.fan_holder[c], rank, &r, o.seq);
                     if(r.rumble)
-                        consider(rumble[c], rank, o.seq, &r);
+                        consider(rumble_pick[c], s.rumble_holder[c], rank, &r, o.seq);
                 }
             }
     }
+    Best light[kLightCells];
+    Best fan[kCompassCells];
+    Best rumble[kCompassCells];
+    settle(light_pick, s.light_holder, kLightCells, light);
+    settle(fan_pick, s.fan_holder, kCompassCells, fan);
+    settle(rumble_pick, s.rumble_holder, kCompassCells, rumble);
 
-    for(int c = 0; c < kCompassCells; ++c)
+    for(int c = 0; c < kLightCells; ++c)
     {
         CellFade& cf = s.light[c];
-        const double prev_t = cf.dur > 0.0 ? std::clamp((now - cf.t0) / cf.dur, 0.0, 1.0) : 1.0;
+        const double prev_t = cf.dur > 0.0 ? std::clamp((fade_now - cf.t0) / cf.dur, 0.0, 1.0) : 1.0;
         const Rgb shown = cf.has_target ? Lerp(cf.from, cf.target, (float)prev_t) : Rgb{};
         if(light[c].r)
         {
@@ -920,7 +1062,7 @@ void Player::Render(double now, Frame& out)
                 const bool stepping_down = cf.has_target && !cf.fading_out && light[c].rank < cf.rank;
                 cf.from = shown;
                 cf.target = target;
-                cf.t0 = now;
+                cf.t0 = fade_now;
                 cf.dur = stepping_down ? std::min(cf.last_fade, r.fade) : r.fade;
             }
             cf.has_target = true;
@@ -934,11 +1076,11 @@ void Player::Render(double now, Frame& out)
             /* Nothing drives this cell any more: fade to black at the last fade speed. */
             cf.from = shown;
             cf.target = Rgb{};
-            cf.t0 = now;
+            cf.t0 = fade_now;
             cf.dur = cf.last_fade;
             cf.fading_out = true;
         }
-        const double t = cf.dur > 0.0 ? std::clamp((now - cf.t0) / cf.dur, 0.0, 1.0) : 1.0;
+        const double t = cf.dur > 0.0 ? std::clamp((fade_now - cf.t0) / cf.dur, 0.0, 1.0) : 1.0;
         if(cf.fading_out && t >= 1.0)
             cf.has_target = false;
         if(cf.has_target)
@@ -947,6 +1089,9 @@ void Player::Render(double now, Frame& out)
             out.light_set[c] = true;
             out.light_rank[c] = cf.rank;
         }
+    }
+    for(int c = 0; c < kCompassCells; ++c)
+    {
         if(fan[c].r)
         {
             out.fan[c] = fan[c].r->fan->fan;
@@ -970,6 +1115,23 @@ void Player::Clear()
 void Player::SetFallbackMedia(const Player* other)
 {
     impl_->fallback = other;
+}
+
+void Player::CarryStateFrom(const Player& other, double shift)
+{
+    Impl& s = *impl_;
+    const Impl& o = *other.impl_;
+    for(int i = 0; i < kLightCells; ++i)
+    {
+        s.light[i] = o.light[i];
+        s.light[i].t0 += shift;
+        s.light_holder[i] = o.light_holder[i];
+    }
+    for(int c = 0; c < kCompassCells; ++c)
+    {
+        s.fan_holder[c] = o.fan_holder[c];
+        s.rumble_holder[c] = o.rumble_holder[c];
+    }
 }
 
 bool Player::Empty() const

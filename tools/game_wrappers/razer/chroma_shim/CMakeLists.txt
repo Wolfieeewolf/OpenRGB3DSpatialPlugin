@@ -6,6 +6,7 @@ project(openrgb_chroma_shim LANGUAGES CXX)
 add_library(chroma_shim SHARED
     chroma_shim.cpp
     ../../common/gw_udp_emit.cpp
+    ../../common/gw_sdk_client.cpp
     ../../common/gw_capture_log.cpp
 )
 target_link_libraries(chroma_shim PRIVATE ws2_32 ole32)

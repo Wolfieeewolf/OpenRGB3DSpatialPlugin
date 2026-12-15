@@ -27,6 +27,9 @@ constexpr std::uint32_t kSdkTelemetryJson = 1; /* UTF-8 JSON event (player_pose,
 constexpr std::uint32_t kSdkRoomFrame = 2;     /* FrameHeader + sparse LED texels; no reply */
 constexpr std::uint32_t kSdkGetRoomConfig = 3; /* uint32 known config id -> uint32 status [+ config] */
 /* 10: Movie Sync request (MovieSync::kSdkRequest in MovieSyncListener.h) */
+/* 11: Game-wrapper GW01 snapshot poll (GameWrapperSdkProtocol::kSdkGwGetFrame) */
+/* 12: Game-wrapper GW01 frame push   (GameWrapperSdkProtocol::kSdkGwPushFrame) */
+/* 13: Game-wrapper end session clear (GameWrapperSdkProtocol::kSdkGwEndSession) */
 /** kSdkGetRoomConfig reply status. */
 constexpr std::uint32_t kSdkConfigOff = 0;       /* no Room Ambilight layer running: draw no pictures */
 constexpr std::uint32_t kSdkConfigUnchanged = 1; /* the mod's config id is current */

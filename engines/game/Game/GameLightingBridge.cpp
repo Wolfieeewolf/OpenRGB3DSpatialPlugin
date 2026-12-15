@@ -1,32 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#endif
-
 #include "GameLightingBridge.h"
 #include "GameLightingFormat.h"
-#include "WinsockLifetime.h"
-#include "PluginLog.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
-#include <vector>
-
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#pragma comment(lib, "ws2_32.lib")
-typedef int socklen_t;
-#else
-#include <arpa/inet.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <unistd.h>
-#include <errno.h>
-#endif
 
 namespace
 {
@@ -38,159 +17,34 @@ static unsigned long long NowMs()
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
-
-static void CloseSocketFd(int& fd)
-{
-    if(fd < 0)
-    {
-        return;
-    }
-#ifdef _WIN32
-    closesocket(fd);
-#else
-    close(fd);
-#endif
-    fd = -1;
-}
 } // namespace
 
 std::mutex GameLightingBridge::stats_mutex;
 GameLightingBridge::Stats GameLightingBridge::stats;
 GameLightingBridge::LightingSnapshot GameLightingBridge::snapshot;
 
-GameLightingBridge::GameLightingBridge()
-    : udp_running(false)
-    , udp_socket_fd(-1)
-{
-}
+GameLightingBridge::GameLightingBridge() = default;
 
-GameLightingBridge::~GameLightingBridge()
-{
-    StopUdpListener();
-}
+GameLightingBridge::~GameLightingBridge() = default;
 
 bool GameLightingBridge::Register(OpenRGBPluginAPIInterface* api)
 {
     (void)api;
-    StartUdpListener();
     return true;
 }
 
 void GameLightingBridge::Unregister(OpenRGBPluginAPIInterface* api)
 {
     (void)api;
-    StopUdpListener();
 }
 
-void GameLightingBridge::StartUdpListener()
+bool GameLightingBridge::IngestFrame(const char* data, std::size_t size)
 {
-    if(udp_running)
-    {
-        return;
-    }
-
-    if(!WinsockLifetime::Acquire())
-    {
-        LOG_ERROR("[3DSpatial] game lighting UDP: WinSock init failed");
-        return;
-    }
-
-    int fd = (int)socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if(fd < 0)
-    {
-#ifdef _WIN32
-        LOG_ERROR("[3DSpatial] game lighting UDP: socket() failed (WSA error %d)", (int)WSAGetLastError());
-#else
-        LOG_ERROR("[3DSpatial] game lighting UDP: socket() failed (errno %d)", errno);
-#endif
-        WinsockLifetime::Release();
-        return;
-    }
-
-    /* Do not SO_REUSEADDR — a second binder on Windows can steal GW01 datagrams. */
-
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(GameLightingFormat::kListenPort);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-    if(bind(fd, reinterpret_cast<sockaddr*>(&addr), static_cast<socklen_t>(sizeof(addr))) != 0)
-    {
-#ifdef _WIN32
-        LOG_ERROR("[3DSpatial] game lighting UDP: bind failed on 127.0.0.1:%u (WSA error %d)",
-                  (unsigned int)GameLightingFormat::kListenPort,
-                  (int)WSAGetLastError());
-#else
-        LOG_ERROR("[3DSpatial] game lighting UDP: bind failed on 127.0.0.1:%u (errno %d)",
-                  (unsigned int)GameLightingFormat::kListenPort,
-                  errno);
-#endif
-        CloseSocketFd(fd);
-        WinsockLifetime::Release();
-        return;
-    }
-
-    udp_socket_fd = fd;
-    udp_running = true;
-    udp_thread = std::thread(&GameLightingBridge::UdpListenLoop, this);
-    LOG_INFO("[3DSpatial] game wrapper lighting UDP listening on 127.0.0.1:%u",
-             (unsigned int)GameLightingFormat::kListenPort);
-}
-
-void GameLightingBridge::StopUdpListener()
-{
-    if(!udp_running)
-    {
-        return;
-    }
-
-    udp_running = false;
-#ifdef _WIN32
-    if(udp_socket_fd >= 0)
-    {
-        shutdown(udp_socket_fd, SD_BOTH);
-    }
-#endif
-    CloseSocketFd(udp_socket_fd);
-
-    if(udp_thread.joinable())
-    {
-        udp_thread.join();
-    }
-
-    WinsockLifetime::Release();
-}
-
-void GameLightingBridge::UdpListenLoop()
-{
-    std::vector<char> buf(4096);
-    while(udp_running)
-    {
-        if(udp_socket_fd < 0)
-        {
-            break;
-        }
-
-        sockaddr_in src_addr{};
-        socklen_t src_len = (socklen_t)sizeof(src_addr);
-        int n = static_cast<int>(recvfrom(udp_socket_fd,
-                                          buf.data(),
-                                          static_cast<int>(buf.size()),
-                                          0,
-                                          reinterpret_cast<sockaddr*>(&src_addr),
-                                          &src_len));
-        if(n <= 0)
-        {
-            continue;
-        }
-
-        std::string source;
-        const bool ok = ProcessIncomingFrame(buf.data(), static_cast<std::size_t>(n), source);
-        if(ok)
-        {
-            g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
-        }
-    }
+    std::string source;
+    if(!ProcessIncomingFrame(data, size, source))
+        return false;
+    g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size, std::string& out_source)
@@ -205,11 +59,6 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
     }
 
     const auto frame_type = static_cast<GameLightingFormat::FrameType>(static_cast<std::uint8_t>(data[16]));
-    if(frame_type != GameLightingFormat::FrameType::DeviceGrid)
-    {
-        stats.packets_error++;
-        return false;
-    }
 
     char src_buf[25]{};
     std::memcpy(src_buf, data + 17, 24);
@@ -218,6 +67,64 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
 
     GameLightingFormat::DeviceGridHeader hdr{};
     std::memcpy(&hdr, data, sizeof(hdr));
+
+    /* New wrapper source — drop other games' device slots (Cat Quest matrices
+     * were sticking around under source=amBX and washing the room). */
+    if(!out_source.empty() && out_source != snapshot.source)
+    {
+        for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+            snapshot.devices[i] = DeviceSample{};
+        snapshot.has_ambx_aux = false;
+        snapshot.has_ambx_waveforms = false;
+        snapshot.has_devices = false;
+        snapshot.has_frame = false;
+    }
+
+    if(frame_type == GameLightingFormat::FrameType::AmbxAux)
+    {
+        if(hdr.rows != 1 || hdr.cols != 9)
+        {
+            stats.packets_error++;
+            return false;
+        }
+        const std::size_t need = GameLightingFormat::kDeviceGridHeaderSize + 9u * 3u;
+        if(size < need)
+        {
+            stats.packets_error++;
+            return false;
+        }
+        const auto* rgb = reinterpret_cast<const std::uint8_t*>(data + GameLightingFormat::kDeviceGridHeaderSize);
+        for(int i = 0; i < 9; ++i)
+        {
+            snapshot.ambx_fan[(size_t)i] = rgb[i * 3 + 0] / 255.f;
+            snapshot.ambx_rumble[(size_t)i] = rgb[i * 3 + 1] / 255.f;
+            snapshot.ambx_rumble_speed[(size_t)i] = rgb[i * 3 + 2] / 255.f;
+            snapshot.ambx_rumble_wave[(size_t)i] = 0;
+        }
+        snapshot.has_ambx_aux = true;
+        snapshot.has_ambx_waveforms = false;
+        const std::size_t with_waves = need + 9u;
+        if(size >= with_waves)
+        {
+            const auto* waves = rgb + 9 * 3;
+            for(int i = 0; i < 9; ++i)
+                snapshot.ambx_rumble_wave[(size_t)i] = waves[i];
+            snapshot.has_ambx_waveforms = true;
+        }
+        snapshot.received_ms = NowMs();
+        if(!out_source.empty())
+            snapshot.source = out_source;
+        stats.packets_valid++;
+        stats.last_source = out_source.empty() ? snapshot.source : out_source;
+        return true;
+    }
+
+    if(frame_type != GameLightingFormat::FrameType::DeviceGrid)
+    {
+        stats.packets_error++;
+        return false;
+    }
+
     if(hdr.device_id >= GameLightingFormat::kDeviceCount || hdr.rows == 0 || hdr.cols == 0)
     {
         stats.packets_error++;
@@ -253,9 +160,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
         const std::uint8_t g = out.grid_rgb[i * 3u + 1];
         const std::uint8_t b = out.grid_rgb[i * 3u + 2];
         if(r == 0 && g == 0 && b == 0)
-        {
             continue;
-        }
         ar += r;
         ag += g;
         ab += b;
@@ -290,19 +195,10 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
 GameLightingBridge::LightingSnapshot GameLightingBridge::GetSnapshot()
 {
     std::lock_guard<std::mutex> guard(stats_mutex);
-    LightingSnapshot out = snapshot;
-    if(out.has_frame && snapshot.received_ms != 0)
-    {
-        const unsigned long long now = NowMs();
-        const unsigned long long age =
-            (now < snapshot.received_ms) ? 0ull : (now - snapshot.received_ms);
-        if(age > 5000ull)
-        {
-            out.has_frame = false;
-            out.has_devices = false;
-        }
-    }
-    return out;
+    /* Return the last ingest as-is. Chroma titles often pause seconds/minutes
+     * between SetEffect calls; blanking here made the room go black while the
+     * UI still looked "live". Game exit clears via ClearSnapshot (pkt 13). */
+    return snapshot;
 }
 
 std::uint64_t GameLightingBridge::DataRevision()
@@ -325,15 +221,11 @@ void GameLightingBridge::GetStats(unsigned int& packets_total,
 unsigned long long GameLightingBridge::SnapshotAgeMs()
 {
     std::lock_guard<std::mutex> guard(stats_mutex);
-    if(!snapshot.has_frame || snapshot.received_ms == 0)
-    {
+    if(snapshot.received_ms == 0 || (!snapshot.has_frame && !snapshot.has_ambx_aux && !snapshot.has_devices))
         return ~0ull;
-    }
     const unsigned long long now = NowMs();
     if(now < snapshot.received_ms)
-    {
         return 0;
-    }
     return now - snapshot.received_ms;
 }
 
@@ -341,4 +233,15 @@ bool GameLightingBridge::IsConnected(unsigned long long stale_ms)
 {
     const unsigned long long age = SnapshotAgeMs();
     return age != ~0ull && age <= stale_ms;
+}
+
+void GameLightingBridge::ClearSnapshot(const char* ended_by)
+{
+    std::lock_guard<std::mutex> guard(stats_mutex);
+    snapshot = LightingSnapshot{};
+    /* Do not stuff "exe:end" into last_source — the capture UI treats that as a
+     * live game key (and the 24-char wire name already truncates Shipping). */
+    (void)ended_by;
+    stats.last_source.clear();
+    g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
 }

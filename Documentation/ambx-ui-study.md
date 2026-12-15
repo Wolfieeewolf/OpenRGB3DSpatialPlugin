@@ -54,6 +54,8 @@ repository** (copyright and trademark); we take the ideas and draw our own in th
 | Gaming FXGen screen regions | Room ambilight, game wrappers | Screen-region triggers (watch a rectangle, fire an effect) as a general tool, not per-game DLLs. |
 | Rumble waveforms | — | Use the envelope shapes for impact / flash effects; read them from the user's install at run time or author our own. |
 | Compass sectors on the wire | GW01 amBX 9×3 grid | Already matches. |
+| Room radar in the capture effect | Live amBX lane (radar preview + cube → destinations) | Landed on `feature/game-wrappers`: swaps in when source/`9×3` is amBX. Quick Place wizard page still open. |
+| Device = one sector + one height | Room LEDs placed like devices (15 Dec 2026) | Each LED takes the wedge it sits in seen from the Spatial Anchor (eight 45° wedges, N = front wall, corners = diagonals, distances normalised to each wall), C within ~12–30 % of the way to the walls, height band from floor/ceiling (Bottom < ~⅓, Top > ~⅔). Narrow blend only at wedge edges. No whole-room "brightest cell" wash for amBX. Preview drawn as the radar (wedges round an oval). |
 
 ## Rules
 

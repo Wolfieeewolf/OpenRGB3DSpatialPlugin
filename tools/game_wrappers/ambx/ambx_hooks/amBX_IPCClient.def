@@ -1,0 +1,4 @@
+LIBRARY amBX_IPCClient
+EXPORTS
+    ?CreateClient@IIPComms@@SAPAV1@XZ = AmbxCreateClient
+    ?CreateServer@IIPComms@@SAPAV1@XZ = AmbxCreateServer

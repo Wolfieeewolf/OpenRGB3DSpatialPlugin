@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Command-line amBX markup player: test the player on real files, print what it
-// renders, and optionally stream it to OpenRGB (GW01 :9877) in real time.
+// renders, and optionally stream it to OpenRGB (SDK :6742 pkt 12).
 //
 //   ambx_play [options] file[@seconds] [file[@seconds] ...]
 //     --udp            send frames to the Game wrapper capture effect (real time)
@@ -10,9 +10,15 @@
 //
 // Files are plain amBX markup (decode scrambled game files first).
 
+#include "ambx_bn.h"
+#include "ambx_hh.h"
 #include "ambx_player.h"
+#include "ambx_xor.h"
 
 #ifdef AMBX_PLAY_UDP
+#include "../cube/ambx_cube.h"
+#include "../../common/gw_capture_log.h"
+#include "../../common/gw_sdk_client.h"
 #include "../../common/gw_udp_emit.h"
 #endif
 
@@ -47,15 +53,34 @@ std::uint32_t ToColorRef(const AmbxPlayer::Rgb& c)
 std::string Describe(const AmbxPlayer::Frame& f)
 {
     static const char* names[9] = {"NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"};
+    static const char* heights[3] = {"top", "mid", "bot"};
     std::ostringstream os;
-    for(int i = 0; i < 9; ++i)
+    auto lit = [&](int i) {
+        return f.light_set[i] && (f.light[i].r > 0.002f || f.light[i].g > 0.002f || f.light[i].b > 0.002f);
+    };
+    for(int c = 0; c < 9; ++c)
     {
-        if(f.light_set[i] && (f.light[i].r > 0.002f || f.light[i].g > 0.002f || f.light[i].b > 0.002f))
+        /* Same colour on all three heights prints once ("N=..."); else per height ("N.top=..."). */
+        const int a = AmbxPlayer::LightCell(0, c), b = AmbxPlayer::LightCell(1, c), d = AmbxPlayer::LightCell(2, c);
+        const bool same = lit(a) == lit(b) && lit(b) == lit(d)
+                          && ToColorRef(f.light[a]) == ToColorRef(f.light[b])
+                          && ToColorRef(f.light[b]) == ToColorRef(f.light[d]);
+        for(int l = 0; l < 3; ++l)
         {
-            const std::uint32_t c = ToColorRef(f.light[i]);
-            char buf[32];
-            std::snprintf(buf, sizeof(buf), "%s=%02X%02X%02X ", names[i], c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
+            const int i = AmbxPlayer::LightCell(l, c);
+            if(!lit(i))
+                continue;
+            const std::uint32_t col = ToColorRef(f.light[i]);
+            char buf[40];
+            if(same)
+                std::snprintf(buf, sizeof(buf), "%s=%02X%02X%02X ", names[c], col & 0xFF, (col >> 8) & 0xFF,
+                              (col >> 16) & 0xFF);
+            else
+                std::snprintf(buf, sizeof(buf), "%s.%s=%02X%02X%02X ", names[c], heights[l], col & 0xFF,
+                              (col >> 8) & 0xFF, (col >> 16) & 0xFF);
             os << buf;
+            if(same)
+                break;
         }
     }
     for(int i = 0; i < 9; ++i)
@@ -114,6 +139,48 @@ int main(int argc, char** argv)
                 return 2;
             }
             c.text.assign(std::istreambuf_iterator<char>(in), {});
+            if(AmbxBn::LooksLikeBn(c.text.data(), c.text.size()))
+            {
+                const AmbxBn::Type2Info t2 = AmbxBn::InspectType2Trailer(c.text.data(), c.text.size());
+                if(t2.present && !quiet)
+                {
+                    std::printf("amBX_bn type=2 trailer: size=%zu name=%s (editor project data, markup is the full effect)\n",
+                                t2.size,
+                                t2.effect_name.empty() ? "-" : t2.effect_name.c_str());
+                }
+                std::string decoded;
+                std::string err;
+                if(!AmbxBn::DecodeToMarkup(c.text.data(), c.text.size(), decoded, &err))
+                {
+                    std::fprintf(stderr, "amBX_bn decode failed for %s: %s\n", c.path.c_str(), err.c_str());
+                    return 2;
+                }
+                c.text = std::move(decoded);
+            }
+            else if(AmbxXor::LooksLikeViewerScript(c.text.data(), c.text.size()))
+            {
+                std::string decoded;
+                if(!AmbxXor::DecodeToMarkup(c.text.data(), c.text.size(), decoded))
+                {
+                    std::fprintf(stderr, "Viewer XOR decode failed for %s\n", c.path.c_str());
+                    return 2;
+                }
+                if(!quiet)
+                    std::printf("Viewer XOR (amBX key): %zu -> %zu bytes\n", c.text.size(), decoded.size());
+                c.text = std::move(decoded);
+            }
+            else if(!AmbxPlayer::LooksLikeMarkup(c.text.data(), c.text.size())
+                    && AmbxHh::LooksScrambled(c.text.data(), c.text.size()))
+            {
+                std::string decoded;
+                std::string err;
+                if(!AmbxHh::TryDecodeToMarkup(c.text.data(), c.text.size(), decoded, &err))
+                {
+                    std::fprintf(stderr, "HH decode failed for %s: %s\n", c.path.c_str(), err.c_str());
+                    return 2;
+                }
+                c.text = std::move(decoded);
+            }
             cues.push_back(std::move(c));
         }
     }
@@ -132,6 +199,10 @@ int main(int argc, char** argv)
     if(fps <= 0.0)
         fps = 30.0;
 
+#ifdef AMBX_PLAY_UDP
+    if(udp)
+        GwCapture::BeginSession();
+#endif
     AmbxPlayer::Player player;
     AmbxPlayer::Frame frame;
     std::string last;
@@ -168,7 +239,7 @@ int main(int argc, char** argv)
         player.Render(t, frame);
         const std::string d = Describe(frame);
         bool any = false;
-        for(int i = 0; i < 9; ++i)
+        for(int i = 0; i < AmbxPlayer::kLightCells; ++i)
             any = any || (frame.light_set[i] && ToColorRef(frame.light[i]) != 0u);
         lit_frames += any ? 1 : 0;
         if(d != last)
@@ -181,12 +252,7 @@ int main(int argc, char** argv)
 #ifdef AMBX_PLAY_UDP
         if(udp)
         {
-            std::uint32_t grid[27];
-            for(int layer = 0; layer < 3; ++layer)
-                for(int i = 0; i < 9; ++i)
-                    grid[layer * 9 + i] = frame.light_set[i] ? ToColorRef(frame.light[i]) : 0u;
-            GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, grid, 9, 3, "amBX");
-            GwUdp::FlushDevices("ambx_play");
+            AmbxCube::EmitPlayerFrame(frame);
             std::this_thread::sleep_until(wall0 + std::chrono::duration<double>(t + step));
         }
 #endif
@@ -195,7 +261,11 @@ int main(int argc, char** argv)
     }
 #ifdef AMBX_PLAY_UDP
     if(udp)
+    {
         GwUdp::ClearDevices();
+        GwSdk::EndSession("ambx_play");
+        GwCapture::EndSession();
+    }
 #endif
     std::printf("done: %d changes, %.1fs lit, %zu objects left\n", changes, lit_frames * step, player.ActiveObjectCount());
     return 0;

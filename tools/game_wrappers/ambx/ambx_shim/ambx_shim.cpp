@@ -14,7 +14,12 @@
 #endif
 
 #include "../../common/gw_udp_emit.h"
+#include "../../common/gw_sdk_client.h"
 #include "../../common/gw_capture_log.h"
+#include "../cube/ambx_cube.h"
+#include "../cube/ambx_waveform.h"
+#include "../player/ambx_bn.h"
+#include "../player/ambx_hh.h"
 #include "../player/ambx_player.h"
 
 #include <algorithm>
@@ -39,31 +44,27 @@ constexpr amBX_RESULT amBX_OK = 0;
 constexpr amBX_RESULT amBX_BAD_ARGS = 5;
 constexpr amBX_RESULT amBX_OUT_OF_MEMORY = 7;
 
-/* Location / height bit masks (amBX SDK amBX_Types.h). */
-constexpr amBX_u32 kLocEverywhere = 0;
-constexpr amBX_u32 kLocNorth = 1;
-constexpr amBX_u32 kLocNorthEast = 2;
-constexpr amBX_u32 kLocEast = 4;
-constexpr amBX_u32 kLocSouthEast = 8;
-constexpr amBX_u32 kLocSouth = 16;
-constexpr amBX_u32 kLocSouthWest = 32;
-constexpr amBX_u32 kLocWest = 64;
-constexpr amBX_u32 kLocNorthWest = 128;
-constexpr amBX_u32 kLocCenter = 256;
-
-constexpr amBX_u32 kHeightAny = 0;       /* amBX_ANYHEIGHT — treat as all layers */
-constexpr amBX_u32 kHeightEvery = 1;     /* amBX_EVERYHEIGHT */
-constexpr amBX_u32 kHeightTop = 2;       /* amBX_TOP */
-constexpr amBX_u32 kHeightMiddle = 4;    /* amBX_MIDDLE */
-constexpr amBX_u32 kHeightBottom = 8;    /* amBX_BOTTOM */
-
-/* GW01: 3 height strata × 3×3 compass = 9×3 (row-major). */
-constexpr int kCompassRows = 3;
-constexpr int kCompassCols = 3;
-constexpr int kHeightLayers = 3;
-constexpr int kGridRows = kHeightLayers * kCompassRows; /* 9 */
-constexpr int kGridCols = kCompassCols;                 /* 3 */
-constexpr int kGridCells = kGridRows * kGridCols;       /* 27 */
+using AmbxCube::kLocEverywhere;
+using AmbxCube::kLocNorth;
+using AmbxCube::kLocNorthEast;
+using AmbxCube::kLocEast;
+using AmbxCube::kLocSouthEast;
+using AmbxCube::kLocSouth;
+using AmbxCube::kLocSouthWest;
+using AmbxCube::kLocWest;
+using AmbxCube::kLocNorthWest;
+using AmbxCube::kLocCenter;
+using AmbxCube::kHeightAny;
+using AmbxCube::kHeightEvery;
+using AmbxCube::kHeightTop;
+using AmbxCube::kHeightMiddle;
+using AmbxCube::kHeightBottom;
+using AmbxCube::kCompassRows;
+using AmbxCube::kCompassCols;
+using AmbxCube::kHeightLayers;
+using AmbxCube::kGridRows;
+using AmbxCube::kGridCols;
+using AmbxCube::kGridCells;
 
 struct Light;
 struct Fan;
@@ -237,103 +238,9 @@ namespace
 std::mutex g_engines_mutex;
 std::vector<Engine*> g_engines;
 
-static float Clamp01(float v)
-{
-    if(v < 0.f)
-        return 0.f;
-    if(v > 1.f)
-        return 1.f;
-    return v;
-}
-
-static std::uint32_t ToColorRef(float r, float g, float b)
-{
-    const auto R = (std::uint32_t)(Clamp01(r) * 255.f + 0.5f);
-    const auto G = (std::uint32_t)(Clamp01(g) * 255.f + 0.5f);
-    const auto B = (std::uint32_t)(Clamp01(b) * 255.f + 0.5f);
-    return R | (G << 8) | (B << 16);
-}
-
-/** Compass bitmask → cells inside one 3×3 floor plan (row 0 = North). */
-static void LocationToCompassCells(amBX_u32 loc, int* cells, int* count)
-{
-    *count = 0;
-    auto add = [&](int row, int col) {
-        if(*count >= 9)
-            return;
-        cells[(*count)++] = row * kCompassCols + col;
-    };
-
-    if(loc == kLocEverywhere)
-    {
-        for(int i = 0; i < 9; ++i)
-            cells[(*count)++] = i;
-        return;
-    }
-
-    if(loc & kLocNorthWest)
-        add(0, 0);
-    if(loc & kLocNorth)
-        add(0, 1);
-    if(loc & kLocNorthEast)
-        add(0, 2);
-    if(loc & kLocWest)
-        add(1, 0);
-    if(loc & kLocCenter)
-        add(1, 1);
-    if(loc & kLocEast)
-        add(1, 2);
-    if(loc & kLocSouthWest)
-        add(2, 0);
-    if(loc & kLocSouth)
-        add(2, 1);
-    if(loc & kLocSouthEast)
-        add(2, 2);
-}
-
-/** Height bitmask → which of the 3 strata (0=Top, 1=Middle, 2=Bottom). */
-static void HeightToLayers(amBX_u32 height, int* layers, int* count)
-{
-    *count = 0;
-    const bool top = (height & kHeightTop) != 0;
-    const bool mid = (height & kHeightMiddle) != 0;
-    const bool bot = (height & kHeightBottom) != 0;
-    if(height == kHeightAny || height == kHeightEvery || (!top && !mid && !bot))
-    {
-        layers[(*count)++] = 0;
-        layers[(*count)++] = 1;
-        layers[(*count)++] = 2;
-        return;
-    }
-    if(top)
-        layers[(*count)++] = 0;
-    if(mid)
-        layers[(*count)++] = 1;
-    if(bot)
-        layers[(*count)++] = 2;
-}
-
-/** Map loc×height → indices in the 9×3 cube grid. */
-static void LocHeightToCubeCells(amBX_u32 loc, amBX_u32 height, int* cells, int* count)
-{
-    *count = 0;
-    int compass[9];
-    int n_compass = 0;
-    LocationToCompassCells(loc, compass, &n_compass);
-    int layers[3];
-    int n_layers = 0;
-    HeightToLayers(height, layers, &n_layers);
-    for(int li = 0; li < n_layers; ++li)
-    {
-        const int base = layers[li] * (kCompassRows * kCompassCols);
-        for(int ci = 0; ci < n_compass; ++ci)
-        {
-            if(*count >= kGridCells)
-                return;
-            cells[(*count)++] = base + compass[ci];
-        }
-    }
-}
+using AmbxCube::Clamp01;
+using AmbxCube::ToColorRef;
+using AmbxCube::LocHeightToCubeCells;
 
 /** Movie playhead in seconds (advances only while neither suspended nor frozen). */
 static double MovieTimeLocked(const MovieObj* m, double now)
@@ -356,7 +263,7 @@ static bool RenderPlayersLocked(Engine* eng, AmbxPlayer::Frame& out)
         m->player->Render(MovieTimeLocked(m, now), mf);
         AmbxPlayer::MergeFrame(out, mf);
     }
-    for(int i = 0; i < AmbxPlayer::kCompassCells; ++i)
+    for(int i = 0; i < AmbxPlayer::kLightCells; ++i)
         if(out.light_set[i])
             return true;
     return false;
@@ -377,7 +284,7 @@ static void EmitGridLocked(Engine* eng)
     std::uint32_t grid[kGridCells]{};
     bool from_player[kGridCells]{};
 
-    /* Pre-authored scene first: it paints every height (the markup has none). */
+    /* Pre-authored scene first (per height; markup without heights paints all three). */
     AmbxPlayer::Frame scene;
     const bool lit = RenderPlayersLocked(eng, scene);
     int scene_rank[kGridCells];
@@ -385,16 +292,14 @@ static void EmitGridLocked(Engine* eng)
         scene_rank[i] = -1;
     if(lit && eng->all_enabled)
     {
-        for(int layer = 0; layer < kHeightLayers; ++layer)
-            for(int c = 0; c < AmbxPlayer::kCompassCells; ++c)
-            {
-                if(!scene.light_set[c])
-                    continue;
-                const int idx = layer * AmbxPlayer::kCompassCells + c;
-                grid[idx] = ToColorRef(scene.light[c].r, scene.light[c].g, scene.light[c].b);
-                from_player[idx] = true;
-                scene_rank[idx] = scene.light_rank[c];
-            }
+        for(int idx = 0; idx < AmbxPlayer::kLightCells; ++idx)
+        {
+            if(!scene.light_set[idx])
+                continue;
+            grid[idx] = ToColorRef(scene.light[idx].r, scene.light[idx].g, scene.light[idx].b);
+            from_player[idx] = true;
+            scene_rank[idx] = scene.light_rank[idx];
+        }
     }
     eng->player_was_lit = lit;
 
@@ -424,15 +329,55 @@ static void EmitGridLocked(Engine* eng)
     {
         if(wsum[i] <= 0.f)
             continue;
-        /* A direct IamBX_Light beats scene objects of normal level / medium importance or less. */
+        /* Direct lights beat normal/medium scene objects. Equal rank: light wins so
+           Test Tool live edits while an event is playing still show through. */
         if(from_player[i] && scene_rank[i] > AmbxPlayer::DirectLightRank())
             continue;
         grid[i] = ToColorRef(rsum[i] / wsum[i], gsum[i] / wsum[i], bsum[i] / wsum[i]);
     }
 
-    GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, grid, kGridRows, kGridCols, "amBX");
-    GwUdp::FlushDevices("amBX.update");
-    GwCapture::LogGrid("amBX", 0, grid, kGridRows, kGridCols);
+    AmbxCube::EmitGrid(grid);
+
+    /* Merge live IamBX_Fan / IamBX_Rumble into the scene frame, then one EmitFrameAux. */
+    for(Fan* f : eng->fans)
+    {
+        if(!f || f->enabled_state != 0 || !eng->all_enabled)
+            continue;
+        int cells[9];
+        int n = 0;
+        AmbxCube::LocationToCompassCells(f->location, cells, &n);
+        for(int i = 0; i < n; ++i)
+        {
+            const int c = cells[i];
+            const float v = Clamp01(f->intensity);
+            if(!scene.fan_set[c] || v >= scene.fan[c])
+            {
+                scene.fan[c] = v;
+                scene.fan_set[c] = true;
+            }
+        }
+    }
+    for(Rumble* r : eng->rumbles)
+    {
+        if(!r || r->enabled_state != 0 || !eng->all_enabled)
+            continue;
+        int cells[9];
+        int n = 0;
+        AmbxCube::LocationToCompassCells(r->location, cells, &n);
+        for(int i = 0; i < n; ++i)
+        {
+            const int c = cells[i];
+            const float v = Clamp01(r->intensity);
+            if(!scene.rumble_set[c] || v >= scene.rumble[c].intensity)
+            {
+                scene.rumble[c].intensity = v;
+                scene.rumble[c].speed = Clamp01(r->speed);
+                scene.rumble[c].waveform = r->name;
+                scene.rumble_set[c] = true;
+            }
+        }
+    }
+    AmbxCube::EmitFrameAux(scene);
 }
 
 /** Detach a child object from its engine's list so Engine_Release won't free it twice. */
@@ -468,13 +413,18 @@ static amBX_RESULT __cdecl Light_SetCol(Light* self, float r, float g, float b)
 {
     if(!self)
         return amBX_BAD_ARGS;
+    Engine* eng = self->engine;
     self->r = Clamp01(r);
     self->g = Clamp01(g);
     self->b = Clamp01(b);
-    if(self->engine)
+    if(eng)
     {
-        std::lock_guard<std::mutex> lock(self->engine->mutex);
-        self->engine->dirty = true;
+        std::lock_guard<std::mutex> lock(eng->mutex);
+        eng->dirty = true;
+        /* Push immediately — Test Tool batches setCol then update, but live
+           scrubbing (patched) may setCol without a following update(). */
+        EmitGridLocked(eng);
+        eng->dirty = false;
     }
     char detail[96];
     std::snprintf(detail, sizeof(detail), "loc=0x%X rgb=%.2f,%.2f,%.2f", self->location, self->r, self->g, self->b);
@@ -583,7 +533,11 @@ static amBX_RESULT __cdecl Fan_SetIntensity(Fan* self, float intensity)
     if(!self)
         return amBX_BAD_ARGS;
     self->intensity = Clamp01(intensity);
-    GwCapture::LogApi("Fan.setIntensity", "");
+    if(self->engine)
+        self->engine->dirty = true;
+    char detail[48];
+    std::snprintf(detail, sizeof(detail), "i=%.3f loc=0x%X", self->intensity, self->location);
+    GwCapture::LogApi("Fan.setIntensity", detail);
     return amBX_OK;
 }
 static amBX_RESULT __cdecl Fan_GetIntensity(Fan* self, float* intensity)
@@ -612,6 +566,8 @@ static amBX_RESULT __cdecl Fan_SetEnabled(Fan* self, amBX_bool enabled)
     if(!self)
         return amBX_BAD_ARGS;
     self->enabled_state = enabled ? 0 : 1;
+    if(self->engine)
+        self->engine->dirty = true;
     return amBX_OK;
 }
 static amBX_RESULT __cdecl Fan_SetUpdateProperties(Fan*, std::int64_t, float)
@@ -657,6 +613,8 @@ static amBX_RESULT __cdecl Rumble_SetRumble(Rumble* self, const char* name, floa
     }
     self->speed = speed;
     self->intensity = Clamp01(intensity);
+    if(self->engine)
+        self->engine->dirty = true;
     GwCapture::LogApi("Rumble.setRumble", self->name);
     return amBX_OK;
 }
@@ -697,6 +655,8 @@ static amBX_RESULT __cdecl Rumble_SetEnabled(Rumble* self, amBX_bool enabled)
     if(!self)
         return amBX_BAD_ARGS;
     self->enabled_state = enabled ? 0 : 1; /* ENABLED / DISABLED */
+    if(self->engine)
+        self->engine->dirty = true;
     return amBX_OK;
 }
 static amBX_RESULT __cdecl Rumble_SetUpdateProperties(Rumble*, std::int64_t, float, float)
@@ -896,16 +856,20 @@ static const IamBX_MovieVtbl kMovieVtbl = {
 
 /* ---- Engine ---- */
 
-/** Events and movies play on their own clock, so games that never call update()
- *  (amBX "threaded" mode) still see their pre-authored effects. ~30 fps. */
+/** Threaded mode / Test Tool: push the cube ~30 fps without waiting for update().
+ *  Covers events/movies AND live IamBX_Light.setCol (dirty lights) so colour
+ *  tweaks while "Play" is running show up immediately. */
 static void RenderThreadMain(Engine* eng)
 {
     while(!eng->render_stop.load())
     {
         {
             std::lock_guard<std::mutex> lock(eng->mutex);
-            if(HasPlayersLocked(eng) || eng->player_was_lit)
+            if(eng->dirty || HasPlayersLocked(eng) || eng->player_was_lit || !eng->lights.empty())
+            {
                 EmitGridLocked(eng);
+                eng->dirty = false;
+            }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
     }
@@ -956,6 +920,7 @@ static amBX_RESULT __cdecl Engine_Release(Engine* self)
         g_engines.erase(std::remove(g_engines.begin(), g_engines.end(), self), g_engines.end());
     }
     GwUdp::ClearDevices();
+    GwSdk::EndSession("ambxrt");
     GwCapture::LogApi("IamBX.release", "");
     GwCapture::EndSession();
     delete self;
@@ -976,8 +941,10 @@ static amBX_RESULT __cdecl Engine_CreateLight(Engine* self, amBX_u32 loc, amBX_u
     {
         std::lock_guard<std::mutex> lock(self->mutex);
         self->lights.push_back(light);
+        self->dirty = true;
     }
     *out = light;
+    StartRenderThread(self);
     char detail[64];
     std::snprintf(detail, sizeof(detail), "loc=0x%X height=%u", loc, height);
     GwCapture::LogApi("createLight", detail);
@@ -1034,8 +1001,35 @@ static amBX_RESULT __cdecl Engine_CreateMovie(Engine* self, const unsigned char*
     movie->data_size = size;
     if(size > 0)
     {
-        movie->data.assign((const char*)data, (std::size_t)size);
-        movie->markup = AmbxPlayer::LooksLikeMarkup(data, (std::size_t)size);
+        if(AmbxBn::LooksLikeBn(data, (std::size_t)size))
+        {
+            std::string decoded;
+            if(AmbxBn::DecodeToMarkup(data, (std::size_t)size, decoded))
+            {
+                movie->data = std::move(decoded);
+                movie->markup = true;
+            }
+            else
+            {
+                movie->data.assign((const char*)data, (std::size_t)size);
+                movie->markup = false;
+            }
+        }
+        else
+        {
+            std::string decoded;
+            if(AmbxHh::TryDecodeToMarkup(data, (std::size_t)size, decoded))
+            {
+                movie->data = std::move(decoded);
+                movie->markup = true;
+            }
+            else
+            {
+                movie->data.assign((const char*)data, (std::size_t)size);
+                movie->markup = AmbxPlayer::LooksLikeMarkup(data, (std::size_t)size);
+            }
+        }
+        movie->data_size = (int)movie->data.size();
     }
     AmbxPlayer::SubmitResult r;
     {
@@ -1073,8 +1067,35 @@ static amBX_RESULT __cdecl Engine_CreateEvent(Engine* self, const unsigned char*
     ev->data_size = size;
     if(size > 0)
     {
-        ev->data.assign((const char*)data, (std::size_t)size);
-        ev->markup = AmbxPlayer::LooksLikeMarkup(data, (std::size_t)size);
+        if(AmbxBn::LooksLikeBn(data, (std::size_t)size))
+        {
+            std::string decoded;
+            if(AmbxBn::DecodeToMarkup(data, (std::size_t)size, decoded))
+            {
+                ev->data = std::move(decoded);
+                ev->markup = true;
+            }
+            else
+            {
+                ev->data.assign((const char*)data, (std::size_t)size);
+                ev->markup = false;
+            }
+        }
+        else
+        {
+            std::string decoded;
+            if(AmbxHh::TryDecodeToMarkup(data, (std::size_t)size, decoded))
+            {
+                ev->data = std::move(decoded);
+                ev->markup = true;
+            }
+            else
+            {
+                ev->data.assign((const char*)data, (std::size_t)size);
+                ev->markup = AmbxPlayer::LooksLikeMarkup(data, (std::size_t)size);
+            }
+        }
+        ev->data_size = (int)ev->data.size();
     }
     {
         std::lock_guard<std::mutex> lock(self->mutex);
@@ -1123,13 +1144,20 @@ static amBX_RESULT __cdecl Engine_GetVersionInfo(Engine*, int* maj, int* min, in
     return amBX_OK;
 }
 
-static amBX_RESULT __cdecl Engine_RunThread(Engine*, int, int)
+static amBX_RESULT __cdecl Engine_RunThread(Engine* self, int, int)
 {
+    if(self)
+        StartRenderThread(self);
     return amBX_OK;
 }
 
-static amBX_RESULT __cdecl Engine_StopThread(Engine*, int)
+static amBX_RESULT __cdecl Engine_StopThread(Engine* self, int)
 {
+    if(!self)
+        return amBX_OK;
+    self->render_stop = true;
+    if(self->render_thread.joinable())
+        self->render_thread.join();
     return amBX_OK;
 }
 
@@ -1156,7 +1184,7 @@ extern "C" __declspec(dllexport) amBX_RESULT __cdecl amBXCreateInterface(
     const char* app_name,
     const char* app_ver,
     void* /*mem*/,
-    amBX_bool /*using_threads*/)
+    amBX_bool using_threads)
 {
     if(!out_engine)
         return amBX_BAD_ARGS;
@@ -1165,9 +1193,10 @@ extern "C" __declspec(dllexport) amBX_RESULT __cdecl amBXCreateInterface(
     char detail[160];
     std::snprintf(detail,
                   sizeof(detail),
-                  "app=%s ver=%s",
+                  "app=%s ver=%s threads=%d",
                   app_name ? app_name : "(null)",
-                  app_ver ? app_ver : "(null)");
+                  app_ver ? app_ver : "(null)",
+                  using_threads ? 1 : 0);
     GwCapture::LogApi("amBXCreateInterface", detail);
 
     Engine* eng = new (std::nothrow) Engine();
@@ -1179,6 +1208,8 @@ extern "C" __declspec(dllexport) amBX_RESULT __cdecl amBXCreateInterface(
         g_engines.push_back(eng);
     }
     *out_engine = eng;
+    if(using_threads)
+        StartRenderThread(eng);
     return amBX_OK;
 }
 
@@ -1191,6 +1222,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
     }
     else if(reason == DLL_PROCESS_DETACH)
     {
+        GwUdp::PushEndSession("ambxrt");
         GwCapture::LogApi("DllMain", "DETACH");
         GwCapture::EndSession();
     }

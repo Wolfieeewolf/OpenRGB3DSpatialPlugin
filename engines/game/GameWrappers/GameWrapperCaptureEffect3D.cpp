@@ -1,15 +1,30 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 #include "GameWrapperCaptureEffect3D.h"
+#include "GameArtLookup.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "EffectUiRows.h"
+#include "GpuRoomGridOverlay.h"
+#include "SpatialOffscreenGlPool.h"
+#include "RGBController.h"
+#include "ControllerDisplayUtils.h"
+#include "LEDPosition3D.h"
+#include "SpatialLighting/SpatialLightingSceneProvider.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QColor>
 #include <QComboBox>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QHBoxLayout>
+#include <QResizeEvent>
+#include <QPixmap>
+#include <QFrame>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
@@ -17,17 +32,94 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSpinBox>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QTimer>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 REGISTER_EFFECT_3D(GameWrapperCaptureEffect3D);
+
+namespace
+{
+
+QString AmbxAsideDir()
+{
+    QString base = QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"));
+    if(base.isEmpty())
+    {
+        base = QDir::homePath() + QStringLiteral("/AppData/Local");
+    }
+    return QDir::toNativeSeparators(base + QStringLiteral("/OpenRGB/ambx"));
+}
+
+bool AmbxAsideHas(const QString& file_name)
+{
+    return QFileInfo::exists(AmbxAsideDir() + QDir::separator() + file_name);
+}
+
+/** True when CamBXCOM InprocServer32 is our COM DLL and the file still exists. */
+bool AmbxComLooksInstalled()
+{
+#ifdef _WIN32
+    HKEY key = nullptr;
+    const wchar_t* path =
+        L"SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
+    if(RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
+    {
+        path = L"SOFTWARE\\Classes\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
+        if(RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+    }
+    wchar_t buf[MAX_PATH]{};
+    DWORD type = 0;
+    DWORD bytes = sizeof(buf);
+    const LONG st = RegQueryValueExW(key, nullptr, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &bytes);
+    RegCloseKey(key);
+    if(st != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ))
+    {
+        return false;
+    }
+    const QString val = QDir::toNativeSeparators(QString::fromWCharArray(buf));
+    const QFileInfo fi(val);
+    if(!fi.exists())
+    {
+        return false;
+    }
+    /* Prefer durable aside path; also accept any our-named DLL (old build-tree regs). */
+    if(fi.fileName().compare(QStringLiteral("amBX_InterfacesCOM.dll"), Qt::CaseInsensitive) != 0)
+    {
+        return false;
+    }
+    return val.contains(QStringLiteral("OpenRGB"), Qt::CaseInsensitive)
+           || AmbxAsideHas(QStringLiteral("amBX_InterfacesCOM.dll"));
+#else
+    return false;
+#endif
+}
+
+QString AmbxInstallCommand()
+{
+    return QStringLiteral(
+        "powershell -ExecutionPolicy Bypass -File .\\tools\\game_wrappers\\ambx\\install_ambx_bridge.ps1 -Mode local");
+}
+
+} // namespace
 
 /** Live Chroma channel matrix preview (not a full OpenRGB device view). */
 class ChromaGridPreview : public QWidget
@@ -138,6 +230,307 @@ private:
     int cols_ = 0;
     bool active_ = false;
     std::vector<std::uint8_t> rgb_;
+};
+
+/** Banner across the top of the panel, like Movie Sync's now-playing card: the
+ *  game's own art (from the user's launchers, see GameArtLookup), which lighting
+ *  system it talks, and whether it is live. Updated from the status timer. */
+class GameWrapperBanner : public QFrame
+{
+public:
+    explicit GameWrapperBanner(QWidget* parent = nullptr) : QFrame(parent)
+    {
+        setFrameShape(QFrame::StyledPanel);
+        auto* col = new QVBoxLayout(this);
+        col->setContentsMargins(8, 8, 8, 8);
+        col->setSpacing(6);
+        art_ = new QLabel(this);
+        art_->setAlignment(Qt::AlignCenter);
+        art_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        art_->setMinimumWidth(0);
+        art_->hide();
+        col->addWidget(art_);
+
+        auto* row = new QHBoxLayout();
+        row->setSpacing(10);
+        thumb_ = new QLabel(this);
+        thumb_->setFixedSize(kThumb, kThumb);
+        thumb_->setAlignment(Qt::AlignCenter);
+        row->addWidget(thumb_, 0, Qt::AlignTop);
+        auto* info = new QVBoxLayout();
+        info->setSpacing(2);
+        auto* top = new QHBoxLayout();
+        top->setSpacing(8);
+        system_ = new QLabel(this);
+        system_->setStyleSheet(QStringLiteral(
+            "QLabel{background:palette(highlight);color:palette(highlighted-text);border-radius:3px;padding:1px 7px;}"));
+        top->addWidget(system_);
+        live_ = new QLabel(this);
+        live_->setTextFormat(Qt::RichText);
+        top->addWidget(live_);
+        top->addStretch(1);
+        info->addLayout(top);
+        title_ = new QLabel(this);
+        QFont tf = title_->font();
+        tf.setBold(true);
+        tf.setPointSizeF(tf.pointSizeF() * 1.25);
+        title_->setFont(tf);
+        title_->setWordWrap(true);
+        info->addWidget(title_);
+        detail_ = new QLabel(this);
+        detail_->setWordWrap(true);
+        QPalette pal = detail_->palette();
+        pal.setColor(QPalette::WindowText, pal.color(QPalette::Disabled, QPalette::WindowText));
+        detail_->setPalette(pal);
+        info->addWidget(detail_);
+        row->addLayout(info, 1);
+        col->addLayout(row);
+        setIdle();
+    }
+
+    void setIdle()
+    {
+        setGame(QString(), QString(), false);
+    }
+
+    /** system: "amBX", "Razer Chroma"…; exe: basename from the wire, may be empty. */
+    void setGame(const QString& system, const QString& exe, bool live)
+    {
+        const QString key = system + QLatin1Char('|') + exe + (live ? QStringLiteral("|1") : QStringLiteral("|0"));
+        GameArtLookup::GameInfo info;
+        if(!exe.isEmpty())
+            info = GameArtLookup::Lookup(exe);
+        const QString art_key = info.art_path + info.exe_path;
+        if(key == key_ && art_key == art_key_)
+            return;
+        key_ = key;
+
+        system_->setText(system.isEmpty() ? QStringLiteral("No game") : system);
+        live_->setText(live ? QStringLiteral("<span style=\"color:#3fbf5f\">●</span> Live")
+                            : QStringLiteral("<span style=\"color:#7a7a7a\">●</span> Waiting"));
+        if(exe.isEmpty())
+        {
+            title_->setText(system.isEmpty() ? QStringLiteral("Waiting for a game")
+                                             : QStringLiteral("%1 game").arg(system));
+            detail_->setText(system.isEmpty()
+                                 ? QStringLiteral("Start a game that uses amBX or Razer Chroma; it shows here.")
+                                 : QString());
+        }
+        else
+        {
+            title_->setText(info.name.isEmpty() ? exe : info.name);
+            QStringList bits;
+            if(!info.store.isEmpty())
+                bits << info.store;
+            bits << exe;
+            detail_->setText(bits.join(QStringLiteral(" · ")));
+        }
+
+        if(art_key != art_key_)
+        {
+            art_key_ = art_key;
+            art_src_ = info.art_path.isEmpty() ? QPixmap() : QPixmap(info.art_path);
+            art_wide_ = info.art_wide && !art_src_.isNull();
+            art_w_ = -1;
+            if(art_wide_)
+            {
+                thumb_->hide();
+            }
+            else
+            {
+                QPixmap t = !art_src_.isNull() ? art_src_ : info.icon.pixmap(kThumb, kThumb);
+                thumb_->setPixmap(t.isNull() ? QPixmap()
+                                             : t.scaled(kThumb, kThumb, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+                thumb_->setVisible(!t.isNull());
+            }
+            rescale();
+        }
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override
+    {
+        QFrame::resizeEvent(e);
+        rescale();
+    }
+
+private:
+    static constexpr int kThumb = 48;
+    static constexpr int kArtMaxH = 120;
+
+    /** Wide art fills the banner width, cropped to at most kArtMaxH tall. */
+    void rescale()
+    {
+        if(!art_wide_)
+        {
+            art_->hide();
+            return;
+        }
+        const int w = std::max(1, art_->width() > 1 ? art_->width() : contentsRect().width() - 16);
+        if(w == art_w_ && art_->isVisible())
+            return;
+        art_w_ = w;
+        QPixmap scaled = art_src_.scaledToWidth(w, Qt::SmoothTransformation);
+        if(scaled.height() > kArtMaxH)
+            scaled = scaled.copy(0, (scaled.height() - kArtMaxH) / 2, w, kArtMaxH);
+        art_->setFixedHeight(scaled.height());
+        art_->setPixmap(scaled);
+        art_->show();
+    }
+
+    QLabel* art_ = nullptr;
+    QLabel* thumb_ = nullptr;
+    QLabel* system_ = nullptr;
+    QLabel* live_ = nullptr;
+    QLabel* title_ = nullptr;
+    QLabel* detail_ = nullptr;
+    QPixmap art_src_;
+    bool art_wide_ = false;
+    int art_w_ = -1;
+    QString key_;
+    QString art_key_;
+};
+
+/** Live amBX room radar: eight wedges round the seat (N at top), heights max-blended. */
+class AmbxCompassPreview : public QWidget
+{
+public:
+    explicit AmbxCompassPreview(QWidget* parent = nullptr)
+        : QWidget(parent)
+    {
+        setToolTip(QStringLiteral(
+            "amBX room radar, seen from above. The middle (C) is this layer's Spatial Anchor: pick a "
+            "User or Chair reference point there so C is you. N is the front wall ahead. Each room "
+            "LED takes the colour of the wedge it sits in, seen from the anchor."));
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setMinimumHeight(120);
+        setFixedHeight(140);
+    }
+
+    void setFromCube(const GameLightingBridge::DeviceSample& sample)
+    {
+        bool changed = (sample.active != active_);
+        active_ = sample.active && GameWrapperCapture::IsAmbxCubeGrid(sample);
+        if(!active_)
+        {
+            for(int i = 0; i < 9; ++i)
+            {
+                if(rgb_[i][0] | rgb_[i][1] | rgb_[i][2])
+                {
+                    changed = true;
+                }
+                rgb_[i][0] = rgb_[i][1] = rgb_[i][2] = 0;
+            }
+            if(changed)
+            {
+                update();
+            }
+            return;
+        }
+
+        for(int compass = 0; compass < 9; ++compass)
+        {
+            const int crow = compass / 3;
+            const int ccol = compass % 3;
+            std::uint8_t br = 0, bg = 0, bb = 0;
+            for(int layer = 0; layer < 3; ++layer)
+            {
+                const int row = layer * 3 + crow;
+                const std::size_t off = ((std::size_t)row * 3u + (std::size_t)ccol) * 3u;
+                br = std::max(br, sample.grid_rgb[off + 0]);
+                bg = std::max(bg, sample.grid_rgb[off + 1]);
+                bb = std::max(bb, sample.grid_rgb[off + 2]);
+            }
+            if(rgb_[compass][0] != br || rgb_[compass][1] != bg || rgb_[compass][2] != bb)
+            {
+                rgb_[compass][0] = br;
+                rgb_[compass][1] = bg;
+                rgb_[compass][2] = bb;
+                changed = true;
+            }
+        }
+        if(changed)
+        {
+            update();
+        }
+    }
+
+    QSize sizeHint() const override
+    {
+        return QSize(200, 140);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), QColor(22, 28, 36));
+        if(!active_)
+        {
+            p.setPen(QColor(90, 100, 110));
+            p.drawText(rect(), Qt::AlignCenter, QStringLiteral("amBX compass — waiting"));
+            return;
+        }
+
+        /* Room radar (the amBX picture): you in the middle oval (C), eight 45°
+         * wedges around you, N = ahead at the top. Same layout the room uses. */
+        static const int kSectorCell[8] = {1, 2, 5, 8, 7, 6, 3, 0}; /* N NE E SE S SW W NW */
+        static const char* kSectorLabel[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        const int label_h = 12;
+        const qreal avail_h = (qreal)(height() - label_h - 4);
+        const qreal rh = std::max<qreal>(16.0, avail_h);
+        const qreal rw = std::min<qreal>((qreal)width() - 8.0, rh * 1.6);
+        const QRectF outer(((qreal)width() - rw) * 0.5, 2.0, rw, rh);
+        const QPointF mid = outer.center();
+
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QFont f = font();
+        f.setPointSize(std::max(7, f.pointSize() - 2));
+        p.setFont(f);
+
+        auto cell_color = [&](int cell) {
+            return QColor(rgb_[cell][0], rgb_[cell][1], rgb_[cell][2]);
+        };
+        auto text_pen = [&](int cell) {
+            const int lum = (int)rgb_[cell][0] + (int)rgb_[cell][1] + (int)rgb_[cell][2];
+            return lum > 280 ? QColor(20, 20, 20) : QColor(210, 220, 230);
+        };
+
+        for(int k = 0; k < 8; ++k)
+        {
+            /* Qt angles: 0 = 3 o'clock, counter-clockwise, 1/16 degree. */
+            const qreal centre_deg = 90.0 - 45.0 * (qreal)k;
+            p.setPen(QPen(QColor(40, 48, 56), 1.5));
+            p.setBrush(cell_color(kSectorCell[k]));
+            p.drawPie(outer, (int)std::lround((centre_deg - 22.5) * 16.0), 45 * 16);
+        }
+
+        const QRectF inner(mid.x() - rw * 0.17, mid.y() - rh * 0.17, rw * 0.34, rh * 0.34);
+        p.setPen(QPen(QColor(40, 48, 56), 1.5));
+        p.setBrush(cell_color(4));
+        p.drawEllipse(inner);
+        p.setPen(text_pen(4));
+        p.drawText(inner, Qt::AlignCenter, QStringLiteral("C"));
+
+        for(int k = 0; k < 8; ++k)
+        {
+            const qreal rad = (90.0 - 45.0 * (qreal)k) * 3.14159265358979 / 180.0;
+            const QPointF at(mid.x() + std::cos(rad) * rw * 0.36, mid.y() - std::sin(rad) * rh * 0.36);
+            const QRectF box(at.x() - 14.0, at.y() - 7.0, 28.0, 14.0);
+            p.setPen(text_pen(kSectorCell[k]));
+            p.drawText(box, Qt::AlignCenter, QString::fromUtf8(kSectorLabel[k]));
+        }
+
+        p.setRenderHint(QPainter::Antialiasing, false);
+        p.setPen(QColor(140, 155, 170));
+        p.drawText(QRect(0, height() - label_h, width(), label_h),
+                   Qt::AlignHCenter | Qt::AlignVCenter,
+                   QStringLiteral("C = Spatial Anchor (set it to you) · N = front wall"));
+    }
+
+private:
+    bool active_ = false;
+    std::uint8_t rgb_[9][3] = {};
 };
 
 namespace
@@ -417,7 +810,7 @@ EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
     EffectInfo3D info{};
     info.effect_name = "Game wrapper capture";
     info.effect_description =
-        "Chroma SDK divert into OpenRGB (UDP :9877). Per-game profiles; multi-destination remap.";
+        "Chroma / amBX wrapper → OpenRGB SDK :6742. Plugin maps destinations; wrappers only translate.";
     info.category = "Game";
     info.effect_type = SPATIAL_EFFECT_FOLDER_VOLUME;
     info.is_reversible = false;
@@ -463,6 +856,9 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(4);
 
+    banner_ = new GameWrapperBanner(root);
+    layout->addWidget(banner_);
+
     status_label_ = new QLabel(root);
     status_label_->setWordWrap(false);
     status_label_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -470,22 +866,54 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     status_label_->setToolTip(QStringLiteral("UDP listener status (updates live)."));
     layout->addWidget(status_label_);
 
-    auto* hint = new QLabel(
-        QStringLiteral("Six Chroma channels → map each to one or more OpenRGB destinations. "
-                       "Profiles save per game exe."),
+    hint_label_ = new QLabel(
+        QStringLiteral("Wrappers translate game SDKs into OpenRGB. Map destinations here; "
+                       "profiles save per game. amBX uses a room compass when live."),
         root);
-    hint->setWordWrap(true);
-    hint->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    layout->addWidget(hint);
+    hint_label_->setWordWrap(true);
+    hint_label_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    layout->addWidget(hint_label_);
 
     GameWrapperCapture::Settings& s = capture_settings_;
 
-    if(QVBoxLayout* live_body = EffectUiRows::AppendCollapsibleSectionBody(
+    if(QVBoxLayout* ambx_body = EffectUiRows::AppendCollapsibleSectionBody(
            layout,
-           QStringLiteral("Live Chroma feed"),
-           QStringLiteral("Per-channel LED matrix + guessed look. Idle channels dim when unused."),
+           QStringLiteral("amBX wrapper"),
+           QStringLiteral("Thin interpreter: games keep talking amBX; we send the cube to OpenRGB. "
+                          "Install the bridge once (elevated), then map destinations here."),
            true))
     {
+        EnsureAmbxSetup(root, ambx_body);
+    }
+
+    if(QVBoxLayout* pins_body = EffectUiRows::AppendCollapsibleSectionBody(
+           layout,
+           QStringLiteral("amBX devices"),
+           QStringLiteral("Lights follow where you placed them in the room. Pin one to a zone "
+                          "(like moving an amBX light to a spot), leave it out, or dim it."),
+           true))
+    {
+        auto* hint = new QLabel(
+            QStringLiteral("Auto = by position round the Spatial Anchor. Pin a light to one zone "
+                           "to override, untick to keep it out of amBX games."),
+            root);
+        hint->setWordWrap(true);
+        pins_body->addWidget(hint);
+        ambx_pins_host_ = new QWidget(root);
+        ambx_pins_layout_ = new QVBoxLayout(ambx_pins_host_);
+        ambx_pins_layout_->setContentsMargins(0, 0, 0, 0);
+        ambx_pins_layout_->setSpacing(2);
+        pins_body->addWidget(ambx_pins_host_);
+        RebuildAmbxPinRows();
+    }
+
+    if(QVBoxLayout* live_body = EffectUiRows::AppendCollapsibleSectionBody(
+           layout,
+           QStringLiteral("Live feed"),
+           QStringLiteral("Chroma matrices, or the amBX room compass when a cube is live."),
+           true))
+    {
+        EnsureAmbxLane(root, live_body);
         EnsureChannelHud(root, live_body);
         activity_log_ = new QPlainTextEdit(root);
         activity_log_->setReadOnly(true);
@@ -535,7 +963,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
         copy_btn->setToolTip(QStringLiteral("Copy the selected saved game map onto the active game."));
         copy_btn->setAccessibleName(QStringLiteral("Copy profile onto active game"));
         auto* reset_btn = new QPushButton(QStringLiteral("Reset"), profile_body->parentWidget());
-        reset_btn->setToolTip(QStringLiteral("Reset active game to Keyboard → whole room."));
+        reset_btn->setToolTip(QStringLiteral("Reset active game to peripheral identity (Keyboard→Keyboard, Mouse→Mouse, …)."));
         reset_btn->setAccessibleName(QStringLiteral("Reset game profile"));
         auto* template_btn = new QToolButton(profile_body->parentWidget());
         template_btn->setText(QStringLiteral("Template"));
@@ -543,8 +971,14 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
         template_btn->setToolTip(QStringLiteral("Apply a starter template to the active game map."));
         template_btn->setAccessibleName(QStringLiteral("Apply profile template"));
         auto* template_menu = new QMenu(template_btn);
+        template_menu->addAction(QStringLiteral("Peripheral identity"), this, [this]() {
+            GameWrapperCapture::ApplyPresetPeripheralIdentity(capture_settings_);
+            RefreshProfileGamesCombo();
+            RefreshMapRowWidgets();
+            emit ParametersChanged();
+        });
         template_menu->addAction(QStringLiteral("Keyboard → whole room"), this, [this]() {
-            GameWrapperCapture::ApplyPresetDefault(capture_settings_);
+            GameWrapperCapture::ApplyPresetKeyboardWholeRoom(capture_settings_);
             RefreshProfileGamesCombo();
             RefreshMapRowWidgets();
             emit ParametersChanged();
@@ -555,12 +989,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
             RefreshMapRowWidgets();
             emit ParametersChanged();
         });
-        template_menu->addAction(QStringLiteral("Peripheral identity"), this, [this]() {
-            GameWrapperCapture::ApplyPresetPeripheralIdentity(capture_settings_);
-            RefreshProfileGamesCombo();
-            RefreshMapRowWidgets();
-            emit ParametersChanged();
-        });
+        template_menu->addAction(QStringLiteral("amBX cube → whole room"), this, &GameWrapperCaptureEffect3D::ApplyAmbxWholeRoomMap);
         template_btn->setMenu(template_menu);
         btn_row->addWidget(save_btn);
         btn_row->addWidget(copy_btn);
@@ -700,6 +1129,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
                 map_ctx->popup(row_w->mapToGlobal(p));
             });
 
+            row.row = row_w;
             map_body->addWidget(row_w);
             RebuildDestMenu(i);
         }
@@ -828,6 +1258,249 @@ void GameWrapperCaptureEffect3D::RefreshMapRowWidgets()
     }
 }
 
+void GameWrapperCaptureEffect3D::ApplyAmbxWholeRoomMap()
+{
+    GameWrapperCapture::ApplyPresetAmbxCube(capture_settings_);
+    RefreshProfileGamesCombo();
+    RefreshMapRowWidgets();
+    emit ParametersChanged();
+}
+
+void GameWrapperCaptureEffect3D::EnsureAmbxSetup(QWidget* root, QVBoxLayout* body)
+{
+    if(!root || !body || ambx_setup_)
+    {
+        return;
+    }
+    ambx_setup_ = new QWidget(root);
+    ambx_setup_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    auto* col = new QVBoxLayout(ambx_setup_);
+    col->setContentsMargins(0, 0, 0, 0);
+    col->setSpacing(4);
+
+    ambx_setup_status_ = new QLabel(ambx_setup_);
+    ambx_setup_status_->setWordWrap(true);
+    ambx_setup_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    ambx_setup_status_->setToolTip(
+        QStringLiteral("Bridge pieces under %LOCALAPPDATA%\\OpenRGB\\ambx and CamBXCOM registration. "
+                       "Mouse / keyboard / menu share the same actions below."));
+    col->addWidget(ambx_setup_status_);
+
+    auto* btn_row = new QHBoxLayout();
+    btn_row->setContentsMargins(0, 0, 0, 0);
+    ambx_open_folder_btn_ = new QPushButton(QStringLiteral("Open folder"), ambx_setup_);
+    ambx_open_folder_btn_->setToolTip(
+        QStringLiteral("Open the amBX bridge folder (mouse). Keyboard: Tab then Enter. Menu: right-click."));
+    ambx_open_folder_btn_->setAccessibleName(QStringLiteral("Open amBX bridge folder"));
+    ambx_copy_install_btn_ = new QPushButton(QStringLiteral("Copy install"), ambx_setup_);
+    ambx_copy_install_btn_->setToolTip(
+        QStringLiteral("Copy the elevated install_ambx_bridge.ps1 command (run from the repo). "
+                       "Keyboard: Tab then Enter. Menu: right-click."));
+    ambx_copy_install_btn_->setAccessibleName(QStringLiteral("Copy amBX bridge install command"));
+    ambx_map_btn_ = new QPushButton(QStringLiteral("Map cube"), ambx_setup_);
+    ambx_map_btn_->setToolTip(
+        QStringLiteral("Map the amBX cube (Keyboard slot) to whole room. Also under Template / context menu."));
+    ambx_map_btn_->setAccessibleName(QStringLiteral("Map amBX cube to whole room"));
+    btn_row->addWidget(ambx_open_folder_btn_);
+    btn_row->addWidget(ambx_copy_install_btn_);
+    btn_row->addWidget(ambx_map_btn_);
+    col->addLayout(btn_row);
+
+    auto open_folder = [this]() {
+        QDir().mkpath(AmbxAsideDir());
+        QDesktopServices::openUrl(QUrl::fromLocalFile(AmbxAsideDir()));
+    };
+    auto copy_install = []() {
+        if(QClipboard* clip = QApplication::clipboard())
+        {
+            clip->setText(AmbxInstallCommand());
+        }
+    };
+
+    QObject::connect(ambx_open_folder_btn_, &QPushButton::clicked, ambx_setup_, open_folder);
+    QObject::connect(ambx_copy_install_btn_, &QPushButton::clicked, ambx_setup_, copy_install);
+    QObject::connect(ambx_map_btn_, &QPushButton::clicked, this, &GameWrapperCaptureEffect3D::ApplyAmbxWholeRoomMap);
+
+    ambx_setup_->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(ambx_setup_, &QWidget::customContextMenuRequested, ambx_setup_, [this, open_folder, copy_install](const QPoint& pos) {
+        QMenu menu(ambx_setup_);
+        menu.addAction(QStringLiteral("Open bridge folder"), ambx_setup_, open_folder);
+        menu.addAction(QStringLiteral("Copy install command"), ambx_setup_, copy_install);
+        menu.addAction(QStringLiteral("Map amBX cube → whole room"), this, &GameWrapperCaptureEffect3D::ApplyAmbxWholeRoomMap);
+        menu.exec(ambx_setup_->mapToGlobal(pos));
+    });
+
+    auto* folder_sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")), ambx_setup_);
+    folder_sc->setContext(Qt::WidgetWithChildrenShortcut);
+    QObject::connect(folder_sc, &QShortcut::activated, ambx_setup_, open_folder);
+
+    body->addWidget(ambx_setup_);
+    RefreshAmbxSetupStatus();
+}
+
+void GameWrapperCaptureEffect3D::RefreshAmbxSetupStatus()
+{
+    if(!ambx_setup_status_)
+    {
+        return;
+    }
+    const bool com = AmbxComLooksInstalled();
+    const bool soft = AmbxAsideHas(QStringLiteral("ambx_soft_capture.exe"));
+    const bool watch = AmbxAsideHas(QStringLiteral("ambx_bridge_watch.exe"));
+    const bool test_shim = AmbxAsideHas(QStringLiteral("TestTool") + QDir::separator() + QStringLiteral("ambxrt.dll"));
+    const bool live = GameWrapperCapture::IsAmbxLive(GameLightingBridge::GetSnapshot());
+
+    QStringList bits;
+    bits << (com ? QStringLiteral("COM ready") : QStringLiteral("COM not installed"));
+    bits << (soft ? QStringLiteral("soft capture") : QStringLiteral("no soft capture"));
+    bits << (watch ? QStringLiteral("watcher") : QStringLiteral("no watcher"));
+    bits << (test_shim ? QStringLiteral("Test Tool shim") : QStringLiteral("no Test Tool shim"));
+    bits << (live ? QStringLiteral("feed live") : QStringLiteral("feed idle"));
+    const QString line = QStringLiteral("Bridge: %1").arg(bits.join(QStringLiteral(" · ")));
+    ambx_setup_status_->setToolTip(
+        test_shim
+            ? QStringLiteral("SDK Test Tool: run %LOCALAPPDATA%\\OpenRGB\\ambx\\Launch_amBX_TestTool.cmd "
+                             "(not the Program Files copy). Map cube after the feed is live.")
+            : QStringLiteral("Bridge pieces under %LOCALAPPDATA%\\OpenRGB\\ambx and CamBXCOM registration. "
+                             "Mouse / keyboard / menu share the same actions below."));
+    if(ambx_setup_status_->text() != line)
+    {
+        ambx_setup_status_->setText(line);
+    }
+}
+
+/** Signature of the placed controller list; rows rebuild only when it changes. */
+static QString AmbxPinListSignature()
+{
+    QString sig;
+    SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
+    const auto* list = provider ? provider->controllers() : nullptr;
+    if(!list)
+        return sig;
+    for(const auto& t : *list)
+        sig += QString::fromStdString(GameWrapperCapture::AmbxPinKey(t.get())) + QLatin1Char('\n');
+    return sig;
+}
+
+void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
+{
+    if(!ambx_pins_layout_)
+        return;
+    const QString sig = AmbxPinListSignature();
+    if(sig == ambx_pins_sig_ && ambx_pins_layout_->count() > 0)
+        return;
+    ambx_pins_sig_ = sig;
+    while(QLayoutItem* item = ambx_pins_layout_->takeAt(0))
+    {
+        if(item->widget())
+            item->widget()->deleteLater();
+        delete item;
+    }
+
+    SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
+    const auto* list = provider ? provider->controllers() : nullptr;
+    if(!list || list->empty())
+    {
+        ambx_pins_layout_->addWidget(new QLabel(QStringLiteral("No lights placed in the room yet."), ambx_pins_host_));
+        return;
+    }
+
+    /* Combo order: Auto, then clockwise from N, then Centre → compass cell. */
+    static const struct { const char* label; int cell; } kZones[] = {
+        {"Auto", -1}, {"N", 1}, {"NE", 2}, {"E", 5}, {"SE", 8}, {"S", 7},
+        {"SW", 6}, {"W", 3}, {"NW", 0}, {"Centre", 4}};
+
+    int index = 0;
+    for(const auto& t : *list)
+    {
+        const std::string key = GameWrapperCapture::AmbxPinKey(t.get());
+        const int my_index = index++;
+        if(key.empty())
+            continue;
+        GameWrapperCapture::AmbxPin pin;
+        const auto found = capture_settings_.ambx_pins.find(key);
+        if(found != capture_settings_.ambx_pins.end())
+            pin = found->second;
+
+        auto* row = new QWidget(ambx_pins_host_);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(6);
+        auto* use = new QCheckBox(row);
+        use->setChecked(pin.enabled);
+        use->setToolTip(QStringLiteral("Light this device in amBX games"));
+        h->addWidget(use);
+        auto* name = new QLabel(ControllerDisplay::FormatControllerTransformLabel(t.get(), my_index), row);
+        name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        name->setToolTip(name->text());
+        h->addWidget(name, 1);
+        auto* zone = new QComboBox(row);
+        for(const auto& z : kZones)
+            zone->addItem(QString::fromLatin1(z.label), z.cell);
+        zone->setCurrentIndex(std::max(0, zone->findData(pin.zone)));
+        zone->setToolTip(QStringLiteral("Auto follows the light's room position; a zone pins it there."));
+        h->addWidget(zone);
+        auto* bright = new QSpinBox(row);
+        bright->setRange(0, 100);
+        bright->setSuffix(QStringLiteral(" %"));
+        bright->setValue(pin.brightness);
+        bright->setToolTip(QStringLiteral("Brightness in amBX games"));
+        h->addWidget(bright);
+        zone->setEnabled(pin.enabled);
+        bright->setEnabled(pin.enabled);
+
+        auto apply = [this, key, use, zone, bright]() {
+            GameWrapperCapture::AmbxPin p;
+            p.enabled = use->isChecked();
+            p.zone = zone->currentData().toInt();
+            p.brightness = bright->value();
+            zone->setEnabled(p.enabled);
+            bright->setEnabled(p.enabled);
+            if(p.IsDefault())
+                capture_settings_.ambx_pins.erase(key);
+            else
+                capture_settings_.ambx_pins[key] = p;
+            emit ParametersChanged();
+        };
+        QObject::connect(use, &QCheckBox::toggled, this, apply);
+        QObject::connect(zone, QOverload<int>::of(&QComboBox::currentIndexChanged), this, apply);
+        QObject::connect(bright, QOverload<int>::of(&QSpinBox::valueChanged), this, apply);
+        ambx_pins_layout_->addWidget(row);
+    }
+}
+
+void GameWrapperCaptureEffect3D::EnsureAmbxLane(QWidget* root, QVBoxLayout* body)
+{
+    if(!root || !body || ambx_lane_)
+    {
+        return;
+    }
+    ambx_lane_ = new QWidget(root);
+    ambx_lane_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    auto* col = new QVBoxLayout(ambx_lane_);
+    col->setContentsMargins(0, 2, 0, 4);
+    col->setSpacing(4);
+
+    ambx_status_ = new QLabel(ambx_lane_);
+    ambx_status_->setWordWrap(false);
+    ambx_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    ambx_status_->setText(QStringLiteral("amBX cube → —"));
+    ambx_status_->setToolTip(QStringLiteral("Live amBX cube → OpenRGB destinations."));
+    col->addWidget(ambx_status_);
+
+    ambx_compass_ = new AmbxCompassPreview(ambx_lane_);
+    col->addWidget(ambx_compass_);
+
+    ambx_cube_grid_ = new ChromaGridPreview(ambx_lane_);
+    ambx_cube_grid_->setFixedHeight(54);
+    ambx_cube_grid_->setToolTip(
+        QStringLiteral("Raw 9×3 amBX cube (3 height bands × 3 compass rows). Same feed as the room grid."));
+    col->addWidget(ambx_cube_grid_);
+
+    body->addWidget(ambx_lane_);
+    ambx_lane_->hide();
+}
+
 void GameWrapperCaptureEffect3D::EnsureChannelHud(QWidget* root, QVBoxLayout* body)
 {
     if(!root || !body)
@@ -882,6 +1555,60 @@ void GameWrapperCaptureEffect3D::EnsureChannelHud(QWidget* root, QVBoxLayout* bo
     }
 }
 
+void GameWrapperCaptureEffect3D::ApplyLiveMode(bool ambx_live)
+{
+    if(hint_label_)
+    {
+        hint_label_->setText(
+            ambx_live
+                ? QStringLiteral("amBX is live. Each room LED takes the colour of its compass "
+                                 "direction from your seat, like the amBX room radar: N is the front "
+                                 "wall, LEDs near the seat are C, floor/desk/ceiling height picks "
+                                 "Bottom/Middle/Top. C is this layer's Spatial Anchor: add a User or "
+                                 "Chair reference point where you sit and pick it as the Spatial Anchor.")
+                : QStringLiteral("Wrappers translate game SDKs into OpenRGB. Map destinations here; "
+                                 "profiles save per game. amBX uses a room compass when live."));
+    }
+    if(ambx_lane_)
+    {
+        ambx_lane_->setVisible(ambx_live);
+    }
+    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    {
+        ChannelHud& hud = channel_hud_[i];
+        if(hud.row)
+        {
+            /* amBX: hide Chroma matrices (compass + cube grid replace them). */
+            hud.row->setVisible(!ambx_live);
+        }
+        ChannelMapRow& map = channel_map_[i];
+        if(map.row)
+        {
+            /* Keep Keyboard mapping visible for the cube; hide idle Chroma slots. */
+            const bool show = !ambx_live || i == static_cast<std::uint8_t>(GameLightingFormat::DeviceId::Keyboard);
+            map.row->setVisible(show);
+        }
+    }
+    /* First transition to live: ensure cube maps to the room so LEDs/grid actually paint. */
+    if(ambx_live && !last_ambx_live_)
+    {
+        const GameWrapperCapture::DeviceMapping& kb =
+            capture_settings_.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+        const bool mapped =
+            kb.enabled && (kb.HasTarget(GameWrapperCapture::TargetDevice::WholeRoom)
+                           || kb.HasTarget(GameWrapperCapture::TargetDevice::Desk)
+                           || kb.HasTarget(GameWrapperCapture::TargetDevice::Floor)
+                           || kb.HasTarget(GameWrapperCapture::TargetDevice::Ceiling)
+                           || kb.HasTarget(GameWrapperCapture::TargetDevice::Left)
+                           || kb.HasTarget(GameWrapperCapture::TargetDevice::Right));
+        if(!mapped)
+        {
+            ApplyAmbxWholeRoomMap();
+        }
+    }
+    last_ambx_live_ = ambx_live;
+}
+
 void GameWrapperCaptureEffect3D::RefreshStatusLabel()
 {
     if(!status_label_)
@@ -896,36 +1623,66 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     const bool connected = GameLightingBridge::IsConnected();
     const auto snap = GameLightingBridge::GetSnapshot();
     const std::string prev_game = capture_settings_.active_game;
-    GameWrapperCapture::SyncActiveGameProfile(capture_settings_,
-                                              snap.source.empty() ? source : snap.source,
-                                              &snap);
-    if(capture_settings_.active_game != prev_game)
+    /* Sync from the live GW01 source only (never empty / end-session clears). */
+    const bool feed_live = !snap.source.empty() && (snap.has_devices || snap.has_ambx_aux);
+    if(feed_live)
     {
-        RefreshProfileGamesCombo();
-        RefreshMapRowWidgets();
+        GameWrapperCapture::SyncActiveGameProfile(capture_settings_, snap.source, &snap);
+        if(capture_settings_.active_game != prev_game)
+        {
+            RefreshProfileGamesCombo();
+            RefreshMapRowWidgets();
+        }
     }
+    (void)source;
 
     const QString game = capture_settings_.active_game.empty()
                              ? QStringLiteral("—")
                              : QString::fromStdString(capture_settings_.active_game);
+    const bool ambx_live = GameWrapperCapture::IsAmbxLive(snap);
+    if(ambx_live != last_ambx_live_)
+    {
+        ApplyLiveMode(ambx_live);
+    }
+    RefreshAmbxSetupStatus();
+    RebuildAmbxPinRows();
+
+    if(banner_)
+    {
+        /* Keep showing the last game between frames; only a new live source changes it. */
+        if(feed_live)
+            banner_last_source_ = snap.source;
+        const QString src = QString::fromStdString(banner_last_source_);
+        const QString system = src.isEmpty() ? QString()
+                               : GameWrapperCapture::IsAmbxSource(banner_last_source_) ? QStringLiteral("amBX")
+                                                                                       : QStringLiteral("Razer Chroma");
+        banner_->setGame(system, GameArtLookup::ExeFromSource(src), feed_live);
+    }
 
     {
-        const QString status = QStringLiteral("UDP :9877 | %1 | %2 | %3 ok / %4 err")
-                                   .arg(connected ? QStringLiteral("live") : QStringLiteral("wait"))
+        const QString mode = ambx_live ? QStringLiteral("amBX") : QStringLiteral("Chroma");
+        const QString feed = feed_live ? QStringLiteral("live")
+                                       : (connected ? QStringLiteral("hold") : QStringLiteral("wait"));
+        const QString status = QStringLiteral("SDK :6742 | %1 | %2 | %3 | %4 ok / %5 err")
+                                   .arg(feed)
+                                   .arg(mode)
                                    .arg(game)
                                    .arg(valid)
                                    .arg(err);
         if(status_label_->text() != status)
         {
             status_label_->setText(status);
-            status_label_->setToolTip(status);
+            status_label_->setToolTip(
+                QStringLiteral("%1\nActivity log updates when a live source appears "
+                               "(not on game exit).")
+                    .arg(status));
         }
     }
 
-    if(activity_log_ && capture_settings_.active_game != last_activity_game_)
+    if(activity_log_ && feed_live && capture_settings_.active_game != last_activity_game_)
     {
         last_activity_game_ = capture_settings_.active_game;
-        activity_log_->appendPlainText(QStringLiteral("— game %1 —").arg(game));
+        activity_log_->appendPlainText(QStringLiteral("— live %1 —").arg(game));
         for(auto& hud : channel_hud_)
         {
             hud.last_sig.clear();
@@ -934,8 +1691,87 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         }
     }
 
+    const GameLightingBridge::DeviceSample& kb_sample =
+        snap.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+    if(ambx_live && ambx_compass_)
+    {
+        ambx_compass_->setFromCube(kb_sample);
+    }
+    if(ambx_live && ambx_cube_grid_)
+    {
+        ambx_cube_grid_->setFromSample(kb_sample);
+    }
+    /* Drive overlay / LED re-eval off the UDP feed, not only settings changes. */
+    if(ambx_live && kb_sample.active && kb_sample.has_grid && kb_sample.grid_rgb.size() >= 27u * 3u)
+    {
+        const std::size_t nbytes = 27u * 3u;
+        if(last_feed_rgb_.size() != nbytes
+           || std::memcmp(last_feed_rgb_.data(), kb_sample.grid_rgb.data(), nbytes) != 0)
+        {
+            last_feed_rgb_.assign(kb_sample.grid_rgb.begin(), kb_sample.grid_rgb.begin() + (std::ptrdiff_t)nbytes);
+            emit ParametersChanged();
+        }
+    }
+    else if(!ambx_live && !last_feed_rgb_.empty())
+    {
+        last_feed_rgb_.clear();
+        emit ParametersChanged();
+    }
+    if(ambx_live && ambx_status_)
+    {
+        const GameWrapperCapture::DeviceMapping& kb_map =
+            capture_settings_.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+        const ChannelLook look = AnalyzeChannel(kb_sample);
+        const QString dest = TargetsSummary(kb_map);
+        QString line = kb_sample.active
+                           ? QStringLiteral("amBX cube 9×3 %1 → %2").arg(look.label, dest)
+                           : QStringLiteral("amBX cube idle → %1").arg(dest);
+        if(snap.has_ambx_aux)
+        {
+            float fmax = 0.f, rmax = 0.f;
+            std::uint8_t wave = 0;
+            for(int i = 0; i < 9; ++i)
+            {
+                fmax = std::max(fmax, snap.ambx_fan[(size_t)i]);
+                if(snap.ambx_rumble[(size_t)i] >= rmax)
+                {
+                    rmax = snap.ambx_rumble[(size_t)i];
+                    if(snap.has_ambx_waveforms)
+                        wave = snap.ambx_rumble_wave[(size_t)i];
+                }
+            }
+            line += QStringLiteral(" | fan %.0f%% rumble %.0f%%").arg(fmax * 100.f).arg(rmax * 100.f);
+            if(snap.has_ambx_waveforms && wave != 0)
+            {
+                const char* wn = "";
+                switch(wave)
+                {
+                    case 1: wn = "hit"; break;
+                    case 2: wn = "thud"; break;
+                    case 3: wn = "explosion"; break;
+                    case 4: wn = "shot"; break;
+                    case 5: wn = "road"; break;
+                    case 6: wn = "soft"; break;
+                    case 7: wn = "hard"; break;
+                    default: wn = "other"; break;
+                }
+                line += QStringLiteral(" (%1)").arg(QLatin1String(wn));
+            }
+        }
+        if(ambx_status_->text() != line)
+        {
+            ambx_status_->setText(line);
+            ambx_status_->setToolTip(line);
+        }
+    }
+
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
+        if(ambx_live && i != static_cast<std::uint8_t>(GameLightingFormat::DeviceId::Keyboard))
+        {
+            continue;
+        }
+
         ChannelHud& hud = channel_hud_[i];
         if(!hud.text || !hud.swatch)
         {
@@ -943,7 +1779,9 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         }
 
         const auto id = static_cast<GameLightingFormat::DeviceId>(i);
-        const QString name = QString::fromUtf8(GameLightingFormat::DeviceName(id));
+        const QString name = (ambx_live && id == GameLightingFormat::DeviceId::Keyboard)
+                                 ? QStringLiteral("amBX cube")
+                                 : QString::fromUtf8(GameLightingFormat::DeviceName(id));
         const GameWrapperCapture::DeviceMapping& map = capture_settings_.devices[i];
         const GameLightingBridge::DeviceSample& sample = snap.devices[i];
         ChannelLook look = AnalyzeChannel(sample);
@@ -954,9 +1792,8 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         }
         if(channel_map_[i].enable)
         {
-            const QString base = QString::fromUtf8(GameLightingFormat::DeviceName(id));
-            channel_map_[i].enable->setText(sample.active ? base
-                                                          : QStringLiteral("%1 (idle)").arg(base));
+            channel_map_[i].enable->setText(sample.active ? name
+                                                          : QStringLiteral("%1 (idle)").arg(name));
         }
 
         /* Hysteresis so fire flicker does not flip anim/wash every tick. */
@@ -974,6 +1811,31 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             const QString hue = DescribeHue(look.mean_r, look.mean_g, look.mean_b);
             look.label = hud.anim_latch ? QStringLiteral("anim/%1").arg(hue)
                                         : QStringLiteral("wash/%1").arg(hue);
+            /* amBX 9×3: show how many compass cells are lit (heights max-blended). */
+            if(ambx_live && GameWrapperCapture::IsAmbxCubeGrid(sample))
+            {
+                int compass_lit = 0;
+                for(int compass = 0; compass < 9; ++compass)
+                {
+                    const int crow = compass / 3;
+                    const int ccol = compass % 3;
+                    float lum = 0.f;
+                    for(int layer = 0; layer < 3; ++layer)
+                    {
+                        const std::size_t off =
+                            ((std::size_t)(layer * 3 + crow) * 3u + (std::size_t)ccol) * 3u;
+                        lum = std::max(lum,
+                                       (sample.grid_rgb[off] + sample.grid_rgb[off + 1] +
+                                        sample.grid_rgb[off + 2]) /
+                                           255.0f);
+                    }
+                    if(lum > 0.06f)
+                    {
+                        ++compass_lit;
+                    }
+                }
+                look.label = QStringLiteral("%1 %2/9").arg(look.label).arg(compass_lit);
+            }
         }
 
         QString grid;
@@ -1054,6 +1916,17 @@ nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
         profiles[capture_settings_.active_game] = DeviceMapToJson(capture_settings_.devices);
     }
     g["game_profiles"] = profiles;
+
+    nlohmann::json pins = nlohmann::json::object();
+    for(const auto& kv : capture_settings_.ambx_pins)
+    {
+        if(kv.second.IsDefault())
+            continue;
+        pins[kv.first] = {{"zone", kv.second.zone},
+                          {"enabled", kv.second.enabled},
+                          {"brightness", kv.second.brightness}};
+    }
+    g["ambx_pins"] = pins;
     return j;
 }
 
@@ -1073,6 +1946,28 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         DeviceMapFromJson(g["devices"], capture_settings_.devices);
     }
+
+    capture_settings_.ambx_pins.clear();
+    if(g.contains("ambx_pins") && g["ambx_pins"].is_object())
+    {
+        constexpr std::size_t kMaxPins = 512;
+        for(auto it = g["ambx_pins"].begin();
+            it != g["ambx_pins"].end() && capture_settings_.ambx_pins.size() < kMaxPins;
+            ++it)
+        {
+            if(!it.value().is_object() || it.key().empty() || it.key().size() > 512)
+                continue;
+            GameWrapperCapture::AmbxPin pin;
+            const auto zone = it.value().value("zone", -1);
+            pin.zone = (zone >= 0 && zone < 9) ? zone : -1;
+            pin.enabled = it.value().value("enabled", true);
+            pin.brightness = std::clamp(it.value().value("brightness", 100), 0, 100);
+            if(!pin.IsDefault())
+                capture_settings_.ambx_pins[it.key()] = pin;
+        }
+    }
+
+    ambx_pins_sig_.clear(); /* show loaded pins on the next refresh */
 
     capture_settings_.game_profiles.clear();
     if(g.contains("game_profiles") && g["game_profiles"].is_object())
@@ -1110,7 +2005,11 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
 RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid)
 {
     (void)time;
+    /* Hold last frame between sparse Chroma updates. Exit clears via pkt 13. */
     const GameLightingBridge::LightingSnapshot snap = GameLightingBridge::GetSnapshot();
+    if(!snap.has_devices && !snap.has_ambx_aux)
+        return (RGBColor)0x00000000;
+
     GameWrapperCapture::SyncActiveGameProfile(capture_settings_, snap.source, &snap);
 
     const Vector3D effect_origin = GetEffectOriginGrid(grid);
@@ -1123,6 +2022,110 @@ RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, floa
                                            effect_origin.z,
                                            grid,
                                            capture_settings_);
+}
+
+bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
+                                                                const GridContext3D& grid,
+                                                                float /*time_sec*/)
+{
+    if(!OverlayLayerAbiOk(out))
+    {
+        return false;
+    }
+
+    const GameLightingBridge::LightingSnapshot snap = GameLightingBridge::GetSnapshot();
+    GameWrapperCapture::SyncActiveGameProfile(capture_settings_, snap.source, &snap);
+    if(!snap.has_devices)
+    {
+        return false;
+    }
+
+    /* RGB volume so the room-grid overlay matches CalculateColorGrid / LEDs. 20 like the
+     * action overlays: 8 was too coarse to show the amBX radar wedges and height bands. */
+    constexpr int n = 20;
+    std::vector<unsigned char> rgba((size_t)n * (size_t)n * (size_t)n * 4u, 0);
+    const Vector3D origin = GetEffectOriginGrid(grid);
+    const float dx = (grid.max_x > grid.min_x) ? (grid.max_x - grid.min_x) : 1.f;
+    const float dy = (grid.max_y > grid.min_y) ? (grid.max_y - grid.min_y) : 1.f;
+    const float dz = (grid.max_z > grid.min_z) ? (grid.max_z - grid.min_z) : 1.f;
+    bool any_lit = false;
+    for(int iz = 0; iz < n; ++iz)
+    {
+        const float gz = grid.min_z + ((float)iz + 0.5f) / (float)n * dz;
+        for(int iy = 0; iy < n; ++iy)
+        {
+            const float gy = grid.min_y + ((float)iy + 0.5f) / (float)n * dy;
+            for(int ix = 0; ix < n; ++ix)
+            {
+                const float gx = grid.min_x + ((float)ix + 0.5f) / (float)n * dx;
+                const RGBColor c = GameWrapperCapture::RenderColor(snap,
+                                                                  gx,
+                                                                  gy,
+                                                                  gz,
+                                                                  origin.x,
+                                                                  origin.y,
+                                                                  origin.z,
+                                                                  grid,
+                                                                  capture_settings_);
+                const unsigned char r = (unsigned char)RGBGetRValue(c);
+                const unsigned char g = (unsigned char)RGBGetGValue(c);
+                const unsigned char b = (unsigned char)RGBGetBValue(c);
+                if(r | g | b)
+                {
+                    any_lit = true;
+                }
+                /* Atlas layout: width=n, height=n*n, row = iz*n + iy, col = ix. */
+                const std::size_t pix = ((std::size_t)(iz * n + iy) * (std::size_t)n + (std::size_t)ix) * 4u;
+                rgba[pix + 0] = r;
+                rgba[pix + 1] = g;
+                rgba[pix + 2] = b;
+                rgba[pix + 3] = 255;
+            }
+        }
+    }
+    if(!any_lit)
+    {
+        return false;
+    }
+
+    out = GpuRoomGridOverlayLayer{};
+    out.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
+    out.finish_mode = GpuRoomGridOverlayLayer::FinishRgb;
+    out.atlas_n = n;
+    FillOverlayVolumeFrame(out, grid);
+    /* Atlas is baked across the full room grid — sample that, not the (often small)
+       effect-volume box, or the overlay lattice stays black outside the box. */
+    out.sample_room = true;
+
+    if(SpatialOffscreenGlPool::hostContextReady())
+    {
+        SpatialOffscreenGlPool::Session gl;
+        if(!gl)
+        {
+            return false;
+        }
+        room_overlay_handoff_.releaseDeferred();
+        if(!room_overlay_handoff_.beginCompositeRgba8(n, n * n))
+        {
+            return false;
+        }
+        if(!room_overlay_handoff_.compositePlaneRgba8(rgba.data(), n, n * n, 0, 0, n, n * n))
+        {
+            return false;
+        }
+        if(room_overlay_handoff_.empty())
+        {
+            return false;
+        }
+        out.pool_src_tex = room_overlay_handoff_.textureId();
+        out.pool_src_w = n;
+        out.pool_src_h = n * n;
+    }
+    else
+    {
+        out.atlas_rgba = std::move(rgba);
+    }
+    return true;
 }
 
 bool GameWrapperCaptureEffect3D::IsPointOnActiveSurface(float, float, float, const GridContext3D&) const

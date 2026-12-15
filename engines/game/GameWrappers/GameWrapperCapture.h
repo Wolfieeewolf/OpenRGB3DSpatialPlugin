@@ -15,6 +15,8 @@
 
 struct GridContext3D;
 
+struct ControllerTransform;
+
 namespace GameWrapperCapture
 {
 
@@ -110,12 +112,25 @@ struct DeviceMapping
 
 using DeviceMapArray = std::array<DeviceMapping, GameLightingFormat::kDeviceCount>;
 
+/** amBX-style per-device pin: Philips placed each light by zone; we place by
+ *  position (radar) and let the user pin a device to one zone instead. */
+struct AmbxPin
+{
+    int zone = -1;        /**< -1 Auto (by position), else compass cell 0..8 (NW N NE W C E SW S SE) */
+    bool enabled = true;  /**< false: the device stays out of amBX games */
+    int brightness = 100; /**< percent, 0..100 */
+
+    bool IsDefault() const { return zone < 0 && enabled && brightness >= 100; }
+};
+
 struct Settings
 {
     bool max_blend = true; /**< overlapping destinations keep the brighter colour */
     DeviceMapArray devices{};
     std::string active_game; /**< shim source basename */
     std::map<std::string, DeviceMapArray> game_profiles;
+    /** Keyed by AmbxPinKey(controller). Only non-default pins are kept. */
+    std::map<std::string, AmbxPin> ambx_pins;
 
     Settings()
     {
@@ -124,16 +139,30 @@ struct Settings
 
     static void ApplyIdentityMap(DeviceMapArray& out)
     {
-        /* Keyboard on → whole room; other channels off (avoid ChromaLink wash). */
+        /* Each Chroma channel → matching OpenRGB controller (not whole room). */
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
         {
             out[i] = DeviceMapping{};
-            out[i].enabled = false;
-            out[i].targets = TargetBit(TargetDevice::WholeRoom);
+            out[i].enabled = true;
         }
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)].enabled = true;
+        out[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)].targets =
+            TargetBit(TargetDevice::Keyboard);
+        out[static_cast<size_t>(GameLightingFormat::DeviceId::Mouse)].targets =
+            TargetBit(TargetDevice::Mouse);
+        out[static_cast<size_t>(GameLightingFormat::DeviceId::Mousepad)].targets =
+            TargetBit(TargetDevice::Mousepad);
+        out[static_cast<size_t>(GameLightingFormat::DeviceId::Headset)].targets =
+            TargetBit(TargetDevice::Headset);
+        out[static_cast<size_t>(GameLightingFormat::DeviceId::Keypad)].targets =
+            TargetBit(TargetDevice::Keypad);
+        out[static_cast<size_t>(GameLightingFormat::DeviceId::ChromaLink)].targets =
+            TargetBit(TargetDevice::RoomLights);
     }
 };
+
+/** Stable key for a placed controller: name @ location, plus zone/LED item when
+ *  the transform is one zone or LED of a device. Empty for nullptr. */
+std::string AmbxPinKey(const ControllerTransform* ctrl);
 
 bool IsPeripheralTarget(TargetDevice target);
 bool IsSpatialTarget(TargetDevice target);
@@ -141,6 +170,15 @@ bool ControllerMatchesTarget(device_type type, TargetDevice target);
 bool SpatialTargetApplies(TargetDevice target, float x01, float y01);
 
 std::string NormalizeGameKey(const std::string& source);
+
+/** True when the shim source is an amBX lane (`amBX`, `amBX.update`, `ambx_play`, …). */
+bool IsAmbxSource(const std::string& source);
+
+/** Philips 3×3×3 cube on the wire: 9×3 Keyboard DeviceGrid. */
+bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
+
+/** Live amBX feed: matching source and/or a 9×3 cube on the Keyboard slot. */
+bool IsAmbxLive(const GameLightingBridge::LightingSnapshot& snap);
 
 void SyncActiveGameProfile(Settings& settings,
                            const std::string& live_source,
@@ -150,7 +188,10 @@ void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::Lig
 
 void ApplyPresetDefault(Settings& s);
 void ApplyPresetPeripheralIdentity(Settings& s);
+void ApplyPresetKeyboardWholeRoom(Settings& s);
 void ApplyPresetAllWholeRoom(Settings& s);
+/** Keyboard (amBX cube) → whole room; other Chroma slots off. */
+void ApplyPresetAmbxCube(Settings& s);
 
 RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                      float grid_x,

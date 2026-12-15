@@ -1,82 +1,129 @@
-# Philips amBX game wrapper
+# Philips amBX wrapper
 
-**Product rule:** must work for people with **no amBX hardware** and **no Philips amBX driver / engine install**. We never require the Full Installer, Virtual Test Tool, or USB stack. Capture goes straight to OpenRGB (`GW01` / Game wrapper capture).
+**Role:** thin interpreter. Games keep talking amBX; we send the cube to OpenRGB. The **plugin** (Game wrapper capture → **amBX wrapper** section) is where you set up mapping and check that the bridge is installed.
 
-| Game pattern | Approach |
-|--------------|----------|
-| `LoadLibrary("ambxrt.dll")` + `amBXCreateInterface` | Drop-in **`ambxrt.dll` shim** (fake runtime, always `amBX_OK`) |
-| Embedded / mod DLL (Hell’s Highway, Doom3 `gamex86`, …) | **Inject + hook** game AmBX APIs; force “available” if the title gates on real install |
+**Surface catalog (frozen):** [`Documentation/ambx-surface.md`](../../../Documentation/ambx-surface.md) — file/API map, wire contract, face ABIs, Known/Partial/Unknown. Prefer engine changes over thrashing face DLLs.
 
-Light `setCol` (shim) maps amBX’s **3×3×3 cube** (compass N/NE/…/C × height Top/Mid/Bot) to a **9×3** Keyboard GW01 grid (three stacked 3×3 floor plans), then UDP `:9877`.
+**Product rule:** no Philips USB hardware / Full Installer / windrvr6 required.
 
-This folder is **amBX-only**. Razer / Logitech / iCUE live in sibling folders.
-
-Official SDK (dev only, not shipped): `C:\Program Files (x86)\amBX\amBX SDK (February 2009)\` — headers, `ambxrt.dll`, examples, Test Tool, Virtual amBX, `.chm`. Mirror under `ambx/_ref/sdk2009/` (same bytes; from `F:\Sorted\Software\AmBX\amBX SDK (February 2009).exe`).
-
-## Hell’s Highway
-
-Ships ~177 `.ambx` / `.retr` under `SumacGame\Ambience\`; drives them via Unreal `Engine.AmBXManager` (`InitAmBX`, `PlayEvent`, `SetOverallColour`, `amBXIsAvailable`, …). Runtime is **inside `biahh.exe`** — no `ambxrt` LoadLibrary. Side-by-side shim will not see calls.
-
-**Plan (no drivers):** inject → make availability/init succeed without Philips → hook `SetOverallColour` (+ log events) → GW01.
-
-## Build (Win32 only — amBX is 32-bit)
-
-```powershell
-cmake -S tools/game_wrappers/ambx/ambx_shim -B tools/game_wrappers/ambx/ambx_shim/build32 -A Win32
-cmake --build tools/game_wrappers/ambx/ambx_shim/build32 --config Release
+```
+Game / amOEBA / FXGen  →  wrapper (shim | COM | soft/hooks)  →  SDK :6742 (pkt 12)  →  plugin map
 ```
 
-Output: **`ambxrt.dll`** and **`ambx_play.exe`** (in `build32/bin/Release/`).
+## Happy path
 
-## Install next to a game
+1. Build Win32 Release pieces (below), once.
+2. Elevated: `.\install_ambx_bridge.ps1 -Mode local` (COM + soft + **gw_session_watch** + amBXLink beside amOEBA/Defender + Test Tool shim)
+3. In OpenRGB: add **Game wrapper capture**, open **amBX wrapper** → status should show COM / soft / session watch; **Map cube** sends the Keyboard slot to whole room.
+4. Play an amBX title (or `ambx_play --udp` a library `.amBX_bn`). Compass lane lights when the feed is live.
+   - **amOEBA:** Flash → `amBXLink.dll` (Zinc may extract it as `*fspext.dll`) → runtime/COM → GW01. Not screen-capture. Ensure `amBXLink.dll` sits beside `amOEBA.exe` or under `amBX\System`.
+   - **COM titles:** Hell’s Highway / Far Cry 2 / Race Driver 3 (CamBXCOM `local`).
+5. **SDK Test Tool:** run `%LOCALAPPDATA%\OpenRGB\ambx\Launch_amBX_TestTool.cmd` (shimmed + .NET 4 config + live-scrub patch). Stock Test Tool only pushed colours on the Play toggle; our mirror re-pushes while Play is on when you drag hue/sat/value **or change compass / Everywhere**. Play merges all three light tabs — clear Everywhere on each tab if only C should light. Program Files `TestTool.exe` still won’t feed OpenRGB.
 
-```powershell
-.\tools\game_wrappers\ambx\install_ambx_shim.ps1 -GameExePath "D:\path\to\game.exe"
-```
+Uninstall: `.\install_ambx_bridge.ps1 -Uninstall`.
 
-Copies `ambxrt.dll` beside the exe (backs up any existing copy to `.openrgb.bak`).
+| Client | What the wrapper does |
+|--------|------------------------|
+| API games / **SDK Test Tool** (`ambxrt.dll`) | Drop-in `ambxrt` shim next to the exe (bridge installers mirror Test Tool under `%LOCALAPPDATA%\OpenRGB\ambx\TestTool`) |
+| HH / FC2 / RD3 / SDK COM | CamBXCOM → our `ambx_com` (`local`) |
+| amOEBA / Defender | Zinc Flash → extension DLL → `FunctionTwo` markup → player → GW01. amOEBA unpacks `*fspext.dll`; Defender unpacks `0.mdd` (`ZrtamBXLink`, mangled exports). `ambx_com` hooks both in-process. |
+| Illuminate | Soft desktop capture via `gw_session_watch` (`--desktop`) — no markup feed |
+| WMP / Audio FXGen | Prefer `amBXEngineWMP` hook → scripts → GW01; without Philips, session watch soft `--meter` |
+| Effect Editor / `.amBX_bn` | `ambx_play` or COM local |
 
-## Capture log
+### How a new amBX title attaches
 
-Same as Razer: `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` and `openrgb_gw_capture_latest.log`. Env `OPENRGB_GW_CAPTURE`: `full` / `sampled` / `0`.
+| Load path | Drop-in / register | Face | Notes |
+|-----------|-------------------|------|-------|
+| `ambxrt.dll` beside exe | Copy our `ambxrt.dll` | `ambx_shim` | Philips-free |
+| CamBXCOM CLSID | `install_ambx_bridge.ps1 -Mode local` | `ambx_com` | One elevated register |
+| `amBXLink.dll` / `*fspext.dll` / `0.mdd` | Keep **stock** Philips beside exe; COM hooks in-proc | `ambx_com` | Do not replace TEMP `fspext` — Zinc unpacks stock; FunctionFour needs Philips `amBXLink` |
+| Screen / desktop only | Watcher → `ambx_soft_capture` | soft | Illuminate |
+| WMP visualization | Soft `--meter` **or** Audio FXGen WMP hook | soft / WMP | Soft needs no Philips |
+| Shared engine | — | `AmbxEngine::Session` + `AmbxCube` / `AmbxMean` | Do **not** add a parallel emit stack |
 
-## Design
+Smoke: `.\smoke_ambx_parity.ps1`
 
-| amBX | Shim |
-|------|------|
-| `amBXCreateInterface` | Returns fake `IamBX` (always `amBX_OK`, no Philips install needed) |
-| `createLight(loc, height)` + `setCol` + `update` | 9×3 Keyboard DeviceGrid (amBX cube) |
-| `createEvent` + `play` / `stop` | Plays the amBX markup through the **player** (below); `stop` retracts the experiences it started |
-| `createMovie` + `seek` / `setSuspended` / `setFrozen` | Own player per movie on a movie clock; starts suspended like the SDK; backward seek rebuilds the scene |
-| Fan / rumble | Stub + capture-log (no GW01 channel yet); the player renders them per compass cell for later |
-| Binary `.amBX_bn` events/movies (SDK Effect Editor output) | Logged as `binary (not played)` — format not decoded yet |
+### Engine route: OpenRGB as an amBX device (PCs with Philips amBX installed)
 
-Direct `IamBX_Light` colours win over scene objects of normal level / medium importance or less; anything higher (high/urgent experiences, high importance) paints over them. A render thread (~30 fps) keeps events and movies running for games that never call `update()`.
-
-## amBX markup player (`player/`)
-
-`ambx_player.h/.cpp` — portable C++17 (no Windows, no Qt). Plays the XML-like `<ambx>` language games send to the engine. Philips never documented it; the rules come from the files games ship:
-
-| Markup | Player |
-|--------|--------|
-| `<media>` → `<fragment>` → `<asset>` / `<effect>` | State library: light `R G B` (0–100), fan `0–100`, rumble `waveform intensity speed loop`, `amBX_fade` + `<parameter>` fade time |
-| `<experience>` `<level>` low/normal/high/urgent, `<exclusive>` | Higher level wins a cell; a live exclusive experience mutes lower levels. Same name ⇒ fragments merge (same fragment name replaces) |
-| `<object>` `<state>`, `<location>`, `<start_time>`/`<end_time>`/`<duration>`, `<importance>` | Per compass cell the winner is level, then importance (min…max), then newest |
-| `<when>after T and before T then …` | Extra states / location inside the object's local time |
-| `<repeat><count>N<gap>T</gap></count>` | N plays with gaps; `0` = until retracted |
-| `<at_end><retract>` and top-level `<retract>` | Remove experiences / media, or one `<fragment>` of them |
-
-Names may be a `<name>` child or the tag's own text (`<experience>BiAHH<level>…`); tag case and missing closers are tolerated. Fades: moving to a stronger object uses its fade; falling back to a weaker one (e.g. the black background between repeats) uses the outgoing fade so short flashes still pulse. The markup has no heights, so the shim paints all three.
-
-Test from the command line (files must be plain markup — decode scrambled game files first):
+`ambx_device_client.exe` (target in `ambx_shim`, source `device_client/`) registers with the
+stock Philips engine (`amBX_Service.exe`) as nine compass units (light + fan + rumbler each),
+the way the SDK's Virtual amBX Test Tool does. Every amBX app that talks to the engine
+(games, FXGen, Illuminate, DirectControl) then reaches OpenRGB with no per-game DLL. It
+forwards to the plugin through `AmbxCube::EmitPlayerFrame`, the same path `ambx_play` uses.
 
 ```powershell
-.\tools\game_wrappers\ambx\ambx_shim\build32\bin\Release\ambx_play.exe PreloadMedia.amBX FXstone.ambx@0.5
-.\tools\game_wrappers\ambx\ambx_shim\build32\bin\Release\ambx_play.exe --udp PreloadMedia.amBX Intro.ambx
+ambx_device_client.exe                     # run until Ctrl+C
+ambx_device_client.exe --seconds 30 --log client.log --verbose
+ambx_device_client.exe --no-openrgb        # log only
 ```
 
-`file@T` submits at T seconds; `--udp` streams in real time to the **Game wrapper capture** effect; `--seconds`, `--fps`, `--quiet`.
+Tested with SDK `amBX_Example_1a` and Hell's Highway (its own `winmm.dll` renamed away): all
+27 devices resolve by name, and light (`r g b` 0..100), fan (0..100) and rumbler
+(`waveform intensity speed …`) commands arrive. HH sends `amBX_fade` with the time in the param
+(`+00:00:00.25`); the client fades lights and fans over that time. Close
+Virtual amBX with its window, not by killing it, or the engine may stop serving device drivers
+until the amBX Service restarts. The per-game `winmm.dll` stays the route for PCs without Philips.
 
-**Never commit** game files, decoded game files, SDK files or key tables — the player only ever reads files on the user's own machine.
+### Matching Philips 1:1 (record, replay, compare)
 
-Shared wire: [`../common/`](../common/).
+The `winmm.dll` route has to drive the devices exactly as Philips' engine would. To check a game:
+
+1. With Philips amBX installed, create `%LOCALAPPDATA%\OpenRGB\ambx\record.on` and run
+   `ambx_device_client --verbose` with its log saved. Our `winmm.dll` then leaves amBX to Philips and saves
+   the game's traffic to the engine in `%LOCALAPPDATA%\OpenRGB\ambx\recordings\*.ambxrec`.
+   Delete `record.on` afterwards.
+2. `ambx_replay <file.ambxrec> --trace ours.trace` feeds the same calls, at the same pace, into our
+   `amBX_InterfacesCOM.dll` and traces what it sends. `--script markup.xml` sends a test script instead, and
+   `--dll <Philips amBX_InterfacesCOM.dll>` runs that through Philips' engine.
+3. `python replay/ambx_compare.py client.log ours.trace` compares each device: the match % and the time shift.
+
+Philips' rules found this way, now in the player:
+
+- **Who gets a cell.** Higher level/importance wins first. At equal rank the location decides: one or two
+  compass names beat `everywhere` (and `anywhere`), which beats three or more names, and fewer names beat
+  more. An object holding a cell keeps it against any later object of the same rank, however narrow.
+  When a cell comes free, the same order picks among the objects still running. Still open: the order
+  between objects equal in all of these (same rank, same number of names, same start). Philips' order there
+  is internal; ours takes the later one.
+- **Movie clock.** Every seek is applied exactly, however small. A movie loaded while frozen stays frozen
+  and shows nothing until the game unfreezes it. Light fades run in real time (Philips hands them to the
+  device), so a freeze or a seek does not stretch or replay a fade.
+- **End.** When the last object ends, the devices are switched off.
+
+## Build (Win32 only)
+
+```powershell
+foreach ($p in 'ambx_shim','ambx_com','ambx_soft','ambx_bridge','ambx_hooks') {
+  cmake -S tools/game_wrappers/ambx/$p -B tools/game_wrappers/ambx/$p/build32 -A Win32
+  cmake --build tools/game_wrappers/ambx/$p/build32 --config Release
+}
+```
+
+Outputs land under each `build32/bin/Release/`. The bridge installer copies them to `%LOCALAPPDATA%\OpenRGB\ambx\` and registers COM / watcher.
+
+Per-piece scripts (`install_ambx_com.ps1`, `install_ambx_shim.ps1`) stay for debugging only.
+
+## Wire (keep in sync with plugin)
+
+- Lights: 3×3×3 cube → **9×3** Keyboard DeviceGrid (`frame_type=2`), source `amBX`.
+- Fan / rumble: **AmbxAux** (`frame_type=3`, 1×9 RGB = fan / rumble / speed).
+- Capture log: `%TEMP%\openrgb_gw_capture_*.log` (`OPENRGB_GW_CAPTURE=full|sampled|0`).
+
+HH scramble: runtime keytable from the user’s `biahh.exe` (`OPENRGB_AMBX_BIAHH` or Steam probe) — never ship the table. `.amBX_bn`: XOR key `ambxsdk`; binary `type=2` trailers are not markup. OneShot Viewer `CHAPTER1.AMBX`: repeating XOR key `"amBX"` (`AmbxXor`); `ambx_com` auto-loads the `CONTENT\CHAPTER1.AMBX` resource on Connect/RegisterApp (no soft stand-in).
+
+**Never commit** game files, key tables, SDK binaries, or Philips DLLs. Local `_scratch/` is gitignored.
+
+Shared emit helpers (`gw_udp_emit` + `gw_sdk_client`): [`../common/`](../common/). Cube helpers: [`cube/`](cube/). Plugin overview: [`Documentation/GAME_WRAPPERS.md`](../../../Documentation/GAME_WRAPPERS.md).
+
+## RE notes (maintainers)
+
+| Finding | Detail |
+|---------|--------|
+| CamBXCOM | CLSID `{8C779023-…}`, IID `{2FEBF6A6-…}` — one choke point for COM clients |
+| HH `.ambx` | Alphabet tab+`0x20..0x7D`; keystream 274 u32s in `biahh.exe` `.data` (hist. `0x1660CF8`) |
+| amOEBA | Flash/Zinc → `amBXLink.dll` (`FunctionOne`…`Five`; unpack name `*fspext.dll`). Missing `amBXLink.dll` on PATH → AV in FunctionFour. Not a soft-capture title. Options **N/S/E/W** = **goal-colour wall** (`n ne nw` / `ne e se` / …), not room rotate. Stock Flash bakes `goallocation` into `startupscript`; `ambx_com` rewrites that `<location>` in place (LL mouse hook + `%LOCALAPPDATA%\OpenRGB\ambx\amoeba_goal` / `OPENRGB_AMBX_GOAL`). Default East. |
+| Defender | Zinc unpacks `ZrtamBXLink` as `%TEMP%\wrd*\0.mdd` (mangled `?FunctionTwo@@YAHPAD@Z`). Flash `Setup` must return 0 — stock returns 1 on re-entry; `ambx_com` coerces + hooks FunctionTwo / SetLight / SetFan / SetRumble. Optional `OPENRGB_AMBX_PROBE=1` forces a 2s orange grid. |
+| Heights | Zinc markup has no height tags — `EmitPlayerFrame` uses Every (all 3 bands), Philips “any”. Override with `OPENRGB_AMBX_MARKUP_HEIGHT=middle\|top\|bottom`. SDK `createLight(loc,height)` still differentiates Top/Mid/Bottom. |
+| OneShot Viewer demos | ScriptLoader XOR @ `0x412850` with key `"amBX"`; resource type `CONTENT` / name `CHAPTER1.AMBX`. Gate “Could not start playback” @ `0x4091a0` — COM inject bypasses Viewer submit. |
+| AmbxAux | `frame_type=3`: 9×(fan,rumble,speed) bytes, then 9×waveform id (`amBX_hit` / `thud` / `explosion` / …). |
