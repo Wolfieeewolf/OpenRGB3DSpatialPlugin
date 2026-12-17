@@ -313,7 +313,8 @@ public:
             title_->setText(system.isEmpty() ? QStringLiteral("Waiting for a game")
                                              : QStringLiteral("%1 game").arg(system));
             detail_->setText(system.isEmpty()
-                                 ? QStringLiteral("Start a game that uses amBX or Razer Chroma; it shows here.")
+                                 ? QStringLiteral(
+                                       "Start a game that uses amBX, Chroma, Lightsync, or LightFX; it shows here.")
                                  : QString());
         }
         else
@@ -810,7 +811,7 @@ EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
     EffectInfo3D info{};
     info.effect_name = "Game wrapper capture";
     info.effect_description =
-        "Chroma / amBX wrapper → OpenRGB SDK :6742. Plugin maps destinations; wrappers only translate.";
+        "Chroma / amBX / Lightsync / LightFX → OpenRGB SDK :6742. Plugin maps destinations; wrappers only translate.";
     info.category = "Game";
     info.effect_type = SPATIAL_EFFECT_FOLDER_VOLUME;
     info.is_reversible = false;
@@ -1653,14 +1654,18 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         if(feed_live)
             banner_last_source_ = snap.source;
         const QString src = QString::fromStdString(banner_last_source_);
-        const QString system = src.isEmpty() ? QString()
-                               : GameWrapperCapture::IsAmbxSource(banner_last_source_) ? QStringLiteral("amBX")
-                                                                                       : QStringLiteral("Razer Chroma");
+        const QString system = src.isEmpty()
+                                   ? QString()
+                                   : QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(banner_last_source_));
         banner_->setGame(system, GameArtLookup::ExeFromSource(src), feed_live);
     }
 
     {
-        const QString mode = ambx_live ? QStringLiteral("amBX") : QStringLiteral("Chroma");
+        const char* vendor = GameWrapperCapture::VendorSystemLabel(
+            feed_live ? snap.source : banner_last_source_);
+        const QString mode = (vendor && vendor[0]) ? QString::fromUtf8(vendor)
+                             : ambx_live          ? QStringLiteral("amBX")
+                                                  : QStringLiteral("Chroma");
         const QString feed = feed_live ? QStringLiteral("live")
                                        : (connected ? QStringLiteral("hold") : QStringLiteral("wait"));
         const QString status = QStringLiteral("SDK :6742 | %1 | %2 | %3 | %4 ok / %5 err")

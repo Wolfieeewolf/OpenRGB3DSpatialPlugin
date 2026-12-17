@@ -174,10 +174,19 @@ std::string NormalizeGameKey(const std::string& source);
 /** True when the shim source is an amBX lane (`amBX`, `amBX.update`, `ambx_play`, …). */
 bool IsAmbxSource(const std::string& source);
 
-/** Philips 3×3×3 cube on the wire: 9×3 Keyboard DeviceGrid. */
+/** True when the shim source is LightFX (`lfx:…`). */
+bool IsLightFxSource(const std::string& source);
+
+/** True when the shim source is Logitech Lightsync (`logi:…`). */
+bool IsLogitechSource(const std::string& source);
+
+/** Banner / status label for a GW01 source (amBX / Lightsync / LightFX / Chroma). */
+const char* VendorSystemLabel(const std::string& source);
+
+/** Philips / LightFX 3×3×3 cube on the wire: 9×3 Keyboard DeviceGrid. */
 bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
 
-/** Live amBX feed: matching source and/or a 9×3 cube on the Keyboard slot. */
+/** Live spatial-cube feed: amBX / LightFX source and/or a 9×3 Keyboard grid. */
 bool IsAmbxLive(const GameLightingBridge::LightingSnapshot& snap);
 
 void SyncActiveGameProfile(Settings& settings,

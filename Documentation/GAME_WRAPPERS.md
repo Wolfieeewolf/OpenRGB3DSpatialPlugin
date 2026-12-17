@@ -1,6 +1,6 @@
 # Game wrappers (universal Chroma middleman)
 
-Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer** and **amBX** (`ambxrt.dll`, Win32) are live; Logitech / iCUE are stub lanes.
+Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer** and **amBX** are live; **Logitech** LED Illumination and **LightFX** shims are scaffolded under `tools/game_wrappers/{logitech,lightfx}/`. Corsair iCUE (CgSDK) and MSI Ambient Link are parked until those land — one wrapper per game so stacks do not fight.
 
 **amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge and maps the cube; users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `tools/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md).
 
@@ -73,7 +73,7 @@ Each of the six Chroma slots has:
 
 **amBX lane:** **amBX wrapper** setup (bridge status, copy install command, map cube) plus Live feed compass when the source is amBX or the Keyboard slot is a **9×3** cube. Destination map keeps the Keyboard / “amBX cube” row; spatial sampling still uses Top/Mid/Bot × compass.
 
-**Banner:** the top of the panel shows the running game: its art, which system it talks (amBX or Razer Chroma) and whether the feed is live. The amBX wrapper sends its source as `amBX:<game exe>` (24-byte field, so long exe names are cut); Chroma shims already send the exe. The plugin finds the running exe and looks for art **on this PC only**, in this order:
+**Banner:** the top of the panel shows the running game: its art, which system it talks (amBX / Chroma / Lightsync / LightFX) and whether the feed is live. GW01 `source` (24 bytes): `amBX:<exe>`, bare exe (Chroma), `logi:<exe>`, `lfx:<exe>`. The plugin finds the running exe and looks for art **on this PC only**, in this order:
 
 | Source | Name from | Art from |
 |--------|-----------|----------|
@@ -110,4 +110,6 @@ Polls plugin packet `11` (`kSdkGwGetFrame`) and prints DeviceGrid / AmbxAux summ
 
 - Index: [`tools/game_wrappers/README.md`](../tools/game_wrappers/README.md)
 - Razer: [`tools/game_wrappers/razer/README.md`](../tools/game_wrappers/razer/README.md)
+- Logitech: [`tools/game_wrappers/logitech/README.md`](../tools/game_wrappers/logitech/README.md)
+- LightFX: [`tools/game_wrappers/lightfx/README.md`](../tools/game_wrappers/lightfx/README.md)
 - amBX: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md) — `install_ambx_bridge.ps1` + `smoke_ambx_parity.ps1`

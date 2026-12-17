@@ -1,0 +1,59 @@
+# Alienware LightFX / AlienFX game wrapper
+
+Games keep calling Dell’s LightFX 2.0 API (`LightFX.dll`); our shim presents a virtual 27-zone cube and sends a **9×3 Keyboard DeviceGrid** (same layout as amBX) to the plugin over OpenRGB SDK `:6742` pkt 12. `LFX_Release` / process exit sends pkt **13**.
+
+This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>` so the capture UI shows **LightFX** (not amBX) while still using the room-compass path for the cube.
+
+Prior art: Aurora `Aurora-LightFXWrapper`, T-Troll alienfx-tools LightFX headers.
+
+## Build shim (Windows)
+
+Many AlienFX-era titles are **32-bit** — build Win32 first:
+
+```powershell
+cmake -S tools/game_wrappers/lightfx/lightfx_shim -B tools/game_wrappers/lightfx/lightfx_shim/build32 -A Win32
+cmake --build tools/game_wrappers/lightfx/lightfx_shim/build32 --config Release
+```
+
+x64 when needed:
+
+```powershell
+cmake -S tools/game_wrappers/lightfx/lightfx_shim -B tools/game_wrappers/lightfx/lightfx_shim/build -A x64
+cmake --build tools/game_wrappers/lightfx/lightfx_shim/build --config Release
+```
+
+Output: **`LightFX.dll`**.
+
+## Install next to a game
+
+```powershell
+.\tools\game_wrappers\lightfx\install_lightfx_shim.ps1 -GameExePath "D:\Steam\steamapps\common\PAYDAY 2\payday2_win32_release.exe"
+```
+
+## Zone model
+
+LightFX location masks are a **3×3×3** room cube. We keep 27 staged colours and on `LFX_Update` map them into the amBX-compatible **9×3** Keyboard grid (Top/Mid/Bot × N/…/SE). Front→South, Rear→North, Upper→Top.
+
+| API | Behaviour |
+|-----|-----------|
+| `LFX_Light` / `LFX_ActionColor*` | Stage colours into matching zone bits |
+| `LFX_SetLightColor` | Stage one of 27 virtual lights |
+| `LFX_Update` | Emit GW01 Keyboard 9×3 |
+| Morph / pulse actions | Paint primary colour only (no timed animation yet) |
+
+Path: shim → `gw_udp_emit` → async SDK pkt 12 → `GameLightingBridge` → Game wrapper capture (cube / whole-room map).
+
+## Capture log
+
+`%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` — env `OPENRGB_GW_CAPTURE` same as Chroma.
+
+## Games
+
+Rough AlienFX/LightFX catalogue (~196 on PCGW). Verify `LightFX.dll` beside the exe before installing. Starter list: [`lightfx_games.txt`](lightfx_games.txt).
+
+## References / compatibility notes
+
+- Aurora-RGB/Aurora-Wrappers and Archomeda/lightfx-extender were used as prior art; both use cdecl (`STDCALL` empty unless `_STDCALL_SUPPORTED`).
+- Some games only use LightFX after you enable AlienFX/LightFX in their options (lightfx-extender README).
+- Community-reported LightFX games (archived AlienFX DB, unverified): Dying Light (x64), Guild Wars 2, XCOM: Enemy Unknown (Binaries\Win32), The Talos Principle (Bin and Bin\x64), PAYDAY 2, Metro: Last Light, Mass Effect 3, Hotline Miami, The Witcher 1/2, Shadow of Mordor, Serious Sam 3, This War of Mine, Hacknet. "Not compatible": Overwatch, Black Ops 1/2, The Crew, Broforce.
+- The archive also lists Overlord II, but its binaries here contain no LightFX strings (only amBX), so treat that entry as unverified.

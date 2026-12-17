@@ -301,11 +301,23 @@ QString ExeFromSource(const QString& source)
 {
     QString s = source.trimmed();
     const int colon = s.indexOf(QLatin1Char(':'));
-    if(colon >= 0 && s.left(colon).compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0)
-        s = s.mid(colon + 1);
+    if(colon >= 0)
+    {
+        const QString prefix = s.left(colon);
+        if(prefix.compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0 ||
+           prefix.compare(QLatin1String("logi"), Qt::CaseInsensitive) == 0 ||
+           prefix.compare(QLatin1String("lfx"), Qt::CaseInsensitive) == 0)
+        {
+            s = s.mid(colon + 1);
+        }
+    }
     s = s.section(QRegularExpression(QStringLiteral("[/\\\\]")), -1);
-    if(s.isEmpty() || s.compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0)
+    if(s.isEmpty() || s.compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0 ||
+       s.compare(QLatin1String("logi"), Qt::CaseInsensitive) == 0 ||
+       s.compare(QLatin1String("lfx"), Qt::CaseInsensitive) == 0)
+    {
         return {};
+    }
     return s;
 }
 

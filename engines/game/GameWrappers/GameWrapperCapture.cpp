@@ -387,11 +387,66 @@ bool IsAmbxSource(const std::string& source)
     return a[0] == 'a' && a[1] == 'm' && a[2] == 'b' && a[3] == 'x';
 }
 
+bool IsLightFxSource(const std::string& source)
+{
+    const std::string key = NormalizeGameKey(source);
+    if(key.size() < 4)
+    {
+        return false;
+    }
+    char a[4];
+    for(int i = 0; i < 4; ++i)
+    {
+        a[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(key[static_cast<size_t>(i)])));
+    }
+    return a[0] == 'l' && a[1] == 'f' && a[2] == 'x' && a[3] == ':';
+}
+
+bool IsLogitechSource(const std::string& source)
+{
+    const std::string key = NormalizeGameKey(source);
+    if(key.size() < 5)
+    {
+        return false;
+    }
+    char a[5];
+    for(int i = 0; i < 5; ++i)
+    {
+        a[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(key[static_cast<size_t>(i)])));
+    }
+    return a[0] == 'l' && a[1] == 'o' && a[2] == 'g' && a[3] == 'i' && a[4] == ':';
+}
+
+const char* VendorSystemLabel(const std::string& source)
+{
+    if(source.empty())
+    {
+        return "";
+    }
+    if(IsAmbxSource(source))
+    {
+        return "amBX";
+    }
+    if(IsLogitechSource(source))
+    {
+        return "Logitech Lightsync";
+    }
+    if(IsLightFxSource(source))
+    {
+        return "LightFX";
+    }
+    return "Razer Chroma";
+}
+
 bool IsAmbxLive(const GameLightingBridge::LightingSnapshot& snap)
 {
-    if(IsAmbxSource(snap.source))
+    if(IsAmbxSource(snap.source) || IsLightFxSource(snap.source))
     {
         return true;
+    }
+    if(IsLogitechSource(snap.source))
+    {
+        return false;
     }
     if(!snap.has_devices)
     {
@@ -695,7 +750,8 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
     bool have_wash = false;
     int wash_cells = -1;
 
-    const bool ambx_only = IsAmbxSource(snap.source);
+    /* amBX / LightFX: only the 9×3 cube — ignore leftover Chroma/Logitech matrices. */
+    const bool ambx_only = IsAmbxSource(snap.source) || IsLightFxSource(snap.source);
 
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {

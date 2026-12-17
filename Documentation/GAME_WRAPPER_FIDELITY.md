@@ -1,0 +1,45 @@
+# Game wrapper fidelity: index and combined gap list
+
+Goal: each vendor shim behaves 1:1 like the real SDK from a game's point of view. Only after that do we
+re-render ("remix") effects in 3D. Each lane has its own checklist next to its sources; this page is the
+index and the cross-vendor priorities. Reports were written 2026-12-16; counts are row scores in each file.
+
+| Lane | Checklist | Rows | MATCH | PARTIAL | DIFFERENT | MISSING | UNKNOWN |
+|---|---|---|---|---|---|---|---|
+| Razer Chroma | [razer/FIDELITY.md](../tools/game_wrappers/razer/FIDELITY.md) | 91 | 29 | 27 | 17 | 11 | 7 |
+| amBX | [ambx/FIDELITY.md](../tools/game_wrappers/ambx/FIDELITY.md) | 124 | 46 | 32 | 19 | 19 | 8 |
+| Logitech LED | [logitech/FIDELITY.md](../tools/game_wrappers/logitech/FIDELITY.md) | hand-written | most core API | zones, effects, target device | intended differences | G-keys | timing, SDK version |
+| Alienware LightFX | [lightfx/FIDELITY.md](../tools/game_wrappers/lightfx/FIDELITY.md) | 47 | 21 | 7 | 5 | 5 | 9 |
+| Corsair iCUE (CgSDK) | [icue/FIDELITY.md](../tools/game_wrappers/icue/FIDELITY.md) | 35 | 0 | 1 | 0 | 17 | 17 |
+
+## Cross-vendor themes
+
+1. **Timed / animated effects are flattened.** Razer WAVE/SPECTRUM/BREATHING/REACTIVE, LightFX MORPH/PULSE,
+   amBX fade time and waveforms. Logitech flash/pulse now animate. Fix once as a shared "effect intent" layer
+   in the plugin so every vendor reuses it (also the base for 3D remix).
+2. **"Clear / off" semantics.** Razer `CHROMA_NONE` never clears; LightFX brightness 0 is promoted to 255;
+   amBX suspended movies keep lighting. Lights must go off when the game says so.
+3. **Fake device enumeration.** LightFX and Logitech report one virtual device / made-up values. Check
+   which games branch on this.
+4. **Source tag is 24 bytes.** `lfx:<exe>` / `logi:<exe>` truncate long exe names; widen or hash.
+5. **Newer game builds bypass the shim** (Razer `RzChromatic*.dll`). Check each lane's current DLL names.
+6. **Unknown real behaviour** is mostly timing and arbitration. Capture logs from real games
+   (`%TEMP%\openrgb_gw_capture_<exe>_<pid>.log`) settle these better than more docs.
+
+## Suggested fix order
+
+1. Razer: make `CHROMA_NONE` clear; fix `CreateEffect` STATIC value and effect-id timing; fix `CUSTOM2`; build
+   the `RzChromatic*` DLL with all 17 exports.
+2. amBX: apply fade time and update properties on the C-SDK route; handle suspended movies; widen rumble speed
+   and waveform ids. Coordinate with whoever is testing amBX first.
+3. LightFX: animate MORPH/PULSE and secondary colour; decide brightness-0 policy; widen source tag.
+4. Logitech: honour `SetTargetDevice` when mutating state; per-zone state; G-keys.
+5. iCUE: add a semantic frame type (named states/events) before building anything; use a tee shim; capture
+   real call/import data from Far Cry 5/New Dawn, Metro Exodus, Division 2.
+
+## Test titles with installed shims (2026-12-16)
+
+- Race The Sun: LightFX x64 shim installed next to the exe.
+- Terraria: Logitech Win32 shim installed (also ships `CUESDK_2015.dll` and references Razer Chroma).
+- Overlord / Overlord II: amBX (Overlord II is listed as LightFX in an archived community DB, but its
+  binaries contain no LightFX strings).

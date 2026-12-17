@@ -14,11 +14,15 @@ Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw
 |--------|--------------|--------|
 | [`common/`](common/) | Shared GW01 emit + SDK client + session watch + capture log + `gw_sdk_tap.py` | Live — used by every vendor shim |
 | [`razer/`](razer/) | Razer Chroma (`RzChromaSDK*`) | **Live** |
-| [`logitech/`](logitech/) | Logitech G Hub / LED Illumination | Stub — not started |
-| [`icue/`](icue/) | Corsair iCUE SDK | Stub — not started |
-| [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll`) | **Live** (Win32; LoadLibrary titles only) |
+| [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll` / COM) | **Live** (Win32; LoadLibrary + Hell’s Highway COM) |
+| [`logitech/`](logitech/) | Logitech LED Illumination / Lightsync | **Scaffold** — shim + install; build locally |
+| [`lightfx/`](lightfx/) | Dell Alienware LightFX (`LightFX.dll`) | **Scaffold** — shim + install; build locally |
+| [`icue/`](icue/) | Corsair CgSDK / GameSdkEffects | Stub — after Logitech + LightFX |
+| *(parked)* | MSI Ambient Link | Optional later — overlaps Ubisoft titles already on Chroma/iCUE |
 
 Keep each vendor’s shim, install scripts, and catalogs **inside its own folder**. Do not share vendor-specific code across lanes — only `common/` (wire format + session watch) and the plugin capture effect are shared.
+
+**One wrapper per game.** If a title speaks Chroma and Lightsync, pick one shim so stacks do not fight.
 
 ## Plugin (shared)
 
@@ -39,6 +43,26 @@ cmake --build tools/game_wrappers/razer/chroma_shim/build --config Release
 
 Full Razer docs: [`razer/README.md`](razer/README.md).
 
+## Logitech
+
+```powershell
+cmake -S tools/game_wrappers/logitech/led_shim -B tools/game_wrappers/logitech/led_shim/build -A x64
+cmake --build tools/game_wrappers/logitech/led_shim/build --config Release
+.\tools\game_wrappers\logitech\install_logitech_shim.ps1 -GameExePath "D:\path\to\game.exe"
+```
+
+Docs: [`logitech/README.md`](logitech/README.md).
+
+## LightFX
+
+```powershell
+cmake -S tools/game_wrappers/lightfx/lightfx_shim -B tools/game_wrappers/lightfx/lightfx_shim/build32 -A Win32
+cmake --build tools/game_wrappers/lightfx/lightfx_shim/build32 --config Release
+.\tools\game_wrappers\lightfx\install_lightfx_shim.ps1 -GameExePath "D:\path\to\game.exe"
+```
+
+Docs: [`lightfx/README.md`](lightfx/README.md).
+
 ## amBX
 
 ```powershell
@@ -48,4 +72,4 @@ cmake --build tools/game_wrappers/ambx/ambx_shim/build32 --config Release
 .\tools\game_wrappers\ambx\probe_ambx_shim.ps1   # optional smoke test
 ```
 
-Docs: [`ambx/README.md`](ambx/README.md). Note: Hell’s Highway embeds amBX statically — shim beside exe will not hook it.
+Docs: [`ambx/README.md`](ambx/README.md). Note: Hell’s Highway embeds amBX statically — use the COM / winmm bridge, not only a beside-exe shim.
