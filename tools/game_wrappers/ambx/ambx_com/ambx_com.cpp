@@ -268,7 +268,9 @@ static void HhPlayNamedFile(const std::string& key_raw, const char* subdir, cons
                             const char* log_miss, int rate_ms);
 static void TrySubmitMarkup(const void* p, std::size_t hint_size);
 
-static void TrySubmitMarkup(const void* p, std::size_t hint_size);
+/* Engine connection of the Send being handled (-1 = none), so the session can
+ * drop what that connection set up when it is released. */
+static thread_local int t_send_conn = -1;
 
 /** If p looks like a path to a .ambx / .amBX_bn file, read + submit (HH movie/event). */
 static void TrySubmitAmbxPath(const void* p)
@@ -1734,7 +1736,7 @@ static void TrySubmitMarkup(const void* p, std::size_t hint_size)
         submit_n = decoded.size();
         Log("EngineClient.hh_decode", err.empty() ? "ok" : err.c_str());
     }
-    const AmbxPlayer::SubmitResult r = g_session.Submit(submit_ptr, submit_n);
+    const AmbxPlayer::SubmitResult r = g_session.Submit(submit_ptr, submit_n, t_send_conn);
     char detail[192];
     std::snprintf(detail,
                   sizeof(detail),
@@ -2938,7 +2940,9 @@ static std::uint32_t __cdecl Flat_EngineSend(void* self, void* data, void* len, 
         Log("movie.load", "flag 1: script runs on the movie clock");
         return kStatusOk;
     }
+    t_send_conn = EngineConnOf(self);
     TrySubmitMarkup(data, n);
+    t_send_conn = -1;
     return kStatusOk;
 }
 

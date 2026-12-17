@@ -959,8 +959,11 @@ struct Player::Impl
         ApplyStates(o.states, r);
         /* Every <when> that holds adds its locations (Philips: HH's loading
          * screen has open-ended "after N then" whens, and its lights pile up
-         * until all nine are lit). */
-        bool when_loc = false;
+         * until all nine are lit). The object's own location stays too: the
+         * amBX logo sting's sunburst keeps nw lit after its whens add n w, c.
+         * An object with no location of its own (everywhere by default) takes
+         * the whens' locations instead (HH's fire flashes light only N). */
+        bool when_loc = o.has_loc;
         for(const When& w : o.whens)
         {
             if(local < w.after || local >= w.before)

@@ -364,13 +364,20 @@ void Session::Retract(const std::vector<std::string>& experiences, const std::ve
     player_.Retract(experiences, media);
 }
 
-AmbxPlayer::SubmitResult Session::Submit(const char* data, std::size_t n)
+AmbxPlayer::SubmitResult Session::Submit(const char* data, std::size_t n, int conn)
 {
     AmbxPlayer::SubmitResult r;
     {
         std::lock_guard<std::mutex> lock(mu_);
         const double now = NowSec(clock0_);
         r = player_.Submit(data, n, now);
+        if(conn >= 0)
+        {
+            for(const std::string& e : r.experiences)
+                exp_conn_[e] = conn;
+            for(const std::string& m : r.media)
+                media_conn_[m] = conn;
+        }
         for(auto& kv : movies_)
         {
             Movie& m = kv.second;
@@ -400,9 +407,9 @@ AmbxPlayer::SubmitResult Session::Submit(const char* data, std::size_t n)
     return r;
 }
 
-AmbxPlayer::SubmitResult Session::Submit(const unsigned char* data, std::size_t n)
+AmbxPlayer::SubmitResult Session::Submit(const unsigned char* data, std::size_t n, int conn)
 {
-    return Submit(reinterpret_cast<const char*>(data), n);
+    return Submit(reinterpret_cast<const char*>(data), n, conn);
 }
 
 void Session::LiveSetLight(const char* loc, float r, float g, float b)
@@ -565,8 +572,34 @@ void Session::StopMovie(int conn)
 
 void Session::ReleaseMovieConn(int conn)
 {
-    std::lock_guard<std::mutex> lock(mu_);
-    movies_.erase(conn);
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        movies_.erase(conn);
+        std::vector<std::string> exps, media;
+        for(auto it = exp_conn_.begin(); it != exp_conn_.end();)
+        {
+            if(it->second == conn)
+            {
+                exps.push_back(it->first);
+                it = exp_conn_.erase(it);
+            }
+            else
+                ++it;
+        }
+        for(auto it = media_conn_.begin(); it != media_conn_.end();)
+        {
+            if(it->second == conn)
+            {
+                media.push_back(it->first);
+                it = media_conn_.erase(it);
+            }
+            else
+                ++it;
+        }
+        if(!exps.empty() || !media.empty())
+            player_.Retract(exps, media);
+    }
+    EnsureRender_();
 }
 
 std::int64_t Session::MovieTimeMs(int conn) const

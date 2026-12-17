@@ -41,8 +41,10 @@ public:
     /** Remove only these experiences / media; everything else the game set up stays. */
     void Retract(const std::vector<std::string>& experiences, const std::vector<std::string>& media);
 
-    AmbxPlayer::SubmitResult Submit(const char* data, std::size_t n);
-    AmbxPlayer::SubmitResult Submit(const unsigned char* data, std::size_t n);
+    /** `conn`: the engine connection that sent it (-1 = unknown). Philips drops
+     *  what a connection set up when that connection is released. */
+    AmbxPlayer::SubmitResult Submit(const char* data, std::size_t n, int conn = -1);
+    AmbxPlayer::SubmitResult Submit(const unsigned char* data, std::size_t n, int conn = -1);
 
     void LiveSetLight(const char* loc, float r, float g, float b);
     /** Paint by amBX location bitmask (N=1 … C=256; 0 = everywhere). */
@@ -71,7 +73,9 @@ public:
     void HoldMovie(bool held, int conn = 0);
     /** Drop the connection's movie (its clock and freeze/hold state stay). */
     void StopMovie(int conn = 0);
-    /** The connection was released: forget its movie, clock and state. */
+    /** The connection was released: forget its movie, clock and state, and
+     *  retract the experiences and media it sent (Philips: Overlord's loading
+     *  screen glow ends the moment its connection goes, between levels). */
     void ReleaseMovieConn(int conn);
     /** The movie clock in ms (runs with or without a movie). */
     std::int64_t MovieTimeMs(int conn = 0) const;
@@ -114,6 +118,8 @@ private:
 
     AmbxPlayer::Player player_;
     std::map<int, Movie> movies_; /* by engine connection */
+    std::map<std::string, int> exp_conn_;   /* experience -> connection that last sent it */
+    std::map<std::string, int> media_conn_; /* media -> connection that last sent it */
     bool lit_ = false; /* last emitted frame had output (render thread only) */
     AmbxPlayer::Frame live_{};
     double fade_end_[AmbxPlayer::kLightCells]{};

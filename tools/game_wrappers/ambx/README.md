@@ -84,7 +84,8 @@ The `winmm.dll` route has to drive the devices exactly as Philips' engine would.
 
 Results so far: Big Buck Bunny demo 100% on every device; Hell's Highway (4 min of play, loading screens,
 cutscenes, gunfire) fans 99–100%, lights 99% on six of nine cells (nw/ne 95–96%, n 89%: menu ties and
-click timing), rumble on/off 99%, no time shift.
+click timing), rumble on/off 99%, no time shift. A second HH session (9 min): lights 97–99% (n 93%), fans
+and rumble 100%. Overlord (29 min, menus, level loads, play): 100% on every light, fan and rumbler.
 
 Philips' rules found this way, now in the player:
 
@@ -121,6 +122,12 @@ Philips' rules found this way, now in the player:
   every message, and otherwise runs at 60 fps on a high-resolution timer (a plain `sleep_for(16 ms)` gives
   ~32 fps on Windows, which loses HH's 40 ms gun flashes). Frames go to OpenRGB outside the engine lock, so a
   slow OpenRGB link never holds up the game's own call.
+- **Released connections.** When a game releases an engine connection, Philips drops every experience and
+  media that connection sent, at once. Overlord closes its connections between levels, and its loading-screen
+  glow (60 s long) ends there, not when its own time runs out.
+- **Own location plus whens.** An object that names a location keeps it while its `<when>`s add theirs (the
+  amBX logo sting's sunburst stays on nw as it spreads to n, w and c). An object with no location of its own
+  lights only where its whens say (HH's fire flashes light only N).
 - **End.** When the last object ends, the devices are switched off.
 
 ## Build (Win32 only)
