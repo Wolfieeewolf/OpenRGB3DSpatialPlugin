@@ -81,20 +81,35 @@ The `winmm.dll` route has to drive the devices exactly as Philips' engine would.
    `ambx_replay` prints `late:` for any call that returned well after its time, and how long the call itself
    took (a stall would skew the compare). It opens every connection the recording needs before it starts,
    as connecting to Philips' engine can take seconds.
+4. `python replay/ambx_regress.py` replays every saved session at once and checks each device against the
+   saved baseline: run it after any change to the player or engine. It checks the first 120 s by default
+   (two minutes); `--full` runs whole sessions (as long as the longest one), `--only hh2,ovl` picks cases.
+   `--add NAME rec.ambxrec client.log` saves a session as a case, and `--update` (twice, for a new case)
+   folds the scores into the baseline. Cases stay outside the repository, in
+   `%LOCALAPPDATA%\OpenRGB\ambx\regress\`, since recordings and engine logs hold game data. A device fails
+   when it drops more than half a point below its baseline.
 
 Results so far: Big Buck Bunny demo 100% on every device; Hell's Highway (4 min of play, loading screens,
 cutscenes, gunfire) fans 99–100%, lights 99% on six of nine cells (nw/ne 95–96%, n 89%: menu ties and
 click timing), rumble on/off 99%, no time shift. A second HH session (9 min): lights 97–99% (n 93%), fans
 and rumble 100%. Overlord (29 min, menus, level loads, play): 100% on every light, fan and rumbler.
+Operation Flashpoint demo (95 s): lights 96–97% (fast flickering fire is sensitive to 20 ms of timing), fans
+and rumble 100%.
 
 Philips' rules found this way, now in the player:
 
 - **Who gets a cell.** Higher level/importance wins first. At equal rank the location decides: one or two
   compass names beat `everywhere` (and `anywhere`), which beats three or more names, and fewer names beat
-  more. An object holding a cell keeps it against any later object of the same rank, however narrow.
+  more. An object holding a cell keeps it against any later object of the same rank, however narrow,
+  with one exception: an `everywhere` object takes cells held by an object that names three or more
+  locations (but not two or fewer). Operation Flashpoint's white flashes rely on it.
   When a cell comes free, the same order picks among the objects still running. Between objects equal in
-  all of these, the one from the older message wins. Within one message Philips' order changes from run to
-  run (it follows the heap), so no rule can match it; ours takes the later-declared object.
+  all of these, the one from the older message wins. Within one message, and when a cell comes free from
+  a higher level covering two equal objects, Philips' pick changes from run to run (it follows the heap:
+  the same test script gave the older object on one cell and the newer on another, and swapped between
+  runs), so no rule can match it; ours takes the later-declared object within a message and the older
+  message otherwise, which is what Philips picks most often. HH's menu (two equal red objects on N under a
+  menu click) is the main place this shows.
 - **Exclusive.** A live exclusive fragment silences only the next level down that holds any fragment, even
   one whose objects have not started yet. HH's urgent hit flash stops the low-level live fans, unless a
   high-level reload is waiting to start, in which case the fans keep blowing.
@@ -127,7 +142,8 @@ Philips' rules found this way, now in the player:
   glow (60 s long) ends there, not when its own time runs out.
 - **Own location plus whens.** An object that names a location keeps it while its `<when>`s add theirs (the
   amBX logo sting's sunburst stays on nw as it spreads to n, w and c). An object with no location of its own
-  lights only where its whens say (HH's fire flashes light only N).
+  lights only where its whens say (HH's fire flashes light only N), and with no when holding it lights
+  nothing at all (Operation Flashpoint has two such flashes).
 - **End.** When the last object ends, the devices are switched off.
 
 ## Build (Win32 only)

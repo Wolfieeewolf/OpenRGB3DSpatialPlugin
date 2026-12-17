@@ -961,8 +961,10 @@ struct Player::Impl
          * screen has open-ended "after N then" whens, and its lights pile up
          * until all nine are lit). The object's own location stays too: the
          * amBX logo sting's sunburst keeps nw lit after its whens add n w, c.
-         * An object with no location of its own (everywhere by default) takes
-         * the whens' locations instead (HH's fire flashes light only N). */
+         * An object with no location of its own takes the whens' locations
+         * instead (HH's fire flashes light only N), and with none holding it
+         * lights nothing (Operation Flashpoint's two located-less white flashes
+         * leave every light to the objects under them). */
         bool when_loc = o.has_loc;
         for(const When& w : o.whens)
         {
@@ -988,6 +990,8 @@ struct Player::Impl
                 r.layers = w.layers;
             ApplyStates(w.states, r);
         }
+        if(!when_loc)
+            r.loc = 0;
         r.active = r.loc != 0 && (r.light || r.fan || r.rumble);
         return r;
     }
@@ -1131,11 +1135,19 @@ void Player::Render(double now, double fade_now, Frame& out)
         if(rank > b.rank || (rank == b.rank && (cand.spread < b.spread || (cand.spread == b.spread && (!b.r || before)))))
             b = cand;
     };
-    /* The holder keeps its cell unless something of higher rank arrives. */
+    /* The holder keeps its cell unless something of higher rank arrives, or,
+     * at the same rank, an everywhere object arrives while the holder names
+     * three or more locations (probes: everywhere takes s from "sw se s",
+     * "w sw se s" and "e w sw se s", not from "se s"; nothing narrower ever
+     * takes a held cell. Operation Flashpoint's white flash relies on it). */
     auto settle = [](Pick* picks, std::uint64_t* holders, int n, Best* out) {
         for(int i = 0; i < n; ++i)
         {
-            out[i] = picks[i].held.r && picks[i].held.rank >= picks[i].best.rank ? picks[i].held : picks[i].best;
+            const Best& h = picks[i].held;
+            const Best& b = picks[i].best;
+            const bool keep = h.r && (h.rank > b.rank || (h.rank == b.rank && !(b.spread == kSpreadEverywhere &&
+                                                                                 h.spread > kSpreadEverywhere)));
+            out[i] = keep ? h : b;
             holders[i] = out[i].r ? out[i].seq : 0;
         }
     };
