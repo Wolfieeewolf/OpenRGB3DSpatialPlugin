@@ -298,12 +298,22 @@ static void TraceFrame(const AmbxPlayer::Frame& frame)
 void EmitPlayerFrame(const AmbxPlayer::Frame& frame)
 {
     TraceFrame(frame);
+    /* OPENRGB_AMBX_TRACE_ONLY=1: trace, send nothing (ambx_replay --follow runs
+     * beside Philips' engine, which drives the devices). */
+    static const bool s_trace_only = [] {
+        char v[8]{};
+        return GetEnvironmentVariableA("OPENRGB_AMBX_TRACE_ONLY", v, sizeof(v)) && v[0] == '1';
+    }();
+    if(s_trace_only)
+        return;
     std::uint32_t grid[kGridCells];
+#ifndef AMBX_CUBE_NO_PLAYER /* the capture-only hook DLLs build without the player */
     static const bool s_layers_set = [] {
         AmbxPlayer::SetDefaultLayers(LayerBitsFromHeight(MarkupHeightMask()));
         return true;
     }();
     (void)s_layers_set;
+#endif
     FrameToGrid(frame, grid, kHeightEvery);
     /* Stage grid without flush — EmitFrameAux / FlushDevices packs grid+aux in
      * one SDK blob (async worker keeps only the latest pending push). */

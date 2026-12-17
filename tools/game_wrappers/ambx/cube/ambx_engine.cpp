@@ -7,6 +7,13 @@
 #include <cctype>
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace AmbxEngine
 {
 namespace
@@ -134,6 +141,7 @@ void Session::OverlayLiveLocked_(AmbxPlayer::Frame& frame) const
         {
             frame.light[i] = live_.light[i];
             frame.light_set[i] = true;
+            frame.light_key[i] = 0; /* direct colour, already faded */
             frame.light_rank[i] = live_rank;
         }
     }
@@ -152,40 +160,174 @@ void Session::OverlayLiveLocked_(AmbxPlayer::Frame& frame) const
     }
 }
 
+void Session::ApplyDeviceFadesLocked_(double now, AmbxPlayer::Frame& frame)
+{
+    for(int c = 0; c < AmbxPlayer::kLightCells; ++c)
+    {
+        DeviceFade& d = dev_fade_[c];
+        if(!frame.light_set[c])
+        {
+            d = DeviceFade{}; /* nothing drives it: the device goes off */
+            continue;
+        }
+        if(frame.light_key[c] == 0)
+        {
+            /* Direct colour (live API): shown as is. */
+            d.shown = frame.light[c];
+            d.key = 0;
+            d.lit = true;
+            continue;
+        }
+        if(frame.light_key[c] != d.key)
+        {
+            d.from = d.lit ? d.shown : AmbxPlayer::Rgb{};
+            d.target = frame.light_target[c];
+            d.t0 = now;
+            d.dur = frame.light_fade[c];
+            d.key = frame.light_key[c];
+            d.lit = true;
+        }
+        const double t = d.dur > 0.0 ? std::clamp((now - d.t0) / d.dur, 0.0, 1.0) : 1.0;
+        const float u = (float)t;
+        d.shown = AmbxPlayer::Rgb{d.from.r + (d.target.r - d.from.r) * u,
+                                  d.from.g + (d.target.g - d.from.g) * u,
+                                  d.from.b + (d.target.b - d.from.b) * u};
+        frame.light[c] = d.shown;
+    }
+}
+
+namespace
+{
+/* A steady 60 fps. sleep_for(16 ms) waits a whole 31 ms on Windows' default
+ * timer, which halved our frame rate and flattened HH's 40 ms gun flashes. A
+ * high-resolution waitable timer keeps the pace without changing the timer
+ * resolution of the game's process. */
+class FrameClock
+{
+public:
+    FrameClock()
+    {
+#ifdef _WIN32
+        timer_ = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+#endif
+        next_ = std::chrono::steady_clock::now();
+    }
+    ~FrameClock()
+    {
+#ifdef _WIN32
+        if(timer_)
+            CloseHandle(timer_);
+#endif
+    }
+    FrameClock(const FrameClock&) = delete;
+    FrameClock& operator=(const FrameClock&) = delete;
+
+    /* Waits for the next frame, or less if `wake` is signalled (a message
+     * arrived: Philips updates the devices at once, not on its next tick). */
+    void Wait(HANDLE wake)
+    {
+        next_ += std::chrono::microseconds(16667);
+        const auto now = std::chrono::steady_clock::now();
+        if(next_ < now - std::chrono::milliseconds(100))
+            next_ = now; /* fell far behind (debugger, suspend): do not race */
+        const auto wait = next_ - now;
+        if(wait <= std::chrono::steady_clock::duration::zero())
+            return;
+#ifdef _WIN32
+        if(timer_)
+        {
+            LARGE_INTEGER due;
+            due.QuadPart = -(LONGLONG)(std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count() / 100);
+            if(SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE))
+            {
+                const HANDLE h[2] = {timer_, wake};
+                if(WaitForMultipleObjects(wake ? 2 : 1, h, FALSE, INFINITE) == WAIT_OBJECT_0 + 1)
+                {
+                    CancelWaitableTimer(timer_);
+                    next_ = std::chrono::steady_clock::now();
+                }
+                return;
+            }
+        }
+#endif
+        std::this_thread::sleep_until(next_);
+    }
+
+private:
+#ifdef _WIN32
+    HANDLE timer_ = nullptr;
+#endif
+    std::chrono::steady_clock::time_point next_;
+};
+} // namespace
+
 void Session::RenderMain_()
 {
+    FrameClock clock;
     while(!stop_.load())
     {
         AmbxPlayer::Frame frame;
+        bool emit = false;
         {
             std::lock_guard<std::mutex> lock(mu_);
             const double now = NowSec(clock0_);
             ApplyLiveFadesLocked_(now);
-            player_.Render(now, frame);
-            /* A movie loaded while frozen shows nothing until the game first
-             * unfreezes it (Philips sends its first commands then). */
-            if(movie_ && !movie_waiting_)
+            /* Held: keep what the movie showed when the hold began (nothing,
+             * if it was loaded during the hold). Frozen: the movie is dark.
+             * Movies render first so the scene sees their location changes in
+             * the same frame (one engine at Philips). */
+            for(auto& kv : movies_)
             {
-                AmbxPlayer::Frame mf;
-                movie_->Render(MovieNowLocked_(now), now, mf);
-                AmbxPlayer::MergeFrame(frame, mf);
+                Movie& m = kv.second;
+                if(!m.hold)
+                {
+                    m.last_frame.Clear();
+                    if(m.player)
+                        m.player->Render(m.Now(now), now, m.last_frame);
+                }
+                if(m.player)
+                    for(int c = 0; c < AmbxPlayer::kCompassCells; ++c)
+                        player_.Touch(c, m.player->TouchedAt(c));
+            }
+            player_.Render(now, frame);
+            bool movies_running = false;
+            for(auto& kv : movies_)
+            {
+                Movie& m = kv.second;
+                if(m.player)
+                    for(int c = 0; c < AmbxPlayer::kCompassCells; ++c)
+                        m.player->Touch(c, player_.TouchedAt(c));
+                if(!m.freeze)
+                    AmbxPlayer::MergeFrame(frame, m.last_frame);
+                movies_running = movies_running || (m.player && !m.player->Empty());
             }
             OverlayLiveLocked_(frame);
+            ApplyDeviceFadesLocked_(now, frame);
             /* Once everything has ended, still send one dark frame: Philips
              * switches the devices off when the last object ends. */
             const bool output = FrameHasOutput(frame);
-            if(output || lit_ || !player_.Empty() || (movie_ && !movie_->Empty()))
-                AmbxCube::EmitPlayerFrame(frame);
+            emit = output || lit_ || !player_.Empty() || movies_running;
             lit_ = output;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(16)); /* ~60 fps */
+        /* Send outside the lock: a slow OpenRGB link must never hold up the
+         * game's own Send call (that showed as 0.1–0.7 s stalls). */
+        if(emit)
+            AmbxCube::EmitPlayerFrame(frame);
+        clock.Wait((HANDLE)wake_); /* 60 fps, or at once for a new message */
     }
 }
 
 void Session::EnsureRender_()
 {
+    /* One auto-reset event per Session, kept for its lifetime (the sessions
+     * are process globals). */
+    std::call_once(wake_once_, [this] { wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr); });
     if(render_.joinable())
+    {
+        if(wake_)
+            SetEvent((HANDLE)wake_);
         return;
+    }
     stop_ = false;
     render_ = std::thread([this] { RenderMain_(); });
 }
@@ -206,9 +348,8 @@ void Session::Clear()
 {
     std::lock_guard<std::mutex> lock(mu_);
     player_.Clear();
-    movie_.reset();
-    movie_markup_.clear();
-    movie_exps_.clear();
+    for(auto& kv : movies_)
+        kv.second.Drop();
     live_.Clear();
     for(int i = 0; i < AmbxPlayer::kLightCells; ++i)
     {
@@ -230,29 +371,28 @@ AmbxPlayer::SubmitResult Session::Submit(const char* data, std::size_t n)
         std::lock_guard<std::mutex> lock(mu_);
         const double now = NowSec(clock0_);
         r = player_.Submit(data, n, now);
-        if(movie_ && movie_dedupe_)
+        for(auto& kv : movies_)
         {
-            /* The game sends the movie's own script too: that copy would run on
-             * the scene clock, so it lives in the movie only. */
-            bool all_movie = !r.experiences.empty();
-            for(const std::string& e : r.experiences)
-                if(std::find(movie_exps_.begin(), movie_exps_.end(), e) == movie_exps_.end())
-                    all_movie = false;
-            if(all_movie)
-                player_.Retract(r.experiences, {});
-        }
-        if(movie_)
-        {
-            /* Its end-of-video retract stops the movie. */
+            Movie& m = kv.second;
+            if(!m.player)
+                continue;
+            if(m.dedupe)
+            {
+                /* The game sends the movie's own script too: that copy would run on
+                 * the scene clock, so it lives in the movie only. */
+                bool all_movie = !r.experiences.empty();
+                for(const std::string& e : r.experiences)
+                    if(std::find(m.exps.begin(), m.exps.end(), e) == m.exps.end())
+                        all_movie = false;
+                if(all_movie)
+                    player_.Retract(r.experiences, {});
+            }
+            /* Retracts reach every movie; its end-of-video retract stops it. */
             if(r.retracts > 0)
             {
-                movie_->Submit(data, n, MovieNowLocked_(now));
-                if(movie_->Empty())
-                {
-                    movie_.reset();
-                    movie_markup_.clear();
-                    movie_exps_.clear();
-                }
+                m.player->Submit(data, n, m.Now(now));
+                if(m.player->Empty())
+                    m.Drop();
             }
         }
     }
@@ -387,81 +527,93 @@ void Session::LiveSetFade(const char* loc, float seconds)
 bool Session::Empty() const
 {
     std::lock_guard<std::mutex> lock(mu_);
-    return player_.Empty() && (!movie_ || movie_->Empty());
+    for(const auto& kv : movies_)
+        if(kv.second.player && !kv.second.player->Empty())
+            return false;
+    return player_.Empty();
 }
 
-void Session::PlayMovie(const char* markup, std::size_t n, bool from_zero)
+void Session::PlayMovie(const char* markup, std::size_t n, bool from_zero, int conn)
 {
     {
         std::lock_guard<std::mutex> lock(mu_);
-        /* A load rewinds to 0 but keeps the frozen state: Philips' engine
-         * stays frozen until the game unfreezes (seen in the BBB demo). */
+        Movie& m = movies_[conn];
+        const double now = NowSec(clock0_);
+        /* A load rewinds to 0 but keeps the frozen / held state: Philips' engine
+         * stays that way until the game lets go (seen in the BBB demo). */
         if(from_zero)
-            SetMovieTimeLocked_(NowSec(clock0_), 0.0);
-        movie_waiting_ = movie_frozen_;
-        movie_markup_.assign(markup ? markup : "", markup ? n : 0);
-        movie_ = std::make_unique<AmbxPlayer::Player>();
-        movie_->SetFallbackMedia(&player_);
-        movie_start_ = MovieNowLocked_(NowSec(clock0_));
-        movie_exps_ = movie_->Submit(movie_markup_.data(), movie_markup_.size(), movie_start_).experiences;
-        movie_dedupe_ = !from_zero;
-        player_.Retract(movie_exps_, {}); /* an early copy (game or demo preload) */
+            m.SetTime(now, 0.0);
+        m.markup.assign(markup ? markup : "", markup ? n : 0);
+        m.player = std::make_unique<AmbxPlayer::Player>();
+        m.player->SetFallbackMedia(&player_);
+        m.start = m.Now(now);
+        m.exps = m.player->Submit(m.markup.data(), m.markup.size(), m.start).experiences;
+        m.dedupe = !from_zero;
+        m.last_frame.Clear();
+        player_.Retract(m.exps, {}); /* an early copy (game or demo preload) */
     }
     EnsureRender_();
 }
 
-void Session::StopMovie()
+void Session::StopMovie(int conn)
 {
     std::lock_guard<std::mutex> lock(mu_);
-    movie_.reset();
-    movie_markup_.clear();
-    movie_exps_.clear();
+    auto it = movies_.find(conn);
+    if(it != movies_.end())
+        it->second.Drop();
 }
 
-std::int64_t Session::MovieTimeMs() const
+void Session::ReleaseMovieConn(int conn)
 {
     std::lock_guard<std::mutex> lock(mu_);
-    const double t = MovieNowLocked_(NowSec(clock0_));
+    movies_.erase(conn);
+}
+
+std::int64_t Session::MovieTimeMs(int conn) const
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = movies_.find(conn);
+    const double t = it != movies_.end() ? it->second.Now(NowSec(clock0_)) : NowSec(clock0_);
     return t > 0.0 ? (std::int64_t)(t * 1000.0 + 0.5) : 0;
 }
 
-bool Session::SeekMovie(std::int64_t ms, std::int64_t threshold_ms)
+bool Session::SeekMovie(std::int64_t ms, std::int64_t threshold_ms, int conn)
 {
     if(ms < 0)
         return false;
     std::lock_guard<std::mutex> lock(mu_);
+    Movie& m = movies_[conn];
     const double now = NowSec(clock0_);
-    const double cur_ms = MovieNowLocked_(now) * 1000.0;
+    const double cur_ms = m.Now(now) * 1000.0;
     const double diff = (double)ms - cur_ms;
     if(threshold_ms > 0 && diff <= (double)threshold_ms && diff >= -(double)threshold_ms)
         return false;
-    /* A short step back (games keep the clock on their video this way) only
-     * moves the clock: objects that ended in that window are not replayed.
-     * Longer jumps start the script again, as the player only runs forwards;
-     * the new player carries on from what the devices show now. */
-    if(diff < -1000.0 && movie_)
+    /* Any step back starts the script again, as the player only runs
+     * forwards: Philips replays objects that ended in the skipped window (HH
+     * intro: a 0.45 s step back brings an ended fan back on). The new player
+     * carries on from what the devices show now. */
+    if(diff < 0.0 && m.player)
     {
         auto fresh = std::make_unique<AmbxPlayer::Player>();
         fresh->SetFallbackMedia(&player_);
-        fresh->Submit(movie_markup_.data(), movie_markup_.size(), movie_start_);
-        fresh->CarryStateFrom(*movie_, 0.0); /* fades run on real time */
-        movie_ = std::move(fresh);
+        fresh->Submit(m.markup.data(), m.markup.size(), m.start);
+        fresh->CarryStateFrom(*m.player, 0.0); /* fades run on real time */
+        m.player = std::move(fresh);
     }
-    SetMovieTimeLocked_(now, (double)ms / 1000.0);
+    m.SetTime(now, (double)ms / 1000.0);
     return true;
 }
 
-void Session::FreezeMovie(bool frozen)
+void Session::FreezeMovie(bool frozen, int conn)
 {
     std::lock_guard<std::mutex> lock(mu_);
-    if(frozen == movie_frozen_)
-        return;
-    const double now = NowSec(clock0_);
-    const double t = MovieNowLocked_(now);
-    movie_frozen_ = frozen;
-    if(!frozen)
-        movie_waiting_ = false;
-    SetMovieTimeLocked_(now, t);
+    movies_[conn].freeze = frozen;
+}
+
+void Session::HoldMovie(bool held, int conn)
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    movies_[conn].hold = held;
 }
 
 } // namespace AmbxEngine

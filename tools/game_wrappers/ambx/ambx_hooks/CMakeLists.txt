@@ -17,6 +17,10 @@ set(AMBX_HOOK_COMMON
 function(ambx_hook_dll name)
     add_library(${name} SHARED ${ARGN} ${AMBX_HOOK_COMMON})
     target_link_libraries(${name} PRIVATE ws2_32 gdi32 user32)
+    # Only amBXEngineWMP builds the player; the capture-only hooks leave its call out.
+    if(NOT name STREQUAL "amBXEngineWMP")
+        target_compile_definitions(${name} PRIVATE AMBX_CUBE_NO_PLAYER)
+    endif()
     set_target_properties(${name} PROPERTIES
         OUTPUT_NAME "${name}"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

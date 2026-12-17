@@ -232,16 +232,16 @@ static bool EnsurePhilipsLoaded()
 
 static void EnsureRenderThread()
 {
-    /* Fast by default: the game's 0.25 s smoothing fades on its 0.2 s colour
-     * stream kept lights ~0.4 s behind. OPENRGB_AMBX_FAST=0 keeps the game's fades. */
+    /* Fades run at the game's own times, as Philips' engine runs them.
+     * OPENRGB_AMBX_FAST=1 cuts fades under 0.5 s to 0.06 s (snappier, not 1:1). */
     static std::once_flag s_fast;
     std::call_once(s_fast, [] {
         char env[8]{};
-        const bool off = GetEnvironmentVariableA("OPENRGB_AMBX_FAST", env, sizeof(env)) > 0
-                         && (env[0] == '0' || env[0] == 'n' || env[0] == 'N');
-        if(!off)
+        const bool on = GetEnvironmentVariableA("OPENRGB_AMBX_FAST", env, sizeof(env)) > 0
+                        && (env[0] == '1' || env[0] == 'y' || env[0] == 'Y');
+        if(on)
             AmbxPlayer::SetQuickFades(0.5, 0.06);
-        Log("player.quick_fades", off ? "off" : "below=0.5 cap=0.06");
+        Log("player.quick_fades", on ? "below=0.5 cap=0.06" : "off");
     });
     g_session.Start();
 }
@@ -570,11 +570,30 @@ static bool HhLiveSideChannel(const std::string& key, const char* subdir)
     return false;
 }
 
+/** The side channel (HH's own .ambx files played from file opens / name hooks)
+ *  dates from before our engine reached the game. On Philips' route HH sends
+ *  everything itself, boot logos included, so it is off unless
+ *  OPENRGB_AMBX_HH_SIDE=1. */
+static bool HhSideChannelOn()
+{
+    static const bool on = [] {
+        char env[8]{};
+        return GetEnvironmentVariableA("OPENRGB_AMBX_HH_SIDE", env, sizeof(env)) > 0
+               && (env[0] == '1' || env[0] == 'y' || env[0] == 'Y');
+    }();
+    return on;
+}
+
 static void HhPlayNamedFile(const std::string& key_raw, const char* subdir, const char* log_ok,
                             const char* log_miss, int rate_ms)
 {
     if(g_hh_ambience.empty() || key_raw.empty())
         return;
+    if(!HhSideChannelOn())
+    {
+        Log("hh.side_off", key_raw.c_str());
+        return;
+    }
     const std::string key = HhLower(key_raw);
     if(g_engine_live.load() && !HhLiveSideChannel(key, subdir))
         return;
@@ -1970,6 +1989,59 @@ static ProxyFlat* WrapCore(FlatFn* real)
  * (edi = interface pointer). Not COM vtbl-at-[0] objects. */
 
 static FlatIface g_engine_table{};
+/* Each ConnectEngine is its own connection, as in Philips' engine (HH opens one
+ * per cutscene, and a second movie may run while the first still plays). The
+ * first connection is g_engine_table itself (connection 0); later ones are
+ * copies of it. They are never freed: a game may still call one after release. */
+struct EngineConn
+{
+    FlatIface table;
+    int conn = 0;
+};
+static std::mutex g_engine_conn_mu;
+static std::vector<EngineConn*> g_engine_conns;
+static bool g_engine_table_given = false;
+
+static bool IsEngineSelf(const void* self, int* conn = nullptr)
+{
+    if(self == &g_engine_table)
+    {
+        if(conn)
+            *conn = 0;
+        return true;
+    }
+    std::lock_guard<std::mutex> lock(g_engine_conn_mu);
+    for(const EngineConn* e : g_engine_conns)
+        if(self == &e->table)
+        {
+            if(conn)
+                *conn = e->conn;
+            return true;
+        }
+    return false;
+}
+
+static int EngineConnOf(const void* self)
+{
+    int conn = 0;
+    IsEngineSelf(self, &conn);
+    return conn;
+}
+
+static FlatIface* NewEngineConnection()
+{
+    std::lock_guard<std::mutex> lock(g_engine_conn_mu);
+    if(!g_engine_table_given)
+    {
+        g_engine_table_given = true;
+        return &g_engine_table;
+    }
+    auto* e = new EngineConn{};
+    e->table = g_engine_table;
+    e->conn = (int)g_engine_conns.size() + 1;
+    g_engine_conns.push_back(e);
+    return &e->table;
+}
 static FlatIface g_app_table{};
 static FlatIface g_core_table{};
 static FlatIface g_device_table{}; /* legacy shared face — prefer per-device FlatLight */
@@ -2271,7 +2343,7 @@ template <int Slot>
 static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6)
 {
     const char* tag = "flat";
-    if(self == &g_engine_table)
+    if(IsEngineSelf(self))
         tag = "Engine";
     else if(self == &g_app_table)
         tag = "App";
@@ -2325,7 +2397,7 @@ static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* 
      * slots 5/6): log the first calls of each, then one line per 2000. */
     {
         static std::atomic<unsigned> s_calls[8];
-        const int ti = self == &g_engine_table ? 1 : self == &g_app_table ? 2 : self == &g_core_table ? 3
+        const int ti = IsEngineSelf(self) ? 1 : self == &g_app_table ? 2 : self == &g_core_table ? 3
                        : self == &g_device_table ? 4 : self == &g_app_sub_table ? 5
                        : self == &g_engine_sub_table ? 6 : 0;
         const unsigned c = ++s_calls[ti];
@@ -2367,9 +2439,10 @@ static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* 
  *   [5](self, ms_lo, ms_hi, timeout)   [6](self, int64_t* ms_out, timeout) */
 static std::uint32_t __cdecl Flat_EngineMovieSeek(void* self, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6)
 {
-    (void)self; (void)a3; (void)a4; (void)a5; (void)a6;
+    (void)a3; (void)a4; (void)a5; (void)a6;
+    const int conn = EngineConnOf(self);
     const std::int64_t ms = (std::int64_t)(((std::uint64_t)(std::uintptr_t)a2 << 32) | (std::uint32_t)(std::uintptr_t)a1);
-    const std::int64_t was = g_session.MovieTimeMs();
+    const std::int64_t was = g_session.MovieTimeMs(conn);
     static std::atomic<unsigned> s_calls{0};
     const unsigned n = ++s_calls;
     if(n <= 10 || n % 500 == 0)
@@ -2378,7 +2451,7 @@ static std::uint32_t __cdecl Flat_EngineMovieSeek(void* self, void* a1, void* a2
         std::snprintf(d, sizeof(d), "asked %lld ms, movie at %lld (call %u)", (long long)ms, (long long)was, n);
         Log("movie.seek_call", d);
     }
-    if(g_session.SeekMovie(ms))
+    if(g_session.SeekMovie(ms, 0, conn))
     {
         static std::atomic<unsigned> s_moves{0};
         const unsigned c = ++s_moves;
@@ -2394,11 +2467,11 @@ static std::uint32_t __cdecl Flat_EngineMovieSeek(void* self, void* a1, void* a2
 
 static std::uint32_t __cdecl Flat_EngineMovieTime(void* self, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6)
 {
-    (void)self; (void)a2; (void)a3; (void)a4; (void)a5; (void)a6;
+    (void)a2; (void)a3; (void)a4; (void)a5; (void)a6;
     std::int64_t t = -1;
     if(a1 && !IsBadWritePtr(a1, sizeof(std::int64_t)))
     {
-        t = g_session.MovieTimeMs();
+        t = g_session.MovieTimeMs(EngineConnOf(self));
         *(std::int64_t*)a1 = t < 0 ? 0 : t;
     }
     static std::atomic<unsigned> s_calls{0};
@@ -2431,17 +2504,34 @@ static std::uint32_t __cdecl Flat_CoreErrorText(void*, void* code, void*, void*,
     return (std::uint32_t)(std::uintptr_t)kText;
 }
 
-/* Engine [10] / [11] = IamBX_Movie::setFrozen(true / false) (Philips ambxrt.dll). */
-static std::uint32_t __cdecl Flat_EngineMovieFreeze(void*, void*, void*, void*, void*, void*, void*)
+/* Engine [8] / [9]: Philips sends op 11 with 1 / 0. Measured on Philips' engine:
+ * the movie clock stops and the devices keep what they show (the BBB demo). */
+static std::uint32_t __cdecl Flat_EngineMovieHold(void* self, void*, void*, void*, void*, void*, void*)
 {
-    g_session.FreezeMovie(true);
+    g_session.HoldMovie(true, EngineConnOf(self));
+    Log("movie.hold", "-");
+    return kStatusOk;
+}
+
+static std::uint32_t __cdecl Flat_EngineMovieRelease(void* self, void*, void*, void*, void*, void*, void*)
+{
+    g_session.HoldMovie(false, EngineConnOf(self));
+    Log("movie.release", "-");
+    return kStatusOk;
+}
+
+/* Engine [10] / [11] = IamBX_Movie::setFrozen(true / false) (Philips ambxrt.dll),
+ * op 12 with 1 / 0. Measured: the clock stops and the devices go dark (HH). */
+static std::uint32_t __cdecl Flat_EngineMovieFreeze(void* self, void*, void*, void*, void*, void*, void*)
+{
+    g_session.FreezeMovie(true, EngineConnOf(self));
     Log("movie.freeze", "-");
     return kStatusOk;
 }
 
-static std::uint32_t __cdecl Flat_EngineMovieUnfreeze(void*, void*, void*, void*, void*, void*, void*)
+static std::uint32_t __cdecl Flat_EngineMovieUnfreeze(void* self, void*, void*, void*, void*, void*, void*)
 {
-    g_session.FreezeMovie(false);
+    g_session.FreezeMovie(false, EngineConnOf(self));
     Log("movie.unfreeze", "-");
     return kStatusOk;
 }
@@ -2462,9 +2552,9 @@ static std::uint32_t __cdecl Flat_ConnectEngine(void*, void* p1, void* p2, void*
     std::snprintf(d, sizeof(d), "p1=%p p2=%p p3=%p out=%p timeout=%p", p1, p2, p3, out, timeout);
     Log("local.ConnectEngine", d);
     if(out && !IsBadWritePtr(out, sizeof(void*)))
-        *(void**)out = &g_engine_table;
+        *(void**)out = NewEngineConnection();
     else if(p1 && (std::uintptr_t)p1 > 0xFFFFu && !IsBadWritePtr(p1, sizeof(void*)))
-        *(void**)p1 = &g_engine_table; /* non-Philips caller fallback */
+        *(void**)p1 = NewEngineConnection(); /* non-Philips caller fallback */
     else
         return 0x7D2; /* Philips: NULL out → 2002 */
     EnsureRenderThread();
@@ -2796,7 +2886,7 @@ static void DumpEngineSend(unsigned count, const void* data, std::size_t n, void
     written += n;
 }
 
-static std::uint32_t __cdecl Flat_EngineSend(void* /*self*/, void* data, void* len, void* p3, void* p4, void* p5,
+static std::uint32_t __cdecl Flat_EngineSend(void* self, void* data, void* len, void* p3, void* p4, void* p5,
                                              void* timeout)
 {
     const std::size_t n = (std::size_t)(std::uintptr_t)len;
@@ -2842,14 +2932,25 @@ static std::uint32_t __cdecl Flat_EngineSend(void* /*self*/, void* data, void* l
     EnsureRenderThread();
     /* Flag 1 = a movie load (Philips ambxrt IamBX_Movie: seek 0, then Send with 1).
      * It runs on the movie clock, which the game moves with [5] seek / [10][11] freeze. */
-    /* HH keeps its own tested cinematic path (it names everything "BiAHH"). */
-    if((std::uintptr_t)p5 == 1 && !g_hh_bootstrapped.load() && AmbxPlayer::LooksLikeMarkup(data, n))
+    if((std::uintptr_t)p5 == 1 && AmbxPlayer::LooksLikeMarkup(data, n))
     {
-        g_session.PlayMovie((const char*)data, n, true);
+        g_session.PlayMovie((const char*)data, n, true, EngineConnOf(self));
         Log("movie.load", "flag 1: script runs on the movie clock");
         return kStatusOk;
     }
     TrySubmitMarkup(data, n);
+    return kStatusOk;
+}
+
+/** EngineClient1 slot 0 = Release. The connection's movie ends with it (HH
+ *  retracts its cutscene first anyway, then releases that connection). */
+static std::uint32_t __cdecl Flat_EngineRelease(void* self, void*, void*, void*, void*, void*, void*)
+{
+    const int conn = EngineConnOf(self);
+    g_session.ReleaseMovieConn(conn);
+    char d[32];
+    std::snprintf(d, sizeof(d), "conn %d", conn);
+    Log("engine.release", d);
     return kStatusOk;
 }
 
@@ -2871,7 +2972,8 @@ static void EnsureFlatTables()
      *   [2]  Send(data, len, p3, p4, p5, timeout)   ← all markup
      *   [3]  (self,a1..a4)  [4] (self,a1..a5)  [5] (self,a1..a3)
      *   [6]  (self,a1,a2)   [7] (self,a1,a2)
-     *   [8..11] (self,a1)   [12] (self) → 0x7D6
+     *   [8]/[9] movie hold on/off (op 11)  [10]/[11] movie freeze on/off (op 12)
+     *   [12] (self) → 0x7D6
      * Unknown ones log their args and return OK until a capture names them. */
     static const FlatFn kNop[16] = {&Flat_NopSlot<0>,  &Flat_NopSlot<1>,  &Flat_NopSlot<2>,  &Flat_NopSlot<3>,
                                     &Flat_NopSlot<4>,  &Flat_NopSlot<5>,  &Flat_NopSlot<6>,  &Flat_NopSlot<7>,
@@ -2888,10 +2990,13 @@ static void EnsureFlatTables()
         /* Light/Fan/Rumble: release + getEnabled/getLocation-style queries */
         g_device_table.fn[i] = &Flat_DeviceQuery;
     }
+    g_engine_table.fn[0] = &Flat_EngineRelease;
     g_engine_table.fn[1] = reinterpret_cast<FlatFn>(&g_engine_sub_table);
     g_engine_table.fn[2] = &Flat_EngineSend;
     g_engine_table.fn[5] = &Flat_EngineMovieSeek;
     g_engine_table.fn[6] = &Flat_EngineMovieTime;
+    g_engine_table.fn[8] = &Flat_EngineMovieHold;
+    g_engine_table.fn[9] = &Flat_EngineMovieRelease;
     g_engine_table.fn[10] = &Flat_EngineMovieFreeze;
     g_engine_table.fn[11] = &Flat_EngineMovieUnfreeze;
     g_engine_table.fn[12] = &Flat_EngineSlot12;

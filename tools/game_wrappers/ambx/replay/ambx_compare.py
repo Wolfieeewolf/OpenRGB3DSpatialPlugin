@@ -101,14 +101,14 @@ def simulate_engine(changes, times):
                 else:
                     v = nums(asset)
                     if len(v) >= 3:
-                        lights[cell].set(ct, [x / 100.0 for x in v[:3]], dur)
+                        lights[cell].set(ct, [min(x, 100.0) / 100.0 for x in v[:3]], dur)  # devices clip at 100
             elif kind == "fan":
                 if code == 0:
                     fans[cell] = Fade(1)
                 else:
                     v = nums(asset)
                     if v:
-                        fans[cell].set(ct, [v[0] / 100.0], dur)
+                        fans[cell].set(ct, [min(v[0], 100.0) / 100.0], dur)
             else:
                 if code == 0:
                     rumble[cell] = (None, 0.0)

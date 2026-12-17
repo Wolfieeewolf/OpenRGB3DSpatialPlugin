@@ -73,6 +73,12 @@ struct Frame
     Rgb light[kLightCells];
     bool light_set[kLightCells] = {};
     int light_rank[kLightCells] = {}; /* higher wins when frames are merged */
+    /* What the light is fading to, over how long, and an id that changes each
+     * time a new fade starts. The session fades each device from what it shows
+     * at that moment, as Philips' engine does (key 0 = show `light` as is). */
+    Rgb light_target[kLightCells];
+    float light_fade[kLightCells] = {};
+    std::uint64_t light_key[kLightCells] = {};
 
     float fan[kCompassCells] = {};
     bool fan_set[kCompassCells] = {};
@@ -131,6 +137,12 @@ public:
      *  objects follow `now` (e.g. a movie clock that freezes and seeks).
      *  Philips hands fades to the devices, which run them in real time. */
     void Render(double now, double fade_now, Frame& out);
+
+    /** When a location (compass cell) last changed in this player. Withdrawn
+     *  values stay on a device until its location changes in any player, so a
+     *  host running several players shares these after each frame. */
+    std::uint64_t TouchedAt(int compass_cell) const;
+    void Touch(int compass_cell, std::uint64_t serial);
 
     /** Drop everything, including media. */
     void Clear();

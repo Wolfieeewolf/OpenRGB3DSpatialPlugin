@@ -359,6 +359,7 @@ struct StateDef
     double fade = 0.0;
     std::string media;    /* lower-case owner media name */
     std::string fragment; /* lower-case owner fragment name */
+    std::uint64_t stale = 0; /* withdrawn at this touch serial; 0 = live */
 };
 
 struct RetractTarget
@@ -403,6 +404,7 @@ struct Object
     std::vector<RetractCmd> at_end;
     bool finished = false;
     std::uint64_t seq = 0;
+    std::uint64_t msg = 0; /* which Submit defined it */
 
     double EndTime() const
     {
@@ -412,17 +414,21 @@ struct Object
     }
 };
 
+/* Level and exclusive belong to the fragments sent with them: HH keeps every
+ * fragment in one experience ("BiAHH"), each sent with its own level, and
+ * Philips keeps them apart (a menu click sent as urgent does not lift the
+ * death menu's background). */
 struct Fragment
 {
     std::string name; /* lower case */
+    int level = 1;
+    bool exclusive = false;
     std::vector<Object> objects;
 };
 
 struct Experience
 {
     std::string name; /* lower case */
-    int level = 1;
-    bool exclusive = false;
     std::vector<Fragment> fragments;
 };
 
@@ -437,7 +443,25 @@ struct CellFade
     std::uint64_t winner = 0;
     int rank = 0;
     double last_fade = 0.0;
+    std::uint64_t key = 0; /* changes with every new fade */
 };
+
+constexpr int kFadingOutRank = -1000000;
+constexpr std::uint64_t kEmptyLocSig = 1469598103934665603ull; /* no object on a location */
+
+/* One order for withdrawals and location changes across every player (the
+ * scene and each movie): Philips runs them all in one engine. */
+std::uint64_t NextTouch()
+{
+    static std::atomic<std::uint64_t> s_touch{0};
+    return ++s_touch;
+}
+
+std::uint64_t NextFadeKey()
+{
+    static std::atomic<std::uint64_t> next{1};
+    return next++;
+}
 
 Rgb Lerp(const Rgb& a, const Rgb& b, float t)
 {
@@ -467,6 +491,9 @@ void MergeFrame(Frame& base, const Frame& top)
             base.light[i] = top.light[i];
             base.light_set[i] = true;
             base.light_rank[i] = top.light_rank[i];
+            base.light_target[i] = top.light_target[i];
+            base.light_fade[i] = top.light_fade[i];
+            base.light_key[i] = top.light_key[i];
         }
     }
     for(int i = 0; i < kCompassCells; ++i)
@@ -531,6 +558,15 @@ static double QuickFade(double fade)
 struct Player::Impl
 {
     std::map<std::string, StateDef> states; /* lower-case label → def */
+    /* Withdrawn media. Philips does not update a device when media is
+     * withdrawn: the device keeps its value until something at its location
+     * changes (an object starts or ends there, or a <when> moves on or off it).
+     * HH withdraws its live fan values at a loading screen; the fans keep
+     * blowing until the loading lights reach them. */
+    std::map<std::string, StateDef> stale_states;
+    std::uint64_t touched[kCompassCells] = {}; /* serial of the last change per location */
+    std::uint64_t loc_sig[kCompassCells] = {kEmptyLocSig, kEmptyLocSig, kEmptyLocSig, kEmptyLocSig, kEmptyLocSig,
+                                             kEmptyLocSig, kEmptyLocSig, kEmptyLocSig, kEmptyLocSig};
     std::vector<Experience> experiences;
     CellFade light[kLightCells];
     /* Object (seq) holding each cell: Philips never hands a held cell to a
@@ -540,6 +576,7 @@ struct Player::Impl
     std::uint64_t rumble_holder[kCompassCells] = {};
     const Player* fallback = nullptr;
     std::uint64_t next_seq = 1;
+    std::uint64_t msg_no = 0;
     double last_now = 0.0;
 
     const StateDef* FindState(const std::string& label) const
@@ -548,8 +585,10 @@ struct Player::Impl
         if(it != states.end())
             return &it->second;
         if(fallback && fallback->impl_.get() != this)
-            return fallback->impl_->FindState(label);
-        return nullptr;
+            if(const StateDef* d = fallback->impl_->FindState(label))
+                return d;
+        auto st = stale_states.find(label);
+        return st != stale_states.end() ? &st->second : nullptr;
     }
 
     Experience* FindExperience(const std::string& name)
@@ -560,12 +599,23 @@ struct Player::Impl
         return nullptr;
     }
 
-    void RemoveMedia(const std::string& name, const std::string& fragment)
+    /* keep_stale: a <retract> (the device keeps the value until its location
+     * changes); a redefinition replaces the values outright. */
+    void RemoveMedia(const std::string& name, const std::string& fragment, bool keep_stale = false)
     {
+        const std::uint64_t serial = NextTouch();
         for(auto it = states.begin(); it != states.end();)
         {
             if(it->second.media == name && (fragment.empty() || it->second.fragment == fragment))
+            {
+                if(keep_stale)
+                {
+                    StateDef d = it->second;
+                    d.stale = serial;
+                    stale_states[it->first] = d;
+                }
                 it = states.erase(it);
+            }
             else
                 ++it;
         }
@@ -596,7 +646,7 @@ struct Player::Impl
         for(const RetractTarget& t : cmd.experiences)
             RemoveExperience(t.name, t.fragment);
         for(const RetractTarget& t : cmd.media)
-            RemoveMedia(t.name, t.fragment);
+            RemoveMedia(t.name, t.fragment, true);
     }
 
     static RetractCmd ParseRetract(const Node& n)
@@ -612,9 +662,13 @@ struct Player::Impl
             {
                 if(f.tag != "fragment")
                     continue;
-                RetractTarget tf = t;
-                tf.fragment = Lower(NameOf(f));
-                (k.tag == "experience" ? cmd.experiences : cmd.media).push_back(tf);
+                /* One <fragment> may list several names (HH: all 26 live-colour fragments). */
+                for(const std::string& name : Words(Lower(NameOf(f))))
+                {
+                    RetractTarget tf = t;
+                    tf.fragment = name;
+                    (k.tag == "experience" ? cmd.experiences : cmd.media).push_back(tf);
+                }
             }
             if(!Child(k, "fragment"))
                 (k.tag == "experience" ? cmd.experiences : cmd.media).push_back(t);
@@ -687,6 +741,7 @@ struct Player::Impl
                 for(const std::string& l : labels)
                 {
                     states[l] = def;
+                    stale_states.erase(l);
                     ++res.states;
                 }
             }
@@ -724,6 +779,7 @@ struct Player::Impl
         Object o;
         o.name = NameOf(n);
         o.seq = next_seq++;
+        o.msg = msg_no;
         CollectStates(n, o.states);
         o.loc = ParseLocations(ChildText(n, "location"), &o.has_loc, &o.spread);
         if(!o.has_loc)
@@ -791,16 +847,20 @@ struct Player::Impl
             e->name = name;
         }
         res.experiences.push_back(name);
+        int level = 1;
+        bool exclusive = false;
         if(const Node* lv = Child(n, "level"))
-            e->level = LevelRank(lv->text);
+            level = LevelRank(lv->text);
         if(const Node* ex = Child(n, "exclusive"))
-            e->exclusive = Lower(Trim(ex->text)) == "yes";
+            exclusive = Lower(Trim(ex->text)) == "yes";
         for(const Node& fn : n.kids)
         {
             if(fn.tag != "fragment")
                 continue;
             Fragment frag;
             frag.name = Lower(NameOf(fn));
+            frag.level = level;
+            frag.exclusive = exclusive;
             for(const Node& on : fn.kids)
                 if(on.tag == "object")
                     ParseObject(on, now, frag, res);
@@ -897,14 +957,29 @@ struct Player::Impl
         r.spread = o.spread;
         r.layers = o.has_height ? o.layers : 0;
         ApplyStates(o.states, r);
+        /* Every <when> that holds adds its locations (Philips: HH's loading
+         * screen has open-ended "after N then" whens, and its lights pile up
+         * until all nine are lit). */
+        bool when_loc = false;
         for(const When& w : o.whens)
         {
             if(local < w.after || local >= w.before)
                 continue;
             if(w.has_loc)
             {
-                r.loc = w.loc;
-                r.spread = w.spread;
+                if(!when_loc)
+                {
+                    r.loc = w.loc;
+                    r.spread = w.spread;
+                    when_loc = true;
+                }
+                else if(w.loc & ~r.loc)
+                {
+                    r.loc |= w.loc;
+                    r.spread = std::max(r.spread, w.spread) == kSpreadEverywhere
+                                   ? kSpreadEverywhere
+                                   : (std::uint8_t)std::min(254, r.spread + w.spread);
+                }
             }
             if(w.has_height)
                 r.layers = w.layers;
@@ -926,6 +1001,7 @@ SubmitResult Player::Submit(const char* text, std::size_t len, double now)
         res.error = "empty document";
         return res;
     }
+    ++impl_->msg_no;
     const Node root = ParseTree(text, len);
     impl_->ProcessCommands(root, now, res);
     res.ok = res.objects > 0 || res.states > 0 || res.retracts > 0;
@@ -956,28 +1032,76 @@ void Player::Render(double now, double fade_now, Frame& out)
     s.Expire(now);
     s.last_now = now;
 
-    /* Exclusive experiences silence lower levels while they have anything live. */
-    int exclusive_floor = -1;
+    /* An exclusive fragment, while live, silences only the next level down
+     * that holds any fragment (pending ones too). Philips: HH's exclusive
+     * urgent hit flash stops the low live fans unless a high reload fragment
+     * is waiting to start, in which case the fans keep blowing. */
+    unsigned levels_present = 0, exclusive_live = 0;
     std::vector<std::vector<Impl::Resolved>> resolved(s.experiences.size());
     for(std::size_t ei = 0; ei < s.experiences.size(); ++ei)
     {
         const Experience& e = s.experiences[ei];
-        bool live = false;
         for(const Fragment& f : e.fragments)
+        {
+            if(!f.objects.empty())
+                levels_present |= 1u << f.level;
             for(const Object& o : f.objects)
             {
                 resolved[ei].push_back(s.Resolve(o, now));
-                live = live || resolved[ei].back().active;
+                if(f.exclusive && resolved[ei].back().active)
+                    exclusive_live |= 1u << f.level;
             }
-        if(live && e.exclusive)
-            exclusive_floor = std::max(exclusive_floor, e.level);
+        }
     }
+    unsigned muted_levels = 0;
+    for(int x = 0; x < 8; ++x)
+        if(exclusive_live & (1u << x))
+            for(int below = x - 1; below >= 0; --below)
+                if(levels_present & (1u << below))
+                {
+                    muted_levels |= 1u << below;
+                    break;
+                }
+
+    /* A location is touched when an object comes onto it or leaves it (start,
+     * end, or a <when> moving it on or off). A <when> change that keeps the
+     * location covered does not count (HH loading screen: NE E SE stay on
+     * their withdrawn fan values until the screen ends). Withdrawn (stale)
+     * values stop counting on a touched location. */
+    {
+        std::uint64_t sig[kCompassCells];
+        for(int c = 0; c < kCompassCells; ++c)
+            sig[c] = kEmptyLocSig;
+        for(std::size_t ei = 0; ei < s.experiences.size(); ++ei)
+        {
+            std::size_t ri = 0;
+            for(const Fragment& f : s.experiences[ei].fragments)
+                for(const Object& o : f.objects)
+                {
+                    const Impl::Resolved& r = resolved[ei][ri++];
+                    if(!r.loc)
+                        continue;
+                    const std::uint64_t mix = o.seq * 0x9E3779B97F4A7C15ull;
+                    for(int c = 0; c < kCompassCells; ++c)
+                        if(r.loc & (1u << c))
+                            sig[c] = (sig[c] ^ mix) * 1099511628211ull;
+                }
+        }
+        for(int c = 0; c < kCompassCells; ++c)
+            if(sig[c] != s.loc_sig[c])
+            {
+                s.loc_sig[c] = sig[c];
+                s.touched[c] = NextTouch();
+            }
+    }
+    auto live_at = [&s](const StateDef* d, int c) { return d && (!d->stale || s.touched[c] < d->stale); };
 
     struct Best
     {
         int rank = -1;
         std::uint8_t spread = 0xFF;
         std::uint64_t seq = 0;
+        std::uint64_t msg = 0;
         const Impl::Resolved* r = nullptr;
     };
     /* Per cell: the best contender, and the current holder if still live. */
@@ -990,14 +1114,18 @@ void Player::Render(double now, double fade_now, Frame& out)
     Pick light_pick[kLightCells];
     Pick fan_pick[kCompassCells];
     Pick rumble_pick[kCompassCells];
-    /* Philips' order: higher rank, then narrower location, then (not yet
-     * pinned down: an internal order in the engine) the later object. */
-    auto consider = [](Pick& p, std::uint64_t holder, int rank, const Impl::Resolved* r, std::uint64_t seq) {
-        const Best cand{rank, r->spread, seq, r};
-        if(seq == holder)
+    /* Philips' order: higher rank, then narrower location, then the object
+     * from the older message (probes: of two equal objects sent a second
+     * apart, the first wins, also when a higher one hands the cell back).
+     * Within one message Philips' order changes from run to run (heap order,
+     * probe with 12 named pairs); the later-declared object stands in. */
+    auto consider = [](Pick& p, std::uint64_t holder, int rank, const Impl::Resolved* r, const Object& o) {
+        const Best cand{rank, r->spread, o.seq, o.msg, r};
+        if(o.seq == holder)
             p.held = cand;
         Best& b = p.best;
-        if(rank > b.rank || (rank == b.rank && (cand.spread < b.spread || (cand.spread == b.spread && seq > b.seq))))
+        const bool before = o.msg != b.msg ? o.msg < b.msg : o.seq > b.seq;
+        if(rank > b.rank || (rank == b.rank && (cand.spread < b.spread || (cand.spread == b.spread && (!b.r || before)))))
             b = cand;
     };
     /* The holder keeps its cell unless something of higher rank arrives. */
@@ -1012,8 +1140,6 @@ void Player::Render(double now, double fade_now, Frame& out)
     for(std::size_t ei = 0; ei < s.experiences.size(); ++ei)
     {
         const Experience& e = s.experiences[ei];
-        if(e.level < exclusive_floor)
-            continue;
         std::size_t ri = 0;
         for(const Fragment& f : e.fragments)
             for(const Object& o : f.objects)
@@ -1021,20 +1147,22 @@ void Player::Render(double now, double fade_now, Frame& out)
                 const Impl::Resolved& r = resolved[ei][ri++];
                 if(!r.active)
                     continue;
-                const int rank = Rank(e.level, o.importance);
+                const bool light_ok = !(muted_levels & (1u << f.level)), fan_ok = light_ok,
+                           rumble_ok = light_ok;
+                const int rank = Rank(f.level, o.importance);
                 const std::uint8_t layers = r.layers ? r.layers : default_layers;
                 for(int c = 0; c < kCompassCells; ++c)
                 {
                     if(!(r.loc & (1u << c)))
                         continue;
-                    if(r.light)
+                    if(light_ok && live_at(r.light, c))
                         for(int l = 0; l < kHeightLayers; ++l)
                             if(layers & (1u << l))
-                                consider(light_pick[LightCell(l, c)], s.light_holder[LightCell(l, c)], rank, &r, o.seq);
-                    if(r.fan)
-                        consider(fan_pick[c], s.fan_holder[c], rank, &r, o.seq);
-                    if(r.rumble)
-                        consider(rumble_pick[c], s.rumble_holder[c], rank, &r, o.seq);
+                                consider(light_pick[LightCell(l, c)], s.light_holder[LightCell(l, c)], rank, &r, o);
+                    if(fan_ok && live_at(r.fan, c))
+                        consider(fan_pick[c], s.fan_holder[c], rank, &r, o);
+                    if(rumble_ok && live_at(r.rumble, c))
+                        consider(rumble_pick[c], s.rumble_holder[c], rank, &r, o);
                 }
             }
     }
@@ -1056,14 +1184,13 @@ void Player::Render(double now, double fade_now, Frame& out)
             const Rgb target = r.light->rgb;
             if(!cf.has_target || cf.fading_out || cf.winner != light[c].seq || !SameRgb(target, cf.target))
             {
-                /* Stepping up to a stronger object uses its fade; dropping back to a
-                 * weaker one (e.g. the black background between repeats) leaves at
-                 * the outgoing object's speed, so short flashes still pulse. */
-                const bool stepping_down = cf.has_target && !cf.fading_out && light[c].rank < cf.rank;
+                /* Philips fades to the new winner at the winner's own fade, also
+                 * when dropping back to a weaker object (HH death menu: 4 s). */
                 cf.from = shown;
                 cf.target = target;
                 cf.t0 = fade_now;
-                cf.dur = stepping_down ? std::min(cf.last_fade, r.fade) : r.fade;
+                cf.dur = r.fade;
+                cf.key = NextFadeKey();
             }
             cf.has_target = true;
             cf.fading_out = false;
@@ -1079,6 +1206,7 @@ void Player::Render(double now, double fade_now, Frame& out)
             cf.t0 = fade_now;
             cf.dur = cf.last_fade;
             cf.fading_out = true;
+            cf.key = NextFadeKey();
         }
         const double t = cf.dur > 0.0 ? std::clamp((fade_now - cf.t0) / cf.dur, 0.0, 1.0) : 1.0;
         if(cf.fading_out && t >= 1.0)
@@ -1087,7 +1215,13 @@ void Player::Render(double now, double fade_now, Frame& out)
         {
             out.light[c] = Lerp(cf.from, cf.target, (float)t);
             out.light_set[c] = true;
-            out.light_rank[c] = cf.rank;
+            /* A light fading out after its object ended gives way to anything
+             * still lit in another source (Philips: HH's realtime lights take
+             * over at once when the loading screen ends). */
+            out.light_rank[c] = cf.fading_out ? kFadingOutRank : cf.rank;
+            out.light_target[c] = cf.target;
+            out.light_fade[c] = (float)cf.dur;
+            out.light_key[c] = cf.key;
         }
     }
     for(int c = 0; c < kCompassCells; ++c)
@@ -1103,6 +1237,17 @@ void Player::Render(double now, double fade_now, Frame& out)
             out.rumble_set[c] = true;
         }
     }
+}
+
+std::uint64_t Player::TouchedAt(int compass_cell) const
+{
+    return compass_cell >= 0 && compass_cell < kCompassCells ? impl_->touched[compass_cell] : 0;
+}
+
+void Player::Touch(int compass_cell, std::uint64_t serial)
+{
+    if(compass_cell >= 0 && compass_cell < kCompassCells)
+        impl_->touched[compass_cell] = std::max(impl_->touched[compass_cell], serial);
 }
 
 void Player::Clear()
@@ -1131,7 +1276,12 @@ void Player::CarryStateFrom(const Player& other, double shift)
     {
         s.fan_holder[c] = o.fan_holder[c];
         s.rumble_holder[c] = o.rumble_holder[c];
+        /* Same markup, same object numbers: coverage that is unchanged at the
+         * new time is not a touch. */
+        s.loc_sig[c] = o.loc_sig[c];
+        s.touched[c] = o.touched[c];
     }
+    s.stale_states = o.stale_states;
 }
 
 bool Player::Empty() const

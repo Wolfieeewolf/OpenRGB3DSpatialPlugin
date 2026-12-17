@@ -75,20 +75,52 @@ The `winmm.dll` route has to drive the devices exactly as Philips' engine would.
    Delete `record.on` afterwards.
 2. `ambx_replay <file.ambxrec> --trace ours.trace` feeds the same calls, at the same pace, into our
    `amBX_InterfacesCOM.dll` and traces what it sends. `--script markup.xml` sends a test script instead, and
-   `--dll <Philips amBX_InterfacesCOM.dll>` runs that through Philips' engine.
+   `--dll <Philips amBX_InterfacesCOM.dll>` runs that through Philips' engine. `--then ms:other.xml`
+   (repeatable) sends further scripts on the same connection, for tests that need more than one message.
 3. `python replay/ambx_compare.py client.log ours.trace` compares each device: the match % and the time shift.
+   `ambx_replay` prints `late:` for any call that returned well after its time, and how long the call itself
+   took (a stall would skew the compare). It opens every connection the recording needs before it starts,
+   as connecting to Philips' engine can take seconds.
+
+Results so far: Big Buck Bunny demo 100% on every device; Hell's Highway (4 min of play, loading screens,
+cutscenes, gunfire) fans 99–100%, lights 99% on six of nine cells (nw/ne 95–96%, n 89%: menu ties and
+click timing), rumble on/off 99%, no time shift.
 
 Philips' rules found this way, now in the player:
 
 - **Who gets a cell.** Higher level/importance wins first. At equal rank the location decides: one or two
   compass names beat `everywhere` (and `anywhere`), which beats three or more names, and fewer names beat
   more. An object holding a cell keeps it against any later object of the same rank, however narrow.
-  When a cell comes free, the same order picks among the objects still running. Still open: the order
-  between objects equal in all of these (same rank, same number of names, same start). Philips' order there
-  is internal; ours takes the later one.
-- **Movie clock.** Every seek is applied exactly, however small. A movie loaded while frozen stays frozen
-  and shows nothing until the game unfreezes it. Light fades run in real time (Philips hands them to the
-  device), so a freeze or a seek does not stretch or replay a fade.
+  When a cell comes free, the same order picks among the objects still running. Between objects equal in
+  all of these, the one from the older message wins. Within one message Philips' order changes from run to
+  run (it follows the heap), so no rule can match it; ours takes the later-declared object.
+- **Exclusive.** A live exclusive fragment silences only the next level down that holds any fragment, even
+  one whose objects have not started yet. HH's urgent hit flash stops the low-level live fans, unless a
+  high-level reload is waiting to start, in which case the fans keep blowing.
+- **Withdrawn media.** A retract can name several fragments at once (space-separated). Values of withdrawn
+  media are not removed: each device keeps its value until its location is touched, that is until an
+  object newly covers or leaves it. A `<when>` change that keeps the location covered is not a touch. New
+  media of the same name replaces the old value at once. Touches count across the whole engine (scene and
+  movies share them).
+- **Level per fragment.** `<level>` and `<exclusive>` belong to the fragment they were sent with, not to the
+  whole experience (HH sends every fragment in one experience, `BiAHH`, each with its own level).
+- **Several `<when>`s.** Every `<when>` that currently holds adds its locations (they add up; they do not
+  take turns). HH's loading screens rely on it.
+- **Fades are per device.** A new fade starts from what the device shows now, whatever drove it before, and
+  runs at full length (the game's own fade time; `OPENRGB_AMBX_FAST=1` shortens short fades, off by default).
+  Falling back to a weaker object uses that object's fade time. A light fading out after its object ended
+  gives way at once to anything lit.
+- **Movies.** One movie per engine connection; a game may run two at once (HH: a loading screen on one
+  connection while the next cutscene loads on another). Engine slots 8/9 *hold* a movie (its output stays),
+  10/11 *freeze* it (its output goes dark); in both its clock keeps running. Every seek is applied exactly,
+  however small; a seek back replays objects that had ended in between (HH's intro: a 0.45 s step back turns
+  an ended fan back on). Light fades run in real time (Philips hands them to the device), so a seek does not stretch
+  or replay a fade.
+- **Values.** Values above 100 are clipped to 100 on the devices.
+- **Frame rate.** Philips updates the devices as soon as a message arrives. Ours wakes its render loop on
+  every message, and otherwise runs at 60 fps on a high-resolution timer (a plain `sleep_for(16 ms)` gives
+  ~32 fps on Windows, which loses HH's 40 ms gun flashes). Frames go to OpenRGB outside the engine lock, so a
+  slow OpenRGB link never holds up the game's own call.
 - **End.** When the last object ends, the devices are switched off.
 
 ## Build (Win32 only)

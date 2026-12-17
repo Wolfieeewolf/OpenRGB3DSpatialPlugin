@@ -244,8 +244,18 @@ Get-Content "$env:USERPROFILE\Documents\My Games\BIA Hells Highway\SumacGame\Log
   first loading screen. With `g_engine_live` the side channel now only plays the Ubisoft / Gearbox / amBX logos
   (the game never sends those) and never clears; events and loading/cutscenes come from the game itself.
 - **Speed.** Send → plugin was already 0–35 ms. The lag was HH's 0.25 s fades on a ~0.2 s colour stream.
-  `AmbxPlayer::SetQuickFades(0.5, 0.06)` (on by default in ambx_com, `OPENRGB_AMBX_FAST=0` restores the game's
-  fades) cuts fades under 0.5 s to 0.06 s; deliberate long fades stay. Render loop 30 → 60 fps.
+  `AmbxPlayer::SetQuickFades(0.5, 0.06)` cuts fades under 0.5 s to 0.06 s. Now opt-in (`OPENRGB_AMBX_FAST=1`):
+  the default runs the game's own fades, as Philips' engine does (1:1 parity). Render loop 30 → 60 fps.
 - **Verified in game (run 19996):** death red-out (100 0 0 everywhere + fan + quake), hit flash, carbine flash
   (N only, ~0.15 s, by design) + shot/thud rumble, reload, orders, menus, loading. Explosions not yet exercised.
 - **Room radar.** `GameWrapperCapture.cpp` `SampleAmbxRadar` replaces the blocky 3×3 floor grid; see the UI study.
+
+## 16 Dec 2026 — HH replay vs Philips (engine route, recorded session)
+
+- HH's own traffic was recorded with `record.on` and replayed through our DLL (`ambx_replay`, `ambx_compare.py`).
+  Lights 87–98% within 0.03 of Philips, fans 94–100%, rumble 99%.
+- Fixed on the way (see `tools/game_wrappers/ambx/README.md`, "Matching Philips 1:1"): per-device fades,
+  fade-out gives way, `<when>` locations add up, level per fragment, one movie per engine connection,
+  hold (8/9) vs freeze (10/11), 60 fps render loop on a high-resolution timer.
+- The HH movie path now goes through the engine (Send with p5 = 1) like any game; the old side channel
+  (logo files, `hh.clear`) is off unless `OPENRGB_AMBX_HH_SIDE=1`.
