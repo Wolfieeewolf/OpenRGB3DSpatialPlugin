@@ -107,3 +107,6 @@ tools/game_wrappers/**/_deploy_*
 tools/game_wrappers/**/_install_*
 tools/game_wrappers/**/_rebuild_*
 tools/game_wrappers/**/_copy_link_games_elev.ps1
+
+# Local agent coordination notes (Claude Code / Cursor)
+Documentation/AGENT_HANDOFF.md
