@@ -1,6 +1,6 @@
 # Game wrappers (universal Chroma middleman)
 
-Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer** and **amBX** are live; **Logitech** LED Illumination (Terraria confirmed) and **LightFX** (Race The Sun confirmed) shims are live under `tools/game_wrappers/{logitech,lightfx}/`. Corsair iCUE (CgSDK) and MSI Ambient Link are parked until those land — one wrapper per game so stacks do not fight.
+Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer**, **amBX**, **Logitech** (Terraria), **LightFX** (Race The Sun), and **Corsair iCUE / CgSDK** (Chernobylite) are live. **GameSense** for CS2 is Valve **GSI** listened **inside the plugin** (`Cs2GsiListener` → `gs:cs2` via `IngestFrame`, same path as SDK pkt 12). **LightFX / iCUE / GameSense** share one **Wash/Cue/Event destination-map** UI (`SemanticWashCopyFor` — not amBX seat radar). amBX stays the cube/radar odd one out. **iCUE** emits GW01 **SemanticCue (type 4)** (winner name / kind / priority / active set + wash RGB hint); the bridge synthesizes Keyboard 1×1 for the Cue map. Per-game `CgCueMap` animations are still future work. MSI Ambient Link remains optional. One wrapper per game so stacks do not fight.
 
 **amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge; place/pin lights under **amBX devices**. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `tools/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md).
 
@@ -13,6 +13,8 @@ Games without that hook (Stardew, Minecraft, …) stay on **game integrations** 
 ## Architecture (one-port doctrine)
 
 Primary inbound door is OpenRGB’s SDK server (`:6742`) — same model as Minecraft Fabric and Movie Sync. Spatial remaps semantic grids onto real `RGBController` hardware (including USB Philips amBX / MadCatz Cyborg). Those USB controllers stay **hardware-only** sinks; they do not speak GW01.
+
+**Prefer OpenRGB SDK / plugin APIs first; reuse before inventing.** Shims and in-plugin adapters should push or ingest through existing ORGB paths (SDK `:6742` pkt 11/12/13, `GameLightingBridge::IngestFrame`, plugin-specific packets). Across wrappers, share `common/` (emit, SDK client, source tags), one capture effect, and shared UI helpers (`SemanticWashCopyFor`, destination maps) — do not fork a second server, wire format, or remapper per vendor. Only invent a new protocol or side channel when OpenRGB (or an existing plugin helper) cannot express the need (e.g. Valve GSI is HTTP-only — listen in-plugin, then pack GW01 and ingest). Do not bypass Spatial with direct `UpdateLEDs`.
 
 ```
 Game / tools  →  vendor shim or ambx_play / soft
@@ -59,6 +61,7 @@ Skip titles that only light via Synapse cloud / no local SDK load, and skip mod-
 |--------------|------|---------|
 | `2` DeviceGrid | 45 B + `rows*cols*3` | Full Chroma / amBX cube matrix (RGB888, row-major) for one device |
 | `3` AmbxAux | 45 B + 27 B | amBX fan/rumble sideband: 1×9 RGB = (fan, rumble intensity, rumble speed)×255 |
+| `4` SemanticCue | 129 B + `active_count×44` | Named iCUE CgSDK winner + active set (+ optional wash RGB); plugin synthesizes Keyboard 1×1 |
 
 Device slots (fixed GW01 / Chroma-style): Keyboard, Mouse, Mousepad, Headset, Keypad, ChromaLink.
 OpenRGB destination for the Mousepad slot is `DEVICE_TYPE_MOUSEMAT` (“Mousemat” in OpenRGB UI).
@@ -67,27 +70,31 @@ Grids are sent **verbatim**. The capture effect samples real cells on the **matc
 
 ## Capture effect — vendor modes + per-game profiles
 
-Still **one effect** (“Game wrapper capture”). The live GW01 source picks which panel and which lighting pipeline run — like switching effects: you would not put Screen Mirror sliders on Spiral, and you do not run amBX pins/radar while Logitech or Razer owns the feed.
+Still **one effect** (“Game wrapper capture”). UI shells live under **`ui/forms/GameWrapper*.ui`** (StatusCard widget in `ui/widgets/`); the effect only wires signals and fills dynamic pin/channel rows. The live GW01 source picks which panel and which lighting pipeline run — like switching effects: you would not put Screen Mirror sliders on Spiral, and you do not run amBX pins/radar while Logitech or Razer owns the feed.
 
-Hub / amBX / Logitech / Razer / LightFX are separate stack pages. amBX pins and the bridge installer exist only on the amBX page. Render path: amBX → compass + pins; LightFX → room wash (no pins); Logitech/Razer → **one list** where each channel shows live look and destinations together (no separate “live feed” vs “map” sections).
+Hub / amBX / Logitech / Razer / **wash** (LightFX·iCUE·GameSense) are stack pages, all using **PluginCards**. One shared wash page retitles via `SemanticWashCopyFor`. amBX light cards and the bridge installer exist only on the amBX page. Render path: **amBX only** → 9×3 compass + pins; **wash modes** → flat Keyboard colour via **destination map** (controllers / room bands); Logitech/Razer → channel cards. No non-amBX feed uses the seat radar.
 
 | Live source | Mode | What you see | What lights the room |
 |-------------|------|--------------|----------------------|
-| (none) | Hub / idle | “Waiting for a game” — clean slate | off (bridge empty) |
-| `amBX…` | amBX | Wrapper install, **amBX devices** pins, compass + 9×3 | Radar by seat + optional pins |
-| `logi:` | Logitech | Per-channel row: enable + preview + **→ controllers** + game profile | Assigned controllers / room bands |
-| bare exe | Razer | Same unified channel list | Assigned controllers / room bands |
-| `lfx:` | LightFX | Live wash preview only | Spatial cube radar (no pins, no channel map) |
+| (none) | Hub / idle | Idle card — waiting for a game | off (bridge empty) |
+| `amBX…` | amBX | **Live** Top/Mid/Bottom radars, **Lights** cards, **Bridge** chips | Radar by seat + optional pins |
+| `logi:` | Logitech | Channel cards (On + look + → controllers) + Game profile card | Assigned controllers / room bands |
+| bare exe | Razer | Same channel + profile cards | Assigned controllers / room bands |
+| `lfx:` | LightFX | **Wash** swatch + map (shared wash page) | Assigned controllers / room bands |
+| `gs:` | GameSense (CS2 GSI) | **Event** swatch + map (same page) | Assigned controllers / room bands |
+| `cg:` | iCUE CgSDK | **Cue** swatch + map (same page) | Assigned controllers / room bands |
 | after exit | Hub / idle | pkt `13` clears bridge + banner → idle page | off |
 
-**Template** (Logitech / Razer only, under Game profile on that page): identity (bind placed controllers by OpenRGB type), Keyboard→whole room, all→whole room. amBX and LightFX have no destination templates — they light via radar. Profiles still save **per game**.
+**Template** (Logitech / Razer / **wash modes**, under Game profile): identity (Logi/Razer), Keyboard/Wash/Cue/Event→whole room, all→whole room (Logi/Razer). amBX has no destination templates — radar only. Profiles still save **per game**.
 
-### Channels (Logitech / Razer only)
+**Wash model (LightFX / iCUE / GameSense):** each lane paints a **1×1** Keyboard wash colour; you choose which OpenRGB controllers / room bands get it (default destination map). Chernobylite has 16 `SDKL_*` cues; CS2 GSI (in-plugin) maps flash/health/bomb; LightFX max-blends its 27 zones into that wash. **Not** the amBX 9×3 compass.
 
-Each of the six game channels is **one row**:
+### Channels (Logitech / Razer; wash modes show Wash/Cue/Event only)
 
-1. **Enable** — use this game channel at all.
-2. **Live look** — swatch + mini-grid + short status (idle channels labelled).
+Each of the six game channels is **one PluginCard**:
+
+1. **On** (header) — use this game channel at all; Idle/Live status chip.
+2. **Live look** — swatch + mini-grid + short status in the body.
 3. **→ controllers** — **multi-check** menu of **placed scene controllers** (same list as the 3D grid) plus optional **room bands**. One channel can drive several controllers; unassigned channels stay silent even while the game still sends that slot. Overlapping LEDs use **max-blend** when that option is on.
 
 | Destination | What lights |
@@ -95,11 +102,15 @@ Each of the six game channels is **one row**:
 | Controllers (checklist) | Exact placed transforms (`name@location`, zone placements included) |
 | Whole room / Desk / Floor / Ceiling / Left / Right | LEDs in that room XYZ band (optional extras) |
 
-Default / identity template: each channel auto-binds matching placed controllers by OpenRGB type (Keyboard channel → keyboard-typed placements, ChromaLink → non-peripheral strips). Older profiles that stored type bits (Keyboard→Keyboard) migrate once when the scene list is available.
+Default / identity template: **Keyboard / Mouse / Headset** only — each binds placed controllers whose OpenRGB `device_type` matches (keyboard/laptop, mouse, headset/stand). Mousepad and Keypad stay off until a game sends them (then they bind by type). **Chroma Link stays off** with no destinations until you enable it and assign controllers.
 
-**amBX / LightFX:** no channel→controller map. amBX: **amBX wrapper** + **amBX devices** pins + compass. LightFX: live feed only. Both light via seat radar (LightFX has no pins).
+**Chroma Link** (Razer): five virtual LEDs (CL1–CL5) for 3rd-party Chroma ecosystem devices (strips, cases, lights) — not a whole-room wash and not “every non-keyboard.” CL1 is the base colour on all linked LEDs; CL2–CL5 are optional motion overlays. Assign OpenRGB LED-strip / case / light / accessory placements under → controllers. Older profiles that stored type bits (Keyboard→Keyboard) migrate once when the scene list is available.
 
-**Banner:** the top of the panel shows the running game: its art, which system it talks (amBX / Chroma / Lightsync / LightFX) and whether the feed is live. GW01 `source` (24 bytes): `amBX:<exe>`, bare exe (Chroma), `logi:<exe>`, `lfx:<exe>`. The plugin finds the running exe and looks for art **on this PC only**, in this order:
+**amBX:** no channel→controller map — Top/Mid/Bottom radars + pins. **LightFX / iCUE / GameSense:** shared Wash/Cue/Event destination map (controllers + room bands); never the amBX compass.
+
+**Link card** (under the banner): Minecraft-style status — SDK / Feed / vendor dots, a **Quality** bar (clean packets), and a **Rate** bar (updates/s). The **SDK** dot probes `localhost:6742` (throttled); tooltip says “server running” or “not running” on that port. Plain titles like “Hell’s Highway — live” instead of the old pipe line.
+
+**Banner:** the top of the panel shows the running game: its art, which system it talks (amBX / Chroma / Lightsync / LightFX / iCUE / GameSense) and whether the feed is live. GW01 `source` (24 bytes): `amBX:<exe>`, bare exe (Chroma), `logi:<exe>`, `lfx:<exe>`, `cg:<exe>`, `gs:cs2`. The plugin finds the running exe and looks for art **on this PC only**, in this order:
 
 | Source | Name from | Art from |
 |--------|-----------|----------|
@@ -118,7 +129,7 @@ Nothing is downloaded and no art is copied; the banner draws the launcher's own 
 - Auto-switches with the live shim source (`logi:Terraria.exe`, `DubWars.exe`, `amBX…`, `lfx:…`).
 - **Save** (button, context menu, **Ctrl+S**), **Copy** from another saved game, **Reset**, **Template** (Logitech/Razer/Hub: identity by type / Keyboard→whole room / all→whole room).
 - Idle channels dim when the live snapshot is not painting them.
-- Default for a new game: enable active channels and bind matching placed controllers by type. Unseen channels are cleared so they stay silent.
+- Default for a new game: Keyboard / Mouse / Headset identity; Mousepad/Keypad only if the game sends them; Chroma Link never auto-enabled.
 
 Maps are stored **per game** inside the effect settings JSON. Saving the effect (or Ctrl+S on the profile panel) keeps every game’s map so the next session restores it automatically.
 

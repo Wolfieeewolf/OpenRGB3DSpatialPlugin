@@ -5,10 +5,11 @@
 
 #include "GameLightingFormat.h"
 
+#include <array>
 #include <cstdint>
 #include <mutex>
 #include <string>
-#include <array>
+#include <vector>
 
 class OpenRGBPluginAPIInterface;
 
@@ -27,6 +28,27 @@ public:
         std::uint8_t grid_cols = 0;
         /** Row-major RGB888, size grid_rows*grid_cols*3 (capped at kMaxGridCells). */
         std::array<std::uint8_t, GameLightingFormat::kMaxGridCells * 3u> grid_rgb{};
+    };
+
+    /** Named CgSDK / GameSense-style cue (FrameType::SemanticCue). */
+    struct SemanticCueSample
+    {
+        bool present = false;
+        bool has_wash = false;
+        std::uint8_t winner_kind = 0; /**< GameLightingFormat::SemanticCueKind */
+        std::uint8_t winner_priority = 0;
+        std::uint8_t wash_r = 0;
+        std::uint8_t wash_g = 0;
+        std::uint8_t wash_b = 0;
+        std::string game;
+        std::string winner;
+        struct Active
+        {
+            std::string name;
+            std::uint8_t kind = 0;
+            std::uint8_t priority = 0;
+        };
+        std::vector<Active> actives;
     };
 
     struct LightingSnapshot
@@ -49,6 +71,8 @@ public:
         /** AmbxWave::Id per compass cell (0 = none); present when wire payload ≥ 36 bytes. */
         std::array<std::uint8_t, 9> ambx_rumble_wave{};
         bool has_ambx_waveforms = false;
+        /** iCUE CgSDK named winner + active set (FrameType=4). */
+        SemanticCueSample semantic_cue;
     };
 
     GameLightingBridge();

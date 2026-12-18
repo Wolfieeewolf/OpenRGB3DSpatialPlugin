@@ -1,8 +1,8 @@
 # Alienware LightFX / AlienFX game wrapper
 
-Games keep calling Dell’s LightFX 2.0 API (`LightFX.dll`); our shim presents a virtual 27-zone cube and sends a **9×3 Keyboard DeviceGrid** (same layout as amBX) to the plugin over OpenRGB SDK `:6742` pkt 12. `LFX_Release` / process exit sends pkt **13**.
+Games keep calling Dell’s LightFX 2.0 API (`LightFX.dll`); our shim presents a virtual 27-zone cube and sends a **1×1 Keyboard wash** to the plugin over OpenRGB SDK `:6742` pkt 12 (destination map — **not** amBX 9×3). `LFX_Release` / process exit sends pkt **13**.
 
-This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>` so the capture UI shows **LightFX** (not amBX) while still using the room-compass path for the cube.
+This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>`. Plugin **FeedMode::LightFx** uses the shared **Wash destination map** (same UI as iCUE Cue / GameSense Event — not amBX seat radar). Assign controllers / room bands, or **Template → Wash → whole room**.
 
 Prior art: Aurora `Aurora-LightFXWrapper`, T-Troll alienfx-tools LightFX headers.
 
@@ -32,16 +32,16 @@ Output: **`LightFX.dll`**.
 
 ## Zone model
 
-LightFX location masks are a **3×3×3** room cube. We keep 27 staged colours and on `LFX_Update` map them into the amBX-compatible **9×3** Keyboard grid (Top/Mid/Bot × N/…/SE). Front→South, Rear→North, Upper→Top.
+LightFX location masks are a **3×3×3** room cube inside the shim. On `LFX_Update` we **max-blend** lit zones into one wash colour (front-only masks use the front plane). The plugin paints that colour onto Wash destinations — amBX seat radar is never used.
 
 | API | Behaviour |
 |-----|-----------|
 | `LFX_Light` / `LFX_ActionColor*` | Stage colours into matching zone bits |
 | `LFX_SetLightColor` | Stage one of 27 virtual lights |
-| `LFX_Update` | Emit GW01 Keyboard 9×3 |
+| `LFX_Update` | Emit GW01 Keyboard **1×1** wash |
 | Morph / pulse actions | Paint primary colour only (no timed animation yet) |
 
-Path: shim → `gw_udp_emit` → async SDK pkt 12 → `GameLightingBridge` → Game wrapper capture (cube / whole-room map).
+Path: shim → `gw_udp_emit` → async SDK pkt 12 → `GameLightingBridge` → Game wrapper capture (Wash destination map).
 
 ## Capture log
 

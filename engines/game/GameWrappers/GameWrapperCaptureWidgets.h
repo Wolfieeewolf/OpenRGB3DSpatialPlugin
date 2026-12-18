@@ -357,7 +357,8 @@ private:
     QString art_key_;
 };
 
-/** Live amBX room radar: eight wedges round the seat (N at top), heights max-blended. */
+/** Live amBX room radar: eight wedges round the seat (N at top).
+ *  height_band 0/1/2 = Top/Mid/Bottom of the 9×3 cube; -1 max-blends all heights. */
 class AmbxCompassPreview : public QWidget
 {
 public:
@@ -369,13 +370,27 @@ public:
             "User or Chair reference point there so C is you. N is the front wall ahead. Each room "
             "LED takes the colour of the wedge it sits in, seen from the anchor."));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        setMinimumHeight(120);
-        setFixedHeight(140);
+        setMinimumHeight(96);
+        setFixedHeight(110);
     }
 
-    void setFromCube(const GameLightingBridge::DeviceSample& sample)
+    /** Footer under the radar ("Top" / "Mid" / "Bottom", or a longer hint). */
+    void setBandLabel(const QString& label)
     {
-        bool changed = (sample.active != active_);
+        if(band_label_ == label)
+            return;
+        band_label_ = label;
+        update();
+    }
+
+    /**
+     * @param height_band 0=Top, 1=Mid, 2=Bottom of the amBX 9×3 cube;
+     *                    -1 max-blends all three heights into one compass.
+     */
+    void setFromCube(const GameLightingBridge::DeviceSample& sample, int height_band = -1)
+    {
+        bool changed = (sample.active != active_) || (height_band != height_band_);
+        height_band_ = height_band;
         active_ = sample.active && GameWrapperCapture::IsAmbxCubeGrid(sample);
         if(!active_)
         {
@@ -399,13 +414,24 @@ public:
             const int crow = compass / 3;
             const int ccol = compass % 3;
             std::uint8_t br = 0, bg = 0, bb = 0;
-            for(int layer = 0; layer < 3; ++layer)
+            if(height_band >= 0 && height_band < 3)
             {
-                const int row = layer * 3 + crow;
+                const int row = height_band * 3 + crow;
                 const std::size_t off = ((std::size_t)row * 3u + (std::size_t)ccol) * 3u;
-                br = std::max(br, sample.grid_rgb[off + 0]);
-                bg = std::max(bg, sample.grid_rgb[off + 1]);
-                bb = std::max(bb, sample.grid_rgb[off + 2]);
+                br = sample.grid_rgb[off + 0];
+                bg = sample.grid_rgb[off + 1];
+                bb = sample.grid_rgb[off + 2];
+            }
+            else
+            {
+                for(int layer = 0; layer < 3; ++layer)
+                {
+                    const int row = layer * 3 + crow;
+                    const std::size_t off = ((std::size_t)row * 3u + (std::size_t)ccol) * 3u;
+                    br = std::max(br, sample.grid_rgb[off + 0]);
+                    bg = std::max(bg, sample.grid_rgb[off + 1]);
+                    bb = std::max(bb, sample.grid_rgb[off + 2]);
+                }
             }
             if(rgb_[compass][0] != br || rgb_[compass][1] != bg || rgb_[compass][2] != bb)
             {
@@ -423,7 +449,7 @@ public:
 
     QSize sizeHint() const override
     {
-        return QSize(200, 140);
+        return QSize(100, 110);
     }
 
 protected:
@@ -431,10 +457,13 @@ protected:
     {
         QPainter p(this);
         p.fillRect(rect(), QColor(22, 28, 36));
+        const QString waiting = band_label_.isEmpty()
+                                    ? QStringLiteral("amBX — waiting")
+                                    : band_label_ + QStringLiteral(" — waiting");
         if(!active_)
         {
             p.setPen(QColor(90, 100, 110));
-            p.drawText(rect(), Qt::AlignCenter, QStringLiteral("amBX compass — waiting"));
+            p.drawText(rect(), Qt::AlignCenter, waiting);
             return;
         }
 
@@ -443,13 +472,13 @@ protected:
         const int label_h = 12;
         const qreal avail_h = (qreal)(height() - label_h - 4);
         const qreal rh = std::max<qreal>(16.0, avail_h);
-        const qreal rw = std::min<qreal>((qreal)width() - 8.0, rh * 1.6);
+        const qreal rw = std::min<qreal>((qreal)width() - 6.0, rh * 1.35);
         const QRectF outer(((qreal)width() - rw) * 0.5, 2.0, rw, rh);
         const QPointF mid = outer.center();
 
         p.setRenderHint(QPainter::Antialiasing, true);
         QFont f = font();
-        f.setPointSize(std::max(7, f.pointSize() - 2));
+        f.setPointSize(std::max(6, f.pointSize() - 3));
         p.setFont(f);
 
         auto cell_color = [&](int cell) {
@@ -464,13 +493,13 @@ protected:
         {
             /* Qt angles: 0 = 3 o'clock, counter-clockwise, 1/16 degree. */
             const qreal centre_deg = 90.0 - 45.0 * (qreal)k;
-            p.setPen(QPen(QColor(40, 48, 56), 1.5));
+            p.setPen(QPen(QColor(40, 48, 56), 1.0));
             p.setBrush(cell_color(kSectorCell[k]));
             p.drawPie(outer, (int)std::lround((centre_deg - 22.5) * 16.0), 45 * 16);
         }
 
         const QRectF inner(mid.x() - rw * 0.17, mid.y() - rh * 0.17, rw * 0.34, rh * 0.34);
-        p.setPen(QPen(QColor(40, 48, 56), 1.5));
+        p.setPen(QPen(QColor(40, 48, 56), 1.0));
         p.setBrush(cell_color(4));
         p.drawEllipse(inner);
         p.setPen(text_pen(4));
@@ -480,20 +509,25 @@ protected:
         {
             const qreal rad = (90.0 - 45.0 * (qreal)k) * 3.14159265358979 / 180.0;
             const QPointF at(mid.x() + std::cos(rad) * rw * 0.36, mid.y() - std::sin(rad) * rh * 0.36);
-            const QRectF box(at.x() - 14.0, at.y() - 7.0, 28.0, 14.0);
+            const QRectF box(at.x() - 10.0, at.y() - 6.0, 20.0, 12.0);
             p.setPen(text_pen(kSectorCell[k]));
             p.drawText(box, Qt::AlignCenter, QString::fromUtf8(kSectorLabel[k]));
         }
 
         p.setRenderHint(QPainter::Antialiasing, false);
         p.setPen(QColor(140, 155, 170));
+        const QString foot = band_label_.isEmpty()
+                                 ? QStringLiteral("N = front wall")
+                                 : band_label_;
         p.drawText(QRect(0, height() - label_h, width(), label_h),
                    Qt::AlignHCenter | Qt::AlignVCenter,
-                   QStringLiteral("C = Spatial Anchor (set it to you) · N = front wall"));
+                   foot);
     }
 
 private:
     bool active_ = false;
+    int height_band_ = -1;
+    QString band_label_;
     std::uint8_t rgb_[9][3] = {};
 };
 

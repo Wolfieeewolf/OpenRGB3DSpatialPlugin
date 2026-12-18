@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// LightFX 2.0 proxy → GW01 Keyboard DeviceGrid (27-zone cube → 9×3 amBX layout).
+// LightFX 2.0 proxy → GW01 Keyboard DeviceGrid (27-zone cube → 1×1 wash colour).
+// amBX 9×3 compass mapping is amBX-only; LightFX uses the shared destination-map wash.
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -23,8 +24,8 @@ namespace
 {
 
 constexpr unsigned kZones = 27;
-constexpr int kGridRows = 9; /* AmbxCube: height × 3×3 compass */
-constexpr int kGridCols = 3;
+constexpr int kGridRows = 1; /* Flat wash — not amBX 9×3 */
+constexpr int kGridCols = 1;
 constexpr int kGridCells = kGridRows * kGridCols;
 
 std::mutex g_mu;
@@ -37,7 +38,7 @@ int g_timing = 200; /* SDK peers default ~200 ms */
 unsigned int g_touched = 0;
 constexpr unsigned int kFrontPlaneMask = 0x1FFu;
 constexpr std::uint64_t kKeepAliveMs = 250;
-std::uint32_t g_last_grid[kGridCells]{};
+std::uint32_t g_last_wash = 0;
 std::uint64_t g_last_emit_ms = 0;
 bool g_emit_valid = false;
 char g_source[GwSource::kSourceBytes] = "lfx:";
@@ -165,50 +166,36 @@ void TickActionsLocked(std::uint64_t now_ms)
     }
 }
 
-/* LightFX plane×height×lr → amBX 9×3 (Front→S, Rear→N, Upper→layer 0). */
-int ZoneToCubeIndex(unsigned zone)
+/* Collapse the 27-zone cube to one wash colour (destination map — not amBX radar). */
+std::uint32_t ZonesToWashColor()
 {
-    if(zone >= kZones)
-        return -1;
-    const unsigned plane = zone / 9;
-    const unsigned within = zone % 9;
-    const unsigned height = within / 3;
-    const unsigned lr = within % 3;
-    const int layer = 2 - static_cast<int>(height);
-    const int compass_row = (plane == 0) ? 2 : (plane == 1 ? 1 : 0);
-    return layer * 9 + compass_row * 3 + static_cast<int>(lr);
-}
-
-void ZonesToGrid(std::uint32_t* out27)
-{
-    std::memset(out27, 0, sizeof(std::uint32_t) * static_cast<size_t>(kGridCells));
-    /* Front-only masks (e.g. Race The Sun 0x1FF) mean whole device — mirror to mid/rear. */
+    /* Front-only masks (e.g. Race The Sun 0x1FF) mean whole device — use front plane only. */
     const bool front_only = (g_touched & kFrontPlaneMask) != 0 && (g_touched & ~kFrontPlaneMask) == 0;
-
-    for(unsigned i = 0; i < kZones; ++i)
+    unsigned max_r = 0, max_g = 0, max_b = 0;
+    const unsigned n = front_only ? 9u : kZones;
+    for(unsigned i = 0; i < n; ++i)
     {
-        const LFX_COLOR& c = front_only ? g_zone[i % 9] : g_zone[i];
-        const int idx = ZoneToCubeIndex(i);
-        if(idx >= 0 && idx < kGridCells)
-            out27[idx] = ColorToRef(c);
+        const std::uint32_t ref = ColorToRef(g_zone[i]);
+        max_r = (std::max)(max_r, (unsigned)GetRValue(ref));
+        max_g = (std::max)(max_g, (unsigned)GetGValue(ref));
+        max_b = (std::max)(max_b, (unsigned)GetBValue(ref));
     }
+    return RGB((int)max_r, (int)max_g, (int)max_b);
 }
 
 void EmitLocked()
 {
     TickActionsLocked(GetTickCount64());
 
-    std::uint32_t grid[kGridCells]{};
-    ZonesToGrid(grid);
-
+    const std::uint32_t wash = ZonesToWashColor();
     const std::uint64_t now = GetTickCount64();
-    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs &&
-       std::memcmp(g_last_grid, grid, sizeof(grid)) == 0)
+    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs && wash == g_last_wash)
         return;
-    std::memcpy(g_last_grid, grid, sizeof(grid));
+    g_last_wash = wash;
     g_emit_valid = true;
     g_last_emit_ms = now;
 
+    std::uint32_t grid[kGridCells] = {wash};
     GwCapture::LogGrid("Keyboard", 0, grid, kGridRows, kGridCols);
     GwUdp::SetDeviceGridColorRef(
         GwUdp::DeviceId::Keyboard, grid, kGridRows, kGridCols, Source());
@@ -281,7 +268,7 @@ LFX_RESULT STDCALL LFX_Reset()
         return LFX_ERROR_NOINIT;
     ClearZones();
     /* Games (e.g. Race the Sun death) call Reset without a following Update — push a
-     * black cube so the bridge / UI grid do not keep the last wash. */
+     * black wash so the bridge / UI do not keep the last colour. */
     g_emit_valid = false;
     EmitLocked();
     GwCapture::LogApi("LFX_Reset", "ok");

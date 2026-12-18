@@ -2,15 +2,22 @@
 
 #include "GameWrapperCaptureEffect3D.h"
 #include "GameWrapperCaptureWidgets.h"
+#include "GameWrapperStatusCard.h"
 #include "GameArtLookup.h"
+#include "Game/Cs2GsiListener.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
-#include "EffectUiRows.h"
 #include "EffectSliderRow.h"
-#include "EffectCollapsibleSection.h"
+#include "PluginCard.h"
+#include "PluginCardSection.h"
+#include "PluginStatusChip.h"
+#include "PluginTheme.h"
 #include "ControllerDisplayUtils.h"
-#include "LEDPosition3D.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
+#include "ui_GameWrapperCapturePanel.h"
+#include "ui_GameWrapperMapControls.h"
+#include "ui_GameWrapperChannelCard.h"
+#include "ui_GameWrapperAmbxBridgeCard.h"
 
 #include <QAction>
 #include <QApplication>
@@ -21,10 +28,10 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
-#include <QFont>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMenu>
 #include <QPushButton>
 #include <QShortcut>
@@ -348,6 +355,19 @@ ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample)
 
 } // namespace
 
+GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
+    : SpatialEffect3D(parent)
+{
+    effect_intensity = 100;
+    effect_sharpness = 100;
+}
+
+GameWrapperCaptureEffect3D::~GameWrapperCaptureEffect3D()
+{
+    if(cs2_gsi_)
+        cs2_gsi_->Stop();
+}
+
 /** Signature of the placed controller list; rows rebuild only when it changes. */
 static QString AmbxPinListSignature()
 {
@@ -370,144 +390,97 @@ static QString AmbxPinListSignature()
 void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
 {
     QWidget* root = new QWidget(parent);
-    QVBoxLayout* layout = new QVBoxLayout(root);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    panel_ui_ = std::make_unique<Ui::GameWrapperCapturePanel>();
+    panel_ui_->setupUi(root);
 
-    banner_ = new GameWrapperBanner(root);
-    layout->addWidget(banner_);
+    banner_ = new GameWrapperBanner(panel_ui_->bannerHost);
+    if(QVBoxLayout* bl = qobject_cast<QVBoxLayout*>(panel_ui_->bannerHost->layout()))
+        bl->addWidget(banner_);
+    else
+    {
+        auto* bl2 = new QVBoxLayout(panel_ui_->bannerHost);
+        bl2->setContentsMargins(0, 0, 0, 0);
+        bl2->addWidget(banner_);
+    }
 
-    status_label_ = new QLabel(root);
-    status_label_->setWordWrap(true);
-    status_label_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    status_label_->setToolTip(QStringLiteral("SDK feed status (updates live)."));
-    layout->addWidget(status_label_);
+    status_card_ = panel_ui_->statusCard;
+    mode_stack_ = panel_ui_->modeStack;
+    logitech_page_ = panel_ui_->logitechPage;
+    razer_page_ = panel_ui_->razerPage;
+    wash_page_ = panel_ui_->washPage;
+
+    /* Hub idle card — body label from Designer. */
+    {
+        PluginCard* hub_card = new PluginCard(panel_ui_->hubCardHost);
+        hub_card->setTitle(QStringLiteral("Idle"));
+        hub_card->setSubtitle(QStringLiteral("Waiting for a wrapped game"));
+        hub_card->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
+        if(panel_ui_->hubPageLayout)
+            panel_ui_->hubPageLayout->removeWidget(panel_ui_->hubBodyLabel);
+        panel_ui_->hubBodyLabel->setParent(hub_card);
+        hub_card->body()->addWidget(panel_ui_->hubBodyLabel);
+        auto* host_l = new QVBoxLayout(panel_ui_->hubCardHost);
+        host_l->setContentsMargins(0, 0, 0, 0);
+        host_l->addWidget(hub_card);
+    }
+
+    MountAmbxLane(panel_ui_->ambxLiveHost);
+    ambx_lights_section_ = new PluginCardSection(QStringLiteral("Lights"), panel_ui_->ambxLightsHost);
+    ambx_lights_section_->addHelp(
+        QStringLiteral("Auto follows each light's place around the Spatial Anchor. "
+                       "Pin a zone to override, or turn a light off for amBX games."));
+    ambx_lights_section_->setSummary(QStringLiteral("Auto follows room place; pin overrides"));
+    {
+        auto* lights_l = new QVBoxLayout(panel_ui_->ambxLightsHost);
+        lights_l->setContentsMargins(0, 0, 0, 0);
+        lights_l->addWidget(ambx_lights_section_);
+    }
+    ambx_pins_host_ = new QWidget(ambx_lights_section_);
+    ambx_pins_layout_ = new QVBoxLayout(ambx_pins_host_);
+    ambx_pins_layout_->setContentsMargins(0, 0, 0, 0);
+    ambx_pins_layout_->setSpacing(4);
+    ambx_lights_section_->body()->addWidget(ambx_pins_host_);
+    RebuildAmbxPinRows();
+    MountAmbxSetup(panel_ui_->ambxBridgeHost);
+    MountSemanticWashLane(panel_ui_->washLiveHost);
+    MountCs2GsiCard(panel_ui_->washLiveHost);
+    cs2_gsi_ = new Cs2GsiListener(this);
+    {
+        QString err;
+        if(!cs2_gsi_->Start(Cs2GsiListener::kDefaultPort, &err) && cs2_gsi_status_)
+        {
+            cs2_gsi_status_->setText(QStringLiteral("CS2 GSI listen failed: %1").arg(err));
+        }
+        connect(cs2_gsi_, &Cs2GsiListener::statusChanged, this,
+                &GameWrapperCaptureEffect3D::RefreshCs2GsiStatus);
+        RefreshCs2GsiStatus();
+    }
 
     GameWrapperCapture::Settings& s = capture_settings_;
-
-    mode_stack_ = new QStackedWidget(root);
-    layout->addWidget(mode_stack_, 1);
-
-    QWidget* hub_page = new QWidget(mode_stack_);
-    QVBoxLayout* hub_l = new QVBoxLayout(hub_page);
-    hub_l->setContentsMargins(0, 4, 0, 4);
-    hub_l->setSpacing(4);
-    QLabel* hub_title = new QLabel(QStringLiteral("Idle — waiting for a game"), hub_page);
-    {
-        QFont hf = hub_title->font();
-        hf.setBold(true);
-        hub_title->setFont(hf);
-    }
-    hub_l->addWidget(hub_title);
-    QLabel* hub_body = new QLabel(
-        QStringLiteral(
-            "Nothing is driving the room. Launch a wrapped game — the panel switches to that "
-            "vendor and lights follow. When the game exits, everything clears and this idle "
-            "page returns.\n"
-            "• Razer / Logitech — each channel shows live look; assign placed controllers\n"
-            "• LightFX — room wash preview\n"
-            "• amBX — compass + pins"),
-        hub_page);
-    hub_body->setWordWrap(true);
-    hub_l->addWidget(hub_body);
-    hub_l->addStretch(1);
-    mode_stack_->addWidget(hub_page);
-
-    QWidget* ambx_page = new QWidget(mode_stack_);
-    QVBoxLayout* ambx_l = new QVBoxLayout(ambx_page);
-    ambx_l->setContentsMargins(0, 0, 0, 0);
-    ambx_l->setSpacing(4);
-    if(EffectCollapsibleSection* wrap = EffectUiRows::AppendCollapsibleSection(
-           ambx_l,
-           QStringLiteral("amBX wrapper"),
-           QStringLiteral("Thin interpreter: games keep talking amBX; we send the cube to OpenRGB. "
-                          "Install the bridge once (elevated), then pin lights under amBX devices."),
-           true))
-    {
-        EnsureAmbxSetup(ambx_page, wrap->bodyLayout());
-    }
-    if(EffectCollapsibleSection* devices = EffectUiRows::AppendCollapsibleSection(
-           ambx_l,
-           QStringLiteral("amBX devices"),
-           QStringLiteral("Lights follow where you placed them in the room. Pin one to a zone "
-                          "(like moving an amBX light to a spot), leave it out, or dim it."),
-           true))
-    {
-        QVBoxLayout* pins_body = devices->bodyLayout();
-        QLabel* hint = new QLabel(
-            QStringLiteral("Auto = by position round the Spatial Anchor. Pin a light to one zone "
-                           "to override, untick to keep it out of amBX games."),
-            ambx_page);
-        hint->setWordWrap(true);
-        pins_body->addWidget(hint);
-        ambx_pins_host_ = new QWidget(ambx_page);
-        ambx_pins_layout_ = new QVBoxLayout(ambx_pins_host_);
-        ambx_pins_layout_->setContentsMargins(0, 0, 0, 0);
-        ambx_pins_layout_->setSpacing(2);
-        pins_body->addWidget(ambx_pins_host_);
-        RebuildAmbxPinRows();
-    }
-    if(EffectCollapsibleSection* live = EffectUiRows::AppendCollapsibleSection(
-           ambx_l,
-           QStringLiteral("Live feed (amBX)"),
-           QStringLiteral("amBX room compass — N is the front wall from your seat."),
-           true))
-    {
-        EnsureAmbxLane(ambx_page, live->bodyLayout());
-        if(ambx_lane_)
-            ambx_lane_->show();
-    }
-    ambx_l->addStretch(1);
-    mode_stack_->addWidget(ambx_page);
-
-    auto make_heading_page = [this](const QString& title) {
-        QWidget* page = new QWidget(mode_stack_);
-        QVBoxLayout* page_l = new QVBoxLayout(page);
-        page_l->setContentsMargins(0, 0, 0, 0);
-        page_l->setSpacing(4);
-        QLabel* heading = new QLabel(title, page);
-        {
-            QFont hf = heading->font();
-            hf.setBold(true);
-            heading->setFont(hf);
-        }
-        page_l->addWidget(heading);
-        page_l->addStretch(1);
-        mode_stack_->addWidget(page);
-        return page;
-    };
-    logitech_page_ = make_heading_page(QStringLiteral("Logitech Lightsync"));
-    razer_page_ = make_heading_page(QStringLiteral("Razer Chroma"));
-    lightfx_page_ = make_heading_page(QStringLiteral("LightFX"));
-    if(QVBoxLayout* lfx_l = qobject_cast<QVBoxLayout*>(lightfx_page_->layout()))
-    {
-        if(EffectCollapsibleSection* wash = EffectUiRows::AppendCollapsibleSection(
-               lfx_l,
-               QStringLiteral("Live wash"),
-               QStringLiteral("Front-plane LightFX cube on the room radar (no channel map)."),
-               true))
-        {
-            EnsureLightFxLane(lightfx_page_, wash->bodyLayout());
-        }
-    }
-
+    map_ui_ = std::make_unique<Ui::GameWrapperMapControls>();
     map_controls_ = new QWidget();
-    QVBoxLayout* map_l = new QVBoxLayout(map_controls_);
-    map_l->setContentsMargins(0, 0, 0, 0);
-    map_l->setSpacing(4);
+    map_ui_->setupUi(map_controls_);
 
-    QLabel* channels_caption = new QLabel(
-        QStringLiteral("Each game channel: live look and where it plays."), map_controls_);
-    channels_caption->setWordWrap(true);
-    map_l->addWidget(channels_caption);
+    PluginCardSection* channels_sec =
+        new PluginCardSection(QStringLiteral("Channels"), map_controls_);
+    channels_sec->addHelp(
+        QStringLiteral("Each game channel shows its live look. Assign placed controllers "
+                       "(and optional room bands) under → controllers. Unassigned = silent."));
+    channels_sec->setSummary(QStringLiteral("Live look and destinations"));
+    if(map_ui_->mapLayout)
+    {
+        map_ui_->mapLayout->insertWidget(0, channels_sec);
+        map_ui_->mapLayout->removeWidget(map_ui_->channelsHost);
+        map_ui_->channelsHost->setParent(channels_sec);
+        channels_sec->body()->addWidget(map_ui_->channelsHost);
+        map_ui_->mapLayout->removeWidget(map_ui_->maxBlendCheck);
+        map_ui_->maxBlendCheck->setParent(channels_sec);
+        channels_sec->body()->addWidget(map_ui_->maxBlendCheck);
+    }
+    BuildChannelRows(map_ui_->channelsHost, map_ui_->channelsHostLayout);
 
-    BuildChannelRows(map_controls_, map_l);
-
-    max_blend_check_ = new QCheckBox(QStringLiteral("Max-blend overlapping controllers"), map_controls_);
+    max_blend_check_ = map_ui_->maxBlendCheck;
     max_blend_check_->setChecked(s.max_blend);
-    max_blend_check_->setToolTip(
-        QStringLiteral("When two channels hit the same LED, keep the brighter colour."));
-    map_l->addWidget(max_blend_check_);
     QObject::connect(max_blend_check_, &QCheckBox::toggled, this, [this, &s](bool on) {
         s.max_blend = on;
         if(!s.active_game.empty())
@@ -515,105 +488,71 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
         emit ParametersChanged();
     });
 
-    if(QVBoxLayout* profile_body = EffectUiRows::AppendCollapsibleSectionBody(
-           map_l,
-           QStringLiteral("Game profile"),
-           QStringLiteral("Per-game channel→controller maps. Auto-switches with the live shim source."),
-           true))
+    PluginCard* profile_card = new PluginCard(map_controls_);
+    profile_card->setTitle(QStringLiteral("Game profile"));
+    profile_card->setSubtitle(QStringLiteral("Per-game channel → controller maps"));
+    profile_card->setStatus(QStringLiteral("Auto"), PluginTheme::Status::Active);
+    if(map_ui_->mapLayout)
     {
-        active_game_label_ = new QLabel(profile_body->parentWidget());
-        active_game_label_->setWordWrap(false);
-        active_game_label_->setText(QStringLiteral("Active: —"));
-        active_game_label_->setToolTip(QStringLiteral("Live game exe driving the current map."));
-        profile_body->addWidget(active_game_label_);
-
-        QHBoxLayout* copy_row = new QHBoxLayout();
-        copy_row->setContentsMargins(0, 0, 0, 0);
-        QLabel* copy_caption = new QLabel(QStringLiteral("Saved games"), profile_body->parentWidget());
-        copy_caption->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        profile_games_combo_ = new QComboBox(profile_body->parentWidget());
-        profile_games_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        profile_games_combo_->setToolTip(
-            QStringLiteral("Saved per-game maps. Select one then Copy to load it onto the active game."));
-        profile_games_combo_->setAccessibleName(QStringLiteral("Saved game profiles"));
-        copy_row->addWidget(copy_caption);
-        copy_row->addWidget(profile_games_combo_, 1);
-        profile_body->addLayout(copy_row);
-
-        QHBoxLayout* btn_row = new QHBoxLayout();
-        btn_row->setContentsMargins(0, 0, 0, 0);
-        QPushButton* save_btn = new QPushButton(QStringLiteral("Save"), profile_body->parentWidget());
-        save_btn->setToolTip(QStringLiteral("Save current map under the active game (also Ctrl+S)."));
-        save_btn->setAccessibleName(QStringLiteral("Save game profile"));
-        QPushButton* copy_btn = new QPushButton(QStringLiteral("Copy"), profile_body->parentWidget());
-        copy_btn->setToolTip(QStringLiteral("Copy the selected saved game map onto the active game."));
-        copy_btn->setAccessibleName(QStringLiteral("Copy profile onto active game"));
-        QPushButton* reset_btn = new QPushButton(QStringLiteral("Reset"), profile_body->parentWidget());
-        reset_btn->setToolTip(
-            QStringLiteral("Reset active game: bind each channel to matching placed controllers by type."));
-        reset_btn->setAccessibleName(QStringLiteral("Reset game profile"));
-        template_btn_ = new QToolButton(profile_body->parentWidget());
-        template_btn_->setText(QStringLiteral("Template"));
-        template_btn_->setPopupMode(QToolButton::InstantPopup);
-        template_btn_->setToolTip(QStringLiteral("Apply a starter template for the current vendor."));
-        template_btn_->setAccessibleName(QStringLiteral("Apply profile template"));
-        template_menu_ = new QMenu(template_btn_);
-        template_btn_->setMenu(template_menu_);
-        RebuildTemplateMenu();
-        btn_row->addWidget(save_btn);
-        btn_row->addWidget(copy_btn);
-        btn_row->addWidget(reset_btn);
-        btn_row->addWidget(template_btn_);
-        profile_body->addLayout(btn_row);
-
-        auto persist = [this]() {
-            if(!capture_settings_.active_game.empty())
-                capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
-            RefreshProfileGamesCombo();
-            emit ParametersChanged();
-        };
-        QObject::connect(save_btn, &QPushButton::clicked, root, persist);
-        QShortcut* save_shortcut = new QShortcut(QKeySequence::Save, root);
-        save_shortcut->setContext(Qt::WidgetWithChildrenShortcut);
-        QObject::connect(save_shortcut, &QShortcut::activated, root, persist);
-        QObject::connect(copy_btn, &QPushButton::clicked, root, [this, persist]() {
-            if(!profile_games_combo_)
-                return;
-            const QString key = profile_games_combo_->currentData().toString();
-            if(key.isEmpty())
-                return;
-            const std::map<std::string, GameWrapperCapture::DeviceMapArray>::iterator it =
-                capture_settings_.game_profiles.find(key.toStdString());
-            if(it == capture_settings_.game_profiles.end())
-                return;
-            capture_settings_.devices = it->second;
-            RefreshMapRowWidgets();
-            persist();
-        });
-        QObject::connect(reset_btn, &QPushButton::clicked, root, [this, persist]() {
-            GameWrapperCapture::ApplyPresetDefault(capture_settings_);
-            RefreshMapRowWidgets();
-            persist();
-        });
-
-        QMenu* profile_ctx = new QMenu(map_controls_);
-        profile_ctx->addAction(QStringLiteral("Save"), root, persist);
-        profile_ctx->addAction(QStringLiteral("Copy from selected"), copy_btn, &QPushButton::click);
-        profile_ctx->addAction(QStringLiteral("Reset"), reset_btn, &QPushButton::click);
-        profile_ctx->addAction(QStringLiteral("Template…"), template_btn_, [this]() {
-            if(template_btn_ && template_btn_->isVisible() && template_menu_)
-                template_btn_->showMenu();
-        });
-        map_controls_->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(map_controls_, &QWidget::customContextMenuRequested, map_controls_,
-                         [this, profile_ctx](const QPoint& p) {
-                             profile_ctx->popup(map_controls_->mapToGlobal(p));
-                         });
-
-        RefreshProfileGamesCombo();
+        map_ui_->mapLayout->removeWidget(map_ui_->profileBody);
+        map_ui_->profileBody->setParent(profile_card);
+        profile_card->body()->addWidget(map_ui_->profileBody);
+        map_ui_->mapLayout->addWidget(profile_card);
     }
 
-    /* Fresh effect / empty destinations → bind placed controllers by OpenRGB type. */
+    active_game_label_ = map_ui_->activeGameLabel;
+    profile_games_combo_ = map_ui_->profileGamesCombo;
+    template_btn_ = map_ui_->templateButton;
+    template_menu_ = new QMenu(template_btn_);
+    template_btn_->setMenu(template_menu_);
+    RebuildTemplateMenu();
+
+    auto persist = [this]() {
+        if(!capture_settings_.active_game.empty())
+            capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
+        RefreshProfileGamesCombo();
+        emit ParametersChanged();
+    };
+    QObject::connect(map_ui_->saveButton, &QPushButton::clicked, root, persist);
+    QShortcut* save_shortcut = new QShortcut(QKeySequence::Save, root);
+    save_shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    QObject::connect(save_shortcut, &QShortcut::activated, root, persist);
+    QObject::connect(map_ui_->copyButton, &QPushButton::clicked, root, [this, persist]() {
+        if(!profile_games_combo_)
+            return;
+        const QString key = profile_games_combo_->currentData().toString();
+        if(key.isEmpty())
+            return;
+        const std::map<std::string, GameWrapperCapture::DeviceMapArray>::iterator it =
+            capture_settings_.game_profiles.find(key.toStdString());
+        if(it == capture_settings_.game_profiles.end())
+            return;
+        capture_settings_.devices = it->second;
+        RefreshMapRowWidgets();
+        persist();
+    });
+    QObject::connect(map_ui_->resetButton, &QPushButton::clicked, root, [this, persist]() {
+        GameWrapperCapture::ApplyPresetDefault(capture_settings_);
+        RefreshMapRowWidgets();
+        persist();
+    });
+
+    QMenu* profile_ctx = new QMenu(profile_card);
+    profile_ctx->addAction(QStringLiteral("Save"), root, persist);
+    profile_ctx->addAction(QStringLiteral("Copy from selected"), map_ui_->copyButton, &QPushButton::click);
+    profile_ctx->addAction(QStringLiteral("Reset"), map_ui_->resetButton, &QPushButton::click);
+    profile_ctx->addAction(QStringLiteral("Template…"), template_btn_, [this]() {
+        if(template_btn_ && template_btn_->isVisible() && template_menu_)
+            template_btn_->showMenu();
+    });
+    profile_card->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(profile_card, &QWidget::customContextMenuRequested, profile_card,
+                     [profile_card, profile_ctx](const QPoint& p) {
+                         profile_ctx->popup(profile_card->mapToGlobal(p));
+                     });
+
+    RefreshProfileGamesCombo();
+
     {
         bool any_dest = false;
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
@@ -625,13 +564,9 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
             }
         }
         if(!any_dest)
-        {
             GameWrapperCapture::BindIdentityControllers(capture_settings_.devices);
-        }
         else
-        {
             GameWrapperCapture::MigrateLegacyTypeTargets(capture_settings_.devices);
-        }
     }
 
     status_timer_ = new QTimer(root);
@@ -665,6 +600,8 @@ void GameWrapperCaptureEffect3D::RefreshDestButtonFor(std::uint8_t channel)
                        "Unassigned = silent. Current: %1\n"
                        "Mouse: open menu · Keyboard: Space/Enter · Menu: right-click")
             .arg(summary));
+    if(channel_rows_[channel].row)
+        channel_rows_[channel].row->setSubtitle(summary);
 }
 
 
@@ -806,40 +743,49 @@ void GameWrapperCaptureEffect3D::RefreshMapRowWidgets()
 }
 
 
-void GameWrapperCaptureEffect3D::EnsureAmbxSetup(QWidget* root, QVBoxLayout* body)
+void GameWrapperCaptureEffect3D::MountAmbxSetup(QWidget* host)
 {
-    if(!root || !body || ambx_setup_)
-    {
+    if(!host || ambx_bridge_card_)
         return;
+
+    ambx_bridge_ui_ = std::make_unique<Ui::GameWrapperAmbxBridgeCard>();
+    QWidget* bridge_body = new QWidget(host);
+    ambx_bridge_ui_->setupUi(bridge_body);
+
+    ambx_bridge_card_ = new PluginCard(host);
+    ambx_bridge_card_->setTitle(QStringLiteral("Bridge"));
+    ambx_bridge_card_->setSubtitle(
+        QStringLiteral("Games talk amBX; the bridge sends the cube to OpenRGB."));
+    ambx_bridge_card_->setStatus(QStringLiteral("…"), PluginTheme::Status::Off);
+    ambx_bridge_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    if(QVBoxLayout* ol = ambx_bridge_ui_->outerLayout)
+        ol->removeWidget(ambx_bridge_ui_->bodyContent);
+    ambx_bridge_ui_->bodyContent->setParent(ambx_bridge_card_);
+    ambx_bridge_card_->body()->addWidget(ambx_bridge_ui_->bodyContent);
+
+    ambx_chip_com_ = new PluginStatusChip(ambx_bridge_ui_->chipComHost);
+    ambx_chip_soft_ = new PluginStatusChip(ambx_bridge_ui_->chipSoftHost);
+    ambx_chip_watch_ = new PluginStatusChip(ambx_bridge_ui_->chipWatchHost);
+    auto mount_chip = [](QWidget* h, QWidget* chip) {
+        auto* l = new QVBoxLayout(h);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->addWidget(chip);
+    };
+    mount_chip(ambx_bridge_ui_->chipComHost, ambx_chip_com_);
+    mount_chip(ambx_bridge_ui_->chipSoftHost, ambx_chip_soft_);
+    mount_chip(ambx_bridge_ui_->chipWatchHost, ambx_chip_watch_);
+
+    ambx_setup_detail_ = ambx_bridge_ui_->setupDetail;
+    QPushButton* open_btn = ambx_bridge_ui_->openFolderButton;
+    QPushButton* copy_btn = ambx_bridge_ui_->copyInstallButton;
+
+    {
+        auto* host_l = new QVBoxLayout(host);
+        host_l->setContentsMargins(0, 0, 0, 0);
+        host_l->addWidget(ambx_bridge_card_);
+        bridge_body->deleteLater();
     }
-    ambx_setup_ = new QWidget(root);
-    ambx_setup_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    QVBoxLayout* col = new QVBoxLayout(ambx_setup_);
-    col->setContentsMargins(0, 0, 0, 0);
-    col->setSpacing(4);
-
-    ambx_setup_status_ = new QLabel(ambx_setup_);
-    ambx_setup_status_->setWordWrap(true);
-    ambx_setup_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    ambx_setup_status_->setToolTip(
-        QStringLiteral("Bridge pieces under %LOCALAPPDATA%\\OpenRGB\\ambx and CamBXCOM registration. "
-                       "Mouse / keyboard / menu share the same actions below."));
-    col->addWidget(ambx_setup_status_);
-
-    QHBoxLayout* btn_row = new QHBoxLayout();
-    btn_row->setContentsMargins(0, 0, 0, 0);
-    QPushButton* open_btn = new QPushButton(QStringLiteral("Open folder"), ambx_setup_);
-    open_btn->setToolTip(
-        QStringLiteral("Open the amBX bridge folder (mouse). Keyboard: Tab then Enter. Menu: right-click."));
-    open_btn->setAccessibleName(QStringLiteral("Open amBX bridge folder"));
-    QPushButton* copy_btn = new QPushButton(QStringLiteral("Copy install"), ambx_setup_);
-    copy_btn->setToolTip(
-        QStringLiteral("Copy the elevated install_ambx_bridge.ps1 command (run from the repo). "
-                       "Keyboard: Tab then Enter. Menu: right-click."));
-    copy_btn->setAccessibleName(QStringLiteral("Copy amBX bridge install command"));
-    btn_row->addWidget(open_btn);
-    btn_row->addWidget(copy_btn);
-    col->addLayout(btn_row);
 
     auto open_folder = []() {
         QDir().mkpath(AmbxAsideDir());
@@ -852,29 +798,30 @@ void GameWrapperCaptureEffect3D::EnsureAmbxSetup(QWidget* root, QVBoxLayout* bod
         }
     };
 
-    QObject::connect(open_btn, &QPushButton::clicked, ambx_setup_, open_folder);
-    QObject::connect(copy_btn, &QPushButton::clicked, ambx_setup_, copy_install);
+    QObject::connect(open_btn, &QPushButton::clicked, ambx_bridge_card_, open_folder);
+    QObject::connect(copy_btn, &QPushButton::clicked, ambx_bridge_card_, copy_install);
 
-    ambx_setup_->setContextMenuPolicy(Qt::CustomContextMenu);
-    QObject::connect(ambx_setup_, &QWidget::customContextMenuRequested, ambx_setup_, [this, open_folder, copy_install](const QPoint& pos) {
-        QMenu menu(ambx_setup_);
-        menu.addAction(QStringLiteral("Open bridge folder"), ambx_setup_, open_folder);
-        menu.addAction(QStringLiteral("Copy install command"), ambx_setup_, copy_install);
-        menu.exec(ambx_setup_->mapToGlobal(pos));
-    });
+    ambx_bridge_card_->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(ambx_bridge_card_, &QWidget::customContextMenuRequested, ambx_bridge_card_,
+                     [this, open_folder, copy_install](const QPoint& pos) {
+                         QMenu menu(ambx_bridge_card_);
+                         menu.addAction(QStringLiteral("Open bridge folder"), ambx_bridge_card_, open_folder);
+                         menu.addAction(QStringLiteral("Copy install command"), ambx_bridge_card_,
+                                        copy_install);
+                         menu.exec(ambx_bridge_card_->mapToGlobal(pos));
+                     });
 
-    QShortcut* folder_sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")), ambx_setup_);
+    QShortcut* folder_sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")), ambx_bridge_card_);
     folder_sc->setContext(Qt::WidgetWithChildrenShortcut);
-    QObject::connect(folder_sc, &QShortcut::activated, ambx_setup_, open_folder);
+    QObject::connect(folder_sc, &QShortcut::activated, ambx_bridge_card_, open_folder);
 
-    body->addWidget(ambx_setup_);
     RefreshAmbxSetupStatus();
 }
 
 
 void GameWrapperCaptureEffect3D::RefreshAmbxSetupStatus()
 {
-    if(!ambx_setup_status_)
+    if(!ambx_bridge_card_ || !ambx_chip_com_ || !ambx_chip_soft_ || !ambx_chip_watch_)
     {
         return;
     }
@@ -897,27 +844,27 @@ void GameWrapperCaptureEffect3D::RefreshAmbxSetupStatus()
         s_test_shim =
             AmbxAsideHas(QStringLiteral("TestTool") + QDir::separator() + QStringLiteral("ambxrt.dll"));
     }
-    const bool live =
-        GameWrapperCapture::DetectFeedMode(GameLightingBridge::GetSnapshot().source) ==
-        GameWrapperCapture::FeedMode::Ambx;
 
-    QStringList bits;
-    bits << (s_com ? QStringLiteral("COM ready") : QStringLiteral("COM not installed"));
-    bits << (s_soft ? QStringLiteral("soft capture") : QStringLiteral("no soft capture"));
-    bits << (s_watch ? QStringLiteral("watcher") : QStringLiteral("no watcher"));
-    bits << (s_test_shim ? QStringLiteral("Test Tool shim") : QStringLiteral("no Test Tool shim"));
-    bits << (live ? QStringLiteral("feed live") : QStringLiteral("feed idle"));
-    const QString line = QStringLiteral("Bridge: %1").arg(bits.join(QStringLiteral(" · ")));
-    ambx_setup_status_->setToolTip(
+    ambx_chip_com_->setStatus(QStringLiteral("COM"),
+                              s_com ? PluginTheme::Status::Active : PluginTheme::Status::Error);
+    ambx_chip_soft_->setStatus(QStringLiteral("soft"),
+                               s_soft ? PluginTheme::Status::Active : PluginTheme::Status::Off);
+    ambx_chip_watch_->setStatus(QStringLiteral("watch"),
+                                s_watch ? PluginTheme::Status::Active : PluginTheme::Status::Off);
+
+    const bool healthy = s_com;
+    if(ambx_setup_detail_)
+    {
+        ambx_setup_detail_->setVisible(!healthy);
+    }
+    ambx_bridge_card_->setStatus(healthy ? QStringLiteral("Ready") : QStringLiteral("Install"),
+                                 healthy ? PluginTheme::Status::Active : PluginTheme::Status::Warning);
+    ambx_bridge_card_->setToolTip(
         s_test_shim
             ? QStringLiteral("SDK Test Tool: run %LOCALAPPDATA%\\OpenRGB\\ambx\\Launch_amBX_TestTool.cmd "
-                             "(not the Program Files copy). Pins under amBX devices once the feed is live.")
-            : QStringLiteral("Bridge pieces under %LOCALAPPDATA%\\OpenRGB\\ambx and CamBXCOM registration. "
-                             "Mouse / keyboard / menu share the same actions below."));
-    if(ambx_setup_status_->text() != line)
-    {
-        ambx_setup_status_->setText(line);
-    }
+                             "(not the Program Files copy). Right-click for Open folder / Copy install.")
+            : QStringLiteral("Bridge under %LOCALAPPDATA%\\OpenRGB\\ambx and CamBXCOM registration. "
+                             "Mouse / keyboard / menu share Open folder and Copy install."));
 }
 
 
@@ -941,7 +888,11 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         provider ? provider->controllers() : nullptr;
     if(!list || list->empty())
     {
-        ambx_pins_layout_->addWidget(new QLabel(QStringLiteral("No lights placed in the room yet."), ambx_pins_host_));
+        QLabel* empty = new QLabel(QStringLiteral("No lights placed in the room yet."), ambx_pins_host_);
+        empty->setWordWrap(true);
+        ambx_pins_layout_->addWidget(empty);
+        if(ambx_lights_section_)
+            ambx_lights_section_->setSummary(QStringLiteral("No lights yet"));
         return;
     }
 
@@ -955,7 +906,17 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         {"Auto", -1}, {"N", 1}, {"NE", 2}, {"E", 5}, {"SE", 8}, {"S", 7},
         {"SW", 6}, {"W", 3}, {"NW", 0}, {"Centre", 4}};
 
+    auto zone_label = [](int cell) -> QString {
+        for(const ZoneOpt& z : kZones)
+        {
+            if(z.cell == cell)
+                return QString::fromLatin1(z.label);
+        }
+        return QStringLiteral("Auto");
+    };
+
     int index = 0;
+    int shown = 0;
     for(const std::unique_ptr<ControllerTransform>& t : *list)
     {
         const std::string key = GameWrapperCapture::AmbxPinKey(t.get());
@@ -972,47 +933,47 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
             pin = found->second;
         }
 
-        QWidget* row = new QWidget(ambx_pins_host_);
-        QVBoxLayout* col = new QVBoxLayout(row);
-        col->setContentsMargins(0, 0, 0, 2);
-        col->setSpacing(2);
-        QHBoxLayout* head = new QHBoxLayout();
-        head->setContentsMargins(0, 0, 0, 0);
-        head->setSpacing(6);
-        QCheckBox* use = new QCheckBox(row);
+        PluginCard* card = new PluginCard(ambx_pins_host_);
+        const QString name = ControllerDisplay::FormatControllerTransformLabel(t.get(), my_index);
+        card->setTitle(name);
+        card->setSubtitle(pin.enabled ? zone_label(pin.zone)
+                                      : QStringLiteral("Off for amBX"));
+        card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+        QCheckBox* use = new QCheckBox(card);
         use->setChecked(pin.enabled);
-        use->setToolTip(QStringLiteral("Light this device in amBX games"));
-        head->addWidget(use);
-        QLabel* name = new QLabel(ControllerDisplay::FormatControllerTransformLabel(t.get(), my_index), row);
-        name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        name->setToolTip(name->text());
-        head->addWidget(name, 1);
-        QComboBox* zone = new QComboBox(row);
+        use->setText(QStringLiteral("On"));
+        use->setToolTip(QStringLiteral("Light this device in amBX games (mouse / Space / right-click)."));
+        use->setAccessibleName(QStringLiteral("Use %1 in amBX").arg(name));
+        card->setHeaderWidget(use);
+
+        QComboBox* zone = new QComboBox(card);
         for(const ZoneOpt& z : kZones)
         {
             zone->addItem(QString::fromLatin1(z.label), z.cell);
         }
         zone->setCurrentIndex(std::max(0, zone->findData(pin.zone)));
         zone->setToolTip(QStringLiteral("Auto follows the light's room position; a zone pins it there."));
-        head->addWidget(zone);
-        col->addLayout(head);
+        zone->setAccessibleName(QStringLiteral("amBX zone for %1").arg(name));
+        card->body()->addWidget(zone);
 
-        EffectSliderRow* bright = new EffectSliderRow(row);
-        bright->setCaptionText(QStringLiteral("Bright:"));
+        EffectSliderRow* bright = new EffectSliderRow(card);
+        bright->setCaptionText(QStringLiteral("Bright"));
         bright->setSuffix(QStringLiteral(" %"));
         bright->configure(0, 100, pin.brightness,
                           EffectSpinOverSliderTip(QStringLiteral("Brightness in amBX games")));
-        col->addWidget(bright);
+        card->body()->addWidget(bright);
         zone->setEnabled(pin.enabled);
         bright->setEnabled(pin.enabled);
 
-        auto apply = [this, key, use, zone, bright]() {
+        auto apply = [this, key, use, zone, bright, card, zone_label]() {
             GameWrapperCapture::AmbxPin p;
             p.enabled = use->isChecked();
             p.zone = zone->currentData().toInt();
             p.brightness = bright->spinBox() ? bright->spinBox()->value() : 100;
             zone->setEnabled(p.enabled);
             bright->setEnabled(p.enabled);
+            card->setSubtitle(p.enabled ? zone_label(p.zone) : QStringLiteral("Off for amBX"));
             if(p.IsDefault())
                 capture_settings_.ambx_pins.erase(key);
             else
@@ -1025,46 +986,82 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         {
             QObject::connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), this, apply);
         }
-        ambx_pins_layout_->addWidget(row);
+
+        card->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(card, &QWidget::customContextMenuRequested, card, [card, use, zone](const QPoint& pos) {
+            QMenu menu(card);
+            QAction* toggle = menu.addAction(use->isChecked() ? QStringLiteral("Turn off for amBX")
+                                                              : QStringLiteral("Turn on for amBX"));
+            QObject::connect(toggle, &QAction::triggered, use, [use]() { use->toggle(); });
+            menu.addSeparator();
+            for(int i = 0; i < zone->count(); ++i)
+            {
+                const int idx = i;
+                QAction* za = menu.addAction(zone->itemText(idx));
+                za->setEnabled(use->isChecked());
+                QObject::connect(za, &QAction::triggered, zone, [zone, idx]() { zone->setCurrentIndex(idx); });
+            }
+            menu.exec(card->mapToGlobal(pos));
+        });
+
+        ambx_pins_layout_->addWidget(card);
+        ++shown;
     }
-}
-
-
-void GameWrapperCaptureEffect3D::EnsureAmbxLane(QWidget* root, QVBoxLayout* body)
-{
-    if(!root || !body || ambx_lane_)
+    if(ambx_lights_section_)
     {
-        return;
+        ambx_lights_section_->setSummary(
+            shown == 1 ? QStringLiteral("1 light")
+                       : QStringLiteral("%1 lights").arg(shown));
     }
-    ambx_lane_ = new QWidget(root);
-    ambx_lane_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    QVBoxLayout* col = new QVBoxLayout(ambx_lane_);
-    col->setContentsMargins(0, 2, 0, 4);
-    col->setSpacing(4);
-
-    ambx_status_ = new QLabel(ambx_lane_);
-    ambx_status_->setWordWrap(false);
-    ambx_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    ambx_status_->setText(QStringLiteral("amBX cube → —"));
-    ambx_status_->setToolTip(QStringLiteral("Live amBX cube → room radar from your seat."));
-    col->addWidget(ambx_status_);
-
-    ambx_compass_ = new AmbxCompassPreview(ambx_lane_);
-    col->addWidget(ambx_compass_);
-
-    ambx_cube_grid_ = new ChromaGridPreview(ambx_lane_);
-    ambx_cube_grid_->setFixedHeight(54);
-    ambx_cube_grid_->setToolTip(
-        QStringLiteral("Raw 9×3 amBX cube (3 height bands × 3 compass rows). Same feed as the room grid."));
-    col->addWidget(ambx_cube_grid_);
-
-    body->addWidget(ambx_lane_);
 }
 
 
-void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* root, QVBoxLayout* body)
+void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
 {
-    if(!root || !body)
+    if(!host || ambx_live_card_)
+        return;
+
+    ambx_live_card_ = new PluginCard(host);
+    ambx_live_card_->setTitle(QStringLiteral("Live"));
+    ambx_live_card_->setSubtitle(
+        QStringLiteral("Top / Mid / Bottom radars — N is the front wall from your seat"));
+    ambx_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
+    ambx_live_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    QWidget* radars = new QWidget(ambx_live_card_);
+    QHBoxLayout* radar_row = new QHBoxLayout(radars);
+    radar_row->setContentsMargins(0, 0, 0, 0);
+    radar_row->setSpacing(4);
+    static const char* kBandNames[3] = {"Top", "Mid", "Bottom"};
+    for(int band = 0; band < 3; ++band)
+    {
+        ambx_compass_[band] = new AmbxCompassPreview(radars);
+        ambx_compass_[band]->setBandLabel(QString::fromLatin1(kBandNames[band]));
+        ambx_compass_[band]->setToolTip(
+            QStringLiteral("%1 height of the amBX cube (9 compass cells). "
+                           "C = Spatial Anchor; N = front wall.")
+                .arg(QString::fromLatin1(kBandNames[band])));
+        radar_row->addWidget(ambx_compass_[band], 1);
+    }
+    ambx_live_card_->body()->addWidget(radars);
+
+    ambx_status_ = new QLabel(ambx_live_card_);
+    ambx_status_->setWordWrap(true);
+    ambx_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    ambx_status_->setText(QStringLiteral("Waiting for an amBX game"));
+    ambx_status_->setToolTip(
+        QStringLiteral("Three radars = Top / Mid / Bottom of the amBX 9×3 cube from your seat."));
+    ambx_live_card_->body()->addWidget(ambx_status_);
+
+    auto* host_l = new QVBoxLayout(host);
+    host_l->setContentsMargins(0, 0, 0, 0);
+    host_l->addWidget(ambx_live_card_);
+}
+
+
+void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxLayout* body)
+{
+    if(!channels_host || !body)
         return;
 
     GameWrapperCapture::Settings& s = capture_settings_;
@@ -1078,55 +1075,61 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* root, QVBoxLayout* bo
         GameWrapperCapture::DeviceMapping& m = s.devices[i];
         const QString name = QString::fromUtf8(GameLightingFormat::DeviceName(id));
 
-        ch.row = new QWidget(root);
+        Ui::GameWrapperChannelCard form;
+        QWidget* form_root = new QWidget(channels_host);
+        form.setupUi(form_root);
+
+        ch.row = new PluginCard(channels_host);
+        ch.row->setTitle(name);
+        ch.row->setSubtitle(QStringLiteral("→ controllers"));
+        ch.row->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
         ch.row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        QVBoxLayout* col = new QVBoxLayout(ch.row);
-        col->setContentsMargins(0, 2, 0, 2);
-        col->setSpacing(2);
 
-        QWidget* head = new QWidget(ch.row);
-        QHBoxLayout* head_l = new QHBoxLayout(head);
-        head_l->setContentsMargins(0, 0, 0, 0);
-        head_l->setSpacing(6);
-
-        ch.enable = new QCheckBox(name, head);
+        ch.enable = new QCheckBox(QStringLiteral("On"), ch.row);
         ch.enable->setChecked(m.enabled);
         ch.enable->setAccessibleName(QStringLiteral("Enable game %1 channel").arg(name));
-        ch.enable->setToolTip(QStringLiteral("Include this game channel from the feed."));
-        head_l->addWidget(ch.enable, 0, Qt::AlignVCenter);
+        if(id == GameLightingFormat::DeviceId::ChromaLink)
+        {
+            ch.enable->setToolTip(
+                QStringLiteral(
+                    "Chroma Link: five virtual LEDs (CL1–CL5) for 3rd-party Chroma strips/cases/"
+                    "lights — not whole-room. Off by default; enable and assign LED-strip / case / "
+                    "light controllers under → controllers. CL1 is the base colour on all linked "
+                    "LEDs; CL2–CL5 are optional motion overlays."));
+        }
+        else
+        {
+            ch.enable->setToolTip(QStringLiteral("Include this game channel from the feed."));
+        }
+        ch.row->setHeaderWidget(ch.enable);
 
-        ch.swatch = new ChannelColorSwatch(head);
-        head_l->addWidget(ch.swatch, 0, Qt::AlignVCenter);
+        if(form.outerLayout)
+            form.outerLayout->removeWidget(form.bodyContent);
+        form.bodyContent->setParent(ch.row);
+        ch.row->body()->addWidget(form.bodyContent);
 
-        ch.text = new QLabel(head);
-        ch.text->setWordWrap(false);
-        ch.text->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        ch.text->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        ch.text->setToolTip(QStringLiteral("Live look for this channel."));
-        head_l->addWidget(ch.text, 1);
-
-        col->addWidget(head);
-
-        ch.matrix = new ChromaGridPreview(ch.row);
+        ch.swatch = new ChannelColorSwatch(form.swatchHost);
+        {
+            auto* sl = new QVBoxLayout(form.swatchHost);
+            sl->setContentsMargins(0, 0, 0, 0);
+            sl->addWidget(ch.swatch);
+        }
+        ch.text = form.lookText;
+        ch.matrix = new ChromaGridPreview(form.matrixHost);
         ch.matrix->setFixedHeight(28);
         ch.matrix->setMaximumHeight(28);
-        col->addWidget(ch.matrix);
-
-        QHBoxLayout* dest_row = new QHBoxLayout();
-        dest_row->setContentsMargins(0, 0, 0, 0);
-        QLabel* dest_caption = new QLabel(QStringLiteral("→ controllers"), ch.row);
-        dest_caption->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        ch.dest_btn = new QToolButton(ch.row);
-        ch.dest_btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        ch.dest_btn->setPopupMode(QToolButton::InstantPopup);
-        ch.dest_btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        {
+            auto* ml = new QVBoxLayout(form.matrixHost);
+            ml->setContentsMargins(0, 0, 0, 0);
+            ml->addWidget(ch.matrix);
+        }
+        ch.dest_btn = form.destButton;
         ch.dest_btn->setAccessibleName(QStringLiteral("%1 controllers").arg(name));
         ch.dest_btn->setMenu(new QMenu(ch.dest_btn));
-        dest_row->addWidget(dest_caption);
-        dest_row->addWidget(ch.dest_btn, 1);
-        col->addLayout(dest_row);
 
-        QObject::connect(ch.enable, &QCheckBox::toggled, root, [this, &s, &m, i](bool on) {
+        form_root->deleteLater();
+
+        QObject::connect(ch.enable, &QCheckBox::toggled, channels_host, [this, &s, &m, i](bool on) {
             m.enabled = on;
             if(!s.active_game.empty())
                 s.game_profiles[s.active_game] = s.devices;
@@ -1159,23 +1162,173 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* root, QVBoxLayout* bo
 }
 
 
-void GameWrapperCaptureEffect3D::EnsureLightFxLane(QWidget* root, QVBoxLayout* body)
+void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
 {
-    if(!root || !body || lightfx_lane_)
+    if(!host || wash_live_card_)
         return;
-    lightfx_lane_ = new QWidget(root);
-    QVBoxLayout* col = new QVBoxLayout(lightfx_lane_);
-    col->setContentsMargins(0, 0, 0, 0);
-    col->setSpacing(2);
-    lightfx_status_ = new QLabel(QStringLiteral("LightFX wash idle"), lightfx_lane_);
-    lightfx_status_->setWordWrap(false);
-    lightfx_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    lightfx_status_->setToolTip(QStringLiteral("Live LightFX cube → room radar."));
-    col->addWidget(lightfx_status_);
-    lightfx_grid_ = new ChromaGridPreview(lightfx_lane_);
-    lightfx_grid_->setFixedHeight(36);
-    col->addWidget(lightfx_grid_);
-    body->addWidget(lightfx_lane_);
+
+    wash_live_card_ = new PluginCard(host);
+    wash_live_card_->setTitle(QStringLiteral("Wash"));
+    wash_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
+    wash_live_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    wash_swatch_ = new ChromaGridPreview(wash_live_card_);
+    wash_swatch_->setFixedHeight(48);
+    wash_live_card_->body()->addWidget(wash_swatch_);
+
+    wash_status_ = new QLabel(wash_live_card_);
+    wash_status_->setWordWrap(true);
+    wash_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    wash_live_card_->body()->addWidget(wash_status_);
+
+    ApplySemanticWashCopy(GameWrapperCapture::FeedMode::LightFx);
+
+    QVBoxLayout* host_l = qobject_cast<QVBoxLayout*>(host->layout());
+    if(!host_l)
+    {
+        host_l = new QVBoxLayout(host);
+        host_l->setContentsMargins(0, 0, 0, 0);
+        host_l->setSpacing(8);
+    }
+    host_l->addWidget(wash_live_card_);
+}
+
+void GameWrapperCaptureEffect3D::MountCs2GsiCard(QWidget* host)
+{
+    if(!host || cs2_gsi_card_)
+        return;
+
+    cs2_gsi_card_ = new PluginCard(host);
+    cs2_gsi_card_->setTitle(QStringLiteral("CS2 GSI"));
+    cs2_gsi_card_->setSubtitle(
+        QStringLiteral("In-plugin listener — no Python bridge. Install cfg once, then play."));
+    cs2_gsi_card_->setStatus(QStringLiteral("Off"), PluginTheme::Status::Off);
+    cs2_gsi_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    cs2_gsi_status_ = new QLabel(cs2_gsi_card_);
+    cs2_gsi_status_->setWordWrap(true);
+    cs2_gsi_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    cs2_gsi_status_->setText(QStringLiteral("Starting listener…"));
+    cs2_gsi_card_->body()->addWidget(cs2_gsi_status_);
+
+    auto* row = new QHBoxLayout();
+    row->setSpacing(8);
+    cs2_install_btn_ = new QPushButton(QStringLiteral("Install CS2 cfg"), cs2_gsi_card_);
+    cs2_install_btn_->setAccessibleName(QStringLiteral("Install CS2 GSI cfg"));
+    cs2_install_btn_->setToolTip(
+        QStringLiteral("Write gamestate_integration_openrgb.cfg into CS2's cfg folder "
+                       "(mouse, Enter when focused, or card menu). Restart CS2 after install."));
+    cs2_uninstall_btn_ = new QPushButton(QStringLiteral("Remove cfg"), cs2_gsi_card_);
+    cs2_uninstall_btn_->setAccessibleName(QStringLiteral("Remove CS2 GSI cfg"));
+    cs2_uninstall_btn_->setToolTip(
+        QStringLiteral("Remove the OpenRGB GSI cfg from CS2 (mouse, Enter, or card menu)."));
+    row->addWidget(cs2_install_btn_);
+    row->addWidget(cs2_uninstall_btn_);
+    row->addStretch(1);
+    cs2_gsi_card_->body()->addLayout(row);
+
+    connect(cs2_install_btn_, &QPushButton::clicked, this, &GameWrapperCaptureEffect3D::InstallCs2GsiCfg);
+    connect(cs2_uninstall_btn_, &QPushButton::clicked, this, &GameWrapperCaptureEffect3D::UninstallCs2GsiCfg);
+
+    QMenu* ctx = new QMenu(cs2_gsi_card_);
+    ctx->addAction(QStringLiteral("Install CS2 cfg"), this, &GameWrapperCaptureEffect3D::InstallCs2GsiCfg);
+    ctx->addAction(QStringLiteral("Remove cfg"), this, &GameWrapperCaptureEffect3D::UninstallCs2GsiCfg);
+    cs2_gsi_card_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(cs2_gsi_card_, &QWidget::customContextMenuRequested, this, [this, ctx](const QPoint& p) {
+        if(cs2_gsi_card_)
+            ctx->exec(cs2_gsi_card_->mapToGlobal(p));
+    });
+    auto* install_sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+G")), cs2_gsi_card_);
+    install_sc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(install_sc, &QShortcut::activated, this, &GameWrapperCaptureEffect3D::InstallCs2GsiCfg);
+
+    QVBoxLayout* host_l = qobject_cast<QVBoxLayout*>(host->layout());
+    if(!host_l)
+    {
+        host_l = new QVBoxLayout(host);
+        host_l->setContentsMargins(0, 0, 0, 0);
+        host_l->setSpacing(8);
+    }
+    host_l->addWidget(cs2_gsi_card_);
+}
+
+void GameWrapperCaptureEffect3D::RefreshCs2GsiStatus()
+{
+    if(!cs2_gsi_card_ || !cs2_gsi_)
+        return;
+    const bool on = cs2_gsi_->isListening();
+    cs2_gsi_card_->setStatus(on ? QStringLiteral("Listening") : QStringLiteral("Off"),
+                             on ? PluginTheme::Status::Active : PluginTheme::Status::Off);
+    if(cs2_gsi_status_)
+        cs2_gsi_status_->setText(cs2_gsi_->statusLine());
+}
+
+void GameWrapperCaptureEffect3D::InstallCs2GsiCfg()
+{
+    const quint16 port = cs2_gsi_ ? cs2_gsi_->port() : Cs2GsiListener::kDefaultPort;
+    QString dir = Cs2GsiListener::FindCs2CfgDir();
+    QString err;
+    if(dir.isEmpty())
+    {
+        QMessageBox::warning(
+            this,
+            QStringLiteral("CS2 GSI"),
+            QStringLiteral("Could not find CS2's cfg folder. Install CS2 via Steam, or copy "
+                           "gamestate_integration_openrgb.cfg into "
+                           "…/Counter-Strike Global Offensive/game/csgo/cfg manually."));
+        return;
+    }
+    if(!Cs2GsiListener::InstallCfg(dir, port, &err))
+    {
+        QMessageBox::warning(this, QStringLiteral("CS2 GSI"), err);
+        return;
+    }
+    QMessageBox::information(
+        this,
+        QStringLiteral("CS2 GSI"),
+        QStringLiteral("Installed into:\n%1\n\nRestart CS2 if it was already running. "
+                       "Keep Game wrapper capture on — the plugin listens on 127.0.0.1:%2.")
+            .arg(QDir(dir).filePath(QString::fromLatin1(Cs2GsiListener::kCfgFileName)))
+            .arg(port));
+    RefreshCs2GsiStatus();
+}
+
+void GameWrapperCaptureEffect3D::UninstallCs2GsiCfg()
+{
+    QString dir = Cs2GsiListener::FindCs2CfgDir();
+    QString err;
+    if(dir.isEmpty())
+    {
+        QMessageBox::information(this, QStringLiteral("CS2 GSI"),
+                                 QStringLiteral("CS2 cfg folder not found — nothing to remove."));
+        return;
+    }
+    if(!Cs2GsiListener::UninstallCfg(dir, &err))
+    {
+        QMessageBox::warning(this, QStringLiteral("CS2 GSI"), err);
+        return;
+    }
+    QMessageBox::information(this, QStringLiteral("CS2 GSI"),
+                             QStringLiteral("Removed OpenRGB GSI cfg from:\n%1").arg(dir));
+}
+
+void GameWrapperCaptureEffect3D::ApplySemanticWashCopy(GameWrapperCapture::FeedMode mode)
+{
+    const GameWrapperCapture::FeedMode key =
+        GameWrapperCapture::IsSemanticWashMode(mode) ? mode : GameWrapperCapture::FeedMode::LightFx;
+    const GameWrapperCapture::SemanticWashCopy& copy = GameWrapperCapture::SemanticWashCopyFor(key);
+    if(wash_live_card_)
+    {
+        wash_live_card_->setTitle(QString::fromUtf8(copy.channel_title));
+        wash_live_card_->setSubtitle(QString::fromUtf8(copy.live_subtitle));
+    }
+    if(wash_swatch_)
+        wash_swatch_->setToolTip(QString::fromUtf8(copy.swatch_tip));
+    if(wash_status_ && !GameWrapperCapture::IsSemanticWashMode(mode))
+    {
+        wash_status_->setText(QString::fromUtf8(copy.waiting));
+        wash_status_->setToolTip(QString::fromUtf8(copy.waiting_tip));
+    }
 }
 
 
@@ -1193,10 +1346,13 @@ void GameWrapperCaptureEffect3D::PlaceMapControlsOn(QWidget* page)
         if(QVBoxLayout* old_l = qobject_cast<QVBoxLayout*>(old->layout()))
             old_l->removeWidget(map_controls_);
     }
-    while(page_l->count() > 1)
+    /* Drop trailing stretches only — keep vendor widgets (e.g. wash live card). */
+    while(page_l->count() > 0)
     {
-        QLayoutItem* item = page_l->takeAt(1);
-        delete item;
+        QLayoutItem* tail = page_l->itemAt(page_l->count() - 1);
+        if(!tail || !tail->spacerItem())
+            break;
+        delete page_l->takeAt(page_l->count() - 1);
     }
     page_l->addWidget(map_controls_, 1);
 }
@@ -1209,8 +1365,8 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
     const bool ambx = mode == GameWrapperCapture::FeedMode::Ambx;
     const bool logi = mode == GameWrapperCapture::FeedMode::Logitech;
     const bool razer = mode == GameWrapperCapture::FeedMode::Razer;
-    const bool lfx = mode == GameWrapperCapture::FeedMode::LightFx;
-    const bool peripheral = logi || razer;
+    const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
+    const bool mapped = logi || razer || semantic;
 
     if(mode_stack_)
     {
@@ -1227,30 +1383,67 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
             PlaceMapControlsOn(razer_page_);
             page = 3;
         }
-        else if(lfx)
+        else if(semantic)
+        {
+            PlaceMapControlsOn(wash_page_);
             page = 4;
+        }
         mode_stack_->setCurrentIndex(page);
     }
 
-    if(template_btn_)
-        template_btn_->setVisible(peripheral);
+    ApplySemanticWashCopy(mode);
 
-    if(status_label_)
+    if(template_btn_)
+        template_btn_->setVisible(mapped);
+
+    /* LightFX / iCUE / GameSense: only Keyboard slot is the Wash/Cue/Event channel. */
+    const size_t kb_ch = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
+    const GameWrapperCapture::SemanticWashCopy& wash_copy =
+        GameWrapperCapture::SemanticWashCopyFor(semantic ? mode : GameWrapperCapture::FeedMode::LightFx);
+    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    {
+        ChannelRow& ch = channel_rows_[i];
+        if(!ch.row)
+            continue;
+        const bool show = !semantic || i == kb_ch;
+        ch.row->setVisible(show);
+        if(semantic && i == kb_ch)
+        {
+            ch.row->setTitle(QString::fromUtf8(wash_copy.channel_title));
+            ch.row->setSubtitle(QString::fromUtf8(wash_copy.channel_subtitle));
+            if(ch.enable)
+            {
+                ch.enable->setAccessibleName(QString::fromUtf8(wash_copy.enable_a11y));
+                ch.enable->setToolTip(QString::fromUtf8(wash_copy.enable_tip));
+            }
+        }
+        else if(!semantic && i == kb_ch)
+        {
+            ch.row->setTitle(QString::fromUtf8(
+                GameLightingFormat::DeviceName(GameLightingFormat::DeviceId::Keyboard)));
+            if(ch.enable)
+            {
+                ch.enable->setAccessibleName(QStringLiteral("Enable game Keyboard channel"));
+                ch.enable->setToolTip(QStringLiteral("Include this game channel from the feed."));
+            }
+        }
+    }
+
+    if(status_card_)
     {
         if(ambx)
-            status_label_->setToolTip(
-                QStringLiteral("amBX: room LEDs follow compass from your seat. Pin or dim under amBX devices."));
-        else if(lfx)
-            status_label_->setToolTip(
-                QStringLiteral("LightFX: front-plane wash on the room radar (no channel map)."));
+            status_card_->setModeHint(
+                QStringLiteral("amBX: room LEDs follow compass from your seat. Pin or dim under Lights."));
+        else if(semantic)
+            status_card_->setModeHint(QString::fromUtf8(wash_copy.mode_hint));
         else if(logi)
-            status_label_->setToolTip(
+            status_card_->setModeHint(
                 QStringLiteral("Logitech: each channel shows live look and assigned controllers."));
         else if(razer)
-            status_label_->setToolTip(
+            status_card_->setModeHint(
                 QStringLiteral("Razer Chroma: each channel shows live look and assigned controllers."));
         else
-            status_label_->setToolTip(
+            status_card_->setModeHint(
                 QStringLiteral("Start a wrapped game — only that wrapper’s panel appears."));
     }
 
@@ -1271,9 +1464,11 @@ void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
         return;
     }
     template_menu_->clear();
-    if(last_feed_mode_ != GameWrapperCapture::FeedMode::Logitech &&
-       last_feed_mode_ != GameWrapperCapture::FeedMode::Razer &&
-       last_feed_mode_ != GameWrapperCapture::FeedMode::Hub)
+    const bool logi = last_feed_mode_ == GameWrapperCapture::FeedMode::Logitech;
+    const bool razer = last_feed_mode_ == GameWrapperCapture::FeedMode::Razer;
+    const bool semantic = GameWrapperCapture::IsSemanticWashMode(last_feed_mode_);
+    const bool hub = last_feed_mode_ == GameWrapperCapture::FeedMode::Hub;
+    if(!logi && !razer && !semantic && !hub)
     {
         return;
     }
@@ -1282,28 +1477,40 @@ void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
         RefreshMapRowWidgets();
         emit ParametersChanged();
     };
-    template_menu_->addAction(QStringLiteral("Identity (match placed by type)"), this, [this, refresh]() {
-        GameWrapperCapture::ApplyPresetDefault(capture_settings_);
-        refresh();
-    });
-    if(last_feed_mode_ == GameWrapperCapture::FeedMode::Hub)
+    if(!semantic)
+    {
+        template_menu_->addAction(QStringLiteral("Identity (KB / Mouse / Headset)"), this, [this, refresh]() {
+            GameWrapperCapture::ApplyPresetDefault(capture_settings_);
+            refresh();
+        });
+    }
+    if(hub)
     {
         return;
     }
-    template_menu_->addAction(QStringLiteral("Keyboard → whole room"), this, [this, refresh]() {
+    const QString kb_room =
+        semantic ? QString::fromUtf8(
+                       GameWrapperCapture::SemanticWashCopyFor(last_feed_mode_).template_whole_room)
+                 : QStringLiteral("Keyboard → whole room");
+    template_menu_->addAction(kb_room, this, [this, refresh]() {
         GameWrapperCapture::ApplyPresetKeyboardWholeRoom(capture_settings_);
         refresh();
     });
-    template_menu_->addAction(QStringLiteral("All channels → whole room"), this, [this, refresh]() {
-        GameWrapperCapture::ApplyPresetAllWholeRoom(capture_settings_);
-        refresh();
-    });
+    if(!semantic)
+    {
+        template_menu_->addAction(QStringLiteral("All channels → whole room"), this, [this, refresh]() {
+            GameWrapperCapture::ApplyPresetAllWholeRoom(capture_settings_);
+            refresh();
+        });
+    }
 }
 
 
 void GameWrapperCaptureEffect3D::RefreshStatusLabel()
 {
-    if(!status_label_)
+    RefreshCs2GsiStatus();
+
+    if(!status_card_)
     {
         return;
     }
@@ -1387,22 +1594,30 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         if(feed_mode == GameWrapperCapture::FeedMode::Hub && leaving_game)
         {
             last_feed_rgb_.clear();
-            if(lightfx_grid_)
-                lightfx_grid_->clear();
-            if(ambx_cube_grid_)
-                ambx_cube_grid_->clear();
-            if(ambx_compass_)
+            if(wash_swatch_)
+                wash_swatch_->clear();
+            if(wash_live_card_)
+                wash_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
+            ApplySemanticWashCopy(GameWrapperCapture::FeedMode::Hub);
             {
                 GameLightingBridge::DeviceSample empty;
-                ambx_compass_->setFromCube(empty);
+                for(int band = 0; band < 3; ++band)
+                {
+                    if(ambx_compass_[band])
+                        ambx_compass_[band]->setFromCube(empty, band);
+                }
             }
+            if(ambx_live_card_)
+                ambx_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
+            if(ambx_status_)
+                ambx_status_->setText(QStringLiteral("Waiting for an amBX game"));
             emit ParametersChanged(); /* blank room LEDs on clean exit → idle */
         }
     }
 
     const bool ambx_live = feed_mode == GameWrapperCapture::FeedMode::Ambx;
-    const bool lfx_live = feed_mode == GameWrapperCapture::FeedMode::LightFx;
-    const bool cube_live = ambx_live || lfx_live;
+    const bool semantic_live = GameWrapperCapture::IsSemanticWashMode(feed_mode);
+    const bool cube_live = ambx_live; /* 9×3 seat radar — amBX only */
     if(ambx_live)
     {
         RefreshAmbxSetupStatus();
@@ -1410,52 +1625,58 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     }
 
     {
-        const char* vendor = GameWrapperCapture::VendorSystemLabel(mode_source);
-        const QString mode_label = (vendor && vendor[0]) ? QString::fromUtf8(vendor)
-                                                         : QStringLiteral("idle");
+        const char* vendor_c = GameWrapperCapture::VendorSystemLabel(mode_source);
+        const QString vendor = (vendor_c && vendor_c[0]) ? QString::fromUtf8(vendor_c) : QString();
         const QString feed = !session_active && !pending_other ? QStringLiteral("idle")
                              : feed_live                       ? QStringLiteral("live")
                              : session_active                  ? QStringLiteral("hold")
                                                                : QStringLiteral("start");
-        const QString status = QStringLiteral("SDK :6742 | %1 | %2 | %3 | %4 ok / %5 err")
-                                   .arg(feed)
-                                   .arg(mode_label)
-                                   .arg(game)
-                                   .arg(valid)
-                                   .arg(err);
-        if(status_label_->text() != status)
-            status_label_->setText(status);
+        const QString exe = GameArtLookup::ExeFromSource(
+            QString::fromUtf8(mode_source.c_str(), (int)mode_source.size()));
+        QString game_name = exe;
+        if(!exe.isEmpty())
+        {
+            const GameArtLookup::GameInfo& info = GameArtLookup::Lookup(exe);
+            if(!info.name.isEmpty())
+                game_name = info.name;
+        }
+        else if(game != QLatin1String("—"))
+        {
+            game_name = game;
+        }
+        status_card_->setState(feed, vendor, game_name, valid, err);
     }
 
     const GameLightingBridge::DeviceSample& kb_sample =
         snap.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
-    if(ambx_compass_)
     {
-        if(ambx_live)
-            ambx_compass_->setFromCube(kb_sample);
-        else
+        GameLightingBridge::DeviceSample empty;
+        for(int band = 0; band < 3; ++band)
         {
-            GameLightingBridge::DeviceSample empty;
-            ambx_compass_->setFromCube(empty);
+            if(!ambx_compass_[band])
+                continue;
+            if(ambx_live)
+                ambx_compass_[band]->setFromCube(kb_sample, band);
+            else
+                ambx_compass_[band]->setFromCube(empty, band);
         }
     }
-    if(ambx_cube_grid_)
+    if(ambx_live_card_)
     {
-        if(ambx_live)
-            ambx_cube_grid_->setFromSample(kb_sample);
-        else
-            ambx_cube_grid_->clear();
+        ambx_live_card_->setStatus(ambx_live ? QStringLiteral("Live") : QStringLiteral("Idle"),
+                                   ambx_live ? PluginTheme::Status::Active : PluginTheme::Status::Off);
     }
-    if(lightfx_grid_)
+    if(wash_swatch_)
     {
-        if(lfx_live)
-            lightfx_grid_->setFromSample(kb_sample);
+        if(semantic_live)
+            wash_swatch_->setFromSample(kb_sample);
         else
-            lightfx_grid_->clear();
+            wash_swatch_->clear();
     }
     /* Live cube: push room when the 9×3 changes; blank room when the cube goes inactive. */
     const bool cube_has_grid =
         cube_live && kb_sample.active && kb_sample.has_grid && kb_sample.grid_rgb.size() >= 27u * 3u;
+    const bool semantic_has_colour = semantic_live && kb_sample.active;
     if(cube_has_grid)
     {
         const std::size_t nbytes = 27u * 3u;
@@ -1466,71 +1687,156 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             emit ParametersChanged();
         }
     }
+    else if(semantic_has_colour)
+    {
+        const std::uint8_t rgb[3] = {
+            (std::uint8_t)std::lround(std::clamp(kb_sample.r, 0.f, 1.f) * 255.f),
+            (std::uint8_t)std::lround(std::clamp(kb_sample.g, 0.f, 1.f) * 255.f),
+            (std::uint8_t)std::lround(std::clamp(kb_sample.b, 0.f, 1.f) * 255.f)};
+        if(kb_sample.has_grid && kb_sample.grid_rgb.size() >= 3u)
+        {
+            if(last_feed_rgb_.size() != kb_sample.grid_rgb.size()
+               || std::memcmp(last_feed_rgb_.data(), kb_sample.grid_rgb.data(),
+                              kb_sample.grid_rgb.size()) != 0)
+            {
+                last_feed_rgb_.assign(kb_sample.grid_rgb.begin(), kb_sample.grid_rgb.end());
+                emit ParametersChanged();
+            }
+        }
+        else if(last_feed_rgb_.size() != 3u || last_feed_rgb_[0] != rgb[0] || last_feed_rgb_[1] != rgb[1]
+                || last_feed_rgb_[2] != rgb[2])
+        {
+            last_feed_rgb_.assign(rgb, rgb + 3);
+            emit ParametersChanged();
+        }
+    }
     else if(!last_feed_rgb_.empty())
     {
         last_feed_rgb_.clear();
         emit ParametersChanged();
     }
-    if(ambx_live && ambx_status_)
+    if(ambx_status_)
     {
-        const ChannelLook look = AnalyzeChannel(kb_sample);
-        QString line = kb_sample.active
-                           ? QStringLiteral("amBX cube 9×3 %1 → room radar").arg(look.label)
-                           : QStringLiteral("amBX cube idle");
-        if(snap.has_ambx_aux)
+        if(ambx_live)
         {
-            float fmax = 0.f, rmax = 0.f;
-            std::uint8_t wave = 0;
-            for(int i = 0; i < 9; ++i)
+            const ChannelLook look = AnalyzeChannel(kb_sample);
+            QString line = kb_sample.active
+                               ? QStringLiteral("Top/Mid/Bottom %1 → room").arg(look.label)
+                               : QStringLiteral("Cube idle");
+            if(snap.has_ambx_aux)
             {
-                fmax = std::max(fmax, snap.ambx_fan[(size_t)i]);
-                if(snap.ambx_rumble[(size_t)i] >= rmax)
+                float fmax = 0.f, rmax = 0.f;
+                std::uint8_t wave = 0;
+                for(int i = 0; i < 9; ++i)
                 {
-                    rmax = snap.ambx_rumble[(size_t)i];
-                    if(snap.has_ambx_waveforms)
-                        wave = snap.ambx_rumble_wave[(size_t)i];
+                    fmax = std::max(fmax, snap.ambx_fan[(size_t)i]);
+                    if(snap.ambx_rumble[(size_t)i] >= rmax)
+                    {
+                        rmax = snap.ambx_rumble[(size_t)i];
+                        if(snap.has_ambx_waveforms)
+                            wave = snap.ambx_rumble_wave[(size_t)i];
+                    }
+                }
+                line += QStringLiteral(" · fan %.0f%% · rumble %.0f%%").arg(fmax * 100.f).arg(rmax * 100.f);
+                if(snap.has_ambx_waveforms && wave != 0)
+                {
+                    const char* wn = "";
+                    switch(wave)
+                    {
+                        case 1: wn = "hit"; break;
+                        case 2: wn = "thud"; break;
+                        case 3: wn = "explosion"; break;
+                        case 4: wn = "shot"; break;
+                        case 5: wn = "road"; break;
+                        case 6: wn = "soft"; break;
+                        case 7: wn = "hard"; break;
+                        default: wn = "other"; break;
+                    }
+                    line += QStringLiteral(" (%1)").arg(QLatin1String(wn));
                 }
             }
-            line += QStringLiteral(" | fan %.0f%% rumble %.0f%%").arg(fmax * 100.f).arg(rmax * 100.f);
-            if(snap.has_ambx_waveforms && wave != 0)
+            if(ambx_status_->text() != line)
             {
-                const char* wn = "";
-                switch(wave)
-                {
-                    case 1: wn = "hit"; break;
-                    case 2: wn = "thud"; break;
-                    case 3: wn = "explosion"; break;
-                    case 4: wn = "shot"; break;
-                    case 5: wn = "road"; break;
-                    case 6: wn = "soft"; break;
-                    case 7: wn = "hard"; break;
-                    default: wn = "other"; break;
-                }
-                line += QStringLiteral(" (%1)").arg(QLatin1String(wn));
+                ambx_status_->setText(line);
+                ambx_status_->setToolTip(line);
             }
         }
-        if(ambx_status_->text() != line)
+        else if(ambx_status_->text() != QStringLiteral("Waiting for an amBX game"))
         {
-            ambx_status_->setText(line);
-            ambx_status_->setToolTip(line);
+            ambx_status_->setText(QStringLiteral("Waiting for an amBX game"));
+            ambx_status_->setToolTip(QStringLiteral("Live amBX cube → room radar from your seat."));
         }
     }
 
-    if(lfx_live && lightfx_status_)
+    const GameWrapperCapture::SemanticWashCopy& wash_copy =
+        GameWrapperCapture::SemanticWashCopyFor(
+            semantic_live ? feed_mode : GameWrapperCapture::FeedMode::LightFx);
+    if(wash_live_card_)
     {
-        const ChannelLook look = AnalyzeChannel(kb_sample);
-        const QString line = kb_sample.active
-                                 ? QStringLiteral("LightFX wash %1 → room radar").arg(look.label)
-                                 : QStringLiteral("LightFX wash idle");
-        if(lightfx_status_->text() != line)
+        wash_live_card_->setStatus(semantic_live ? QStringLiteral("Live") : QStringLiteral("Idle"),
+                                   semantic_live ? PluginTheme::Status::Active
+                                                 : PluginTheme::Status::Off);
+    }
+    if(wash_status_)
+    {
+        if(semantic_live)
         {
-            lightfx_status_->setText(line);
-            lightfx_status_->setToolTip(line);
+            const ChannelLook look = AnalyzeChannel(kb_sample);
+            const GameWrapperCapture::DeviceMapping& cue_map =
+                capture_settings_.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
+            const QString dest = cue_map.HasAnyDestination()
+                                     ? QStringLiteral("mapped")
+                                     : QStringLiteral("no destinations");
+            const QString kind = QString::fromUtf8(wash_copy.channel_title);
+            QString line;
+            QString tip = QStringLiteral("Assign controllers or room bands on the %1 card (or Template).")
+                              .arg(kind);
+            if(feed_mode == GameWrapperCapture::FeedMode::Icue && snap.semantic_cue.present)
+            {
+                const auto& cue = snap.semantic_cue;
+                const QString winner = cue.winner.empty()
+                                           ? QStringLiteral("(none)")
+                                           : QString::fromUtf8(cue.winner.c_str(), (int)cue.winner.size());
+                const char* kind_s = "none";
+                if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::State))
+                    kind_s = "state";
+                else if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::Event))
+                    kind_s = "event";
+                line = QStringLiteral("%1 %2 · %3 p%4 · %5 · %6")
+                           .arg(kind, winner, QLatin1String(kind_s))
+                           .arg(cue.winner_priority)
+                           .arg(look.label, dest);
+                if(!cue.game.empty())
+                    tip = QStringLiteral("CgSDK game=%1 · %2 active · map Cue destinations below.")
+                              .arg(QString::fromUtf8(cue.game.c_str(), (int)cue.game.size()))
+                              .arg(cue.actives.size());
+                else
+                    tip = QStringLiteral("%1 active cues · map Cue destinations below.").arg(cue.actives.size());
+            }
+            else
+            {
+                line = kb_sample.active ? QStringLiteral("%1 %2 · %3").arg(kind, look.label, dest)
+                                        : QStringLiteral("%1 idle").arg(kind);
+            }
+            if(wash_status_->text() != line)
+            {
+                wash_status_->setText(line);
+                wash_status_->setToolTip(tip);
+            }
+        }
+        else
+        {
+            const QString waiting = QString::fromUtf8(wash_copy.waiting);
+            if(wash_status_->text() != waiting)
+            {
+                wash_status_->setText(waiting);
+                wash_status_->setToolTip(QString::fromUtf8(wash_copy.waiting_tip));
+            }
         }
     }
 
-    /* Channel rows only matter on Logitech/Razer pages (map_controls_). */
-    if(ambx_live || lfx_live)
+    /* Channel rows: Logi/Razer all slots; wash modes Keyboard only. */
+    if(ambx_live)
         return;
 
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
@@ -1538,19 +1844,27 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         ChannelRow& ch = channel_rows_[i];
         if(!ch.text || !ch.swatch)
             continue;
+        if(semantic_live && i != static_cast<std::uint8_t>(GameLightingFormat::DeviceId::Keyboard))
+            continue;
 
         const GameLightingFormat::DeviceId id = static_cast<GameLightingFormat::DeviceId>(i);
-        const QString name = QString::fromUtf8(GameLightingFormat::DeviceName(id));
         const GameWrapperCapture::DeviceMapping& map = capture_settings_.devices[i];
-        const GameLightingBridge::DeviceSample& sample = snap.devices[i];
+        const GameLightingBridge::DeviceSample& sample =
+            semantic_live ? kb_sample : snap.devices[i];
         ChannelLook look = AnalyzeChannel(sample);
 
         if(ch.row)
+        {
             ch.row->setEnabled(true);
+            if(semantic_live && id == GameLightingFormat::DeviceId::Keyboard)
+                ch.row->setTitle(QString::fromUtf8(wash_copy.channel_title));
+            ch.row->setStatus(sample.active ? QStringLiteral("Live") : QStringLiteral("Idle"),
+                             sample.active ? PluginTheme::Status::Active : PluginTheme::Status::Off);
+        }
         if(ch.enable)
         {
             QSignalBlocker block(ch.enable);
-            ch.enable->setText(sample.active ? name : QStringLiteral("%1 (idle)").arg(name));
+            ch.enable->setText(QStringLiteral("On"));
         }
 
         const int cells = sample.has_grid ? (int)sample.grid_rows * (int)sample.grid_cols : 0;
@@ -1573,6 +1887,10 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         else
             grid = QStringLiteral("—");
 
+        const QString name =
+            (semantic_live && id == GameLightingFormat::DeviceId::Keyboard)
+                ? QString::fromUtf8(wash_copy.channel_title)
+                : QString::fromUtf8(GameLightingFormat::DeviceName(id));
         const QString line = sample.active
                                  ? QStringLiteral("%1 %2").arg(grid, look.label)
                                  : QStringLiteral("idle");
@@ -1580,6 +1898,8 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         {
             ch.last_line = line;
             ch.text->setText(line);
+            if(ch.row)
+                ch.row->setSubtitle(TargetsSummary(map));
             ch.text->setToolTip(
                 QStringLiteral("%1 %2 → %3\nlit %4  var %5")
                     .arg(name, line, TargetsSummary(map))

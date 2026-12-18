@@ -20,14 +20,26 @@
 #include <QWidget>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 class ChromaGridPreview;
 class ChannelColorSwatch;
 class AmbxCompassPreview;
+class Cs2GsiListener;
 class GameWrapperBanner;
-class EffectCollapsibleSection;
+class GameWrapperStatusCard;
+class PluginCard;
+class PluginCardSection;
+class PluginStatusChip;
+class QPushButton;
+
+namespace Ui {
+class GameWrapperCapturePanel;
+class GameWrapperMapControls;
+class GameWrapperAmbxBridgeCard;
+}
 
 class GameWrapperCaptureEffect3D : public SpatialEffect3D
 {
@@ -35,6 +47,7 @@ class GameWrapperCaptureEffect3D : public SpatialEffect3D
 
 public:
     explicit GameWrapperCaptureEffect3D(QWidget* parent = nullptr);
+    ~GameWrapperCaptureEffect3D() override;
 
     EFFECT_REGISTERER_3D_GAME("GameWrapperCapture",
                               "Game wrapper capture",
@@ -54,10 +67,10 @@ public:
     bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const override;
 
 private:
-    /** One Logi/Razer channel: enable + live look + destinations. */
+    /** One Logi/Razer channel: PluginCard with enable + live look + destinations. */
     struct ChannelRow
     {
-        QWidget* row = nullptr;
+        PluginCard* row = nullptr;
         QCheckBox* enable = nullptr;
         ChannelColorSwatch* swatch = nullptr;
         QLabel* text = nullptr;
@@ -68,10 +81,15 @@ private:
     };
 
     void RefreshStatusLabel();
-    void BuildChannelRows(QWidget* root, QVBoxLayout* body);
-    void EnsureAmbxLane(QWidget* root, QVBoxLayout* body);
-    void EnsureAmbxSetup(QWidget* root, QVBoxLayout* body);
-    void EnsureLightFxLane(QWidget* root, QVBoxLayout* body);
+    void BuildChannelRows(QWidget* channels_host, QVBoxLayout* body);
+    void MountAmbxLane(QWidget* host);
+    void MountAmbxSetup(QWidget* host);
+    void MountSemanticWashLane(QWidget* host);
+    void ApplySemanticWashCopy(GameWrapperCapture::FeedMode mode);
+    void MountCs2GsiCard(QWidget* host);
+    void RefreshCs2GsiStatus();
+    void InstallCs2GsiCfg();
+    void UninstallCs2GsiCfg();
     void RefreshAmbxSetupStatus();
     void ApplyFeedMode(GameWrapperCapture::FeedMode mode);
     void PlaceMapControlsOn(QWidget* page);
@@ -83,33 +101,46 @@ private:
     void RebuildAmbxPinRows();
 
     GameWrapperCapture::Settings capture_settings_;
+    std::unique_ptr<Ui::GameWrapperCapturePanel> panel_ui_;
+    std::unique_ptr<Ui::GameWrapperMapControls> map_ui_;
+    std::unique_ptr<Ui::GameWrapperAmbxBridgeCard> ambx_bridge_ui_;
     GameWrapperBanner* banner_ = nullptr;
     std::string banner_last_source_;
     QStackedWidget* mode_stack_ = nullptr;
     QWidget* logitech_page_ = nullptr;
     QWidget* razer_page_ = nullptr;
-    QWidget* lightfx_page_ = nullptr;
-    /** Channels + profile — reparented onto the active Logitech/Razer page only. */
+    /** Shared LightFX / iCUE / GameSense page (destination map). */
+    QWidget* wash_page_ = nullptr;
+    /** Channels + profile — reparented onto the active Logi/Razer/wash page. */
     QWidget* map_controls_ = nullptr;
     QCheckBox* max_blend_check_ = nullptr;
     QWidget* ambx_pins_host_ = nullptr;
     QVBoxLayout* ambx_pins_layout_ = nullptr;
     QString ambx_pins_sig_;
-    QLabel* status_label_ = nullptr;
+    GameWrapperStatusCard* status_card_ = nullptr;
     QLabel* active_game_label_ = nullptr;
     QComboBox* profile_games_combo_ = nullptr;
     QTimer* status_timer_ = nullptr;
     QToolButton* template_btn_ = nullptr;
     QMenu* template_menu_ = nullptr;
-    QWidget* ambx_setup_ = nullptr;
-    QLabel* ambx_setup_status_ = nullptr;
-    QWidget* ambx_lane_ = nullptr;
+    PluginCard* ambx_live_card_ = nullptr;
     QLabel* ambx_status_ = nullptr;
-    AmbxCompassPreview* ambx_compass_ = nullptr;
-    ChromaGridPreview* ambx_cube_grid_ = nullptr;
-    QWidget* lightfx_lane_ = nullptr;
-    QLabel* lightfx_status_ = nullptr;
-    ChromaGridPreview* lightfx_grid_ = nullptr;
+    /** Top / Mid / Bottom of the amBX 9×3 cube — one radar each. */
+    AmbxCompassPreview* ambx_compass_[3] = {};
+    PluginCardSection* ambx_lights_section_ = nullptr;
+    PluginCard* ambx_bridge_card_ = nullptr;
+    QWidget* ambx_setup_detail_ = nullptr;
+    PluginStatusChip* ambx_chip_com_ = nullptr;
+    PluginStatusChip* ambx_chip_soft_ = nullptr;
+    PluginStatusChip* ambx_chip_watch_ = nullptr;
+    PluginCard* wash_live_card_ = nullptr;
+    QLabel* wash_status_ = nullptr;
+    ChromaGridPreview* wash_swatch_ = nullptr;
+    Cs2GsiListener* cs2_gsi_ = nullptr;
+    PluginCard* cs2_gsi_card_ = nullptr;
+    QLabel* cs2_gsi_status_ = nullptr;
+    QPushButton* cs2_install_btn_ = nullptr;
+    QPushButton* cs2_uninstall_btn_ = nullptr;
     std::array<ChannelRow, GameLightingFormat::kDeviceCount> channel_rows_{};
     GameWrapperCapture::FeedMode last_feed_mode_ = GameWrapperCapture::FeedMode::Hub;
     bool feed_mode_ready_ = false;

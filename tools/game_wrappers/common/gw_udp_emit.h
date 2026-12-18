@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //
-// Build GW01 DeviceGrid / AmbxAux and push via OpenRGB SDK :6742 (pkt 12).
+// Build GW01 DeviceGrid / AmbxAux / SemanticCue and push via OpenRGB SDK :6742 (pkt 12).
 // Namespace name is historical; there is no UDP path.
 #pragma once
 
@@ -20,6 +20,21 @@ enum class DeviceId : std::uint8_t
     Count = 6,
 };
 
+/** Matches GameLightingFormat::SemanticCueKind. */
+enum class CueKind : std::uint8_t
+{
+    None = 0,
+    State = 1,
+    Event = 2,
+};
+
+struct SemanticCueActive
+{
+    const char* name = nullptr; /**< truncated to 39 chars on wire */
+    CueKind kind = CueKind::None;
+    std::uint8_t priority = 0;
+};
+
 void SetDeviceColorRef(DeviceId id, std::uint32_t color, const char* source);
 
 /** Full COLORREF grid (row-major) as GW01 DeviceGrid. */
@@ -35,6 +50,20 @@ void EmitAmbxAux(const float* fan9,
                  const float* speed9,
                  const char* source,
                  const std::uint8_t* wave9 = nullptr);
+
+/**
+ * SemanticCue=4: named winner + active set (+ optional wash COLORREF as RGB hint).
+ * Pushes immediately (same async SDK path as FlushDevices). actives may be null when count=0.
+ */
+void EmitSemanticCue(const char* source,
+                     const char* game,
+                     const char* winner,
+                     CueKind winner_kind,
+                     std::uint8_t winner_priority,
+                     std::uint32_t wash_colorref,
+                     bool has_wash,
+                     const SemanticCueActive* actives,
+                     std::uint8_t active_count);
 
 void FlushDevices(const char* source);
 void ClearDevices();

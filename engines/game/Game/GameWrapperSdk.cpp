@@ -95,6 +95,65 @@ void AppendAmbxAux(std::vector<unsigned char>& out, const GameLightingBridge::Li
         std::memcpy(out.data() + off + sizeof(hdr) + 27, snap.ambx_rumble_wave.data(), 9);
 }
 
+void AppendSemanticCue(std::vector<unsigned char>& out, const GameLightingBridge::LightingSnapshot& snap)
+{
+    if(!snap.semantic_cue.present)
+        return;
+
+    const auto& cue = snap.semantic_cue;
+    const std::uint8_t count =
+        cue.actives.size() > GameLightingFormat::kMaxSemanticCueActives
+            ? GameLightingFormat::kMaxSemanticCueActives
+            : static_cast<std::uint8_t>(cue.actives.size());
+
+    GameLightingFormat::SemanticCueHeader hdr{};
+    std::memcpy(hdr.magic, GameLightingFormat::kMagic, 4);
+    hdr.sequence = snap.sequence;
+    hdr.timestamp_ms = snap.timestamp_ms;
+    hdr.frame_type = static_cast<std::uint8_t>(GameLightingFormat::FrameType::SemanticCue);
+    std::memset(hdr.source, 0, sizeof(hdr.source));
+    if(!snap.source.empty())
+    {
+        const std::size_t n = snap.source.size() < sizeof(hdr.source) ? snap.source.size() : sizeof(hdr.source) - 1;
+        std::memcpy(hdr.source, snap.source.data(), n);
+    }
+    hdr.winner_kind = cue.winner_kind;
+    hdr.winner_priority = cue.winner_priority;
+    hdr.active_count = count;
+    hdr.flags = cue.has_wash ? GameLightingFormat::kSemanticCueFlagHasWash : 0;
+    if(!cue.game.empty())
+    {
+        const std::size_t n = cue.game.size() < sizeof(hdr.game) ? cue.game.size() : sizeof(hdr.game) - 1;
+        std::memcpy(hdr.game, cue.game.data(), n);
+    }
+    if(!cue.winner.empty())
+    {
+        const std::size_t n = cue.winner.size() < sizeof(hdr.winner) ? cue.winner.size() : sizeof(hdr.winner) - 1;
+        std::memcpy(hdr.winner, cue.winner.data(), n);
+    }
+    hdr.wash_r = cue.wash_r;
+    hdr.wash_g = cue.wash_g;
+    hdr.wash_b = cue.wash_b;
+
+    const std::size_t body = (std::size_t)count * sizeof(GameLightingFormat::SemanticCueActiveEntry);
+    const std::size_t off = out.size();
+    out.resize(off + sizeof(hdr) + body);
+    std::memcpy(out.data() + off, &hdr, sizeof(hdr));
+    auto* entries = reinterpret_cast<GameLightingFormat::SemanticCueActiveEntry*>(out.data() + off + sizeof(hdr));
+    std::memset(entries, 0, body);
+    for(std::uint8_t i = 0; i < count; ++i)
+    {
+        const auto& a = cue.actives[(std::size_t)i];
+        if(!a.name.empty())
+        {
+            const std::size_t n = a.name.size() < sizeof(entries[i].name) ? a.name.size() : sizeof(entries[i].name) - 1;
+            std::memcpy(entries[i].name, a.name.data(), n);
+        }
+        entries[i].kind = a.kind;
+        entries[i].priority = a.priority;
+    }
+}
+
 /** Exact byte length of one GW01 datagram at `p`, or 0 if truncated / unknown. */
 std::size_t Gw01FrameByteSize(const unsigned char* p, std::size_t avail)
 {
@@ -126,6 +185,19 @@ std::size_t Gw01FrameByteSize(const unsigned char* p, std::size_t avail)
            GameLightingFormat::IsMagic(reinterpret_cast<const char*>(p + with), avail - with))
             return with;
         return with;
+    }
+
+    if(ft == GameLightingFormat::FrameType::SemanticCue)
+    {
+        if(avail < GameLightingFormat::kSemanticCueHeaderSize)
+            return 0;
+        GameLightingFormat::SemanticCueHeader cue{};
+        std::memcpy(&cue, p, sizeof(cue));
+        if(cue.active_count > GameLightingFormat::kMaxSemanticCueActives)
+            return 0;
+        const std::size_t need = GameLightingFormat::kSemanticCueHeaderSize +
+                                 (std::size_t)cue.active_count * GameLightingFormat::kSemanticCueActiveEntrySize;
+        return (avail >= need) ? need : 0;
     }
 
     if(ft != GameLightingFormat::FrameType::DeviceGrid)
@@ -217,7 +289,7 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
         std::memcpy(hdr.source, snap.source.data(), n);
     }
 
-    if(!snap.has_frame && !snap.has_devices && !snap.has_ambx_aux)
+    if(!snap.has_frame && !snap.has_devices && !snap.has_ambx_aux && !snap.semantic_cue.present)
     {
         hdr.status = GameWrapperSdkProtocol::kSdkGwEmpty;
         hdr.frame_count = 0;
@@ -256,6 +328,12 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
     {
         const std::size_t before = frames.size();
         AppendAmbxAux(frames, snap);
+        if(frames.size() > before)
+            ++count;
+    }
+    {
+        const std::size_t before = frames.size();
+        AppendSemanticCue(frames, snap);
         if(frames.size() > before)
             ++count;
     }

@@ -309,7 +309,7 @@ static void SampleChromaGridRoomMood(const GameLightingBridge::DeviceSample& sam
     out_b = sample.b;
 }
 
-/** UV sample for Logitech/Razer channel grids. Cube feeds use SampleAmbxRadar instead. */
+/** UV sample for Logitech/Razer channel grids. amBX cubes use SampleAmbxRadar only. */
 static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
                               float u01,
                               float v01,
@@ -378,6 +378,16 @@ bool IsLogitechSource(const std::string& source)
     return SourceStartsWithCi(source, "logi:", 5);
 }
 
+bool IsIcueSource(const std::string& source)
+{
+    return SourceStartsWithCi(source, "cg:", 3);
+}
+
+bool IsGameSenseSource(const std::string& source)
+{
+    return SourceStartsWithCi(source, "gs:", 3);
+}
+
 const char* VendorSystemLabel(const std::string& source)
 {
     if(source.empty())
@@ -392,9 +402,17 @@ const char* VendorSystemLabel(const std::string& source)
     {
         return "Logitech Lightsync";
     }
+    if(IsGameSenseSource(source))
+    {
+        return "GameSense";
+    }
     if(IsLightFxSource(source))
     {
         return "LightFX";
+    }
+    if(IsIcueSource(source))
+    {
+        return "iCUE";
     }
     return "Razer Chroma";
 }
@@ -413,11 +431,73 @@ FeedMode DetectFeedMode(const std::string& source)
     {
         return FeedMode::Logitech;
     }
+    if(IsGameSenseSource(source))
+    {
+        return FeedMode::GameSense;
+    }
     if(IsLightFxSource(source))
     {
         return FeedMode::LightFx;
     }
+    if(IsIcueSource(source))
+    {
+        return FeedMode::Icue;
+    }
     return FeedMode::Razer;
+}
+
+bool IsSemanticWashMode(FeedMode mode)
+{
+    return mode == FeedMode::LightFx || mode == FeedMode::Icue || mode == FeedMode::GameSense;
+}
+
+const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
+{
+    static const SemanticWashCopy kLightFx{
+        "Wash",
+        "LightFX wash colour; assign devices under Wash (destination map, not amBX radar)",
+        "Live LightFX sample (map destinations below).",
+        "Waiting for LightFX / iCUE / GameSense",
+        "LightFX, CgSDK cues, or CS2 GSI → Wash/Cue/Event map (not amBX 9×3).",
+        "LightFX: assign Wash destinations (controllers / room bands).",
+        "Wash → whole room",
+        "Enable LightFX wash channel",
+        "Include the LightFX wash colour. Assign controllers or room bands below.",
+        "Wash colour → controllers",
+    };
+    static const SemanticWashCopy kIcue{
+        "Cue",
+        "SemanticCue (type 4) winner → wash; assign devices under Cue (not amBX 9×3)",
+        "Winning cue colour (map destinations below).",
+        "Waiting for LightFX / iCUE / GameSense",
+        "LightFX, CgSDK cues, or CS2 GSI → Wash/Cue/Event map (not amBX 9×3).",
+        "iCUE CgSDK SemanticCue: assign Cue destinations (controllers / room bands).",
+        "Cue → whole room",
+        "Enable iCUE cue channel",
+        "Include the winning CgSDK cue colour. Assign controllers or room bands below.",
+        "Winning state/event → controllers",
+    };
+    static const SemanticWashCopy kGameSense{
+        "Event",
+        "GSI / GameSense event → colour; assign devices under Event",
+        "Winning event colour (map destinations below).",
+        "Waiting for LightFX / iCUE / GameSense",
+        "LightFX, CgSDK cues, or CS2 GSI → Wash/Cue/Event map (not amBX 9×3).",
+        "GameSense: assign Event destinations (controllers / room bands).",
+        "Event → whole room",
+        "Enable GameSense event channel",
+        "Include the GSI event colour. Assign controllers or room bands below.",
+        "Winning state/event → controllers",
+    };
+    if(mode == FeedMode::GameSense)
+    {
+        return kGameSense;
+    }
+    if(mode == FeedMode::Icue)
+    {
+        return kIcue;
+    }
+    return kLightFx;
 }
 
 std::string AmbxPinKey(const ControllerTransform* ctrl)
@@ -464,23 +544,6 @@ bool SpatialTargetApplies(TargetDevice target, float x01, float y01)
     }
 }
 
-static bool IsPeripheralDeviceType(device_type type)
-{
-    switch(type)
-    {
-        case DEVICE_TYPE_KEYBOARD:
-        case DEVICE_TYPE_LAPTOP:
-        case DEVICE_TYPE_MOUSE:
-        case DEVICE_TYPE_MOUSEMAT:
-        case DEVICE_TYPE_HEADSET:
-        case DEVICE_TYPE_HEADSET_STAND:
-        case DEVICE_TYPE_KEYPAD:
-            return true;
-        default:
-            return false;
-    }
-}
-
 bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel)
 {
     switch(channel)
@@ -496,7 +559,23 @@ bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId cha
         case GameLightingFormat::DeviceId::Keypad:
             return type == DEVICE_TYPE_KEYPAD;
         case GameLightingFormat::DeviceId::ChromaLink:
-            return !IsPeripheralDeviceType(type) && type != DEVICE_TYPE_UNKNOWN;
+            /* Razer Chroma Link = 5 virtual LEDs for 3rd-party strips/cases/lights — not "any
+             * non-keyboard" and not whole-room spatial. */
+            return type == DEVICE_TYPE_LEDSTRIP || type == DEVICE_TYPE_CASE ||
+                   type == DEVICE_TYPE_LIGHT || type == DEVICE_TYPE_ACCESSORY;
+        default:
+            return false;
+    }
+}
+
+static bool IsDefaultIdentityChannel(GameLightingFormat::DeviceId channel)
+{
+    switch(channel)
+    {
+        case GameLightingFormat::DeviceId::Keyboard:
+        case GameLightingFormat::DeviceId::Mouse:
+        case GameLightingFormat::DeviceId::Headset:
+            return true;
         default:
             return false;
     }
@@ -504,20 +583,11 @@ bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId cha
 
 static device_type ControllerOpenRgbType(const ControllerTransform* ctrl)
 {
-    if(!ctrl)
+    if(!ctrl || !ctrl->controller)
     {
         return DEVICE_TYPE_UNKNOWN;
     }
-    if(ctrl->controller)
-    {
-        return ctrl->controller->GetDeviceType();
-    }
-    if(ctrl->virtual_controller)
-    {
-        /* Custom mesh — treat as non-peripheral room light for ChromaLink identity. */
-        return DEVICE_TYPE_LEDSTRIP;
-    }
-    return DEVICE_TYPE_UNKNOWN;
+    return ctrl->controller->GetDeviceType();
 }
 
 void BindIdentityControllers(DeviceMapArray& out)
@@ -525,7 +595,8 @@ void BindIdentityControllers(DeviceMapArray& out)
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
         out[i].ClearDestinations();
-        out[i].enabled = true;
+        out[i].enabled =
+            IsDefaultIdentityChannel(static_cast<GameLightingFormat::DeviceId>(i));
     }
 
     SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
@@ -547,7 +618,12 @@ void BindIdentityControllers(DeviceMapArray& out)
         const device_type type = ControllerOpenRgbType(ctrl);
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
         {
-            if(DeviceTypeMatchesChannel(type, static_cast<GameLightingFormat::DeviceId>(i)))
+            const auto channel = static_cast<GameLightingFormat::DeviceId>(i);
+            if(!IsDefaultIdentityChannel(channel))
+            {
+                continue;
+            }
+            if(DeviceTypeMatchesChannel(type, channel))
             {
                 out[i].SetController(key, true);
             }
@@ -591,6 +667,7 @@ void MigrateLegacyTypeTargets(DeviceMapArray& out)
         /* New-format profiles already list controllers — only strip leftover type bits. */
         if(map.controllers.empty())
         {
+            const auto channel = static_cast<GameLightingFormat::DeviceId>(i);
             const bool want_room_lights = map.HasTarget(TargetDevice::RoomLights);
             for(std::size_t ti = 0; ti < list->size(); ++ti)
             {
@@ -601,7 +678,14 @@ void MigrateLegacyTypeTargets(DeviceMapArray& out)
                     continue;
                 }
                 const device_type type = ControllerOpenRgbType(ctrl);
-                bool match = want_room_lights;
+                bool match = false;
+                if(want_room_lights)
+                {
+                    /* Legacy "Room lights" on ChromaLink → strip/case/light types only. */
+                    match = (channel == GameLightingFormat::DeviceId::ChromaLink)
+                                ? DeviceTypeMatchesChannel(type, channel)
+                                : true;
+                }
                 if(!match && map.HasTarget(TargetDevice::Keyboard) &&
                    DeviceTypeMatchesChannel(type, GameLightingFormat::DeviceId::Keyboard))
                 {
@@ -698,21 +782,64 @@ void SyncActiveGameProfile(Settings& settings,
 
 void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::LightingSnapshot& snap)
 {
-    /* Enable only channels the game is actually sending; bind matching placed controllers. */
+    /* Start from KB/Mouse/Headset identity; enable other peripherals only when the game
+     * actually sends them. ChromaLink stays off until the user enables it and assigns
+     * strip/case controllers (it must not fan out to the whole room). */
     BindIdentityControllers(out);
     if(!snap.has_devices)
         return;
 
     bool any_seen = false;
+    SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
+    const std::vector<std::unique_ptr<ControllerTransform>>* list =
+        provider ? provider->controllers() : nullptr;
+
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
+        const auto channel = static_cast<GameLightingFormat::DeviceId>(i);
         const bool seen = snap.devices[i].active;
-        out[i].enabled = seen;
+        any_seen = any_seen || seen;
+
+        if(channel == GameLightingFormat::DeviceId::ChromaLink)
+        {
+            out[i].enabled = false;
+            out[i].ClearDestinations();
+            continue;
+        }
+
+        if(IsDefaultIdentityChannel(channel))
+        {
+            /* Keep identity enable + binds; if the game never uses this slot, leave it on
+             * so a quiet headset still mirrors when the title later paints it. */
+            continue;
+        }
+
         if(!seen)
         {
+            out[i].enabled = false;
             out[i].ClearDestinations();
+            continue;
         }
-        any_seen = any_seen || seen;
+
+        out[i].enabled = true;
+        out[i].ClearDestinations();
+        if(!list)
+        {
+            continue;
+        }
+        for(std::size_t ti = 0; ti < list->size(); ++ti)
+        {
+            const ControllerTransform* ctrl = (*list)[ti].get();
+            const std::string key = AmbxPinKey(ctrl);
+            if(key.empty())
+            {
+                continue;
+            }
+            if(DeviceTypeMatchesChannel(ControllerOpenRgbType(ctrl), channel))
+            {
+                out[i].SetController(key, true);
+            }
+        }
     }
     if(!any_seen)
         BindIdentityControllers(out);
@@ -831,7 +958,8 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
 
     const FeedMode mode = DetectFeedMode(snap.source);
     const bool ambx_mode = mode == FeedMode::Ambx;
-    const bool spatial_cube_mode = ambx_mode || mode == FeedMode::LightFx;
+    /* Seat radar + pins: amBX only. Everyone else uses destination maps (default). */
+    const bool semantic_map_mode = IsSemanticWashMode(mode);
     const bool peripheral_mode = mode == FeedMode::Logitech || mode == FeedMode::Razer;
 
     const size_t kb_i = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
@@ -841,22 +969,43 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                                 kb_map.HasTarget(TargetDevice::WholeRoom) && kb.active && kb.has_grid &&
                                 ((int)kb.grid_rows * (int)kb.grid_cols) > 1;
 
-    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    /* LightFX / iCUE / GameSense: flat Keyboard wash → user destinations (never amBX radar). */
+    if(semantic_map_mode)
     {
-        const GameLightingBridge::DeviceSample& sample = snap.devices[i];
-        if(!sample.active)
+        if(!kb.active || !kb_map.enabled || !kb_map.HasAnyDestination())
         {
-            continue;
+            return (RGBColor)0x00000000;
         }
-
-        if(spatial_cube_mode)
+        const bool hit_controller = !ctrl_key.empty() && kb_map.HasController(ctrl_key);
+        bool hit_spatial = false;
+        for(TargetDevice dest : kb_map.ListedSpatialTargets())
         {
-            if(!IsAmbxCubeGrid(sample))
+            if(SpatialTargetApplies(dest, x01, y01))
+            {
+                hit_spatial = true;
+                break;
+            }
+        }
+        if(!hit_controller && !hit_spatial)
+        {
+            return (RGBColor)0x00000000;
+        }
+        /* Flat wash colour from the Keyboard slot — no UV remix, no compass. */
+        return MakeRgb(kb.r, kb.g, kb.b);
+    }
+
+    /* amBX: 9×3 seat radar (+ optional pins). Nothing else enters this path. */
+    if(ambx_mode)
+    {
+        for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+        {
+            const GameLightingBridge::DeviceSample& sample = snap.devices[i];
+            if(!sample.active || !IsAmbxCubeGrid(sample))
             {
                 continue;
             }
             const AmbxPin* pin = nullptr;
-            if(ambx_mode && ctrl && !settings.ambx_pins.empty())
+            if(ctrl && !settings.ambx_pins.empty())
             {
                 const std::map<std::string, AmbxPin>::const_iterator it =
                     settings.ambx_pins.find(ctrl_key);
@@ -870,7 +1019,8 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                 continue;
             }
             float r, g, b;
-            SampleAmbxRadar(sample, grid_x, grid_y, grid_z, origin_x, origin_z, grid, r, g, b, pin ? pin->zone : -1);
+            SampleAmbxRadar(sample, grid_x, grid_y, grid_z, origin_x, origin_z, grid, r, g, b,
+                            pin ? pin->zone : -1);
             if(pin && pin->brightness < 100)
             {
                 const float k = std::clamp(pin->brightness, 0, 100) / 100.f;
@@ -881,6 +1031,15 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
             const RGBColor c = MakeRgb(r, g, b);
             out = any ? MaxRgb(out, c) : c;
             any = true;
+        }
+        return any ? out : (RGBColor)0x00000000;
+    }
+
+    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    {
+        const GameLightingBridge::DeviceSample& sample = snap.devices[i];
+        if(!sample.active)
+        {
             continue;
         }
 
@@ -889,7 +1048,7 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
             continue;
         }
 
-        /* Cubes belong to radar modes — ignore on Logitech/Razer feeds. */
+        /* amBX cubes never remix through Logi/Razer destination maps. */
         if(IsAmbxCubeGrid(sample))
         {
             continue;

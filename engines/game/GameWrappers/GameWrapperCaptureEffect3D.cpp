@@ -105,19 +105,16 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
 }
 
 
-GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent) : SpatialEffect3D(parent)
-{
-    effect_intensity = 100;
-    effect_sharpness = 100;
-}
+/* Constructor lives in GameWrapperCaptureEffect3D_UI.cpp — unique_ptr<Ui::…> members
+ * need a complete type in any TU that defines ctor/dtor (MSVC incomplete-type check). */
 
 EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
 {
     EffectInfo3D info{};
     info.effect_name = "Game wrapper capture";
     info.effect_description =
-        "Chroma / amBX / Lightsync / LightFX → OpenRGB SDK :6742. Feed picks UI + pipeline "
-        "(channel→controllers for Logi/Razer; radar for amBX/LightFX).";
+        "Chroma / amBX / Lightsync / LightFX / iCUE / CS2 GSI → OpenRGB. Feed picks UI + "
+        "pipeline (maps for Logi/Razer/wash; radar for amBX).";
     info.category = "Game";
     info.effect_type = SPATIAL_EFFECT_FOLDER_VOLUME;
     info.is_reversible = false;

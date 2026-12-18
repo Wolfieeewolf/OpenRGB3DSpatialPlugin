@@ -16,8 +16,9 @@ Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw
 | [`razer/`](razer/) | Razer Chroma (`RzChromaSDK*`) | **Live** |
 | [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll` / COM) | **Live** (Win32; LoadLibrary + Hell’s Highway COM) |
 | [`logitech/`](logitech/) | Logitech LED Illumination / Lightsync | **Live** — x64 + Win32 shim, install/uninstall script (Terraria confirmed) |
-| [`lightfx/`](lightfx/) | Dell Alienware LightFX (`LightFX.dll`) | **Live** — x64 + Win32 shim, install/uninstall script (Race The Sun confirmed) |
-| [`icue/`](icue/) | Corsair CgSDK / GameSdkEffects | Stub — after Logitech + LightFX |
+| [`lightfx/`](lightfx/) | Dell Alienware LightFX (`LightFX.dll`) | **Live** — x64 + Win32 shim; **1×1** wash → Wash destination map (not amBX 9×3) |
+| [`icue/`](icue/) | Corsair CgSDK / GameSdkEffects | **Live** — 1×1 cue wash → plugin FeedMode::Icue (own page; not amBX 9×3); Chernobylite table |
+| [`gamesense/`](gamesense/) | SteelSeries GameSense via CS2 GSI | **Live** — in-plugin `Cs2GsiListener` → `gs:cs2` 1×1 + Event map; cfg install from UI (Python bridge = dev-only) |
 | *(parked)* | MSI Ambient Link | Optional later — overlaps Ubisoft titles already on Chroma/iCUE |
 
 Keep each vendor’s shim, install scripts, and catalogs **inside its own folder**. Do not share vendor-specific code across lanes — only `common/` (wire format + session watch) and the plugin capture effect are shared.

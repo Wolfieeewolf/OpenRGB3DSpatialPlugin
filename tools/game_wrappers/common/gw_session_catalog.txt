@@ -17,7 +17,13 @@ wmplayer.exe	ambx	soft_meter
 TestTool.exe	ambx	none
 ambx_play.exe	ambx	none
 biahh.exe	ambx	com
+Overlord.exe	ambx	com
 RD3.exe	ambx	com
+FarCry2.exe	ambx	com
+Defcon.exe	ambx	com
+SupremeCommander.exe	ambx	com
+ProjectTorque.exe	ambx	com
+FarCry.exe	ambx	com
 
 # --- Chroma (shimmed titles we care about; extend as you install) ---
 Obduction-Win64-Shipping.exe	chroma	none

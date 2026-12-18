@@ -155,8 +155,8 @@ C:\ProgramData\Corsair\CUE\GameSdkEffects\<GameName>\ (iCUE 3 / early 4)
 | C-25 Event retrigger | Setting a running event again: restart vs ignore, unknown | not built | UNKNOWN | Probe with real iCUE |
 | C-26 Thread safety | Unknown whether real DLL is thread-safe | not built | UNKNOWN | Not testable without disassembly; use a mutex |
 | C-27 Process exit / unload | Real DLL presumably drops state on `DLL_PROCESS_DETACH` | not built | UNKNOWN | Reuse GW01 end-session (pkt 13) as in `lightfx_shim.cpp:360-373` |
-| C-28 GW01 transport | Existing: `GwUdp` emits type 2 (DeviceGrid) and 3 (AmbxAux) frames (`common/gw_udp_emit.h:19-20`) | **No frame type for named states/events** | MISSING | Add a type (section 3) |
-| C-29 Plugin consumer | `GameWrapperCapture.cpp` / `GameWrapperCaptureEffect3D.cpp` read DeviceGrid frames | **No semantic-cue consumer** | MISSING | Parse a mock type-4 frame in a test |
+| C-28 GW01 transport | Existing: `GwUdp` emits type 2 (DeviceGrid) and 3 (AmbxAux) frames (`common/gw_udp_emit.h:19-20`) | **SemanticCue type 4** via `EmitSemanticCue` (header 129 B + actives) | MATCH | Heartbeat + winner-change emit from cg_shim |
+| C-29 Plugin consumer | `GameWrapperCapture.cpp` / `GameWrapperCaptureEffect3D.cpp` read DeviceGrid frames | Bridge stores `semantic_cue`; synthesizes Keyboard 1×1 wash; Cue UI shows winner | PARTIAL | CgCueMap animations / zone masks still TODO (3.3) |
 | C-30 Source tag | `lfx:<exe>` style 24-byte field (`gw_udp_emit.cpp:34`); `cg:<exe>` would fit the same scheme | not built | MISSING | 24-byte truncation check (same 19-char limit as the LightFX shim) |
 | C-31 Coexistence | Do not run another wrapper for the same game ([Repo] README note) | README only | PARTIAL | Install script refuses if a LightFX/other shim is already in that folder |
 | C-32 Real iCUE running | Real DLL needs the iCUE service; a stand-in does not | n/a | UNKNOWN | Document the choice: replace vs forward (section 4) |
@@ -181,9 +181,9 @@ Counts: MISSING 17, UNKNOWN 17, PARTIAL 1, MATCH 0, DIFFERENT 0 (35 rows).
 
 ### 3.2 Wire format
 
-Preferred: a **new GW01 frame type 4, "SemanticCue"**: `{source[24], game, winnerName, kind(state|event), priority, activeCount, active[]{name, kind, priority}}`. Keep it small (a UDP datagram, same flush discipline as 15 ms in `gw_udp_emit.cpp`).
+**Shipped:** GW01 frame type **4 SemanticCue** (`GameLightingFormat::SemanticCueHeader` 129 B + up to 16×`SemanticCueActiveEntry` 44 B). Fields: `source[24]`, `game[32]`, `winner[48]`, `winner_kind` / `winner_priority`, `active_count`, `flags` (`HasWash`), wash RGB, then `active[]{name, kind, priority}`. Emitted by `GwUdp::EmitSemanticCue` (immediate SDK push). Plugin ingest synthesizes Keyboard 1×1 from wash RGB so the Cue destination map keeps lighting.
 
-Fallback with no plugin change: the shim itself maps winner name to a colour via keywords (fire to orange, water to blue, night to deep blue, explosion to white flash, menu to dim white) and emits a flat **DeviceGrid (type 2)** colour as the LightFX shim does. Loses all game-specific nuance.
+Wash RGB is still a **shim-side keyword/table hint** (Chernobylite catalogue + keywords) until plugin `CgCueMap` owns looks (3.3).
 
 ### 3.3 Plugin side
 

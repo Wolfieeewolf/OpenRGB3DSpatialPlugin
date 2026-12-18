@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>GameWrapperMapControls</class>
+ <widget class="QWidget" name="GameWrapperMapControls">
+  <layout class="QVBoxLayout" name="mapLayout">
+   <property name="leftMargin"><number>0</number></property>
+   <property name="topMargin"><number>0</number></property>
+   <property name="rightMargin"><number>0</number></property>
+   <property name="bottomMargin"><number>0</number></property>
+   <property name="spacing"><number>6</number></property>
+   <item>
+    <widget class="QWidget" name="channelsHost">
+     <layout class="QVBoxLayout" name="channelsHostLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <property name="spacing"><number>4</number></property>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="maxBlendCheck">
+     <property name="text">
+      <string>Max-blend overlapping controllers</string>
+     </property>
+     <property name="toolTip">
+      <string>When two channels hit the same LED, keep the brighter colour.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="profileBody">
+     <layout class="QVBoxLayout" name="profileBodyLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <property name="spacing"><number>4</number></property>
+      <item>
+       <widget class="QLabel" name="activeGameLabel">
+        <property name="text">
+         <string>Active: —</string>
+        </property>
+        <property name="toolTip">
+         <string>Live game exe driving the current map.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="savedGamesRow">
+        <property name="spacing"><number>6</number></property>
+        <item>
+         <widget class="QLabel" name="savedGamesCaption">
+          <property name="text">
+           <string>Saved games</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignRight|Qt::AlignVCenter</set>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QComboBox" name="profileGamesCombo">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>1</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="toolTip">
+           <string>Saved per-game maps. Select one then Copy to load it onto the active game.</string>
+          </property>
+          <property name="accessibleName">
+           <string>Saved game profiles</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="profileButtonsRow">
+        <item>
+         <widget class="QPushButton" name="saveButton">
+          <property name="text">
+           <string>Save</string>
+          </property>
+          <property name="toolTip">
+           <string>Save current map under the active game (also Ctrl+S).</string>
+          </property>
+          <property name="accessibleName">
+           <string>Save game profile</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="copyButton">
+          <property name="text">
+           <string>Copy</string>
+          </property>
+          <property name="toolTip">
+           <string>Copy the selected saved game map onto the active game.</string>
+          </property>
+          <property name="accessibleName">
+           <string>Copy profile onto active game</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="resetButton">
+          <property name="text">
+           <string>Reset</string>
+          </property>
+          <property name="toolTip">
+           <string>Reset active game: Keyboard / Mouse / Headset → matching placed controllers. Chroma Link stays off (assign strips yourself).</string>
+          </property>
+          <property name="accessibleName">
+           <string>Reset game profile</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="templateButton">
+          <property name="text">
+           <string>Template</string>
+          </property>
+          <property name="popupMode">
+           <enum>QToolButton::InstantPopup</enum>
+          </property>
+          <property name="toolTip">
+           <string>Apply a starter template for the current vendor.</string>
+          </property>
+          <property name="accessibleName">
+           <string>Apply profile template</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -222,8 +222,9 @@ bool SpatialTargetApplies(TargetDevice target, float x01, float y01);
 bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel);
 
 /**
- * Bind each channel to placed controllers of matching OpenRGB type.
- * ChromaLink → non-peripheral placed lights. Clears spatial bits.
+ * Default map: enable Keyboard / Mouse / Headset and bind placed controllers of
+ * matching OpenRGB type. Mousepad / Keypad / ChromaLink stay off with no destinations
+ * (ChromaLink is 5 virtual LEDs for 3rd-party strips — user opts in and assigns).
  */
 void BindIdentityControllers(DeviceMapArray& out);
 
@@ -235,6 +236,8 @@ std::string NormalizeGameKey(const std::string& source);
 bool IsAmbxSource(const std::string& source);
 bool IsLightFxSource(const std::string& source);
 bool IsLogitechSource(const std::string& source);
+bool IsIcueSource(const std::string& source);
+bool IsGameSenseSource(const std::string& source);
 const char* VendorSystemLabel(const std::string& source);
 
 enum class FeedMode : int
@@ -243,11 +246,32 @@ enum class FeedMode : int
     Ambx = 1,
     Logitech = 2,
     Razer = 3,
-    LightFx = 4,
+    LightFx = 4,   /**< Alienware wash → shared Wash/Cue/Event destination map */
+    Icue = 5,      /**< CgSDK cues → same map */
+    GameSense = 6, /**< CS2 GSI events → same map */
 };
 
 FeedMode DetectFeedMode(const std::string& source);
 bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
+
+/** LightFX / iCUE / GameSense — one UI + Keyboard-slot destination map (not amBX cube). */
+bool IsSemanticWashMode(FeedMode mode);
+
+/** Per-vendor strings for the shared wash page (channel title, tips, Template label). */
+struct SemanticWashCopy
+{
+    const char* channel_title;       /**< "Wash" / "Cue" / "Event" */
+    const char* live_subtitle;       /**< Under the live card title */
+    const char* swatch_tip;
+    const char* waiting;             /**< Idle status line */
+    const char* waiting_tip;
+    const char* mode_hint;           /**< Status card strip */
+    const char* template_whole_room; /**< e.g. "Wash → whole room" */
+    const char* enable_a11y;
+    const char* enable_tip;
+    const char* channel_subtitle;
+};
+const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode);
 
 void SyncActiveGameProfile(Settings& settings,
                            const std::string& live_source,

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import socket
 import struct
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 ORGB_MAGIC = b"ORGB"
 NET_REQUEST_PROTOCOL_VERSION = 40
@@ -22,6 +22,7 @@ NET_PLUGIN_SPECIFIC = 201
 
 SDK_GW_GET_FRAME = 11
 SDK_GW_PUSH_FRAME = 12
+SDK_GW_END_SESSION = 13
 SDK_GW_EMPTY = 0
 SDK_GW_UNCHANGED = 1
 SDK_GW_FRAME = 2
@@ -143,6 +144,115 @@ class OpenRgbSdkClient:
             raise RuntimeError(f"unexpected plugin pkt id {reply_id}")
         return int(status), int(accepted)
 
+    def end_session(self, source: str = "") -> None:
+        """pkt 13 — clear Spatial GW01 snapshot for this source (or any if empty)."""
+        src = (source or "").encode("ascii", "replace")[:23]
+        src = src + b"\x00" * (24 - len(src))
+        payload = _u32(SDK_GW_END_SESSION) + src
+        self._send(_hdr(self.plugin_index, NET_PLUGIN_SPECIFIC, len(payload)), payload)
+        _, pkt, body = self._recv_packet()
+        if pkt != NET_PLUGIN_SPECIFIC:
+            raise RuntimeError(f"expected plugin-specific reply, got pkt={pkt}")
+        if len(body) < 8:
+            raise RuntimeError("short end-session reply")
+        reply_id, status = struct.unpack_from("<II", body, 0)
+        if reply_id != SDK_GW_END_SESSION:
+            raise RuntimeError(f"unexpected plugin pkt id {reply_id}")
+        if status != 0:
+            raise RuntimeError(f"end_session status={status}")
+
+
+def pack_device_grid(
+    source: str,
+    rgb: bytes,
+    rows: int,
+    cols: int,
+    *,
+    device_id: int = 0,
+    sequence: int = 1,
+    timestamp_ms: Optional[int] = None,
+) -> bytes:
+    """Build one GW01 DeviceGrid (frame_type=2) datagram. rgb = rows*cols*3 bytes."""
+    import time
+
+    cells = int(rows) * int(cols)
+    if len(rgb) != cells * 3:
+        raise ValueError(f"rgb length {len(rgb)} != {cells * 3}")
+    if timestamp_ms is None:
+        timestamp_ms = int(time.time() * 1000) & 0xFFFFFFFFFFFFFFFF
+    src = (source or "").encode("ascii", "replace")[:23]
+    src = src + b"\x00" * (24 - len(src))
+    hdr = (
+        b"GW01"
+        + struct.pack("<IQB", int(sequence) & 0xFFFFFFFF, int(timestamp_ms), 2)
+        + src
+        + struct.pack("BBBB", int(device_id) & 0xFF, int(rows) & 0xFF, int(cols) & 0xFF, 1)
+    )
+    if len(hdr) != 45:
+        raise RuntimeError(f"bad GW01 header size {len(hdr)}")
+    return hdr + rgb
+
+
+def pack_semantic_cue(
+    source: str,
+    *,
+    game: str = "",
+    winner: str = "",
+    winner_kind: int = 0,
+    winner_priority: int = 0,
+    wash_rgb: Tuple[int, int, int] = (0, 0, 0),
+    has_wash: bool = True,
+    actives: Optional[List[dict]] = None,
+    sequence: int = 1,
+    timestamp_ms: Optional[int] = None,
+) -> bytes:
+    """Build one GW01 SemanticCue (frame_type=4) datagram.
+
+    actives: list of {name, kind, priority} (kind 1=state 2=event), max 16.
+    """
+    import time
+
+    if timestamp_ms is None:
+        timestamp_ms = int(time.time() * 1000) & 0xFFFFFFFFFFFFFFFF
+    src = (source or "").encode("ascii", "replace")[:23]
+    src = src + b"\x00" * (24 - len(src))
+    game_b = (game or "").encode("ascii", "replace")[:31]
+    game_b = game_b + b"\x00" * (32 - len(game_b))
+    win_b = (winner or "").encode("ascii", "replace")[:47]
+    win_b = win_b + b"\x00" * (48 - len(win_b))
+    items = list(actives or [])[:16]
+    flags = 1 if has_wash else 0
+    wr, wg, wb = (int(wash_rgb[0]) & 0xFF, int(wash_rgb[1]) & 0xFF, int(wash_rgb[2]) & 0xFF)
+    hdr = (
+        b"GW01"
+        + struct.pack("<IQB", int(sequence) & 0xFFFFFFFF, int(timestamp_ms), 4)
+        + src
+        + struct.pack(
+            "BBBB",
+            int(winner_kind) & 0xFF,
+            int(winner_priority) & 0xFF,
+            len(items) & 0xFF,
+            flags,
+        )
+        + game_b
+        + win_b
+        + struct.pack("BBBB", wr, wg, wb, 0)
+    )
+    if len(hdr) != 129:
+        raise RuntimeError(f"bad SemanticCue header size {len(hdr)}")
+    body = bytearray()
+    for a in items:
+        name = (str(a.get("name", "")) or "").encode("ascii", "replace")[:39]
+        name = name + b"\x00" * (40 - len(name))
+        body += name + struct.pack(
+            "BBBB",
+            int(a.get("kind", 0)) & 0xFF,
+            int(a.get("priority", 0)) & 0xFF,
+            0,
+            0,
+        )
+    return hdr + bytes(body)
+
 
 def parse_get_reply(data: bytes) -> dict:
     if len(data) < 44:
@@ -157,6 +267,33 @@ def parse_get_reply(data: bytes) -> dict:
                 break
             seq, ts, ftype = struct.unpack_from("<IQB", data, off + 4)
             src = data[off + 17 : off + 41].split(b"\x00", 1)[0].decode("utf-8", "replace")
+            if ftype == 4:
+                if off + 129 > len(data):
+                    break
+                winner_kind, winner_priority, active_count, flags = struct.unpack_from(
+                    "<BBBB", data, off + 41
+                )
+                game = data[off + 45 : off + 77].split(b"\x00", 1)[0].decode("utf-8", "replace")
+                winner = data[off + 77 : off + 125].split(b"\x00", 1)[0].decode("utf-8", "replace")
+                wash = tuple(data[off + 125 : off + 128])
+                payload_n = int(active_count) * 44
+                frames.append(
+                    {
+                        "frame_type": ftype,
+                        "sequence": seq,
+                        "source": src,
+                        "winner_kind": winner_kind,
+                        "winner_priority": winner_priority,
+                        "active_count": active_count,
+                        "flags": flags,
+                        "game": game,
+                        "winner": winner,
+                        "wash_rgb": wash,
+                        "payload_bytes": payload_n,
+                    }
+                )
+                off = off + 129 + payload_n
+                continue
             device_id, rows, cols, flags = struct.unpack_from("<BBBB", data, off + 41)
             payload_start = off + 45
             if ftype == 3:

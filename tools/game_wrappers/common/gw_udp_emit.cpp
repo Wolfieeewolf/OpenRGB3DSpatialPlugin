@@ -18,10 +18,13 @@ constexpr char kMagic[4] = {'G', 'W', '0', '1'};
 constexpr std::uint8_t kDeviceCount = 6;
 constexpr std::uint8_t kFrameDeviceGrid = 2;
 constexpr std::uint8_t kFrameAmbxAux = 3;
+constexpr std::uint8_t kFrameSemanticCue = 4;
 constexpr std::uint8_t kMaxRows = 16;
 constexpr std::uint8_t kMaxCols = 32;
 constexpr std::uint16_t kMaxCells = static_cast<std::uint16_t>(kMaxRows) * kMaxCols;
 constexpr std::uint8_t kGridFlagActive = 1u;
+constexpr std::uint8_t kSemanticCueFlagHasWash = 1u;
+constexpr std::uint8_t kMaxSemanticCueActives = 16;
 constexpr unsigned long long kFlushIntervalMs = 15;
 
 #pragma pack(push, 1)
@@ -37,9 +40,38 @@ struct DeviceGridHeader
     std::uint8_t cols;
     std::uint8_t flags;
 };
+
+struct SemanticCueHeader
+{
+    char magic[4];
+    std::uint32_t sequence;
+    std::uint64_t timestamp_ms;
+    std::uint8_t frame_type;
+    char source[24];
+    std::uint8_t winner_kind;
+    std::uint8_t winner_priority;
+    std::uint8_t active_count;
+    std::uint8_t flags;
+    char game[32];
+    char winner[48];
+    std::uint8_t wash_r;
+    std::uint8_t wash_g;
+    std::uint8_t wash_b;
+    std::uint8_t reserved;
+};
+
+struct SemanticCueActiveEntry
+{
+    char name[40];
+    std::uint8_t kind;
+    std::uint8_t priority;
+    std::uint8_t reserved[2];
+};
 #pragma pack(pop)
 
 static_assert(sizeof(DeviceGridHeader) == 45, "grid header size");
+static_assert(sizeof(SemanticCueHeader) == 129, "semantic cue header size");
+static_assert(sizeof(SemanticCueActiveEntry) == 44, "semantic cue active entry size");
 
 struct DeviceGridState
 {
@@ -304,6 +336,66 @@ void FlushDevices(const char* source)
         std::strncpy(g_source, source, sizeof(g_source) - 1);
     }
     FlushDevicesUnlocked();
+}
+
+void EmitSemanticCue(const char* source,
+                     const char* game,
+                     const char* winner,
+                     CueKind winner_kind,
+                     std::uint8_t winner_priority,
+                     std::uint32_t wash_colorref,
+                     bool has_wash,
+                     const SemanticCueActive* actives,
+                     std::uint8_t active_count)
+{
+    std::vector<char> blob;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if(source)
+        {
+            std::memset(g_source, 0, sizeof(g_source));
+            std::strncpy(g_source, source, sizeof(g_source) - 1);
+        }
+
+        const std::uint8_t count =
+            active_count > kMaxSemanticCueActives ? kMaxSemanticCueActives : active_count;
+        blob.resize(sizeof(SemanticCueHeader) + (std::size_t)count * sizeof(SemanticCueActiveEntry));
+        SemanticCueHeader* hdr = reinterpret_cast<SemanticCueHeader*>(blob.data());
+        std::memset(hdr, 0, blob.size());
+        std::memcpy(hdr->magic, kMagic, 4);
+        hdr->sequence = ++g_sequence;
+        hdr->timestamp_ms = NowMs();
+        hdr->frame_type = kFrameSemanticCue;
+        std::memcpy(hdr->source, g_source, sizeof(hdr->source));
+        hdr->winner_kind = static_cast<std::uint8_t>(winner_kind);
+        hdr->winner_priority = winner_priority;
+        hdr->active_count = count;
+        hdr->flags = has_wash ? kSemanticCueFlagHasWash : 0;
+        if(game && game[0])
+            std::strncpy(hdr->game, game, sizeof(hdr->game) - 1);
+        if(winner && winner[0])
+            std::strncpy(hdr->winner, winner, sizeof(hdr->winner) - 1);
+        if(has_wash)
+        {
+            std::uint8_t r, g, b;
+            ColorRefToRgb8(wash_colorref, r, g, b);
+            hdr->wash_r = r;
+            hdr->wash_g = g;
+            hdr->wash_b = b;
+        }
+        auto* entries = reinterpret_cast<SemanticCueActiveEntry*>(blob.data() + sizeof(SemanticCueHeader));
+        for(std::uint8_t i = 0; i < count; ++i)
+        {
+            if(!actives)
+                break;
+            const SemanticCueActive& a = actives[i];
+            if(a.name && a.name[0])
+                std::strncpy(entries[i].name, a.name, sizeof(entries[i].name) - 1);
+            entries[i].kind = static_cast<std::uint8_t>(a.kind);
+            entries[i].priority = a.priority;
+        }
+    }
+    EmitBlob(blob.data(), (int)blob.size());
 }
 
 void ClearDevices()

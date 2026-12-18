@@ -179,7 +179,97 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
         snapshot.has_ambx_waveforms = false;
         snapshot.has_devices = false;
         snapshot.has_frame = false;
+        snapshot.semantic_cue = SemanticCueSample{};
     };
+
+    if(frame_type == GameLightingFormat::FrameType::SemanticCue)
+    {
+        if(size < GameLightingFormat::kSemanticCueHeaderSize)
+        {
+            stats.packets_error++;
+            return false;
+        }
+        GameLightingFormat::SemanticCueHeader cue_hdr{};
+        std::memcpy(&cue_hdr, data, sizeof(cue_hdr));
+        if(cue_hdr.active_count > GameLightingFormat::kMaxSemanticCueActives)
+        {
+            stats.packets_error++;
+            return false;
+        }
+        const std::size_t need = GameLightingFormat::kSemanticCueHeaderSize +
+                                 (std::size_t)cue_hdr.active_count * GameLightingFormat::kSemanticCueActiveEntrySize;
+        if(size < need)
+        {
+            stats.packets_error++;
+            return false;
+        }
+
+        drop_previous_owner();
+
+        SemanticCueSample cue;
+        cue.present = true;
+        cue.winner_kind = cue_hdr.winner_kind;
+        cue.winner_priority = cue_hdr.winner_priority;
+        cue.has_wash = (cue_hdr.flags & GameLightingFormat::kSemanticCueFlagHasWash) != 0;
+        cue.wash_r = cue_hdr.wash_r;
+        cue.wash_g = cue_hdr.wash_g;
+        cue.wash_b = cue_hdr.wash_b;
+        auto nz = [](const char* p, std::size_t n) -> std::string {
+            std::size_t len = 0;
+            while(len < n && p[len] != '\0')
+                ++len;
+            return std::string(p, len);
+        };
+        cue.game = nz(cue_hdr.game, sizeof(cue_hdr.game));
+        cue.winner = nz(cue_hdr.winner, sizeof(cue_hdr.winner));
+        cue.actives.reserve(cue_hdr.active_count);
+        const auto* entries = reinterpret_cast<const GameLightingFormat::SemanticCueActiveEntry*>(
+            data + GameLightingFormat::kSemanticCueHeaderSize);
+        for(std::uint8_t i = 0; i < cue_hdr.active_count; ++i)
+        {
+            SemanticCueSample::Active a;
+            a.name = nz(entries[i].name, sizeof(entries[i].name));
+            a.kind = entries[i].kind;
+            a.priority = entries[i].priority;
+            cue.actives.push_back(std::move(a));
+        }
+        snapshot.semantic_cue = std::move(cue);
+
+        /* Synthesize Keyboard 1×1 wash so Cue destination map / RenderColor keep working. */
+        if(snapshot.semantic_cue.has_wash)
+        {
+            DeviceSample& kb = snapshot.devices[static_cast<std::size_t>(GameLightingFormat::DeviceId::Keyboard)];
+            kb.active = true;
+            kb.has_grid = true;
+            kb.grid_rows = 1;
+            kb.grid_cols = 1;
+            kb.grid_rgb.fill(0);
+            kb.grid_rgb[0] = snapshot.semantic_cue.wash_r;
+            kb.grid_rgb[1] = snapshot.semantic_cue.wash_g;
+            kb.grid_rgb[2] = snapshot.semantic_cue.wash_b;
+            kb.r = snapshot.semantic_cue.wash_r / 255.f;
+            kb.g = snapshot.semantic_cue.wash_g / 255.f;
+            kb.b = snapshot.semantic_cue.wash_b / 255.f;
+            snapshot.has_devices = true;
+            snapshot.has_frame = true;
+            snapshot.r = kb.r;
+            snapshot.g = kb.g;
+            snapshot.b = kb.b;
+        }
+        else if(!snapshot.semantic_cue.winner.empty())
+        {
+            snapshot.has_frame = true;
+        }
+
+        snapshot.sequence = cue_hdr.sequence;
+        snapshot.timestamp_ms = cue_hdr.timestamp_ms;
+        snapshot.received_ms = NowMs();
+        if(!out_source.empty())
+            snapshot.source = out_source;
+        stats.packets_valid++;
+        stats.last_source = out_source.empty() ? snapshot.source : out_source;
+        return true;
+    }
 
     if(frame_type == GameLightingFormat::FrameType::AmbxAux)
     {
@@ -325,7 +415,9 @@ void GameLightingBridge::GetStats(unsigned int& packets_total,
 unsigned long long GameLightingBridge::SnapshotAgeMs()
 {
     std::lock_guard<std::mutex> guard(stats_mutex);
-    if(snapshot.received_ms == 0 || (!snapshot.has_frame && !snapshot.has_ambx_aux && !snapshot.has_devices))
+    if(snapshot.received_ms == 0 ||
+       (!snapshot.has_frame && !snapshot.has_ambx_aux && !snapshot.has_devices &&
+        !snapshot.semantic_cue.present))
         return ~0ull;
     const unsigned long long now = NowMs();
     if(now < snapshot.received_ms)

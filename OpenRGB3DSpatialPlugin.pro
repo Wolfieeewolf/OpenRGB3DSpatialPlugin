@@ -179,6 +179,7 @@ HEADERS += \
     shared/StripPatternSurface.h \
     shared/utils/QtCompat.h \
     ui/widgets/MinecraftStatusCard.h \
+    ui/widgets/GameWrapperStatusCard.h \
     ui/widgets/PluginCard.h \
     ui/widgets/PluginCardSection.h \
     ui/widgets/PluginInlineEditor.h \
@@ -189,6 +190,7 @@ HEADERS += \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/GameLightingBridge.h \
     engines/game/Game/GameLightingFormat.h \
+    engines/game/Game/Cs2GsiListener.h \
     engines/game/Game/GameWrapperSdk.h \
     engines/game/Game/GameWrapperSdkProtocol.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
@@ -421,11 +423,13 @@ SOURCES += \
     shared/scene/SceneProp3D.cpp \
     engines/screen-mirror/ScreenCaptureManager.cpp \
     ui/widgets/MinecraftStatusCard.cpp \
+    ui/widgets/GameWrapperStatusCard.cpp \
     ui/widgets/PluginCard.cpp \
     ui/widgets/PluginCardSection.cpp \
     ui/widgets/PluginStatusChip.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/GameLightingBridge.cpp \
+    engines/game/Game/Cs2GsiListener.cpp \
     engines/game/Game/GameWrapperSdk.cpp \
     engines/game/Game/RoomSampleFrameDecoder.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
@@ -771,7 +775,12 @@ FORMS += \
     ui/forms/ScreenMirrorCapturePanel.ui \
     ui/forms/ScreenMirrorMonitorSettings.ui \
     ui/forms/ScreenMirrorEffectShell.ui \
-    ui/forms/MinecraftGameSettingsScroll.ui
+    ui/forms/MinecraftGameSettingsScroll.ui \
+    ui/forms/GameWrapperCapturePanel.ui \
+    ui/forms/GameWrapperStatusCard.ui \
+    ui/forms/GameWrapperMapControls.ui \
+    ui/forms/GameWrapperChannelCard.ui \
+    ui/forms/GameWrapperAmbxBridgeCard.ui
 
 unix:!macx {
     QT += dbus
