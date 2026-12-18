@@ -40,7 +40,20 @@ struct DeviceLogSlot
     unsigned long long sets_ok = 0;
     unsigned long long sets_miss = 0;
     unsigned long long unhandled = 0;
+    unsigned long long last_static_ms = 0;
+    std::uint32_t last_static = 0;
 };
+
+constexpr int kApiSlots = 16;
+constexpr unsigned long long kSampledLineMinIntervalMs = 1000;
+
+struct ApiThrottle
+{
+    char name[32]{};
+    unsigned long long last_ms = 0;
+};
+
+ApiThrottle g_api_throttle[kApiSlots]{};
 
 DeviceLogSlot g_dev[kDeviceSlots]{};
 unsigned long long g_api_lines = 0;
@@ -374,6 +387,28 @@ void LogApi(const char* api, const char* detail)
     {
         return;
     }
+    if(!g_full)
+    {
+        /* Sampled mode: hot calls (500+/s) get one line per name per second. */
+        const char* key = api ? api : "";
+        ApiThrottle* slot = nullptr;
+        for(ApiThrottle& t : g_api_throttle)
+        {
+            if(!t.name[0] || std::strncmp(t.name, key, sizeof(t.name) - 1) == 0)
+            {
+                slot = &t;
+                break;
+            }
+        }
+        if(slot)
+        {
+            const unsigned long long now = NowMs();
+            if(slot->name[0] && now - slot->last_ms < kSampledLineMinIntervalMs)
+                return;
+            std::snprintf(slot->name, sizeof(slot->name), "%s", key);
+            slot->last_ms = now;
+        }
+    }
     ++g_api_lines;
     WriteLine("api\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t%s\t%s",
               api ? api : "",
@@ -402,6 +437,16 @@ void LogStatic(const char* device, int effect, std::uint32_t color)
     if(!g_enabled || !g_file)
     {
         return;
+    }
+    if(!g_full)
+    {
+        DeviceLogSlot* slot = SlotFor(device);
+        const unsigned long long now = NowMs();
+        if(slot->last_static_ms != 0 && slot->last_static == color &&
+           now - slot->last_static_ms < kSampledLineMinIntervalMs)
+            return;
+        slot->last_static = color;
+        slot->last_static_ms = now;
     }
     float r, g, b;
     ColorRefToRgb(color, r, g, b);

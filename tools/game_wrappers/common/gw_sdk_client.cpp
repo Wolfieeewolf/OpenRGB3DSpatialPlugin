@@ -31,6 +31,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -217,16 +218,15 @@ static bool RecvExact(Sock s, void* data, std::size_t n)
 
 static bool SendPacket(Sock s, unsigned dev_id, unsigned pkt_id, const void* body, unsigned body_n)
 {
-    unsigned char hdr[16];
-    std::memcpy(hdr, kOrgbMagic, 4);
-    std::memcpy(hdr + 4, &dev_id, 4);
-    std::memcpy(hdr + 8, &pkt_id, 4);
-    std::memcpy(hdr + 12, &body_n, 4);
-    if(!SendAll(s, hdr, 16))
-        return false;
-    if(body_n == 0)
-        return true;
-    return SendAll(s, body, body_n);
+    /* One send: header and body as separate writes stall on Nagle + delayed ACK. */
+    std::vector<unsigned char> msg(16u + (body ? body_n : 0u));
+    std::memcpy(msg.data(), kOrgbMagic, 4);
+    std::memcpy(msg.data() + 4, &dev_id, 4);
+    std::memcpy(msg.data() + 8, &pkt_id, 4);
+    std::memcpy(msg.data() + 12, &body_n, 4);
+    if(body && body_n)
+        std::memcpy(msg.data() + 16, body, body_n);
+    return SendAll(s, msg.data(), msg.size());
 }
 
 static bool RecvPacket(Sock s, unsigned& out_dev, unsigned& out_pkt, std::vector<unsigned char>& out_body)
@@ -256,6 +256,21 @@ static bool RecvPacket(Sock s, unsigned& out_dev, unsigned& out_pkt, std::vector
     if(size && !RecvExact(s, out_body.data(), size))
         return false;
     return true;
+}
+
+/** The server can interleave unsolicited packets (device list updates) with replies; skip them. */
+static bool RecvExpected(Sock s, unsigned expect_pkt, std::vector<unsigned char>& out_body)
+{
+    constexpr int kMaxSkipped = 8;
+    for(int i = 0; i < kMaxSkipped; ++i)
+    {
+        unsigned dev = 0, pkt = 0;
+        if(!RecvPacket(s, dev, pkt, out_body))
+            return false;
+        if(pkt == expect_pkt)
+            return true;
+    }
+    return false;
 }
 
 static int FindPluginIndex(Sock s)
@@ -343,6 +358,10 @@ static bool HandshakeUnlocked()
         return false;
     }
     SetSockTimeouts(s);
+    {
+        const int nodelay = 1;
+        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
+    }
 
     const char name[] = "gw_sdk_client";
     if(!SendPacket(s, 0, kNetSetClientName, name, (unsigned)sizeof(name)))
@@ -406,9 +425,8 @@ static bool PushUnlocked(const void* data, std::size_t size)
         return false;
     }
 
-    unsigned dev = 0, reply_pkt = 0;
     std::vector<unsigned char> body;
-    if(!RecvPacket(g_sock, dev, reply_pkt, body) || reply_pkt != kNetPluginSpecific || body.size() < 12)
+    if(!RecvExpected(g_sock, kNetPluginSpecific, body) || body.size() < 12)
     {
         CloseSockUnlocked();
         return false;
@@ -452,9 +470,8 @@ static bool EndSessionUnlocked(const char* source)
         return false;
     }
 
-    unsigned dev = 0, reply_pkt = 0;
     std::vector<unsigned char> body;
-    if(!RecvPacket(g_sock, dev, reply_pkt, body) || reply_pkt != kNetPluginSpecific || body.size() < 8)
+    if(!RecvExpected(g_sock, kNetPluginSpecific, body) || body.size() < 8)
     {
         CloseSockUnlocked();
         return false;
@@ -538,8 +555,21 @@ bool PushFramesAsync(const void* data, std::size_t size)
         return false;
 
     std::call_once(g_async_once, [] {
-        std::thread(AsyncWorkerMain).detach();
-        g_async_worker_live.store(true, std::memory_order_release);
+#ifdef _WIN32
+        /* The detached worker runs this module's code; games FreeLibrary shims. */
+        HMODULE self = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                           reinterpret_cast<LPCWSTR>(&AsyncWorkerMain),
+                           &self);
+#endif
+        try
+        {
+            std::thread(AsyncWorkerMain).detach();
+            g_async_worker_live.store(true, std::memory_order_release);
+        }
+        catch(...)
+        {
+        }
     });
 
     {

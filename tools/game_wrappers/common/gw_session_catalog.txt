@@ -1,6 +1,6 @@
 # OpenRGB game-wrapper session catalog
 # exe_name<TAB>vendor<TAB>helpers
-# vendor: chroma | ambx
+# vendor: chroma | ambx | logitech | lightfx
 # helpers: none | soft_desktop | soft_meter | com
 # Comments (#) and blank lines ignored. Match is case-insensitive on the exe basename.
 #
@@ -26,3 +26,9 @@ Cat Quest II.exe	chroma	none
 DubWars.exe	chroma	none
 DOOMx64.exe	chroma	none
 DOOMEternalx64vk.exe	chroma	none
+
+# --- Logitech LED SDK (logitech shim) ---
+Terraria.exe	logitech	none
+
+# --- LightFX (lightfx shim) ---
+RaceTheSun.exe	lightfx	none

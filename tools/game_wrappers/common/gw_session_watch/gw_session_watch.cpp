@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Cross-vendor game-wrapper session supervisor.
-// Detects catalogued Chroma / amBX processes, starts only that vendor's helpers
+// Detects catalogued Chroma / amBX / Logitech LED / LightFX processes, starts only that vendor's helpers
 // while the game runs, and on exit kills soft capture + SDK EndSession (pkt 13)
 // so leftover amBX/Chroma state cannot mix.
 //
@@ -34,6 +34,8 @@ enum class Vendor
     None = 0,
     Chroma,
     Ambx,
+    Logitech,
+    Lightfx,
 };
 
 enum class Helper
@@ -139,6 +141,10 @@ Vendor ParseVendor(const std::string& s)
         return Vendor::Chroma;
     if(s == "ambx")
         return Vendor::Ambx;
+    if(s == "logitech" || s == "logi")
+        return Vendor::Logitech;
+    if(s == "lightfx" || s == "lfx")
+        return Vendor::Lightfx;
     return Vendor::None;
 }
 
@@ -174,6 +180,10 @@ const char* VendorName(Vendor v)
             return "chroma";
         case Vendor::Ambx:
             return "ambx";
+        case Vendor::Logitech:
+            return "logitech";
+        case Vendor::Lightfx:
+            return "lightfx";
         default:
             return "none";
     }
@@ -424,8 +434,8 @@ void ApplySession(const ActiveSession& want)
         Sleep(200);
     }
 
-    /* Chroma must never share the soft plane. */
-    if(want.vendor == Vendor::Chroma)
+    /* Only amBX uses the soft plane; every other vendor must never share it. */
+    if(want.vendor != Vendor::Ambx)
     {
         if(SoftRunning())
             KillSoft();
