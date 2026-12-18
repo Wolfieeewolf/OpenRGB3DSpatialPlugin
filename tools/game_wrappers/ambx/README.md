@@ -115,20 +115,25 @@ Philips' rules found this way, now in the player:
   high-level reload is waiting to start, in which case the fans keep blowing.
 - **Withdrawn media.** A retract can name several fragments at once (space-separated). Values of withdrawn
   media are not removed: each device keeps its value until its location is touched, that is until an
-  object newly covers or leaves it. A `<when>` change that keeps the location covered is not a touch. New
+  object newly covers or leaves it. A `<when>` change that keeps the location covered is not a touch,
+  unless it changes the object's states (Supreme Commander's menu movie: its 1 s fade `<when>` handing over
+  to the 3 s one clears the game's withdrawn black everywhere; paused before that, Philips stays dark). New
   media of the same name replaces the old value at once. Touches count across the whole engine (scene and
-  movies share them).
+  movies share them), except a frozen movie's (Supreme Commander's frozen score movie steps round the sides
+  all game without clearing anything).
 - **Level per fragment.** `<level>` and `<exclusive>` belong to the fragment they were sent with, not to the
   whole experience (HH sends every fragment in one experience, `BiAHH`, each with its own level).
 - **Several `<when>`s.** Every `<when>` that currently holds adds its locations (they add up; they do not
   take turns). HH's loading screens rely on it.
 - **Fades are per device.** A new fade starts from what the device shows now, whatever drove it before, and
   runs at full length (the game's own fade time; `OPENRGB_AMBX_FAST=1` shortens short fades, off by default).
-  Falling back to a weaker object uses that object's fade time. A light fading out after its object ended
-  gives way at once to anything lit.
+  Falling back to a weaker object uses that object's fade time. A light whose object ends or is retracted,
+  with nothing else on it, goes dark at once (TOCA 3's logo lights; fading it out scored lower everywhere).
 - **Movies.** One movie per engine connection; a game may run two at once (HH: a loading screen on one
   connection while the next cutscene loads on another). Engine slots 8/9 *hold* a movie (its output stays),
-  10/11 *freeze* it (its output goes dark); in both its clock keeps running. Every seek is applied exactly,
+  10/11 *freeze* it (its output goes dark); in both its clock keeps running. Its clock starts when the game
+  began sending it: a long script takes a while to cross the mailslot (Supreme Commander's 33 KB intro, 65 ms),
+  so `ambx_replay` moves a replayed movie's clock back to its first piece. Every seek is applied exactly,
   however small; a seek back replays objects that had ended in between (HH's intro: a 0.45 s step back turns
   an ended fan back on). Light fades run in real time (Philips hands them to the device), so a seek does not stretch
   or replay a fade.

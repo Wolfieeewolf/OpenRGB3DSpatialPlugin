@@ -285,7 +285,11 @@ void Session::RenderMain_()
                     if(m.player)
                         m.player->Render(m.Now(now), now, m.last_frame);
                 }
-                if(m.player)
+                /* A frozen movie's objects do not touch the scene's locations
+                 * (Supreme Commander: the frozen score movie steps round the
+                 * sides every 4 s, yet Philips keeps the game's withdrawn black
+                 * there until the menu movie restarts). */
+                if(m.player && !m.freeze)
                     for(int c = 0; c < AmbxPlayer::kCompassCells; ++c)
                         player_.Touch(c, m.player->TouchedAt(c));
             }

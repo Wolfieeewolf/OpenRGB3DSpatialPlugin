@@ -63,6 +63,7 @@ struct Msg
     std::uint32_t p3 = 0, p4 = 0, p5 = 0;
     std::uint16_t from = 0; /* the game connection it came on */
     int slot = -1;          /* --call: engine slot to call */
+    std::uint64_t lead = 0; /* movie load: how long its pieces took to arrive */
 };
 
 bool ReadRecording(const char* path, std::vector<Rec>& out)
@@ -151,6 +152,14 @@ void Assembler::Feed(const Rec& r, std::vector<Msg>& out)
             it->second.body.insert(it->second.body.end(), b.begin() + 6, b.begin() + end);
             if(flags == 6)
             {
+                /* A movie's clock starts when the game began sending it: Philips
+                 * ran Supreme Commander's 33 KB score movie (86 pieces, 65 ms
+                 * on the wire) that much ahead of a last-piece start. Live, the
+                 * game hands our DLL the whole script in one call. It still
+                 * goes in at its last piece: a hold sent meanwhile comes first
+                 * (BBB). */
+                if(it->second.op == 10 && it->second.p5 == 1)
+                    it->second.lead = r.t - it->second.t;
                 it->second.t = r.t;
                 out.push_back(std::move(it->second));
                 partial.erase(it);
@@ -410,6 +419,7 @@ int main(int argc, char** argv)
     SetEnvironmentVariableA("OPENRGB_AMBX_TRACE", trace.c_str());
     SetEnvironmentVariableA("OPENRGB_AMBX_COM", "local");
     CoInitialize(nullptr);
+    const bool ours = dll == ExeDir() + "amBX_InterfacesCOM.dll";
     HMODULE h = LoadLibraryA(dll.c_str());
     if(!h)
     {
@@ -576,6 +586,14 @@ int main(int argc, char** argv)
         case 10:
             st = engt[2](engt, (void*)m.body.data(), (void*)(std::uintptr_t)m.body.size(), (void*)(std::uintptr_t)m.p3,
                     (void*)(std::uintptr_t)m.p4, (void*)(std::uintptr_t)m.p5, (void*)(std::uintptr_t)1000);
+            /* Our engine starts the clock at this call: move it to the first
+             * piece (Philips' own DLL is replayed as the game sent it). */
+            if(m.lead && ours)
+            {
+                const std::int64_t ms = (std::int64_t)(m.lead / 10000);
+                engt[5](engt, (void*)(std::uintptr_t)(std::uint32_t)ms, (void*)(std::uintptr_t)(std::uint32_t)(ms >> 32),
+                        nullptr, nullptr, nullptr, nullptr);
+            }
             if(script)
                 std::printf("Send status %u\n", st);
             break;

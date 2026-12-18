@@ -920,6 +920,7 @@ struct Player::Impl
         const StateDef* fan = nullptr;
         const StateDef* rumble = nullptr;
         double fade = 0.0;
+        std::uint32_t state_whens = 0; /* holding <when>s that set states */
     };
 
     void ApplyStates(const std::vector<std::string>& labels, Resolved& r) const
@@ -966,10 +967,14 @@ struct Player::Impl
          * lights nothing (Operation Flashpoint's two located-less white flashes
          * leave every light to the objects under them). */
         bool when_loc = o.has_loc;
+        std::uint32_t wi = 0;
         for(const When& w : o.whens)
         {
+            ++wi;
             if(local < w.after || local >= w.before)
                 continue;
+            if(!w.states.empty())
+                r.state_whens |= 1u << (wi % 32);
             if(w.has_loc)
             {
                 if(!when_loc)
@@ -1073,8 +1078,11 @@ void Player::Render(double now, double fade_now, Frame& out)
     /* A location is touched when an object comes onto it or leaves it (start,
      * end, or a <when> moving it on or off). A <when> change that keeps the
      * location covered does not count (HH loading screen: NE E SE stay on
-     * their withdrawn fan values until the screen ends). Withdrawn (stale)
-     * values stop counting on a touched location. */
+     * their withdrawn fan values until the screen ends). A <when> that changes
+     * the object's states does count, location kept or not (Supreme Commander's
+     * menu movie: its 1 s fade <when> handing over to the 3 s one clears the
+     * game's withdrawn black everywhere; paused before that, Philips stays
+     * dark). Withdrawn (stale) values stop counting on a touched location. */
     {
         std::uint64_t sig[kCompassCells];
         for(int c = 0; c < kCompassCells; ++c)
@@ -1088,7 +1096,7 @@ void Player::Render(double now, double fade_now, Frame& out)
                     const Impl::Resolved& r = resolved[ei][ri++];
                     if(!r.loc)
                         continue;
-                    const std::uint64_t mix = o.seq * 0x9E3779B97F4A7C15ull;
+                    const std::uint64_t mix = (o.seq * 0x9E3779B97F4A7C15ull) ^ ((std::uint64_t)r.state_whens * 0xC2B2AE3D27D4EB4Full);
                     for(int c = 0; c < kCompassCells; ++c)
                         if(r.loc & (1u << c))
                             sig[c] = (sig[c] ^ mix) * 1099511628211ull;
@@ -1215,11 +1223,14 @@ void Player::Render(double now, double fade_now, Frame& out)
         }
         else if(cf.has_target && !cf.fading_out)
         {
-            /* Nothing drives this cell any more: fade to black at the last fade speed. */
+            /* Nothing drives this cell any more: Philips switches it off at once
+             * (TOCA 3's logo lights go dark the moment their object ends or is
+             * retracted; fading out at the last fade speed scored lower in
+             * every regression case). */
             cf.from = shown;
             cf.target = Rgb{};
             cf.t0 = fade_now;
-            cf.dur = cf.last_fade;
+            cf.dur = 0.0;
             cf.fading_out = true;
             cf.key = NextFadeKey();
         }
