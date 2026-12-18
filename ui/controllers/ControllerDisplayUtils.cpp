@@ -64,8 +64,15 @@ QString FormatRgbControllerTitle(RGBControllerInterface* controller)
         return QString();
     }
 
+    /* RGBControllerAPI: GetDisplayName() honouring manually configured names. */
+    const QString display = FromStd(controller->GetDisplayName());
+    if(!display.isEmpty() && !IsGenericDeviceName(display, controller->GetDeviceType()))
+    {
+        return display;
+    }
+
     const QString name = FromStd(controller->GetName());
-    if(name.isEmpty() || !IsGenericDeviceName(name, controller->GetDeviceType()))
+    if(!name.isEmpty() && !IsGenericDeviceName(name, controller->GetDeviceType()))
     {
         return name;
     }
@@ -82,6 +89,10 @@ QString FormatRgbControllerTitle(RGBControllerInterface* controller)
         return vendor;
     }
 
+    if(!display.isEmpty())
+    {
+        return display;
+    }
     return name;
 }
 
@@ -107,7 +118,9 @@ QString FormatControllerTransformLabel(const ControllerTransform* ctrl, int inde
         if(ctrl->granularity == 1 && ctrl->item_idx >= 0 &&
            ctrl->item_idx < static_cast<int>(ctrl->controller->GetZoneCount()))
         {
-            name += QStringLiteral(" — ") + FromStd(ctrl->controller->GetZoneName(static_cast<unsigned int>(ctrl->item_idx)));
+            /* RGBControllerAPI: zone display name (manual rename aware). */
+            name += QStringLiteral(" — ")
+                    + FromStd(ctrl->controller->GetZoneDisplayName(static_cast<unsigned int>(ctrl->item_idx)));
         }
         if(!name.isEmpty())
         {

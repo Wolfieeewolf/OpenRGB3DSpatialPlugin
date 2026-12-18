@@ -197,6 +197,7 @@ HEADERS += \
     engines/game/GameWrappers/GameArtLookup.h \
     engines/game/GameWrappers/GameWrapperCapture.h \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.h \
+    engines/game/GameWrappers/GameWrapperCaptureWidgets.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
     shared/SpatialSamplers/SpatialLayerCore.h \
     shared/SpatialSamplers/RoomSampleMapping.h \
@@ -431,6 +432,7 @@ SOURCES += \
     engines/game/GameWrappers/GameArtLookup.cpp \
     engines/game/GameWrappers/GameWrapperCapture.cpp \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.cpp \
+    engines/game/GameWrappers/GameWrapperCaptureEffect3D_UI.cpp \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
     shared/SpatialSamplers/RoomSampleMapping.cpp \
     engines/game/Minecraft/MinecraftGame.cpp \

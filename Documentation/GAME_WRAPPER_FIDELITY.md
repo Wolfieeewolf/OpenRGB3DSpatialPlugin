@@ -28,14 +28,18 @@ index and the cross-vendor priorities. Reports were written 2026-12-16; counts a
 
 ## Suggested fix order
 
-1. Razer: make `CHROMA_NONE` clear; fix `CreateEffect` STATIC value and effect-id timing; fix `CUSTOM2`; build
-   the `RzChromatic*` DLL with all 17 exports.
+1. ~~Razer: `CHROMA_NONE` clear; CUSTOM2 + Key overlay; `RzChromatic*` + 17 exports; stricter null/unknown ids.~~
+   **Landed 2026-12-18** (Cursor). Timed WAVE/BREATHING/etc. still flattened — plugin remix later.
 2. amBX: apply fade time and update properties on the C-SDK route; handle suspended movies; widen rumble speed
    and waveform ids. Coordinate with whoever is testing amBX first.
-3. LightFX: animate MORPH/PULSE and secondary colour; decide brightness-0 policy; widen source tag.
-4. Logitech: honour `SetTargetDevice` when mutating state; per-zone state; G-keys.
+3. ~~LightFX: MORPH/PULSE + secondary; brightness-0 = off; source-tag hash truncate; BUFFSIZE.~~
+   **Landed 2026-12-18** (Cursor). Actions advance on `LFX_Update` (game must keep calling Update).
+4. ~~Logitech: honour `SetTargetDevice` on zones; keyboard zone columns; G-keys/logo/badge → Keypad channel.~~
+   **Landed 2026-12-18** (Cursor). Mouse zone ids still collapsed to one colour.
 5. iCUE: add a semantic frame type (named states/events) before building anything; use a tee shim; capture
    real call/import data from Far Cry 5/New Dawn, Metro Exodus, Division 2.
+
+Shared: `common/gw_source_name.*` — 24-byte GW01 source tags hash-truncate long exe names (`logi:…#abcd`).
 
 ## Test titles with installed shims (2026-12-16)
 

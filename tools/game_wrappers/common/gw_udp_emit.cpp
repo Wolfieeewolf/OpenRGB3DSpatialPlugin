@@ -58,8 +58,7 @@ char g_source[24]{};
 unsigned long long g_last_flush_ms = 0;
 bool g_dirty = false;
 
-/* Latest AmbxAux — flushed with DeviceGrids in one SDK blob so PushFramesAsync
- * cannot drop the grid when aux follows 1ms later (Defender SetLight path). */
+/* AmbxAux co-flushed with grids (Defender SetLight: aux 1ms after must not drop grid). */
 bool g_aux_dirty = false;
 std::uint8_t g_aux_rgb[9 * 3]{};
 std::uint8_t g_aux_waves[9]{};

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Philips amBX runtime proxy (ambxrt.dll) → GW01 DeviceGrid UDP + capture log.
-//
-// ABI from official amBX SDK headers (IamBX / amBX_Types).
-// Games LoadLibrary("ambxrt.dll") and call amBXCreateInterface; we return a
-// fake IamBX that captures setCol → amBX's 3×3×3 cube (compass × height)
-// as a 9×3 Keyboard DeviceGrid (three stacked 3×3 floor plans: Top/Mid/Bot).
+// ambxrt.dll proxy → GW01 9×3 Keyboard DeviceGrid (amBX 3×3×3 cube).
+// ABI: IamBX / amBX_Types; games call amBXCreateInterface.
 
 #ifdef _WIN32
 #ifndef NOMINMAX

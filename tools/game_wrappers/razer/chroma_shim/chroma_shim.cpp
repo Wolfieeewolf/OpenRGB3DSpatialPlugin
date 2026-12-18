@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Universal Razer/Colore Chroma SDK proxy → GW01 DeviceGrid UDP + capture log.
-//
-// Chroma create/set semantics (see FinishCreate), as in the official SDK:
-//   Create*(…, pEffectId=null)  → apply immediately
-//   Create*(…, pEffectId!=null) → hand back a new id, hold the frame
-//   SetEffect(id)               → apply the stored frame
-// OPENRGB_GW_RAZER_APPLY_ON_CREATE=1 restores the old lenient "also apply on create".
-// CHROMA_NONE darkens the device (a black frame), like the real clear pattern.
+// Razer/Colore Chroma SDK proxy → GW01 DeviceGrid.
+// Create*(null id)=apply now; Create*(out id)=store until SetEffect; NONE=black.
+// OPENRGB_GW_RAZER_APPLY_ON_CREATE=1 also applies on create with a non-null id.
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -19,11 +14,13 @@
 #include "../../common/gw_udp_emit.h"
 #include "../../common/gw_sdk_client.h"
 #include "../../common/gw_capture_log.h"
+#include "../../common/gw_source_name.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -33,14 +30,15 @@ using RZDEVICEID = GUID;
 using RZEFFECTID = GUID;
 using PRZPARAM = void*;
 
-/* RzErrors.h values. */
 constexpr RZRESULT RZRESULT_SUCCESS = 0;
 constexpr RZRESULT RZRESULT_INVALID = -1;
 constexpr RZRESULT RZRESULT_INVALID_PARAMETER = 87;
+constexpr RZRESULT RZRESULT_NOT_SUPPORTED = 50;
+constexpr RZRESULT RZRESULT_DEVICE_NOT_CONNECTED = 1167;
+constexpr RZRESULT RZRESULT_ALREADY_INITIALIZED = 1247;
 
 namespace ChromaSDK
 {
-/** Wide-character layout of the official SDK (RzChromaSDKTypes.h). */
 struct APPINFOTYPE
 {
     wchar_t Title[256];
@@ -54,7 +52,6 @@ struct APPINFOTYPE
     DWORD Category;
 };
 
-/** Generic CreateEffect(RZDEVICEID, EFFECT_TYPE, ...) enum. */
 enum EFFECT_TYPE
 {
     CHROMA_NONE = 0,
@@ -85,11 +82,10 @@ enum EFFECT_TYPE
 };
 constexpr int MAX_ROW = 6;
 constexpr int MAX_COLUMN = 22;
-/** Key colour valid bit in CUSTOM_KEY Key[] cells (RzChromaSDKTypes.h). */
-constexpr std::uint32_t COLOR_VALID = 0x01000000u;
+constexpr std::uint32_t COLOR_VALID = 0x01000000u; /* CUSTOM_KEY Key[] valid bit */
 struct STATIC_EFFECT_TYPE
 {
-    std::uint32_t Color; /* official SDK: single COLORREF */
+    std::uint32_t Color;
 };
 struct BREATHING_EFFECT_TYPE
 {
@@ -151,7 +147,7 @@ struct CUSTOM_KEY_EFFECT_TYPE
     std::uint32_t Color[MAX_ROW][MAX_COLUMN];
     std::uint32_t Key[MAX_ROW][MAX_COLUMN];
 };
-/** CUSTOM2: extended 8x24 colour matrix followed by the 6x22 key overlay. */
+/* CUSTOM2: 8×24 colour + 6×22 key overlay. */
 constexpr int MAX_ROW2 = 8;
 constexpr int MAX_COLUMN2 = 24;
 struct CUSTOM2_EFFECT_TYPE
@@ -264,7 +260,7 @@ struct STATIC_EFFECT_TYPE
 {
     std::uint32_t Color;
 };
-/** Official headset breathing is a single colour (no Type / Color2). */
+/* Headset breathing: single colour (no Type / Color2). */
 struct BREATHING_EFFECT_TYPE
 {
     std::uint32_t Color;
@@ -364,16 +360,13 @@ struct StoredEffect
     int rows = 0;
     int cols = 0;
     std::vector<std::uint32_t> colors;
-    /** GUID_NULL target: a solid applies to every device slot. */
-    bool all_devices = false;
+    bool all_devices = false; /* GUID_NULL solid → every slot */
 };
 
-/** Lenient legacy behaviour: Create*(id != null) also lights immediately. Off by default
- *  (official SDK only applies on SetEffect); set OPENRGB_GW_RAZER_APPLY_ON_CREATE=1 to restore. */
-bool g_apply_on_create = false;
+bool g_apply_on_create = false; /* OPENRGB_GW_RAZER_APPLY_ON_CREATE */
 constexpr size_t kMaxStoredEffects = 1024;
 
-/** Copies from game memory that may be shorter than the struct we expect; false on fault. */
+/* SEH: game buffer may be shorter than our struct. */
 static bool SafeCopy(void* dst, const void* src, size_t bytes)
 {
     __try
@@ -400,26 +393,7 @@ std::map<GUID, StoredEffect, GuidLess> g_effects;
 
 static void InitSourceName()
 {
-    wchar_t path_w[MAX_PATH]{};
-    if(GetModuleFileNameW(nullptr, path_w, MAX_PATH) == 0)
-    {
-        return;
-    }
-    const wchar_t* base = path_w;
-    for(const wchar_t* p = path_w; *p; ++p)
-    {
-        if(*p == L'\\' || *p == L'/')
-        {
-            base = p + 1;
-        }
-    }
-    char utf8[MAX_PATH]{};
-    if(WideCharToMultiByte(CP_UTF8, 0, base, -1, utf8, (int)sizeof(utf8), nullptr, nullptr) <= 0)
-    {
-        return;
-    }
-    std::memset(g_source, 0, sizeof(g_source));
-    std::strncpy(g_source, utf8, sizeof(g_source) - 1);
+    GwSource::FromHostExe(g_source, "");
 }
 
 static const char* Source()
@@ -473,12 +447,54 @@ static StoredEffect MakeSolid(GwUdp::DeviceId device, int effect, std::uint32_t 
     return MakeEffect(device, effect, &color, 1, 1);
 }
 
+static void DeviceGridSize(GwUdp::DeviceId device, int& rows, int& cols)
+{
+    switch(device)
+    {
+        case GwUdp::DeviceId::Keyboard:
+            rows = ChromaSDK::Keyboard::MAX_ROW;
+            cols = ChromaSDK::Keyboard::MAX_COLUMN;
+            break;
+        case GwUdp::DeviceId::Mouse:
+            rows = 1;
+            cols = ChromaSDK::Mouse::MAX_LEDS;
+            break;
+        case GwUdp::DeviceId::Mousepad:
+            rows = 1;
+            cols = ChromaSDK::Mousepad::MAX_LEDS;
+            break;
+        case GwUdp::DeviceId::Headset:
+            rows = 1;
+            cols = ChromaSDK::Headset::MAX_LEDS;
+            break;
+        case GwUdp::DeviceId::Keypad:
+            rows = ChromaSDK::Keypad::MAX_ROW;
+            cols = ChromaSDK::Keypad::MAX_COLUMN;
+            break;
+        case GwUdp::DeviceId::ChromaLink:
+            rows = 1;
+            cols = ChromaSDK::ChromaLink::MAX_LEDS;
+            break;
+        default:
+            rows = 1;
+            cols = 1;
+            break;
+    }
+}
+
+static StoredEffect MakeBlack(GwUdp::DeviceId device)
+{
+    int rows = 1;
+    int cols = 1;
+    DeviceGridSize(device, rows, cols);
+    std::vector<std::uint32_t> zeros(static_cast<size_t>(rows * cols), 0u);
+    return MakeEffect(device, 0, zeros.data(), rows, cols);
+}
+
 static void ApplyEffect(const StoredEffect& fx)
 {
     if(fx.rows <= 0 || fx.cols <= 0 || fx.colors.empty())
-    {
         return;
-    }
     if(fx.all_devices)
     {
         const GwUdp::DeviceId all[] = {GwUdp::DeviceId::Keyboard,
@@ -489,19 +505,29 @@ static void ApplyEffect(const StoredEffect& fx)
                                        GwUdp::DeviceId::ChromaLink};
         for(const GwUdp::DeviceId id : all)
         {
-            GwCapture::LogGrid(DeviceName(id), fx.effect, fx.colors.data(), fx.rows, fx.cols);
-            GwUdp::SetDeviceGridColorRef(id, fx.colors.data(), fx.rows, fx.cols, Source());
+            if(fx.effect == 0)
+            {
+                const StoredEffect black = MakeBlack(id);
+                GwCapture::LogGrid(DeviceName(id), 0, black.colors.data(), black.rows, black.cols);
+                GwUdp::SetDeviceGridColorRef(id, black.colors.data(), black.rows, black.cols, Source());
+            }
+            else
+            {
+                GwCapture::LogGrid(DeviceName(id), fx.effect, fx.colors.data(), fx.rows, fx.cols);
+                GwUdp::SetDeviceGridColorRef(id, fx.colors.data(), fx.rows, fx.cols, Source());
+            }
         }
+        GwUdp::FlushDevices(Source());
         return;
     }
     GwCapture::LogGrid(DeviceName(fx.device), fx.effect, fx.colors.data(), fx.rows, fx.cols);
-    /* Auto-flush ~15 ms — force-flush every SetEffect drops under animation storms. */
     GwUdp::SetDeviceGridColorRef(fx.device, fx.colors.data(), fx.rows, fx.cols, Source());
+    GwUdp::FlushDevices(Source());
 }
 
 static StoredEffect MakeKeyboardCustomKey(const ChromaSDK::Keyboard::CUSTOM_KEY_EFFECT_TYPE* eff, int effect)
 {
-    /* Color[] is the base matrix; Key[] overlays cells marked COLOR_VALID. */
+    /* Color[] base; Key[] overlays COLOR_VALID cells. */
     std::uint32_t merged[ChromaSDK::Keyboard::MAX_ROW * ChromaSDK::Keyboard::MAX_COLUMN];
     for(int row = 0; row < ChromaSDK::Keyboard::MAX_ROW; ++row)
     {
@@ -520,8 +546,6 @@ static StoredEffect MakeKeyboardCustomKey(const ChromaSDK::Keyboard::CUSTOM_KEY_
                       ChromaSDK::Keyboard::MAX_COLUMN);
 }
 
-/* Official semantics: null id -> apply now; non-null id -> hand back a fresh id and
- * hold the frame until SetEffect(id). */
 static RZRESULT FinishCreate(RZEFFECTID* pEffectId, StoredEffect&& fx)
 {
     GwCapture::NoteCreate(DeviceName(fx.device), fx.effect, pEffectId != nullptr);
@@ -531,8 +555,7 @@ static RZRESULT FinishCreate(RZEFFECTID* pEffectId, StoredEffect&& fx)
         return RZRESULT_SUCCESS;
     }
 
-    /* pEffectId is an out parameter: always a new id, whatever the game passed in. */
-    GUID id = GUID_NULL;
+    GUID id = GUID_NULL; /* always a new out-id */
     if(FAILED(CoCreateGuid(&id)))
     {
         ApplyEffect(fx);
@@ -543,27 +566,46 @@ static RZRESULT FinishCreate(RZEFFECTID* pEffectId, StoredEffect&& fx)
     {
         std::lock_guard<std::mutex> lock(g_fx_mutex);
         if(g_effects.size() >= kMaxStoredEffects)
-        {
-            /* A title that never calls DeleteEffect must not grow this without bound. */
             g_effects.erase(g_effects.begin());
-        }
         g_effects[id] = fx;
     }
     if(g_apply_on_create)
-    {
         ApplyEffect(fx);
-    }
     return RZRESULT_SUCCESS;
 }
 
-/** CHROMA_NONE: the device goes dark. With an id the black frame waits for SetEffect. */
 static RZRESULT CreateNone(GwUdp::DeviceId device, const char* api, RZEFFECTID* pEffectId)
 {
     GwCapture::LogApi(api, "NONE");
-    return FinishCreate(pEffectId, MakeSolid(device, 0, 0u));
+    StoredEffect off = MakeBlack(device);
+    return FinishCreate(pEffectId, std::move(off));
 }
 
-/** Best-effort class for CreateEffect(RZDEVICEID) — product GUIDs from RzChromaSDKDefines.h. */
+static StoredEffect MakeKeyboardCustom2(const ChromaSDK::Keyboard::CUSTOM2_EFFECT_TYPE* eff, int effect)
+{
+    std::uint32_t flat[ChromaSDK::Keyboard::MAX_ROW2 * ChromaSDK::Keyboard::MAX_COLUMN2];
+    for(int row = 0; row < ChromaSDK::Keyboard::MAX_ROW2; ++row)
+    {
+        for(int col = 0; col < ChromaSDK::Keyboard::MAX_COLUMN2; ++col)
+            flat[row * ChromaSDK::Keyboard::MAX_COLUMN2 + col] = eff->Color[row][col];
+    }
+    for(int row = 0; row < ChromaSDK::Keyboard::MAX_ROW; ++row)
+    {
+        for(int col = 0; col < ChromaSDK::Keyboard::MAX_COLUMN; ++col)
+        {
+            const std::uint32_t key = eff->Key[row][col];
+            if(key & ChromaSDK::Keyboard::COLOR_VALID)
+                flat[row * ChromaSDK::Keyboard::MAX_COLUMN2 + col] = key & 0x00FFFFFFu;
+        }
+    }
+    return MakeEffect(GwUdp::DeviceId::Keyboard,
+                      effect,
+                      flat,
+                      ChromaSDK::Keyboard::MAX_ROW2,
+                      ChromaSDK::Keyboard::MAX_COLUMN2);
+}
+
+/* CreateEffect(RZDEVICEID) → slot; product GUIDs from RzChromaSDKDefines.h. */
 static GwUdp::DeviceId ClassifyDeviceGuid(const GUID& device)
 {
     if(IsEqualGUID(device, GUID_NULL))
@@ -578,7 +620,6 @@ static GwUdp::DeviceId ClassifyDeviceGuid(const GUID& device)
         return IsEqualGUID(device, g);
     };
 
-    /* Mice */
     if(eq(0xaec50d91, 0xb1f1, 0x452f, 0x8e, 0x16, 0x7b, 0x73, 0xf3, 0x76, 0xfd, 0xf3) ||
        eq(0x7ec00450, 0xe0ee, 0x4289, 0x89, 0xd5, 0x0d, 0x87, 0x9c, 0x19, 0x06, 0x1a) ||
        eq(0xff8a5929, 0x4512, 0x4257, 0x8d, 0x59, 0xc6, 0x47, 0xbf, 0x99, 0x35, 0xd0) ||
@@ -591,12 +632,10 @@ static GwUdp::DeviceId ClassifyDeviceGuid(const GUID& device)
     {
         return GwUdp::DeviceId::Mouse;
     }
-    /* Mousepads */
     if(eq(0x80f95a94, 0x73d2, 0x48ca, 0xae, 0x9a, 0x09, 0x86, 0x78, 0x9a, 0x9a, 0xf2))
     {
         return GwUdp::DeviceId::Mousepad;
     }
-    /* Headsets / speakers → headset slot */
     if(eq(0xcd1e09a5, 0xd5e6, 0x4a6c, 0xa9, 0x3b, 0xe6, 0xd9, 0xbf, 0x1d, 0x20, 0x92) ||
        eq(0xdf3164d7, 0x5408, 0x4a0e, 0x8a, 0x7f, 0xa7, 0x41, 0x2f, 0x26, 0xbe, 0xbf) ||
        eq(0x7fb8a36e, 0x9e74, 0x4bb3, 0x8c, 0x86, 0xca, 0xc7, 0xf7, 0x89, 0x1e, 0xbd) ||
@@ -606,13 +645,11 @@ static GwUdp::DeviceId ClassifyDeviceGuid(const GUID& device)
     {
         return GwUdp::DeviceId::Headset;
     }
-    /* Keypads */
     if(eq(0x00f0545c, 0xe180, 0x4ad1, 0x8e, 0x8a, 0x41, 0x90, 0x61, 0xce, 0x50, 0x5e) ||
        eq(0x9d24b0ab, 0x0162, 0x466c, 0x96, 0x40, 0x7a, 0x92, 0x4a, 0xa4, 0xd9, 0xfd))
     {
         return GwUdp::DeviceId::Keypad;
     }
-    /* ChromaLink / chassis */
     if(eq(0x35f6f18d, 0x1ae5, 0x436c, 0xa5, 0x75, 0xab, 0x44, 0xa1, 0x27, 0x90, 0x3a) ||
        eq(0x47db1fa7, 0x6b9b, 0x4ee6, 0xb6, 0xf4, 0x40, 0x71, 0xa3, 0xb2, 0x05, 0x3b) ||
        eq(0x0201203b, 0x62f3, 0x4c50, 0x83, 0xdd, 0x59, 0x8b, 0xab, 0xd2, 0x08, 0xe0) ||
@@ -620,8 +657,7 @@ static GwUdp::DeviceId ClassifyDeviceGuid(const GUID& device)
     {
         return GwUdp::DeviceId::ChromaLink;
     }
-    /* Keyboards + unknown products → keyboard grid (most common CreateEffect payload). */
-    return GwUdp::DeviceId::Keyboard;
+    return GwUdp::DeviceId::Keyboard; /* keyboards + unknown → keyboard grid */
 }
 
 static std::uint32_t DeviceTypeForSlot(GwUdp::DeviceId id)
@@ -629,7 +665,7 @@ static std::uint32_t DeviceTypeForSlot(GwUdp::DeviceId id)
     switch(id)
     {
         case GwUdp::DeviceId::Keyboard:
-            return 1; /* DEVICE_KEYBOARD */
+            return 1;
         case GwUdp::DeviceId::Mouse:
             return 2;
         case GwUdp::DeviceId::Headset:
@@ -639,7 +675,7 @@ static std::uint32_t DeviceTypeForSlot(GwUdp::DeviceId id)
         case GwUdp::DeviceId::Keypad:
             return 5;
         case GwUdp::DeviceId::ChromaLink:
-            return 8; /* DEVICE_CHROMALINK (6 = system, 7 = speakers) */
+            return 8;
         default:
             return 1;
     }
@@ -677,6 +713,8 @@ static void ReadApplyOnCreateEnv()
 
 extern "C" __declspec(dllexport) RZRESULT Init()
 {
+    if(g_initialized)
+        return RZRESULT_ALREADY_INITIALIZED;
     g_initialized = true;
     ReadApplyOnCreateEnv();
     GwCapture::BeginSession();
@@ -686,9 +724,12 @@ extern "C" __declspec(dllexport) RZRESULT Init()
 
 extern "C" __declspec(dllexport) RZRESULT InitSDK(ChromaSDK::APPINFOTYPE* info)
 {
+    /* Init then InitSDK is common; stay live and report already-initialized. */
+    const bool already = g_initialized;
     g_initialized = true;
     ReadApplyOnCreateEnv();
-    GwCapture::BeginSession();
+    if(!already)
+        GwCapture::BeginSession();
     char title[128] = "(null)";
     if(info)
     {
@@ -705,7 +746,7 @@ extern "C" __declspec(dllexport) RZRESULT InitSDK(ChromaSDK::APPINFOTYPE* info)
         }
     }
     GwCapture::LogApi("InitSDK", title);
-    return RZRESULT_SUCCESS;
+    return already ? RZRESULT_ALREADY_INITIALIZED : RZRESULT_SUCCESS;
 }
 
 extern "C" __declspec(dllexport) RZRESULT UnInit()
@@ -715,11 +756,10 @@ extern "C" __declspec(dllexport) RZRESULT UnInit()
         g_effects.clear();
     }
     g_initialized = false;
-    /* Blocking clear while the game is still alive (DETACH uses async only). */
-    GwUdp::ClearDevices();
+    GwUdp::ClearDevices(); /* blocking; DETACH uses async only */
     GwSdk::EndSession(Source());
     GwCapture::LogApi("UnInit", "");
-    GwCapture::EndSession(); /* some titles UnInit without process exit */
+    GwCapture::EndSession();
     return RZRESULT_SUCCESS;
 }
 
@@ -737,7 +777,6 @@ extern "C" __declspec(dllexport) RZRESULT CreateKeyboardEffect(ChromaSDK::Keyboa
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_SPECTRUMCYCLING)
     {
-        /* Official SPECTRUMCYCLING takes no parameter. */
         GwCapture::LogApi("CreateKeyboardEffect", "SPECTRUMCYCLING");
         if(pParam)
         {
@@ -748,30 +787,30 @@ extern "C" __declspec(dllexport) RZRESULT CreateKeyboardEffect(ChromaSDK::Keyboa
     if(!pParam)
     {
         GwCapture::LogUnhandled("Keyboard", (int)Effect, "null_param");
-        return RZRESULT_SUCCESS;
+        return RZRESULT_INVALID_PARAMETER;
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_STATIC)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::STATIC_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::STATIC_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::STATIC_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Keyboard", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Keyboard, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_BREATHING)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::BREATHING_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::BREATHING_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::BREATHING_EFFECT_TYPE*>(pParam);
         GwCapture::LogStaticDual("Keyboard", (int)Effect, eff->Color1, eff->Color2);
         const std::uint32_t pair[2] = {eff->Color1, eff->Color2};
         return FinishCreate(pEffectId, MakeEffect(GwUdp::DeviceId::Keyboard, (int)Effect, pair, 1, 2));
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_REACTIVE)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::REACTIVE_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::REACTIVE_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::REACTIVE_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Keyboard", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Keyboard, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_RESERVED)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::STARLIGHT_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::STARLIGHT_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::STARLIGHT_EFFECT_TYPE*>(pParam);
         GwCapture::LogStaticDual("Keyboard", (int)Effect, eff->Color1, eff->Color2);
         GwCapture::LogParamDump("Keyboard", (int)Effect, pParam, sizeof(*eff));
         const std::uint32_t pair[2] = {eff->Color1, eff->Color2};
@@ -779,7 +818,7 @@ extern "C" __declspec(dllexport) RZRESULT CreateKeyboardEffect(ChromaSDK::Keyboa
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_WAVE)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::WAVE_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::WAVE_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::WAVE_EFFECT_TYPE*>(pParam);
         char detail[48];
         std::snprintf(detail, sizeof(detail), "WAVE dir=%d", (int)eff->Direction);
         GwCapture::LogApi("CreateKeyboardEffect", detail);
@@ -788,30 +827,15 @@ extern "C" __declspec(dllexport) RZRESULT CreateKeyboardEffect(ChromaSDK::Keyboa
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_CUSTOM2)
     {
-        /* Extended layout: 8x24 colours (+ 6x22 key overlay). Read it only if the buffer
-         * really is that large; otherwise fall back to the classic 6x22 reading. */
-        auto* wide = new ChromaSDK::Keyboard::CUSTOM2_EFFECT_TYPE;
-        const bool readable =
-            SafeCopy(wide->Color, static_cast<const ChromaSDK::Keyboard::CUSTOM2_EFFECT_TYPE*>(pParam)->Color,
-                     sizeof(wide->Color));
-        RZRESULT result = RZRESULT_SUCCESS;
-        if(readable)
-        {
-            result = FinishCreate(pEffectId,
-                                  MakeEffect(GwUdp::DeviceId::Keyboard,
-                                             (int)Effect,
-                                             &wide->Color[0][0],
-                                             ChromaSDK::Keyboard::MAX_ROW2,
-                                             ChromaSDK::Keyboard::MAX_COLUMN2));
-            delete wide;
-            return result;
-        }
-        delete wide;
+        /* Prefer full CUSTOM2 (8×24 + Key overlay); fall back to classic 6×22. */
+        auto wide = std::make_unique<ChromaSDK::Keyboard::CUSTOM2_EFFECT_TYPE>();
+        if(SafeCopy(wide.get(), pParam, sizeof(*wide)))
+            return FinishCreate(pEffectId, MakeKeyboardCustom2(wide.get(), (int)Effect));
         GwCapture::LogApi("CreateKeyboardEffect", "CUSTOM2 short buffer, read as 6x22");
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_CUSTOM || Effect == ChromaSDK::Keyboard::CHROMA_CUSTOM2)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::CUSTOM_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::CUSTOM_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::Keyboard,
                                        (int)Effect,
@@ -821,7 +845,7 @@ extern "C" __declspec(dllexport) RZRESULT CreateKeyboardEffect(ChromaSDK::Keyboa
     }
     if(Effect == ChromaSDK::Keyboard::CHROMA_CUSTOM_KEY)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keyboard::CUSTOM_KEY_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keyboard::CUSTOM_KEY_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::CUSTOM_KEY_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId, MakeKeyboardCustomKey(eff, (int)Effect));
     }
     GwCapture::LogParamDump("Keyboard", (int)Effect, pParam, 64);
@@ -842,15 +866,13 @@ extern "C" __declspec(dllexport) RZRESULT CreateEffect(RZDEVICEID DeviceId,
     const GwUdp::DeviceId slot = ClassifyDeviceGuid(DeviceId);
     if(Effect == ChromaSDK::CHROMA_NONE)
     {
-        StoredEffect off = MakeSolid(slot, 0, 0u);
+        StoredEffect off = MakeBlack(slot);
         off.all_devices = all_devices;
         GwCapture::LogApi("CreateEffect", "NONE");
         return FinishCreate(pEffectId, std::move(off));
     }
     if(!pParam)
-    {
-        return RZRESULT_SUCCESS;
-    }
+        return RZRESULT_INVALID_PARAMETER;
     {
         char guid_detail[80];
         std::snprintf(guid_detail,
@@ -862,24 +884,21 @@ extern "C" __declspec(dllexport) RZRESULT CreateEffect(RZDEVICEID DeviceId,
                       (int)Effect);
         GwCapture::LogApi("CreateEffect", guid_detail);
     }
-    /* STATIC is 6 in the official enum; 4 (BLINKING) is kept as a solid, which is how this
-     * shim treated it before. */
     if(Effect == ChromaSDK::CHROMA_STATIC || Effect == ChromaSDK::CHROMA_BLINKING)
     {
-        const auto* color = static_cast<const std::uint32_t*>(pParam);
+        const std::uint32_t* color = static_cast<const std::uint32_t*>(pParam);
         GwCapture::LogStatic(DeviceName(slot), (int)Effect, *color);
         StoredEffect solid = MakeSolid(slot, (int)Effect, *color);
         solid.all_devices = all_devices;
         return FinishCreate(pEffectId, std::move(solid));
     }
-    /* CUSTOM payload is the structure of the addressed device class. */
     if(Effect == ChromaSDK::CHROMA_CUSTOM && !all_devices)
     {
         switch(slot)
         {
             case GwUdp::DeviceId::Keyboard:
             {
-                const auto* eff = static_cast<const ChromaSDK::Keyboard::CUSTOM_EFFECT_TYPE*>(pParam);
+                const ChromaSDK::Keyboard::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keyboard::CUSTOM_EFFECT_TYPE*>(pParam);
                 return FinishCreate(pEffectId,
                                     MakeEffect(slot,
                                                (int)Effect,
@@ -889,19 +908,19 @@ extern "C" __declspec(dllexport) RZRESULT CreateEffect(RZDEVICEID DeviceId,
             }
             case GwUdp::DeviceId::Mousepad:
             {
-                const auto* eff = static_cast<const ChromaSDK::Mousepad::CUSTOM_EFFECT_TYPE*>(pParam);
+                const ChromaSDK::Mousepad::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mousepad::CUSTOM_EFFECT_TYPE*>(pParam);
                 return FinishCreate(
                     pEffectId, MakeEffect(slot, (int)Effect, eff->Color, 1, ChromaSDK::Mousepad::MAX_LEDS));
             }
             case GwUdp::DeviceId::Headset:
             {
-                const auto* eff = static_cast<const ChromaSDK::Headset::CUSTOM_EFFECT_TYPE*>(pParam);
+                const ChromaSDK::Headset::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Headset::CUSTOM_EFFECT_TYPE*>(pParam);
                 return FinishCreate(
                     pEffectId, MakeEffect(slot, (int)Effect, eff->Color, 1, ChromaSDK::Headset::MAX_LEDS));
             }
             case GwUdp::DeviceId::Keypad:
             {
-                const auto* eff = static_cast<const ChromaSDK::Keypad::CUSTOM_EFFECT_TYPE*>(pParam);
+                const ChromaSDK::Keypad::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keypad::CUSTOM_EFFECT_TYPE*>(pParam);
                 return FinishCreate(pEffectId,
                                     MakeEffect(slot,
                                                (int)Effect,
@@ -911,7 +930,7 @@ extern "C" __declspec(dllexport) RZRESULT CreateEffect(RZDEVICEID DeviceId,
             }
             case GwUdp::DeviceId::ChromaLink:
             {
-                const auto* eff = static_cast<const ChromaSDK::ChromaLink::CUSTOM_EFFECT_TYPE*>(pParam);
+                const ChromaSDK::ChromaLink::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::ChromaLink::CUSTOM_EFFECT_TYPE*>(pParam);
                 return FinishCreate(
                     pEffectId, MakeEffect(slot, (int)Effect, eff->Color, 1, ChromaSDK::ChromaLink::MAX_LEDS));
             }
@@ -946,20 +965,20 @@ extern "C" __declspec(dllexport) RZRESULT CreateMouseEffect(ChromaSDK::Mouse::EF
     }
     if(Effect == ChromaSDK::Mouse::CHROMA_STATIC || Effect == ChromaSDK::Mouse::CHROMA_BLINKING)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mouse::STATIC_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mouse::STATIC_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mouse::STATIC_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Mouse", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Mouse, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Mouse::CHROMA_BREATHING)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mouse::BREATHING_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mouse::BREATHING_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mouse::BREATHING_EFFECT_TYPE*>(pParam);
         GwCapture::LogStaticDual("Mouse", (int)Effect, eff->Color1, eff->Color2);
         const std::uint32_t pair[2] = {eff->Color1, eff->Color2};
         return FinishCreate(pEffectId, MakeEffect(GwUdp::DeviceId::Mouse, (int)Effect, pair, 1, 2));
     }
     if(Effect == ChromaSDK::Mouse::CHROMA_CUSTOM)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mouse::CUSTOM_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mouse::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mouse::CUSTOM_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::Mouse,
                                        (int)Effect,
@@ -969,7 +988,7 @@ extern "C" __declspec(dllexport) RZRESULT CreateMouseEffect(ChromaSDK::Mouse::EF
     }
     if(Effect == ChromaSDK::Mouse::CHROMA_CUSTOM2)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mouse::CUSTOM2_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mouse::CUSTOM2_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mouse::CUSTOM2_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::Mouse,
                                        (int)Effect,
@@ -1010,19 +1029,19 @@ extern "C" __declspec(dllexport) RZRESULT CreateHeadsetEffect(ChromaSDK::Headset
     }
     if(Effect == ChromaSDK::Headset::CHROMA_STATIC)
     {
-        const auto* eff = static_cast<const ChromaSDK::Headset::STATIC_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Headset::STATIC_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Headset::STATIC_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Headset", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Headset, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Headset::CHROMA_BREATHING)
     {
-        const auto* eff = static_cast<const ChromaSDK::Headset::BREATHING_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Headset::BREATHING_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Headset::BREATHING_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Headset", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Headset, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Headset::CHROMA_CUSTOM)
     {
-        const auto* eff = static_cast<const ChromaSDK::Headset::CUSTOM_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Headset::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Headset::CUSTOM_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::Headset,
                                        (int)Effect,
@@ -1062,20 +1081,20 @@ extern "C" __declspec(dllexport) RZRESULT CreateMousepadEffect(ChromaSDK::Mousep
     }
     if(Effect == ChromaSDK::Mousepad::CHROMA_STATIC)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mousepad::STATIC_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mousepad::STATIC_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mousepad::STATIC_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Mousepad", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Mousepad, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Mousepad::CHROMA_BREATHING)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mousepad::BREATHING_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mousepad::BREATHING_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mousepad::BREATHING_EFFECT_TYPE*>(pParam);
         GwCapture::LogStaticDual("Mousepad", (int)Effect, eff->Color1, eff->Color2);
         const std::uint32_t pair[2] = {eff->Color1, eff->Color2};
         return FinishCreate(pEffectId, MakeEffect(GwUdp::DeviceId::Mousepad, (int)Effect, pair, 1, 2));
     }
     if(Effect == ChromaSDK::Mousepad::CHROMA_CUSTOM)
     {
-        const auto* eff = static_cast<const ChromaSDK::Mousepad::CUSTOM_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Mousepad::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Mousepad::CUSTOM_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::Mousepad,
                                        (int)Effect,
@@ -1115,26 +1134,26 @@ extern "C" __declspec(dllexport) RZRESULT CreateKeypadEffect(ChromaSDK::Keypad::
     }
     if(Effect == ChromaSDK::Keypad::CHROMA_STATIC)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keypad::STATIC_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keypad::STATIC_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keypad::STATIC_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Keypad", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Keypad, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Keypad::CHROMA_BREATHING)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keypad::BREATHING_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keypad::BREATHING_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keypad::BREATHING_EFFECT_TYPE*>(pParam);
         GwCapture::LogStaticDual("Keypad", (int)Effect, eff->Color1, eff->Color2);
         const std::uint32_t pair[2] = {eff->Color1, eff->Color2};
         return FinishCreate(pEffectId, MakeEffect(GwUdp::DeviceId::Keypad, (int)Effect, pair, 1, 2));
     }
     if(Effect == ChromaSDK::Keypad::CHROMA_REACTIVE)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keypad::REACTIVE_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keypad::REACTIVE_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keypad::REACTIVE_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("Keypad", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::Keypad, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::Keypad::CHROMA_CUSTOM)
     {
-        const auto* eff = static_cast<const ChromaSDK::Keypad::CUSTOM_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::Keypad::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::Keypad::CUSTOM_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::Keypad,
                                        (int)Effect,
@@ -1170,13 +1189,13 @@ extern "C" __declspec(dllexport) RZRESULT CreateChromaLinkEffect(ChromaSDK::Chro
     }
     if(Effect == ChromaSDK::ChromaLink::CHROMA_STATIC)
     {
-        const auto* eff = static_cast<const ChromaSDK::ChromaLink::STATIC_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::ChromaLink::STATIC_EFFECT_TYPE* eff = static_cast<const ChromaSDK::ChromaLink::STATIC_EFFECT_TYPE*>(pParam);
         GwCapture::LogStatic("ChromaLink", (int)Effect, eff->Color);
         return FinishCreate(pEffectId, MakeSolid(GwUdp::DeviceId::ChromaLink, (int)Effect, eff->Color));
     }
     if(Effect == ChromaSDK::ChromaLink::CHROMA_CUSTOM)
     {
-        const auto* eff = static_cast<const ChromaSDK::ChromaLink::CUSTOM_EFFECT_TYPE*>(pParam);
+        const ChromaSDK::ChromaLink::CUSTOM_EFFECT_TYPE* eff = static_cast<const ChromaSDK::ChromaLink::CUSTOM_EFFECT_TYPE*>(pParam);
         return FinishCreate(pEffectId,
                             MakeEffect(GwUdp::DeviceId::ChromaLink,
                                        (int)Effect,
@@ -1211,7 +1230,7 @@ extern "C" __declspec(dllexport) RZRESULT SetEffect(RZEFFECTID EffectId)
     bool found = false;
     {
         std::lock_guard<std::mutex> lock(g_fx_mutex);
-        const auto it = g_effects.find(EffectId);
+        const std::map<GUID, StoredEffect, GuidLess>::iterator it = g_effects.find(EffectId);
         if(it != g_effects.end())
         {
             fx = it->second;
@@ -1224,7 +1243,7 @@ extern "C" __declspec(dllexport) RZRESULT SetEffect(RZEFFECTID EffectId)
         char detail[48];
         std::snprintf(detail, sizeof(detail), "unknown_id=%08lX", (unsigned long)EffectId.Data1);
         GwCapture::LogApi("SetEffect", detail);
-        return RZRESULT_SUCCESS;
+        return RZRESULT_INVALID_PARAMETER;
     }
     GwCapture::NoteSetEffect(DeviceName(fx.device), true);
     ApplyEffect(fx);
@@ -1262,5 +1281,24 @@ extern "C" __declspec(dllexport) RZRESULT QueryDevice(RZDEVICEID DeviceId, DEVIC
                   (unsigned)DeviceInfo.DeviceType,
                   DeviceName(slot));
     GwCapture::LogApi("QueryDevice", detail);
+    return RZRESULT_SUCCESS;
+}
+
+extern "C" __declspec(dllexport) RZRESULT IsActive(BOOL& Active)
+{
+    Active = g_initialized ? TRUE : FALSE;
+    return RZRESULT_SUCCESS;
+}
+
+extern "C" __declspec(dllexport) RZRESULT IsConnected(DEVICE_INFO_TYPE& DeviceInfo)
+{
+    DeviceInfo.DeviceType = 1;
+    DeviceInfo.Connected = 1;
+    return RZRESULT_SUCCESS;
+}
+
+extern "C" __declspec(dllexport) RZRESULT SetEventName(const wchar_t* /*Name*/)
+{
+    /* Chroma Sensa / event haptics — no-op; export present for loader validation. */
     return RZRESULT_SUCCESS;
 }

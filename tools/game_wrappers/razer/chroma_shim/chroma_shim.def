@@ -16,3 +16,6 @@ EXPORTS
     RegisterEventNotification
     UnregisterEventNotification
     QueryDevice
+    IsActive
+    IsConnected
+    SetEventName

@@ -22,6 +22,8 @@ Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw
 
 Keep each vendor’s shim, install scripts, and catalogs **inside its own folder**. Do not share vendor-specific code across lanes — only `common/` (wire format + session watch) and the plugin capture effect are shared.
 
+Local one-off elev/deploy scripts and RE dumps live under gitignored [`_later/`](_later/) and `ambx/_scratch/` — not part of the shipping tree.
+
 **One wrapper per game.** If a title speaks Chroma and Lightsync, pick one shim so stacks do not fight.
 
 ## Plugin (shared)

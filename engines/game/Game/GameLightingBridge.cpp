@@ -20,8 +20,10 @@ static unsigned long long NowMs()
         .count();
 }
 
-/** A different source may take the room only after the current one has been silent this long. */
-constexpr unsigned long long kSourceHandoverMs = 1500;
+/** A different source may take the room only after the current one has been silent this long.
+ *  Keep this short: sequential wrapper tests (and game intros) used to lose ~1.5s of FX while
+ *  the UI stayed on the previous vendor. Dual-feed flicker only needs a brief sticky window. */
+constexpr unsigned long long kSourceHandoverMs = 200;
 
 /** Group wire sources by vendor: every amBX variant is one owner, others are their own. */
 static std::string LowerCopy(const std::string& s)
@@ -143,11 +145,11 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
     GameLightingFormat::DeviceGridHeader hdr{};
     std::memcpy(&hdr, data, sizeof(hdr));
 
-    /* Two games (or a game plus a test harness) feeding at once used to wipe the
-     * snapshot on every source flip, so the room flashed between them and the UI
-     * jumped. The current source keeps the room while it is still sending; a
-     * different vendor/game only takes over once it has been quiet for a moment.
-     * amBX-family sources (amBX, amBX.update, amBX:exe …) count as one owner. */
+    /* Session model: idle (empty snapshot) → one owner in-game → ClearSnapshot on
+     * pkt 13 → idle. Two games feeding at once used to wipe the snapshot on every
+     * source flip; the current source keeps the room while it is still sending, and
+     * a different vendor/game only takes over after a short quiet window. Empty
+     * snapshot = clean start (no arbitration). amBX-family sources count as one owner. */
     const bool new_owner =
         !out_source.empty() && !snapshot.source.empty() && !SameOwner(out_source, snapshot.source);
     if(new_owner && snapshot.received_ms != 0)
@@ -156,7 +158,11 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
         const unsigned long long age = now >= snapshot.received_ms ? now - snapshot.received_ms : 0;
         if(age < kSourceHandoverMs)
         {
+            /* Still count the attempt so the capture UI can flip to the incoming
+             * vendor panel while lighting waits out the sticky window. */
             out_superseded = true;
+            if(!out_source.empty())
+                stats.last_source = out_source;
             return true;
         }
     }

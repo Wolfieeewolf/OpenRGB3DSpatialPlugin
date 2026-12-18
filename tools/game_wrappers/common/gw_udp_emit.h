@@ -29,12 +29,7 @@ void SetDeviceGridColorRef(DeviceId id,
                            int cols,
                            const char* source);
 
-/**
- * amBX fan/rumble sideband (FrameType AmbxAux=3).
- * Payload: 9×RGB (fan, rumble, speed)×255, then 9×uint8 waveform ids (AmbxWave::Id).
- * `fan9` / `rumble9` / `speed9` are 9 compass intensities in 0..1 (nullable → zeros).
- * `wave9` may be null → all None.
- */
+/* AmbxAux=3: 9×RGB fan/rumble/speed + 9×wave ids; floats 0..1 (null→0). */
 void EmitAmbxAux(const float* fan9,
                  const float* rumble9,
                  const float* speed9,
@@ -44,10 +39,7 @@ void EmitAmbxAux(const float* fan9,
 void FlushDevices(const char* source);
 void ClearDevices();
 
-/**
- * Tell Spatial the wrapper session ended (SDK pkt 13) and clear local grids.
- * Prefer this over Flush+Clear on UnInit / process exit.
- */
+/* pkt 13 + clear local grids (prefer over Flush+Clear on UnInit/exit). */
 void PushEndSession(const char* source);
 
 } // namespace GwUdp

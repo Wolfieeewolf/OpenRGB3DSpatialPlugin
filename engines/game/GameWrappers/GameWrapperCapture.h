@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef GAMEWRAPPERCAPTURE_H
 #define GAMEWRAPPERCAPTURE_H
@@ -7,6 +7,7 @@
 #include "Game/GameLightingFormat.h"
 #include "RGBController.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -20,16 +21,17 @@ struct ControllerTransform;
 namespace GameWrapperCapture
 {
 
-/** Multi-select destinations for one Chroma channel (bit N = enum value N). */
+/** Spatial-band destinations for one game channel (bit N = enum value N).
+ *  Peripheral type bits (Keyboard…RoomLights) remain for legacy JSON migrate only. */
 enum class TargetDevice : int
 {
     Off = 0, /**< sentinel — not stored as a bit */
-    Keyboard = 1,
+    Keyboard = 1,   /**< legacy type destination */
     Mouse = 2,
     Mousepad = 3,
     Headset = 4,
     Keypad = 5,
-    RoomLights = 6, /**< any OpenRGB controller */
+    RoomLights = 6, /**< legacy: any OpenRGB controller */
     WholeRoom = 7,
     Desk = 8,
     Floor = 9,
@@ -49,16 +51,22 @@ inline constexpr TargetMask TargetBit(TargetDevice t)
     return 1u << static_cast<unsigned>(t);
 }
 
-inline constexpr TargetMask kAllDestinationBits =
+/** Type-style destinations from older profiles (migrated to controller keys). */
+inline constexpr TargetMask kLegacyTypeDestinationBits =
     TargetBit(TargetDevice::Keyboard) | TargetBit(TargetDevice::Mouse) | TargetBit(TargetDevice::Mousepad) |
-    TargetBit(TargetDevice::Headset) | TargetBit(TargetDevice::Keypad) | TargetBit(TargetDevice::RoomLights) |
+    TargetBit(TargetDevice::Headset) | TargetBit(TargetDevice::Keypad) | TargetBit(TargetDevice::RoomLights);
+
+inline constexpr TargetMask kSpatialDestinationBits =
     TargetBit(TargetDevice::WholeRoom) | TargetBit(TargetDevice::Desk) | TargetBit(TargetDevice::Floor) |
     TargetBit(TargetDevice::Ceiling) | TargetBit(TargetDevice::Left) | TargetBit(TargetDevice::Right);
 
 struct DeviceMapping
 {
     bool enabled = true;
+    /** Spatial bands; may briefly hold legacy type bits until MigrateLegacyTypeTargets. */
     TargetMask targets = 0;
+    /** Placed scene controllers (AmbxPinKey) that play this channel. */
+    std::vector<std::string> controllers;
 
     bool HasTarget(TargetDevice t) const
     {
@@ -90,15 +98,73 @@ struct DeviceMapping
         targets = 0;
     }
 
-    bool HasAnyTarget() const
+    void ClearControllers()
     {
-        return (targets & kAllDestinationBits) != 0;
+        controllers.clear();
     }
 
-    std::vector<TargetDevice> ListedTargets() const
+    void ClearDestinations()
+    {
+        ClearTargets();
+        ClearControllers();
+    }
+
+    bool HasController(const std::string& key) const
+    {
+        if(key.empty())
+        {
+            return false;
+        }
+        for(const std::string& k : controllers)
+        {
+            if(k == key)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void SetController(const std::string& key, bool on)
+    {
+        if(key.empty())
+        {
+            return;
+        }
+        const auto it = std::find(controllers.begin(), controllers.end(), key);
+        if(on)
+        {
+            if(it == controllers.end())
+            {
+                controllers.push_back(key);
+            }
+        }
+        else if(it != controllers.end())
+        {
+            controllers.erase(it);
+        }
+    }
+
+    bool HasAnySpatialTarget() const
+    {
+        return (targets & kSpatialDestinationBits) != 0;
+    }
+
+    bool HasAnyLegacyTypeTarget() const
+    {
+        return (targets & kLegacyTypeDestinationBits) != 0;
+    }
+
+    /** Controllers and/or spatial bands (legacy type bits count until migrated). Empty = silent. */
+    bool HasAnyDestination() const
+    {
+        return !controllers.empty() || HasAnySpatialTarget() || HasAnyLegacyTypeTarget();
+    }
+
+    std::vector<TargetDevice> ListedSpatialTargets() const
     {
         std::vector<TargetDevice> out;
-        for(int i = 1; i <= static_cast<int>(TargetDevice::Right); ++i)
+        for(int i = static_cast<int>(TargetDevice::WholeRoom); i <= static_cast<int>(TargetDevice::Right); ++i)
         {
             const auto t = static_cast<TargetDevice>(i);
             if(HasTarget(t))
@@ -112,13 +178,12 @@ struct DeviceMapping
 
 using DeviceMapArray = std::array<DeviceMapping, GameLightingFormat::kDeviceCount>;
 
-/** amBX-style per-device pin: Philips placed each light by zone; we place by
- *  position (radar) and let the user pin a device to one zone instead. */
+/** Per-device amBX pin: Auto by position, or lock to a compass cell. */
 struct AmbxPin
 {
-    int zone = -1;        /**< -1 Auto (by position), else compass cell 0..8 (NW N NE W C E SW S SE) */
-    bool enabled = true;  /**< false: the device stays out of amBX games */
-    int brightness = 100; /**< percent, 0..100 */
+    int zone = -1;        /**< -1 Auto, else 0..8 (NW N NE W C E SW S SE) */
+    bool enabled = true;
+    int brightness = 100; /**< 0..100 */
 
     bool IsDefault() const { return zone < 0 && enabled && brightness >= 100; }
 };
@@ -137,57 +202,52 @@ struct Settings
         ApplyIdentityMap(devices);
     }
 
+    /** Enable all channels; clear destinations (BindIdentityControllers fills keys from the scene). */
     static void ApplyIdentityMap(DeviceMapArray& out)
     {
-        /* Each Chroma channel → matching OpenRGB controller (not whole room). */
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
         {
             out[i] = DeviceMapping{};
             out[i].enabled = true;
         }
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)].targets =
-            TargetBit(TargetDevice::Keyboard);
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::Mouse)].targets =
-            TargetBit(TargetDevice::Mouse);
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::Mousepad)].targets =
-            TargetBit(TargetDevice::Mousepad);
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::Headset)].targets =
-            TargetBit(TargetDevice::Headset);
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::Keypad)].targets =
-            TargetBit(TargetDevice::Keypad);
-        out[static_cast<size_t>(GameLightingFormat::DeviceId::ChromaLink)].targets =
-            TargetBit(TargetDevice::RoomLights);
     }
 };
 
-/** Stable key for a placed controller: name @ location, plus zone/LED item when
- *  the transform is one zone or LED of a device. Empty for nullptr. */
+/** Controller pin key (name@location[#zone:led]). Empty for nullptr. */
 std::string AmbxPinKey(const ControllerTransform* ctrl);
 
-bool IsPeripheralTarget(TargetDevice target);
-bool IsSpatialTarget(TargetDevice target);
-bool ControllerMatchesTarget(device_type type, TargetDevice target);
 bool SpatialTargetApplies(TargetDevice target, float x01, float y01);
+
+/** OpenRGB type matches a GW01 channel for identity / legacy migrate. */
+bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel);
+
+/**
+ * Bind each channel to placed controllers of matching OpenRGB type.
+ * ChromaLink → non-peripheral placed lights. Clears spatial bits.
+ */
+void BindIdentityControllers(DeviceMapArray& out);
+
+/** Expand legacy type bits into controller keys (skip channels that already list controllers). */
+void MigrateLegacyTypeTargets(DeviceMapArray& out);
 
 std::string NormalizeGameKey(const std::string& source);
 
-/** True when the shim source is an amBX lane (`amBX`, `amBX.update`, `ambx_play`, …). */
 bool IsAmbxSource(const std::string& source);
-
-/** True when the shim source is LightFX (`lfx:…`). */
 bool IsLightFxSource(const std::string& source);
-
-/** True when the shim source is Logitech Lightsync (`logi:…`). */
 bool IsLogitechSource(const std::string& source);
-
-/** Banner / status label for a GW01 source (amBX / Lightsync / LightFX / Chroma). */
 const char* VendorSystemLabel(const std::string& source);
 
-/** Philips / LightFX 3×3×3 cube on the wire: 9×3 Keyboard DeviceGrid. */
-bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
+enum class FeedMode : int
+{
+    Hub = 0,
+    Ambx = 1,
+    Logitech = 2,
+    Razer = 3,
+    LightFx = 4,
+};
 
-/** Live spatial-cube feed: amBX / LightFX source and/or a 9×3 Keyboard grid. */
-bool IsAmbxLive(const GameLightingBridge::LightingSnapshot& snap);
+FeedMode DetectFeedMode(const std::string& source);
+bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
 
 void SyncActiveGameProfile(Settings& settings,
                            const std::string& live_source,
@@ -195,12 +255,12 @@ void SyncActiveGameProfile(Settings& settings,
 
 void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::LightingSnapshot& snap);
 
+/** Reset map to identity (bind placed controllers by type). */
 void ApplyPresetDefault(Settings& s);
-void ApplyPresetPeripheralIdentity(Settings& s);
+/** Keyboard channel → whole room; other channels off / cleared. */
 void ApplyPresetKeyboardWholeRoom(Settings& s);
+/** Every channel → whole room. */
 void ApplyPresetAllWholeRoom(Settings& s);
-/** Keyboard (amBX cube) → whole room; other Chroma slots off. */
-void ApplyPresetAmbxCube(Settings& s);
 
 RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                      float grid_x,

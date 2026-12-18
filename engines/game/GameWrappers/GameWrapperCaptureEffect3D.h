@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef GAMEWRAPPERCAPTUREEFFECT3D_H
 #define GAMEWRAPPERCAPTUREEFFECT3D_H
@@ -12,8 +12,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
-#include <QPlainTextEdit>
-#include <QPushButton>
+#include <QMenu>
+#include <QStackedWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -21,10 +21,13 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 class ChromaGridPreview;
+class ChannelColorSwatch;
 class AmbxCompassPreview;
 class GameWrapperBanner;
+class EffectCollapsibleSection;
 
 class GameWrapperCaptureEffect3D : public SpatialEffect3D
 {
@@ -51,65 +54,66 @@ public:
     bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const override;
 
 private:
-    struct ChannelHud
-    {
-        QWidget* row = nullptr;
-        QLabel* swatch = nullptr;
-        QLabel* text = nullptr;
-        ChromaGridPreview* matrix = nullptr;
-        QString last_sig;
-        QString last_line;
-        QString last_swatch_css;
-        bool anim_latch = false;
-    };
-
-    struct ChannelMapRow
+    /** One Logi/Razer channel: enable + live look + destinations. */
+    struct ChannelRow
     {
         QWidget* row = nullptr;
         QCheckBox* enable = nullptr;
+        ChannelColorSwatch* swatch = nullptr;
+        QLabel* text = nullptr;
+        ChromaGridPreview* matrix = nullptr;
         QToolButton* dest_btn = nullptr;
+        QString last_line;
+        bool anim_latch = false;
     };
 
     void RefreshStatusLabel();
-    void EnsureChannelHud(QWidget* root, QVBoxLayout* body);
+    void BuildChannelRows(QWidget* root, QVBoxLayout* body);
     void EnsureAmbxLane(QWidget* root, QVBoxLayout* body);
     void EnsureAmbxSetup(QWidget* root, QVBoxLayout* body);
+    void EnsureLightFxLane(QWidget* root, QVBoxLayout* body);
     void RefreshAmbxSetupStatus();
-    void ApplyLiveMode(bool ambx_live);
+    void ApplyFeedMode(GameWrapperCapture::FeedMode mode);
+    void PlaceMapControlsOn(QWidget* page);
+    void RebuildTemplateMenu();
     void RebuildDestMenu(std::uint8_t channel);
     void RefreshDestButtonFor(std::uint8_t channel);
     void RefreshProfileGamesCombo();
     void RefreshMapRowWidgets();
-    void ApplyAmbxWholeRoomMap();
     void RebuildAmbxPinRows();
 
     GameWrapperCapture::Settings capture_settings_;
     GameWrapperBanner* banner_ = nullptr;
     std::string banner_last_source_;
+    QStackedWidget* mode_stack_ = nullptr;
+    QWidget* logitech_page_ = nullptr;
+    QWidget* razer_page_ = nullptr;
+    QWidget* lightfx_page_ = nullptr;
+    /** Channels + profile — reparented onto the active Logitech/Razer page only. */
+    QWidget* map_controls_ = nullptr;
+    QCheckBox* max_blend_check_ = nullptr;
     QWidget* ambx_pins_host_ = nullptr;
     QVBoxLayout* ambx_pins_layout_ = nullptr;
     QString ambx_pins_sig_;
     QLabel* status_label_ = nullptr;
-    QLabel* hint_label_ = nullptr;
     QLabel* active_game_label_ = nullptr;
     QComboBox* profile_games_combo_ = nullptr;
-    QPlainTextEdit* activity_log_ = nullptr;
     QTimer* status_timer_ = nullptr;
+    QToolButton* template_btn_ = nullptr;
+    QMenu* template_menu_ = nullptr;
     QWidget* ambx_setup_ = nullptr;
     QLabel* ambx_setup_status_ = nullptr;
-    QPushButton* ambx_open_folder_btn_ = nullptr;
-    QPushButton* ambx_copy_install_btn_ = nullptr;
-    QPushButton* ambx_map_btn_ = nullptr;
     QWidget* ambx_lane_ = nullptr;
     QLabel* ambx_status_ = nullptr;
     AmbxCompassPreview* ambx_compass_ = nullptr;
     ChromaGridPreview* ambx_cube_grid_ = nullptr;
-    std::array<ChannelHud, GameLightingFormat::kDeviceCount> channel_hud_{};
-    std::array<ChannelMapRow, GameLightingFormat::kDeviceCount> channel_map_{};
-    std::string last_activity_game_;
-    bool last_ambx_live_ = false;
-    /** Cube RGB fingerprint — emit ParametersChanged when the feed moves so the
-     *  room-grid overlay rebakes without waiting for a settings tweak. */
+    QWidget* lightfx_lane_ = nullptr;
+    QLabel* lightfx_status_ = nullptr;
+    ChromaGridPreview* lightfx_grid_ = nullptr;
+    std::array<ChannelRow, GameLightingFormat::kDeviceCount> channel_rows_{};
+    GameWrapperCapture::FeedMode last_feed_mode_ = GameWrapperCapture::FeedMode::Hub;
+    bool feed_mode_ready_ = false;
+    /** Cube RGB fingerprint — dirty the overlay when the feed moves. */
     std::vector<std::uint8_t> last_feed_rgb_;
     mutable SpatialOverlayHandoff room_overlay_handoff_;
 };

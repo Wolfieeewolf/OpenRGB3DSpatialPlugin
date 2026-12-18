@@ -100,8 +100,9 @@ integrations/browser-extension/dist/
 # Local Steam ∩ Chroma shortlists (personal library dump)
 tools/game_wrappers/razer/owned_chroma_candidates.txt
 
-# Local one-off deploy/elevation helpers and their logs
+# Local one-off deploy/elevation helpers, logs, and archived later-use dumps
 /_scratch/
+tools/game_wrappers/_later/
 tools/game_wrappers/**/_elev_*.ps1
 tools/game_wrappers/**/_deploy_*
 tools/game_wrappers/**/_install_*

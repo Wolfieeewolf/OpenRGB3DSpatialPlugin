@@ -90,6 +90,10 @@ Write-Host "Installed Chroma shim ($arch):"
 Write-Host "  from $ShimDllPath"
 Install-One $ShimDllPath (Join-Path $gameDir $primaryName)
 
+# Post-2024 CChromaEditor / Unity load RzChromatic*.dll
+$chromaticName = if ($arch -eq "x64") { "RzChromatic64.dll" } else { "RzChromatic.dll" }
+Install-One $ShimDllPath (Join-Path $gameDir $chromaticName)
+
 # Cover stale dual-name installs from older shims
 $legacyName = if ($arch -eq "x64") { "RazerChromaSDK64.dll" } else { "RazerChromaSDK.dll" }
 $legacyPath = Join-Path $gameDir $legacyName

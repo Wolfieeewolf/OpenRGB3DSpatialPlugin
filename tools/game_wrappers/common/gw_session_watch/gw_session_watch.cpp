@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Cross-vendor game-wrapper session supervisor.
-// Detects catalogued Chroma / amBX / Logitech LED / LightFX processes, starts only that vendor's helpers
-// while the game runs, and on exit kills soft capture + SDK EndSession (pkt 13)
-// so leftover amBX/Chroma state cannot mix.
-//
-// DLL shims stay pre-installed beside games (LoadLibrary timing); this tool
-// owns helpers + exclusive session + OpenRGB clear only.
+// Session supervisor: catalogued game → vendor helpers; exit → soft kill + pkt 13.
+// DLL shims stay pre-installed; this owns helpers + exclusive session clear only.
 
 #ifndef NOMINMAX
 #define NOMINMAX

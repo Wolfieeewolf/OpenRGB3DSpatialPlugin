@@ -1,10 +1,5 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
-// Logitech LED Illumination / Lightsync proxy → GW01 DeviceGrid + capture log.
-//
-// Games LoadLibrary LogitechLed.dll or LogitechLedEnginesWrapper.dll.
-// Bitmap path is the real animation lane (21×6 BGRA). Solid / zone calls fill
-// the matching GwUdp channel. Flash/pulse run on a small worker thread (best-effort
-// timing). Behaviour follows the official Logitech Gaming LED SDK docs (v9.00).
+// Logitech LED / Lightsync proxy → GW01 DeviceGrid (21×6 BGRA bitmap + peri solids).
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -17,6 +12,7 @@
 #include "../../common/gw_udp_emit.h"
 #include "../../common/gw_sdk_client.h"
 #include "../../common/gw_capture_log.h"
+#include "../../common/gw_source_name.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -43,26 +39,15 @@ std::uint32_t g_saved_mouse = 0;
 std::uint32_t g_saved_mousepad = 0;
 std::uint32_t g_saved_headset = 0;
 std::uint32_t g_saved_speaker = 0;
-char g_source[24] = "logi:";
+char g_source[GwSource::kSourceBytes] = "logi:";
+constexpr int kGKeyCount = 9;
+std::uint32_t g_gkey[kGKeyCount]{};
+std::uint32_t g_logo = 0;
+std::uint32_t g_badge = 0;
 
-/** GW01 source: "logi:<exe>" (24-byte field) so profiles/banner key off the game. */
 void InitSourceName()
 {
-#ifdef _WIN32
-    wchar_t path_w[MAX_PATH]{};
-    if(GetModuleFileNameW(nullptr, path_w, MAX_PATH) == 0)
-        return;
-    const wchar_t* base = path_w;
-    for(const wchar_t* p = path_w; *p; ++p)
-    {
-        if(*p == L'\\' || *p == L'/')
-            base = p + 1;
-    }
-    char utf8[MAX_PATH]{};
-    if(WideCharToMultiByte(CP_UTF8, 0, base, -1, utf8, (int)sizeof(utf8), nullptr, nullptr) <= 0)
-        return;
-    std::snprintf(g_source, sizeof(g_source), "logi:%s", utf8);
-#endif
+    GwSource::FromHostExe(g_source, "logi:");
 }
 
 const char* Source()
@@ -102,8 +87,7 @@ void EmitLocked()
     if(!g_init)
         return;
 
-    /* Games call the SDK ~30 Hz × 4 per frame; skip emits that change nothing. The
-     * keep-alive re-sends so the plugin does not treat the source as idle. */
+    /* Dedup identical frames; keep-alive re-send so the plugin does not idle-out. */
     const std::uint32_t peri[4] = {g_mouse, g_mousepad, g_headset, g_speaker};
     const std::uint64_t now = GetTickCount64();
     if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs &&
@@ -125,12 +109,20 @@ void EmitLocked()
     GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Headset, g_headset, Source());
     GwCapture::LogStatic("ChromaLink", 0, g_speaker);
     GwUdp::SetDeviceColorRef(GwUdp::DeviceId::ChromaLink, g_speaker, Source());
+
+    /* G-keys / logo / badge ride the Keypad channel (not in the 21×6 bitmap). */
+    std::uint32_t gpad[kGKeyCount + 2]{};
+    for(int i = 0; i < kGKeyCount; ++i)
+        gpad[i] = g_gkey[i];
+    gpad[kGKeyCount] = g_logo;
+    gpad[kGKeyCount + 1] = g_badge;
+    GwCapture::LogGrid("Keypad", 0, gpad, 1, kGKeyCount + 2);
+    GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keypad, gpad, 1, kGKeyCount + 2, Source());
+
     GwUdp::FlushDevices(Source());
 }
 
-// Bitmap cell for a LogiLed::KeyName, or -1 when the key has no cell.
-// Layout is the real 21x6 Logitech key bitmap (cell = byte offset / 4), taken from
-// the Aurora-RGB/Aurora-Wrappers LogiLED wrapper's reverse-engineered BITLOC table.
+/* KeyName → 21×6 cell (Aurora BITLOC); -1 if unmapped. */
 int KeyNameToBitmapIndex(int keyName)
 {
     struct Map
@@ -184,21 +176,75 @@ int KeyNameToBitmapIndex(int keyName)
     }
     return -1;
 }
+int GKeyIndex(int keyName)
+{
+    if(keyName >= LogiLed::G_1 && keyName <= LogiLed::G_9)
+        return keyName - LogiLed::G_1;
+    return -1;
+}
+
 void SetKeyColor(int keyName, std::uint32_t color)
 {
+    if(keyName == static_cast<int>(LogiLed::G_LOGO))
+    {
+        g_logo = color;
+        return;
+    }
+    if(keyName == static_cast<int>(LogiLed::G_BADGE))
+    {
+        g_badge = color;
+        return;
+    }
+    const int gk = GKeyIndex(keyName);
+    if(gk >= 0)
+    {
+        g_gkey[gk] = color;
+        return;
+    }
     if((g_target & LOGI_DEVICETYPE_PERKEY_RGB) == 0)
-        return; // per-key calls are ignored while only RGB/MONO devices are targeted
+        return;
     const int idx = KeyNameToBitmapIndex(keyName);
     if(idx >= 0 && idx < kBitmapKeys)
         g_kb[idx] = color;
 }
 
-// ---- Effects (LogiLedFlashLighting / PulseLighting / *SingleKey) -------------
-// The real SDK runs these inside G HUB. Here a small worker thread animates them
-// and restores the saved lighting when a timed effect ends. Timing is best-effort:
-// the SDK docs do not say whether "interval" is the half-period or the full period,
-// so flash/pulse use a full period of 2 * interval.
+/* G213-style keyboard zones on the 21×6 bitmap (approx columns). */
+void PaintKeyboardZone(int zone, std::uint32_t color)
+{
+    auto paintCols = [&](int c0, int c1) {
+        for(int row = 0; row < kBitmapH; ++row)
+            for(int col = c0; col <= c1 && col < kBitmapW; ++col)
+                g_kb[row * kBitmapW + col] = color;
+    };
+    switch(zone)
+    {
+        case 0:
+            FillKeyboard(color);
+            break;
+        case 1:
+            paintCols(0, 6);
+            break;
+        case 2:
+            paintCols(7, 13);
+            break;
+        case 3:
+            paintCols(14, 20);
+            break;
+        case 4: /* arrows cluster */
+            for(int row = 3; row < kBitmapH; ++row)
+                for(int col = 16; col <= 18 && col < kBitmapW; ++col)
+                    g_kb[row * kBitmapW + col] = color;
+            break;
+        case 5: /* numpad */
+            paintCols(18, 20);
+            break;
+        default:
+            FillKeyboard(color);
+            break;
+    }
+}
 
+/* Flash/pulse worker (G HUB would own these). Period = 2 * interval (SDK ambiguous). */
 constexpr unsigned kFxTickMs = 25;
 
 struct LightFx
@@ -206,9 +252,9 @@ struct LightFx
     bool active = false;
     bool pulse = false;
     std::uint32_t color = 0;
-    int duration = 0; // 0 == infinite
+    int duration = 0; /* 0 = infinite */
     int interval = 100;
-    int target = LOGI_DEVICETYPE_ALL; // SetTargetDevice mask captured when the effect started
+    int target = LOGI_DEVICETYPE_ALL;
     ULONGLONG start = 0;
 };
 
@@ -241,10 +287,7 @@ std::uint32_t Lerp(std::uint32_t a, std::uint32_t b, float t)
     return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
 }
 
-/**
- * Whole-device colour honouring LogiLedSetTargetDevice. Per the SDK, per-key keyboards ignore
- * calls made while only MONOCHROME/RGB are targeted (Terraria alternates RGB then PERKEY every frame).
- */
+/* Honour SetTargetDevice mask (Terraria alternates RGB then PERKEY each frame). */
 void ApplyColorForTarget(std::uint32_t c, int target)
 {
     if(target & LOGI_DEVICETYPE_PERKEY_RGB)
@@ -267,7 +310,6 @@ void RestoreFxSavedLocked()
     g_speaker = g_fx_saved_speaker;
 }
 
-/** @return true while any effect is still running. */
 bool TickEffectsLocked()
 {
     const ULONGLONG now = GetTickCount64();
@@ -618,13 +660,12 @@ bool LogiLedSetLightingFromBitmap(unsigned char bitmap[])
     if(!g_init || !bitmap)
         return false;
     if(!KeyboardTargeted())
-        return true; // per-key bitmap is ignored while only RGB/MONO devices are targeted
+        return true; /* RGB/MONO target: ignore per-key bitmap */
 
     for(int i = 0; i < kBitmapKeys; ++i)
     {
         const unsigned char* px = bitmap + i * 4;
-        // Per the SDK: alpha 0 leaves the key untouched (partial updates) and keys listed
-        // via LogiLedExcludeKeysFromBitmap are skipped. Bitmap is BGRA.
+        /* BGRA; alpha 0 = leave key; g_excluded from LogiLedExcludeKeysFromBitmap. */
         if(px[3] == 0 || g_excluded[i])
             continue;
         g_kb[i] = RGB(px[2], px[1], px[0]);
@@ -793,22 +834,32 @@ bool LogiLedSetLightingForTargetZone(LogiLed::DeviceType deviceType,
     switch(deviceType)
     {
     case LogiLed::Keyboard:
-        FillKeyboard(c);
+        if((g_target & LOGI_DEVICETYPE_PERKEY_RGB) == 0)
+            break;
+        PaintKeyboardZone(zone, c);
         break;
     case LogiLed::Mouse:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
+        /* zone 0 DPI / 1 logo collapsed to one mouse colour (no per-LED mouse grid). */
         g_mouse = c;
         break;
     case LogiLed::Mousemat:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
         g_mousepad = c;
         break;
     case LogiLed::Headset:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
         g_headset = c;
         break;
     case LogiLed::Speaker:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
         g_speaker = c;
         break;
     default:
-        g_speaker = c;
         break;
     }
     EmitLocked();
@@ -831,18 +882,14 @@ void LogiLedShutdown()
 #ifdef _WIN32
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 {
-    /* Loader lock: no sockets, files, locks or thread joins here. Session start and
-     * end happen in LogiLedInit / LogiLedShutdown. */
+    /* Loader lock: no sockets/files/locks/joins. Session lives in Init/Shutdown. */
     if(reason == DLL_PROCESS_ATTACH)
     {
         DisableThreadLibraryCalls(module);
-        /* Pin: detached effect/network worker threads run this module's code. */
         HMODULE pinned = nullptr;
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                            reinterpret_cast<LPCWSTR>(&DllMain),
                            &pinned);
-        /* Full capture flushes every line on the game thread and lagged Terraria;
-         * default to sampled unless the user set OPENRGB_GW_CAPTURE themselves. */
         if(GetEnvironmentVariableA("OPENRGB_GW_CAPTURE", nullptr, 0) == 0)
             SetEnvironmentVariableA("OPENRGB_GW_CAPTURE", "sampled");
     }

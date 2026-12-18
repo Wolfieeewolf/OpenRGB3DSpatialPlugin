@@ -12,6 +12,7 @@ add_library(led_shim SHARED
     ../../common/gw_udp_emit.cpp
     ../../common/gw_sdk_client.cpp
     ../../common/gw_capture_log.cpp
+    ../../common/gw_source_name.cpp
 )
 target_link_libraries(led_shim PRIVATE ws2_32 ole32)
 target_include_directories(led_shim PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

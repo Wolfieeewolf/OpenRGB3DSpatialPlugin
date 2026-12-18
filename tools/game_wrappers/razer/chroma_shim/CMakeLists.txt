@@ -13,6 +13,7 @@ add_library(chroma_shim SHARED
     ../../common/gw_udp_emit.cpp
     ../../common/gw_sdk_client.cpp
     ../../common/gw_capture_log.cpp
+    ../../common/gw_source_name.cpp
 )
 target_link_libraries(chroma_shim PRIVATE ws2_32 ole32)
 
@@ -34,3 +35,16 @@ if(MSVC)
         LINK_FLAGS "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/chroma_shim.def"
     )
 endif()
+
+# Modern CChromaEditor / Unity loads RzChromatic*.dll (same exports).
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(_chromatic_out RzChromatic64.dll)
+else()
+    set(_chromatic_out RzChromatic.dll)
+endif()
+add_custom_command(TARGET chroma_shim POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:chroma_shim>
+        $<TARGET_FILE_DIR:chroma_shim>/${_chromatic_out}
+    COMMENT "Also emit ${_chromatic_out} for post-2024 Chroma loaders"
+)

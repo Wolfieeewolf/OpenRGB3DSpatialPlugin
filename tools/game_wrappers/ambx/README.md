@@ -14,7 +14,7 @@ Game / amOEBA / FXGen  →  wrapper (shim | COM | soft/hooks)  →  SDK :6742 (p
 
 1. Build Win32 Release pieces (below), once.
 2. Elevated: `.\install_ambx_bridge.ps1 -Mode local` (COM + soft + **gw_session_watch** + amBXLink beside amOEBA/Defender + Test Tool shim)
-3. In OpenRGB: add **Game wrapper capture**, open **amBX wrapper** → status should show COM / soft / session watch; **Map cube** sends the Keyboard slot to whole room.
+3. In OpenRGB: add **Game wrapper capture**, open **amBX wrapper** → status should show COM / soft / session watch; place lights and pin under **amBX devices** (radar follows the seat).
 4. Play an amBX title (or `ambx_play --udp` a library `.amBX_bn`). Compass lane lights when the feed is live.
    - **amOEBA:** Flash → `amBXLink.dll` (Zinc may extract it as `*fspext.dll`) → runtime/COM → GW01. Not screen-capture. Ensure `amBXLink.dll` sits beside `amOEBA.exe` or under `amBX\System`.
    - **COM titles:** Hell’s Highway / Far Cry 2 / Race Driver 3 (CamBXCOM `local`).

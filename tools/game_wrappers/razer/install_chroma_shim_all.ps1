@@ -70,6 +70,8 @@ function Test-ChromaMarkers([string]$dir) {
         "UnityNativeChromaSDK3.dll",
         "RzChromaSDK64.dll",
         "RzChromaSDK.dll",
+        "RzChromatic64.dll",
+        "RzChromatic.dll",
         "RazerChromaSDK64.dll",
         "RazerChromaSDK.dll"
     )
