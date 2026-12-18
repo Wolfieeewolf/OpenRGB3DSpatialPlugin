@@ -21,7 +21,7 @@ Status key: MATCH / PARTIAL / MISSING / DIFFERENT / UNKNOWN.
 | DLL names | Games ship `LogitechLedEnginesWrapper.dll` (x86/x64 variants); legacy builds link `LogitechLEDLib.lib` which loads `LogitechLed.dll` from LGS | Installer copies shim under both names, backs up originals | MATCH | install script + game launch |
 | Engine discovery | Wrapper reads `HKLM\SOFTWARE\Classes\CLSID\{A6519E67-7632-4375-AFDF-CAA889744403}\ServerBinary` and loads the G HUB / LGS engine; imports only KERNEL32, ADVAPI32, VERSION, MSVCR120 | Shim never loads an engine; always "connected" | DIFFERENT (intended) | Stock wrapper's `LogiLedInit` returns false without G HUB; shim returns true |
 | Multiple clients | SDK allows one controlling client; newest `Init` takes over | Each process emits its own `logi:<exe>` source; plugin picks per its profiles | DIFFERENT (intended) | Two games at once |
-| Bitness | x86 and x64 wrappers | Build x64 (`build`) and Win32 (`build32`) separately | PARTIAL: Win32 build not produced yet | Build `-A Win32` |
+| Bitness | x86 and x64 wrappers | Build x64 (`build`) and Win32 (`build32`) separately | MATCH: both built (static CRT) and installer refuses a mismatched architecture; Win32 confirmed with Terraria | Other 32-bit titles |
 
 ## 2. Lifecycle
 
@@ -38,8 +38,8 @@ Status key: MATCH / PARTIAL / MISSING / DIFFERENT / UNKNOWN.
 
 | Function | Official | Ours | Status |
 |---|---|---|---|
-| `LogiLedSetTargetDevice` | Bitmask MONO=1, RGB=2, PERKEY=4, ALL=7. Subsequent calls only affect those device families | Stores mask; only gates what `EmitLocked` sends | PARTIAL (state mutation ignores mask, e.g. `SetLighting` fills every device) |
-| `LogiLedSetLighting` | 0-100 % per channel; single-colour devices use max channel; RGB scaled to user brightness | Fills keyboard + mouse + mousepad + headset + speaker | PARTIAL (no per-family filtering, no brightness rule) |
+| `LogiLedSetTargetDevice` | Bitmask MONO=1, RGB=2, PERKEY=4, ALL=7. Subsequent calls only affect those device families | Stores mask; whole-device and bitmap writes are gated by it (Terraria's RGB→PERKEY alternation is honoured). Both lanes are always emitted, identical frames are skipped (250 ms keep-alive) | MATCH for state; emit is unconditional by design |
+| `LogiLedSetLighting` | 0-100 % per channel; single-colour devices use max channel; RGB scaled to user brightness | Fills the targeted families (keyboard / mouse / mousepad / headset / speaker) | PARTIAL (no brightness rule) |
 | `LogiLedSaveCurrentLighting` / `RestoreLighting` | Snapshot and restore all devices (per key on per-key) | In-memory snapshot of kb/mouse/pad/headset/speaker | MATCH |
 | `LogiLedSetLightingForTargetZone` | Zonal devices only; zone ids per device (keyboard G213: 0 all,1 left,2 centre,3 right,4 arrows,5 numpad; mouse G900/G903: 0 DPI,1 logo; G303: 0 side,1 logo; G403/G703: 0 wheel,1 logo; PRO mouse 0; POWERPLAY 0 logo; headset G633/G933: 0 logo,1 back; speaker G560: 0 FL,1 FR,2 RL,3 RR) | Ignores zone id; keyboard fills whole grid, other types set one colour | PARTIAL (all zones collapsed per device class) |
 
@@ -94,9 +94,9 @@ What games express through this API that the plugin currently flattens:
 
 ## 9. Top gaps (priority order)
 
-1. Honour `SetTargetDevice` when mutating state (not only when emitting).
-2. Per-zone state for keyboard (G213), mouse, headset and speaker zones.
-3. Build and test the Win32 DLL (many Logitech-SDK titles are 32-bit).
+1. Per-zone state for keyboard (G213), mouse, headset and speaker zones.
+2. ~~Verify the key cells~~ Done: every cell in `KeyNameToBitmapIndex` matches the 21x6 grid printed in the official SDK documentation (row 0: ESC, F1-F12, PRINT, SCROLL, PAUSE at cells 0-15; ENTER col 13, arrows cols 15-17, numpad cols 17-20, SPACE col 5, R ALT col 11).
+3. Skip keys with an active per-key effect when bitmap / SetKeyColor writes arrive.
 4. Route G-keys / logo / badge to the keypad or extra cells.
 5. Resolve flash/pulse period semantics by observing real G HUB behaviour or a game.
 6. `LogiLedGetSdkVersion` value check against games that compare it.

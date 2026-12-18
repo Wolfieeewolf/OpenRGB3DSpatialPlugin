@@ -196,6 +196,23 @@ Official enum values from `[T]`; shim enums `cs:56-69`, `145-156`, `188-195`, `2
 
 ---
 
+## Status of the top-10 (updated 2026-12-17, built but not yet run in a game)
+
+| # | Gap | Status |
+|---|-----|--------|
+| 1 | `CHROMA_NONE` never clears (E02, E31) | **Fixed** for every device class: NONE is a black frame; with an id it waits for `SetEffect` |
+| 2 | No `RzChromatic*.dll`, `IsActive`/`IsConnected`/`SetEventName`, VERSIONINFO | Open (needs the modern export list; not guessed) |
+| 3 | `SetEffect` semantics (B07, B08) | **Fixed**: a non-null id gets a fresh GUID written back and the frame is held until `SetEffect`. `OPENRGB_GW_RAZER_APPLY_ON_CREATE=1` restores the old "also apply on create". Stored effects are capped at 1024 |
+| 4 | Keyboard `CUSTOM2` read as 6x22 (E06) | **Fixed** as 8x24 colour matrix (layout from the audit's header notes; unverified against a real title). Mousepad `CUSTOM2` (E20) still open |
+| 5 | Generic `CreateEffect` (D01-D04) | **Fixed**: STATIC = 6 (4 kept as a solid), NONE clears, GUID_NULL targets every device for solids, CUSTOM is parsed per device class. Mouse generic CUSTOM is logged as unhandled (layout unverified) |
+| 6 | Hardware effects are static placeholders | Open (needs a time dimension in GW01) |
+| 7 | Headset `BREATHING` struct (E24) | **Fixed** (single `Color`). Mouse `LEDId` (E13) still ignored |
+| 8 | Return codes (B21, B12) | **Partly fixed**: `-1` is `RZRESULT_INVALID`, 87 is `INVALID_PARAMETER`, ChromaLink reports type 8. Init/QueryDevice/unknown-id leniency kept on purpose |
+| 9 | Key/LED identity metadata | Open |
+| 10 | `APPINFOTYPE` wide chars (B02) | **Fixed** (wide layout, guarded read of the title) |
+
+Also done: static CRT, spectrum-cycling with a NULL parameter now lights the placeholder instead of being dropped.
+
 ## Top-10 gap report (priority = impact on real games x likelihood)
 
 1. **`CHROMA_NONE` never clears (E02, E31).** Every class returns early; menu/death/pause "go dark" calls leave stale colours. Fix: treat NONE as `MakeSolid(black)` + still write `*pEffectId` so the following `SetEffect` works.

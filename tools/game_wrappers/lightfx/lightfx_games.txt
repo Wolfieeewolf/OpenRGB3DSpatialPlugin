@@ -1,6 +1,6 @@
+﻿
 # Alienware AlienFX / LightFX titles (subset; PCGW lists ~196).
 # Verify LightFX.dll / AlienFX beside the exe before shim install.
-
 Battlefield 3
 Company of Heroes 2
 Dying Light
@@ -16,6 +16,7 @@ Middle-earth: Shadow of Mordor
 Mortal Kombat 11
 Payday 2
 Payday: The Heist
+Race The Sun (confirmed)
 Serious Sam 3: BFE
 Shadow Warrior
 Sid Meier's Civilization VI

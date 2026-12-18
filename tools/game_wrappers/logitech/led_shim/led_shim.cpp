@@ -91,54 +91,41 @@ void FillKeyboard(std::uint32_t color)
         g_kb[i] = color;
 }
 
+constexpr std::uint64_t kKeepAliveMs = 250;
+std::uint32_t g_last_kb[kBitmapKeys]{};
+std::uint32_t g_last_peri[4]{};
+std::uint64_t g_last_emit_ms = 0;
+bool g_emit_valid = false;
+
 void EmitLocked()
 {
     if(!g_init)
         return;
 
-    const bool wantPerKey = (g_target & LOGI_DEVICETYPE_PERKEY_RGB) != 0;
-    const bool wantRgb = (g_target & LOGI_DEVICETYPE_RGB) != 0;
-    const bool wantMono = (g_target & LOGI_DEVICETYPE_MONOCHROME) != 0;
-    const bool wantAny = wantPerKey || wantRgb || wantMono || g_target == 0;
+    /* Games call the SDK ~30 Hz × 4 per frame; skip emits that change nothing. The
+     * keep-alive re-sends so the plugin does not treat the source as idle. */
+    const std::uint32_t peri[4] = {g_mouse, g_mousepad, g_headset, g_speaker};
+    const std::uint64_t now = GetTickCount64();
+    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs &&
+       std::memcmp(g_last_kb, g_kb, sizeof(g_last_kb)) == 0 &&
+       std::memcmp(g_last_peri, peri, sizeof(g_last_peri)) == 0)
+        return;
+    std::memcpy(g_last_kb, g_kb, sizeof(g_last_kb));
+    std::memcpy(g_last_peri, peri, sizeof(g_last_peri));
+    g_emit_valid = true;
+    g_last_emit_ms = now;
 
-    /* Games call SetTargetDevice/SetLighting/SetLightingFromBitmap every frame
-     * (Terraria ~30 Hz × 4 calls). Skip emits that change nothing so the game
-     * thread is not logging/queueing the same frame 100+ times a second; a short
-     * keep-alive still re-sends so the plugin never sees the source go idle. */
-    {
-        const std::uint32_t peri[4] = {g_mouse, g_mousepad, g_headset, g_speaker};
-        const int mask = ((wantAny || wantPerKey) ? 1 : 0) | ((wantAny || wantRgb) ? 2 : 0);
-        const std::uint64_t now = GetTickCount64();
-        static std::uint32_t last_kb[kBitmapKeys]{};
-        static std::uint32_t last_peri[4]{};
-        static int last_mask = -1;
-        static std::uint64_t last_ms = 0;
-        const bool same = mask == last_mask && std::memcmp(last_kb, g_kb, sizeof(last_kb)) == 0 &&
-                          std::memcmp(last_peri, peri, sizeof(last_peri)) == 0;
-        if(same && (now - last_ms) < 250)
-            return;
-        std::memcpy(last_kb, g_kb, sizeof(last_kb));
-        std::memcpy(last_peri, peri, sizeof(last_peri));
-        last_mask = mask;
-        last_ms = now;
-    }
-
-    if(wantAny || wantPerKey)
-    {
-        GwCapture::LogGrid("Keyboard", 0, g_kb, kBitmapH, kBitmapW);
-        GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, g_kb, kBitmapH, kBitmapW, Source());
-    }
-    if(wantAny || wantRgb)
-    {
-        GwCapture::LogStatic("Mouse", 0, g_mouse);
-        GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Mouse, g_mouse, Source());
-        GwCapture::LogStatic("Mousepad", 0, g_mousepad);
-        GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Mousepad, g_mousepad, Source());
-        GwCapture::LogStatic("Headset", 0, g_headset);
-        GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Headset, g_headset, Source());
-        GwCapture::LogStatic("ChromaLink", 0, g_speaker);
-        GwUdp::SetDeviceColorRef(GwUdp::DeviceId::ChromaLink, g_speaker, Source());
-    }
+    GwCapture::LogGrid("Keyboard", 0, g_kb, kBitmapH, kBitmapW);
+    GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, g_kb, kBitmapH, kBitmapW, Source());
+    GwCapture::LogStatic("Mouse", 0, g_mouse);
+    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Mouse, g_mouse, Source());
+    GwCapture::LogStatic("Mousepad", 0, g_mousepad);
+    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Mousepad, g_mousepad, Source());
+    GwCapture::LogStatic("Headset", 0, g_headset);
+    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Headset, g_headset, Source());
+    GwCapture::LogStatic("ChromaLink", 0, g_speaker);
+    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::ChromaLink, g_speaker, Source());
+    GwUdp::FlushDevices(Source());
 }
 
 // Bitmap cell for a LogiLed::KeyName, or -1 when the key has no cell.
@@ -450,6 +437,19 @@ void StopAllEffectsLocked()
     }
 }
 
+void InitLocked()
+{
+    InitSourceName();
+    g_init = true;
+    g_emit_valid = false;
+    g_target = LOGI_DEVICETYPE_ALL;
+    StopAllEffectsLocked();
+    std::memset(g_excluded, 0, sizeof(g_excluded));
+    FillKeyboard(0);
+    g_mouse = g_mousepad = g_headset = g_speaker = 0;
+    GwCapture::BeginSession();
+}
+
 } // namespace
 
 extern "C" {
@@ -457,34 +457,18 @@ extern "C" {
 bool LogiLedInit()
 {
     std::lock_guard<std::mutex> lock(g_mu);
-    InitSourceName();
-    g_init = true;
-    g_target = LOGI_DEVICETYPE_ALL;
-    StopAllEffectsLocked();
-    std::memset(g_excluded, 0, sizeof(g_excluded));
-    FillKeyboard(0);
-    g_mouse = g_mousepad = g_headset = g_speaker = 0;
-    GwCapture::BeginSession();
+    InitLocked();
     GwCapture::LogApi("LogiLedInit", Source());
     return true;
 }
 
 bool LogiLedInitWithName(const char name[])
 {
+    std::lock_guard<std::mutex> lock(g_mu);
+    InitLocked();
     char detail[160];
     std::snprintf(detail, sizeof(detail), "name=%s src=%s", name ? name : "(null)", Source());
-    {
-        std::lock_guard<std::mutex> lock(g_mu);
-        InitSourceName();
-        g_init = true;
-        g_target = LOGI_DEVICETYPE_ALL;
-        StopAllEffectsLocked();
-        std::memset(g_excluded, 0, sizeof(g_excluded));
-        FillKeyboard(0);
-        g_mouse = g_mousepad = g_headset = g_speaker = 0;
-        GwCapture::BeginSession();
-        GwCapture::LogApi("LogiLedInitWithName", detail);
-    }
+    GwCapture::LogApi("LogiLedInitWithName", detail);
     return true;
 }
 
@@ -839,28 +823,28 @@ void LogiLedShutdown()
     GwUdp::PushEndSession(Source());
     GwCapture::EndSession();
     g_init = false;
+    g_emit_valid = false;
 }
 
 } // extern "C"
 
 #ifdef _WIN32
-BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 {
+    /* Loader lock: no sockets, files, locks or thread joins here. Session start and
+     * end happen in LogiLedInit / LogiLedShutdown. */
     if(reason == DLL_PROCESS_ATTACH)
     {
-        InitSourceName();
+        DisableThreadLibraryCalls(module);
+        /* Pin: detached effect/network worker threads run this module's code. */
+        HMODULE pinned = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                           reinterpret_cast<LPCWSTR>(&DllMain),
+                           &pinned);
         /* Full capture flushes every line on the game thread and lagged Terraria;
          * default to sampled unless the user set OPENRGB_GW_CAPTURE themselves. */
         if(GetEnvironmentVariableA("OPENRGB_GW_CAPTURE", nullptr, 0) == 0)
             SetEnvironmentVariableA("OPENRGB_GW_CAPTURE", "sampled");
-        GwCapture::BeginSession();
-        GwCapture::LogApi("DllMain", Source());
-    }
-    else if(reason == DLL_PROCESS_DETACH)
-    {
-        GwUdp::PushEndSession(Source());
-        GwCapture::LogApi("DllMain", "DETACH");
-        GwCapture::EndSession();
     }
     return TRUE;
 }

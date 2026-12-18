@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(openrgb_logitech_led_shim LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Static CRT: games run this DLL without a matching VC++ redistributable installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
 # Games LoadLibrary LogitechLed.dll / LogitechLedEnginesWrapper.dll (same exports).
 add_library(led_shim SHARED
     led_shim.cpp

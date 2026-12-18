@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(openrgb_lightfx_shim LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Static CRT: games run this DLL without a matching VC++ redistributable installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
 # Games LoadLibrary LightFX.dll (often Win32 for older AlienFX titles).
 add_library(lightfx_shim SHARED
     lightfx_shim.cpp

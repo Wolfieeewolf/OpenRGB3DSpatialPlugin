@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(openrgb_chroma_shim LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Static CRT: games run this DLL without a matching VC++ redistributable installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
 # Colore (Corale.Colore) loads RzChromaSDK64.dll / RzChromaSDK.dll.
 # Native Razer SDK games load RazerChromaSDK64.dll — copy/rename at install time if needed.
 add_library(chroma_shim SHARED

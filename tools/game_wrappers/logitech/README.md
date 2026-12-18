@@ -57,3 +57,10 @@ Do not run stock G HUB LED SDK control for the same title while the shim is inst
 - Bitmap layout (cell = byte offset / 4, 21x6 BGRA) follows the official doc table, cross-checked against Aurora-RGB/Aurora-Wrappers. Alpha 0 = leave key unchanged; `LogiLedExcludeKeysFromBitmap` keys are skipped.
 - RGB.NET (DarthAffe) and tModLoader's Terraria patch confirm the calling convention and which calls Terraria makes.
 - Flash/pulse interval semantics are not documented; the shim uses a full period of 2 x interval.
+
+## Notes
+
+- Games with anti-cheat may reject a replaced DLL; test with single-player titles.
+- Both shims run with a static CRT, log in `sampled` mode by default (`OPENRGB_GW_CAPTURE=full` for everything) and skip identical frames.
+- `install_logitech_shim.ps1 -Uninstall` restores the original DLLs.
+

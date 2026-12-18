@@ -1,20 +1,26 @@
 ﻿# Install OpenRGB LightFX proxy next to a game executable as LightFX.dll.
+# Backs up any existing non-OpenRGB DLL once as *.openrgb.bak.
+#   -Uninstall  restores the backups (or removes the shim when there was no original).
 param(
     [Parameter(Mandatory = $true)]
     [string]$GameExePath,
-    [string]$ShimDllPath = ""
+    [string]$ShimDllPath = "",
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = "Stop"
-$GameExePath = (Resolve-Path $GameExePath).Path
+$GameExePath = (Resolve-Path -LiteralPath $GameExePath).Path
 $gameDir = Split-Path -Parent $GameExePath
+# LightFX2.dll is only replaced when the game already ships one.
+$targets = @("LightFX.dll")
+if (Test-Path -LiteralPath (Join-Path $gameDir "LightFX2.dll")) { $targets += "LightFX2.dll" }
 
 function Get-PeArchitecture([string]$path) {
-    $bytes = [byte[]](Get-Content -Path $path -Encoding Byte -TotalCount 256)
-    if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "Not a PE file: $path" }
-    $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
     $fs = [System.IO.File]::OpenRead($path)
     try {
+        $head = New-Object byte[] 64
+        if ($fs.Read($head, 0, 64) -lt 64 -or $head[0] -ne 0x4D -or $head[1] -ne 0x5A) { throw "Not a PE file: $path" }
+        $peOffset = [BitConverter]::ToInt32($head, 0x3C)
         $fs.Position = $peOffset + 4
         $buf = New-Object byte[] 2
         [void]$fs.Read($buf, 0, 2)
@@ -27,24 +33,60 @@ function Get-PeArchitecture([string]$path) {
     }
 }
 
+function Test-IsOpenRgbShim([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+    return $text.Contains("OPENRGB_GW_CAPTURE")
+}
+
 function Install-One([string]$from, [string]$toPath) {
     $name = Split-Path -Leaf $toPath
-    if (Test-Path $toPath) {
+    if ((Test-Path -LiteralPath $toPath) -and -not (Test-IsOpenRgbShim $toPath)) {
         $backup = "$toPath.openrgb.bak"
-        if (-not (Test-Path $backup)) {
-            Copy-Item $toPath $backup -Force
+        if (-not (Test-Path -LiteralPath $backup)) {
+            Copy-Item -LiteralPath $toPath -Destination $backup -Force
             Write-Host "Backed up existing $name -> $(Split-Path -Leaf $backup)"
         }
     }
     try {
-        Copy-Item $from $toPath -Force
+        Copy-Item -LiteralPath $from -Destination $toPath -Force
         Write-Host "  to   $toPath"
+        return $true
     } catch {
         Write-Warning "Could not write $toPath (game running?): $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Uninstall-One([string]$toPath) {
+    $backup = "$toPath.openrgb.bak"
+    try {
+        if (Test-Path -LiteralPath $backup) {
+            Copy-Item -LiteralPath $backup -Destination $toPath -Force
+            Remove-Item -LiteralPath $backup -Force
+            Write-Host "Restored $toPath"
+        } elseif (Test-IsOpenRgbShim $toPath) {
+            Remove-Item -LiteralPath $toPath -Force
+            Write-Host "Removed shim $toPath"
+        }
+        return $true
+    } catch {
+        Write-Warning "Could not restore $toPath (game running?): $($_.Exception.Message)"
+        return $false
     }
 }
 
 $arch = Get-PeArchitecture $GameExePath
+Write-Host "Game : $GameExePath ($arch)"
+
+if ($Uninstall) {
+    $ok = $true
+    foreach ($t in $targets) { if (-not (Uninstall-One (Join-Path $gameDir $t))) { $ok = $false } }
+    if (-not $ok) { exit 1 }
+    Write-Host "Done."
+    exit 0
+}
 
 if (-not $ShimDllPath) {
     $binCandidates = @()
@@ -53,17 +95,18 @@ if (-not $ShimDllPath) {
             (Join-Path $PSScriptRoot "lightfx_shim\build32\bin\Release"),
             (Join-Path $PSScriptRoot "lightfx_shim\build32\bin")
         )
+    } else {
+        $binCandidates += @(
+            (Join-Path $PSScriptRoot "lightfx_shim\build\bin\Release"),
+            (Join-Path $PSScriptRoot "lightfx_shim\build\bin"),
+            (Join-Path $PSScriptRoot "lightfx_shim\build\Release")
+        )
     }
-    $binCandidates += @(
-        (Join-Path $PSScriptRoot "lightfx_shim\build\bin\Release"),
-        (Join-Path $PSScriptRoot "lightfx_shim\build\bin"),
-        (Join-Path $PSScriptRoot "lightfx_shim\build\Release")
-    )
     foreach ($binDir in $binCandidates) {
-        if (-not (Test-Path $binDir)) { continue }
+        if (-not (Test-Path -LiteralPath $binDir)) { continue }
         foreach ($name in @("LightFX.dll", "lightfx_shim.dll")) {
             $candidate = Join-Path $binDir $name
-            if (Test-Path $candidate) {
+            if (Test-Path -LiteralPath $candidate) {
                 $ShimDllPath = $candidate
                 break
             }
@@ -72,18 +115,17 @@ if (-not $ShimDllPath) {
     }
 }
 
-if (-not $ShimDllPath -or -not (Test-Path $ShimDllPath)) {
+if (-not $ShimDllPath -or -not (Test-Path -LiteralPath $ShimDllPath)) {
     throw "Built LightFX.dll not found. Build lightfx_shim first (-A Win32 for many older AlienFX titles)."
 }
 
-Write-Host "Game : $GameExePath ($arch)"
-Write-Host "Shim : $ShimDllPath"
-Install-One $ShimDllPath (Join-Path $gameDir "LightFX.dll")
-# Some titles also probe LightFX2.dll / AlienFX aliases — copy same binary if present as demand.
-foreach ($alias in @("LightFX2.dll")) {
-    $existing = Join-Path $gameDir $alias
-    if (Test-Path $existing) {
-        Install-One $ShimDllPath $existing
-    }
+$shimArch = Get-PeArchitecture $ShimDllPath
+if ($shimArch -ne $arch) {
+    throw "Shim is $shimArch but the game is $arch. Build lightfx_shim for $arch (Win32 -> build32)."
 }
+
+Write-Host "Shim : $ShimDllPath"
+$ok = $true
+foreach ($t in $targets) { if (-not (Install-One $ShimDllPath (Join-Path $gameDir $t))) { $ok = $false } }
+if (-not $ok) { exit 1 }
 Write-Host "Done. Capture log: %TEMP%\openrgb_gw_capture_<exe>_<pid>.log"

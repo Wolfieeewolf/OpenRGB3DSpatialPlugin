@@ -15,7 +15,6 @@
 
 #include "LFX2.h"
 #include "../../common/gw_udp_emit.h"
-#include "../../common/gw_sdk_client.h"
 #include "../../common/gw_capture_log.h"
 
 #include <cstdint>
@@ -36,6 +35,13 @@ std::mutex g_mu;
 bool g_init = false;
 LFX_COLOR g_zone[kZones]{};
 int g_timing = 50;
+/** Lights the game has addressed since the last Reset/Initialize (bit per zone). */
+unsigned int g_touched = 0;
+constexpr unsigned int kFrontPlaneMask = 0x1FFu;
+constexpr std::uint64_t kKeepAliveMs = 250;
+std::uint32_t g_last_grid[kGridCells]{};
+std::uint64_t g_last_emit_ms = 0;
+bool g_emit_valid = false;
 char g_source[24] = "lfx:";
 
 void InitSourceName()
@@ -86,6 +92,7 @@ LFX_COLOR PackedToColor(unsigned int packed)
 void ClearZones()
 {
     std::memset(g_zone, 0, sizeof(g_zone));
+    g_touched = 0;
 }
 
 void PaintMask(unsigned int locationMask, const LFX_COLOR& color)
@@ -95,6 +102,7 @@ void PaintMask(unsigned int locationMask, const LFX_COLOR& color)
         if(locationMask & (1u << i))
             g_zone[i] = color;
     }
+    g_touched |= locationMask;
 }
 
 /**
@@ -123,20 +131,7 @@ void ZonesToGrid(std::uint32_t* out27)
      * address the FRONT plane (e.g. Race The Sun: mask 0x1FF) mean "all lights
      * on the device". Mapped literally into a room that lights one wall only,
      * so when the middle and rear planes are untouched, mirror front into them. */
-    bool front_only = false;
-    for(unsigned i = 0; i < 9 && !front_only; ++i)
-        front_only = (g_zone[i].red | g_zone[i].green | g_zone[i].blue) != 0;
-    if(front_only)
-    {
-        for(unsigned i = 9; i < kZones; ++i)
-        {
-            if(g_zone[i].red | g_zone[i].green | g_zone[i].blue)
-            {
-                front_only = false;
-                break;
-            }
-        }
-    }
+    const bool front_only = (g_touched & kFrontPlaneMask) != 0 && (g_touched & ~kFrontPlaneMask) == 0;
 
     for(unsigned i = 0; i < kZones; ++i)
     {
@@ -155,19 +150,18 @@ void EmitLocked()
     /* Race The Sun calls LFX_Light + LFX_Update 500+ times a second with the same
      * colour. Skip identical frames; keep-alive re-sends so the plugin does not
      * treat the source as idle. */
-    static std::uint32_t last_grid[kGridCells]{};
-    static bool have_last = false;
-    static std::uint64_t last_ms = 0;
     const std::uint64_t now = GetTickCount64();
-    if(have_last && (now - last_ms) < 250 && std::memcmp(last_grid, grid, sizeof(grid)) == 0)
+    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs &&
+       std::memcmp(g_last_grid, grid, sizeof(grid)) == 0)
         return;
-    std::memcpy(last_grid, grid, sizeof(grid));
-    have_last = true;
-    last_ms = now;
+    std::memcpy(g_last_grid, grid, sizeof(grid));
+    g_emit_valid = true;
+    g_last_emit_ms = now;
 
     GwCapture::LogGrid("Keyboard", 0, grid, kGridRows, kGridCols);
     GwUdp::SetDeviceGridColorRef(
         GwUdp::DeviceId::Keyboard, grid, kGridRows, kGridCols, Source());
+    GwUdp::FlushDevices(Source());
 }
 
 LFX_POSITION IndexToPosition(unsigned lightIndex)
@@ -195,8 +189,11 @@ extern "C" {
 LFX_RESULT STDCALL LFX_Initialize()
 {
     std::lock_guard<std::mutex> lock(g_mu);
+    if(g_init)
+        return LFX_SUCCESS;
     InitSourceName();
     g_init = true;
+    g_emit_valid = false;
     ClearZones();
     GwCapture::BeginSession();
     GwCapture::LogApi("LFX_Initialize", Source());
@@ -210,6 +207,7 @@ LFX_RESULT STDCALL LFX_Release()
     GwUdp::PushEndSession(Source());
     GwCapture::EndSession();
     g_init = false;
+    g_emit_valid = false;
     ClearZones();
     return LFX_SUCCESS;
 }
@@ -260,7 +258,7 @@ LFX_RESULT STDCALL LFX_GetDeviceDescription(const unsigned int index,
         return LFX_ERROR_NOINIT;
     if(index != 0)
         return LFX_ERROR_NODEVS;
-    if(!description || descriptionSize < 8)
+    if(!description || descriptionSize < sizeof("OpenRGB LightFX"))
         return LFX_ERROR_BUFFSIZE;
     std::snprintf(description, descriptionSize, "OpenRGB LightFX");
     if(deviceType)
@@ -325,6 +323,7 @@ LFX_RESULT STDCALL LFX_SetLightColor(const unsigned int deviceIndex,
     if(!ValidLight(deviceIndex, lightIndex) || !color)
         return g_init ? LFX_FAILURE : LFX_ERROR_NOINIT;
     g_zone[lightIndex] = *color;
+    g_touched |= 1u << lightIndex;
     return LFX_SUCCESS;
 }
 
@@ -392,22 +391,21 @@ LFX_RESULT STDCALL LFX_GetVersion(char* const version, const unsigned int versio
 } // extern "C"
 
 #ifdef _WIN32
-BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 {
+    /* Loader lock: no sockets, files or locks. Session start/end live in
+     * LFX_Initialize / LFX_Release. */
     if(reason == DLL_PROCESS_ATTACH)
     {
-        InitSourceName();
+        DisableThreadLibraryCalls(module);
+        /* Pin: detached network worker threads run this module's code. */
+        HMODULE pinned = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                           reinterpret_cast<LPCWSTR>(&DllMain),
+                           &pinned);
         /* Default to sampled capture (full flushes every line on the game thread). */
         if(GetEnvironmentVariableA("OPENRGB_GW_CAPTURE", nullptr, 0) == 0)
             SetEnvironmentVariableA("OPENRGB_GW_CAPTURE", "sampled");
-        GwCapture::BeginSession();
-        GwCapture::LogApi("DllMain", Source());
-    }
-    else if(reason == DLL_PROCESS_DETACH)
-    {
-        GwUdp::PushEndSession(Source());
-        GwCapture::LogApi("DllMain", "DETACH");
-        GwCapture::EndSession();
     }
     return TRUE;
 }
