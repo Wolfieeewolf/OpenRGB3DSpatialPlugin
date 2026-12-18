@@ -40,6 +40,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -2007,15 +2008,56 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 }
 
+/**
+ * This runs once per LED (and per overlay voxel), so copying the whole snapshot — six
+ * device grids — and re-saving the profile each time was the dominant cost. The snapshot is
+ * re-read only when the bridge revision changes; the profile sync runs on a new frame, a
+ * different settings owner, or at most every 100 ms.
+ */
+static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapperCapture::Settings& settings,
+                                                                     bool& out_has_content)
+{
+    struct Cache
+    {
+        std::uint64_t rev = ~0ull;
+        GameLightingBridge::LightingSnapshot snap;
+        const void* synced_for = nullptr;
+        std::uint64_t synced_rev = ~0ull;
+        long long synced_ms = 0;
+    };
+    static thread_local Cache cache;
+
+    const std::uint64_t rev = GameLightingBridge::DataRevision();
+    if(rev != cache.rev)
+    {
+        cache.snap = GameLightingBridge::GetSnapshot();
+        cache.rev = rev;
+    }
+    out_has_content = cache.snap.has_devices || cache.snap.has_ambx_aux;
+    if(!out_has_content)
+        return cache.snap;
+
+    const long long now_ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch())
+                                 .count();
+    if(cache.synced_for != &settings || cache.synced_rev != cache.rev || now_ms - cache.synced_ms >= 100)
+    {
+        GameWrapperCapture::SyncActiveGameProfile(settings, cache.snap.source, &cache.snap);
+        cache.synced_for = &settings;
+        cache.synced_rev = cache.rev;
+        cache.synced_ms = now_ms;
+    }
+    return cache.snap;
+}
+
 RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid)
 {
     (void)time;
     /* Hold last frame between sparse Chroma updates. Exit clears via pkt 13. */
-    const GameLightingBridge::LightingSnapshot snap = GameLightingBridge::GetSnapshot();
-    if(!snap.has_devices && !snap.has_ambx_aux)
+    bool has_content = false;
+    const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
+    if(!has_content)
         return (RGBColor)0x00000000;
-
-    GameWrapperCapture::SyncActiveGameProfile(capture_settings_, snap.source, &snap);
 
     const Vector3D effect_origin = GetEffectOriginGrid(grid);
     return GameWrapperCapture::RenderColor(snap,
@@ -2038,8 +2080,8 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
         return false;
     }
 
-    const GameLightingBridge::LightingSnapshot snap = GameLightingBridge::GetSnapshot();
-    GameWrapperCapture::SyncActiveGameProfile(capture_settings_, snap.source, &snap);
+    bool has_content = false;
+    const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
     if(!snap.has_devices)
     {
         return false;

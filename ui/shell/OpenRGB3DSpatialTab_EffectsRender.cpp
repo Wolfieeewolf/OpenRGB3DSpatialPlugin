@@ -1386,6 +1386,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                         {
                             continue;
                         }
+                        MinecraftGame::SetRenderSampleIndexContext((int)led_pos_idx, (int)transform->led_positions.size());
                         RGBColor effect_color = SamplePatternOnEmitterCanvas(effect,
                                                                              room_x,
                                                                              room_y,
@@ -1580,6 +1581,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                         {
                             continue;
                         }
+                        MinecraftGame::SetRenderSampleIndexContext((int)led_pos_idx, (int)transform->led_positions.size());
                         RGBColor effect_color = SamplePatternOnEmitterCanvas(effect,
                                                                              room_x,
                                                                              room_y,

@@ -7,6 +7,7 @@
 #include "VirtualController3D.h"
 #include "SpatialEffect3D.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
+#include "../Minecraft/MinecraftGame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +53,20 @@ static const ControllerTransform* CurrentShadingController()
     return (*transforms)[(size_t)idx].get();
 }
 
+/** Per-LED render calls hit this every sample; bounds only change with the layout. */
+struct LocalUvCache
+{
+    const ControllerTransform* ctrl = nullptr;
+    const RGBControllerInterface* device = nullptr;
+    std::size_t led_count = 0;
+    unsigned int layout_revision = 0;
+    Vector3D center{};
+    Vector3D local_min{};
+    Vector3D local_max{};
+};
+
 static void ControllerLocalUv01(const ControllerTransform* ctrl,
+                                const RGBControllerInterface* only_device,
                                 float world_x,
                                 float world_y,
                                 float world_z,
@@ -66,10 +80,44 @@ static void ControllerLocalUv01(const ControllerTransform* ctrl,
         return;
     }
 
-    Vector3D local_min{};
-    Vector3D local_max{};
-    ControllerLayout3D::CalculateControllerLocalBounds(ctrl, local_min, local_max);
-    const Vector3D center = ControllerLayout3D::GetLedLocalCenter(ctrl);
+    /* A custom (virtual) controller holds several real devices (keyboard + mouse …).
+     * UV must span the LED's own device, not the whole layout, or a keyboard's 21×6
+     * game bitmap is stretched across everything in the custom controller. */
+    static thread_local LocalUvCache cache;
+    const unsigned int rev = ControllerLayout3D::LayoutRevision();
+    if(cache.ctrl != ctrl || cache.device != only_device || cache.led_count != ctrl->led_positions.size() ||
+       cache.layout_revision != rev)
+    {
+        cache.ctrl = ctrl;
+        cache.device = only_device;
+        cache.led_count = ctrl->led_positions.size();
+        cache.layout_revision = rev;
+        cache.center = ControllerLayout3D::GetLedLocalCenter(ctrl);
+        bool found = false;
+        if(only_device)
+        {
+            for(const LEDPosition3D& led : ctrl->led_positions)
+            {
+                if(led.controller != only_device)
+                    continue;
+                const Vector3D& p = led.local_position;
+                if(!found)
+                {
+                    cache.local_min = p;
+                    cache.local_max = p;
+                    found = true;
+                    continue;
+                }
+                cache.local_min = {std::min(cache.local_min.x, p.x), std::min(cache.local_min.y, p.y), std::min(cache.local_min.z, p.z)};
+                cache.local_max = {std::max(cache.local_max.x, p.x), std::max(cache.local_max.y, p.y), std::max(cache.local_max.z, p.z)};
+            }
+        }
+        if(!found)
+            ControllerLayout3D::CalculateControllerLocalBounds(ctrl, cache.local_min, cache.local_max);
+    }
+    const Vector3D local_min = cache.local_min;
+    const Vector3D local_max = cache.local_max;
+    const Vector3D center = cache.center;
     const Vector3D world{world_x, world_y, world_z};
     const Vector3D rel = Geometry3D::TransformWorldToLocalScaled(world, ctrl->transform);
     const Vector3D local{rel.x + center.x, rel.y + center.y, rel.z + center.z};
@@ -735,10 +783,26 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
     device_type ctrl_type = DEVICE_TYPE_UNKNOWN;
     float local_u = 0.5f;
     float local_v = 0.5f;
-    if(ctrl && ctrl->controller)
+    /* The device this LED belongs to. A custom (virtual) controller — how most
+     * keyboards sit in a layout — has no controller of its own; each LED carries
+     * its real device. Without this the keyboard never matched the Keyboard
+     * destination and fell back to the one-colour wash. */
+    RGBControllerInterface* led_controller = nullptr;
+    if(ctrl)
     {
-        ctrl_type = ctrl->controller->GetDeviceType();
-        ControllerLocalUv01(ctrl, grid_x, grid_y, grid_z, local_u, local_v);
+        led_controller = ctrl->controller;
+        if(!led_controller && ctrl->virtual_controller)
+        {
+            const int led_idx = MinecraftGame::GetRenderSampleIndex();
+            if(led_idx >= 0 && (size_t)led_idx < ctrl->led_positions.size())
+                led_controller = ctrl->led_positions[(size_t)led_idx].controller;
+        }
+    }
+    if(ctrl && led_controller)
+    {
+        ctrl_type = led_controller->GetDeviceType();
+        ControllerLocalUv01(
+            ctrl, ctrl->controller ? nullptr : led_controller, grid_x, grid_y, grid_z, local_u, local_v);
     }
 
     const float x01 = NormalizeGridAxis01(grid_x, grid.min_x, grid.max_x);
@@ -748,6 +812,8 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
     bool any = false;
     RGBColor wash = 0;
     bool have_wash = false;
+    RGBColor room_any = 0;
+    bool have_room_any = false;
     int wash_cells = -1;
 
     /* amBX / LightFX: only the 9×3 cube — ignore leftover Chroma/Logitech matrices. */
@@ -841,6 +907,7 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         }
 
         bool hit_peripheral = false;
+        bool hit_room_any = false; /* "Room lights" = any controller; weaker than a named device */
         bool hit_spatial = false;
         for(TargetDevice dest : map.ListedTargets())
         {
@@ -852,9 +919,12 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
             }
             if(IsPeripheralTarget(dest))
             {
-                if(ctrl && ctrl->controller && ControllerMatchesTarget(ctrl_type, dest))
+                if(ctrl && led_controller && ControllerMatchesTarget(ctrl_type, dest))
                 {
-                    hit_peripheral = true;
+                    if(dest == TargetDevice::RoomLights)
+                        hit_room_any = true;
+                    else
+                        hit_peripheral = true;
                 }
             }
             else if(IsSpatialTarget(dest))
@@ -865,10 +935,14 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                 }
             }
         }
-        if(!hit_peripheral && !hit_spatial)
+        if(!hit_peripheral && !hit_room_any && !hit_spatial)
         {
             continue;
         }
+        /* An "any controller" hit must not out-rank a channel that targets this LED's own
+         * device type just because it comes earlier in the device order. */
+        const bool room_any_only = hit_room_any && !hit_peripheral && !hit_spatial && !settings.max_blend;
+        const bool device_sample = hit_peripheral || hit_room_any;
 
         float sample_u = local_u;
         float sample_v = local_v;
@@ -878,7 +952,7 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         bool ambx_radar = false;
         /* Faithful device first: if this LED is the matching peripheral, sample
          * the game's grid/solid on device UV. Room mood only for spatial-only. */
-        if(hit_peripheral)
+        if(device_sample)
         {
             if(IsAmbxCubeGrid(sample))
             {
@@ -917,6 +991,15 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         else
             SampleDeviceColor(sample, sample_u, sample_v, r, g, b, sample_d, flatten_heights);
         const RGBColor c = MakeRgb(r, g, b);
+        if(room_any_only)
+        {
+            if(!have_room_any)
+            {
+                room_any = c;
+                have_room_any = true;
+            }
+            continue;
+        }
         if(!any)
         {
             out = c;
@@ -931,6 +1014,10 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
     if(any)
     {
         return out;
+    }
+    if(have_room_any)
+    {
+        return room_any;
     }
     if(have_wash)
     {

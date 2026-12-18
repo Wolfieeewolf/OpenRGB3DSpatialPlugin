@@ -4,8 +4,10 @@
 #include "GameLightingFormat.h"
 
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cstring>
+#include <string>
 
 namespace
 {
@@ -16,6 +18,66 @@ static unsigned long long NowMs()
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+/** A different source may take the room only after the current one has been silent this long. */
+constexpr unsigned long long kSourceHandoverMs = 1500;
+
+/** Group wire sources by vendor: every amBX variant is one owner, others are their own. */
+static std::string LowerCopy(const std::string& s)
+{
+    std::string out = s;
+    for(char& c : out)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+static bool IsAmbxFamily(const std::string& lower_source)
+{
+    return lower_source.compare(0, 4, "ambx") == 0;
+}
+
+/**
+ * Strict owner check for arbitration and slot wiping: identical source, or both amBX
+ * variants (amBX, amBX.update, amBX:exe). "logi:Terraria.exe" and "lfx:Terraria.exe"
+ * are different vendors and must not merge their device slots.
+ */
+static bool SameOwner(const std::string& a, const std::string& b)
+{
+    const std::string la = LowerCopy(a);
+    const std::string lb = LowerCopy(b);
+    return la == lb || (IsAmbxFamily(la) && IsAmbxFamily(lb));
+}
+
+/** "amBX:Biahh.exe" / "logi:Terraria.exe" / "Terraria.exe" -> "biahh" / "terraria". */
+static std::string BareGameName(const std::string& source)
+{
+    std::string s = LowerCopy(source);
+    const std::size_t colon = s.find(':');
+    if(colon != std::string::npos)
+        s.erase(0, colon + 1);
+    if(s.size() > 4 && s.compare(s.size() - 4, 4, ".exe") == 0)
+        s.erase(s.size() - 4);
+    return s;
+}
+
+/**
+ * Lenient match for end-of-session: the ender may be a bare exe (session watcher) while the
+ * snapshot carries a vendor-prefixed, possibly 23-char-truncated name.
+ */
+static bool EndedSourceMatches(const std::string& ended_by, const std::string& snapshot_source)
+{
+    if(SameOwner(ended_by, snapshot_source))
+        return true;
+    const std::string a = BareGameName(ended_by);
+    const std::string b = BareGameName(snapshot_source);
+    if(a.empty() || b.empty())
+        return false;
+    if(a == b)
+        return true;
+    const std::string& shorter = a.size() <= b.size() ? a : b;
+    const std::string& longer = a.size() <= b.size() ? b : a;
+    return shorter.size() >= 8 && longer.compare(0, shorter.size(), shorter) == 0;
 }
 } // namespace
 
@@ -41,14 +103,22 @@ void GameLightingBridge::Unregister(OpenRGBPluginAPIInterface* api)
 bool GameLightingBridge::IngestFrame(const char* data, std::size_t size)
 {
     std::string source;
-    if(!ProcessIncomingFrame(data, size, source))
+    bool superseded = false;
+    if(!ProcessIncomingFrame(data, size, source, superseded))
         return false;
-    g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
+    /* A valid frame from a source that lost arbitration is consumed quietly: reporting
+     * it as a failure made the client drop its socket and back off. */
+    if(!superseded)
+        g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
-bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size, std::string& out_source)
+bool GameLightingBridge::ProcessIncomingFrame(const char* data,
+                                              std::size_t size,
+                                              std::string& out_source,
+                                              bool& out_superseded)
 {
+    out_superseded = false;
     std::lock_guard<std::mutex> guard(stats_mutex);
     stats.packets_total++;
 
@@ -63,22 +133,47 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
     char src_buf[25]{};
     std::memcpy(src_buf, data + 17, 24);
     src_buf[24] = '\0';
+    for(char& ch : src_buf)
+    {
+        if(ch != '\0' && (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) > 0x7E))
+            ch = '?';
+    }
     out_source = src_buf;
 
     GameLightingFormat::DeviceGridHeader hdr{};
     std::memcpy(&hdr, data, sizeof(hdr));
 
-    /* New wrapper source — drop other games' device slots (Cat Quest matrices
-     * were sticking around under source=amBX and washing the room). */
-    if(!out_source.empty() && out_source != snapshot.source)
+    /* Two games (or a game plus a test harness) feeding at once used to wipe the
+     * snapshot on every source flip, so the room flashed between them and the UI
+     * jumped. The current source keeps the room while it is still sending; a
+     * different vendor/game only takes over once it has been quiet for a moment.
+     * amBX-family sources (amBX, amBX.update, amBX:exe …) count as one owner. */
+    const bool new_owner =
+        !out_source.empty() && !snapshot.source.empty() && !SameOwner(out_source, snapshot.source);
+    if(new_owner && snapshot.received_ms != 0)
     {
+        const unsigned long long now = NowMs();
+        const unsigned long long age = now >= snapshot.received_ms ? now - snapshot.received_ms : 0;
+        if(age < kSourceHandoverMs)
+        {
+            out_superseded = true;
+            return true;
+        }
+    }
+
+    /* New owner — drop the previous game's device slots (Cat Quest matrices were
+     * sticking around under source=amBX and washing the room). Applied only once the
+     * frame has validated, so a malformed packet cannot blank the room. */
+    const auto drop_previous_owner = [&]() {
+        if(!new_owner)
+            return;
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
             snapshot.devices[i] = DeviceSample{};
         snapshot.has_ambx_aux = false;
         snapshot.has_ambx_waveforms = false;
         snapshot.has_devices = false;
         snapshot.has_frame = false;
-    }
+    };
 
     if(frame_type == GameLightingFormat::FrameType::AmbxAux)
     {
@@ -93,6 +188,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
             stats.packets_error++;
             return false;
         }
+        drop_previous_owner();
         const auto* rgb = reinterpret_cast<const std::uint8_t*>(data + GameLightingFormat::kDeviceGridHeaderSize);
         for(int i = 0; i < 9; ++i)
         {
@@ -144,6 +240,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
         return false;
     }
 
+    drop_previous_owner();
     DeviceSample& out = snapshot.devices[hdr.device_id];
     out.active = (hdr.flags & GameLightingFormat::kDeviceGridFlagActive) != 0;
     out.has_grid = out.active;
@@ -182,13 +279,14 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data, std::size_t size
     snapshot.sequence = hdr.sequence;
     snapshot.timestamp_ms = hdr.timestamp_ms;
     snapshot.received_ms = NowMs();
-    snapshot.source = out_source;
+    if(!out_source.empty())
+        snapshot.source = out_source;
     snapshot.r = out.r;
     snapshot.g = out.g;
     snapshot.b = out.b;
 
     stats.packets_valid++;
-    stats.last_source = out_source;
+    stats.last_source = snapshot.source;
     return true;
 }
 
@@ -238,10 +336,12 @@ bool GameLightingBridge::IsConnected(unsigned long long stale_ms)
 void GameLightingBridge::ClearSnapshot(const char* ended_by)
 {
     std::lock_guard<std::mutex> guard(stats_mutex);
+    /* A source that is not driving the room must not blank it when it exits. */
+    if(ended_by && ended_by[0] && !snapshot.source.empty() && !EndedSourceMatches(ended_by, snapshot.source))
+        return;
     snapshot = LightingSnapshot{};
     /* Do not stuff "exe:end" into last_source — the capture UI treats that as a
      * live game key (and the 24-char wire name already truncates Shipping). */
-    (void)ended_by;
     stats.last_source.clear();
     g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
 }

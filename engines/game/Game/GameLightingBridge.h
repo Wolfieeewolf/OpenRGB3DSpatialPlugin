@@ -73,7 +73,11 @@ public:
     static void ClearSnapshot(const char* ended_by = nullptr);
 
 private:
-    static bool ProcessIncomingFrame(const char* data, std::size_t size, std::string& out_source);
+    /** @p out_superseded is set when a valid frame was dropped because another source owns the room. */
+    static bool ProcessIncomingFrame(const char* data,
+                                     std::size_t size,
+                                     std::string& out_source,
+                                     bool& out_superseded);
 
     struct Stats
     {
