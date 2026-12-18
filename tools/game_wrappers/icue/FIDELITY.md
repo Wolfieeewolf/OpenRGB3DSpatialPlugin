@@ -156,7 +156,7 @@ C:\ProgramData\Corsair\CUE\GameSdkEffects\<GameName>\ (iCUE 3 / early 4)
 | C-26 Thread safety | Unknown whether real DLL is thread-safe | not built | UNKNOWN | Not testable without disassembly; use a mutex |
 | C-27 Process exit / unload | Real DLL presumably drops state on `DLL_PROCESS_DETACH` | not built | UNKNOWN | Reuse GW01 end-session (pkt 13) as in `lightfx_shim.cpp:360-373` |
 | C-28 GW01 transport | Existing: `GwUdp` emits type 2 (DeviceGrid) and 3 (AmbxAux) frames (`common/gw_udp_emit.h:19-20`) | **SemanticCue type 4** via `EmitSemanticCue` (header 129 B + actives) | MATCH | Heartbeat + winner-change emit from cg_shim |
-| C-29 Plugin consumer | `GameWrapperCapture.cpp` / `GameWrapperCaptureEffect3D.cpp` read DeviceGrid frames | Bridge stores `semantic_cue`; synthesizes Keyboard 1×1 wash; Cue UI shows winner | PARTIAL | CgCueMap animations / zone masks still TODO (3.3) |
+| C-29 Plugin consumer | `GameWrapperCapture.cpp` / `GameWrapperCaptureEffect3D.cpp` read DeviceGrid frames | Bridge stores `semantic_cue`; synthesizes Keyboard 1×1 wash; **CgCueMap** plays palette/anim/zones on Cue destinations; Cue UI shows winner | MATCH | Chernobylite JSON shipped; more games as catalogues land |
 | C-30 Source tag | `lfx:<exe>` style 24-byte field (`gw_udp_emit.cpp:34`); `cg:<exe>` would fit the same scheme | not built | MISSING | 24-byte truncation check (same 19-char limit as the LightFX shim) |
 | C-31 Coexistence | Do not run another wrapper for the same game ([Repo] README note) | README only | PARTIAL | Install script refuses if a LightFX/other shim is already in that folder |
 | C-32 Real iCUE running | Real DLL needs the iCUE service; a stand-in does not | n/a | UNKNOWN | Document the choice: replace vs forward (section 4) |
@@ -183,13 +183,14 @@ Counts: MISSING 17, UNKNOWN 17, PARTIAL 1, MATCH 0, DIFFERENT 0 (35 rows).
 
 **Shipped:** GW01 frame type **4 SemanticCue** (`GameLightingFormat::SemanticCueHeader` 129 B + up to 16×`SemanticCueActiveEntry` 44 B). Fields: `source[24]`, `game[32]`, `winner[48]`, `winner_kind` / `winner_priority`, `active_count`, `flags` (`HasWash`), wash RGB, then `active[]{name, kind, priority}`. Emitted by `GwUdp::EmitSemanticCue` (immediate SDK push). Plugin ingest synthesizes Keyboard 1×1 from wash RGB so the Cue destination map keeps lighting.
 
-Wash RGB is still a **shim-side keyword/table hint** (Chernobylite catalogue + keywords) until plugin `CgCueMap` owns looks (3.3).
+Wash RGB remains a **shim-side hint** for titles without a map. When a `CgCueMap` JSON exists, the plugin owns the look (3.3).
 
-### 3.3 Plugin side
+### 3.3 Plugin side — **shipped (Chernobylite)**
 
-- New `CgCueMap` JSON per game (shipped by us, not Corsair data): `name -> {palette, zone mask, animation, duration, loop}`.
-- New 3D effect (or a mode of the existing `GameWrapperCaptureEffect3D`) that plays these animations spatially. This is where the 3D plugin can do **more** than iCUE, because iCUE only has a device-local profile.
-- Unknown names fall back to a hash-derived palette with the priority as brightness.
+- `CgCueMap` JSON per game (ours, not Corsair data): `name -> {palette, zones, animation, duration_ms, loop, brightness}`.
+- Loaded by `engines/game/GameWrappers/CgCueMap.*` into `GameWrapperCapture::RenderColor` (iCUE SemanticCue path). Animations: solid / breathe / pulse / flash / strobe / sweep / sparkle; zones: all / edges / bar / center.
+- Resource: `:/game_wrappers/cg_cue_maps/<game>.json`; override: `%LOCALAPPDATA%\OpenRGB\cg_cue_maps\<game>.json`.
+- Unknown names fall back to shim wash RGB, else a hash-derived palette with priority as brightness.
 
 ### 3.4 "Tee" mode (recommended for Corsair owners)
 
@@ -219,9 +220,9 @@ Consequence: an LED-level shim (like our Logitech work) **does not capture CgSDK
 
 ## 6. Top gaps
 
-1. **No semantic frame or consumer** (C-28, C-29). Without a type-4 frame and a plugin-side map, the lane cannot deliver value.
+1. ~~**No semantic frame or consumer** (C-28, C-29).~~ **Done** — type 4 + `CgCueMap` (Chernobylite). Add maps as other titles are catalogued.
 2. **Unknown signatures** for `*WithKey` and the progress bar (C-14, C-15). Mitigated by `.def` forwarders in tee mode, not by guesswork in replace mode.
-3. **Event durations unknown** (C-20, C-24). Needs `.cueprofile` knowledge or per-game TTL tables.
+3. **Event durations unknown** (C-20, C-24). `CgCueMap` `duration_ms` is our stand-in until `.cueprofile` knowledge exists.
 4. **Which exports games actually import** is unverified (C-16, C-17). Import-table inspection of the four confirmed titles would shrink the work a lot.
 5. **Per-game effect catalogues** exist for only 2 games (1.8). The 35 official titles need names gathered at runtime (iCUE install, probe logs).
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameWrapperCapture.h"
+#include "CgCueMap.h"
 #include "ControllerLayout3D.h"
 #include "Geometry3DUtils.h"
 #include "LEDPosition3D.h"
@@ -10,6 +11,7 @@
 #include "../Minecraft/MinecraftGame.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cctype>
 #include <memory>
@@ -388,6 +390,11 @@ bool IsGameSenseSource(const std::string& source)
     return SourceStartsWithCi(source, "gs:", 3);
 }
 
+bool IsMsiSource(const std::string& source)
+{
+    return SourceStartsWithCi(source, "msi:", 4);
+}
+
 const char* VendorSystemLabel(const std::string& source)
 {
     if(source.empty())
@@ -414,7 +421,141 @@ const char* VendorSystemLabel(const std::string& source)
     {
         return "iCUE";
     }
+    if(IsMsiSource(source))
+    {
+        return "MSI Ambient Link";
+    }
     return "Razer Chroma";
+}
+
+std::string PreferredGameKey(const std::string& source)
+{
+    std::string s = NormalizeGameKey(source);
+    if(s.empty())
+    {
+        return {};
+    }
+    for(char& c : s)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const std::string::size_type colon = s.find(':');
+    if(colon != std::string::npos)
+    {
+        s.erase(0, colon + 1);
+    }
+    if(s.size() > 4 && s.compare(s.size() - 4, 4, ".exe") == 0)
+    {
+        s.erase(s.size() - 4);
+    }
+    /* Drop hash-truncation suffix from long GW01 names (…#abcd). */
+    const std::string::size_type hash = s.rfind('#');
+    if(hash != std::string::npos && s.size() - hash == 5)
+    {
+        s.erase(hash);
+    }
+    return s;
+}
+
+std::string PreferredSystemIdFromSource(const std::string& source)
+{
+    if(source.empty())
+    {
+        return "auto";
+    }
+    if(IsAmbxSource(source))
+    {
+        return "ambx";
+    }
+    if(IsLogitechSource(source))
+    {
+        return "logitech";
+    }
+    if(IsLightFxSource(source))
+    {
+        return "lightfx";
+    }
+    if(IsIcueSource(source))
+    {
+        return "icue";
+    }
+    if(IsGameSenseSource(source))
+    {
+        return "gamesense";
+    }
+    if(IsMsiSource(source))
+    {
+        return "msi";
+    }
+    return "chroma";
+}
+
+std::string NormalizePreferredSystemId(const std::string& id)
+{
+    std::string s = id;
+    for(char& c : s)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if(s.empty() || s == "auto" || s == "none" || s == "default")
+    {
+        return "auto";
+    }
+    if(s == "razer")
+    {
+        return "chroma";
+    }
+    if(s == "logi")
+    {
+        return "logitech";
+    }
+    if(s == "lfx")
+    {
+        return "lightfx";
+    }
+    if(s == "cg" || s == "cgsdk" || s == "corsair")
+    {
+        return "icue";
+    }
+    if(s == "gs" || s == "cs2")
+    {
+        return "gamesense";
+    }
+    if(s == "ambient" || s == "ambientlink" || s == "mystic")
+    {
+        return "msi";
+    }
+    if(IsKnownPreferredSystemId(s))
+    {
+        return s;
+    }
+    return "auto";
+}
+
+bool IsKnownPreferredSystemId(const std::string& id)
+{
+    return id == "auto" || id == "chroma" || id == "ambx" || id == "logitech" || id == "lightfx" ||
+           id == "icue" || id == "gamesense" || id == "msi";
+}
+
+void PublishPreferredSystems(const Settings& settings)
+{
+    GameLightingBridge::SetPreferredSystems(settings.preferred_system);
+}
+
+std::string PreferredSystemForGame(const Settings& settings, const std::string& source_or_key)
+{
+    const std::string key = PreferredGameKey(source_or_key);
+    if(key.empty())
+    {
+        return "auto";
+    }
+    const auto it = settings.preferred_system.find(key);
+    if(it == settings.preferred_system.end())
+    {
+        return "auto";
+    }
+    return NormalizePreferredSystemId(it->second);
 }
 
 FeedMode DetectFeedMode(const std::string& source)
@@ -443,12 +584,17 @@ FeedMode DetectFeedMode(const std::string& source)
     {
         return FeedMode::Icue;
     }
+    if(IsMsiSource(source))
+    {
+        return FeedMode::Msi;
+    }
     return FeedMode::Razer;
 }
 
 bool IsSemanticWashMode(FeedMode mode)
 {
-    return mode == FeedMode::LightFx || mode == FeedMode::Icue || mode == FeedMode::GameSense;
+    return mode == FeedMode::LightFx || mode == FeedMode::Icue || mode == FeedMode::GameSense ||
+           mode == FeedMode::Msi;
 }
 
 const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
@@ -457,8 +603,8 @@ const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
         "Wash",
         "LightFX wash colour; assign devices under Wash (destination map, not amBX radar)",
         "Live LightFX sample (map destinations below).",
-        "Waiting for LightFX / iCUE / GameSense",
-        "LightFX, CgSDK cues, or CS2 GSI → Wash/Cue/Event map (not amBX 9×3).",
+        "Waiting for LightFX / iCUE / GameSense / MSI",
+        "LightFX, CgSDK, CS2 GSI, or MSI Ambient Link → Wash/Cue/Event map (not amBX 9×3).",
         "LightFX: assign Wash destinations (controllers / room bands).",
         "Wash → whole room",
         "Enable LightFX wash channel",
@@ -467,27 +613,39 @@ const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
     };
     static const SemanticWashCopy kIcue{
         "Cue",
-        "SemanticCue (type 4) winner → wash; assign devices under Cue (not amBX 9×3)",
-        "Winning cue colour (map destinations below).",
-        "Waiting for LightFX / iCUE / GameSense",
-        "LightFX, CgSDK cues, or CS2 GSI → Wash/Cue/Event map (not amBX 9×3).",
-        "iCUE CgSDK SemanticCue: assign Cue destinations (controllers / room bands).",
+        "SemanticCue + CgCueMap animation → Cue destinations (not amBX 9×3)",
+        "Winning cue look from CgCueMap (map destinations below).",
+        "Waiting for LightFX / iCUE / GameSense / MSI",
+        "LightFX, CgSDK, CS2 GSI, or MSI Ambient Link → Wash/Cue/Event map (not amBX 9×3).",
+        "iCUE: CgCueMap palette/anim/zones → Cue destinations (controllers / room bands).",
         "Cue → whole room",
         "Enable iCUE cue channel",
-        "Include the winning CgSDK cue colour. Assign controllers or room bands below.",
+        "Include the winning CgSDK cue look. Assign controllers or room bands below.",
         "Winning state/event → controllers",
     };
     static const SemanticWashCopy kGameSense{
         "Event",
         "GSI / GameSense event → colour; assign devices under Event",
         "Winning event colour (map destinations below).",
-        "Waiting for LightFX / iCUE / GameSense",
-        "LightFX, CgSDK cues, or CS2 GSI → Wash/Cue/Event map (not amBX 9×3).",
+        "Waiting for LightFX / iCUE / GameSense / MSI",
+        "LightFX, CgSDK, CS2 GSI, or MSI Ambient Link → Wash/Cue/Event map (not amBX 9×3).",
         "GameSense: assign Event destinations (controllers / room bands).",
         "Event → whole room",
         "Enable GameSense event channel",
         "Include the GSI event colour. Assign controllers or room bands below.",
         "Winning state/event → controllers",
+    };
+    static const SemanticWashCopy kMsi{
+        "Wash",
+        "MSI Ambient Link wash; assign devices under Wash (not amBX 9×3)",
+        "Live MSI Ambient Link sample (map destinations below).",
+        "Waiting for LightFX / iCUE / GameSense / MSI",
+        "LightFX, CgSDK, CS2 GSI, or MSI Ambient Link → Wash/Cue/Event map (not amBX 9×3).",
+        "MSI Ambient Link: assign Wash destinations (controllers / room bands).",
+        "Wash → whole room",
+        "Enable MSI wash channel",
+        "Include the MSI Ambient Link colour. Assign controllers or room bands below.",
+        "Ambient Link colour → controllers",
     };
     if(mode == FeedMode::GameSense)
     {
@@ -496,6 +654,10 @@ const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
     if(mode == FeedMode::Icue)
     {
         return kIcue;
+    }
+    if(mode == FeedMode::Msi)
+    {
+        return kMsi;
     }
     return kLightFx;
 }
@@ -919,9 +1081,16 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                      float origin_y,
                      float origin_z,
                      const GridContext3D& grid,
-                     const Settings& settings)
+                     const Settings& settings,
+                     float time_sec)
 {
-    if(!snap.has_devices)
+    const FeedMode mode = DetectFeedMode(snap.source);
+    const bool ambx_mode = mode == FeedMode::Ambx;
+    /* Seat radar + pins: amBX only. Everyone else uses destination maps (default). */
+    const bool semantic_map_mode = IsSemanticWashMode(mode);
+    const bool icue_cue = mode == FeedMode::Icue && snap.semantic_cue.present;
+
+    if(!snap.has_devices && !icue_cue)
     {
         return (RGBColor)0x00000000;
     }
@@ -951,15 +1120,12 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
 
     const float x01 = NormalizeGridAxis01(grid_x, grid.min_x, grid.max_x);
     const float y01 = SampleStratumYNorm01(grid_y, grid, Vector3D{origin_x, origin_y, origin_z});
+    const float z01 = NormalizeGridAxis01(grid_z, grid.min_z, grid.max_z);
     const std::string ctrl_key = AmbxPinKey(ctrl);
 
     RGBColor out = 0;
     bool any = false;
 
-    const FeedMode mode = DetectFeedMode(snap.source);
-    const bool ambx_mode = mode == FeedMode::Ambx;
-    /* Seat radar + pins: amBX only. Everyone else uses destination maps (default). */
-    const bool semantic_map_mode = IsSemanticWashMode(mode);
     const bool peripheral_mode = mode == FeedMode::Logitech || mode == FeedMode::Razer;
 
     const size_t kb_i = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
@@ -969,10 +1135,12 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                                 kb_map.HasTarget(TargetDevice::WholeRoom) && kb.active && kb.has_grid &&
                                 ((int)kb.grid_rows * (int)kb.grid_cols) > 1;
 
-    /* LightFX / iCUE / GameSense: flat Keyboard wash → user destinations (never amBX radar). */
+    /* LightFX / iCUE / GameSense: flat Keyboard wash → user destinations (never amBX radar).
+     * iCUE with SemanticCue: CgCueMap owns palette/animation/zones when a JSON map exists. */
     if(semantic_map_mode)
     {
-        if(!kb.active || !kb_map.enabled || !kb_map.HasAnyDestination())
+        const bool have_kb = kb.active;
+        if((!have_kb && !icue_cue) || !kb_map.enabled || !kb_map.HasAnyDestination())
         {
             return (RGBColor)0x00000000;
         }
@@ -990,7 +1158,27 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         {
             return (RGBColor)0x00000000;
         }
+        if(icue_cue)
+        {
+            const unsigned long long now_ms =
+                (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch())
+                    .count();
+            const float age_sec =
+                snap.received_ms > 0 && now_ms >= snap.received_ms
+                    ? (float)(now_ms - snap.received_ms) / 1000.f
+                    : 0.f;
+            CgCueMap::Sample cue_rgb;
+            if(CgCueMap::Evaluate(snap, age_sec, time_sec, x01, y01, z01, cue_rgb))
+            {
+                return MakeRgb(cue_rgb.r, cue_rgb.g, cue_rgb.b);
+            }
+        }
         /* Flat wash colour from the Keyboard slot — no UV remix, no compass. */
+        if(!have_kb)
+        {
+            return (RGBColor)0x00000000;
+        }
         return MakeRgb(kb.r, kb.g, kb.b);
     }
 

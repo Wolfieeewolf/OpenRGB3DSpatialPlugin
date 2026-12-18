@@ -17,12 +17,12 @@ The game never says “keyboard only” or “mouse only” — device targeting
 | Step | iCUE | OpenRGB Spatial |
 |------|------|-----------------|
 | Cue names + winner | Yes | Shim tracks states/events + priorities → GW01 **SemanticCue (type 4)** |
-| `.cueprofile` animation | Yes | Wash RGB hint from name table (Chernobylite `SDKL_*`); plugin `CgCueMap` later |
+| `.cueprofile` animation | Yes (stand-in) | Plugin **`CgCueMap`** JSON (`cg_cue_maps/chernobylite.json`) owns palette/anim/zones; shim wash RGB is fallback only |
 | Which devices light | Inside cueprofile | **User destination map** (controllers + room bands) |
 
-Wire: shim emits **SemanticCue type 4** (`cg:<exe>`) with winner / kind / priority / active set + wash RGB. The bridge synthesizes Keyboard 1×1 for the **Cue** destination map — **not** the amBX 9×3 compass.
+Wire: shim emits **SemanticCue type 4** (`cg:<exe>`) with winner / kind / priority / active set + wash RGB hint. The plugin loads **`CgCueMap`** for the SetGame name (`:/game_wrappers/cg_cue_maps/<game>.json`, override under `%LOCALAPPDATA%\OpenRGB\cg_cue_maps\`) and plays palette / animation / zone masks onto the **Cue** destination map — **not** the amBX 9×3 compass. Missing map or unknown cue → shim wash or hash palette.
 
-Chernobylite Unreal glue (`CorsairHook_*`) maps to the same **16 `SDKL_*`** cues — no second lighting middleware (no Chroma/Logi/LightFX in that install). Catalogue: [`chernobylite_cues.txt`](chernobylite_cues.txt). Fidelity notes: [`FIDELITY.md`](FIDELITY.md).
+Chernobylite Unreal glue (`CorsairHook_*`) maps to the same **16 `SDKL_*`** cues — no second lighting middleware (no Chroma/Logi/LightFX in that install). Catalogue: [`chernobylite_cues.txt`](chernobylite_cues.txt). Map: [`cg_cue_maps/chernobylite.json`](cg_cue_maps/chernobylite.json). Fidelity notes: [`FIDELITY.md`](FIDELITY.md).
 
 Capture log (`%TEMP%\openrgb_gw_capture_*.log`) records every CgSDK call plus `cgsdk.winner` with active name lists. `GetLastError` is not logged (hot path).
 

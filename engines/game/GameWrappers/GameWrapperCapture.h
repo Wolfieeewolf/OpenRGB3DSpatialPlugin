@@ -194,6 +194,11 @@ struct Settings
     DeviceMapArray devices{};
     std::string active_game; /**< shim source basename */
     std::map<std::string, DeviceMapArray> game_profiles;
+    /**
+     * Per-game preferred lighting system when multiple shims can feed.
+     * Key: PreferredGameKey(source). Value: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi.
+     */
+    std::map<std::string, std::string> preferred_system;
     /** Keyed by AmbxPinKey(controller). Only non-default pins are kept. */
     std::map<std::string, AmbxPin> ambx_pins;
 
@@ -233,12 +238,24 @@ void MigrateLegacyTypeTargets(DeviceMapArray& out);
 
 std::string NormalizeGameKey(const std::string& source);
 
+/** Bare game id for preferred_system (strip vendor prefix + .exe, lower). */
+std::string PreferredGameKey(const std::string& source);
+
 bool IsAmbxSource(const std::string& source);
 bool IsLightFxSource(const std::string& source);
 bool IsLogitechSource(const std::string& source);
 bool IsIcueSource(const std::string& source);
 bool IsGameSenseSource(const std::string& source);
+bool IsMsiSource(const std::string& source);
 const char* VendorSystemLabel(const std::string& source);
+
+/** Wire / picker id: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi. */
+std::string PreferredSystemIdFromSource(const std::string& source);
+std::string NormalizePreferredSystemId(const std::string& id);
+bool IsKnownPreferredSystemId(const std::string& id);
+/** Publish settings.preferred_system into GameLightingBridge arbitration. */
+void PublishPreferredSystems(const Settings& settings);
+std::string PreferredSystemForGame(const Settings& settings, const std::string& source_or_key);
 
 enum class FeedMode : int
 {
@@ -249,12 +266,13 @@ enum class FeedMode : int
     LightFx = 4,   /**< Alienware wash → shared Wash/Cue/Event destination map */
     Icue = 5,      /**< CgSDK cues → same map */
     GameSense = 6, /**< CS2 GSI events → same map */
+    Msi = 7,       /**< MSI Ambient Link → wash map (shim TBD) */
 };
 
 FeedMode DetectFeedMode(const std::string& source);
 bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
 
-/** LightFX / iCUE / GameSense — one UI + Keyboard-slot destination map (not amBX cube). */
+/** LightFX / iCUE / GameSense / MSI — one UI + Keyboard-slot destination map (not amBX cube). */
 bool IsSemanticWashMode(FeedMode mode);
 
 /** Per-vendor strings for the shared wash page (channel title, tips, Template label). */
@@ -294,7 +312,8 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                      float origin_y,
                      float origin_z,
                      const GridContext3D& grid,
-                     const Settings& settings);
+                     const Settings& settings,
+                     float time_sec = 0.f);
 
 } // namespace GameWrapperCapture
 

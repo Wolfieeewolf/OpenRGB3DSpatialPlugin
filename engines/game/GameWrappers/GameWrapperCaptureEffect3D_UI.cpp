@@ -5,6 +5,7 @@
 #include "GameWrapperStatusCard.h"
 #include "GameArtLookup.h"
 #include "Game/Cs2GsiListener.h"
+#include "GameWrapperSessionMonitor.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "EffectSliderRow.h"
@@ -360,10 +361,15 @@ GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
 {
     effect_intensity = 100;
     effect_sharpness = 100;
+    /* EndSession on catalogued exe exit — no always-on gw_session_watch required for clear. */
+    session_monitor_ = new GameWrapperSessionMonitor(this);
+    session_monitor_->start(500);
 }
 
 GameWrapperCaptureEffect3D::~GameWrapperCaptureEffect3D()
 {
+    if(session_monitor_)
+        session_monitor_->stop();
     if(cs2_gsi_)
         cs2_gsi_->Stop();
 }
@@ -408,6 +414,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     logitech_page_ = panel_ui_->logitechPage;
     razer_page_ = panel_ui_->razerPage;
     wash_page_ = panel_ui_->washPage;
+    MountPreferredSystemRow(root);
 
     /* Hub idle card — body label from Designer. */
     {
@@ -573,6 +580,9 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     status_timer_->setInterval(100);
     connect(status_timer_, &QTimer::timeout, this, &GameWrapperCaptureEffect3D::RefreshStatusLabel);
     status_timer_->start();
+
+    GameWrapperCapture::PublishPreferredSystems(capture_settings_);
+    RefreshPreferredSystemCombo();
     ApplyFeedMode(GameWrapperCapture::FeedMode::Hub);
     feed_mode_ready_ = true;
     RefreshStatusLabel();
@@ -724,6 +734,146 @@ void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
     if(idx >= 0)
     {
         profile_games_combo_->setCurrentIndex(idx);
+    }
+    RefreshPreferredSystemCombo();
+}
+
+void GameWrapperCaptureEffect3D::MountPreferredSystemRow(QWidget* root)
+{
+    if(!root || preferred_system_row_)
+        return;
+    QVBoxLayout* root_l = qobject_cast<QVBoxLayout*>(root->layout());
+    if(!root_l)
+        return;
+
+    preferred_system_row_ = new QWidget(root);
+    preferred_system_row_->setObjectName(QStringLiteral("preferredSystemRow"));
+    auto* row = new QHBoxLayout(preferred_system_row_);
+    row->setContentsMargins(0, 0, 0, 4);
+    row->setSpacing(8);
+
+    preferred_system_label_ = new QLabel(QStringLiteral("Lighting system"), preferred_system_row_);
+    preferred_system_label_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    preferred_system_label_->setBuddy(nullptr);
+
+    preferred_system_combo_ = new QComboBox(preferred_system_row_);
+    preferred_system_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    preferred_system_combo_->setAccessibleName(QStringLiteral("Preferred lighting system"));
+    preferred_system_combo_->setToolTip(
+        QStringLiteral("When a game can speak more than one lighting SDK, pick which GW01 feed "
+                       "wins the room.\n"
+                       "Mouse: choose in the list. Keyboard: Tab here, arrows, Enter.\n"
+                       "Menu: right-click for the same choices."));
+    struct Opt
+    {
+        const char* id;
+        const char* label;
+    };
+    static const Opt kOpts[] = {
+        {"auto", "Auto (sticky handover)"},
+        {"chroma", "Razer Chroma"},
+        {"ambx", "amBX"},
+        {"logitech", "Logitech Lightsync"},
+        {"lightfx", "LightFX"},
+        {"icue", "iCUE / CgSDK"},
+        {"gamesense", "GameSense / CS2 GSI"},
+        {"msi", "MSI Ambient Link"},
+    };
+    for(const Opt& o : kOpts)
+        preferred_system_combo_->addItem(QString::fromUtf8(o.label), QString::fromUtf8(o.id));
+
+    preferred_system_label_->setBuddy(preferred_system_combo_);
+    row->addWidget(preferred_system_label_);
+    row->addWidget(preferred_system_combo_, 1);
+
+    /* Insert under the status card (index 1 is statusCard in Designer). */
+    int insert_at = 2;
+    for(int i = 0; i < root_l->count(); ++i)
+    {
+        if(QLayoutItem* it = root_l->itemAt(i))
+        {
+            if(it->widget() == status_card_)
+            {
+                insert_at = i + 1;
+                break;
+            }
+        }
+    }
+    root_l->insertWidget(insert_at, preferred_system_row_);
+
+    connect(preferred_system_combo_, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        if(!preferred_system_combo_)
+            return;
+        ApplyPreferredSystemId(preferred_system_combo_->currentData().toString());
+    });
+
+    QMenu* ctx = new QMenu(preferred_system_row_);
+    for(const Opt& o : kOpts)
+    {
+        QAction* act = ctx->addAction(QString::fromUtf8(o.label));
+        const QString id = QString::fromUtf8(o.id);
+        connect(act, &QAction::triggered, this, [this, id]() { ApplyPreferredSystemId(id); });
+    }
+    preferred_system_row_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(preferred_system_row_, &QWidget::customContextMenuRequested, this,
+            [this, ctx](const QPoint& p) {
+                if(preferred_system_row_)
+                    ctx->exec(preferred_system_row_->mapToGlobal(p));
+            });
+    preferred_system_combo_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(preferred_system_combo_, &QWidget::customContextMenuRequested, this,
+            [this, ctx](const QPoint& p) {
+                if(preferred_system_combo_)
+                    ctx->exec(preferred_system_combo_->mapToGlobal(p));
+            });
+
+    auto* sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")), preferred_system_row_);
+    sc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(sc, &QShortcut::activated, this, [this]() {
+        if(preferred_system_combo_)
+            preferred_system_combo_->setFocus(Qt::ShortcutFocusReason);
+    });
+
+    RefreshPreferredSystemCombo();
+}
+
+void GameWrapperCaptureEffect3D::ApplyPreferredSystemId(const QString& system_id)
+{
+    const std::string key = GameWrapperCapture::PreferredGameKey(capture_settings_.active_game);
+    if(key.empty())
+        return;
+    const std::string id =
+        GameWrapperCapture::NormalizePreferredSystemId(system_id.toStdString());
+    if(id == "auto")
+        capture_settings_.preferred_system.erase(key);
+    else
+        capture_settings_.preferred_system[key] = id;
+    GameWrapperCapture::PublishPreferredSystems(capture_settings_);
+    RefreshPreferredSystemCombo();
+    emit ParametersChanged();
+}
+
+void GameWrapperCaptureEffect3D::RefreshPreferredSystemCombo()
+{
+    if(!preferred_system_combo_)
+        return;
+    const std::string key = GameWrapperCapture::PreferredGameKey(capture_settings_.active_game);
+    const QString id = QString::fromStdString(
+        GameWrapperCapture::PreferredSystemForGame(capture_settings_,
+                                                   key.empty() ? capture_settings_.active_game : key));
+    const int idx = preferred_system_combo_->findData(id);
+    QSignalBlocker block(preferred_system_combo_);
+    preferred_system_combo_->setCurrentIndex(idx >= 0 ? idx : 0);
+    const bool enable = !key.empty();
+    preferred_system_combo_->setEnabled(enable);
+    if(preferred_system_label_)
+        preferred_system_label_->setEnabled(enable);
+    if(preferred_system_row_)
+    {
+        preferred_system_row_->setToolTip(
+            enable ? QStringLiteral("Preferred GW01 system for “%1”.")
+                         .arg(QString::fromStdString(key))
+                   : QStringLiteral("Launch a wrapped game (or pick a profile) to set a preferred system."));
     }
 }
 
@@ -1807,11 +1957,13 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
                            .arg(cue.winner_priority)
                            .arg(look.label, dest);
                 if(!cue.game.empty())
-                    tip = QStringLiteral("CgSDK game=%1 · %2 active · map Cue destinations below.")
+                    tip = QStringLiteral(
+                             "CgSDK game=%1 · %2 active · CgCueMap look (or wash fallback) → Cue destinations.")
                               .arg(QString::fromUtf8(cue.game.c_str(), (int)cue.game.size()))
                               .arg(cue.actives.size());
                 else
-                    tip = QStringLiteral("%1 active cues · map Cue destinations below.").arg(cue.actives.size());
+                    tip = QStringLiteral("%1 active cues · CgCueMap / wash → Cue destinations.")
+                              .arg(cue.actives.size());
             }
             else
             {

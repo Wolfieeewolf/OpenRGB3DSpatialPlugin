@@ -114,7 +114,8 @@ EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
     info.effect_name = "Game wrapper capture";
     info.effect_description =
         "Chroma / amBX / Lightsync / LightFX / iCUE / CS2 GSI → OpenRGB. Feed picks UI + "
-        "pipeline (maps for Logi/Razer/wash; radar for amBX).";
+        "pipeline (maps for Logi/Razer/wash; radar for amBX). Clears room when a "
+        "catalogued game exe exits.";
     info.category = "Game";
     info.effect_type = SPATIAL_EFFECT_FOLDER_VOLUME;
     info.is_reversible = false;
@@ -171,6 +172,18 @@ nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
         profiles[capture_settings_.active_game] = DeviceMapToJson(capture_settings_.devices);
     }
     g["game_profiles"] = profiles;
+
+    nlohmann::json prefs = nlohmann::json::object();
+    for(const std::pair<const std::string, std::string>& kv : capture_settings_.preferred_system)
+    {
+        if(kv.first.empty() || kv.second.empty())
+            continue;
+        const std::string id = GameWrapperCapture::NormalizePreferredSystemId(kv.second);
+        if(id == "auto")
+            continue;
+        prefs[kv.first] = id;
+    }
+    g["preferred_system"] = prefs;
 
     nlohmann::json pins = nlohmann::json::object();
     for(const std::pair<const std::string, GameWrapperCapture::AmbxPin>& kv : capture_settings_.ambx_pins)
@@ -256,6 +269,25 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
         }
     }
 
+    capture_settings_.preferred_system.clear();
+    if(g.contains("preferred_system") && g["preferred_system"].is_object())
+    {
+        constexpr std::size_t kMaxPrefs = 64;
+        for(nlohmann::json::const_iterator it = g["preferred_system"].begin();
+            it != g["preferred_system"].end() && capture_settings_.preferred_system.size() < kMaxPrefs;
+            ++it)
+        {
+            const std::string key = GameWrapperCapture::PreferredGameKey(it.key());
+            if(key.empty() || key.size() > 96 || !it.value().is_string())
+                continue;
+            const std::string id = GameWrapperCapture::NormalizePreferredSystemId(it.value().get<std::string>());
+            if(id == "auto")
+                continue;
+            capture_settings_.preferred_system[key] = id;
+        }
+    }
+    GameWrapperCapture::PublishPreferredSystems(capture_settings_);
+
     /* Scene may be ready now — finish migrate that no-op'd while the list was empty. */
     GameWrapperCapture::MigrateLegacyTypeTargets(capture_settings_.devices);
     for(std::pair<const std::string, GameWrapperCapture::DeviceMapArray>& kv : capture_settings_.game_profiles)
@@ -269,6 +301,7 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
         max_blend_check_->setChecked(capture_settings_.max_blend);
     }
     RefreshProfileGamesCombo();
+    RefreshPreferredSystemCombo();
     RefreshMapRowWidgets();
 }
 
@@ -292,7 +325,8 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
         cache.snap = GameLightingBridge::GetSnapshot();
         cache.rev = rev;
     }
-    out_has_content = cache.snap.has_devices || cache.snap.has_ambx_aux;
+    out_has_content = cache.snap.has_devices || cache.snap.has_ambx_aux ||
+                      cache.snap.semantic_cue.present;
     if(!out_has_content)
         return cache.snap;
 
@@ -312,7 +346,6 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
 
 RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid)
 {
-    (void)time;
     /* Hold last frame between sparse Chroma updates. Exit clears via pkt 13. */
     bool has_content = false;
     const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
@@ -328,12 +361,13 @@ RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, floa
                                            effect_origin.y,
                                            effect_origin.z,
                                            grid,
-                                           capture_settings_);
+                                           capture_settings_,
+                                           time);
 }
 
 bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
                                                                 const GridContext3D& grid,
-                                                                float /*time_sec*/)
+                                                                float time_sec)
 {
     if(!OverlayLayerAbiOk(out))
     {
@@ -373,7 +407,8 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
                                                                       origin.y,
                                                                       origin.z,
                                                                       grid,
-                                                                      capture_settings_);
+                                                                      capture_settings_,
+                                                                      time_sec);
                     /* Atlas layout: width=n, height=n*n, row = iz*n + iy, col = ix. */
                     const std::size_t pix =
                         ((std::size_t)(iz * n + iy) * (std::size_t)n + (std::size_t)ix) * 4u;

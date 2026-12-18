@@ -60,7 +60,54 @@ static std::string BareGameName(const std::string& source)
         s.erase(0, colon + 1);
     if(s.size() > 4 && s.compare(s.size() - 4, 4, ".exe") == 0)
         s.erase(s.size() - 4);
+    const std::size_t hash = s.rfind('#');
+    if(hash != std::string::npos && s.size() - hash == 5)
+        s.erase(hash);
     return s;
+}
+
+/** Match GameWrapperCapture preferred_system ids. */
+static std::string VendorSystemId(const std::string& source)
+{
+    const std::string s = LowerCopy(source);
+    if(s.compare(0, 4, "ambx") == 0)
+        return "ambx";
+    if(s.compare(0, 5, "logi:") == 0)
+        return "logitech";
+    if(s.compare(0, 4, "lfx:") == 0)
+        return "lightfx";
+    if(s.compare(0, 3, "cg:") == 0)
+        return "icue";
+    if(s.compare(0, 3, "gs:") == 0)
+        return "gamesense";
+    if(s.compare(0, 4, "msi:") == 0)
+        return "msi";
+    return "chroma";
+}
+
+static std::string PreferredForKey(const std::map<std::string, std::string>& prefs, const std::string& game_key)
+{
+    if(game_key.empty())
+        return "auto";
+    const auto it = prefs.find(game_key);
+    if(it == prefs.end() || it->second.empty())
+        return "auto";
+    std::string id = LowerCopy(it->second);
+    if(id == "none" || id == "default")
+        return "auto";
+    if(id == "razer")
+        return "chroma";
+    if(id == "logi")
+        return "logitech";
+    if(id == "lfx")
+        return "lightfx";
+    if(id == "cg" || id == "cgsdk" || id == "corsair")
+        return "icue";
+    if(id == "gs" || id == "cs2")
+        return "gamesense";
+    if(id == "ambient" || id == "ambientlink" || id == "mystic")
+        return "msi";
+    return id;
 }
 
 /**
@@ -86,6 +133,7 @@ static bool EndedSourceMatches(const std::string& ended_by, const std::string& s
 std::mutex GameLightingBridge::stats_mutex;
 GameLightingBridge::Stats GameLightingBridge::stats;
 GameLightingBridge::LightingSnapshot GameLightingBridge::snapshot;
+std::map<std::string, std::string> GameLightingBridge::preferred_systems_;
 
 GameLightingBridge::GameLightingBridge() = default;
 
@@ -149,21 +197,37 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
      * pkt 13 → idle. Two games feeding at once used to wipe the snapshot on every
      * source flip; the current source keeps the room while it is still sending, and
      * a different vendor/game only takes over after a short quiet window. Empty
-     * snapshot = clean start (no arbitration). amBX-family sources count as one owner. */
+     * snapshot = clean start (no arbitration). amBX-family sources count as one owner.
+     * preferred_system: matching vendor may take over immediately; non-matching is
+     * held off while the preferred owner is still fresh (fallback after sticky). */
     const bool new_owner =
         !out_source.empty() && !snapshot.source.empty() && !SameOwner(out_source, snapshot.source);
     if(new_owner && snapshot.received_ms != 0)
     {
-        const unsigned long long now = NowMs();
-        const unsigned long long age = now >= snapshot.received_ms ? now - snapshot.received_ms : 0;
-        if(age < kSourceHandoverMs)
+        const std::string game_key = BareGameName(out_source);
+        const std::string pref = PreferredForKey(preferred_systems_, game_key);
+        const std::string in_vendor = VendorSystemId(out_source);
+        const std::string cur_vendor = VendorSystemId(snapshot.source);
+        const bool pref_active = pref != "auto";
+        const bool incoming_preferred = pref_active && in_vendor == pref;
+        const bool current_preferred = pref_active && cur_vendor == pref;
+
+        if(incoming_preferred)
         {
-            /* Still count the attempt so the capture UI can flip to the incoming
-             * vendor panel while lighting waits out the sticky window. */
-            out_superseded = true;
-            if(!out_source.empty())
-                stats.last_source = out_source;
-            return true;
+            /* User chose this system — take the room now. */
+        }
+        else
+        {
+            const unsigned long long now = NowMs();
+            const unsigned long long age = now >= snapshot.received_ms ? now - snapshot.received_ms : 0;
+            const bool block = current_preferred || age < kSourceHandoverMs;
+            if(block)
+            {
+                out_superseded = true;
+                if(!out_source.empty())
+                    stats.last_source = out_source;
+                return true;
+            }
         }
     }
 
@@ -442,4 +506,10 @@ void GameLightingBridge::ClearSnapshot(const char* ended_by)
      * live game key (and the 24-char wire name already truncates Shipping). */
     stats.last_source.clear();
     g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
+}
+
+void GameLightingBridge::SetPreferredSystems(const std::map<std::string, std::string>& by_game_key)
+{
+    std::lock_guard<std::mutex> guard(stats_mutex);
+    preferred_systems_ = by_game_key;
 }

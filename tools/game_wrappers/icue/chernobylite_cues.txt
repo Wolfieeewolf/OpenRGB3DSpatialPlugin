@@ -53,5 +53,5 @@
 ## Shim mapping (cg_shim ColorForChernobylite + SeedBuiltinPriorities)
 Wired 2026-12-18 — no GameSdkEffects pack required.
 Events beat env (Blood/Splash/Alert/Pulse > Alarm/Gas/Smoke/Corrosive > Underwater/Fog/Env*).
-Wire: 1×1 Keyboard colour (`cg:`). Plugin Cue channel destinations (controllers / room bands)
-stand in for cueprofile device layers — **not** amBX 9×3.
+Wire: SemanticCue type 4 (`cg:`) + plugin **CgCueMap** (`cg_cue_maps/chernobylite.json`) for
+palette / animation / zones on Cue destinations — **not** amBX 9×3. Shim wash RGB = fallback.

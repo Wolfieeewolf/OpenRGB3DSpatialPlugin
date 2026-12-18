@@ -1,6 +1,8 @@
 # Game wrappers (universal Chroma middleman)
 
-Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer**, **amBX**, **Logitech** (Terraria), **LightFX** (Race The Sun), and **Corsair iCUE / CgSDK** (Chernobylite) are live. **GameSense** for CS2 is Valve **GSI** listened **inside the plugin** (`Cs2GsiListener` → `gs:cs2` via `IngestFrame`, same path as SDK pkt 12). **LightFX / iCUE / GameSense** share one **Wash/Cue/Event destination-map** UI (`SemanticWashCopyFor` — not amBX seat radar). amBX stays the cube/radar odd one out. **iCUE** emits GW01 **SemanticCue (type 4)** (winner name / kind / priority / active set + wash RGB hint); the bridge synthesizes Keyboard 1×1 for the Cue map. Per-game `CgCueMap` animations are still future work. MSI Ambient Link remains optional. One wrapper per game so stacks do not fight.
+Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer**, **amBX**, **Logitech** (Terraria), **LightFX** (Race The Sun), and **Corsair iCUE / CgSDK** (Chernobylite) are live. **GameSense** for CS2 is Valve **GSI** listened **inside the plugin** (`Cs2GsiListener` → `gs:cs2` via `IngestFrame`, same path as SDK pkt 12). **LightFX / iCUE / GameSense / MSI (planned)** share one **Wash/Cue/Event destination-map** UI (`SemanticWashCopyFor` — not amBX seat radar). amBX stays the cube/radar odd one out. **iCUE** emits GW01 **SemanticCue (type 4)** (winner name / kind / priority / active set + wash RGB hint); the bridge synthesizes Keyboard 1×1 for the Cue map. Per-game **`CgCueMap`** JSON (shipped under `tools/game_wrappers/icue/cg_cue_maps/`, also `:/game_wrappers/cg_cue_maps/`) owns palette / animation / zone looks — Chernobylite first; unknown cues fall back to wash RGB or a hash palette. **MSI Ambient Link** is scaffolded under `tools/game_wrappers/msi/` (shim awaits game RE). When a title can feed **two or more** systems, set **Lighting system** (per-game `preferred_system`) so the chosen GW01 vendor wins immediately.
+
+**Later (not started):** a separate **profile wrapper** effect that reuses this GW01 / destination-map stack to play **downloaded vendor lighting profiles** (Razer / iCUE / MSI / Logitech / …) on Spatial hardware — after the live game-wrapper lane is finished.
 
 **amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge; place/pin lights under **amBX devices**. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `tools/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md).
 
@@ -22,17 +24,16 @@ Game / tools  →  vendor shim or ambx_play / soft
               →  GameLightingBridge::IngestFrame
               →  Game wrapper capture effect → OpenRGB devices
 
-UnInit / exit / gw_session_watch
-              →  OpenRGB SDK TCP :6742  (plugin pkt 13 EndSession)
-              →  GameLightingBridge::ClearSnapshot
+UnInit / exit / in-plugin session monitor (or optional gw_session_watch)
+              →  GameLightingBridge::ClearSnapshot  (pkt 13 if from external watch)
 
 Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
               →  GameWrapperSdk mirrors the same GW01 snapshot
 ```
 
 - **Shim is per-vendor, not per-game** — one Razer DLL (`RzChromaSDK64.dll` / `RzChromaSDK.dll`) installed next to each Chroma title (must exist before the game `LoadLibrary`s it).
-- **Session supervisor** — `gw_session_watch` (catalog in `tools/game_wrappers/common/gw_session_catalog.txt`; vendors `chroma`, `ambx`, `logitech`, `lightfx`) starts only the active vendor’s helpers and clears Spatial on game exit so amBX/Chroma leftovers cannot mix. DLL shims are not swapped on the fly.
-- **Session lifecycle** — **Idle** (Hub, empty bridge) → **in-game** (wrapper emits, vendor panel, lights) → **close** (shim / `gw_session_watch` pkt `13` → `ClearSnapshot`) → **Idle** again. Mid-game Chroma pauses keep the last frame and the vendor panel until the session ends; they do not leave a sticky “last mode” after exit.
+- **Session end (preferred)** — while **Game wrapper capture** is loaded, `GameWrapperSessionMonitor` polls the same catalog (`gw_session_catalog.txt`, also embedded in the plugin) and calls `ClearSnapshot` when the active catalogued exe exits. No always-on `gw_session_watch` needed for room clear. Optional: `gw_session_watch` still spawns amBX soft helpers and can send pkt `13` if you want that outside OpenRGB. Vendors in catalog: `chroma`, `ambx`, `logitech`, `lightfx`, `icue`.
+- **Session lifecycle** — **Idle** (Hub, empty bridge) → **in-game** (wrapper emits, vendor panel, lights) → **close** (shim Detach / in-plugin monitor / optional watch → `ClearSnapshot`) → **Idle** again. Mid-game Chroma pauses keep the last frame and the vendor panel until the session ends; they do not leave a sticky “last mode” after exit.
 - **Plugin owns remapping** — game says “keyboard”; you can send that channel to several OpenRGB targets at once (e.g. headset **and** ceiling). The last frame is held until the game ends the session (pkt `13`) — Chroma titles can pause for minutes without ending the session.
 - **One owner at a time** — the source that is currently sending keeps the room; a different vendor/game only takes over after ~200 ms of silence (amBX variants count as one owner, `logi:` and `lfx:` of the same exe do not). End-of-session only clears the room for the source that owns it. Frames that lose arbitration are dropped silently.
 - **Custom / virtual controllers work** — a keyboard inside a custom controller is sampled per LED by its real device (UV spans that device only). Logitech/Razer channels assign **placed controllers** by key (`name@location`); identity templates still seed from OpenRGB `device_type`. With Max-blend off, the first assigned channel that hits an LED wins.
@@ -87,7 +88,7 @@ Hub / amBX / Logitech / Razer / **wash** (LightFX·iCUE·GameSense) are stack pa
 
 **Template** (Logitech / Razer / **wash modes**, under Game profile): identity (Logi/Razer), Keyboard/Wash/Cue/Event→whole room, all→whole room (Logi/Razer). amBX has no destination templates — radar only. Profiles still save **per game**.
 
-**Wash model (LightFX / iCUE / GameSense):** each lane paints a **1×1** Keyboard wash colour; you choose which OpenRGB controllers / room bands get it (default destination map). Chernobylite has 16 `SDKL_*` cues; CS2 GSI (in-plugin) maps flash/health/bomb; LightFX max-blends its 27 zones into that wash. **Not** the amBX 9×3 compass.
+**Wash model (LightFX / iCUE / GameSense):** each lane paints a **1×1** Keyboard wash colour; you choose which OpenRGB controllers / room bands get it (default destination map). Chernobylite has 16 `SDKL_*` cues driven by **`CgCueMap`** (breathe / flash / edges / bar / … on the Cue map); CS2 GSI (in-plugin) maps flash/health/bomb; LightFX max-blends its 27 zones into that wash. **Not** the amBX 9×3 compass. Override maps: `%LOCALAPPDATA%\OpenRGB\cg_cue_maps\<game>.json`.
 
 ### Channels (Logitech / Razer; wash modes show Wash/Cue/Event only)
 

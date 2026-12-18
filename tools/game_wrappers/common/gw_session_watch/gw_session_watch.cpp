@@ -31,6 +31,8 @@ enum class Vendor
     Ambx,
     Logitech,
     Lightfx,
+    Icue,
+    Msi,
 };
 
 enum class Helper
@@ -140,6 +142,10 @@ Vendor ParseVendor(const std::string& s)
         return Vendor::Logitech;
     if(s == "lightfx" || s == "lfx")
         return Vendor::Lightfx;
+    if(s == "icue" || s == "cgsdk" || s == "cg")
+        return Vendor::Icue;
+    if(s == "msi" || s == "ambient" || s == "ambientlink")
+        return Vendor::Msi;
     return Vendor::None;
 }
 
@@ -179,6 +185,10 @@ const char* VendorName(Vendor v)
             return "logitech";
         case Vendor::Lightfx:
             return "lightfx";
+        case Vendor::Icue:
+            return "icue";
+        case Vendor::Msi:
+            return "msi";
         default:
             return "none";
     }

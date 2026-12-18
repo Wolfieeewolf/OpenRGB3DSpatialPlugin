@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -96,6 +97,12 @@ public:
     /** Drop all device / aux state (game exit / session_watch). Bumps DataRevision. */
     static void ClearSnapshot(const char* ended_by = nullptr);
 
+    /**
+     * Per-game preferred lighting system (from Game wrapper capture settings).
+     * Keys: bare game id (no vendor prefix). Values: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi.
+     */
+    static void SetPreferredSystems(const std::map<std::string, std::string>& by_game_key);
+
 private:
     /** @p out_superseded is set when a valid frame was dropped because another source owns the room. */
     static bool ProcessIncomingFrame(const char* data,
@@ -114,6 +121,7 @@ private:
     static std::mutex stats_mutex;
     static Stats stats;
     static LightingSnapshot snapshot;
+    static std::map<std::string, std::string> preferred_systems_;
 };
 
 #endif

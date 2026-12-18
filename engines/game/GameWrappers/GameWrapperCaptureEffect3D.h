@@ -29,6 +29,7 @@ class ChannelColorSwatch;
 class AmbxCompassPreview;
 class Cs2GsiListener;
 class GameWrapperBanner;
+class GameWrapperSessionMonitor;
 class GameWrapperStatusCard;
 class PluginCard;
 class PluginCardSection;
@@ -97,6 +98,9 @@ private:
     void RebuildDestMenu(std::uint8_t channel);
     void RefreshDestButtonFor(std::uint8_t channel);
     void RefreshProfileGamesCombo();
+    void RefreshPreferredSystemCombo();
+    void ApplyPreferredSystemId(const QString& system_id);
+    void MountPreferredSystemRow(QWidget* root);
     void RefreshMapRowWidgets();
     void RebuildAmbxPinRows();
 
@@ -120,6 +124,9 @@ private:
     GameWrapperStatusCard* status_card_ = nullptr;
     QLabel* active_game_label_ = nullptr;
     QComboBox* profile_games_combo_ = nullptr;
+    QWidget* preferred_system_row_ = nullptr;
+    QLabel* preferred_system_label_ = nullptr;
+    QComboBox* preferred_system_combo_ = nullptr;
     QTimer* status_timer_ = nullptr;
     QToolButton* template_btn_ = nullptr;
     QMenu* template_menu_ = nullptr;
@@ -137,6 +144,7 @@ private:
     QLabel* wash_status_ = nullptr;
     ChromaGridPreview* wash_swatch_ = nullptr;
     Cs2GsiListener* cs2_gsi_ = nullptr;
+    GameWrapperSessionMonitor* session_monitor_ = nullptr;
     PluginCard* cs2_gsi_card_ = nullptr;
     QLabel* cs2_gsi_status_ = nullptr;
     QPushButton* cs2_install_btn_ = nullptr;

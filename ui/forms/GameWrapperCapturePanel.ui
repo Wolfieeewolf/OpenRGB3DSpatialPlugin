@@ -60,8 +60,9 @@
           <string>Nothing is driving the room. Launch a game — this panel switches to that vendor and lights follow. When it exits, everything clears and you return here.
 
 Razer / Logitech — channel cards with live look and controller assign
-LightFX / iCUE / GameSense — Wash/Cue/Event map (controllers / room bands)
-amBX — Top/Mid/Bottom radars and light cards</string>
+LightFX / iCUE / GameSense / MSI — Wash/Cue/Event map (controllers / room bands)
+amBX — Top/Mid/Bottom radars and light cards
+Dual SDK titles — set Lighting system below the status card</string>
          </property>
         </widget>
        </item>

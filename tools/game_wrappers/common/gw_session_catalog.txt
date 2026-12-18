@@ -1,11 +1,12 @@
 # OpenRGB game-wrapper session catalog
 # exe_name<TAB>vendor<TAB>helpers
-# vendor: chroma | ambx | logitech | lightfx
+# vendor: chroma | ambx | logitech | lightfx | icue | msi
 # helpers: none | soft_desktop | soft_meter | com
 # Comments (#) and blank lines ignored. Match is case-insensitive on the exe basename.
 #
-# DLL shims stay pre-installed beside games; this catalog only drives
-# gw_session_watch helper lifecycle + exclusive vendor sessions.
+# DLL shims stay pre-installed beside games. Catalog drives:
+#   - In-plugin GameWrapperSessionMonitor → ClearSnapshot on exe exit
+#   - Optional gw_session_watch → soft helper spawn + EndSession (pkt 13)
 
 # --- amBX ---
 amOEBA.exe	ambx	com
@@ -38,3 +39,7 @@ Terraria.exe	logitech	none
 
 # --- LightFX (lightfx shim) ---
 RaceTheSun.exe	lightfx	none
+
+# --- iCUE / CgSDK ---
+ChernobylGame-Win64-Shipping.exe	icue	none
+ChernobylGame.exe	icue	none

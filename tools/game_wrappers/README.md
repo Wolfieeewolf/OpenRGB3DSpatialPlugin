@@ -6,7 +6,7 @@ Per-vendor SDK proxies that divert game lighting into OpenRGB over **SDK `:6742`
 
 ## Session lifecycle
 
-Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw_session_watch`](common/gw_session_watch/) detects catalogued Chroma/amBX processes, starts only that vendor’s helpers while the game runs, and on exit kills soft capture + clears Spatial via pkt **13** so leftover amBX/Chroma frames cannot mix. Catalog: [`common/gw_session_catalog.txt`](common/gw_session_catalog.txt). Install: [`common/install_gw_session_watch.ps1`](common/install_gw_session_watch.ps1) (also hooked from `ambx/install_ambx_bridge.ps1`).
+Vendor DLL shims stay pre-installed (required before `LoadLibrary`). **Session clear:** Game wrapper capture’s in-plugin `GameWrapperSessionMonitor` clears Spatial when a catalogued exe exits (no always-on watcher required). Optional [`common/gw_session_watch`](common/gw_session_watch/) still spawns amBX soft helpers and can send pkt **13**. Catalog: [`common/gw_session_catalog.txt`](common/gw_session_catalog.txt). Watch install: [`common/install_gw_session_watch.ps1`](common/install_gw_session_watch.ps1).
 
 ## Layout
 
@@ -17,15 +17,15 @@ Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw
 | [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll` / COM) | **Live** (Win32; LoadLibrary + Hell’s Highway COM) |
 | [`logitech/`](logitech/) | Logitech LED Illumination / Lightsync | **Live** — x64 + Win32 shim, install/uninstall script (Terraria confirmed) |
 | [`lightfx/`](lightfx/) | Dell Alienware LightFX (`LightFX.dll`) | **Live** — x64 + Win32 shim; **1×1** wash → Wash destination map (not amBX 9×3) |
-| [`icue/`](icue/) | Corsair CgSDK / GameSdkEffects | **Live** — 1×1 cue wash → plugin FeedMode::Icue (own page; not amBX 9×3); Chernobylite table |
+| [`icue/`](icue/) | Corsair CgSDK / GameSdkEffects | **Live** — SemanticCue + **CgCueMap** animations → FeedMode::Icue Cue map (not amBX 9×3); Chernobylite JSON |
 | [`gamesense/`](gamesense/) | SteelSeries GameSense via CS2 GSI | **Live** — in-plugin `Cs2GsiListener` → `gs:cs2` 1×1 + Event map; cfg install from UI (Python bridge = dev-only) |
-| *(parked)* | MSI Ambient Link | Optional later — overlaps Ubisoft titles already on Chroma/iCUE |
+| [`msi/`](msi/) | MSI Ambient Link | **Scaffold** — README + FIDELITY; shim after RE on a partner title |
 
 Keep each vendor’s shim, install scripts, and catalogs **inside its own folder**. Do not share vendor-specific code across lanes — only `common/` (wire format + session watch) and the plugin capture effect are shared.
 
 Local one-off elev/deploy scripts and RE dumps live under gitignored [`_later/`](_later/) and `ambx/_scratch/` — not part of the shipping tree.
 
-**One wrapper per game.** If a title speaks Chroma and Lightsync, pick one shim so stacks do not fight.
+**Multi-system titles.** If a game speaks Chroma and Ambient Link (or any two SDKs), install the shims you want and set **Lighting system** on Game wrapper capture (per-game preference). Auto keeps sticky handover; a named preference lets that vendor take the room immediately.
 
 ## Plugin (shared)
 
