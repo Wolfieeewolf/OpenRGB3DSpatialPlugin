@@ -15,8 +15,8 @@ Vendor DLL shims stay pre-installed (required before `LoadLibrary`). [`common/gw
 | [`common/`](common/) | Shared GW01 emit + SDK client + session watch + capture log + `gw_sdk_tap.py` | Live — used by every vendor shim |
 | [`razer/`](razer/) | Razer Chroma (`RzChromaSDK*`) | **Live** |
 | [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll` / COM) | **Live** (Win32; LoadLibrary + Hell’s Highway COM) |
-| [`logitech/`](logitech/) | Logitech LED Illumination / Lightsync | **Scaffold** — shim + install; build locally |
-| [`lightfx/`](lightfx/) | Dell Alienware LightFX (`LightFX.dll`) | **Scaffold** — shim + install; build locally |
+| [`logitech/`](logitech/) | Logitech LED Illumination / Lightsync | **Live** — x64 + Win32 shim, install/uninstall script (Terraria confirmed) |
+| [`lightfx/`](lightfx/) | Dell Alienware LightFX (`LightFX.dll`) | **Live** — x64 + Win32 shim, install/uninstall script (Race The Sun confirmed) |
 | [`icue/`](icue/) | Corsair CgSDK / GameSdkEffects | Stub — after Logitech + LightFX |
 | *(parked)* | MSI Ambient Link | Optional later — overlaps Ubisoft titles already on Chroma/iCUE |
 
@@ -29,7 +29,7 @@ Keep each vendor’s shim, install scripts, and catalogs **inside its own folder
 - Ingest: `GameLightingBridge::IngestFrame` (SDK pkt 12) / `ClearSnapshot` (pkt 13)
 - Format: `engines/game/Game/GameLightingFormat.h` (keep `common/gw_udp_emit.*` in sync)
 - SDK helpers: `common/gw_sdk_client.{h,cpp,py}` — connect `:6742`, find Spatial, push/poll/end
-- Effect: **Game wrapper capture** — multi-destination remap + per-game profiles (ignores stale snaps after ~2s)
+- Effect: **Game wrapper capture** — multi-destination remap + per-game profiles (holds the last frame until the game ends the session)
 
 See [`Documentation/GAME_WRAPPERS.md`](../../Documentation/GAME_WRAPPERS.md).
 

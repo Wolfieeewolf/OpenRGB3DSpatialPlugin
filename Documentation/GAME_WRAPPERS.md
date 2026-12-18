@@ -1,6 +1,6 @@
 # Game wrappers (universal Chroma middleman)
 
-Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer** and **amBX** are live; **Logitech** LED Illumination and **LightFX** shims are scaffolded under `tools/game_wrappers/{logitech,lightfx}/`. Corsair iCUE (CgSDK) and MSI Ambient Link are parked until those land — one wrapper per game so stacks do not fight.
+Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer** and **amBX** are live; **Logitech** LED Illumination (Terraria confirmed) and **LightFX** (Race The Sun confirmed) shims are live under `tools/game_wrappers/{logitech,lightfx}/`. Corsair iCUE (CgSDK) and MSI Ambient Link are parked until those land — one wrapper per game so stacks do not fight.
 
 **amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge and maps the cube; users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `tools/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md).
 
@@ -29,8 +29,13 @@ Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
 ```
 
 - **Shim is per-vendor, not per-game** — one Razer DLL (`RzChromaSDK64.dll` / `RzChromaSDK.dll`) installed next to each Chroma title (must exist before the game `LoadLibrary`s it).
-- **Session supervisor** — `gw_session_watch` (catalog in `tools/game_wrappers/common/gw_session_catalog.txt`) starts only the active vendor’s helpers and clears Spatial on game exit so amBX/Chroma leftovers cannot mix. DLL shims are not swapped on the fly.
-- **Plugin owns remapping** — game says “keyboard”; you can send that channel to several OpenRGB targets at once (e.g. headset **and** ceiling). Render ignores snapshots older than ~2s.
+- **Session supervisor** — `gw_session_watch` (catalog in `tools/game_wrappers/common/gw_session_catalog.txt`; vendors `chroma`, `ambx`, `logitech`, `lightfx`) starts only the active vendor’s helpers and clears Spatial on game exit so amBX/Chroma leftovers cannot mix. DLL shims are not swapped on the fly.
+- **Plugin owns remapping** — game says “keyboard”; you can send that channel to several OpenRGB targets at once (e.g. headset **and** ceiling). The last frame is held until the game ends the session (pkt `13`) — Chroma titles can idle for minutes.
+- **One owner at a time** — the source that is currently sending keeps the room; a different vendor/game only takes over after ~1.5 s of silence (amBX variants count as one owner, `logi:` and `lfx:` of the same exe do not). End-of-session only clears the room for the source that owns it. Frames that lose arbitration are dropped silently.
+- **Custom / virtual controllers work** — a keyboard inside a custom controller is matched per LED by its real device, and UV spans that device only, not the whole custom controller. Peripheral destinations match any controller of that device type; with Max-blend off the first mapped device (Keyboard, Mouse, Mousepad, Headset, Keypad, ChromaLink) wins a given LED.
+- **Overlay vs LEDs** — the GPU room overlay has no per-LED controller, so it shows the room wash only; per-key detail appears on the LEDs and in the controller view.
+- **Source name** is 24 bytes on the wire (`logi:` / `lfx:` + exe), so long exe names are truncated; saved profiles key on the truncated string.
+- **Logitech / LightFX shims** log in `sampled` mode by default (`OPENRGB_GW_CAPTURE=full` to record everything), skip identical frames (250 ms keep-alive) and never do network/file work in `DllMain`.
 - **Emit path:** `gw_udp_emit` builds GW01 and `gw_sdk_client` pushes pkt `12` on a worker thread (inject must not block on TCP). `PushEndSession` / pkt `13` clears the bridge. SDK server off → no lights. Do not point shims at `UpdateLEDs`; that bypasses spatial remap and cannot carry AmbxAux fan/rumble.
 - Live tap: `python tools/game_wrappers/common/gw_sdk_tap.py` (OpenRGB SDK server + this plugin loaded). File logs remain: `%TEMP%\openrgb_gw_capture_*.log`. Session watch log: `%TEMP%\openrgb_gw_session_watch.log`.
 - Install script ensures registry `HKLM\SOFTWARE\WOW6432Node\Razer Chroma SDK` `Enable=1` (needed by Colore; harmless otherwise).
