@@ -25,7 +25,8 @@ on parade.horn.right gap=0.2
 on parade.cymbals gap=0.2
   flash   cells=top colour=#f9ce61 dur=0.5 attack=0.01
   sparkle cells=top count=4 colour=#ffffff dur=0.5
-feel roll pinwheel.spin.rolling min=0.15
+# the pinwheel's own spin speed
+feel roll hook.pinwheel min=0.15
   fan     level=0.2+0.6v dur=0.3
 feel on parade.drum gap=0.25
   rumble  wave=amBX_thud level=0.35 dur=0.08

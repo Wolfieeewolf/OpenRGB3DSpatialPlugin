@@ -31,8 +31,9 @@ feel on foot.land gap=0.25
   rumble  wave=amBX_thud level=0.5 dur=0.12
 feel roll feathers.ruffle min=0.3
   fan     level=0.12+0.25v dur=0.25
-feel roll fan.spin.loop min=0.1
-  fan     level=0.2+0.65v dur=0.3
+# the propeller's own blow strength (v eases up as it spins up, and down as it stops)
+feel roll hook.fan min=0.05
+  fan     level=0.9v dur=0.3
 feel on fan.spin.start
   fan     level=0.45 dur=0.3 attack=0.2 release=0.4
 feel on flying.bg

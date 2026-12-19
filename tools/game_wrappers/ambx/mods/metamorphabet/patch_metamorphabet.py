@@ -1,4 +1,4 @@
-"""Add amBX hooks to the user's own copy of Metamorphabet.
+r"""Add amBX hooks to the user's own copy of Metamorphabet.
 
 The game is Adobe AIR; its code is in _content.swf. This script uses JPEXS (ffdec-cli.jar,
 https://github.com/jindrapetrik/jpexs-decompiler) to take four classes out of the user's SWF,
@@ -9,16 +9,26 @@ adds our hook lines to them, and puts them back:
   util.touch.TouchHandler        grabbing / letting go of a part -> "G <part>", "U <part>"
   util.touch.TouchStage          every press, and drag speed  -> "T", "D <speed>"
   G.flowers.GardenFlower         the plucked flower's colour  -> "C <rrggbb>" before its pluck
+  Q.$_Q                          the quake's real shake       -> "R hook.quake <0..1>"
+  T.danglers.TambourineDangler   the tambourine's vibration   -> "R hook.tambourine <0..1>"
+  F.fan.Fan                      the propeller's blow strength -> "R hook.fan <0..1>"
+  P.PinWheelHandler              the pinwheel's spin speed    -> "R hook.pinwheel <0..1>"
+  E.LetterShapeManager           the E's tremble (its roar)   -> "R hook.tremble <0..1>"
+  N.NeckHandler                  the nose jolting the neck    -> "R hook.jolt <0..1>"
 
-The lines go to the amBX bridge (meta_bridge.exe) on 127.0.0.1:37771. The game keeps
-running normally when the bridge is not there (it retries every 3 s, quietly).
+The lines go to 127.0.0.1:37771, where the mod's shim listens: dinput8.dll beside
+Metamorphabet.exe (built from shim/), which runs the fx in amBX\ and sends lights, fans and
+rumble straight to the OpenRGB plugin through the SDK server. The game keeps running normally
+without it (the hook retries every 3 s, quietly).
 Only our hook code lives here; the game's own code is read from the user's copy at run time
 and never stored.
 
 Usage:
   python patch_metamorphabet.py --ffdec <ffdec-cli.jar> [--game <Metamorphabet folder>]
          [--copy-to <folder>]   patch a copy of the game instead of the install
-         [--restore]            put the original _content.swf back
+         [--shim <dinput8.dll>] the built shim (default: shim/build32/bin/Release/dinput8.dll)
+         [--mod-only]           only copy the shim and amBX\ fx folder (SWF already patched)
+         [--restore]            put the original _content.swf back and take the mod out
 """
 import argparse
 import os
@@ -109,6 +119,31 @@ SC_MEMBERS = """
          }
       }
 
+      private static var _ambxValLast:Object = {};
+
+      /* a value the game itself computes (shake, blow), as a sustained "R hook.<name>" line:
+         at most every 50 ms per name, and only while it is above zero */
+      public static function ambxValue(name:String, v:Number) : void
+      {
+         try
+         {
+            if(!(v > 0.01))
+            {
+               return;
+            }
+            var t:int = getTimer();
+            if(_ambxValLast[name] > t - 50)
+            {
+               return;
+            }
+            _ambxValLast[name] = t;
+            ambxSend("R hook." + name + " " + Math.min(1,v).toFixed(3));
+         }
+         catch(e4:Error)
+         {
+         }
+      }
+
       private static function ambxQuiet(e:flash.events.Event) : void
       {
          _ambxQueue = [];
@@ -168,6 +203,29 @@ GF_HOOKS = [
 ]
 GF_BEFORE = ("fireSound(this._pluckSoundKey);",
     'soundEngine.SoundCoordinator.ambxSend("C " + this._ambxCol.toString(16)); ' + MARK + " ")
+
+
+# the quake: rumbleVel is the letter's shake per frame (about 0..4 at full build-up)
+Q_AFTER = ("this.rumblePos = addPoints(this.rumblePos,this.rumbleVel);",
+    'soundEngine.SoundCoordinator.ambxValue("quake", Math.sqrt(this.rumbleVel.x * this.rumbleVel.x + '
+    'this.rumbleVel.y * this.rumbleVel.y) / 3); ' + MARK)
+# the tambourine: _loc6_ is the vibration's strength, 1 at the hit, easing to 0 over 1.5 s
+T_AFTER = ("_loc6_ = easeIn(1 - this._vibrateCounter.getProg());",
+    'soundEngine.SoundCoordinator.ambxValue("tambourine", _loc6_); ' + MARK)
+# the F's propeller: blowStrength eases 0..1 as it spins up and down
+F_AFTER = ("this.blowStrength += _loc3_;",
+    'soundEngine.SoundCoordinator.ambxValue("fan", this.blowStrength); ' + MARK)
+
+# the pinwheel: _spinVel is its turn per frame; the game's own sound uses x10 as its level
+P_AFTER = ("this._spin += this._spinVel;",
+    'soundEngine.SoundCoordinator.ambxValue("pinwheel", Math.abs(this._spinVel) * 10); ' + MARK)
+# the E's tremble: size x speed of the shake; the roar (0.02 x 0.3) is 1, the open-mouth
+# breathing (0.01 x 0.05) about 0.08
+E_AFTER = ("this.trembleOsc += this.currPhase.trembleRate;",
+    'soundEngine.SoundCoordinator.ambxValue("tremble", this.currPhase.trembleMag * this.currPhase.trembleRate / 0.006); ' + MARK)
+# the N's neck: the nose pushes it every frame while it inflates or deflates (0.002 = full)
+N_AFTER = ("this._spine.setNodeAngleVel(2,param1);",
+    'soundEngine.SoundCoordinator.ambxValue("jolt", Math.abs(param1) / 0.002); ' + MARK)
 
 
 def insert_before(src, anchor, code):
@@ -245,12 +303,25 @@ def patch_garden_flower(src):
     return insert_before(src, *GF_BEFORE)
 
 
+def patch_value(package, anchor):
+    def fn(src):
+        src = insert_imports(src, package, "   import soundEngine.SoundCoordinator;\n")
+        return insert_after(src, *anchor)
+    return fn
+
+
 CLASSES = [  # class, path under scripts/, patch function
     ("soundEngine.SoundCoordinator", "soundEngine/SoundCoordinator.as", patch_sound_coordinator),
     ("alphabet.module.phase.Phase", "alphabet/module/phase/Phase.as", patch_phase),
     ("util.touch.TouchHandler", "util/touch/TouchHandler.as", patch_touch_handler),
     ("util.touch.TouchStage", "util/touch/TouchStage.as", patch_touch_stage),
     ("G.flowers.GardenFlower", "G/flowers/GardenFlower.as", patch_garden_flower),
+    ("Q.$_Q", "Q/$_Q.as", patch_value("Q", Q_AFTER)),
+    ("T.danglers.TambourineDangler", "T/danglers/TambourineDangler.as", patch_value("T.danglers", T_AFTER)),
+    ("F.fan.Fan", "F/fan/Fan.as", patch_value("F.fan", F_AFTER)),
+    ("P.PinWheelHandler", "P/PinWheelHandler.as", patch_value("P", P_AFTER)),
+    ("E.LetterShapeManager", "E/LetterShapeManager.as", patch_value("E", E_AFTER)),
+    ("N.NeckHandler", "N/NeckHandler.as", patch_value("N", N_AFTER)),
 ]
 
 
@@ -262,12 +333,47 @@ def run(cmd):
     return r.stdout
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHIM_MARK = b"metamorphabet_ambx"  # our dinput8.dll carries this; never touch any other
+
+
+def install_mod(game, shim):
+    if not os.path.exists(shim):
+        raise SystemExit("no shim at " + shim + " (build shim/ first: cmake -A Win32)")
+    dst = os.path.join(game, "dinput8.dll")
+    if os.path.exists(dst) and SHIM_MARK not in open(dst, "rb").read():
+        raise SystemExit(dst + " is not ours; not replacing it")
+    shutil.copy2(shim, dst)
+    mod = os.path.join(game, "amBX")
+    src = os.path.join(HERE, "amBX")
+    for root, _, files in os.walk(src):
+        out = os.path.join(mod, os.path.relpath(root, src))
+        os.makedirs(out, exist_ok=True)
+        for f in files:
+            if f.endswith(".fx"):
+                shutil.copy2(os.path.join(root, f), os.path.join(out, f))
+    print("installed", dst, "and", mod)
+
+
+def remove_mod(game):
+    dst = os.path.join(game, "dinput8.dll")
+    if os.path.exists(dst) and SHIM_MARK in open(dst, "rb").read():
+        os.remove(dst)
+        print("removed", dst)
+    mod = os.path.join(game, "amBX")
+    if os.path.isdir(mod):
+        shutil.rmtree(mod)
+        print("removed", mod)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", default=DEFAULT_GAME)
     ap.add_argument("--ffdec", help="path to ffdec-cli.jar (JPEXS)")
     ap.add_argument("--copy-to", help="copy the game here and patch the copy")
     ap.add_argument("--restore", action="store_true")
+    ap.add_argument("--shim", default=os.path.join(HERE, "shim", "build32", "bin", "Release", "dinput8.dll"))
+    ap.add_argument("--mod-only", action="store_true")
     a = ap.parse_args()
 
     game = a.game
@@ -284,6 +390,10 @@ def main():
             raise SystemExit("no backup to restore (" + orig + ")")
         shutil.copy2(orig, swf)
         print("restored", swf)
+        remove_mod(game)
+        return 0
+    if a.mod_only:
+        install_mod(game, a.shim)
         return 0
     if not a.ffdec or not os.path.exists(a.ffdec):
         raise SystemExit("pass --ffdec <ffdec-cli.jar> (JPEXS)")
@@ -303,6 +413,7 @@ def main():
         run(["java", "-jar", a.ffdec, "-replace", orig, out] + replace)
         shutil.copy2(out, swf)
     print("patched", swf, "(original kept as _content.swf.orig; --restore puts it back)")
+    install_mod(game, a.shim)
     return 0
 
 

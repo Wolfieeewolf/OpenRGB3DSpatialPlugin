@@ -32,6 +32,9 @@ on table.dish.break gap=0.12
   sparkle cells=bottom count=3 colour=#b2e4ff dur=0.5 at=0.05
 feel on tambourine.jingle gap=0.2
   rumble  wave=amBX_rattle level=0.2 dur=0.12
+# the tambourine's own vibration after a hit (v = 1 at the hit, easing out over 1.5 s)
+feel roll hook.tambourine min=0.05
+  rumble  wave=amBX_rattle level=0.08+0.4v dur=0.3
 feel roll tongue.stretch min=0.2
   rumble  wave=amBX_boing level=0.08+0.2v dur=0.2
 feel on tongue.release

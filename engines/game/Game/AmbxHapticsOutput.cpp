@@ -23,6 +23,7 @@ namespace
 
 /* 25 updates a second: each update is three USB packets with 2 ms gaps in the controller. */
 constexpr auto kPeriod = std::chrono::milliseconds(40);
+constexpr double kStaleSec = 2.5;
 
 /* Compass cells NW0 N1 NE2 / W3 C4 E5 / SW6 S7 SE8. West column drives the left fan and motor,
    east column the right; the centre column (N, C, S) drives both. */
@@ -179,6 +180,7 @@ void Run()
     Motor left_motor, right_motor;
     std::uint64_t rev = ~0ull;
     GameLightingBridge::LightingSnapshot snap;
+    double last_data = 0.0;
 
     std::unique_lock<std::mutex> lock(g_mutex);
     while(!g_quit)
@@ -197,17 +199,21 @@ void Run()
         if(!g_kit)
             continue;
 
+        const double now = NowSec();
         const std::uint64_t r = GameLightingBridge::DataRevision();
         if(r != rev)
         {
             snap = GameLightingBridge::GetSnapshot();
             rev = r;
+            last_data = now;
         }
+        /* Feed gone quiet (sender closed or crashed): no fan or rumble left running.
+         * Senders refresh at least once a second, so 2.5 s means it is gone. */
+        const bool stale = now - last_data > kStaleSec;
 
         Levels l;
-        if(g_users > 0 && snap.has_ambx_aux)
+        if(g_users > 0 && snap.has_ambx_aux && !stale)
         {
-            const double now = NowSec();
             l.fan_left = ToByte(SideMax(snap.ambx_fan, kLeft));
             l.fan_right = ToByte(SideMax(snap.ambx_fan, kRight));
 

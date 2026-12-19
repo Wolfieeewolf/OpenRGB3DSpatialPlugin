@@ -35,8 +35,9 @@ on quilt.complete
   cycle   colours=#00c1ff,#ffa400,#d470ff,#00ffed,#ffe500,#7bff00,#7e5eff,#ff6565 dur=2.5 loops=1 blend=0.5
 feel on quack.big
   rumble  wave=amBX_boing level=0.35 dur=0.25
-feel roll quake.tremble min=0.2
-  rumble  wave=amBX_quake level=0.12+0.35v dur=0.25
+# the game's own quake shake (v = how hard the letter is shaking this moment)
+feel roll hook.quake min=0.05
+  rumble  wave=amBX_quake level=0.1+0.6v dur=0.3
 feel on quake.burst
   rumble  wave=amBX_explosion level=0.7 dur=0.6
   fan     level=0.6 dur=0.3 release=0.8

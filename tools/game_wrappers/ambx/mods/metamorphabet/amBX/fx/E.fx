@@ -46,6 +46,9 @@ feel on elephant.ear.flap gap=0.4
 feel on elephant.roar.loud
   fan     level=0.65 dur=0.5 release=0.6
   rumble  wave=amBX_quake level=0.45 dur=0.5
+# the E letter's own tremble while it roars (v = 1 at the roar; breathing stays below min)
+feel roll hook.tremble min=0.3
+  rumble  wave=amBX_quake level=0.1+0.3v dur=0.3
 feel roll elephant.roar.rolling min=0.3
   fan     level=0.2+0.45v dur=0.3
 feel roll earth.roll min=0.2

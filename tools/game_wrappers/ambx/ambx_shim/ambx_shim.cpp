@@ -385,6 +385,8 @@ static void DetachFromEngine(T* self, std::vector<T*> Engine::*list)
         std::lock_guard<std::mutex> lock(self->engine->mutex);
         auto& v = self->engine->*list;
         v.erase(std::remove(v.begin(), v.end(), self), v.end());
+        /* a fan or rumble released while on must still send its stop */
+        self->engine->dirty = true;
     }
 }
 

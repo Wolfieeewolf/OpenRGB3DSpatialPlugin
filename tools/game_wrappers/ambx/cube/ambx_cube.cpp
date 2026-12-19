@@ -189,8 +189,12 @@ void EmitFrameAux(const AmbxPlayer::Frame& frame)
             any = true;
         }
     }
-    if(!any)
+    /* Send the all-zero frame once after fan/rumble ends, or the plugin keeps the
+     * last level (a stop clears rumble_set, so nothing would be sent). */
+    static bool s_sent_any = false;
+    if(!any && !s_sent_any)
         return;
+    s_sent_any = any;
     GwUdp::EmitAmbxAux(fan, rumble, speed, WireSource(), waves);
     /* All 9 cells (NW N NE / W C E / SW S SE) for fan, rumble and rumble speed. */
     char detail[480];

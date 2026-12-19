@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Metamorphabet amBX bridge: listens for events from the game mod (127.0.0.1:37771)
-// and drives lights, fans and rumble through the installed Philips amBX runtime
-// (ambxrt.dll, loaded at run time from the user's own amBX install).
+// Metamorphabet amBX mod: the shim. Built as dinput8.dll and put beside Metamorphabet.exe with the
+// mod folder (amBX\metamorphabet.fx + amBX\fx\*.fx). The game loads it (Adobe AIR imports
+// dinput8.dll); every real DirectInput call goes on to Windows' own dinput8.dll.
+//
+// Inside the game it listens for events from the patched _content.swf (127.0.0.1:37771), runs the
+// fx rules and sends lights, fans and rumble straight to the OpenRGB plugin through the SDK server,
+// like the other amBX shims. No Philips amBX engine and no separate program.
 //
 // Wire format from the mod, one line each:
 //   S <set>            letter / scene set became active ("A".."Z", "Title", "Menu", "nav")
@@ -31,6 +35,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -39,77 +44,26 @@
 #include <thread>
 #include <vector>
 
+#include "../../../cube/ambx_cube.h"
+#include "../../../player/ambx_player.h"
+#include "../../../../common/gw_sdk_client.h"
+#include "../../../../common/gw_udp_emit.h"
+
 namespace
 {
 
-/* ---- amBX C interface (layout per the amBX SDK 1.0 API) ------------------------- */
-/* Each object is a struct of function pointers that take the object itself. */
-
-using amBX_RESULT = int;
-using amBX_u32 = std::uint32_t;
-using amBX_bool = unsigned char;
-constexpr amBX_RESULT amBX_OK = 0;
-
-struct Light;
-struct Fan;
-struct Rumble;
-struct Engine;
-
-#pragma pack(push, 4)
-struct LightVtbl
+/* Log: amBX\meta_ambx.log in the mod folder (the game has no console). */
+FILE* g_out = nullptr;
+void Say(const char* fmt, ...)
 {
-    amBX_RESULT(__cdecl* release)(Light*);
-    amBX_RESULT(__cdecl* setCol)(Light*, float, float, float);
-    amBX_RESULT(__cdecl* getCol)(Light*, float*, float*, float*);
-    amBX_RESULT(__cdecl* setFadeTime)(Light*, std::int64_t);
-    void* rest[6];
-};
-struct FanVtbl
-{
-    amBX_RESULT(__cdecl* release)(Fan*);
-    amBX_RESULT(__cdecl* setIntensity)(Fan*, float);
-    void* rest[6];
-};
-struct RumbleVtbl
-{
-    amBX_RESULT(__cdecl* release)(Rumble*);
-    amBX_RESULT(__cdecl* setRumble)(Rumble*, const char*, float, float);
-    void* rest[6];
-};
-struct EngineVtbl
-{
-    amBX_RESULT(__cdecl* release)(Engine*);
-    amBX_RESULT(__cdecl* createLight)(Engine*, amBX_u32, amBX_u32, Light**);
-    amBX_RESULT(__cdecl* createFan)(Engine*, amBX_u32, amBX_u32, Fan**);
-    amBX_RESULT(__cdecl* createRumble)(Engine*, amBX_u32, amBX_u32, Rumble**);
-    void* createMovie;
-    void* createEvent;
-    amBX_RESULT(__cdecl* setAllEnabled)(Engine*, amBX_bool);
-    amBX_RESULT(__cdecl* update)(Engine*, int);
-    void* rest[3];
-};
-/* The SDK interface objects are the function tables themselves (no vtable pointer). */
-struct Light : LightVtbl
-{
-    };
-struct Fan : FanVtbl
-{
-};
-struct Rumble : RumbleVtbl
-{
-};
-struct Engine : EngineVtbl
-{
-};
-#pragma pack(pop)
-
-using FnCreate = amBX_RESULT(__cdecl*)(Engine**, amBX_u32, amBX_u32, const char*, const char*, void*, amBX_bool);
-
-constexpr amBX_u32 N = 1, NE = 2, E = 4, SE = 8, S = 16, SW = 32, W = 64, NW = 128, C = 256;
-constexpr amBX_u32 kEvery = 1;
-
-/* Compass order used for lights: 0=NW 1=N 2=NE 3=W 4=C 5=E 6=SW 7=S 8=SE */
-constexpr amBX_u32 kLightLoc[9] = {NW, N, NE, W, C, E, SW, S, SE};
+    if(!g_out)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    std::vfprintf(g_out, fmt, ap);
+    va_end(ap);
+    std::fflush(g_out);
+}
 
 struct Rgb
 {
@@ -148,7 +102,7 @@ void LoadPalettes(const std::string& path)
     FILE* f = std::fopen(path.c_str(), "rb");
     if(!f)
     {
-        std::printf("palettes: %s not found (using defaults)\n", path.c_str());
+        Say("palettes: %s not found (using defaults)\n", path.c_str());
         return;
     }
     std::string xml;
@@ -225,7 +179,7 @@ void LoadPalettes(const std::string& path)
         else if(Luma(c) > 0.25f)
             p.accents.push_back(c);
     }
-    std::printf("palettes: %zu sets\n", g_palettes.size());
+    Say("palettes: %zu sets\n", g_palettes.size());
 }
 
 /* ---- Colour helpers ----------------------------------------------------------------- */
@@ -411,7 +365,7 @@ bool ParseFxFile(const std::string& path, std::vector<Rule>& rules, int depth)
             if(!(inc.size() > 1 && (inc[1] == ':' || inc[0] == '\\' || inc[0] == '/')))
                 inc = dir + inc;
             if(!ParseFxFile(inc, rules, depth + 1))
-                std::printf("fx: include %s not found\n", inc.c_str());
+                Say("fx: include %s not found\n", inc.c_str());
             continue;
         }
         if(tok[0] == "scene" && tok.size() >= 2)
@@ -487,7 +441,7 @@ void LoadFx(bool quiet)
     if(!ParseFxFile(g_fx_path, rules, 0))
     {
         if(!quiet)
-            std::printf("fx: %s not found\n", g_fx_path.c_str());
+            Say("fx: %s not found\n", g_fx_path.c_str());
         return;
     }
     /* remember what was read (with fresh times) so includes added later are watched too */
@@ -500,7 +454,7 @@ void LoadFx(bool quiet)
         g_fx_watch_time.push_back(fa.ftLastWriteTime);
     }
     g_rules.swap(rules);
-    std::printf("fx: loaded %zu rules from %zu files\n", g_rules.size(), g_fx_files.size());
+    Say("fx: loaded %zu rules from %zu files\n", g_rules.size(), g_fx_files.size());
 }
 
 /* ---- The amBX cube ---------------------------------------------------------------------
@@ -509,7 +463,6 @@ void LoadFx(bool quiet)
    x -1 left .. +1 right, y -1 front (N, the screen) .. +1 back (S), z +1 top .. -1 bottom. */
 
 constexpr int kCells = 27;
-constexpr amBX_u32 kHeightBit[3] = {2, 4, 8}; /* amBX top, middle, bottom */
 constexpr float kSpotX[9] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
 constexpr float kSpotY[9] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
 
@@ -1289,7 +1242,7 @@ void OnLine(const std::string& line)
                 Rgb cols[3] = {Vivid(g_pal.bg, 1.2f, 1.f), Vivid(face, 1.2f, 1.f), Vivid(g_pal.bg, 1.2f, 1.f)};
                 g_bed.Set(Now(), cols, 0.12f, 0.8f);
             }
-            std::printf("set %s\n", rest.c_str());
+            Say("set %s\n", rest.c_str());
             Fire("set." + rest, 1.f, false);
         }
         return;
@@ -1351,18 +1304,9 @@ HWND FindGameWindow()
                 return TRUE;
             DWORD pid = 0;
             GetWindowThreadProcessId(h, &pid);
-            HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-            if(!ph)
-                return TRUE;
-            char img[MAX_PATH]{};
-            DWORD n = MAX_PATH;
-            BOOL ok = QueryFullProcessImageNameA(ph, 0, img, &n);
-            CloseHandle(ph);
-            const char* base = std::strrchr(img, '\\');
-            base = base ? base + 1 : img;
             RECT r;
             GetClientRect(h, &r);
-            if(ok && _stricmp(base, "Metamorphabet.exe") == 0 && r.right - r.left > 200)
+            if(pid == GetCurrentProcessId() && r.right - r.left > 200)
             {
                 cached = h;
                 return FALSE;
@@ -1388,11 +1332,37 @@ bool GameInFront()
 
 std::atomic<bool> g_quit{false};
 
-BOOL WINAPI OnCtrl(DWORD)
+/* Everything the render loop worked out this tick goes to the plugin as one amBX frame:
+   27 lights (9 spots x top/middle/bottom, the same cell order), the fans on the left and right
+   columns, and the rumble on every spot. A stopped rumble is simply not set; the frame sender
+   then sends zero once. */
+void EmitOut(const Rgb* out, float fan, const std::string& wave, float rs, float ri)
 {
-    g_quit = true;
-    return TRUE;
+    AmbxPlayer::Frame f;
+    for(int i = 0; i < kCells && i < AmbxPlayer::kLightCells; ++i)
+    {
+        f.light[i] = {out[i].r, out[i].g, out[i].b};
+        f.light_target[i] = f.light[i];
+        f.light_set[i] = true;
+        f.light_rank[i] = AmbxPlayer::DirectLightRank();
+    }
+    for(int c = 0; c < AmbxPlayer::kCompassCells; ++c)
+    {
+        const bool side = c != AmbxPlayer::N && c != AmbxPlayer::C && c != AmbxPlayer::S;
+        f.fan[c] = side ? fan : 0.f;
+        f.fan_set[c] = true;
+        if(ri > 0.f)
+        {
+            f.rumble[c].waveform = wave.empty() ? "amBX_thud" : wave;
+            f.rumble[c].intensity = ri;
+            f.rumble[c].speed = rs;
+            f.rumble_set[c] = true;
+        }
+    }
+    AmbxCube::EmitPlayerFrame(f);
 }
+
+constexpr const char* kSource = "metamorphabet_ambx";
 
 float Env(double age, double attack, double dur)
 {
@@ -1561,14 +1531,16 @@ float AnimAt(const Anim& a, int i, double age, Rgb* col)
     return 0;
 }
 
-void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
+void Render()
 {
     Rgb last[kCells];
     for(auto& c : last)
         c = {-1, -1, -1};
     float last_fan = -1;
     std::string last_wave;
-    float last_ri = -1;
+    float last_ri = -1, last_rs = -1;
+    double next_keep = 0;
+    bool seen_window = false;
     double next_reload = 0, next_focus = 0;
     double last_t = Now();
     bool active = false;
@@ -1586,12 +1558,19 @@ void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
         if(now >= next_focus)
         {
             next_focus = now + 0.25;
+            if(FindGameWindow())
+                seen_window = true;
+            else if(seen_window)
+            {
+                Say("game window closed\n");
+                break; /* the game is closing: go dark and still below */
+            }
             const bool a = g_connected && GameInFront();
             if(a != active)
             {
                 std::lock_guard<std::mutex> lock(g_mx);
                 StopFeel();
-                std::printf(a ? "game in front: on\n" : "game not in front: dark\n");
+                Say(a ? "game in front: on\n" : "game not in front: dark\n");
             }
             active = a;
         }
@@ -1744,50 +1723,33 @@ void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
                 fan = ri = 0;
         }
 
-        for(int i = 0; i < kCells; ++i)
-        {
-            if(!lights[i])
-                continue;
-            Rgb c = out[i];
-            if(std::fabs(c.r - last[i].r) + std::fabs(c.g - last[i].g) + std::fabs(c.b - last[i].b) > 0.01f)
-            {
-                lights[i]->setCol(lights[i], c.r, c.g, c.b);
-                last[i] = c;
-            }
-        }
         fan = std::round(fan * 20.f) / 20.f;
-        if(fan != last_fan)
-        {
-            for(int i = 0; i < nfans; ++i)
-                if(fans[i])
-                    fans[i]->setIntensity(fans[i], fan);
-            last_fan = fan;
-        }
         ri = std::round(ri * 50.f) / 50.f;
-        if(rumble && (wave != last_wave || std::fabs(ri - last_ri) > 0.019f))
+        bool changed = now >= next_keep; /* a frame at least once a second keeps the plugin's link alive */
+        for(int i = 0; i < kCells && !changed; ++i)
+            changed = std::fabs(out[i].r - last[i].r) + std::fabs(out[i].g - last[i].g) + std::fabs(out[i].b - last[i].b) > 0.004f;
+        if(fan != last_fan || wave != last_wave || ri != last_ri || (ri > 0 && rs != last_rs))
+            changed = true;
+        if(changed)
         {
-            rumble->setRumble(rumble, wave.empty() ? "amBX_thud" : wave.c_str(), rs, ri);
+            EmitOut(out, fan, wave, rs, ri);
+            for(int i = 0; i < kCells; ++i)
+                last[i] = out[i];
+            last_fan = fan;
             last_wave = wave;
             last_ri = ri;
+            last_rs = rs;
+            next_keep = now + 1.0;
         }
-
-        eng->update(eng, 0);
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 
-    /* clean end: everything dark and still */
-    for(int i = 0; i < kCells; ++i)
-        if(lights[i])
-        {
-            lights[i]->setFadeTime(lights[i], 0);
-            lights[i]->setCol(lights[i], 0, 0, 0);
-        }
-    for(int i = 0; i < nfans; ++i)
-        if(fans[i])
-            fans[i]->setIntensity(fans[i], 0);
-    if(rumble)
-        rumble->setRumble(rumble, "amBX_thud", 1, 0);
-    eng->update(eng, 0);
+    /* clean end: everything dark and still, and the plugin told the game has gone */
+    Rgb dark[kCells];
+    EmitOut(dark, 0.f, std::string(), 1.f, 0.f);
+    GwUdp::ClearDevices();
+    GwSdk::EndSession(kSource);
+    g_quit = true;
 }
 
 std::string ExeDir()
@@ -1798,90 +1760,37 @@ std::string ExeDir()
     return s.substr(0, s.find_last_of("\\/"));
 }
 
-HMODULE LoadAmbxRuntime(const char* override_path)
+/* The mod folder: amBX\ beside this DLL (and the game). */
+std::string ModDir()
 {
-    if(override_path)
-        return LoadLibraryA(override_path);
-    /* The installed amBX runtime (from the user's amBX install). */
-    const char* candidates[] = {
-        "C:\\Program Files (x86)\\amBX\\amBX SDK (February 2009)\\amBX_API\\Lib\\ambxrt.dll",
-        "C:\\Program Files (x86)\\amBX\\amBX SDK (February 2009)\\Examples\\bin\\ambxrt.dll",
-        "ambxrt.dll",
-    };
-    for(const char* c : candidates)
-        if(HMODULE h = LoadLibraryA(c))
-        {
-            std::printf("runtime: %s\n", c);
-            return h;
-        }
-    return nullptr;
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCSTR)&ModDir, &self);
+    char p[MAX_PATH]{};
+    GetModuleFileNameA(self, p, MAX_PATH);
+    std::string s = p;
+    return s.substr(0, s.find_last_of("\\/")) + "\\amBX";
 }
 
 } // namespace
 
-int main(int argc, char** argv)
+DWORD WINAPI ShimMain(LPVOID)
 {
-    const char* runtime = nullptr;
-    std::string game = "D:\\Steam\\steamapps\\common\\Metamorphabet";
+    const std::string mod = ModDir();
+    const std::string game = ExeDir();
     int port = 37771;
-    for(int i = 1; i < argc; ++i)
-    {
-        if(!std::strcmp(argv[i], "--runtime") && i + 1 < argc)
-            runtime = argv[++i];
-        else if(!std::strcmp(argv[i], "--game") && i + 1 < argc)
-            game = argv[++i];
-        else if(!std::strcmp(argv[i], "--log") && i + 1 < argc)
-            g_log = std::fopen(argv[++i], "a");
-        else if(!std::strcmp(argv[i], "--fx") && i + 1 < argc)
-            g_fx_path = argv[++i];
-        else if(!std::strcmp(argv[i], "--port") && i + 1 < argc)
-            port = std::atoi(argv[++i]);
-        else
-        {
-            std::printf("usage: meta_bridge [--game <Metamorphabet folder>] [--runtime <ambxrt.dll>] [--fx <file.fx>] [--log <events.log>] [--port n]\n");
-            return 1;
-        }
-    }
-    setvbuf(stdout, nullptr, _IONBF, 0);
-        SetConsoleCtrlHandler(OnCtrl, TRUE);
+    g_out = std::fopen((mod + "\\meta_ambx.log").c_str(), "w");
+    if(GetFileAttributesA((mod + "\\events.on").c_str()) != INVALID_FILE_ATTRIBUTES)
+        g_log = std::fopen((mod + "\\events.log").c_str(), "w"); /* every event, for writing fx */
 
     LoadPalettes(game + "\\_assets\\xml\\palettes.xml");
-    if(g_fx_path.empty())
-        g_fx_path = ExeDir() + "\\metamorphabet.fx";
+    g_fx_path = mod + "\\metamorphabet.fx";
     LoadFx(false);
     if(g_palettes.count("Title"))
         g_pal = g_palettes["Title"];
+    Say("output: OpenRGB plugin (SDK server)\n");
 
-    HMODULE rt = LoadAmbxRuntime(runtime);
-    if(!rt)
-    {
-        std::printf("amBX runtime (ambxrt.dll) not found; pass --runtime\n");
-        return 2;
-    }
-    auto create = (FnCreate)GetProcAddress(rt, "amBXCreateInterface");
-    Engine* eng = nullptr;
-    if(!create || create(&eng, 1, 0, "Metamorphabet amBX bridge", "1.0", nullptr, 0) != amBX_OK || !eng)
-    {
-        std::printf("amBXCreateInterface failed (is the amBX service running?)\n");
-        return 3;
-    }
-
-    /* 27 lights: every compass spot at each height (top, middle, bottom) */
-    Light* lights[kCells]{};
-    for(int i = 0; i < kCells; ++i)
-        if(eng->createLight(eng, kLightLoc[i % 9], kHeightBit[i / 9], &lights[i]) == amBX_OK && lights[i])
-            lights[i]->setFadeTime(lights[i], 40);
-    Fan* fans[2]{};
-    /* whole sides, so real amBX fans placed front-left/right (NW/NE) are covered too */
-    eng->createFan(eng, NW | W | SW, kEvery, &fans[0]);
-    eng->createFan(eng, NE | E | SE, kEvery, &fans[1]);
-    Rumble* rumble = nullptr;
-    eng->createRumble(eng, N | NE | E | SE | S | SW | W | NW | C, kEvery, &rumble);
-    std::printf("amBX ready: lights=%d fans=%d rumble=%d\n",
-                (int)std::count_if(lights, lights + kCells, [](Light* l) { return l != nullptr; }),
-                (fans[0] ? 1 : 0) + (fans[1] ? 1 : 0), rumble ? 1 : 0);
-
-    std::thread render(Render, eng, lights, fans, 2, rumble);
+    std::thread render(Render);
 
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -1894,11 +1803,11 @@ int main(int argc, char** argv)
     setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof(yes));
     if(bind(srv, (sockaddr*)&addr, sizeof(addr)) != 0 || listen(srv, 1) != 0)
     {
-        std::printf("cannot listen on 127.0.0.1:%d\n", port);
+        Say("cannot listen on 127.0.0.1:%d\n", port);
         g_quit = true;
     }
     else
-        std::printf("listening on 127.0.0.1:%d\n", port);
+        Say("listening on 127.0.0.1:%d\n", port);
 
     while(!g_quit)
     {
@@ -1911,7 +1820,7 @@ int main(int argc, char** argv)
         SOCKET c = accept(srv, nullptr, nullptr);
         if(c == INVALID_SOCKET)
             continue;
-        std::printf("game connected\n");
+        Say("game connected\n");
         g_connected = true;
         std::string buf;
         char tmp[4096];
@@ -1939,21 +1848,92 @@ int main(int argc, char** argv)
             g_set.clear(); /* the next start begins cleanly from the title */
             NewScene(true);
         }
-        std::printf("game disconnected\n");
+        Say("game disconnected\n");
     }
 
     g_quit = true;
     render.join();
-    for(Light* l : lights)
-        if(l)
-            l->release(l);
-    for(Fan* f : fans)
-        if(f)
-            f->release(f);
-    if(rumble)
-        rumble->release(rumble);
-    eng->release(eng);
     closesocket(srv);
     WSACleanup();
     return 0;
+}
+
+/* ---- dinput8.dll pass-through ----------------------------------------------------- */
+
+HMODULE RealDinput8()
+{
+    static HMODULE h = [] {
+        char p[MAX_PATH]{};
+        GetSystemDirectoryA(p, MAX_PATH); /* SysWOW64 for this 32-bit game */
+        return LoadLibraryA((std::string(p) + "\\dinput8.dll").c_str());
+    }();
+    return h;
+}
+
+FARPROC Real(const char* name)
+{
+    HMODULE h = RealDinput8();
+    return h ? GetProcAddress(h, name) : nullptr;
+}
+
+std::atomic<bool> g_started{false};
+
+extern "C" HRESULT WINAPI Proxy_DirectInput8Create(HINSTANCE inst, DWORD ver, const GUID& riid, void** out, void* outer)
+{
+    using Fn = HRESULT(WINAPI*)(HINSTANCE, DWORD, const GUID&, void**, void*);
+    auto fn = (Fn)Real("DirectInput8Create");
+    return fn ? fn(inst, ver, riid, out, outer) : E_FAIL;
+}
+extern "C" HRESULT WINAPI Proxy_DllCanUnloadNow()
+{
+    using Fn = HRESULT(WINAPI*)();
+    auto fn = (Fn)Real("DllCanUnloadNow");
+    return fn ? fn() : S_FALSE;
+}
+extern "C" HRESULT WINAPI Proxy_DllGetClassObject(const GUID& clsid, const GUID& iid, void** out)
+{
+    using Fn = HRESULT(WINAPI*)(const GUID&, const GUID&, void**);
+    auto fn = (Fn)Real("DllGetClassObject");
+    return fn ? fn(clsid, iid, out) : E_FAIL;
+}
+extern "C" HRESULT WINAPI Proxy_DllRegisterServer()
+{
+    using Fn = HRESULT(WINAPI*)();
+    auto fn = (Fn)Real("DllRegisterServer");
+    return fn ? fn() : E_FAIL;
+}
+extern "C" HRESULT WINAPI Proxy_DllUnregisterServer()
+{
+    using Fn = HRESULT(WINAPI*)();
+    auto fn = (Fn)Real("DllUnregisterServer");
+    return fn ? fn() : E_FAIL;
+}
+extern "C" const void* WINAPI Proxy_GetdfDIJoystick()
+{
+    using Fn = const void*(WINAPI*)();
+    auto fn = (Fn)Real("GetdfDIJoystick");
+    return fn ? fn() : nullptr;
+}
+
+BOOL APIENTRY DllMain(HMODULE self, DWORD reason, LPVOID reserved)
+{
+    if(reason == DLL_PROCESS_ATTACH)
+    {
+        DisableThreadLibraryCalls(self);
+        /* only inside Metamorphabet: anything else loading this dinput8.dll just gets DirectInput */
+        char p[MAX_PATH]{};
+        GetModuleFileNameA(nullptr, p, MAX_PATH);
+        const char* base = std::strrchr(p, '\\');
+        base = base ? base + 1 : p;
+        if(_stricmp(base, "Metamorphabet.exe") == 0 && !g_started.exchange(true))
+            if(HANDLE t = CreateThread(nullptr, 0, ShimMain, nullptr, 0, nullptr))
+                CloseHandle(t);
+    }
+    else if(reason == DLL_PROCESS_DETACH)
+    {
+        g_quit = true;
+        if(!reserved) /* unloaded while the game runs on: a last best-effort goodbye */
+            GwUdp::PushEndSession(kSource);
+    }
+    return TRUE;
 }

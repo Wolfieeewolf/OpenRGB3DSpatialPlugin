@@ -31,5 +31,8 @@ feel on neighbor.touch
   rumble  wave=amBX_hit level=0.15 dur=0.06
 feel on nose.deflate
   fan     level=0.5 dur=0.3 attack=0.05 release=0.5
+# the nose pushing the neck while it inflates / deflates
+feel roll hook.jolt min=0.3
+  rumble  wave=amBX_boing level=0.08+0.2v dur=0.3
 feel roll neck.creak min=0.3
   rumble  wave=amBX_rattle level=0.08+0.18v dur=0.2
