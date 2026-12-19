@@ -10,7 +10,6 @@
 #include <QSignalBlocker>
 #include <algorithm>
 #include <chrono>
-#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -45,10 +44,9 @@ static nlohmann::json DeviceMapToJson(const GameWrapperCapture::DeviceMapArray& 
     return arr;
 }
 
-static bool IsValidTargetBit(int value)
+static bool IsValidSpatialTarget(int value)
 {
-    /* Spatial bands + legacy type bits (Keyboard…RoomLights) for migrate-on-load. */
-    return value >= static_cast<int>(GameWrapperCapture::TargetDevice::Keyboard) &&
+    return value >= static_cast<int>(GameWrapperCapture::TargetDevice::WholeRoom) &&
            value <= static_cast<int>(GameWrapperCapture::TargetDevice::Right);
 }
 
@@ -76,7 +74,7 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
                     continue;
                 }
                 const int v = t.get<int>();
-                if(IsValidTargetBit(v))
+                if(IsValidSpatialTarget(v))
                 {
                     devices[i].SetTarget(static_cast<GameWrapperCapture::TargetDevice>(v), true);
                 }
@@ -99,14 +97,13 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
                 devices[i].SetController(key, true);
             }
         }
+        devices[i].targets &= GameWrapperCapture::kSpatialDestinationBits;
     }
-    /* Legacy profiles: type bits (Keyboard→Keyboard) → concrete placed controllers. */
-    GameWrapperCapture::MigrateLegacyTypeTargets(devices);
 }
 
 
-/* Constructor lives in GameWrapperCaptureEffect3D_UI.cpp — unique_ptr<Ui::…> members
- * need a complete type in any TU that defines ctor/dtor (MSVC incomplete-type check). */
+/* Constructor lives in ui/effects/GameWrapperCaptureEffect3D_UI.cpp — unique_ptr<Ui::…>
+ * members need a complete type in any TU that defines ctor/dtor (MSVC incomplete-type). */
 
 EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
 {
@@ -288,13 +285,6 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
     }
     GameWrapperCapture::PublishPreferredSystems(capture_settings_);
 
-    /* Scene may be ready now — finish migrate that no-op'd while the list was empty. */
-    GameWrapperCapture::MigrateLegacyTypeTargets(capture_settings_.devices);
-    for(std::pair<const std::string, GameWrapperCapture::DeviceMapArray>& kv : capture_settings_.game_profiles)
-    {
-        GameWrapperCapture::MigrateLegacyTypeTargets(kv.second);
-    }
-
     if(max_blend_check_)
     {
         QSignalBlocker block(max_blend_check_);
@@ -305,7 +295,6 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
     RefreshMapRowWidgets();
 }
 
-/** Cached snapshot + profile sync (rev change or every 100 ms) — hot path per LED. */
 static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapperCapture::Settings& settings,
                                                                      bool& out_has_content)
 {
@@ -335,7 +324,6 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
                                  .count();
     if(cache.synced_for != &settings || cache.synced_rev != cache.rev || now_ms - cache.synced_ms >= 100)
     {
-        GameWrapperCapture::MigrateLegacyTypeTargets(settings.devices);
         GameWrapperCapture::SyncActiveGameProfile(settings, cache.snap.source, &cache.snap);
         cache.synced_for = &settings;
         cache.synced_rev = cache.rev;
@@ -346,7 +334,6 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
 
 RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid)
 {
-    /* Hold last frame between sparse Chroma updates. Exit clears via pkt 13. */
     bool has_content = false;
     const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
     if(!has_content)
@@ -374,14 +361,11 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
         return false;
     }
 
-    /* Always publish an atlas — including all-black / empty-session. Returning false on a
-     * dark frame made EffectsRender keep the previous layer, so a LightFX death wash could
-     * stick on the room grid forever while LEDs already moved on. */
+    /* Returning false on a dark frame kept the previous overlay layer forever. */
     bool has_content = false;
     const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
 
-    /* RGB volume so the room-grid overlay matches CalculateColorGrid / LEDs. 20 like the
-     * action overlays: 8 was too coarse to show the amBX radar wedges and height bands. */
+    /* n=20 matches action overlays; coarser grids hide amBX wedges. */
     constexpr int n = 20;
     std::vector<unsigned char> rgba((size_t)n * (size_t)n * (size_t)n * 4u, 0);
     if(has_content)
@@ -409,7 +393,6 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
                                                                       grid,
                                                                       capture_settings_,
                                                                       time_sec);
-                    /* Atlas layout: width=n, height=n*n, row = iz*n + iy, col = ix. */
                     const std::size_t pix =
                         ((std::size_t)(iz * n + iy) * (std::size_t)n + (std::size_t)ix) * 4u;
                     rgba[pix + 0] = (unsigned char)RGBGetRValue(c);
@@ -426,8 +409,6 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
     out.finish_mode = GpuRoomGridOverlayLayer::FinishRgb;
     out.atlas_n = n;
     FillOverlayVolumeFrame(out, grid);
-    /* Atlas is baked across the full room grid — sample that, not the (often small)
-       effect-volume box, or the overlay lattice stays black outside the box. */
     out.sample_room = true;
 
     if(SpatialOffscreenGlPool::hostContextReady())
@@ -463,6 +444,5 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
 
 bool GameWrapperCaptureEffect3D::IsPointOnActiveSurface(float, float, float, const GridContext3D&) const
 {
-    /* Base SpatialEffect3D respects surface masks; wrappers light every mapped LED. */
     return true;
 }

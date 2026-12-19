@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "Game/GameLightingBridge.h"
+#include "GameWrapperCapture.h"
+
+#include <QColor>
+#include <QString>
+#include <QStringList>
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace GameWrapperCaptureUi
+{
+
+struct SpatialDestInfo
+{
+    GameWrapperCapture::TargetDevice target;
+    const char* label;
+    const char* short_name;
+};
+
+inline const SpatialDestInfo kSpatialDestinations[] = {
+    {GameWrapperCapture::TargetDevice::WholeRoom, "Whole room (any LED)", "whole room"},
+    {GameWrapperCapture::TargetDevice::Desk, "Desk / mid band", "desk"},
+    {GameWrapperCapture::TargetDevice::Floor, "Floor", "floor"},
+    {GameWrapperCapture::TargetDevice::Ceiling, "Ceiling", "ceiling"},
+    {GameWrapperCapture::TargetDevice::Left, "Left side", "left"},
+    {GameWrapperCapture::TargetDevice::Right, "Right side", "right"},
+};
+
+struct ChannelLook
+{
+    QString label;
+    QColor swatch;
+    int lit = 0;
+    float mean_r = 0;
+    float mean_g = 0;
+    float mean_b = 0;
+    float variance = 0;
+};
+
+inline QString SpatialShortName(GameWrapperCapture::TargetDevice target)
+{
+    for(const SpatialDestInfo& d : kSpatialDestinations)
+    {
+        if(d.target == target)
+            return QString::fromUtf8(d.short_name);
+    }
+    return QStringLiteral("?");
+}
+
+inline QString ControllerShortLabel(const std::string& key)
+{
+    const QString q = QString::fromStdString(key);
+    if(q.startsWith(QStringLiteral("custom:")))
+        return q.mid(7);
+    const int at = q.indexOf(QLatin1Char('@'));
+    QString name = at > 0 ? q.left(at) : q;
+    if(name.size() > 28)
+        name = name.left(25) + QStringLiteral("\u2026");
+    return name;
+}
+
+inline QString TargetsSummary(const GameWrapperCapture::DeviceMapping& map)
+{
+    if(!map.enabled || !map.HasAnyDestination())
+        return QStringLiteral("None \u2014 silent");
+    QStringList parts;
+    for(const std::string& key : map.controllers)
+        parts << ControllerShortLabel(key);
+    for(GameWrapperCapture::TargetDevice t : map.ListedSpatialTargets())
+        parts << SpatialShortName(t);
+    if(parts.isEmpty())
+        return QStringLiteral("None \u2014 silent");
+    if(parts.size() > 3)
+        return QStringLiteral("%1 +%2 more")
+            .arg(parts.mid(0, 2).join(QStringLiteral(", ")))
+            .arg(parts.size() - 2);
+    return parts.join(QStringLiteral(", "));
+}
+
+inline QString DescribeHue(float r, float g, float b)
+{
+    const float mx = std::max({r, g, b});
+    if(mx < 0.04f)
+        return QStringLiteral("black");
+    const float mn = std::min({r, g, b});
+    const float sat = (mx > 1e-4f) ? ((mx - mn) / mx) : 0.0f;
+    if(sat < 0.18f)
+    {
+        if(mx > 0.85f)
+            return QStringLiteral("white");
+        if(mx > 0.45f)
+            return QStringLiteral("grey");
+        return QStringLiteral("dim");
+    }
+    if(r >= g && r >= b)
+    {
+        if(g > 0.45f * r && b < 0.35f * r)
+            return QStringLiteral("orange");
+        if(g > 0.55f * r)
+            return QStringLiteral("yellow");
+        return QStringLiteral("red");
+    }
+    if(g >= r && g >= b)
+    {
+        if(b > 0.45f * g && r < 0.35f * g)
+            return QStringLiteral("cyan");
+        return QStringLiteral("green");
+    }
+    if(r > 0.45f * b && g < 0.35f * b)
+        return QStringLiteral("magenta");
+    return QStringLiteral("blue");
+}
+
+inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample)
+{
+    ChannelLook look;
+    if(!sample.active)
+    {
+        look.label = QStringLiteral("idle");
+        look.swatch = QColor(20, 20, 20);
+        return look;
+    }
+
+    double ar = 0, ag = 0, ab = 0;
+    int lit = 0;
+    const int rows = sample.has_grid ? (int)sample.grid_rows : 1;
+    const int cols = sample.has_grid ? (int)sample.grid_cols : 1;
+    const int cells = std::max(1, rows * cols);
+
+    auto accumulate = [&](float r, float g, float b) {
+        if(r + g + b < 0.02f)
+            return;
+        ar += r;
+        ag += g;
+        ab += b;
+        ++lit;
+    };
+
+    if(sample.has_grid && rows > 0 && cols > 0)
+    {
+        for(int i = 0; i < cells; ++i)
+        {
+            accumulate(sample.grid_rgb[(size_t)i * 3u + 0] / 255.0f,
+                       sample.grid_rgb[(size_t)i * 3u + 1] / 255.0f,
+                       sample.grid_rgb[(size_t)i * 3u + 2] / 255.0f);
+        }
+    }
+    else
+    {
+        accumulate(sample.r, sample.g, sample.b);
+    }
+
+    look.lit = lit;
+    if(lit <= 0)
+    {
+        look.label = QStringLiteral("off / black");
+        look.swatch = QColor(12, 12, 12);
+        return look;
+    }
+
+    look.mean_r = (float)(ar / lit);
+    look.mean_g = (float)(ag / lit);
+    look.mean_b = (float)(ab / lit);
+    look.swatch = QColor((int)std::lround(look.mean_r * 255.0f),
+                         (int)std::lround(look.mean_g * 255.0f),
+                         (int)std::lround(look.mean_b * 255.0f));
+
+    if(sample.has_grid && lit > 1)
+    {
+        double vr = 0, vg = 0, vb = 0;
+        for(int i = 0; i < cells; ++i)
+        {
+            const float r = sample.grid_rgb[(size_t)i * 3u + 0] / 255.0f;
+            const float g = sample.grid_rgb[(size_t)i * 3u + 1] / 255.0f;
+            const float b = sample.grid_rgb[(size_t)i * 3u + 2] / 255.0f;
+            if(r + g + b < 0.02f)
+                continue;
+            vr += (r - look.mean_r) * (r - look.mean_r);
+            vg += (g - look.mean_g) * (g - look.mean_g);
+            vb += (b - look.mean_b) * (b - look.mean_b);
+        }
+        look.variance = (float)std::sqrt((vr + vg + vb) / (double)lit);
+    }
+
+    const QString hue = DescribeHue(look.mean_r, look.mean_g, look.mean_b);
+    const bool big_grid = sample.has_grid && cells >= 20;
+    if(big_grid && look.variance > 0.12f)
+        look.label = QStringLiteral("anim/%1").arg(hue);
+    else if(big_grid)
+        look.label = QStringLiteral("wash/%1").arg(hue);
+    else if(sample.has_grid && cells > 1)
+        look.label = QStringLiteral("strip/%1").arg(hue);
+    else
+        look.label = QStringLiteral("solid/%1").arg(hue);
+    return look;
+}
+
+} // namespace GameWrapperCaptureUi

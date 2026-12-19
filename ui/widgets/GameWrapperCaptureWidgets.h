@@ -14,12 +14,14 @@
 #include <QLabel>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QPen>
 #include <QPixmap>
 #include <QResizeEvent>
 #include <QSizePolicy>
 #include <QStringList>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -456,14 +458,16 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        p.fillRect(rect(), QColor(22, 28, 36));
+        const QPalette& pal = palette();
+        p.fillRect(rect(), PluginTheme::TileFill(pal));
+        const QColor edge = PluginTheme::Line(pal, 60, 70);
         const QString waiting = band_label_.isEmpty()
                                     ? QStringLiteral("amBX — waiting")
                                     : band_label_ + QStringLiteral(" — waiting");
         if(!active_)
         {
-            p.setPen(QColor(90, 100, 110));
-            p.drawText(rect(), Qt::AlignCenter, waiting);
+            p.setPen(PluginTheme::MutedText(pal));
+            p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, waiting);
             return;
         }
 
@@ -471,9 +475,11 @@ protected:
         static const char* kSectorLabel[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
         const int label_h = 12;
         const qreal avail_h = (qreal)(height() - label_h - 4);
-        const qreal rh = std::max<qreal>(16.0, avail_h);
-        const qreal rw = std::min<qreal>((qreal)width() - 6.0, rh * 1.35);
-        const QRectF outer(((qreal)width() - rw) * 0.5, 2.0, rw, rh);
+        /* Always a circle: the widest the tile allows, never stretched. */
+        const qreal side = std::max<qreal>(16.0, std::min<qreal>((qreal)width() - 6.0, avail_h));
+        const qreal rw = side;
+        const qreal rh = side;
+        const QRectF outer(((qreal)width() - side) * 0.5, 2.0 + (avail_h - side) * 0.5, side, side);
         const QPointF mid = outer.center();
 
         p.setRenderHint(QPainter::Antialiasing, true);
@@ -486,20 +492,20 @@ protected:
         };
         auto text_pen = [&](int cell) {
             const int lum = (int)rgb_[cell][0] + (int)rgb_[cell][1] + (int)rgb_[cell][2];
-            return lum > 280 ? QColor(20, 20, 20) : QColor(210, 220, 230);
+            return lum > 280 ? QColor(20, 20, 20) : QColor(225, 225, 225);
         };
 
         for(int k = 0; k < 8; ++k)
         {
             /* Qt angles: 0 = 3 o'clock, counter-clockwise, 1/16 degree. */
             const qreal centre_deg = 90.0 - 45.0 * (qreal)k;
-            p.setPen(QPen(QColor(40, 48, 56), 1.0));
+            p.setPen(QPen(edge, 1.0));
             p.setBrush(cell_color(kSectorCell[k]));
             p.drawPie(outer, (int)std::lround((centre_deg - 22.5) * 16.0), 45 * 16);
         }
 
         const QRectF inner(mid.x() - rw * 0.17, mid.y() - rh * 0.17, rw * 0.34, rh * 0.34);
-        p.setPen(QPen(QColor(40, 48, 56), 1.0));
+        p.setPen(QPen(edge, 1.0));
         p.setBrush(cell_color(4));
         p.drawEllipse(inner);
         p.setPen(text_pen(4));
@@ -515,7 +521,7 @@ protected:
         }
 
         p.setRenderHint(QPainter::Antialiasing, false);
-        p.setPen(QColor(140, 155, 170));
+        p.setPen(PluginTheme::MutedText(pal));
         const QString foot = band_label_.isEmpty()
                                  ? QStringLiteral("N = front wall")
                                  : band_label_;
@@ -529,6 +535,235 @@ private:
     int height_band_ = -1;
     QString band_label_;
     std::uint8_t rgb_[9][3] = {};
+};
+
+/** amBX AmbxAux waveform id → short label (0 = none). */
+inline const char* AmbxWaveformLabel(std::uint8_t wave)
+{
+    switch(wave)
+    {
+        case 1: return "hit";
+        case 2: return "thud";
+        case 3: return "explosion";
+        case 4: return "shot";
+        case 5: return "road";
+        case 6: return "soft";
+        case 7: return "hard";
+        default: return wave == 0 ? "off" : "other";
+    }
+}
+
+/**
+ * Shared look for the amBX output meters: a slim tile in the Live card, an animated disc on the left,
+ * the output's name and its value on the right (theme colours, like the rest of the plugin).
+ */
+inline void PaintAmbxMeterText(QPainter& p, const QPalette& pal, const QRectF& area, const QString& name,
+                               const QString& value, bool on)
+{
+    QFont f = p.font();
+    p.setPen(PluginTheme::MutedText(pal));
+    p.drawText(area.adjusted(0, 0, 0, -area.height() * 0.5), Qt::AlignLeft | Qt::AlignBottom, name);
+    QFont vf = f;
+    vf.setBold(true);
+    p.setFont(vf);
+    p.setPen(on ? pal.color(QPalette::Text) : PluginTheme::MutedText(pal));
+    p.drawText(area.adjusted(0, area.height() * 0.5, 0, 0), Qt::AlignLeft | Qt::AlignTop, value);
+    p.setFont(f);
+}
+
+/** Room-max fan level: spinning blades and %. */
+class AmbxFanMeter : public QWidget
+{
+public:
+    explicit AmbxFanMeter(QWidget* parent = nullptr)
+        : QWidget(parent)
+    {
+        setToolTip(QStringLiteral("amBX fan (loudest fan in the room). The blades spin faster as it rises."));
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setFixedHeight(44);
+        timer_.setInterval(33);
+        connect(&timer_, &QTimer::timeout, this, [this]() {
+            if(level_ <= 0.001f)
+                return;
+            angle_ += 6.0 * (double)level_ + 1.0;
+            if(angle_ >= 360.0)
+                angle_ -= 360.0;
+            update();
+        });
+    }
+
+    void clear()
+    {
+        setLevel(0.f);
+    }
+
+    void setLevel(float fan01)
+    {
+        fan01 = std::clamp(fan01, 0.f, 1.f);
+        const bool was = level_ > 0.001f;
+        const bool now = fan01 > 0.001f;
+        if(std::fabs(level_ - fan01) < 0.005f && was == now)
+            return;
+        level_ = fan01;
+        if(now && !timer_.isActive())
+            timer_.start();
+        else if(!now && timer_.isActive())
+            timer_.stop();
+        update();
+    }
+
+    QSize sizeHint() const override
+    {
+        return QSize(120, 44);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        const QPalette& pal = palette();
+        p.fillRect(rect(), PluginTheme::TileFill(pal));
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        const qreal side = (qreal)height() - 8.0;
+        const QRectF disc(6.0, 4.0, side, side);
+        const QPointF mid = disc.center();
+        const qreal r = side * 0.5;
+        const bool on = level_ > 0.001f;
+
+        p.setPen(QPen(PluginTheme::Line(pal, 60, 70), 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(disc.adjusted(0.5, 0.5, -0.5, -0.5));
+
+        p.setPen(Qt::NoPen);
+        p.setBrush(on ? PluginTheme::Accent(pal) : PluginTheme::Line(pal, 70, 80));
+        p.save();
+        p.translate(mid);
+        p.rotate(angle_);
+        for(int i = 0; i < 3; ++i)
+        {
+            p.rotate(120.0);
+            QPainterPath path;
+            path.moveTo(0, 0);
+            path.quadTo(r * 0.35, -r * 0.22, r * 0.9, -r * 0.1);
+            path.quadTo(r * 0.55, r * 0.14, 0, 0);
+            p.drawPath(path);
+        }
+        p.restore();
+        p.setBrush(PluginTheme::TileFill(pal));
+        p.setPen(QPen(PluginTheme::Line(pal, 60, 70), 1.0));
+        p.drawEllipse(mid, r * 0.18, r * 0.18);
+
+        p.setRenderHint(QPainter::Antialiasing, false);
+        const QString value = on ? QStringLiteral("%1%").arg(qRound(level_ * 100.f)) : QStringLiteral("Off");
+        PaintAmbxMeterText(p, pal, QRectF(disc.right() + 8.0, 0, width() - disc.right() - 12.0, height()),
+                           QStringLiteral("Fan"), value, on);
+    }
+
+private:
+    float level_ = 0.f;
+    double angle_ = 0.0;
+    QTimer timer_;
+};
+
+/** Room-max rumble: pulsing rings, % and waveform. */
+class AmbxRumbleMeter : public QWidget
+{
+public:
+    explicit AmbxRumbleMeter(QWidget* parent = nullptr)
+        : QWidget(parent)
+    {
+        setToolTip(QStringLiteral("amBX rumble (strongest in the room) and its waveform."));
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setFixedHeight(44);
+        timer_.setInterval(33);
+        connect(&timer_, &QTimer::timeout, this, [this]() {
+            if(level_ <= 0.001f)
+                return;
+            phase_ += 0.18 + (double)level_ * 0.35;
+            if(phase_ >= 6.283185307179586)
+                phase_ -= 6.283185307179586;
+            update();
+        });
+    }
+
+    void clear()
+    {
+        setLevel(0.f, 0);
+    }
+
+    void setLevel(float rumble01, std::uint8_t wave_id)
+    {
+        rumble01 = std::clamp(rumble01, 0.f, 1.f);
+        const bool was = level_ > 0.001f;
+        const bool now = rumble01 > 0.001f;
+        if(std::fabs(level_ - rumble01) < 0.005f && wave_ == wave_id && was == now)
+            return;
+        level_ = rumble01;
+        wave_ = wave_id;
+        if(now && !timer_.isActive())
+            timer_.start();
+        else if(!now && timer_.isActive())
+            timer_.stop();
+        update();
+    }
+
+    QSize sizeHint() const override
+    {
+        return QSize(120, 44);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        const QPalette& pal = palette();
+        p.fillRect(rect(), PluginTheme::TileFill(pal));
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        const qreal side = (qreal)height() - 8.0;
+        const QRectF disc(6.0, 4.0, side, side);
+        const QPointF mid = disc.center();
+        const qreal rmax = side * 0.5;
+        const bool on = level_ > 0.001f;
+        const QColor accent = PluginTheme::Accent(pal);
+
+        p.setPen(QPen(PluginTheme::Line(pal, 60, 70), 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(disc.adjusted(0.5, 0.5, -0.5, -0.5));
+
+        if(on)
+        {
+            const qreal pulse = 0.5 + 0.5 * std::sin(phase_);
+            for(int i = 1; i <= 3; ++i)
+            {
+                const qreal t = (qreal)i / 3.0;
+                const qreal rad = rmax * (0.2 + 0.75 * t * (0.5 + 0.5 * level_ * (0.6 + 0.4 * pulse)));
+                p.setPen(QPen(PluginTheme::WithAlpha(accent, 60 + (int)(170 * level_ * (1.0 - t * 0.5))), 1.5));
+                p.drawEllipse(mid, rad, rad);
+            }
+        }
+        p.setPen(Qt::NoPen);
+        p.setBrush(on ? accent : PluginTheme::Line(pal, 70, 80));
+        p.drawEllipse(mid, rmax * 0.18, rmax * 0.18);
+
+        p.setRenderHint(QPainter::Antialiasing, false);
+        QString value = QStringLiteral("Off");
+        if(on)
+        {
+            value = QStringLiteral("%1%").arg(qRound(level_ * 100.f));
+            if(wave_ != 0)
+                value += QStringLiteral(" \u00b7 ") + QString::fromUtf8(AmbxWaveformLabel(wave_));
+        }
+        PaintAmbxMeterText(p, pal, QRectF(disc.right() + 8.0, 0, width() - disc.right() - 12.0, height()),
+                           QStringLiteral("Rumble"), value, on);
+    }
+
+private:
+    float level_ = 0.f;
+    std::uint8_t wave_ = 0;
+    double phase_ = 0.0;
+    QTimer timer_;
 };
 
 

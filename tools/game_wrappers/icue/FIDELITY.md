@@ -1,10 +1,8 @@
 # Corsair iCUE game integration (CgSDK) - fidelity checklist and gap report
 
-Scope: the **not-yet-built** `icue` wrapper lane. Nothing here is implemented, so the "Our implementation" column is `not built` for almost every row. The purpose is to say, row by row, what a future `CgSDK.x64_2015.dll` shim has to do to be a 1:1 stand-in for Corsair's real game-integration DLL, and where our knowledge is thin.
+Scope: Corsair CgSDK / Game SDK lane. **Live** for Chernobylite (shim + SemanticCue + `CgCueMap`). Older checklist rows still say `not built` where the research snapshot was never re-scored — treat C-28/C-29 and §3.3 as the current truth; other C-* rows are historical gap notes, not a claim that the lane is unshipped.
 
-Report only. No source was edited, nothing was built, no vendor binary is in the repo. Downloads went to `%TEMP%\fidelity_icue` only.
-
-Date of research: 2026-12-16.
+Date of research: 2026-12-16 (status notes updated 2026-12-19).
 
 ## 0. Method and source key
 
@@ -124,7 +122,7 @@ C:\ProgramData\Corsair\CUE\GameSdkEffects\<GameName>\ (iCUE 3 / early 4)
 
 ## 2. Fidelity checklist
 
-"Our implementation" is `not built` unless stated. The only existing artefact is the stub `tools/game_wrappers/icue/README.md`.
+"Our implementation" column below is a **2026-12-16 research snapshot** (many rows still say `not built`). The lane is **live** now — see scope note at top, C-28/C-29, and §3.3.
 
 | Item | Official behaviour (source) | Our implementation (file:line) | Status | How to verify |
 |------|-----------------------------|--------------------------------|--------|---------------|

@@ -132,6 +132,7 @@ INCLUDEPATH += \
     engines/triggers \
     engines/folder-volume \
     engines/game \
+    engines/game/GameWrappers \
     shared/SpatialSamplers \
     shared/SpatialRoom \
     shared/SpatialLighting \
@@ -188,6 +189,7 @@ HEADERS += \
     ui/widgets/PluginSegmented.h \
     ui/widgets/PluginStatusChip.h \
     engines/game/Game/GameTelemetryBridge.h \
+    engines/game/Game/AmbxHapticsOutput.h \
     engines/game/Game/GameLightingBridge.h \
     engines/game/Game/GameLightingFormat.h \
     engines/game/Game/Cs2GsiListener.h \
@@ -199,7 +201,8 @@ HEADERS += \
     engines/game/GameWrappers/GameArtLookup.h \
     engines/game/GameWrappers/GameWrapperCapture.h \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.h \
-    engines/game/GameWrappers/GameWrapperCaptureWidgets.h \
+    ui/effects/GameWrapperCaptureEffect3D_UI_Helpers.h \
+    ui/widgets/GameWrapperCaptureWidgets.h \
     engines/game/GameWrappers/GameWrapperSessionMonitor.h \
     engines/game/GameWrappers/CgCueMap.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
@@ -367,7 +370,7 @@ HEADERS += \
     engines/movie-sync/MovieSyncListener.h \
     engines/movie-sync/MovieSyncRuntime.h \
     engines/movie-sync/MovieSyncStream.h \
-    engines/movie-sync/MovieSyncPanel.h \
+    ui/widgets/MovieSyncPanel.h \
     engines/movie-sync/MovieSyncHttp.h \
     engines/movie-sync/MovieSyncSystemMedia.h \
     shared/effects/EffectListManager3D.h \
@@ -386,7 +389,7 @@ HEADERS += \
     engines/volume-field/SpatialVolumeFieldAssist.h \
     shared/Shaders/SpatialStripFieldEngine.h \
     shared/Shaders/SpatialStripFieldAssist.h \
-    engines/audio/AudioReactiveUi.h \
+    ui/widgets/AudioReactiveUi.h \
     engines/audio/AudioInputManager.h \
     engines/reactive/ReactiveInputTypes.h \
     engines/reactive/ReactiveKeyMap.h \
@@ -399,7 +402,7 @@ HEADERS += \
     engines/screen-mirror/ScreenMirror_Internal.h \
     engines/screen-mirror/ScreenMirrorWaveMath.h \
     engines/screen-mirror/ScreenMirrorCalibrationPattern.h \
-    engines/screen-mirror/ScreenMirrorMonitorPanel.h \
+    ui/widgets/ScreenMirrorMonitorPanel.h \
     shared/SpatialPatternKernels/SpatialPatternKernels.h \
     shared/SpatialPatternKernels/SpatialPatternPalettes.h \
 
@@ -430,6 +433,7 @@ SOURCES += \
     ui/widgets/PluginCardSection.cpp \
     ui/widgets/PluginStatusChip.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
+    engines/game/Game/AmbxHapticsOutput.cpp \
     engines/game/Game/GameLightingBridge.cpp \
     engines/game/Game/Cs2GsiListener.cpp \
     engines/game/Game/GameWrapperSdk.cpp \
@@ -438,7 +442,11 @@ SOURCES += \
     engines/game/GameWrappers/GameArtLookup.cpp \
     engines/game/GameWrappers/GameWrapperCapture.cpp \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.cpp \
-    engines/game/GameWrappers/GameWrapperCaptureEffect3D_UI.cpp \
+    ui/effects/GameWrapperCaptureEffect3D_UI.cpp \
+    ui/effects/GameWrapperCaptureEffect3D_UI_Ambx.cpp \
+    ui/effects/GameWrapperCaptureEffect3D_UI_Wash.cpp \
+    ui/effects/GameWrapperCaptureEffect3D_UI_Cs2.cpp \
+    ui/effects/GameWrapperCaptureEffect3D_UI_Status.cpp \
     engines/game/GameWrappers/GameWrapperSessionMonitor.cpp \
     engines/game/GameWrappers/CgCueMap.cpp \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
@@ -587,7 +595,7 @@ SOURCES += \
     ui/widgets/MediaTextureAmbienceBlock.cpp \
     ui/widgets/AudioEqBandColumn.cpp \
     engines/folder-volume/FolderVolumeEffect.cpp \
-    engines/folder-volume/FolderVolumeEffect_UI.cpp \
+    ui/effects/FolderVolumeEffect_UI.cpp \
     engines/folder-volume/FolderVolumeSpec.cpp \
     shared/PlayerEngines.cpp \
     shared/effects/EffectListManager3D.cpp \
@@ -596,7 +604,7 @@ SOURCES += \
     engines/movie-sync/MovieSyncListener.cpp \
     engines/movie-sync/MovieSyncRuntime.cpp \
     engines/movie-sync/MovieSyncStream.cpp \
-    engines/movie-sync/MovieSyncPanel.cpp \
+    ui/widgets/MovieSyncPanel.cpp \
     engines/movie-sync/MovieSyncHttp.cpp \
     engines/movie-sync/MovieSyncSystemMedia.cpp \
     engines/shader-field/ShaderField.cpp \
@@ -611,7 +619,7 @@ SOURCES += \
     shared/Shaders/SpatialStripFieldEngine.cpp \
     shared/Shaders/SpatialStripFieldAssist.cpp \
     engines/reactive/Reactive.cpp \
-    engines/reactive/Reactive_UI.cpp \
+    ui/effects/Reactive_UI.cpp \
     engines/reactive/ReactiveKeyMap.cpp \
     engines/reactive/ReactiveInputManager.cpp \
     engines/reactive/ReactiveInputLinux.cpp \
@@ -619,7 +627,7 @@ SOURCES += \
     engines/screen-mirror/ScreenMirror.cpp \
     engines/screen-mirror/ScreenMirror_Render.cpp \
     engines/screen-mirror/ScreenMirror_Settings.cpp \
-    engines/screen-mirror/ScreenMirrorMonitorPanel.cpp \
+    ui/widgets/ScreenMirrorMonitorPanel.cpp \
     shared/SpatialPatternKernels/SpatialPatternKernels.cpp \
     shared/SpatialPatternKernels/SpatialPatternPalettes.cpp \
     engines/audio/AudioInputManager.cpp \

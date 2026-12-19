@@ -7,7 +7,6 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,7 +18,6 @@
 #include <QtGlobal>
 
 #include <chrono>
-#include <cstring>
 #include <vector>
 
 namespace
@@ -49,36 +47,6 @@ std::uint64_t NowMs()
 {
     using namespace std::chrono;
     return (std::uint64_t)duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-}
-
-void PackDeviceGrid1x1(std::vector<char>& out,
-                       const char* source,
-                       std::uint32_t sequence,
-                       std::uint8_t r,
-                       std::uint8_t g,
-                       std::uint8_t b)
-{
-    GameLightingFormat::DeviceGridHeader hdr{};
-    std::memcpy(hdr.magic, GameLightingFormat::kMagic, 4);
-    hdr.sequence = sequence;
-    hdr.timestamp_ms = NowMs();
-    hdr.frame_type = static_cast<std::uint8_t>(GameLightingFormat::FrameType::DeviceGrid);
-    std::memset(hdr.source, 0, sizeof(hdr.source));
-    if(source)
-    {
-        const std::size_t n = std::strlen(source);
-        std::memcpy(hdr.source, source, n < sizeof(hdr.source) ? n : sizeof(hdr.source) - 1);
-    }
-    hdr.device_id = static_cast<std::uint8_t>(GameLightingFormat::DeviceId::Keyboard);
-    hdr.rows = 1;
-    hdr.cols = 1;
-    hdr.flags = GameLightingFormat::kDeviceGridFlagActive;
-
-    out.resize(sizeof(hdr) + 3);
-    std::memcpy(out.data(), &hdr, sizeof(hdr));
-    out[sizeof(hdr) + 0] = static_cast<char>(r);
-    out[sizeof(hdr) + 1] = static_cast<char>(g);
-    out[sizeof(hdr) + 2] = static_cast<char>(b);
 }
 
 QStringList SteamLibraryRoots()
@@ -117,7 +85,10 @@ QStringList SteamLibraryFolders(const QString& steam_root)
     QFile f(vdf);
     if(!f.open(QIODevice::ReadOnly | QIODevice::Text))
         return libs;
-    const QString text = QString::fromUtf8(f.readAll());
+    constexpr qint64 kMaxVdfBytes = 256 * 1024;
+    if(f.size() < 0 || f.size() > kMaxVdfBytes)
+        return libs;
+    const QString text = QString::fromUtf8(f.read(kMaxVdfBytes));
     QRegularExpression re(QStringLiteral("\"path\"\\s+\"([^\"]+)\""));
     QRegularExpressionMatchIterator it = re.globalMatch(text);
     while(it.hasNext())
@@ -442,8 +413,13 @@ void Cs2GsiListener::pushColour(int r, int g, int b, const QString& event)
     last_b_ = b;
 
     std::vector<char> frame;
-    PackDeviceGrid1x1(frame, kSource, sequence_, (std::uint8_t)qBound(0, r, 255),
-                      (std::uint8_t)qBound(0, g, 255), (std::uint8_t)qBound(0, b, 255));
+    GameLightingFormat::AppendKeyboardWash1x1(frame,
+                                              kSource,
+                                              sequence_,
+                                              NowMs(),
+                                              (std::uint8_t)qBound(0, r, 255),
+                                              (std::uint8_t)qBound(0, g, 255),
+                                              (std::uint8_t)qBound(0, b, 255));
     sequence_ = (sequence_ + 1u) & 0xffffffffu;
     if(GameLightingBridge::IngestFrame(frame.data(), frame.size()))
         session_open_ = true;

@@ -27,6 +27,8 @@
 class ChromaGridPreview;
 class ChannelColorSwatch;
 class AmbxCompassPreview;
+class AmbxFanMeter;
+class AmbxRumbleMeter;
 class Cs2GsiListener;
 class GameWrapperBanner;
 class GameWrapperSessionMonitor;
@@ -34,6 +36,7 @@ class GameWrapperStatusCard;
 class PluginCard;
 class PluginCardSection;
 class PluginStatusChip;
+class QPlainTextEdit;
 class QPushButton;
 
 namespace Ui {
@@ -91,7 +94,7 @@ private:
     void RefreshCs2GsiStatus();
     void InstallCs2GsiCfg();
     void UninstallCs2GsiCfg();
-    void RefreshAmbxSetupStatus();
+    void RefreshAmbxSetupStatus(bool force_probe = false);
     void ApplyFeedMode(GameWrapperCapture::FeedMode mode);
     void PlaceMapControlsOn(QWidget* page);
     void RebuildTemplateMenu();
@@ -134,6 +137,10 @@ private:
     QLabel* ambx_status_ = nullptr;
     /** Top / Mid / Bottom of the amBX 9×3 cube — one radar each. */
     AmbxCompassPreview* ambx_compass_[3] = {};
+    AmbxFanMeter* ambx_fan_meter_ = nullptr;
+    AmbxRumbleMeter* ambx_rumble_meter_ = nullptr;
+    QPlainTextEdit* ambx_console_ = nullptr;
+    QString ambx_console_sig_;
     PluginCardSection* ambx_lights_section_ = nullptr;
     PluginCard* ambx_bridge_card_ = nullptr;
     QWidget* ambx_setup_detail_ = nullptr;

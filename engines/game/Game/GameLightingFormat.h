@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Game-wrapper GW01 frames → GameLightingBridge (OpenRGB SDK pkt 12).
 // Keep tools/game_wrappers/common/gw_udp_emit.* (shared by every vendor shim) in sync with this layout.
 
@@ -7,6 +7,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <vector>
 
 namespace GameLightingFormat
 {
@@ -133,6 +135,40 @@ inline const char* DeviceName(DeviceId id)
         case DeviceId::ChromaLink: return "ChromaLink";
         default: return "Unknown";
     }
+}
+
+/** Flat Keyboard 1×1 wash frame (CS2 GSI / LightFX-style semantic wash). */
+template<typename Byte>
+inline void AppendKeyboardWash1x1(std::vector<Byte>& out,
+                                  const char* source,
+                                  std::uint32_t sequence,
+                                  std::uint64_t timestamp_ms,
+                                  std::uint8_t r,
+                                  std::uint8_t g,
+                                  std::uint8_t b)
+{
+    DeviceGridHeader hdr{};
+    std::memcpy(hdr.magic, kMagic, 4);
+    hdr.sequence = sequence;
+    hdr.timestamp_ms = timestamp_ms;
+    hdr.frame_type = static_cast<std::uint8_t>(FrameType::DeviceGrid);
+    std::memset(hdr.source, 0, sizeof(hdr.source));
+    if(source)
+    {
+        const std::size_t n = std::strlen(source);
+        std::memcpy(hdr.source, source, n < sizeof(hdr.source) ? n : sizeof(hdr.source) - 1);
+    }
+    hdr.device_id = static_cast<std::uint8_t>(DeviceId::Keyboard);
+    hdr.rows = 1;
+    hdr.cols = 1;
+    hdr.flags = kDeviceGridFlagActive;
+
+    const std::size_t off = out.size();
+    out.resize(off + sizeof(hdr) + 3);
+    std::memcpy(out.data() + off, &hdr, sizeof(hdr));
+    out[off + sizeof(hdr) + 0] = static_cast<Byte>(r);
+    out[off + sizeof(hdr) + 1] = static_cast<Byte>(g);
+    out[off + sizeof(hdr) + 2] = static_cast<Byte>(b);
 }
 
 } // namespace GameLightingFormat

@@ -35,7 +35,9 @@
 // Each device is registered as "<device>ID<description> ID </description>…";
 // the engine names devices by the text right after <device>.
 //
-// Usage: ambx_device_client [--seconds N] [--log file] [--no-openrgb] [--kinds lfr]
+// Usage: ambx_device_client [--seconds N] [--log file] [--no-openrgb] [--kinds lfr] [--heights]
+// --heights registers 27 lights (9 compass spots x top/middle/bottom, as Philips' USB driver
+// gives each light a <height>), so apps that address heights get real layers.
 // Win32 only (the Philips DLL is 32-bit).
 #include <windows.h>
 #include <objbase.h>
@@ -125,35 +127,43 @@ const char* KindName(Kind k)
 }
 
 /* Lower case: the engine echoes ids lower-cased (Virtual amBX keys its devices with tolower). */
-std::string DeviceId(Kind k, const char* unit)
+bool g_heights = false; /* --heights: 27 lights (3 heights) instead of 9 */
+const char* const kHeightName[3] = {"top", "middle", "bottom"}; /* AmbxPlayer layer order */
+
+/* layer -1 = the light covers every height (9-light mode). */
+std::string DeviceId(Kind k, const char* unit, int layer = -1)
 {
     std::string id = std::string("openrgb_") + KindName(k) + "_" + unit;
+    if(layer >= 0)
+        id += std::string("_") + kHeightName[layer];
     for(char& c : id)
         c = (char)std::tolower((unsigned char)c);
     return id;
 }
 
-bool ParseDeviceId(std::string id, Kind& kind, int& cell)
+bool ParseDeviceId(std::string id, Kind& kind, int& cell, int& layer)
 {
     for(char& c : id)
         c = (char)std::tolower((unsigned char)c);
     for(Kind k : {Kind::Light, Kind::Fan, Kind::Rumble})
         for(const Unit& u : kUnits)
-            if(id == DeviceId(k, u.name))
-            {
-                kind = k;
-                cell = u.cell;
-                return true;
-            }
+            for(int l = -1; l < 3; ++l)
+                if(id == DeviceId(k, u.name, l))
+                {
+                    kind = k;
+                    cell = u.cell;
+                    layer = l;
+                    return true;
+                }
     return false;
 }
 
 /* Same shape as Virtual amBX's (read from its memory): the engine names the
  * device from the text right after <device>; without it every device becomes
  * "<_auto_…". Values are space-padded as in that XML. */
-std::string DeviceXml(Kind k, const char* unit)
+std::string DeviceXml(Kind k, const char* unit, int layer = -1)
 {
-    const std::string id = DeviceId(k, unit);
+    const std::string id = DeviceId(k, unit, layer);
     std::string x = "<device>" + id + "<description> " + id + " </description><vendor> amBX </vendor><device_id> " + id +
                     " </device_id><device_command_version> 1.0.0 </device_command_version><fragment>amBXFrag";
     if(k == Kind::Light)
@@ -164,6 +174,8 @@ std::string DeviceXml(Kind k, const char* unit)
         x += "<capability> PlayRumble <type> amBX_rumbler </type><effect> </effect>";
     x += "<quality> very_high </quality><location> ";
     x += unit;
+    if(layer >= 0) /* Philips' USB driver nests the height inside the location */
+        x += std::string(" <height> ") + kHeightName[layer] + " </height>";
     x += " </location></capability></fragment></device>";
     return x;
 }
@@ -184,7 +196,7 @@ struct Fade
     DWORD ms = 0;
     bool active = false;
 };
-Fade g_light_fade[9];
+Fade g_light_fade[AmbxPlayer::kLightCells]; /* per height x compass */
 Fade g_fan_fade[9];
 
 /* "+HH:MM:SS.ff" (or plain seconds) -> milliseconds; 0 when it is not a time. */
@@ -200,24 +212,22 @@ DWORD ParseDuration(const std::string& t)
     return 0;
 }
 
-void SetLightCell(int cell, float r, float g, float b)
+void SetLight(int i, float r, float g, float b)
 {
-    for(int layer = 0; layer < AmbxPlayer::kHeightLayers; ++layer)
-    {
-        const int i = AmbxPlayer::LightCell(layer, cell);
-        g_frame.light[i] = {r, g, b};
-        g_frame.light_set[i] = true;
-        g_frame.light_rank[i] = AmbxPlayer::DirectLightRank();
-    }
+    g_frame.light[i] = {r, g, b};
+    g_frame.light_set[i] = true;
+    g_frame.light_rank[i] = AmbxPlayer::DirectLightRank();
 }
 
 /* Moves every running fade to time now; call under g_state_mu. */
 void StepFades(DWORD now)
 {
-    for(int cell = 0; cell < 9; ++cell)
+    for(int cell = 0; cell < AmbxPlayer::kLightCells; ++cell)
     {
         for(int fan = 0; fan < 2; ++fan)
         {
+            if(fan && cell >= 9)
+                continue;
             Fade& f = fan ? g_fan_fade[cell] : g_light_fade[cell];
             if(!f.active)
                 continue;
@@ -232,7 +242,7 @@ void StepFades(DWORD now)
                 g_frame.fan_set[cell] = true;
             }
             else
-                SetLightCell(cell, v[0], v[1], v[2]);
+                SetLight(cell, v[0], v[1], v[2]);
             if(k >= 1.f)
                 f.active = false;
             g_dirty = true;
@@ -245,15 +255,17 @@ float Pct(int v)
     return v <= 0 ? 0.f : v >= 100 ? 1.f : (float)v / 100.f;
 }
 
-void ApplyStop(Kind kind, int cell)
+void ApplyStop(Kind kind, int cell, int only_layer = -1)
 {
     std::lock_guard<std::mutex> lk(g_state_mu);
     if(kind == Kind::Light)
     {
-        g_light_fade[cell].active = false;
         for(int layer = 0; layer < AmbxPlayer::kHeightLayers; ++layer)
         {
+            if(only_layer >= 0 && layer != only_layer)
+                continue;
             const int i = AmbxPlayer::LightCell(layer, cell);
+            g_light_fade[i].active = false;
             g_frame.light[i] = {};
             g_frame.light_set[i] = true;
         }
@@ -274,7 +286,8 @@ void ApplyStop(Kind kind, int cell)
 
 /* The value is in the asset text (seen live); param holds the fade time when the
    effect is amBX_fade. Older effect forms may carry the value in param instead. */
-void ApplyPlay(Kind kind, int cell, const std::string& asset, const std::string& effect, const std::string& param)
+void ApplyPlay(Kind kind, int cell, const std::string& asset, const std::string& effect, const std::string& param,
+               int only_layer = -1)
 {
     const DWORD fade_ms = ParseDuration(param);
     const std::string* texts[] = {&asset, fade_ms ? &asset : &param, &effect};
@@ -293,17 +306,23 @@ void ApplyPlay(Kind kind, int cell, const std::string& asset, const std::string&
                 g = b = r;
             else if(n == 2)
                 b = 0;
-            Fade& f = g_light_fade[cell];
-            const auto& cur = g_frame.light[AmbxPlayer::LightCell(0, cell)];
-            f.from[0] = cur.r;
-            f.from[1] = cur.g;
-            f.from[2] = cur.b;
-            f.to[0] = Pct(r);
-            f.to[1] = Pct(g);
-            f.to[2] = Pct(b);
-            f.start = now;
-            f.ms = fade_ms;
-            f.active = true;
+            for(int layer = 0; layer < AmbxPlayer::kHeightLayers; ++layer)
+            {
+                if(only_layer >= 0 && layer != only_layer)
+                    continue;
+                const int i = AmbxPlayer::LightCell(layer, cell);
+                Fade& f = g_light_fade[i];
+                const auto& cur = g_frame.light[i];
+                f.from[0] = cur.r;
+                f.from[1] = cur.g;
+                f.from[2] = cur.b;
+                f.to[0] = Pct(r);
+                f.to[1] = Pct(g);
+                f.to[2] = Pct(b);
+                f.start = now;
+                f.ms = fade_ms;
+                f.active = true;
+            }
             StepFades(now);
             return;
         }
@@ -413,8 +432,8 @@ void HandleCommand(const unsigned char* buf, std::uint32_t len)
             effect.c_str(), param.c_str());
 
     Kind kind;
-    int cell;
-    if(!ParseDeviceId(id, kind, cell))
+    int cell, layer;
+    if(!ParseDeviceId(id, kind, cell, layer))
     {
         if(code == 0) /* broadcast stop */
             for(const Unit& u : kUnits)
@@ -423,9 +442,9 @@ void HandleCommand(const unsigned char* buf, std::uint32_t len)
         return;
     }
     if(code == 0)
-        ApplyStop(kind, cell);
+        ApplyStop(kind, cell, layer);
     else if(code == 1)
-        ApplyPlay(kind, cell, asset, effect, param);
+        ApplyPlay(kind, cell, asset, effect, param, layer);
 }
 
 /* ---------- amBX links ---------- */
@@ -498,7 +517,13 @@ bool RegisterDevices()
     for(const Unit& u : kUnits)
     {
         if(g_kinds.find('l') != std::string::npos)
-            xml += DeviceXml(Kind::Light, u.name);
+        {
+            if(g_heights)
+                for(int layer = 0; layer < AmbxPlayer::kHeightLayers; ++layer)
+                    xml += DeviceXml(Kind::Light, u.name, layer);
+            else
+                xml += DeviceXml(Kind::Light, u.name);
+        }
         if(g_kinds.find('f') != std::string::npos)
             xml += DeviceXml(Kind::Fan, u.name);
         if(g_kinds.find('r') != std::string::npos)
@@ -571,10 +596,12 @@ int main(int argc, char** argv)
             steps = std::atoi(argv[++i]);
         else if(a == "--verbose")
             g_verbose = true;
+        else if(a == "--heights")
+            g_heights = true;
         else
         {
             std::printf("usage: ambx_device_client [--seconds N] [--log file] [--no-openrgb] [--kinds lfr] "
-                        "[--name text] [--verbose]\n");
+                        "[--name text] [--verbose] [--heights]\n");
             return 2;
         }
     }

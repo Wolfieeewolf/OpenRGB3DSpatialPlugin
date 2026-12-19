@@ -7,7 +7,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QStandardPaths>
 #include <QString>
 
 #include <algorithm>
@@ -64,9 +63,11 @@ struct GameMap
     std::map<std::string, CueDef> cues;
 };
 
+constexpr qint64 kMaxCueMapBytes = 256 * 1024;
+
 std::mutex g_mu;
 std::map<std::string, GameMap> g_maps;
-std::map<std::string, bool> g_tried; /* key → attempted load (avoid re-hitting disk) */
+std::map<std::string, bool> g_tried;
 
 Anim ParseAnim(const std::string& s)
 {
@@ -119,7 +120,9 @@ bool ParseGameJson(const nlohmann::json& root, GameMap& out)
         return false;
 
     constexpr std::size_t kMaxCues = 128;
-    for(auto it = cues->begin(); it != cues->end() && out.cues.size() < kMaxCues; ++it)
+    for(nlohmann::json::const_iterator it = cues->begin();
+        it != cues->end() && out.cues.size() < kMaxCues;
+        ++it)
     {
         if(!it.value().is_object() || it.key().empty() || it.key().size() > 64)
             continue;
@@ -128,7 +131,7 @@ bool ParseGameJson(const nlohmann::json& root, GameMap& out)
         def.animation = ParseAnim(j.value("animation", std::string("solid")));
         def.zones = ParseZone(j.value("zones", std::string("all")));
         def.loop = j.value("loop", true);
-        def.brightness = std::clamp(j.value("brightness", 1.0), 0.0, 1.5);
+        def.brightness = static_cast<float>(std::clamp(j.value("brightness", 1.0), 0.0, 1.5));
         def.duration_ms = std::clamp(j.value("duration_ms", 1500), 50, 60000);
         if(j.contains("palette") && j["palette"].is_array())
         {
@@ -148,20 +151,13 @@ bool ParseGameJson(const nlohmann::json& root, GameMap& out)
 
 bool LoadJsonText(const QByteArray& bytes, GameMap& out)
 {
-    try
-    {
-        const nlohmann::json root = nlohmann::json::parse(bytes.constData(),
-                                                          bytes.constData() + bytes.size(),
-                                                          nullptr,
-                                                          false);
-        if(root.is_discarded())
-            return false;
-        return ParseGameJson(root, out);
-    }
-    catch(...)
-    {
+    const nlohmann::json root = nlohmann::json::parse(bytes.constData(),
+                                                      bytes.constData() + bytes.size(),
+                                                      nullptr,
+                                                      false);
+    if(root.is_discarded())
         return false;
-    }
+    return ParseGameJson(root, out);
 }
 
 bool LoadFile(const QString& path, GameMap& out)
@@ -169,7 +165,12 @@ bool LoadFile(const QString& path, GameMap& out)
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly))
         return false;
-    return LoadJsonText(f.readAll(), out);
+    if(f.size() < 0 || f.size() > kMaxCueMapBytes)
+        return false;
+    const QByteArray bytes = f.read(kMaxCueMapBytes + 1);
+    if(bytes.size() > kMaxCueMapBytes)
+        return false;
+    return LoadJsonText(bytes, out);
 }
 
 QStringList CandidatePaths(const std::string& key)
@@ -180,15 +181,7 @@ QStringList CandidatePaths(const std::string& key)
     const QString local_appdata = QDir::fromNativeSeparators(
         QString::fromLocal8Bit(qgetenv("LOCALAPPDATA")));
     if(!local_appdata.isEmpty())
-    {
         paths << (local_appdata + QStringLiteral("/OpenRGB/cg_cue_maps/") + file);
-        paths << (local_appdata + QStringLiteral("/OpenRGB/game_wrappers/cg_cue_maps/") + file);
-    }
-
-    const QString generic =
-        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-        QStringLiteral("/OpenRGB/cg_cue_maps/") + file;
-    paths << generic;
 
     paths << (QStringLiteral(":/game_wrappers/cg_cue_maps/") + file);
     return paths;
@@ -200,7 +193,7 @@ const GameMap* EnsureMap(const std::string& key)
         return nullptr;
 
     std::lock_guard<std::mutex> lock(g_mu);
-    const auto have = g_maps.find(key);
+    const std::map<std::string, GameMap>::iterator have = g_maps.find(key);
     if(have != g_maps.end())
         return &have->second;
     if(g_tried.count(key))
@@ -213,9 +206,9 @@ const GameMap* EnsureMap(const std::string& key)
     {
         if(LoadFile(path, map))
         {
-            auto [it, ok] = g_maps.emplace(key, std::move(map));
-            (void)ok;
-            return &it->second;
+            const std::pair<std::map<std::string, GameMap>::iterator, bool> inserted =
+                g_maps.emplace(key, std::move(map));
+            return &inserted.first->second;
         }
     }
     return nullptr;
@@ -350,17 +343,13 @@ float SparkleMod(float x01, float y01, float z01, float time_sec)
     return 0.35f + ((h >> 9) & 0xFF) / 255.f * 0.65f;
 }
 
-} // namespace
-
 std::string NormalizeGameKey(const std::string& game_or_path)
 {
     std::string s = game_or_path;
-    /* basename */
-    const auto slash = s.find_last_of("/\\");
+    const std::size_t slash = s.find_last_of("/\\");
     if(slash != std::string::npos)
         s = s.substr(slash + 1);
-    /* strip extension */
-    const auto dot = s.find_last_of('.');
+    const std::size_t dot = s.find_last_of('.');
     if(dot != std::string::npos && s.size() - dot <= 5)
         s = s.substr(0, dot);
     std::string out;
@@ -370,18 +359,12 @@ std::string NormalizeGameKey(const std::string& game_or_path)
         if(std::isalnum(c))
             out.push_back(static_cast<char>(std::tolower(c)));
     }
-    /* Chernobylite shipping exe → same map as SetGame "Chernobylite". */
     if(out.find("chernobyl") != std::string::npos)
         return "chernobylite";
     return out;
 }
 
-void ClearCache()
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_maps.clear();
-    g_tried.clear();
-}
+} // namespace
 
 bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
               float age_sec,
@@ -395,7 +378,7 @@ bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
     if(!snap.semantic_cue.present)
         return false;
 
-    const auto& cue = snap.semantic_cue;
+    const GameLightingBridge::SemanticCueSample& cue = snap.semantic_cue;
     if(cue.winner.empty())
         return false;
 
@@ -422,7 +405,7 @@ bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
 
     if(map)
     {
-        const auto it = map->cues.find(cue.winner);
+        const std::map<std::string, CueDef>::const_iterator it = map->cues.find(cue.winner);
         if(it != map->cues.end())
         {
             const CueDef& def = it->second;
@@ -433,9 +416,8 @@ bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
             }
             else
             {
-                /* One-shot finished — fall back to highest-priority active state look. */
                 const GameLightingBridge::SemanticCueSample::Active* best_state = nullptr;
-                for(const auto& a : cue.actives)
+                for(const GameLightingBridge::SemanticCueSample::Active& a : cue.actives)
                 {
                     if(a.kind != static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::State))
                         continue;
@@ -446,9 +428,10 @@ bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
                 }
                 if(best_state)
                 {
-                    const auto sit = map->cues.find(best_state->name);
+                    const std::map<std::string, CueDef>::const_iterator sit =
+                        map->cues.find(best_state->name);
                     if(sit != map->cues.end())
-                        apply_def(sit->second, time_sec);
+                        apply_def(sit->second, 0.f);
                 }
             }
         }
@@ -466,7 +449,6 @@ bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
         {
             HashPalette(cue.winner, cue.winner_priority, r, g, b);
         }
-        /* Mild pulse for unmapped events so they do not sit dead-flat. */
         if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::Event))
         {
             const float t = std::clamp(age_sec / 1.2f, 0.f, 1.f);

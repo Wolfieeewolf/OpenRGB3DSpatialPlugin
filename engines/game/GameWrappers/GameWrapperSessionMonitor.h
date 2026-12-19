@@ -1,10 +1,9 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <QObject>
 #include <QString>
 #include <QTimer>
-#include <string>
 #include <vector>
 
 /**
@@ -22,10 +21,6 @@ public:
     void start(int interval_ms = 500);
     void stop();
     bool isRunning() const;
-
-    /** Catalogued exes currently loaded (lowercase). */
-    int catalogSize() const { return (int)catalog_.size(); }
-    QString catalogOrigin() const { return catalog_origin_; }
 
 private slots:
     void poll();
@@ -58,14 +53,12 @@ private:
     void loadCatalog();
     bool loadCatalogFile(const QString& path);
     bool loadCatalogResource();
-    void loadCatalogFallback();
     static Vendor parseVendor(const QString& s);
     ActiveSession pickSession() const;
-    void endSession(const ActiveSession& was, const char* reason);
+    void endSession(const ActiveSession& was);
     static void killAmbxSoftCapture();
 
     QTimer timer_;
     std::vector<CatalogEntry> catalog_;
     ActiveSession active_;
-    QString catalog_origin_;
 };

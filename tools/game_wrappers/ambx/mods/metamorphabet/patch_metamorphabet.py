@@ -1,0 +1,310 @@
+"""Add amBX hooks to the user's own copy of Metamorphabet.
+
+The game is Adobe AIR; its code is in _content.swf. This script uses JPEXS (ffdec-cli.jar,
+https://github.com/jindrapetrik/jpexs-decompiler) to take four classes out of the user's SWF,
+adds our hook lines to them, and puts them back:
+
+  soundEngine.SoundCoordinator   every sound the game plays  -> "E", "R" and "S" lines
+  alphabet.module.phase.Phase    every animation phase start -> "P" lines
+  util.touch.TouchHandler        grabbing / letting go of a part -> "G <part>", "U <part>"
+  util.touch.TouchStage          every press, and drag speed  -> "T", "D <speed>"
+  G.flowers.GardenFlower         the plucked flower's colour  -> "C <rrggbb>" before its pluck
+
+The lines go to the amBX bridge (meta_bridge.exe) on 127.0.0.1:37771. The game keeps
+running normally when the bridge is not there (it retries every 3 s, quietly).
+Only our hook code lives here; the game's own code is read from the user's copy at run time
+and never stored.
+
+Usage:
+  python patch_metamorphabet.py --ffdec <ffdec-cli.jar> [--game <Metamorphabet folder>]
+         [--copy-to <folder>]   patch a copy of the game instead of the install
+         [--restore]            put the original _content.swf back
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+DEFAULT_GAME = r"D:\Steam\steamapps\common\Metamorphabet"
+PORT = 37771
+MARK = "/* amBX hook */"
+
+SC_IMPORTS = """   import flash.net.Socket;
+   import flash.events.Event;
+   import flash.events.IOErrorEvent;
+   import flash.events.SecurityErrorEvent;
+   import flash.utils.getTimer;
+   import flash.utils.getQualifiedClassName;
+"""
+
+SC_MEMBERS = """
+      """ + MARK + """
+      private static var _ambxSock:Socket;
+      private static var _ambxNextTry:int = 0;
+      private static var _ambxQueue:Array = [];
+      private static var _ambxRollLast:Object = {};
+
+      public static function ambxSend(line:String) : void
+      {
+         try
+         {
+            if(_ambxSock != null && _ambxSock.connected)
+            {
+               _ambxSock.writeUTFBytes(line + "\\n");
+               _ambxSock.flush();
+               return;
+            }
+            if(_ambxQueue.length < 64)
+            {
+               _ambxQueue.push(line);
+            }
+            var now:int = getTimer();
+            if(now < _ambxNextTry)
+            {
+               return;
+            }
+            _ambxNextTry = now + 3000;
+            if(_ambxSock == null)
+            {
+               _ambxSock = new Socket();
+               _ambxSock.addEventListener(flash.events.Event.CONNECT,ambxOnConnect);
+               _ambxSock.addEventListener(flash.events.IOErrorEvent.IO_ERROR,ambxQuiet);
+               _ambxSock.addEventListener(flash.events.SecurityErrorEvent.SECURITY_ERROR,ambxQuiet);
+               _ambxSock.addEventListener(flash.events.Event.CLOSE,ambxQuiet);
+            }
+            _ambxSock.connect("127.0.0.1",%d);
+         }
+         catch(e:Error)
+         {
+         }
+      }
+
+      private static function ambxOnConnect(e:flash.events.Event) : void
+      {
+         try
+         {
+            while(_ambxQueue.length > 0)
+            {
+               _ambxSock.writeUTFBytes(String(_ambxQueue.shift()) + "\\n");
+            }
+            _ambxSock.flush();
+         }
+         catch(e2:Error)
+         {
+         }
+      }
+
+      public static function ambxObj(kind:String, o:Object) : void
+      {
+         try
+         {
+            var n:String = getQualifiedClassName(o);
+            ambxSend(kind + " " + n.substr(n.lastIndexOf(":") + 1));
+         }
+         catch(e3:Error)
+         {
+         }
+      }
+
+      private static function ambxQuiet(e:flash.events.Event) : void
+      {
+         _ambxQueue = [];
+      }
+""" % PORT
+
+SC_HOOKS = [
+    (r"public static function activateSet\(param1:String\) : void",
+     'ambxSend("S " + param1); ' + MARK),
+    (r"public static function fireEvent\(param1:String, param2:Number\) : Array",
+     'ambxSend("E " + param1 + " " + param2); ' + MARK),
+    (r"public static function sustainRollingEvent\(param1:String, param2:Number, param3:int = 0\) : Array",
+     'var _ambxT:int = getTimer(); if(!(_ambxRollLast[param1] > _ambxT - 100)) { _ambxRollLast[param1] = _ambxT; '
+     'ambxSend("R " + param1 + " " + param2); } ' + MARK),
+]
+
+PHASE_MEMBER = "\n      private var _ambxLen:Number; " + MARK + "\n"
+PHASE_HOOKS = [
+    (r"public function Phase\(param1:String, param2:Number, param3:Function, param4:Function, param5:Function, param6:Boolean\)",
+     "this._ambxLen = param2; " + MARK),
+    (r"public function begin\(\) : void",
+     'soundEngine.SoundCoordinator.ambxSend("P " + this._name + " " + this._ambxLen); ' + MARK),
+]
+
+
+TH_HOOKS = [
+    (r"protected function onTouch\(param1:TouchVector\) : void",
+     'soundEngine.SoundCoordinator.ambxObj("G",this._touchSpace); ' + MARK),
+    (r"protected function onRelease\(param1:TouchVector\) : void",
+     'soundEngine.SoundCoordinator.ambxObj("U",this._touchSpace); ' + MARK),
+]
+
+# drag speed: screen widths per second over each 100 ms, halved and capped at 1
+TS_MEMBERS = """
+      private var _ambxDown:Boolean = false; """ + MARK + """
+      private var _ambxDist:Number = 0;
+      private var _ambxLast:int = 0;
+"""
+TS_HOOKS = [
+    (r"public function mouseDown\(param1:Event = null\) : void",
+     'this._ambxDown = true; this._ambxDist = 0; soundEngine.SoundCoordinator.ambxSend("T"); ' + MARK),
+    (r"public function mouseUp\(param1:Event = null\) : void",
+     'this._ambxDown = false; ' + MARK),
+]
+TS_AFTER = ("this.mouseTouch.y = _loc2_.y;",
+    'if(this._ambxDown && stage != null) { var _ambxV:Point = this.mouseTouch.getGlobalVel(); '
+    'this._ambxDist += Math.sqrt(_ambxV.x * _ambxV.x + _ambxV.y * _ambxV.y); var _ambxT:int = getTimer(); '
+    'if(_ambxT >= this._ambxLast + 100) { var _ambxS:Number = Math.min(1, this._ambxDist / Math.max(1, stage.stageWidth) '
+    '* 1000 / Math.max(50, _ambxT - this._ambxLast) / 2); this._ambxLast = _ambxT; this._ambxDist = 0; '
+    'if(_ambxS > 0.01) { soundEngine.SoundCoordinator.ambxSend("D " + _ambxS.toFixed(3)); } } } ' + MARK)
+
+
+GF_MEMBER = "\n      private var _ambxCol:int = 0; " + MARK + "\n"
+GF_HOOKS = [
+    (r"public function config\(param1:int, param2:int, param3:int, param4:int, param5:int, param6:BezierPath, param7:BezierPath, param8:BezierPath\) : void",
+     "this._ambxCol = param2; " + MARK),
+]
+GF_BEFORE = ("fireSound(this._pluckSoundKey);",
+    'soundEngine.SoundCoordinator.ambxSend("C " + this._ambxCol.toString(16)); ' + MARK + " ")
+
+
+def insert_before(src, anchor, code):
+    if src.count(anchor) != 1:
+        raise SystemExit("could not find: " + anchor + " (different game version?)")
+    i = src.index(anchor)
+    return src[:i] + code + src[i:]
+
+
+def insert_after(src, anchor, code):
+    if src.count(anchor) != 1:
+        raise SystemExit("could not find: " + anchor + " (different game version?)")
+    i = src.index(anchor) + len(anchor)
+    return src[:i] + " " + code + src[i:]
+
+
+def insert_at_body_start(src, signature, code):
+    m = re.search(signature + r"\s*\n(\s*)\{\n", src)
+    if not m:
+        raise SystemExit("could not find: " + signature + " (different game version?)")
+    indent = m.group(1) + "   "
+    return src[: m.end()] + indent + code + "\n" + src[m.end():]
+
+
+def insert_class_members(src, class_name, members):
+    m = re.search(r"public class " + class_name + r"\b[^\n]*\n\s*\{\n", src)
+    if not m:
+        raise SystemExit("could not find class " + class_name)
+    return src[: m.end()] + members + src[m.end():]
+
+
+def insert_imports(src, package, imports):
+    m = re.search(r"package " + re.escape(package) + r"\s*\n\{\n", src)
+    if not m:
+        raise SystemExit("could not find package " + package)
+    return src[: m.end()] + imports + src[m.end():]
+
+
+def patch_sound_coordinator(src):
+    src = insert_imports(src, "soundEngine", SC_IMPORTS)
+    src = insert_class_members(src, "SoundCoordinator", SC_MEMBERS)
+    for sig, code in SC_HOOKS:
+        src = insert_at_body_start(src, sig, code)
+    return src
+
+
+def patch_phase(src):
+    src = insert_imports(src, "alphabet.module.phase", "   import soundEngine.SoundCoordinator;\n")
+    src = insert_class_members(src, "Phase", PHASE_MEMBER)
+    for sig, code in PHASE_HOOKS:
+        src = insert_at_body_start(src, sig, code)
+    return src
+
+
+def patch_touch_handler(src):
+    src = insert_imports(src, "util.touch", "   import soundEngine.SoundCoordinator;\n")
+    for sig, code in TH_HOOKS:
+        src = insert_at_body_start(src, sig, code)
+    return src
+
+
+def patch_touch_stage(src):
+    src = insert_imports(src, "util.touch", "   import soundEngine.SoundCoordinator;\n   import flash.utils.getTimer;\n")
+    src = insert_class_members(src, "TouchStage", TS_MEMBERS)
+    for sig, code in TS_HOOKS:
+        src = insert_at_body_start(src, sig, code)
+    return insert_after(src, *TS_AFTER)
+
+
+def patch_garden_flower(src):
+    src = insert_imports(src, "G.flowers", "   import soundEngine.SoundCoordinator;\n")
+    src = insert_class_members(src, "GardenFlower", GF_MEMBER)
+    for sig, code in GF_HOOKS:
+        src = insert_at_body_start(src, sig, code)
+    return insert_before(src, *GF_BEFORE)
+
+
+CLASSES = [  # class, path under scripts/, patch function
+    ("soundEngine.SoundCoordinator", "soundEngine/SoundCoordinator.as", patch_sound_coordinator),
+    ("alphabet.module.phase.Phase", "alphabet/module/phase/Phase.as", patch_phase),
+    ("util.touch.TouchHandler", "util/touch/TouchHandler.as", patch_touch_handler),
+    ("util.touch.TouchStage", "util/touch/TouchStage.as", patch_touch_stage),
+    ("G.flowers.GardenFlower", "G/flowers/GardenFlower.as", patch_garden_flower),
+]
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout[-2000:], r.stderr[-2000:])
+        raise SystemExit("failed: " + " ".join(cmd[:4]))
+    return r.stdout
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--game", default=DEFAULT_GAME)
+    ap.add_argument("--ffdec", help="path to ffdec-cli.jar (JPEXS)")
+    ap.add_argument("--copy-to", help="copy the game here and patch the copy")
+    ap.add_argument("--restore", action="store_true")
+    a = ap.parse_args()
+
+    game = a.game
+    if a.copy_to:
+        if not os.path.exists(os.path.join(a.copy_to, "Metamorphabet.exe")):
+            print("copying game to", a.copy_to)
+            shutil.copytree(game, a.copy_to, dirs_exist_ok=True)
+        game = a.copy_to
+    swf = os.path.join(game, "_content.swf")
+    orig = swf + ".orig"
+
+    if a.restore:
+        if not os.path.exists(orig):
+            raise SystemExit("no backup to restore (" + orig + ")")
+        shutil.copy2(orig, swf)
+        print("restored", swf)
+        return 0
+    if not a.ffdec or not os.path.exists(a.ffdec):
+        raise SystemExit("pass --ffdec <ffdec-cli.jar> (JPEXS)")
+    if not os.path.exists(orig):
+        shutil.copy2(swf, orig)  # keep the original once
+    with tempfile.TemporaryDirectory() as tmp:
+        run(["java", "-jar", a.ffdec, "-selectclass", ",".join(c[0] for c in CLASSES), "-export", "script", tmp, orig])
+        replace = []
+        for cls, rel, fn in CLASSES:
+            path = os.path.join(tmp, "scripts", *rel.split("/"))
+            src = open(path, encoding="utf-8").read()
+            if MARK in src:
+                raise SystemExit("backup is already patched; restore the original first")
+            open(path, "w", encoding="utf-8").write(fn(src))
+            replace += [cls, path]
+        out = os.path.join(tmp, "_content.swf")
+        run(["java", "-jar", a.ffdec, "-replace", orig, out] + replace)
+        shutil.copy2(out, swf)
+    print("patched", swf, "(original kept as _content.swf.orig; --restore puts it back)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

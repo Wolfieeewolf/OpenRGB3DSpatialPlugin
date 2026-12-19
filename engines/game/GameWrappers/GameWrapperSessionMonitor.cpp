@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameWrapperSessionMonitor.h"
 #include "Game/GameLightingBridge.h"
@@ -7,7 +7,6 @@
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
 
@@ -54,17 +53,17 @@ bool GameWrapperSessionMonitor::isRunning() const
 GameWrapperSessionMonitor::Vendor GameWrapperSessionMonitor::parseVendor(const QString& s)
 {
     const QString v = s.toLower();
-    if(v == QLatin1String("chroma") || v == QLatin1String("razer"))
+    if(v == QLatin1String("chroma"))
         return Vendor::Chroma;
     if(v == QLatin1String("ambx"))
         return Vendor::Ambx;
-    if(v == QLatin1String("logitech") || v == QLatin1String("logi"))
+    if(v == QLatin1String("logitech"))
         return Vendor::Logitech;
-    if(v == QLatin1String("lightfx") || v == QLatin1String("lfx"))
+    if(v == QLatin1String("lightfx"))
         return Vendor::Lightfx;
-    if(v == QLatin1String("icue") || v == QLatin1String("cgsdk") || v == QLatin1String("cg"))
+    if(v == QLatin1String("icue"))
         return Vendor::Icue;
-    if(v == QLatin1String("msi") || v == QLatin1String("ambient") || v == QLatin1String("ambientlink"))
+    if(v == QLatin1String("msi"))
         return Vendor::Msi;
     return Vendor::None;
 }
@@ -75,12 +74,17 @@ bool GameWrapperSessionMonitor::loadCatalogFile(const QString& path)
     if(!f.open(QIODevice::ReadOnly | QIODevice::Text))
         return false;
 
+    constexpr qint64 kMaxCatalogBytes = 256 * 1024;
+    constexpr std::size_t kMaxEntries = 512;
+    if(f.size() < 0 || f.size() > kMaxCatalogBytes)
+        return false;
+
     std::vector<CatalogEntry> out;
     QTextStream in(&f);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     in.setCodec("UTF-8");
 #endif
-    while(!in.atEnd())
+    while(!in.atEnd() && out.size() < kMaxEntries)
     {
         QString line = in.readLine().trimmed();
         if(line.isEmpty() || line.startsWith(QLatin1Char('#')))
@@ -94,7 +98,9 @@ bool GameWrapperSessionMonitor::loadCatalogFile(const QString& path)
         CatalogEntry e;
         e.exe_lower = parts[0].toLower();
         e.vendor = parseVendor(parts[1]);
-        if(e.exe_lower.isEmpty() || e.vendor == Vendor::None)
+        if(e.exe_lower.isEmpty() || e.exe_lower.size() > 128 || e.vendor == Vendor::None)
+            continue;
+        if(e.exe_lower.contains(QLatin1Char('/')) || e.exe_lower.contains(QLatin1Char('\\')))
             continue;
         out.push_back(e);
     }
@@ -102,7 +108,6 @@ bool GameWrapperSessionMonitor::loadCatalogFile(const QString& path)
     if(out.empty())
         return false;
     catalog_ = std::move(out);
-    catalog_origin_ = path;
     return true;
 }
 
@@ -111,8 +116,22 @@ bool GameWrapperSessionMonitor::loadCatalogResource()
     return loadCatalogFile(QStringLiteral(":/game_wrappers/gw_session_catalog.txt"));
 }
 
-void GameWrapperSessionMonitor::loadCatalogFallback()
+void GameWrapperSessionMonitor::loadCatalog()
 {
+    catalog_.clear();
+
+    const QString local_appdata = QDir::fromNativeSeparators(
+        QString::fromLocal8Bit(qgetenv("LOCALAPPDATA")));
+    if(!local_appdata.isEmpty())
+    {
+        const QString override_path =
+            local_appdata + QStringLiteral("/OpenRGB/game_wrappers/gw_session_catalog.txt");
+        if(loadCatalogFile(override_path))
+            return;
+    }
+    if(loadCatalogResource())
+        return;
+
     const struct
     {
         const char* exe;
@@ -126,34 +145,8 @@ void GameWrapperSessionMonitor::loadCatalogFallback()
         {"obduction-win64-shipping.exe", Vendor::Chroma},
         {"cat_quest_ii.exe", Vendor::Chroma},
     };
-    catalog_.clear();
-    for(const auto& f : kFallback)
-        catalog_.push_back({QString::fromLatin1(f.exe), f.v});
-    catalog_origin_ = QStringLiteral("(builtin)");
-}
-
-void GameWrapperSessionMonitor::loadCatalog()
-{
-    catalog_.clear();
-    catalog_origin_.clear();
-
-    const QString local =
-        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-        QStringLiteral("/OpenRGB/game_wrappers/gw_session_catalog.txt");
-    /* Windows: GenericDataLocation is AppData\Local — matches session_watch LOCALAPPDATA. */
-    const QString local_appdata = QDir::fromNativeSeparators(
-        QString::fromLocal8Bit(qgetenv("LOCALAPPDATA")));
-    const QString local2 = local_appdata.isEmpty()
-                               ? QString()
-                               : local_appdata + QStringLiteral("/OpenRGB/game_wrappers/gw_session_catalog.txt");
-
-    if(!local2.isEmpty() && loadCatalogFile(local2))
-        return;
-    if(loadCatalogFile(local))
-        return;
-    if(loadCatalogResource())
-        return;
-    loadCatalogFallback();
+    for(std::size_t i = 0; i < sizeof(kFallback) / sizeof(kFallback[0]); ++i)
+        catalog_.push_back({QString::fromLatin1(kFallback[i].exe), kFallback[i].v});
 }
 
 GameWrapperSessionMonitor::ActiveSession GameWrapperSessionMonitor::pickSession() const
@@ -225,12 +218,11 @@ void GameWrapperSessionMonitor::killAmbxSoftCapture()
 #endif
 }
 
-void GameWrapperSessionMonitor::endSession(const ActiveSession& was, const char* /*reason*/)
+void GameWrapperSessionMonitor::endSession(const ActiveSession& was)
 {
     if(was.vendor == Vendor::Ambx)
         killAmbxSoftCapture();
 
-    /* Bare exe basename — ClearSnapshot matches vendor-prefixed GW01 sources. */
     const QByteArray exe = was.exe_lower.toUtf8();
     GameLightingBridge::ClearSnapshot(exe.isEmpty() ? nullptr : exe.constData());
 }
@@ -241,17 +233,14 @@ void GameWrapperSessionMonitor::poll()
     if(want.valid())
     {
         if(active_.valid() && active_.exe_lower != want.exe_lower)
-        {
-            /* Catalog priority flipped to another title — clear the previous owner. */
-            endSession(active_, "switch");
-        }
+            endSession(active_);
         active_ = want;
         return;
     }
 
     if(active_.valid())
     {
-        endSession(active_, "exit");
+        endSession(active_);
         active_ = ActiveSession{};
     }
 }

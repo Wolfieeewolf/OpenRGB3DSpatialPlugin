@@ -7,6 +7,13 @@
 //   S <set>            letter / scene set became active ("A".."Z", "Title", "Menu", "nav")
 //   E <event> <value>  one-shot sound event, value 0..1
 //   R <event> <value>  rolling (sustained) sound, resent every >=100 ms while it lasts
+//   P <phase> <frames> a letter's animation phase began (frames at 60 fps)
+//   G <Part> / U <Part> a part was grabbed / let go;  T  a press;  D <speed>  drag speed
+//   C <rrggbb>         colour of the object the next event is about (e.g. the plucked flower)
+//
+// No screen capture: every light is an authored effect over a dim per-scene bed. Scenes hand
+// over cleanly (old effects fade out, fan and rumble stop), and everything goes dark and still
+// while the game is not the foreground window or not connected.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -252,7 +259,13 @@ Rgb Vivid(Rgb c, float sat, float level)
    Text file, reloaded when it changes. Blocks start with:
      on   <pattern>     one-shot events  (E lines)
      roll <pattern>     sustained events (R lines, resent while they last)
+     feel on|roll <pattern>   the same, but a separate pass for fan and rumble: an event runs
+                        the first matching light block AND the first matching feel block
    Pattern: * matches any text; the first matching block wins.
+   Besides sound events and phases the mod reports what the player does:
+     grab.<Part> / release.<Part>   a part of the letter is grabbed / let go (on)
+     tap                             any press (on)
+     drag.<Part> | drag.free         dragging, v = speed (roll); Part = what is held
    Steps inside a block (key=value, any order; numbers may be "a+bv" where v = event value):
      flash   cells= colour= dur= level= attack=
      ripple  from=  colour= dur= speed= width= level=
@@ -322,13 +335,18 @@ struct Step
 struct Rule
 {
     bool rolling = false;
+    bool feel = false; /* fan/rumble pass */
     std::string pattern;
+    std::string scene;          /* only in this set ("" = any), from a "scene X" line */
+    float vmin = -1, vmax = 2;  /* only when the event value is in range */
+    float gap = 0;              /* at most once per gap seconds (a gapped event is swallowed) */
+    double last = -1e9;
     std::vector<Step> steps;
 };
 
 std::vector<Rule> g_rules;
 std::string g_fx_path;
-FILETIME g_fx_time{};
+std::vector<std::string> g_fx_files; /* every file read, for reloading */
 
 bool Glob(const char* p, const char* s)
 {
@@ -339,29 +357,39 @@ bool Glob(const char* p, const char* s)
     return *s && (*p == *s) && Glob(p + 1, s + 1);
 }
 
-void LoadFx(bool quiet)
+/* Reads one fx file into `rules`; "include <file>" pulls in another (relative to this one). */
+bool ParseFxFile(const std::string& path, std::vector<Rule>& rules, int depth)
 {
-    WIN32_FILE_ATTRIBUTE_DATA fa{};
-    if(!GetFileAttributesExA(g_fx_path.c_str(), GetFileExInfoStandard, &fa))
-    {
-        if(!quiet)
-            std::printf("fx: %s not found\n", g_fx_path.c_str());
-        return;
-    }
-    if(CompareFileTime(&fa.ftLastWriteTime, &g_fx_time) == 0)
-        return;
-    g_fx_time = fa.ftLastWriteTime;
-    FILE* f = std::fopen(g_fx_path.c_str(), "rb");
+    FILE* f = std::fopen(path.c_str(), "rb");
     if(!f)
-        return;
-    std::vector<Rule> rules;
-    char line[1024];
+        return false;
+    g_fx_files.push_back(path);
+    std::string scene;
+    const std::string dir = path.substr(0, path.find_last_of("\\/") + 1);
+    char line[8192];
     while(std::fgets(line, sizeof(line), f))
     {
         std::string s = line;
         size_t hash = s.find('#');
-        if(hash != std::string::npos && !(hash > 0 && s[hash - 1] == '='))
-            s = s.substr(0, hash);
+        while(hash != std::string::npos && hash > 0 && s[hash - 1] == '=') /* colour=#rrggbb */
+            hash = s.find('#', hash + 1);
+        if(hash != std::string::npos)
+        {
+            /* a '#' right after ',' or '=' starts a colour, not a comment */
+            size_t h = 0;
+            hash = std::string::npos;
+            while((h = s.find('#', h)) != std::string::npos)
+            {
+                if(h == 0 || (s[h - 1] != '=' && s[h - 1] != ',' && s[h - 1] != '~'))
+                {
+                    hash = h;
+                    break;
+                }
+                ++h;
+            }
+            if(hash != std::string::npos)
+                s = s.substr(0, hash);
+        }
         std::vector<std::string> tok;
         size_t p = 0;
         while(p < s.size())
@@ -377,11 +405,45 @@ void LoadFx(bool quiet)
         }
         if(tok.empty())
             continue;
+        if(tok[0] == "include" && tok.size() >= 2 && depth < 4)
+        {
+            std::string inc = tok[1];
+            if(!(inc.size() > 1 && (inc[1] == ':' || inc[0] == '\\' || inc[0] == '/')))
+                inc = dir + inc;
+            if(!ParseFxFile(inc, rules, depth + 1))
+                std::printf("fx: include %s not found\n", inc.c_str());
+            continue;
+        }
+        if(tok[0] == "scene" && tok.size() >= 2)
+        {
+            scene = tok[1] == "*" ? "" : tok[1];
+            continue;
+        }
+        bool feel = tok[0] == "feel" && tok.size() >= 3;
+        if(feel)
+            tok.erase(tok.begin());
         if((tok[0] == "on" || tok[0] == "roll") && tok.size() >= 2)
         {
             Rule r;
             r.rolling = tok[0] == "roll";
+            r.feel = feel;
             r.pattern = tok[1];
+            r.scene = scene;
+            r.gap = feel ? 0.2f : 0.f;
+            for(size_t k = 2; k < tok.size(); ++k)
+            {
+                size_t eq = tok[k].find('=');
+                if(eq == std::string::npos)
+                    continue;
+                std::string key = tok[k].substr(0, eq);
+                float val = (float)std::atof(tok[k].c_str() + eq + 1);
+                if(key == "min")
+                    r.vmin = val;
+                else if(key == "max")
+                    r.vmax = val;
+                else if(key == "gap")
+                    r.gap = val;
+            }
             rules.push_back(r);
             continue;
         }
@@ -398,9 +460,65 @@ void LoadFx(bool quiet)
         rules.back().steps.push_back(st);
     }
     std::fclose(f);
-    g_rules.swap(rules);
-    std::printf("fx: loaded %zu rules from %s\n", g_rules.size(), g_fx_path.c_str());
+    return true;
 }
+
+/* Reload when the main file or any file it includes changes. */
+std::vector<std::string> g_fx_watch;
+std::vector<FILETIME> g_fx_watch_time;
+
+void LoadFx(bool quiet)
+{
+    std::vector<std::string> watch = g_fx_files.empty() ? std::vector<std::string>{g_fx_path} : g_fx_files;
+    std::vector<FILETIME> times;
+    for(const std::string& w : watch)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA fa{};
+        GetFileAttributesExA(w.c_str(), GetFileExInfoStandard, &fa);
+        times.push_back(fa.ftLastWriteTime);
+    }
+    bool changed = watch != g_fx_watch;
+    for(size_t i = 0; !changed && i < times.size(); ++i)
+        changed = CompareFileTime(&times[i], &g_fx_watch_time[i]) != 0;
+    if(!changed)
+        return;
+    std::vector<Rule> rules;
+    g_fx_files.clear();
+    if(!ParseFxFile(g_fx_path, rules, 0))
+    {
+        if(!quiet)
+            std::printf("fx: %s not found\n", g_fx_path.c_str());
+        return;
+    }
+    /* remember what was read (with fresh times) so includes added later are watched too */
+    g_fx_watch = g_fx_files;
+    g_fx_watch_time.clear();
+    for(const std::string& w : g_fx_watch)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA fa{};
+        GetFileAttributesExA(w.c_str(), GetFileExInfoStandard, &fa);
+        g_fx_watch_time.push_back(fa.ftLastWriteTime);
+    }
+    g_rules.swap(rules);
+    std::printf("fx: loaded %zu rules from %zu files\n", g_rules.size(), g_fx_files.size());
+}
+
+/* ---- The amBX cube ---------------------------------------------------------------------
+   27 lights: 3 heights (top, middle, bottom) x 9 compass spots.
+   Cell index = height * 9 + spot; spot 0..8 = NW N NE / W C E / SW S SE.
+   x -1 left .. +1 right, y -1 front (N, the screen) .. +1 back (S), z +1 top .. -1 bottom. */
+
+constexpr int kCells = 27;
+constexpr amBX_u32 kHeightBit[3] = {2, 4, 8}; /* amBX top, middle, bottom */
+constexpr float kSpotX[9] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+constexpr float kSpotY[9] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
+
+inline float CellX(int i) { return kSpotX[i % 9]; }
+inline float CellY(int i) { return kSpotY[i % 9]; }
+inline float CellZ(int i) { return 1.f - (float)(i / 9); }
+
+using Mask = std::uint32_t; /* 27 bits */
+constexpr Mask kAll = (1u << kCells) - 1;
 
 /* ---- Effect state ----------------------------------------------------------------- */
 
@@ -411,59 +529,172 @@ double Now()
     return std::chrono::duration<double>(Clock::now() - t0).count();
 }
 
-/* Cell positions on the 3x3 plan: x -1..1 (left..right), y -1..1 (top..bottom). */
-constexpr float kCellX[9] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
-constexpr float kCellY[9] = {-1, -1, -1, 0, 0, 0, 1, 1, 1};
-
 enum class AnimKind
 {
     Flash,
     Ripple,
     Sweep,
     Sparkle,
-    Orbit
+    Orbit,
+    Chase,
+    Strobe,
+    Spin,  /* coloured blades turning around the centre (pinwheel) */
+    Cycle  /* the cells step through a list of colours */
 };
+
+constexpr int kMaxCols = 12;
 
 struct Anim
 {
     AnimKind kind = AnimKind::Flash;
-    Rgb col;
-    unsigned mask = 0x1FF; /* cells */
+    Rgb col, col2;
+    bool two_colour = false;
+    Rgb cols[kMaxCols];
+    int ncols = 0;
+    Mask mask = kAll;
     double t0 = 0, dur = 0.4, attack = 0.03;
     float level = 1;
-    float ox = 0, oy = 0, speed = 3, width = 0.6f; /* ripple */
-    float dx = 1, dy = 0;                          /* sweep direction; (0,0)=out */
+    float ox = 0, oy = 0, oz = 0, speed = 3; /* ripple origin */
+    float dx = 1, dy = 0, dz = 0;            /* sweep / chase axis; (0,0,0) = out */
     bool inward = false;
-    float turns = 1;   /* orbit: laps over dur */
-    float tail = 0.35f; /* orbit: tail length in laps */
-    int sparkle_cells[9]{};
+    float width = 0.5f;
+    float turns = 1, tail = 0.35f;
+    int layer = -1;                          /* orbit / spin height, -1 = all */
+    float rate = 8;
+    float blend = 0.3f;                      /* spin / cycle: soft edge between colours */
+    int ease = 0;                            /* spin: 0 none, 1 spin up, 2 spin down, 3 both */
+    int sparkle_cells[16]{};
     int sparkle_n = 0;
+    std::string key; /* rolling sounds extend the animation with the same key */
+    double kill_t = -1; /* scene handover: fading out since this time */
+};
+
+struct Curve
+{
+    double t0 = 0, step = 0.05;
+    std::vector<float> v;
+    float level = 1;
+    std::string wave;
+    float speed = 1;
+    float At(double t) const
+    {
+        double x = (t - t0) / step;
+        if(x < 0 || v.empty() || x >= (double)v.size())
+            return 0;
+        size_t i = (size_t)x;
+        float f = (float)(x - (double)i);
+        float a = v[i], b = i + 1 < v.size() ? v[i + 1] : 0.f;
+        return (a + (b - a) * f) * level;
+    }
+    bool Done(double t) const { return t - t0 > step * (double)v.size(); }
 };
 
 std::mutex g_mx;
 Palette g_pal;
 std::string g_set;
 std::vector<Anim> g_anims;
+std::vector<Curve> g_fan_curves, g_rumble_curves;
+/* Fan: one-shot gusts (attack, hold, release) plus a short hold while a drag lasts. */
+struct Gust
+{
+    double t0;
+    float level;
+    double attack, hold, release;
+    float At(double t) const
+    {
+        double a = t - t0;
+        if(a < 0)
+            return 0;
+        if(a < attack)
+            return level * (float)(a / attack);
+        a -= attack;
+        if(a < hold)
+            return level;
+        a -= hold;
+        if(a < release)
+        {
+            float k = 1.f - (float)(a / release);
+            return level * k * k;
+        }
+        return 0;
+    }
+    bool Done(double t) const { return t - t0 > attack + hold + release; }
+};
+std::vector<Gust> g_gusts;
 float g_fan_hold = 0;
 double g_fan_hold_until = 0;
-float g_gust = 0;
-double g_gust_until = 0;
+/* Rumble: one-shot hits (a wave for a short time) */
 std::string g_rumble_wave;
 float g_rumble_int = 0, g_rumble_speed = 1;
 double g_rumble_until = 0;
+/* fatigue: seconds of recent fan / rumble use, so busy moments don't drone on */
+float g_fan_duty = 0, g_rumble_duty = 0;
 Rgb g_tint;
 float g_tint_level = 0;
 double g_tint_until = 0;
-struct Scene
+/* the colour of the object the next event is about (C line) */
+Rgb g_obj;
+double g_obj_until = 0;
+
+/* Bed: a dim, steady colour per height for the current scene, crossfaded on change. */
+struct Bed
 {
-    bool on = false;
-    Rgb row[3];
-    float level = 0.6f;
-    float drift = 1;
+    Rgb from[3], to[3];
+    float lfrom = 0, lto = 0;
     double t0 = 0, fade = 1;
-    Rgb prev[3]; /* rows being faded out */
+    float K(double t) const
+    {
+        float x = (float)std::clamp((t - t0) / std::max(fade, 0.01), 0.0, 1.0);
+        return x * x * (3.f - 2.f * x);
+    }
+    void Get(double t, Rgb* out, float* lvl) const
+    {
+        float k = K(t);
+        for(int h = 0; h < 3; ++h)
+            out[h] = Mix(from[h], to[h], k);
+        *lvl = lfrom + (lto - lfrom) * k;
+    }
+    void Set(double t, const Rgb* cols, float level, float f)
+    {
+        Rgb cur[3];
+        float l;
+        Get(t, cur, &l);
+        for(int h = 0; h < 3; ++h)
+        {
+            /* fade through the new colour at the old brightness, not through grey */
+            from[h] = l > 0.001f ? cur[h] : cols[h];
+            to[h] = cols[h];
+        }
+        lfrom = l;
+        lto = level;
+        t0 = t;
+        fade = f;
+    }
 };
-Scene g_scene;
+Bed g_bed;
+int g_accent_ix = 0;
+int g_step_ix = 0;
+unsigned g_rand = 12345;
+std::map<std::string, double> g_roll_seen;
+
+/* A wheel that keeps turning while a rolling sound lasts (the pinwheel): its speed eases
+   toward the sound's loudness, so it spins up, coasts and slows down like the real thing. */
+struct Spinner
+{
+    Rgb cols[12];
+    int ncols = 0;
+    float blend = 0.3f;
+    double angle = 0;     /* turns */
+    float rate = 0;       /* turns per second now */
+    float target = 0;     /* turns per second wanted */
+    float inertia = 0.5f; /* seconds to reach the target */
+    float level = 0;      /* fades in and out */
+    float max_level = 1;
+    int layer = -1;
+    float dir = 1;
+    double until = 0;
+};
+Spinner g_spinner;
 
 struct Pending
 {
@@ -472,13 +703,10 @@ struct Pending
     std::string ev;
     float v;
     bool rolling;
+    float phase_len;
+    double made;
 };
 std::vector<Pending> g_pending;
-
-int g_accent_ix = 0;
-int g_step_ix = 0;
-unsigned g_rand = 12345;
-std::map<std::string, double> g_roll_seen; /* rolling event → last time seen */
 
 unsigned Rand()
 {
@@ -493,10 +721,8 @@ Rgb NextAccent()
     return g_pal.accents[(g_accent_ix++) % g_pal.accents.size()];
 }
 
-/* First word of the event that names a palette colour of the current set, if any. */
 bool SelfColour(const std::string& ev, Rgb* out)
 {
-    /* whole event name first ("sky.dawn"), then each word */
     for(std::string pre = ev; !pre.empty();)
     {
         auto it = g_pal.named.find(pre);
@@ -540,11 +766,31 @@ Rgb ResolveColour(const std::string& spec_in, const std::string& ev)
     }
     for(int pass = 0; pass < 2; ++pass)
     {
-        const std::string& s = pass == 0 ? spec : fallback;
+        std::string s = pass == 0 ? spec : fallback;
+        if(s.find('|') != std::string::npos) /* a|b|c: one of them at random */
+        {
+            std::vector<std::string> opts;
+            size_t p = 0, q;
+            while((q = s.find('|', p)) != std::string::npos)
+            {
+                opts.push_back(s.substr(p, q - p));
+                p = q + 1;
+            }
+            opts.push_back(s.substr(p));
+            s = opts[Rand() % opts.size()];
+        }
         if(s == "white")
             return {1, 1, 1};
+        if(s == "black" || s == "off")
+            return {0, 0, 0};
         if(s == "accent")
             return Vivid(NextAccent(), 1.3f, 1.f);
+        if(s == "obj")
+        {
+            if(Now() < g_obj_until)
+                return Vivid(g_obj, 1.3f, 1.f);
+            continue;
+        }
         if(s == "self")
         {
             Rgb c;
@@ -561,64 +807,157 @@ Rgb ResolveColour(const std::string& spec_in, const std::string& ev)
     return Vivid(NextAccent(), 1.3f, 1.f);
 }
 
-unsigned ResolveCells(const std::string& spec)
+/* Cells: comma = union, "+" = intersection.  Words:
+   all | top middle bottom (heights) | front centre back (rows) | left mid right (columns)
+   ring (all but the centre column) | core (centre column) | nw n ne w c e sw s se (spots)
+   rand | step (alternating back feet, bottom) */
+Mask WordMask(const std::string& w)
 {
-    if(spec.empty() || spec == "all")
-        return 0x1FF;
-    static const std::map<std::string, unsigned> names = {
-        {"nw", 1u << 0}, {"n", 1u << 1}, {"ne", 1u << 2}, {"w", 1u << 3}, {"c", 1u << 4},
-        {"centre", 1u << 4}, {"center", 1u << 4}, {"e", 1u << 5}, {"sw", 1u << 6}, {"s", 1u << 7},
-        {"se", 1u << 8}, {"top", 0x7}, {"mid", 0x38}, {"bottom", 0x1C0}, {"left", 0x49},
-        {"right", 0x124}, {"ring", 0x1EF}};
-    unsigned m = 0;
+    auto spot = [](int s) {
+        Mask m = 0;
+        for(int h = 0; h < 3; ++h)
+            m |= 1u << (h * 9 + s);
+        return m;
+    };
+    auto by = [](auto pred) {
+        Mask m = 0;
+        for(int i = 0; i < kCells; ++i)
+            if(pred(i))
+                m |= 1u << i;
+        return m;
+    };
+    if(w == "all" || w.empty())
+        return kAll;
+    if(w == "top")
+        return by([](int i) { return i / 9 == 0; });
+    if(w == "middle")
+        return by([](int i) { return i / 9 == 1; });
+    if(w == "bottom")
+        return by([](int i) { return i / 9 == 2; });
+    if(w == "front")
+        return by([](int i) { return CellY(i) < 0; });
+    if(w == "centre" || w == "center")
+        return by([](int i) { return CellY(i) == 0; });
+    if(w == "back")
+        return by([](int i) { return CellY(i) > 0; });
+    if(w == "left")
+        return by([](int i) { return CellX(i) < 0; });
+    if(w == "mid")
+        return by([](int i) { return CellX(i) == 0; });
+    if(w == "right")
+        return by([](int i) { return CellX(i) > 0; });
+    if(w == "ring")
+        return by([](int i) { return i % 9 != 4; });
+    if(w == "core")
+        return spot(4);
+    if(w == "rand")
+        return 1u << (Rand() % kCells);
+    if(w == "step")
+        return (g_step_ix++ % 2) ? (1u << (18 + 6)) | (1u << (18 + 3)) : (1u << (18 + 8)) | (1u << (18 + 5));
+    static const char* spots[9] = {"nw", "n", "ne", "w", "c", "e", "sw", "s", "se"};
+    for(int s = 0; s < 9; ++s)
+        if(w == spots[s])
+            return spot(s);
+    return 0;
+}
+
+Mask ResolveCells(const std::string& spec)
+{
+    if(spec.empty())
+        return kAll;
+    Mask m = 0;
     size_t p = 0;
     while(p <= spec.size())
     {
         size_t q = spec.find(',', p);
-        std::string w = spec.substr(p, q == std::string::npos ? std::string::npos : q - p);
-        if(w == "rand")
-            m |= 1u << (Rand() % 9);
-        else if(w == "step")
-            m |= (g_step_ix++ % 2) ? (1u << 6) : (1u << 8);
-        else
+        std::string term = spec.substr(p, q == std::string::npos ? std::string::npos : q - p);
+        Mask t = kAll;
+        size_t a = 0;
+        while(a <= term.size())
         {
-            auto it = names.find(w);
-            if(it != names.end())
-                m |= it->second;
+            size_t b = term.find('+', a);
+            t &= WordMask(term.substr(a, b == std::string::npos ? std::string::npos : b - a));
+            if(b == std::string::npos)
+                break;
+            a = b + 1;
         }
+        m |= t;
         if(q == std::string::npos)
             break;
         p = q + 1;
     }
-    return m ? m : 0x1FF;
+    return m ? m : kAll;
 }
 
-void CellCentre(const std::string& spec, float* x, float* y)
+void MaskCentre(Mask m, float* x, float* y, float* z)
 {
-    unsigned m = ResolveCells(spec.empty() ? "c" : spec);
-    float sx = 0, sy = 0;
+    float sx = 0, sy = 0, sz = 0;
     int n = 0;
-    for(int i = 0; i < 9; ++i)
+    for(int i = 0; i < kCells; ++i)
         if(m & (1u << i))
         {
-            sx += kCellX[i];
-            sy += kCellY[i];
+            sx += CellX(i);
+            sy += CellY(i);
+            sz += CellZ(i);
             ++n;
         }
     *x = n ? sx / n : 0;
     *y = n ? sy / n : 0;
+    *z = n ? sz / n : 0;
+}
+
+std::vector<float> ParseCurve(const std::string& s)
+{
+    std::vector<float> v;
+    size_t p = 0;
+    while(p < s.size())
+    {
+        size_t q = s.find(',', p);
+        v.push_back(Clamp01((float)std::atof(s.substr(p, q == std::string::npos ? std::string::npos : q - p).c_str())));
+        if(q == std::string::npos)
+            break;
+        p = q + 1;
+    }
+    return v;
+}
+
+/* "colours=#ff0000,#00ff00,grass" -> up to kMaxCols colours */
+int ParseColours(const std::string& s, const std::string& ev, Rgb* out)
+{
+    int n = 0;
+    size_t p = 0;
+    while(p < s.size() && n < kMaxCols)
+    {
+        size_t q = s.find(',', p);
+        std::string c = s.substr(p, q == std::string::npos ? std::string::npos : q - p);
+        if(!c.empty())
+            out[n++] = ResolveColour(c, ev);
+        if(q == std::string::npos)
+            break;
+        p = q + 1;
+    }
+    return n;
 }
 
 void PushAnim(const Anim& a)
 {
+    /* a rolling sound keeps its animation going instead of restarting it */
+    if(!a.key.empty())
+        for(Anim& o : g_anims)
+            if(o.key == a.key && a.t0 - o.t0 < o.dur)
+            {
+                o.dur = (a.t0 - o.t0) + a.dur;
+                o.level = a.level;
+                return;
+            }
     g_anims.push_back(a);
-    if(g_anims.size() > 48)
+    if(g_anims.size() > 96)
         g_anims.erase(g_anims.begin());
 }
 
-void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling);
+void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling, const void* id = nullptr);
 
-/* at= delays a step, repeat=/every= repeats it (strobes, heartbeats, footsteps). */
+/* at= delays a step, repeat=/every= repeats it. */
 void RunStep(const Step& st, const std::string& ev, float v, bool rolling)
 {
     const double t = Now();
@@ -629,43 +968,63 @@ void RunStep(const Step& st, const std::string& ev, float v, bool rolling)
     {
         double when = t + at + k * every;
         if(when <= t + 1e-4)
-            RunStepNow(st, ev, v, rolling);
+            RunStepNow(st, ev, v, rolling, &st);
         else
-            g_pending.push_back({when, st, ev, v, rolling});
+            g_pending.push_back({when, st, ev, v, rolling, g_phase_len, t});
     }
-    if(g_pending.size() > 256)
-        g_pending.erase(g_pending.begin(), g_pending.begin() + (g_pending.size() - 256));
+    if(g_pending.size() > 512)
+        g_pending.erase(g_pending.begin(), g_pending.begin() + (g_pending.size() - 512));
 }
 
-void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling)
+void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling, const void* id)
 {
     const double t = Now();
-    if(st.kind == "fan")
+    if(st.kind == "fan" || st.kind == "rumble")
     {
+        const bool fan = st.kind == "fan";
         float lvl = Clamp01(st.N("level", 0.5f).Eval(v));
-        double dur = st.N("dur", rolling ? 0.35f : 0.6f).Eval(v);
-        if(rolling)
+        std::string curve = st.Get("curve");
+        if(!curve.empty())
         {
-            g_fan_hold = std::max(g_fan_hold, lvl);
-            g_fan_hold_until = std::max(g_fan_hold_until, t + dur);
+            Curve c;
+            c.t0 = t;
+            c.step = std::max(0.01f, st.N("step", 0.05f).Eval(v));
+            c.v = ParseCurve(curve);
+            c.level = lvl;
+            c.wave = st.Get("wave", "amBX_thud");
+            c.speed = std::clamp(st.N("speed", 1.f).Eval(v), 0.1f, 10.f);
+            (fan ? g_fan_curves : g_rumble_curves).push_back(c);
+            return;
         }
-        else
+        if(fan)
         {
-            g_gust = std::max(g_gust, lvl);
-            g_gust_until = std::max(g_gust_until, t + dur);
+            if(rolling) /* only while the event keeps coming (a drag): stops ~0.3 s after */
+            {
+                g_fan_hold = std::max(g_fan_hold, lvl);
+                g_fan_hold_until = std::max(g_fan_hold_until, t + std::min(0.5f, st.N("dur", 0.3f).Eval(v)));
+            }
+            else
+            {
+                Gust gu;
+                gu.t0 = t;
+                gu.level = lvl;
+                gu.attack = std::clamp(st.N("attack", 0.12f).Eval(v), 0.02f, 1.f);
+                gu.hold = std::clamp(st.N("dur", 0.4f).Eval(v), 0.f, 2.f);
+                gu.release = std::clamp(st.N("release", 0.5f).Eval(v), 0.1f, 1.5f);
+                g_gusts.push_back(gu);
+                if(g_gusts.size() > 16)
+                    g_gusts.erase(g_gusts.begin());
+            }
+            return;
         }
-        return;
-    }
-    if(st.kind == "rumble")
-    {
-        float lvl = Clamp01(st.N("level", 0.5f).Eval(v));
+        const double dur = std::min(rolling ? 0.4f : 1.5f, st.N("dur", rolling ? 0.25f : 0.3f).Eval(v));
         if(lvl >= g_rumble_int || t > g_rumble_until)
         {
             g_rumble_wave = st.Get("wave", "amBX_thud");
             g_rumble_int = lvl;
             g_rumble_speed = std::clamp(st.N("speed", 1.f).Eval(v), 0.1f, 10.f);
         }
-        g_rumble_until = std::max(g_rumble_until, t + st.N("dur", 0.3f).Eval(v));
+        g_rumble_until = std::max(g_rumble_until, t + dur);
         return;
     }
     if(st.kind == "ambient")
@@ -675,58 +1034,109 @@ void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling)
         g_tint_until = t + st.N("hold", rolling ? 0.6f : 2.f).Eval(v);
         return;
     }
-
-    if(st.kind == "scene")
+    if(st.kind == "bed") /* bed top= mid= bottom= (or colour= for all) level= fade= */
     {
-        /* persistent mood layer: top / mid / bottom rows; "off" returns to the letter palette */
-        for(int r = 0; r < 3; ++r)
-            g_scene.prev[r] = g_scene.on ? g_scene.row[r] : Rgb{};
-        if(st.Get("colour", st.Get("color").c_str()) == "off")
-        {
-            g_scene.on = false;
-            return;
-        }
+        std::string all = st.Get("colour", st.Get("color", "").c_str());
         const char* keys[3] = {"top", "mid", "bottom"};
-        std::string all = st.Get("colour", st.Get("color").c_str());
-        for(int r = 0; r < 3; ++r)
+        Rgb cols[3];
+        for(int h = 0; h < 3; ++h)
         {
-            std::string spec = st.Get(keys[r], all.c_str());
-            g_scene.row[r] = ResolveColour(spec.empty() ? "self" : spec, ev);
+            std::string c = st.Get(keys[h], all.c_str());
+            cols[h] = c.empty() ? Rgb{} : ResolveColour(c, ev);
         }
-        g_scene.level = Clamp01(st.N("level", 0.6f).Eval(v));
-        g_scene.drift = st.N("drift", 1.f).Eval(v);
-        g_scene.fade = std::max(0.05f, st.N("fade", 1.f).Eval(v));
-        g_scene.t0 = t;
-        g_scene.on = true;
+        g_bed.Set(t, cols, Clamp01(st.N("level", 0.16f).Eval(v)), std::max(0.05f, st.N("fade", 1.f).Eval(v)));
+        return;
+    }
+    if(st.kind == "screen") /* old files: ignored (no screen capture any more) */
+        return;
+    if(st.kind == "spinner")
+    {
+        Spinner& sp = g_spinner;
+        if(t > sp.until && sp.level <= 0.01f)
+            sp.angle = 0;
+        Rgb cols[kMaxCols];
+        int n = ParseColours(st.Get("colours"), ev, cols);
+        if(n > 0)
+        {
+            std::copy(cols, cols + n, sp.cols);
+            sp.ncols = n;
+        }
+        sp.target = st.N("rps", 1.f).Eval(v);
+        sp.inertia = std::max(0.05f, st.N("inertia", 0.5f).Eval(v));
+        sp.max_level = Clamp01(st.N("level", 1.f).Eval(v));
+        sp.blend = std::clamp(st.N("blend", 0.3f).Eval(v), 0.f, 1.f);
+        std::string layer = st.Get("layer", "all");
+        sp.layer = layer == "top" ? 0 : layer == "middle" ? 1 : layer == "bottom" ? 2 : -1;
+        sp.dir = st.Get("dir", "cw") == "ccw" ? -1.f : 1.f;
+        sp.until = t + st.N("hold", 0.4f).Eval(v);
+        return;
+    }
+    if(st.kind == "clear") /* drop running light effects (e.g. when a scene ends) */
+    {
+        g_spinner.until = 0;
+        g_anims.clear();
         return;
     }
 
     Anim a;
     a.t0 = t;
+    if(rolling && id && st.kind != "sparkle" && st.kind != "flash")
+    {
+        char k[32];
+        std::snprintf(k, sizeof(k), "%p", id);
+        a.key = ev + k;
+    }
     a.col = ResolveColour(st.Get("colour", st.Get("color").c_str()), ev);
+    if(!st.Get("colour2").empty())
+    {
+        a.col2 = ResolveColour(st.Get("colour2"), ev);
+        a.two_colour = true;
+    }
+    a.ncols = ParseColours(st.Get("colours"), ev, a.cols);
     a.level = Clamp01(st.N("level", 1.f).Eval(v));
     a.dur = std::max(0.05f, st.N("dur", 0.5f).Eval(v));
     a.attack = std::max(0.f, st.N("attack", 0.03f).Eval(v));
+    a.mask = ResolveCells(st.Get("cells"));
+    a.blend = std::clamp(st.N("blend", 0.3f).Eval(v), 0.f, 1.f);
+    std::string layer = st.Get("layer", "all");
+    a.layer = layer == "top" ? 0 : layer == "middle" ? 1 : layer == "bottom" ? 2 : -1;
+    auto axis = [&](const std::string& d) {
+        a.dx = d == "lr" ? 1.f : d == "rl" ? -1.f : 0.f;
+        a.dy = d == "away" ? 1.f : d == "toward" ? -1.f : 0.f; /* front (screen) -> back */
+        a.dz = d == "up" ? 1.f : d == "down" ? -1.f : 0.f;
+        a.inward = d == "in";
+    };
     if(st.kind == "flash")
-    {
         a.kind = AnimKind::Flash;
-        a.mask = ResolveCells(st.Get("cells"));
-    }
     else if(st.kind == "ripple")
     {
         a.kind = AnimKind::Ripple;
-        CellCentre(st.Get("from"), &a.ox, &a.oy);
+        MaskCentre(ResolveCells(st.Get("from", "core+middle")), &a.ox, &a.oy, &a.oz);
         a.speed = st.N("speed", 4.f).Eval(v);
-        a.width = st.N("width", 0.7f).Eval(v);
     }
     else if(st.kind == "sweep")
     {
         a.kind = AnimKind::Sweep;
-        std::string d = st.Get("dir", "lr");
-        a.dx = d == "lr" ? 1.f : d == "rl" ? -1.f : 0.f;
-        a.dy = d == "down" ? 1.f : d == "up" ? -1.f : 0.f;
-        a.inward = d == "in";
-        a.width = st.N("width", 0.8f).Eval(v);
+        axis(st.Get("dir", "lr"));
+        a.width = std::clamp(st.N("width", 0.45f).Eval(v), 0.1f, 1.f);
+    }
+    else if(st.kind == "chase")
+    {
+        a.kind = AnimKind::Chase;
+        axis(st.Get("dir", "up"));
+        a.rate = st.N("rate", 1.5f).Eval(v);
+        a.width = std::clamp(st.N("width", 0.35f).Eval(v), 0.1f, 1.f);
+    }
+    else if(st.kind == "sparkle")
+    {
+        a.kind = AnimKind::Sparkle;
+        a.sparkle_n = std::clamp((int)st.N("count", 4.f).Eval(v), 1, 16);
+        std::vector<int> pool;
+        for(int i = 0; i < kCells; ++i)
+            if(a.mask & (1u << i))
+                pool.push_back(i);
+        for(int k = 0; k < a.sparkle_n && !pool.empty(); ++k)
+            a.sparkle_cells[k] = pool[Rand() % pool.size()];
     }
     else if(st.kind == "orbit")
     {
@@ -734,13 +1144,32 @@ void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling)
         a.turns = st.N("turns", 1.f).Eval(v);
         a.tail = std::clamp(st.N("tail", 0.35f).Eval(v), 0.05f, 1.f);
         a.dx = st.Get("dir", "cw") == "ccw" ? -1.f : 1.f;
+        a.dz = st.N("climb", 0.f).Eval(v);
+        a.rate = a.turns / (float)a.dur; /* turns per second, kept when a roll extends it */
     }
-    else if(st.kind == "sparkle")
+    else if(st.kind == "strobe")
     {
-        a.kind = AnimKind::Sparkle;
-        a.sparkle_n = std::clamp((int)st.N("count", 4.f).Eval(v), 1, 9);
-        for(int k = 0; k < a.sparkle_n; ++k)
-            a.sparkle_cells[k] = Rand() % 9;
+        a.kind = AnimKind::Strobe;
+        a.rate = st.N("rate", 8.f).Eval(v);
+    }
+    else if(st.kind == "spin")
+    {
+        a.kind = AnimKind::Spin;
+        if(a.ncols == 0)
+            a.cols[a.ncols++] = a.col;
+        a.turns = st.N("turns", 2.f).Eval(v);
+        a.dx = st.Get("dir", "cw") == "ccw" ? -1.f : 1.f;
+        std::string e = st.Get("ease", "both");
+        a.ease = e == "up" ? 1 : e == "down" ? 2 : e == "none" ? 0 : 3;
+        if(st.Get("cells").empty())
+            a.mask = ResolveCells("ring");
+    }
+    else if(st.kind == "cycle")
+    {
+        a.kind = AnimKind::Cycle;
+        if(a.ncols == 0)
+            a.cols[a.ncols++] = a.col;
+        a.turns = std::max(0.1f, st.N("loops", 1.f).Eval(v));
     }
     else
         return;
@@ -749,21 +1178,84 @@ void RunStepNow(const Step& st, const std::string& ev, float v, bool rolling)
 
 void Fire(const std::string& ev, float v, bool rolling)
 {
-    for(const Rule& r : g_rules)
+    bool done[2] = {false, false}; /* light pass, feel pass */
+    const double t = Now();
+    for(Rule& r : g_rules)
     {
-        if(r.rolling != rolling || !Glob(r.pattern.c_str(), ev.c_str()))
+        if(done[r.feel] || r.rolling != rolling || (!r.scene.empty() && r.scene != g_set) || v < r.vmin ||
+           v > r.vmax || !Glob(r.pattern.c_str(), ev.c_str()))
             continue;
+        done[r.feel] = true;
+        if(t - r.last < r.gap)
+        {
+            if(done[0] && done[1])
+                return;
+            continue;
+        }
+        r.last = t;
         for(const Step& st : r.steps)
             RunStep(st, ev, v, rolling);
-        return;
+        if(done[0] && done[1])
+            return;
     }
+}
+
+/* Fan and rumble stop at once (scene change, focus lost, game gone). */
+void StopFeel()
+{
+    g_gusts.clear();
+    g_fan_curves.clear();
+    g_rumble_curves.clear();
+    g_fan_hold = 0;
+    g_fan_hold_until = 0;
+    g_rumble_until = 0;
+    g_rumble_int = 0;
+}
+
+/* A new scene (letter) or a new phase of one: running effects fade out quickly instead of
+   carrying over; delayed steps of the old scene are dropped. A phase keeps effects that only
+   just started (the phase's own intro fires in the same moment). */
+void NewScene(bool letter)
+{
+    const double t = Now();
+    for(Anim& a : g_anims)
+        if(a.kill_t < 0 && (letter || t - a.t0 > 0.3))
+            a.kill_t = t;
+    for(size_t k = 0; k < g_pending.size();)
+        if(letter || t - g_pending[k].made > 0.3)
+            g_pending.erase(g_pending.begin() + k);
+        else
+            ++k;
+    g_spinner.until = 0;
+    g_tint_until = std::min(g_tint_until, t + 0.3);
+    if(letter)
+        StopFeel();
+    else
+    {
+        g_fan_hold = 0;
+        g_rumble_until = std::min(g_rumble_until, t + 0.1);
+    }
+}
+
+/* What the player is holding, from the mod's G/U lines ("" = nothing). */
+std::string g_grab;
+
+/* A sustained event: fire "<ev>.start" once when it begins, then the rolling rule. */
+void FireRolling(const std::string& ev, float v)
+{
+    double t = Now();
+    auto it = g_roll_seen.find(ev);
+    if(it == g_roll_seen.end() || t - it->second > 0.5)
+        Fire(ev + ".start", v, false);
+    g_roll_seen[ev] = t;
+    Fire(ev, v, true);
 }
 
 FILE* g_log = nullptr;
 
 void OnLine(const std::string& line)
 {
-    if(line.size() < 3)
+    if(line.empty() || (line.size() < 3 && line[0] != 'T'))
         return;
     if(g_log)
     {
@@ -771,6 +1263,11 @@ void OnLine(const std::string& line)
         std::fflush(g_log);
     }
     std::lock_guard<std::mutex> lock(g_mx);
+    if(line[0] == 'T') /* a press anywhere */
+    {
+        Fire("tap", 1.f, false);
+        return;
+    }
     const char kind = line[0];
     std::string rest = line.substr(2);
     if(kind == 'S')
@@ -778,12 +1275,21 @@ void OnLine(const std::string& line)
         auto it = g_palettes.find(rest);
         if(it != g_palettes.end() && (rest.size() == 1 || rest == "Title" || rest == "Menu"))
         {
+            if(rest == g_set)
+                return; /* the same letter again (returning from a nav tab): keep it going */
             g_pal = it->second;
             g_set = rest;
+            g_grab.clear();
             g_accent_ix = 0;
-            g_scene.on = false;
-            g_pending.clear();
-            std::printf("set %s (%zu accents)\n", rest.c_str(), g_pal.accents.size());
+            NewScene(true);
+            {
+                /* default bed from the palette; a set.<letter> rule usually sets its own */
+                Rgb face = g_pal.named.count("letter.face") ? g_pal.named["letter.face"]
+                           : g_pal.accents.empty() ? Rgb{0.3f, 0.3f, 0.3f} : g_pal.accents[0];
+                Rgb cols[3] = {Vivid(g_pal.bg, 1.2f, 1.f), Vivid(face, 1.2f, 1.f), Vivid(g_pal.bg, 1.2f, 1.f)};
+                g_bed.Set(Now(), cols, 0.12f, 0.8f);
+            }
+            std::printf("set %s\n", rest.c_str());
             Fire("set." + rest, 1.f, false);
         }
         return;
@@ -791,12 +1297,33 @@ void OnLine(const std::string& line)
     size_t sp = rest.rfind(' ');
     if(kind == 'P')
     {
-        /* phase start: "P <name> <frames>" (60 fps). Fires "phase.<set>.<name>". */
         std::string name = sp == std::string::npos ? rest : rest.substr(0, sp);
         float frames = sp == std::string::npos ? 0.f : (float)std::atof(rest.c_str() + sp + 1);
         g_phase_len = (frames > 0 && std::isfinite(frames)) ? frames / 60.f : 1.f;
+        NewScene(false);
         Fire("phase." + g_set + "." + name, 1.f, false);
         g_phase_len = 1.f;
+        return;
+    }
+    if(kind == 'C') /* colour of the object the next event is about */
+    {
+        g_obj = Hex((std::uint32_t)std::strtoul(rest.c_str(), nullptr, 16));
+        g_obj_until = Now() + 3.0;
+        return;
+    }
+    if(kind == 'G' || kind == 'U') /* grabbed / let go of a part: G <Part> */
+    {
+        if(kind == 'G')
+            g_grab = rest;
+        else if(g_grab == rest)
+            g_grab.clear();
+        Fire((kind == 'G' ? "grab." : "release.") + rest, 1.f, false);
+        return;
+    }
+    if(kind == 'D') /* drag speed while the button is held */
+    {
+        float v = Clamp01((float)std::atof(rest.c_str()));
+        FireRolling("drag." + (g_grab.empty() ? std::string("free") : g_grab), v);
         return;
     }
     std::string ev = sp == std::string::npos ? rest : rest.substr(0, sp);
@@ -805,46 +1332,12 @@ void OnLine(const std::string& line)
     if(kind == 'E')
         Fire(ev, v > 0 ? v : 1.f, false);
     else if(kind == 'R')
-    {
-        /* rolling start → also fire "<event>.start" one-shots */
-        double t = Now();
-        auto it = g_roll_seen.find(ev);
-        if(it == g_roll_seen.end() || t - it->second > 0.5)
-            Fire(ev + ".start", v, false);
-        g_roll_seen[ev] = t;
-        Fire(ev, v, true);
-    }
+        FireRolling(ev, v);
 }
 
-/* ---- Output loop ---------------------------------------------------------------- */
+/* ---- The game window: lights and feel only run while it is in front ---------------- */
 
-std::atomic<bool> g_quit{false};
-
-BOOL WINAPI OnCtrl(DWORD)
-{
-    g_quit = true;
-    return TRUE;
-}
-
-/* Envelope: quick attack, smooth (squared) release. */
-float Env(double age, double attack, double dur)
-{
-    if(age < 0 || age > dur)
-        return 0;
-    if(age < attack)
-        return (float)(age / std::max(attack, 1e-3));
-    float k = (float)(1.0 - (age - attack) / std::max(dur - attack, 1e-3));
-    return k * k;
-}
-
-/* Ambient: three palette colours by row with a slow drift. */
-/* ---- Screen colours: the game window, split into 3x3 zones ---------------------- */
-
-bool g_use_screen = true;
-bool g_screen_ok = false;
-Rgb g_screen[9];       /* smoothed zone colours */
-float g_screen_gain = 1.25f;
-float g_screen_sat = 1.25f;
+std::atomic<bool> g_connected{false};
 
 HWND FindGameWindow()
 {
@@ -856,7 +1349,6 @@ HWND FindGameWindow()
         [](HWND h, LPARAM) -> BOOL {
             if(!IsWindowVisible(h) || GetWindow(h, GW_OWNER))
                 return TRUE;
-            /* only top-level windows of Metamorphabet.exe itself */
             DWORD pid = 0;
             GetWindowThreadProcessId(h, &pid);
             HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -881,151 +1373,229 @@ HWND FindGameWindow()
     return cached;
 }
 
-/* Grab the window's client area (as shown on screen), shrink it and average each zone.
-   Bright, colourful pixels count more so the scene's real colours win over dark gaps. */
-void CaptureScreen(double dt)
+bool GameInFront()
 {
     HWND h = FindGameWindow();
     if(!h || IsIconic(h))
-    {
-        g_screen_ok = false;
-        return;
-    }
-    RECT rc;
-    GetClientRect(h, &rc);
-    POINT o{0, 0};
-    ClientToScreen(h, &o);
-    const int w = rc.right - rc.left, hgt = rc.bottom - rc.top;
-    if(w < 16 || hgt < 16)
-        return;
-    constexpr int CW = 48, CH = 36;
-    HDC screen = GetDC(nullptr);
-    HDC mem = CreateCompatibleDC(screen);
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = CW;
-    bi.bmiHeader.biHeight = -CH;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HGDIOBJ old = SelectObject(mem, bmp);
-    SetStretchBltMode(mem, HALFTONE);
-    StretchBlt(mem, 0, 0, CW, CH, screen, o.x, o.y, w, hgt, SRCCOPY);
-    GdiFlush();
-    const std::uint8_t* px = (const std::uint8_t*)bits;
-    Rgb sum[9];
-    float wsum[9]{};
-    for(int y = 0; y < CH; ++y)
-        for(int x = 0; x < CW; ++x)
-        {
-            const std::uint8_t* q = px + (y * CW + x) * 4;
-            Rgb c{q[2] / 255.f, q[1] / 255.f, q[0] / 255.f};
-            float mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b});
-            float sat = mx > 0 ? (mx - mn) / mx : 0;
-            float wgt = 0.15f + mx * (0.5f + sat);
-            int zi = (y * 3 / CH) * 3 + (x * 3 / CW);
-            sum[zi] = Add(sum[zi], Scale(c, wgt));
-            wsum[zi] += wgt;
-        }
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, screen);
-
-    const float k = (float)std::min(1.0, dt / 0.12); /* ~120 ms smoothing */
-    for(int i = 0; i < 9; ++i)
-    {
-        Rgb c = wsum[i] > 0 ? Scale(sum[i], 1.f / wsum[i]) : Rgb{};
-        float l = Luma(c);
-        c = Clamp({l + (c.r - l) * g_screen_sat, l + (c.g - l) * g_screen_sat, l + (c.b - l) * g_screen_sat});
-        c = Clamp(Scale(c, g_screen_gain));
-        g_screen[i] = g_screen_ok ? Mix(g_screen[i], c, k) : c;
-    }
-    g_screen_ok = true;
+        return false;
+    DWORD gp = 0, fp = 0;
+    GetWindowThreadProcessId(h, &gp);
+    GetWindowThreadProcessId(GetForegroundWindow(), &fp);
+    return gp == fp;
 }
 
-void Ambient(double t, Rgb* out)
-{
-    if(g_use_screen && g_screen_ok)
-    {
-        for(int i = 0; i < 9; ++i)
-            out[i] = g_screen[i];
-        if(t < g_tint_until)
-        {
-            float k = g_tint_level * (float)std::min(1.0, (g_tint_until - t) / 0.4);
-            for(int i = 0; i < 9; ++i)
-                out[i] = Mix(out[i], Scale(g_tint, 0.8f), k);
-        }
-        return;
-    }
-    const Palette& p = g_pal;
-    Rgb top, mid, bot;
-    auto pick = [&](const char* name, Rgb def) {
-        auto it = p.named.find(name);
-        return it != p.named.end() ? it->second : def;
-    };
-    Rgb a0 = p.accents.empty() ? Rgb{0.4f, 0.3f, 0.6f} : p.accents[0];
-    Rgb a1 = p.accents.size() > 1 ? p.accents[1] : a0;
-    Rgb face = pick("face", a0);
-    top = Mix(Vivid(face, 1.4f, 0.55f), Vivid(a1, 1.3f, 0.45f), 0.35f);
-    mid = Vivid(Mix(p.bg, face, 0.6f), 1.4f, 0.4f);
-    bot = Vivid(p.bg.r + p.bg.g + p.bg.b > 0.02f ? p.bg : face, 1.4f, 0.28f);
+/* ---- Output loop ---------------------------------------------------------------- */
 
-    for(int i = 0; i < 9; ++i)
+std::atomic<bool> g_quit{false};
+
+BOOL WINAPI OnCtrl(DWORD)
+{
+    g_quit = true;
+    return TRUE;
+}
+
+float Env(double age, double attack, double dur)
+{
+    if(age < 0 || age > dur)
+        return 0;
+    if(age < attack)
+        return (float)(age / std::max(attack, 1e-3));
+    float k = (float)(1.0 - (age - attack) / std::max(dur - attack, 1e-3));
+    return k * k;
+}
+
+/* Background: the scene bed, one colour per height, breathing very slightly. */
+void Background(double t, Rgb* out)
+{
+    Rgb layer[3];
+    float lvl;
+    g_bed.Get(t, layer, &lvl);
+    for(int i = 0; i < kCells; ++i)
     {
-        const int row = i / 3;
-        Rgb base = row == 0 ? top : row == 1 ? mid : bot;
-        /* slow drift: brightness wave moving left→right, plus gentle breathing */
-        float wave = 0.85f + 0.15f * (float)std::sin(t * 0.9 - kCellX[i] * 1.2 + row * 0.7);
-        float breathe = 0.92f + 0.08f * (float)std::sin(t * 0.35);
-        out[i] = Scale(base, wave * breathe);
-    }
-    if(g_scene.on || (t - g_scene.t0) < g_scene.fade)
-    {
-        float in = (float)std::min(1.0, (t - g_scene.t0) / g_scene.fade);
-        for(int i = 0; i < 9; ++i)
-        {
-            const int row = i / 3;
-            float wave = 1.f + 0.18f * g_scene.drift *
-                                   (float)std::sin(t * 0.7 + kCellX[i] * 1.5 - row * 0.9);
-            Rgb target = g_scene.on ? Scale(g_scene.row[row], g_scene.level * wave) : out[i];
-            Rgb from = Mix(out[i], Scale(g_scene.prev[row], g_scene.level), g_scene.prev[row].r +
-                           g_scene.prev[row].g + g_scene.prev[row].b > 0 ? 1.f : 0.f);
-            out[i] = Clamp(Mix(from, target, in));
-        }
+        float wave = 0.9f + 0.1f * (float)std::sin(t * 0.7 - CellX(i) * 1.1 + (i / 9) * 0.9);
+        out[i] = Scale(layer[i / 9], wave * lvl);
     }
     if(t < g_tint_until)
     {
         float k = g_tint_level * (float)std::min(1.0, (g_tint_until - t) / 0.4);
-        for(int i = 0; i < 9; ++i)
+        for(int i = 0; i < kCells; ++i)
             out[i] = Mix(out[i], Scale(g_tint, 0.8f), k);
     }
 }
 
+float AxisPos(const Anim& a, int i)
+{
+    if(a.dx == 0 && a.dy == 0 && a.dz == 0)
+    {
+        float d = std::sqrt(CellX(i) * CellX(i) + CellY(i) * CellY(i) + CellZ(i) * CellZ(i)) / 1.733f;
+        return a.inward ? 1.f - d : d;
+    }
+    return (CellX(i) * a.dx + CellY(i) * a.dy + CellZ(i) * a.dz + 1.f) * 0.5f;
+}
+
+/* Colour from a list at position u (0..1 around), with soft edges between neighbours. */
+Rgb ListColour(const Anim& a, float u)
+{
+    u -= std::floor(u);
+    float x = u * (float)a.ncols;
+    int i = (int)x % a.ncols;
+    float f = x - std::floor(x);
+    if(a.blend <= 0.f || f < 1.f - a.blend)
+        return a.cols[i];
+    return Mix(a.cols[i], a.cols[(i + 1) % a.ncols], (f - (1.f - a.blend)) / a.blend);
+}
+
+/* Clockwise position around the ring seen from above, 0..1 starting at N. */
+constexpr int kRingPos[9] = {7, 0, 1, 6, -1, 2, 5, 4, 3};
+
+float AnimAt(const Anim& a, int i, double age, Rgb* col)
+{
+    if(!(a.mask & (1u << i)))
+        return 0;
+    switch(a.kind)
+    {
+    case AnimKind::Flash:
+        return Env(age, a.attack, a.dur);
+    case AnimKind::Ripple:
+    {
+        float d = std::sqrt((CellX(i) - a.ox) * (CellX(i) - a.ox) + (CellY(i) - a.oy) * (CellY(i) - a.oy) +
+                            (CellZ(i) - a.oz) * (CellZ(i) - a.oz));
+        return Env(age - d / std::max(a.speed, 0.1f), a.attack, a.dur) * (1.f - 0.2f * d / 3.5f);
+    }
+    case AnimKind::Sweep:
+    {
+        float head = (float)(age / a.dur) * (1.f + a.width) - a.width * 0.5f;
+        float d = std::fabs(AxisPos(a, i) - head) / a.width;
+        float env = age < a.dur ? 1.f : 0.f;
+        return d < 1.f ? (1.f - d) * (1.f - d) * env : 0.f;
+    }
+    case AnimKind::Chase:
+    {
+        if(age > a.dur)
+            return 0;
+        float ph = (float)(age * a.rate) - AxisPos(a, i);
+        ph -= std::floor(ph);
+        float d = std::min(ph, 1.f - ph) / (a.width * 0.5f);
+        float fade = (float)std::min({1.0, age / 0.15, (a.dur - age) / 0.3});
+        return d < 1.f ? (1.f - d) * fade : 0.f;
+    }
+    case AnimKind::Sparkle:
+    {
+        float k = 0;
+        for(int s = 0; s < a.sparkle_n; ++s)
+            if(a.sparkle_cells[s] == i)
+                k = std::max(k, Env(age - a.dur * 0.5 * s / a.sparkle_n, 0.02, a.dur * 0.5));
+        return k;
+    }
+    case AnimKind::Orbit:
+    {
+        const int spot = i % 9, h = i / 9;
+        if(age > a.dur)
+            return 0;
+        float env = (float)std::min(1.0, (a.dur - age) / (a.dur * 0.25));
+        float head = (float)age * a.rate;
+        if(a.dz != 0) /* spiral: the comet climbs (or falls) through the heights */
+        {
+            float layer = 2.f - std::fmod(head * std::fabs(a.dz), 3.f); /* climb: layers per turn */
+            if(a.dz < 0)
+                layer = 2.f - layer;
+            if(std::fabs((float)h - layer) > 0.75f)
+                return 0;
+        }
+        else if(a.layer >= 0 && h != a.layer)
+            return 0;
+        if(kRingPos[spot] < 0)
+            return 0.2f * env;
+        float d = head - kRingPos[spot] / 8.f * a.dx;
+        d -= std::floor(d);
+        float k = d < a.tail ? (1.f - d / a.tail) : 0.f;
+        return k * k * env;
+    }
+    case AnimKind::Strobe:
+    {
+        if(age > a.dur)
+            return 0;
+        double ph = age * a.rate;
+        return (ph - std::floor(ph)) < 0.35 ? 1.f : 0.f;
+    }
+    case AnimKind::Spin:
+    {
+        if(age > a.dur)
+            return 0;
+        const int spot = i % 9, h = i / 9;
+        if(a.layer >= 0 && h != a.layer)
+            return 0;
+        /* rotation angle: constant speed, or easing up / down like a real pinwheel */
+        float x = (float)(age / a.dur);
+        float rot;
+        if(a.ease == 1)
+            rot = x * x;
+        else if(a.ease == 2)
+            rot = 1.f - (1.f - x) * (1.f - x);
+        else if(a.ease == 3)
+            rot = x * x * (3.f - 2.f * x);
+        else
+            rot = x;
+        rot *= a.turns * a.dx;
+        float env = (float)std::min({1.0, age / 0.2, (a.dur - age) / 0.4});
+        if(kRingPos[spot] < 0) /* hub: soft mix of all blades */
+        {
+            Rgb m;
+            for(int k = 0; k < a.ncols; ++k)
+                m = Add(m, Scale(a.cols[k], 1.f / a.ncols));
+            *col = m;
+            return 0.5f * env;
+        }
+        *col = ListColour(a, kRingPos[spot] / 8.f - rot);
+        return env;
+    }
+    case AnimKind::Cycle:
+    {
+        if(age > a.dur)
+            return 0;
+        float env = (float)std::min({1.0, age / std::max(a.attack, 0.01), (a.dur - age) / 0.3});
+        *col = ListColour(a, (float)(age / a.dur) * a.turns * (float)a.ncols / (float)a.ncols);
+        return env;
+    }
+    }
+    return 0;
+}
+
 void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
 {
-    Rgb last[9];
+    Rgb last[kCells];
     for(auto& c : last)
         c = {-1, -1, -1};
     float last_fan = -1;
     std::string last_wave;
     float last_ri = -1;
-    double next_reload = 0;
-    double last_cap = Now();
+    double next_reload = 0, next_focus = 0;
+    double last_t = Now();
+    bool active = false;
+    float master = 0; /* everything fades in / out with the game being in front */
 
     while(!g_quit)
     {
-        Rgb out[9];
+        Rgb out[kCells];
         float fan = 0;
         std::string wave;
         float ri = 0, rs = 1;
-        if(g_use_screen)
+        const double now = Now();
+        const double dt = now - last_t;
+        last_t = now;
+        if(now >= next_focus)
         {
-            double tc = Now();
-            CaptureScreen(tc - last_cap);
-            last_cap = tc;
+            next_focus = now + 0.25;
+            const bool a = g_connected && GameInFront();
+            if(a != active)
+            {
+                std::lock_guard<std::mutex> lock(g_mx);
+                StopFeel();
+                std::printf(a ? "game in front: on\n" : "game not in front: dark\n");
+            }
+            active = a;
         }
+        master += ((active ? 1.f : 0.f) - master) * (float)std::min(1.0, dt / (active ? 0.3 : 0.25));
         {
             std::lock_guard<std::mutex> lock(g_mx);
             const double t = Now();
@@ -1040,107 +1610,106 @@ void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
                 {
                     Pending pd = g_pending[k];
                     g_pending.erase(g_pending.begin() + k);
+                    g_phase_len = pd.phase_len;
                     RunStepNow(pd.step, pd.ev, pd.v, pd.rolling);
+                    g_phase_len = 1.f;
                 }
                 else
                     ++k;
             }
-            Ambient(t, out);
+            Background(t, out);
 
-            /* additive light layer from animations, then blended over ambient */
-            Rgb add[9];
-            float cover[9]{};
+            /* effects: each cell shows the strongest effect's colour (weighted by k^2, so
+               overlapping effects don't wash out to white) and covers the bed by that much */
+            Rgb wsum[kCells];
+            float wk[kCells]{}, cover[kCells]{};
+            auto put = [&](int i, Rgb col, float k) {
+                wsum[i] = Add(wsum[i], Scale(col, k * k));
+                wk[i] += k * k;
+                cover[i] = std::max(cover[i], k);
+            };
             for(auto it = g_anims.begin(); it != g_anims.end();)
             {
                 const Anim& a = *it;
-                double age = t - a.t0;
-                if(age > a.dur + 1.5)
+                const double age = t - a.t0;
+                float kill = 1.f;
+                if(a.kill_t >= 0)
+                    kill = 1.f - (float)((t - a.kill_t) / 0.35);
+                if(age > a.dur + 2.0 || kill <= 0.f)
                 {
                     it = g_anims.erase(it);
                     continue;
                 }
-                for(int i = 0; i < 9; ++i)
+                for(int i = 0; i < kCells; ++i)
                 {
-                    float k = 0;
-                    switch(a.kind)
-                    {
-                    case AnimKind::Flash:
-                        if(a.mask & (1u << i))
-                            k = Env(age, a.attack, a.dur);
-                        break;
-                    case AnimKind::Ripple:
-                    {
-                        float d = std::hypot(kCellX[i] - a.ox, kCellY[i] - a.oy);
-                        double delay = d / std::max(a.speed, 0.1f);
-                        k = Env(age - delay, a.attack, a.dur);
-                        k *= 1.f - 0.25f * d / 2.83f;
-                        break;
-                    }
-                    case AnimKind::Sweep:
-                    {
-                        float pos;
-                        if(a.dx == 0 && a.dy == 0)
-                        {
-                            float d = std::hypot(kCellX[i], kCellY[i]) / 1.42f;
-                            pos = a.inward ? 1.f - d : d;
-                        }
-                        else
-                            pos = (kCellX[i] * a.dx + kCellY[i] * a.dy + 1.f) * 0.5f;
-                        double delay = pos * a.dur * 0.6;
-                        k = Env(age - delay, a.attack, a.dur * 0.55);
-                        break;
-                    }
-                    case AnimKind::Orbit:
-                    {
-                        /* head runs around the ring (NW N NE E SE S SW W); centre glows softly */
-                        static const int ring_pos[9] = {0, 1, 2, 7, -1, 3, 6, 5, 4};
-                        float env = Env(age, a.attack, a.dur) > 0 ? 1.f : 0.f;
-                        if(age > a.dur * 0.8)
-                            env = (float)std::max(0.0, (a.dur - age) / (a.dur * 0.2));
-                        if(ring_pos[i] < 0)
-                        {
-                            k = 0.25f * env;
-                            break;
-                        }
-                        float head = (float)(age / a.dur) * a.turns;
-                        float pos = ring_pos[i] / 8.f;
-                        float d = head - pos * a.dx;
-                        d -= std::floor(d);
-                        k = d < a.tail ? (1.f - d / a.tail) : 0.f;
-                        k = k * k * env;
-                        break;
-                    }
-                    case AnimKind::Sparkle:
-                        for(int s = 0; s < a.sparkle_n; ++s)
-                            if(a.sparkle_cells[s] == i)
-                            {
-                                double delay = a.dur * 0.5 * s / a.sparkle_n;
-                                k = std::max(k, Env(age - delay, 0.02, a.dur * 0.5));
-                            }
-                        break;
-                    }
-                    k *= a.level;
-                    if(k <= 0)
-                        continue;
-                    add[i] = Add(add[i], Scale(a.col, k));
-                    cover[i] = std::max(cover[i], k);
+                    Rgb col = a.col;
+                    if(a.two_colour)
+                        col = Mix(a.col, a.col2, Clamp01((float)(age / a.dur)));
+                    float k = AnimAt(a, i, age, &col) * a.level * kill;
+                    if(k > 0)
+                        put(i, col, std::min(k, 1.f));
                 }
                 ++it;
             }
-            for(int i = 0; i < 9; ++i)
+            /* the spinner: integrate its angle, ease speed and brightness */
             {
-                if(cover[i] <= 0)
-                    continue;
-                /* colour of the effects layer, brightness = strongest effect */
-                Rgb fx = Clamp(add[i]);
-                out[i] = Clamp(Add(Scale(out[i], 1.f - 0.7f * std::min(cover[i], 1.f)), fx));
+                Spinner& sp = g_spinner;
+                const bool on = t < sp.until;
+                const float fdt = (float)dt;
+                sp.rate += ((on ? sp.target : 0.f) - sp.rate) * std::min(1.f, fdt / sp.inertia);
+                sp.angle += sp.rate * sp.dir * fdt;
+                const float lv_target = on ? sp.max_level : 0.f;
+                sp.level += (lv_target - sp.level) * std::min(1.f, fdt / (on ? 0.2f : 0.4f));
+                if(sp.level > 0.01f && sp.ncols > 0)
+                {
+                    Anim a; /* reuse the list colour helper */
+                    std::copy(sp.cols, sp.cols + sp.ncols, a.cols);
+                    a.ncols = sp.ncols;
+                    a.blend = sp.blend;
+                    Rgb hub;
+                    for(int k = 0; k < sp.ncols; ++k)
+                        hub = Add(hub, Scale(sp.cols[k], 1.f / sp.ncols));
+                    for(int i = 0; i < kCells; ++i)
+                    {
+                        if(sp.layer >= 0 && i / 9 != sp.layer)
+                            continue;
+                        const int rp = kRingPos[i % 9];
+                        put(i, rp < 0 ? hub : ListColour(a, rp / 8.f - (float)sp.angle), (rp < 0 ? 0.5f : 1.f) * sp.level);
+                    }
+                }
+            }
+            for(int i = 0; i < kCells; ++i)
+            {
+                if(cover[i] > 0)
+                {
+                    const float c = std::min(cover[i], 1.f);
+                    out[i] = Clamp(Add(Scale(out[i], 1.f - c), Scale(wsum[i], c / wk[i])));
+                }
+                out[i] = Scale(out[i], master);
             }
 
+            /* fan: gusts, drag hold, curves; tired after long use */
             fan = t < g_fan_hold_until ? g_fan_hold : (g_fan_hold = 0);
-            if(t < g_gust_until)
-                fan = std::max(fan, g_gust * (float)std::min(1.0, (g_gust_until - t) / 0.3 + 0.3));
-            else
-                g_gust = 0;
+            for(auto it = g_gusts.begin(); it != g_gusts.end();)
+            {
+                if(it->Done(t))
+                {
+                    it = g_gusts.erase(it);
+                    continue;
+                }
+                fan = std::max(fan, it->At(t));
+                ++it;
+            }
+            for(auto it = g_fan_curves.begin(); it != g_fan_curves.end();)
+            {
+                if(it->Done(t))
+                {
+                    it = g_fan_curves.erase(it);
+                    continue;
+                }
+                fan = std::max(fan, it->At(t));
+                ++it;
+            }
             if(t < g_rumble_until)
             {
                 wave = g_rumble_wave;
@@ -1149,9 +1718,33 @@ void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
             }
             else
                 g_rumble_int = 0;
+            for(auto it = g_rumble_curves.begin(); it != g_rumble_curves.end();)
+            {
+                if(it->Done(t))
+                {
+                    it = g_rumble_curves.erase(it);
+                    continue;
+                }
+                float c = it->At(t);
+                if(c > ri)
+                {
+                    ri = c;
+                    wave = it->wave;
+                    rs = it->speed;
+                }
+                ++it;
+            }
+            const float fdt = (float)dt;
+            g_fan_duty = std::clamp(g_fan_duty + (fan > 0.05f ? fdt : -0.6f * fdt), 0.f, 8.f);
+            g_rumble_duty = std::clamp(g_rumble_duty + (ri > 0.05f ? fdt : -0.6f * fdt), 0.f, 6.f);
+            fan *= g_fan_duty > 4.f ? 1.f - 0.5f * (g_fan_duty - 4.f) / 4.f : 1.f;
+            ri *= g_rumble_duty > 2.f ? 1.f - 0.6f * (g_rumble_duty - 2.f) / 4.f : 1.f;
+            ri = std::min(ri, 0.85f);
+            if(!active)
+                fan = ri = 0;
         }
 
-        for(int i = 0; i < 9; ++i)
+        for(int i = 0; i < kCells; ++i)
         {
             if(!lights[i])
                 continue;
@@ -1170,15 +1763,31 @@ void Render(Engine* eng, Light** lights, Fan** fans, int nfans, Rumble* rumble)
                     fans[i]->setIntensity(fans[i], fan);
             last_fan = fan;
         }
-        if(rumble && (wave != last_wave || std::fabs(ri - last_ri) > 0.02f))
+        ri = std::round(ri * 50.f) / 50.f;
+        if(rumble && (wave != last_wave || std::fabs(ri - last_ri) > 0.019f))
         {
             rumble->setRumble(rumble, wave.empty() ? "amBX_thud" : wave.c_str(), rs, ri);
             last_wave = wave;
             last_ri = ri;
         }
-        eng->update(eng, 0); /* non-threaded mode: push changes to the devices */
+
+        eng->update(eng, 0);
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
+
+    /* clean end: everything dark and still */
+    for(int i = 0; i < kCells; ++i)
+        if(lights[i])
+        {
+            lights[i]->setFadeTime(lights[i], 0);
+            lights[i]->setCol(lights[i], 0, 0, 0);
+        }
+    for(int i = 0; i < nfans; ++i)
+        if(fans[i])
+            fans[i]->setIntensity(fans[i], 0);
+    if(rumble)
+        rumble->setRumble(rumble, "amBX_thud", 1, 0);
+    eng->update(eng, 0);
 }
 
 std::string ExeDir()
@@ -1221,8 +1830,6 @@ int main(int argc, char** argv)
             runtime = argv[++i];
         else if(!std::strcmp(argv[i], "--game") && i + 1 < argc)
             game = argv[++i];
-        else if(!std::strcmp(argv[i], "--no-screen"))
-            g_use_screen = false;
         else if(!std::strcmp(argv[i], "--log") && i + 1 < argc)
             g_log = std::fopen(argv[++i], "a");
         else if(!std::strcmp(argv[i], "--fx") && i + 1 < argc)
@@ -1231,13 +1838,12 @@ int main(int argc, char** argv)
             port = std::atoi(argv[++i]);
         else
         {
-            std::printf("usage: meta_bridge [--game <Metamorphabet folder>] [--runtime <ambxrt.dll>] [--fx <file.fx>] [--log <events.log>] [--no-screen] [--port n]\n");
+            std::printf("usage: meta_bridge [--game <Metamorphabet folder>] [--runtime <ambxrt.dll>] [--fx <file.fx>] [--log <events.log>] [--port n]\n");
             return 1;
         }
     }
     setvbuf(stdout, nullptr, _IONBF, 0);
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); /* real pixels for capture */
-    SetConsoleCtrlHandler(OnCtrl, TRUE);
+        SetConsoleCtrlHandler(OnCtrl, TRUE);
 
     LoadPalettes(game + "\\_assets\\xml\\palettes.xml");
     if(g_fx_path.empty())
@@ -1260,17 +1866,19 @@ int main(int argc, char** argv)
         return 3;
     }
 
-    Light* lights[9]{};
-    for(int i = 0; i < 9; ++i)
-        if(eng->createLight(eng, kLightLoc[i], kEvery, &lights[i]) == amBX_OK && lights[i])
+    /* 27 lights: every compass spot at each height (top, middle, bottom) */
+    Light* lights[kCells]{};
+    for(int i = 0; i < kCells; ++i)
+        if(eng->createLight(eng, kLightLoc[i % 9], kHeightBit[i / 9], &lights[i]) == amBX_OK && lights[i])
             lights[i]->setFadeTime(lights[i], 40);
     Fan* fans[2]{};
-    eng->createFan(eng, W, kEvery, &fans[0]);
-    eng->createFan(eng, E, kEvery, &fans[1]);
+    /* whole sides, so real amBX fans placed front-left/right (NW/NE) are covered too */
+    eng->createFan(eng, NW | W | SW, kEvery, &fans[0]);
+    eng->createFan(eng, NE | E | SE, kEvery, &fans[1]);
     Rumble* rumble = nullptr;
-    eng->createRumble(eng, C, kEvery, &rumble);
+    eng->createRumble(eng, N | NE | E | SE | S | SW | W | NW | C, kEvery, &rumble);
     std::printf("amBX ready: lights=%d fans=%d rumble=%d\n",
-                (int)std::count_if(lights, lights + 9, [](Light* l) { return l != nullptr; }),
+                (int)std::count_if(lights, lights + kCells, [](Light* l) { return l != nullptr; }),
                 (fans[0] ? 1 : 0) + (fans[1] ? 1 : 0), rumble ? 1 : 0);
 
     std::thread render(Render, eng, lights, fans, 2, rumble);
@@ -1304,6 +1912,7 @@ int main(int argc, char** argv)
         if(c == INVALID_SOCKET)
             continue;
         std::printf("game connected\n");
+        g_connected = true;
         std::string buf;
         char tmp[4096];
         while(!g_quit)
@@ -1324,6 +1933,12 @@ int main(int argc, char** argv)
             }
         }
         closesocket(c);
+        g_connected = false;
+        {
+            std::lock_guard<std::mutex> lock(g_mx);
+            g_set.clear(); /* the next start begins cleanly from the title */
+            NewScene(true);
+        }
         std::printf("game disconnected\n");
     }
 

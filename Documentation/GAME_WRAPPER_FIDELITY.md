@@ -10,7 +10,7 @@ index and the cross-vendor priorities. Reports were written 2026-12-16; counts a
 | amBX | [ambx/FIDELITY.md](../tools/game_wrappers/ambx/FIDELITY.md) | 124 | 46 | 32 | 19 | 19 | 8 |
 | Logitech LED | [logitech/FIDELITY.md](../tools/game_wrappers/logitech/FIDELITY.md) | hand-written | most core API | zones, effects, target device | intended differences | G-keys | timing, SDK version |
 | Alienware LightFX | [lightfx/FIDELITY.md](../tools/game_wrappers/lightfx/FIDELITY.md) | 47 | 21 | 7 | 5 | 5 | 9 |
-| Corsair iCUE (CgSDK) | [icue/FIDELITY.md](../tools/game_wrappers/icue/FIDELITY.md) | 35 | 0 | 1 | 0 | 17 | 17 |
+| Corsair iCUE (CgSDK) | [icue/FIDELITY.md](../tools/game_wrappers/icue/FIDELITY.md) | 35 | live + CgCueMap (Chernobylite); checklist rows partly stale | | | | |
 
 ## Cross-vendor themes
 
@@ -36,8 +36,8 @@ index and the cross-vendor priorities. Reports were written 2026-12-16; counts a
    **Landed 2026-12-18** (Cursor). Actions advance on `LFX_Update` (game must keep calling Update).
 4. ~~Logitech: honour `SetTargetDevice` on zones; keyboard zone columns; G-keys/logo/badge → Keypad channel.~~
    **Landed 2026-12-18** (Cursor). Mouse zone ids still collapsed to one colour.
-5. iCUE: add a semantic frame type (named states/events) before building anything; use a tee shim; capture
-   real call/import data from Far Cry 5/New Dawn, Metro Exodus, Division 2.
+5. ~~iCUE: semantic frame + tee shim + Chernobylite.~~ **Landed** (SemanticCue type 4 + `CgCueMap`).
+   Optional: more game JSON maps; capture FC5 / Division 2 import tables when installed.
 
 Shared: `common/gw_source_name.*` — 24-byte GW01 source tags hash-truncate long exe names (`logi:…#abcd`).
 

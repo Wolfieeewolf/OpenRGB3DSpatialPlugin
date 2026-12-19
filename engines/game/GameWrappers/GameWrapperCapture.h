@@ -22,16 +22,9 @@ namespace GameWrapperCapture
 {
 
 /** Spatial-band destinations for one game channel (bit N = enum value N).
- *  Peripheral type bits (Keyboard…RoomLights) remain for legacy JSON migrate only. */
+ *  Values 7–12 are stable for saved profile JSON (1–6 were retired type-bits). */
 enum class TargetDevice : int
 {
-    Off = 0, /**< sentinel — not stored as a bit */
-    Keyboard = 1,   /**< legacy type destination */
-    Mouse = 2,
-    Mousepad = 3,
-    Headset = 4,
-    Keypad = 5,
-    RoomLights = 6, /**< legacy: any OpenRGB controller */
     WholeRoom = 7,
     Desk = 8,
     Floor = 9,
@@ -44,17 +37,8 @@ using TargetMask = std::uint32_t;
 
 inline constexpr TargetMask TargetBit(TargetDevice t)
 {
-    if(t == TargetDevice::Off)
-    {
-        return 0u;
-    }
     return 1u << static_cast<unsigned>(t);
 }
-
-/** Type-style destinations from older profiles (migrated to controller keys). */
-inline constexpr TargetMask kLegacyTypeDestinationBits =
-    TargetBit(TargetDevice::Keyboard) | TargetBit(TargetDevice::Mouse) | TargetBit(TargetDevice::Mousepad) |
-    TargetBit(TargetDevice::Headset) | TargetBit(TargetDevice::Keypad) | TargetBit(TargetDevice::RoomLights);
 
 inline constexpr TargetMask kSpatialDestinationBits =
     TargetBit(TargetDevice::WholeRoom) | TargetBit(TargetDevice::Desk) | TargetBit(TargetDevice::Floor) |
@@ -63,7 +47,7 @@ inline constexpr TargetMask kSpatialDestinationBits =
 struct DeviceMapping
 {
     bool enabled = true;
-    /** Spatial bands; may briefly hold legacy type bits until MigrateLegacyTypeTargets. */
+    /** Spatial room bands only (WholeRoom…Right). */
     TargetMask targets = 0;
     /** Placed scene controllers (AmbxPinKey) that play this channel. */
     std::vector<std::string> controllers;
@@ -75,14 +59,6 @@ struct DeviceMapping
 
     void SetTarget(TargetDevice t, bool on)
     {
-        if(t == TargetDevice::Off)
-        {
-            if(!on)
-            {
-                targets = 0;
-            }
-            return;
-        }
         if(on)
         {
             targets |= TargetBit(t);
@@ -150,15 +126,10 @@ struct DeviceMapping
         return (targets & kSpatialDestinationBits) != 0;
     }
 
-    bool HasAnyLegacyTypeTarget() const
-    {
-        return (targets & kLegacyTypeDestinationBits) != 0;
-    }
-
-    /** Controllers and/or spatial bands (legacy type bits count until migrated). Empty = silent. */
+    /** Controllers and/or spatial bands. Empty = silent. */
     bool HasAnyDestination() const
     {
-        return !controllers.empty() || HasAnySpatialTarget() || HasAnyLegacyTypeTarget();
+        return !controllers.empty() || HasAnySpatialTarget();
     }
 
     std::vector<TargetDevice> ListedSpatialTargets() const
@@ -223,7 +194,7 @@ std::string AmbxPinKey(const ControllerTransform* ctrl);
 
 bool SpatialTargetApplies(TargetDevice target, float x01, float y01);
 
-/** OpenRGB type matches a GW01 channel for identity / legacy migrate. */
+/** OpenRGB type matches a GW01 channel for identity binding. */
 bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel);
 
 /**
@@ -233,26 +204,15 @@ bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId cha
  */
 void BindIdentityControllers(DeviceMapArray& out);
 
-/** Expand legacy type bits into controller keys (skip channels that already list controllers). */
-void MigrateLegacyTypeTargets(DeviceMapArray& out);
-
 std::string NormalizeGameKey(const std::string& source);
 
 /** Bare game id for preferred_system (strip vendor prefix + .exe, lower). */
 std::string PreferredGameKey(const std::string& source);
 
-bool IsAmbxSource(const std::string& source);
-bool IsLightFxSource(const std::string& source);
-bool IsLogitechSource(const std::string& source);
-bool IsIcueSource(const std::string& source);
-bool IsGameSenseSource(const std::string& source);
-bool IsMsiSource(const std::string& source);
 const char* VendorSystemLabel(const std::string& source);
 
 /** Wire / picker id: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi. */
-std::string PreferredSystemIdFromSource(const std::string& source);
 std::string NormalizePreferredSystemId(const std::string& id);
-bool IsKnownPreferredSystemId(const std::string& id);
 /** Publish settings.preferred_system into GameLightingBridge arbitration. */
 void PublishPreferredSystems(const Settings& settings);
 std::string PreferredSystemForGame(const Settings& settings, const std::string& source_or_key);
@@ -294,8 +254,6 @@ const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode);
 void SyncActiveGameProfile(Settings& settings,
                            const std::string& live_source,
                            const GameLightingBridge::LightingSnapshot* snap_for_new = nullptr);
-
-void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::LightingSnapshot& snap);
 
 /** Reset map to identity (bind placed controllers by type). */
 void ApplyPresetDefault(Settings& s);

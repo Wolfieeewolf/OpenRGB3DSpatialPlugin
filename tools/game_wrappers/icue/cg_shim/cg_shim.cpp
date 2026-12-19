@@ -196,7 +196,7 @@ std::string PickWinner(std::uint64_t now)
     return best;
 }
 
-/** Chernobylite catalogue (exe strings) — wash RGB hint until plugin CgCueMap owns looks. */
+/** Chernobylite wash RGB hint (plugin CgCueMap overrides when a JSON map loads). */
 std::uint32_t ColorForChernobylite(const std::string& name)
 {
     struct Entry { const char* name; COLORREF color; };
@@ -314,8 +314,6 @@ void EmitWinnerLocked(bool force)
         return;
     g_winner = win;
     g_last_emit_ms = now;
-
-    /* SemanticCue type 4 — names + priorities; wash RGB hint for Cue destination map. */
     const std::uint32_t color = ColorForName(win);
     GwUdp::CueKind win_kind = GwUdp::CueKind::None;
     std::uint8_t win_prio = 0;

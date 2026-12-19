@@ -105,7 +105,7 @@ Each of the six game channels is **one PluginCard**:
 
 Default / identity template: **Keyboard / Mouse / Headset** only — each binds placed controllers whose OpenRGB `device_type` matches (keyboard/laptop, mouse, headset/stand). Mousepad and Keypad stay off until a game sends them (then they bind by type). **Chroma Link stays off** with no destinations until you enable it and assign controllers.
 
-**Chroma Link** (Razer): five virtual LEDs (CL1–CL5) for 3rd-party Chroma ecosystem devices (strips, cases, lights) — not a whole-room wash and not “every non-keyboard.” CL1 is the base colour on all linked LEDs; CL2–CL5 are optional motion overlays. Assign OpenRGB LED-strip / case / light / accessory placements under → controllers. Older profiles that stored type bits (Keyboard→Keyboard) migrate once when the scene list is available.
+**Chroma Link** (Razer): five virtual LEDs (CL1–CL5) for 3rd-party Chroma ecosystem devices (strips, cases, lights) — not a whole-room wash and not “every non-keyboard.” CL1 is the base colour on all linked LEDs; CL2–CL5 are optional motion overlays. Assign OpenRGB LED-strip / case / light / accessory placements under → controllers. Destination maps store **controller keys** and/or spatial bands only (no type-bit destinations).
 
 **amBX:** no channel→controller map — Top/Mid/Bottom radars + pins. **LightFX / iCUE / GameSense:** shared Wash/Cue/Event destination map (controllers + room bands); never the amBX compass.
 

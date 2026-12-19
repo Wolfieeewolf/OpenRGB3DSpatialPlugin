@@ -89,25 +89,14 @@ static std::string PreferredForKey(const std::map<std::string, std::string>& pre
 {
     if(game_key.empty())
         return "auto";
-    const auto it = prefs.find(game_key);
+    const std::map<std::string, std::string>::const_iterator it = prefs.find(game_key);
     if(it == prefs.end() || it->second.empty())
         return "auto";
-    std::string id = LowerCopy(it->second);
-    if(id == "none" || id == "default")
-        return "auto";
-    if(id == "razer")
-        return "chroma";
-    if(id == "logi")
-        return "logitech";
-    if(id == "lfx")
-        return "lightfx";
-    if(id == "cg" || id == "cgsdk" || id == "corsair")
-        return "icue";
-    if(id == "gs" || id == "cs2")
-        return "gamesense";
-    if(id == "ambient" || id == "ambientlink" || id == "mystic")
-        return "msi";
-    return id;
+    const std::string id = LowerCopy(it->second);
+    if(id == "auto" || id == "chroma" || id == "ambx" || id == "logitech" || id == "lightfx"
+       || id == "icue" || id == "gamesense" || id == "msi")
+        return id;
+    return "auto";
 }
 
 /**
@@ -178,7 +167,8 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
         return false;
     }
 
-    const auto frame_type = static_cast<GameLightingFormat::FrameType>(static_cast<std::uint8_t>(data[16]));
+    const GameLightingFormat::FrameType frame_type =
+        static_cast<GameLightingFormat::FrameType>(static_cast<std::uint8_t>(data[16]));
 
     char src_buf[25]{};
     std::memcpy(src_buf, data + 17, 24);
