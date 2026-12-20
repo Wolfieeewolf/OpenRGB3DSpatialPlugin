@@ -670,6 +670,9 @@ private:
     /** Fixed Spatial Anchor for Mapped lights — centre of controllers when last baked. */
     Vector3D mapped_lights_anchor_{};
     bool     mapped_lights_anchor_valid_ = false;
+    /** False until the user picks a Spatial Anchor or a profile restores one; until then
+        the combo follows the default (the User reference point, else Room box). */
+    bool     origin_explicit_ = false;
 
     int                         last_stack_selection_index = -1;
     EffectLibraryPicker*        library_picker_ = nullptr;

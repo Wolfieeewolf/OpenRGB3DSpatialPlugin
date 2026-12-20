@@ -1807,7 +1807,7 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
     bool restore_signals = effectOriginCombo()->blockSignals(true);
     effectOriginCombo()->clear();
 
-    effectOriginCombo()->addItem(tr("Room box center (recommended)"), QVariant(-1));
+    effectOriginCombo()->addItem(tr("Room box center"), QVariant(-1));
     effectOriginCombo()->addItem(tr("Mapped lights center"), QVariant(-4));
     effectOriginCombo()->addItem(tr("Target zone center"), QVariant(-2));
     effectOriginCombo()->addItem(tr("No anchor (world 0,0,0)"), QVariant(-3));
@@ -1826,7 +1826,22 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
         effectOriginCombo()->addItem(display, QVariant((int)i));
     }
 
-    int restore_index = effectOriginCombo()->findData(desired_selection);
+    /* Default Spatial Anchor: the User reference point (where you sit), so effects and
+       game lighting read from your seat. Room box when there is no User point. */
+    int default_data = -1;
+    for(size_t i = 0; i < reference_points.size(); i++)
+    {
+        if(reference_points[i] && reference_points[i]->GetType() == REF_POINT_USER)
+        {
+            default_data = (int)i;
+            break;
+        }
+    }
+    int restore_index = origin_explicit_ ? effectOriginCombo()->findData(desired_selection) : -1;
+    if(restore_index < 0)
+    {
+        restore_index = effectOriginCombo()->findData(QVariant(default_data));
+    }
     if(restore_index < 0)
     {
         restore_index = effectOriginCombo()->findData(QVariant(-1));
@@ -1941,6 +1956,7 @@ void OpenRGB3DSpatialTab::effectOriginChanged(int index)
     {
         return;
     }
+    origin_explicit_ = true;
 
     if(current_effect_ui)
     {

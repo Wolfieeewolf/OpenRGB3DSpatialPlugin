@@ -2386,6 +2386,7 @@ bool OpenRGB3DSpatialTab::ApplyEffectProfileJson(const nlohmann::json& profile_j
             {
                 QSignalBlocker b(effectOriginCombo());
                 effectOriginCombo()->setCurrentIndex(idx);
+                origin_explicit_ = true;
             }
             if(ref_data == -4)
             {
