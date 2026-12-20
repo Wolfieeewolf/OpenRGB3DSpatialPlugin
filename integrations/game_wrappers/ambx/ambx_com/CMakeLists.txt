@@ -42,7 +42,6 @@ endif()
 # in-process (no registry, no Philips install needed). x86 only.
 add_library(ambx_winmm SHARED
     ambx_proxy.cpp
-    ambx_record.cpp
     winmm_stubs.cpp
     ambx_com.cpp
     ../cube/ambx_cube.cpp

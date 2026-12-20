@@ -26,9 +26,6 @@
 /* The COM server entry point of the amBX code (renamed in this build). */
 extern "C" HRESULT STDAPICALLTYPE AmbxCom_DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv);
 
-/* ambx_record.cpp */
-bool AmbxRecordWanted();
-void AmbxRecordAttach(const char* exe_base);
 
 /* winmm_stubs.cpp */
 extern "C" void* g_winmm_tab[];
@@ -380,19 +377,7 @@ void AmbxProxyAttach(HMODULE self)
     const char* base = std::strrchr(exe, '\\');
     base = base ? base + 1 : exe;
 
-    /* Record mode (record.on): leave amBX to the installed Philips engine and
-     * only save what Philips' COM sends it (ambx_record.cpp). */
-    if(AmbxRecordWanted())
-    {
-        AmbxRecordAttach(base);
-        std::snprintf(g_attach_note, sizeof(g_attach_note),
-                      "winmm proxy in %s: RECORD mode, Philips amBX serves the game", base);
-        return;
-    }
-
-    /* What the old launchers set: in-process amBX, and HH's own path. */
-    if(!std::getenv("OPENRGB_AMBX_COM"))
-        _putenv_s("OPENRGB_AMBX_COM", "local");
+    /* HH's own path, as the old launchers set it. */
     if(_stricmp(base, "biahh.exe") == 0 && !std::getenv("OPENRGB_AMBX_BIAHH"))
         _putenv_s("OPENRGB_AMBX_BIAHH", exe);
 

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// CamBXCOM replacement: proxy (log + forward Philips) or local (player → GW01).
+// CamBXCOM replacement: our player → GW01. Philips amBX is never loaded.
 //
 // CLSID {8C779023-BD0E-43A0-A876-C4A54E0A7D5C}  IamBXCOM {2FEBF6A6-9B56-488B-8D2A-35848DD4AC92}
-// Env OPENRGB_AMBX_COM=proxy|local  (default local — OpenRGB path; proxy = Philips forward)
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -64,18 +63,8 @@ constexpr std::uint32_t kStatusOk = 0x3E8;
 constexpr std::uint32_t kActualVersion = 0x0101020A;
 constexpr std::uint32_t kVersionRequest = 0x01010100;
 
-enum class Mode
-{
-    Proxy,
-    Local
-};
-
-static Mode g_mode = Mode::Local;
 static HMODULE g_module = nullptr;
 static std::atomic<long> g_locks{0};
-static HMODULE g_philips = nullptr;
-using FnDllGetClassObject = HRESULT(STDAPICALLTYPE*)(REFCLSID, REFIID, void**);
-static FnDllGetClassObject g_philips_gco = nullptr;
 
 static AmbxEngine::Session g_session;
 
@@ -147,87 +136,6 @@ static void Log(const char* api, const char* detail)
     /* Lazy session — never open files / take locks from DllMain. */
     GwCapture::BeginSession();
     GwCapture::LogApi(api, detail ? detail : "");
-}
-
-static Mode ReadMode()
-{
-    char buf[32]{};
-    const DWORD n = GetEnvironmentVariableA("OPENRGB_AMBX_COM", buf, sizeof(buf));
-    Mode env_mode = Mode::Local;
-    if(n > 0 && n < sizeof(buf))
-    {
-        for(char* p = buf; *p; ++p)
-            *p = (char)std::tolower((unsigned char)*p);
-        if(std::strcmp(buf, "proxy") == 0)
-            env_mode = Mode::Proxy;
-    }
-    /* BiA HH: stock Philips often fails ConnectEngine (status 2002 / null eng)
-     * after amBX service churn → GPF in biahh.exe. Local fake Core always
-     * returns non-null App/Engine tables (what worked in long play sessions).
-     * Never enable fspext JMP hooks in biahh (see AllowExtHooks). Opt into
-     * Philips proxy with OPENRGB_AMBX_HH_PROXY=1 once Engine is healthy. */
-    if(HostIsBiahh())
-    {
-        char force[8]{};
-        if(GetEnvironmentVariableA("OPENRGB_AMBX_HH_PROXY", force, sizeof(force)) > 0
-           && force[0] != '0')
-            return Mode::Proxy;
-        return Mode::Local;
-    }
-    /* amOEBA: local player owns FunctionTwo markup; Philips Core not required. */
-    if(HostIsAmoeba())
-        return Mode::Local;
-    /* Defender: local works since Core[1] returns a version string (stock
-     * Philips needs its stopped Engine/Service, and Defender crashes in its
-     * 0.mdd when Philips Core can't connect). Opt into Philips proxy with
-     * OPENRGB_AMBX_DEFENDER_PROXY=1. */
-    if(HostIsDefender())
-    {
-        char force[8]{};
-        if(GetEnvironmentVariableA("OPENRGB_AMBX_DEFENDER_PROXY", force, sizeof(force)) > 0
-           && force[0] != '0')
-            return Mode::Proxy;
-        return Mode::Local;
-    }
-    return env_mode;
-}
-
-static std::wstring PhilipsDllPath()
-{
-    wchar_t local[MAX_PATH]{};
-    if(GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) == 0)
-        return {};
-    std::wstring path = local;
-    path += L"\\OpenRGB\\ambx\\amBX_InterfacesCOM.philips.dll";
-    return path;
-}
-
-static bool EnsurePhilipsLoaded()
-{
-    if(g_philips && g_philips_gco)
-        return true;
-    const std::wstring path = PhilipsDllPath();
-    if(path.empty())
-    {
-        Log("ambx_com", "LOCALAPPDATA missing");
-        return false;
-    }
-    g_philips = LoadLibraryW(path.c_str());
-    if(!g_philips)
-    {
-        char detail[512];
-        std::snprintf(detail, sizeof(detail), "LoadLibrary philips failed err=%lu", GetLastError());
-        Log("ambx_com", detail);
-        return false;
-    }
-    g_philips_gco = (FnDllGetClassObject)GetProcAddress(g_philips, "DllGetClassObject");
-    if(!g_philips_gco)
-    {
-        Log("ambx_com", "DllGetClassObject missing on philips DLL");
-        return false;
-    }
-    Log("ambx_com", "philips DLL loaded");
-    return true;
 }
 
 static void EnsureRenderThread()
@@ -1803,188 +1711,6 @@ struct FlatIface
 {
     FlatFn fn[32];
 };
-
-struct ProxyFlat
-{
-    FlatFn fn[32];
-    FlatFn* real; /* Philips table */
-    const char* tag;
-};
-
-static ProxyFlat* WrapEngine(FlatFn* real);
-static ProxyFlat* WrapApp(FlatFn* real);
-static ProxyFlat* WrapCore(FlatFn* real);
-
-static void SniffArgs(void* a1, void* a2, void* a3, void* a4)
-{
-    TrySubmitAmbxPath(a1);
-    TrySubmitAmbxPath(a2);
-    TrySubmitAmbxPath(a3);
-    TrySubmitAmbxPath(a4);
-    TryPlayHhEventName(a1);
-    TryPlayHhEventName(a2);
-    TryPlayHhEventName(a3);
-    TryPlayHhEventName(a4);
-    TryPlayHhMovieName(a1);
-    TryPlayHhMovieName(a2);
-    TryPlayHhMovieName(a3);
-    TryPlayHhMovieName(a4);
-    TrySubmitMarkup(a1, 0);
-    TrySubmitMarkup(a2, 0);
-    TrySubmitMarkup(a3, 0);
-    TrySubmitMarkup(a4, 0);
-}
-
-template <int Slot>
-static std::uint32_t __cdecl Proxy_Forward(void* self, void* a1, void* a2, void* a3, void* a4, void* a5,
-                                           void* a6)
-{
-    auto* p = (ProxyFlat*)self;
-    char d[128];
-    std::snprintf(d, sizeof(d), "%s slot[%d] a1=%p a2=%p", p->tag, Slot, a1, a2);
-    Log("proxy.call", d);
-    SniffArgs(a1, a2, a3, a4);
-    return p->real[Slot](p->real, a1, a2, a3, a4, a5, a6);
-}
-
-static std::uint32_t __cdecl Proxy_RegisterApp(void* self, void* outBuf, void* a2, void* a3, void* a4,
-                                               void* a5, void* a6)
-{
-    auto* p = (ProxyFlat*)self;
-    Log("proxy.RegisterApp", p->tag);
-    void* app = nullptr;
-    const std::uint32_t st = p->real[5](p->real, &app, a2, a3, a4, a5, a6);
-    if(outBuf)
-    {
-        if(app)
-            *(void**)outBuf = WrapApp((FlatFn*)app);
-        else
-            *(void**)outBuf = nullptr;
-    }
-    if(a2 && !IsBadReadPtr(a2, 4))
-        TryHhBootstrap((const char*)a2);
-    else
-        TryHhBootstrap(nullptr);
-    if(AllowExtHooks())
-    {
-        TryHookFspextFunctionTwo();
-        EnsureExtHookPoller();
-    }
-    return st;
-}
-
-/* Philips ApplicationClient1::ConnectEngine(self, p1, p2, p3, out, timeout_ms):
- * the OUT pointer is the 4th argument (ambxrt: `push timeout; push &eng; push 0;
- * push 0; push 0; push app`). p1..p3 feed the engine object; keep them as-is. */
-static std::uint32_t __cdecl Proxy_ConnectEngine(void* self, void* p1, void* p2, void* p3, void* out,
-                                                 void* timeout, void* a6)
-{
-    auto* p = (ProxyFlat*)self;
-    char d[128];
-    std::snprintf(d, sizeof(d), "%s p1=%p p2=%p p3=%p out=%p timeout=%p", p->tag, p1, p2, p3, out, timeout);
-    Log("proxy.ConnectEngine", d);
-    void* eng = nullptr;
-    const std::uint32_t st = p->real[2](p->real, p1, p2, p3, &eng, timeout, a6);
-    if(out && !IsBadWritePtr(out, sizeof(void*)))
-    {
-        if(eng)
-        {
-            *(void**)out = WrapEngine((FlatFn*)eng);
-            EnsureRenderThread();
-            TryLoadViewerChapter1();
-        }
-        else
-            *(void**)out = nullptr;
-    }
-    std::snprintf(d, sizeof(d), "status=0x%X eng=%p", st, eng);
-    Log("proxy.ConnectEngine.result", d);
-    if(AllowExtHooks())
-    {
-        TryHookFspextFunctionTwo();
-        EnsureExtHookPoller();
-    }
-    return st;
-}
-
-static void FillProxyForwards(ProxyFlat* w)
-{
-    w->fn[0] = &Proxy_Forward<0>;
-    w->fn[1] = &Proxy_Forward<1>;
-    w->fn[2] = &Proxy_Forward<2>;
-    w->fn[3] = &Proxy_Forward<3>;
-    w->fn[4] = &Proxy_Forward<4>;
-    w->fn[5] = &Proxy_Forward<5>;
-    w->fn[6] = &Proxy_Forward<6>;
-    w->fn[7] = &Proxy_Forward<7>;
-    w->fn[8] = &Proxy_Forward<8>;
-    w->fn[9] = &Proxy_Forward<9>;
-    w->fn[10] = &Proxy_Forward<10>;
-    w->fn[11] = &Proxy_Forward<11>;
-    w->fn[12] = &Proxy_Forward<12>;
-    w->fn[13] = &Proxy_Forward<13>;
-    w->fn[14] = &Proxy_Forward<14>;
-    w->fn[15] = &Proxy_Forward<15>;
-    w->fn[16] = &Proxy_Forward<16>;
-    w->fn[17] = &Proxy_Forward<17>;
-    w->fn[18] = &Proxy_Forward<18>;
-    w->fn[19] = &Proxy_Forward<19>;
-    w->fn[20] = &Proxy_Forward<20>;
-    w->fn[21] = &Proxy_Forward<21>;
-    w->fn[22] = &Proxy_Forward<22>;
-    w->fn[23] = &Proxy_Forward<23>;
-    w->fn[24] = &Proxy_Forward<24>;
-    w->fn[25] = &Proxy_Forward<25>;
-    w->fn[26] = &Proxy_Forward<26>;
-    w->fn[27] = &Proxy_Forward<27>;
-    w->fn[28] = &Proxy_Forward<28>;
-    w->fn[29] = &Proxy_Forward<29>;
-    w->fn[30] = &Proxy_Forward<30>;
-    w->fn[31] = &Proxy_Forward<31>;
-}
-
-static ProxyFlat* WrapEngine(FlatFn* real)
-{
-    if(!real)
-        return nullptr;
-    auto* w = new (std::nothrow) ProxyFlat{};
-    if(!w)
-        return nullptr;
-    w->real = real;
-    w->tag = "EngineClient";
-    FillProxyForwards(w);
-    /* Slot 1 is data (sub-interface pointer), not a method — pass it through. */
-    w->fn[1] = real[1];
-    return w;
-}
-
-static ProxyFlat* WrapApp(FlatFn* real)
-{
-    if(!real)
-        return nullptr;
-    auto* w = new (std::nothrow) ProxyFlat{};
-    if(!w)
-        return nullptr;
-    w->real = real;
-    w->tag = "AppClient";
-    FillProxyForwards(w);
-    w->fn[1] = real[1]; /* data: sub-interface pointer */
-    w->fn[2] = &Proxy_ConnectEngine;
-    return w;
-}
-
-static ProxyFlat* WrapCore(FlatFn* real)
-{
-    if(!real)
-        return nullptr;
-    auto* w = new (std::nothrow) ProxyFlat{};
-    if(!w)
-        return nullptr;
-    w->real = real;
-    w->tag = "Core";
-    FillProxyForwards(w);
-    w->fn[5] = &Proxy_RegisterApp;
-    return w;
-}
 
 /* ---- Local fake Core / AppClient / EngineClient ----
  * ambxrt loads methods as flat fn-pointer tables: `mov ecx,[edi+14h]; call ecx`
@@ -3901,7 +3627,6 @@ struct CamBXCOM
 {
     IamBXCOMVtbl* vtbl;
     long refs;
-    IUnknown* philips; /* proxy only */
 };
 
 static HRESULT STDMETHODCALLTYPE Com_QI(CamBXCOM* self, REFIID riid, void** ppv)
@@ -3928,10 +3653,8 @@ static ULONG STDMETHODCALLTYPE Com_Release(CamBXCOM* self)
     long n = InterlockedDecrement(&self->refs);
     if(n == 0)
     {
-        if(self->philips)
-            self->philips->Release();
         delete self;
-        if(g_locks.load() == 0 && g_mode == Mode::Local)
+        if(g_locks.load() == 0)
         {
             StopExtHookPoller();
             StopRenderThread();
@@ -3980,11 +3703,10 @@ static HRESULT STDMETHODCALLTYPE Com_EntryPoint(CamBXCOM* self, ULONG uVersion, 
     char d[128];
     std::snprintf(d,
                   sizeof(d),
-                  "ver=0x%08lX in=%p out=%p mode=%s",
+                  "ver=0x%08lX in=%p out=%p mode=local",
                   (unsigned long)uVersion,
                   pvIn,
-                  pvOut,
-                  g_mode == Mode::Local ? "local" : "proxy");
+                  pvOut);
     Log("amBX_EntryPoint", d);
 
     if(puActual)
@@ -4004,42 +3726,16 @@ static HRESULT STDMETHODCALLTYPE Com_EntryPoint(CamBXCOM* self, ULONG uVersion, 
         return S_OK;
     }
 
-    if(g_mode == Mode::Local)
+    out->status = kStatusOk;
+    out->pCore = MakeCore();
+    out->pfnTeardown = (void*)&LocalTeardown;
+    EnsureRenderThread();
+    if(AllowExtHooks())
     {
-        out->status = kStatusOk;
-        out->pCore = MakeCore();
-        out->pfnTeardown = (void*)&LocalTeardown;
-        EnsureRenderThread();
-        if(AllowExtHooks())
-        {
-            TryHookFspextFunctionTwo();
-            EnsureExtHookPoller();
-        }
-        return S_OK;
+        TryHookFspextFunctionTwo();
+        EnsureExtHookPoller();
     }
-
-    /* Proxy: call through Philips IamBXCOM. */
-    if(!self->philips)
-    {
-        out->status = 0x7DB;
-        return S_OK;
-    }
-    auto** vtbl = *(void***)self->philips;
-    using Ep = HRESULT(STDMETHODCALLTYPE*)(void*, ULONG, ULONG*, void*, void*);
-    auto ep = (Ep)vtbl[7];
-    HRESULT hr = ep(self->philips, uVersion, puActual, pvIn, pvOut);
-    if(SUCCEEDED(hr) && out->pCore)
-    {
-        out->pCore = WrapCore((FlatFn*)out->pCore);
-        Log("amBX_EntryPoint", "proxy ok — Core wrapped");
-        if(AllowExtHooks())
-        {
-            TryHookFspextFunctionTwo();
-            EnsureExtHookPoller();
-        }
-        EnsureRenderThread();
-    }
-    return hr;
+    return S_OK;
 }
 
 static IamBXCOMVtbl g_com_vtbl = {Com_QI,           Com_AddRef,        Com_Release,     Com_GetTypeInfoCount,
@@ -4052,24 +3748,6 @@ static CamBXCOM* CreateCamBXCOM()
         return nullptr;
     o->vtbl = &g_com_vtbl;
     o->refs = 1;
-    o->philips = nullptr;
-    if(g_mode == Mode::Proxy && EnsurePhilipsLoaded())
-    {
-        IClassFactory* cf = nullptr;
-        HRESULT hr = g_philips_gco(CLSID_CamBXCOM, IID_IClassFactory, (void**)&cf);
-        if(SUCCEEDED(hr) && cf)
-        {
-            IUnknown* unk = nullptr;
-            hr = cf->CreateInstance(nullptr, IID_IamBXCOM, (void**)&unk);
-            if(FAILED(hr))
-                hr = cf->CreateInstance(nullptr, IID_IUnknown, (void**)&unk);
-            cf->Release();
-            if(SUCCEEDED(hr) && unk)
-                o->philips = unk;
-        }
-        if(!o->philips)
-            Log("ambx_com", "failed to create philips CamBXCOM — EntryPoint will return NOT_INSTALLED");
-    }
     return o;
 }
 
@@ -4240,10 +3918,8 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
         g_module = mod;
         DisableThreadLibraryCalls(mod);
 #ifdef AMBX_PROXY_DLL
-        AmbxProxyAttach(mod); /* before ReadMode: sets the launcher's defaults */
+        AmbxProxyAttach(mod);
 #endif
-        /* No file I/O / mutex / threads under loader lock — mode only. */
-        g_mode = ReadMode();
     }
     else if(reason == DLL_PROCESS_DETACH)
     {
@@ -4252,12 +3928,6 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
         StopRenderThread();
         GwUdp::PushEndSession("ambx_com");
         GwCapture::EndSession();
-        if(g_philips)
-        {
-            FreeLibrary(g_philips);
-            g_philips = nullptr;
-            g_philips_gco = nullptr;
-        }
     }
     return TRUE;
 }

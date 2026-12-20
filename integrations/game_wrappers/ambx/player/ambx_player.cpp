@@ -599,8 +599,12 @@ struct Player::Impl
         return nullptr;
     }
 
-    /* keep_stale: a <retract> (the device keeps the value until its location
-     * changes); a redefinition replaces the values outright. */
+    /* keep_stale: a <retract>. Lights keep the value until their location
+     * changes (games rely on it to avoid a dark flash between scenes); a
+     * redefinition replaces the values outright. A retracted fan or rumble
+     * stops at once, unlike Philips: Doom 3 / Quake 4 stop their looping
+     * rumbles only by retracting the media, under an experience that stays up
+     * forever, so a kept rumble or fan never ends. */
     void RemoveMedia(const std::string& name, const std::string& fragment, bool keep_stale = false)
     {
         const std::uint64_t serial = NextTouch();
@@ -608,7 +612,7 @@ struct Player::Impl
         {
             if(it->second.media == name && (fragment.empty() || it->second.fragment == fragment))
             {
-                if(keep_stale)
+                if(keep_stale && it->second.kind != StateDef::RumbleKind && it->second.kind != StateDef::Fan)
                 {
                     StateDef d = it->second;
                     d.stale = serial;
@@ -1077,8 +1081,9 @@ void Player::Render(double now, double fade_now, Frame& out)
 
     /* A location is touched when an object comes onto it or leaves it (start,
      * end, or a <when> moving it on or off). A <when> change that keeps the
-     * location covered does not count (HH loading screen: NE E SE stay on
-     * their withdrawn fan values until the screen ends). A <when> that changes
+     * location covered does not count (Philips' HH loading screen kept NE E SE
+     * on withdrawn fan values until the screen ended; we only keep withdrawn
+     * light values, see RemoveMedia). A <when> that changes
      * the object's states does count, location kept or not (Supreme Commander's
      * menu movie: its 1 s fade <when> handing over to the 3 s one clears the
      * game's withdrawn black everywhere; paused before that, Philips stays
