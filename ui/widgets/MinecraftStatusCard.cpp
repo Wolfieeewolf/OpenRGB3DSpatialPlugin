@@ -4,6 +4,7 @@
 #include "Game/GameTelemetryBridge.h"
 #include "Game/RoomSampleConfigPublisher.h"
 #include "Game/RoomSampleFrameProtocol.h"
+#include "PluginMeterBar.h"
 #include "PluginUiUtils.h"
 
 #include <QDateTime>
@@ -12,7 +13,6 @@
 #include <QHideEvent>
 #include <QLabel>
 #include <QListWidget>
-#include <QProgressBar>
 #include <QShowEvent>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -30,7 +30,7 @@ static unsigned long long SteadyMs()
 }
 
 /** Label + thin coloured bar + value, on one line. */
-static QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, QProgressBar** bar, QLabel** value)
+static QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colour, PluginMeterBar** bar, QLabel** value)
 {
     QWidget* row = new QWidget(parent);
     QHBoxLayout* h = new QHBoxLayout(row);
@@ -41,19 +41,8 @@ static QWidget* StatRow(QWidget* parent, const QString& name, const QColor& colo
     /* Text never gets cut: the bar gives way instead when the panel is narrow. */
     label->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     h->addWidget(label);
-    *bar = new QProgressBar(row);
-    (*bar)->setTextVisible(false);
-    (*bar)->setRange(0, 1000);
-    (*bar)->setFixedHeight(8);
-    (*bar)->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    (*bar)->setMinimumWidth(24);
-    /* Track from the OpenRGB theme (window colour moved toward the text colour), so it fits
-       light and dark themes alike. */
-    const QPalette pal = parent->palette();
-    const QColor track = PluginUiBlendColors(pal.color(QPalette::Window), pal.color(QPalette::WindowText), 0.18f);
-    (*bar)->setStyleSheet(QStringLiteral("QProgressBar { border: none; border-radius: 4px; background: %1; }"
-                                         "QProgressBar::chunk { border-radius: 4px; background: %2; }")
-                              .arg(track.name(), colour.name()));
+    *bar = new PluginMeterBar(row);
+    (*bar)->setFillColor(colour);
     h->addWidget(*bar, 1);
     *value = new QLabel(row);
     (*value)->setMinimumWidth(56);
@@ -124,7 +113,8 @@ MinecraftStatusCard::MinecraftStatusCard(QWidget* parent)
     QVBoxLayout* mv = new QVBoxLayout(meters_);
     mv->setContentsMargins(0, 2, 0, 0);
     mv->setSpacing(3);
-    const QColor accent = card->palette().color(QPalette::Highlight);
+    /* Rate meters: no fixed colour, so the theme highlight (or amber/red tone) fills them. */
+    const QColor accent;
     QWidget* game_row = StatRow(meters_, tr("Game"), accent, &game_meter_, &game_meter_text_);
     game_row->setToolTip(tr("How smoothly Minecraft is running (frames per second).\n"
                             "The bar compares it with its best this session."));
@@ -250,9 +240,9 @@ void MinecraftStatusCard::refresh()
 
     /* ---- vitals ---- */
     const bool vitals = t.has_health_state && telemetry_fresh;
-    const auto set_bar = [](QProgressBar* bar, QLabel* text, float v, float max, bool on) {
+    const auto set_bar = [](PluginMeterBar* bar, QLabel* text, float v, float max, bool on) {
         const float m = std::max(max, 1e-3f);
-        bar->setValue(on ? (int)std::lround(std::clamp(v / m, 0.0f, 1.0f) * 1000.0f) : 0);
+        bar->setFraction(on ? v / m : 0.0);
         text->setText(on ? QStringLiteral("%1 / %2").arg(Num(v), Num(max)) : QStringLiteral("—"));
     };
     set_bar(health_, health_text_, t.health, t.health_max, vitals);
@@ -309,28 +299,12 @@ void MinecraftStatusCard::refresh()
     std::string source;
     std::string type;
     GameTelemetryBridge::GetStats(total, valid, errors, source, type);
-    const QColor accent = palette().color(QPalette::Highlight);
-    const QColor amber(230, 160, 50);
-    const QColor bad(220, 80, 70);
-    const QPalette pal = palette();
-    const QColor track = PluginUiBlendColors(pal.color(QPalette::Window), pal.color(QPalette::WindowText), 0.18f);
-    const auto paint = [&track](QProgressBar* bar, const QColor& c) {
-        /* Restyling re-polishes the widget: only when the colour actually changes. */
-        const QString key = track.name() + c.name();
-        if(bar->property("mc_meter_style").toString() == key)
-        {
-            return;
-        }
-        bar->setProperty("mc_meter_style", key);
-        bar->setStyleSheet(QStringLiteral("QProgressBar { border: none; border-radius: 4px; background: %1; }"
-                                          "QProgressBar::chunk { border-radius: 4px; background: %2; }")
-                               .arg(track.name(), c.name()));
-    };
-    const auto meter = [&](QProgressBar* bar, QLabel* text, double value, double target, const QString& shown, bool live,
+    const auto meter = [&](PluginMeterBar* bar, QLabel* text, double value, double target, const QString& shown, bool live,
                            bool failing) {
         const double frac = target > 0.0 ? std::clamp(value / target, 0.0, 1.0) : 0.0;
-        bar->setValue(live ? (int)std::lround(frac * 1000.0) : 0);
-        paint(bar, failing ? bad : (live && frac < 0.25 ? amber : accent));
+        bar->setFraction(live ? frac : 0.0);
+        bar->setTone(failing ? PluginMeterBar::Tone::Bad
+                             : (live && frac < 0.25 ? PluginMeterBar::Tone::Low : PluginMeterBar::Tone::Normal));
         text->setText(live ? shown : tr("idle"));
     };
     if(rates_ms_ == 0 || now - rates_ms_ >= 1000)

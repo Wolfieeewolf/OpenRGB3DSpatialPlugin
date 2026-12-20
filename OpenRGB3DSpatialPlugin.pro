@@ -188,6 +188,7 @@ HEADERS += \
     ui/widgets/PluginWrapTabBar.h \
     ui/widgets/PluginSegmented.h \
     ui/widgets/PluginStatusChip.h \
+    ui/widgets/PluginMeterBar.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/AmbxHapticsOutput.h \
     engines/game/Game/GameLightingBridge.h \
@@ -432,6 +433,7 @@ SOURCES += \
     ui/widgets/PluginCard.cpp \
     ui/widgets/PluginCardSection.cpp \
     ui/widgets/PluginStatusChip.cpp \
+    ui/widgets/PluginMeterBar.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/AmbxHapticsOutput.cpp \
     engines/game/Game/GameLightingBridge.cpp \

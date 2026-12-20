@@ -10,6 +10,10 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QLabel>
+#include <QFontMetrics>
+#include <QPainter>
+#include <QPen>
+#include <QPixmap>
 #include <QRubberBand>
 #include <QResizeEvent>
 #include <QShowEvent>
@@ -435,14 +439,28 @@ void CustomControllerLayoutGrid::ShowDragGhost(const QPoint& view_pos)
     const QColor text = luminance > 150 ? QColor(16, 16, 18) : QColor(245, 245, 245);
     const QString label = visual.label.isEmpty() ? QStringLiteral("LED") : visual.label;
 
-    drag_ghost_->setText(label);
-    drag_ghost_->setStyleSheet(QStringLiteral(
-        "QLabel { background-color: %1; color: %2; border: 2px solid rgba(255,255,255,220);"
-        " border-radius: 6px; padding: 2px 6px; font-weight: 600; }")
-                                   .arg(fill.name(), text.name()));
-    drag_ghost_->adjustSize();
-    drag_ghost_->setMinimumSize(36, 28);
-    drag_ghost_->resize(qMax(36, drag_ghost_->sizeHint().width()), qMax(28, drag_ghost_->sizeHint().height()));
+    /* Painted pill (no style sheet): LED colour, white edge, bold label. */
+    QFont font = drag_ghost_->font();
+    font.setWeight(QFont::DemiBold);
+    const QFontMetrics fm(font);
+    const int w = qMax(36, fm.horizontalAdvance(label) + 2 * 6 + 4);
+    const int h = qMax(28, fm.height() + 2 * 2 + 4);
+    const qreal dpr = drag_ghost_->devicePixelRatioF();
+    QPixmap pm(QSize(w, h) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor(255, 255, 255, 220), 2.0));
+        p.setBrush(fill);
+        p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 6, 6);
+        p.setFont(font);
+        p.setPen(text);
+        p.drawText(QRect(0, 0, w, h), Qt::AlignCenter, label);
+    }
+    drag_ghost_->setPixmap(pm);
+    drag_ghost_->setFixedSize(w, h);
     drag_ghost_->show();
     drag_ghost_->raise();
     MoveDragGhost(view_pos);

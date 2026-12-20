@@ -113,7 +113,8 @@ Icon IconForCategory(const QString& category);
 /** Flat, rounded icon button: clear until hovered, accent tint when checked. */
 QToolButton* MakeToolButton(Icon icon, const QString& tooltip, QWidget* parent, bool checkable = false);
 
-/** Style every QToolButton inside a bar the same way (call once on the bar). */
+/** Paint every QToolButton inside a bar the same flat way (call once on the bar, after its
+    buttons exist). Painted from the palette; no style sheet. */
 void ApplyFlatToolBar(QWidget* bar);
 
 /** Rounded card outline: dark edge normally, accent edge when selected, dashed for ghosts. */
