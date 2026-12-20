@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Corsair CgSDK / Game SDK surface (signatures from public interop + FIDELITY.md).
+// Corsair CgSDK / Game SDK surface (signatures from public interop docs).
 #pragma once
 
 #include <cstdint>

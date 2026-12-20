@@ -6,7 +6,6 @@
 #
 # DLL shims stay pre-installed beside games. Catalog drives:
 #   - In-plugin GameWrapperSessionMonitor → ClearSnapshot on exe exit
-#   - Optional gw_session_watch → soft helper spawn + EndSession (pkt 13)
 
 # --- amBX ---
 amOEBA.exe	ambx	com

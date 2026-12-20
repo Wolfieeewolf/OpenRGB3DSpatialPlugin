@@ -1,6 +1,6 @@
 # Razer Chroma game wrapper
 
-Games keep calling Razer’s SDK; our `RzChromaSDK*.dll` shim sends full grids to the plugin (OpenRGB SDK `:6742` pkt 12). `UnInit` / process exit sends pkt **13** EndSession so Spatial drops leftovers. Keep the shim pre-installed beside the exe; [`../common/gw_session_watch`](../common/gw_session_watch/) kills amBX soft helpers while a Chroma title is active and clears the snapshot when the process exits. Map each of the six Chroma channels to **one or more** OpenRGB destinations (e.g. Headset → headset **and** ceiling), saved **per game exe**.
+Games keep calling Razer’s SDK; our `RzChromaSDK*.dll` shim sends full grids to the plugin (OpenRGB SDK `:6742` pkt 12). `UnInit` / process exit sends pkt **13** EndSession so Spatial drops leftovers. Keep the shim pre-installed beside the exe. Map each of the six Chroma channels to **one or more** OpenRGB destinations (e.g. Headset → headset **and** ceiling), saved **per game exe**.
 
 This folder is **Razer-only**. Logitech / iCUE / amBX live in sibling folders under `integrations/game_wrappers/`.
 
@@ -39,11 +39,6 @@ Env `OPENRGB_GW_CAPTURE`:
 - `0` — off
 
 `UnInit` and process detach both flush the session summary (CQ2-style UnInit-without-exit is covered).
-
-```powershell
-.\integrations\game_wrappers\razer\summarize_capture.ps1
-.\integrations\game_wrappers\razer\summarize_capture.ps1 -LogPath "$env:TEMP\openrgb_gw_capture_DOOMx64.exe_1234.log"
-```
 
 ## Design
 

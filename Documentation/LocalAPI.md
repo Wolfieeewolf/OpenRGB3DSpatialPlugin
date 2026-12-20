@@ -9,7 +9,7 @@ OpenRGB's SDK server, which OpenRGB runs and configures.
 | Movie Sync Script API (HTTP + JSON) | `127.0.0.1:27180` | Movie Sync browser extension | `engines/movie-sync/MovieSyncListener.cpp` |
 | Movie Sync Script API (OpenRGB SDK, plugin packet 10) | OpenRGB's SDK server, default `127.0.0.1:6742` | VLC scripts (presets repo, `movie-sync/vlc/openrgb_sdk.lua`) | `OnSDKCommand` → `MovieSync::ScriptListener::HandleSdkRequest` |
 | Game telemetry and Room Ambilight (OpenRGB SDK, plugin packets 1–3) | OpenRGB's SDK server, default `127.0.0.1:6742` | Minecraft Fabric mod | `OnSDKCommand` → `engines/game/Game/GameTelemetryBridge.cpp` |
-| Game-wrapper GW01 push/poll (OpenRGB SDK, packets 11–12) | OpenRGB's SDK server, default `127.0.0.1:6742` | Chroma / amBX shims, `ambx_play`, `gw_sdk_tap.py` | `OnSDKCommand` → `GameWrapperSdk` → `GameLightingBridge` |
+| Game-wrapper GW01 push/poll (OpenRGB SDK, packets 11–12) | OpenRGB's SDK server, default `127.0.0.1:6742` | Chroma / amBX shims, `ambx_play` | `OnSDKCommand` → `GameWrapperSdk` → `GameLightingBridge` |
 
 Change a message here and in its sender in the same commit (they live in this repository for
 that reason: `integrations/browser-extension`, `integrations/minecraft`).
@@ -190,8 +190,3 @@ Without the browser extension, Movie Sync also reads what the system says is pla
 Windows media controls (SMTC) and Linux MPRIS (D-Bus). Nothing to send; see
 `engines/movie-sync/MovieSyncSystemMedia.cpp`.
 
-## Tools
-
-`tools/stream-probe/` is a test-only browser extension that records everything a streaming
-page exposes (titles, IDs, player APIs, artwork, skip times), to find out what a new service
-can give before adding it to the real extension.

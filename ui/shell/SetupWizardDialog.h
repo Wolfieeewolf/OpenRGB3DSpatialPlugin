@@ -26,7 +26,7 @@ struct ControllerTransform;
 #include <QPointer>
 #include "LEDPosition3D.h"
 
-/* Setup wizard (Documentation/setup-wizard-plan.md): room, where you sit, screens, devices, strips.
+/* Setup wizard: room, where you sit, screens, devices, strips.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
    +Y up, +Z towards the back wall; the front wall is the one you face at your screen).
    Nothing changes until Finish; the caller applies the result. */

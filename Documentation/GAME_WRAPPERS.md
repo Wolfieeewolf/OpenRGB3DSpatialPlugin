@@ -4,7 +4,7 @@ Titles keep calling their vendor lighting SDK; our per-vendor shim sends full gr
 
 **Later (not started):** a separate **profile wrapper** effect that reuses this GW01 / destination-map stack to play **downloaded vendor lighting profiles** (Razer / iCUE / MSI / Logitech / …) on Spatial hardware — after the live game-wrapper lane is finished.
 
-**amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge; place/pin lights under **amBX devices**. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `integrations/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md).
+**amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). Place and pin the lights on Game wrapper capture's **Lights** tab. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Which file goes beside which game: [`SUPPORTED_GAMES.md`](../integrations/game_wrappers/SUPPORTED_GAMES.md). Details: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md).
 
 Vendor code is isolated under `integrations/game_wrappers/<vendor>/` so changing one SDK cannot break another. Only the shared wire (`common/`) and the plugin capture effect are cross-vendor.
 
@@ -24,7 +24,7 @@ Game / tools  →  vendor shim or ambx_play / soft
               →  GameLightingBridge::IngestFrame
               →  Game wrapper capture effect → OpenRGB devices
 
-UnInit / exit / in-plugin session monitor (or optional gw_session_watch)
+UnInit / exit / in-plugin session monitor
               →  GameLightingBridge::ClearSnapshot  (pkt 13 if from external watch)
 
 Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
@@ -32,7 +32,7 @@ Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
 ```
 
 - **Shim is per-vendor, not per-game** — one Razer DLL (`RzChromaSDK64.dll` / `RzChromaSDK.dll`) installed next to each Chroma title (must exist before the game `LoadLibrary`s it).
-- **Session end (preferred)** — while **Game wrapper capture** is loaded, `GameWrapperSessionMonitor` polls the same catalog (`gw_session_catalog.txt`, also embedded in the plugin) and calls `ClearSnapshot` when the active catalogued exe exits. No always-on `gw_session_watch` needed for room clear. Optional: `gw_session_watch` still spawns amBX soft helpers and can send pkt `13` if you want that outside OpenRGB. Vendors in catalog: `chroma`, `ambx`, `logitech`, `lightfx`, `icue`.
+- **Session end (preferred)** — while **Game wrapper capture** is loaded, `GameWrapperSessionMonitor` polls the same catalog (`gw_session_catalog.txt`, also embedded in the plugin) and calls `ClearSnapshot` when the active catalogued exe exits. Vendors in catalog: `chroma`, `ambx`, `logitech`, `lightfx`, `icue`.
 - **Session lifecycle** — **Idle** (Hub, empty bridge) → **in-game** (wrapper emits, vendor panel, lights) → **close** (shim Detach / in-plugin monitor / optional watch → `ClearSnapshot`) → **Idle** again. Mid-game Chroma pauses keep the last frame and the vendor panel until the session ends; they do not leave a sticky “last mode” after exit.
 - **Plugin owns remapping** — game says “keyboard”; you can send that channel to several OpenRGB targets at once (e.g. headset **and** ceiling). The last frame is held until the game ends the session (pkt `13`) — Chroma titles can pause for minutes without ending the session.
 - **One owner at a time** — the source that is currently sending keeps the room; a different vendor/game only takes over after ~200 ms of silence (amBX variants count as one owner, `logi:` and `lfx:` of the same exe do not). End-of-session only clears the room for the source that owns it. Frames that lose arbitration are dropped silently.
@@ -41,7 +41,7 @@ Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
 - **Source name** is 24 bytes on the wire (`logi:` / `lfx:` + exe), so long exe names are truncated; saved profiles key on the truncated string.
 - **Logitech / LightFX shims** log in `sampled` mode by default (`OPENRGB_GW_CAPTURE=full` to record everything), skip identical frames (250 ms keep-alive) and never do network/file work in `DllMain`.
 - **Emit path:** `gw_udp_emit` builds GW01 and `gw_sdk_client` pushes pkt `12` on a worker thread (inject must not block on TCP). `PushEndSession` / pkt `13` clears the bridge. SDK server off → no lights. Do not point shims at `UpdateLEDs`; that bypasses spatial remap and cannot carry AmbxAux fan/rumble.
-- Live tap: `python integrations/game_wrappers/common/gw_sdk_tap.py` (OpenRGB SDK server + this plugin loaded). File logs remain: `%TEMP%\openrgb_gw_capture_*.log`. Session watch log: `%TEMP%\openrgb_gw_session_watch.log`.
+- Logs: `%TEMP%\openrgb_gw_capture_*.log`.
 - Install script ensures registry `HKLM\SOFTWARE\WOW6432Node\Razer Chroma SDK` `Enable=1` (needed by Colore; harmless otherwise).
 
 ## Finding more DLL games
@@ -138,16 +138,10 @@ Maps are stored **per game** inside the effect settings JSON. Saving the effect 
 
 While a shimmed game runs, the DLL writes `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` (pointer: `openrgb_gw_capture_latest.log`). `UnInit` and process detach both flush the session summary. Env `OPENRGB_GW_CAPTURE`: `full` (default) / `sampled` / `0`.
 
-**SDK tap:** with OpenRGB’s SDK server enabled and this plugin loaded, run:
-
-`python integrations/game_wrappers/common/gw_sdk_tap.py`
-
-Polls plugin packet `11` (`kSdkGwGetFrame`) and prints DeviceGrid / AmbxAux summaries. Shared client: `common/gw_sdk_client.py` / `gw_sdk_client.cpp` (also used for push pkt `12`).
-
 ## Build / install
 
 - Index: [`integrations/game_wrappers/README.md`](../integrations/game_wrappers/README.md)
 - Razer: [`integrations/game_wrappers/razer/README.md`](../integrations/game_wrappers/razer/README.md)
 - Logitech: [`integrations/game_wrappers/logitech/README.md`](../integrations/game_wrappers/logitech/README.md)
 - LightFX: [`integrations/game_wrappers/lightfx/README.md`](../integrations/game_wrappers/lightfx/README.md)
-- amBX: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md) — `install_ambx_bridge.ps1` + `smoke_ambx_parity.ps1`
+- amBX: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md)

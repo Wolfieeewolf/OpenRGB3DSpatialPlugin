@@ -31,10 +31,8 @@ Default first target: **Assassin’s Creed Odyssey** (or whichever Ambient Link 
 2. With MSI Center Game Sync on, tee or ProcMon which module gets colour/effect calls.
 3. Map calls → GW01 (wash 1×1 and/or SemanticCue — TBD from capture).
 4. Source tag `msi:<exe>`; plugin `FeedMode::Msi`; Wash destination map unless RE shows a grid.
-5. Catalog row + install script (mirror LightFX / iCUE).
+5. Catalog row (mirror LightFX / iCUE).
 
 ## Build / install
 
 Not yet. A `msi_shim/` lands after RE.
-
-See [`FIDELITY.md`](FIDELITY.md).

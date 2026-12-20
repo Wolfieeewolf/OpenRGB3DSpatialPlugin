@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-/* Rooms: named scene layouts shared by OpenRGB profiles (see Documentation/setup-wizard-plan.md,
+/* Rooms: named scene layouts shared by OpenRGB profiles (see the setup wizard plan,
    "Layouts and OpenRGB profiles"). One file per room: rooms/<file name>.json holding
    {"name": "...", "layout": {...}}, where layout is BuildLayoutJson(). */
 

@@ -16,7 +16,7 @@ $builds = @(
     @{ Src = 'lightfx/lightfx_shim';            Sys = 'lightfx';  Arch = @('x64', 'Win32'); Ship = @('*.dll') }
     @{ Src = 'icue/cg_shim';                    Sys = 'icue';     Arch = @('x64');          Ship = @('*.dll') }
     @{ Src = 'ambx/ambx_com';                   Sys = 'ambx';     Arch = @('Win32');        Ship = @('winmm.dll', 'amBX_InterfacesCOM.dll') }
-    @{ Src = 'ambx/ambx_shim';                  Sys = 'ambx';     Arch = @('Win32');        Ship = @('ambxrt.dll', 'ambx_play.exe') }
+    @{ Src = 'ambx/ambx_shim';                  Sys = 'ambx';     Arch = @('Win32');        Ship = @('ambxrt.dll', 'ambx_play.exe', 'ambx_device_client.exe') }
     @{ Src = 'ambx/ambx_link';                  Sys = 'ambx';     Arch = @('Win32');        Ship = @('amBXLink.dll') }
     @{ Src = 'ambx/mods/metamorphabet/shim';    Sys = 'ambx/metamorphabet'; Arch = @('Win32'); Ship = @('dinput8.dll') }
 )

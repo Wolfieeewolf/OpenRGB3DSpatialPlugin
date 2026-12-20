@@ -6,13 +6,13 @@ Per-vendor SDK proxies that divert game lighting into OpenRGB over **SDK `:6742`
 
 ## Session lifecycle
 
-Vendor DLL shims stay pre-installed (required before `LoadLibrary`). **Session clear:** Game wrapper capture’s in-plugin `GameWrapperSessionMonitor` clears Spatial when a catalogued exe exits (no always-on watcher required). Optional [`common/gw_session_watch`](common/gw_session_watch/) still spawns amBX soft helpers and can send pkt **13**. Catalog: [`common/gw_session_catalog.txt`](common/gw_session_catalog.txt). Watch install: [`common/install_gw_session_watch.ps1`](common/install_gw_session_watch.ps1).
+Vendor DLL shims stay pre-installed (required before `LoadLibrary`). **Session clear:** Game wrapper capture’s in-plugin `GameWrapperSessionMonitor` clears Spatial when a catalogued exe exits (no always-on watcher required). Catalog: [`common/gw_session_catalog.txt`](common/gw_session_catalog.txt).
 
 ## Layout
 
 | Folder | Vendor / SDK | Status |
 |--------|--------------|--------|
-| [`common/`](common/) | Shared GW01 emit + SDK client + session watch + capture log + `gw_sdk_tap.py` | Live — used by every vendor shim |
+| [`common/`](common/) | Shared GW01 emit + SDK client + capture log | Live — used by every vendor shim |
 | [`razer/`](razer/) | Razer Chroma (`RzChromaSDK*`) | **Live** |
 | [`ambx/`](ambx/) | Philips amBX (`ambxrt.dll` / COM) | **Live** (Win32; LoadLibrary + Hell’s Highway COM) |
 | [`logitech/`](logitech/) | Logitech LED Illumination / Lightsync | **Live** — x64 + Win32 shim, install/uninstall script (Terraria confirmed) |
@@ -70,7 +70,6 @@ Docs: [`lightfx/README.md`](lightfx/README.md).
 ```powershell
 cmake -S integrations/game_wrappers/ambx/ambx_shim -B integrations/game_wrappers/ambx/ambx_shim/build32 -A Win32
 cmake --build integrations/game_wrappers/ambx/ambx_shim/build32 --config Release
-.\integrations\game_wrappers\ambx\probe_ambx_shim.ps1   # optional smoke test
 ```
 
-Docs: [`ambx/README.md`](ambx/README.md). Note: Hell’s Highway embeds amBX statically — use the COM / winmm bridge, not only a beside-exe shim.
+Docs: [`ambx/README.md`](ambx/README.md). Hell’s Highway and the other COM games use `winmm.dll`, see [`SUPPORTED_GAMES.md`](SUPPORTED_GAMES.md).
