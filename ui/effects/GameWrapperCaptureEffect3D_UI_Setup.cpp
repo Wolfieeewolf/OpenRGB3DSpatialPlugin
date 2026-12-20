@@ -8,7 +8,6 @@
 #include "PluginStatusChip.h"
 #include "PluginTheme.h"
 
-#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -17,58 +16,11 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSizePolicy>
-#include <QUrl>
 #include <QVBoxLayout>
 #include <chrono>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
 namespace
 {
-
-QString AmbxAsideDir()
-{
-    QString base = QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"));
-    if(base.isEmpty())
-        base = QDir::homePath() + QStringLiteral("/AppData/Local");
-    return QDir::toNativeSeparators(base + QStringLiteral("/OpenRGB/ambx"));
-}
-
-/** CamBXCOM InprocServer32 points at our COM DLL and the file still exists. */
-bool AmbxComLooksInstalled()
-{
-#ifdef _WIN32
-    HKEY key = nullptr;
-    const wchar_t* path =
-        L"SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
-    if(RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
-    {
-        path = L"SOFTWARE\\Classes\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
-        if(RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
-            return false;
-    }
-    wchar_t buf[MAX_PATH]{};
-    DWORD type = 0;
-    DWORD bytes = sizeof(buf);
-    const LONG st = RegQueryValueExW(key, nullptr, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &bytes);
-    RegCloseKey(key);
-    if(st != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ))
-        return false;
-    const QString val = QDir::toNativeSeparators(QString::fromWCharArray(buf));
-    const QFileInfo fi(val);
-    if(!fi.exists() || fi.fileName().compare(QStringLiteral("amBX_InterfacesCOM.dll"), Qt::CaseInsensitive) != 0)
-        return false;
-    return val.contains(QStringLiteral("OpenRGB"), Qt::CaseInsensitive) ||
-           QFileInfo::exists(AmbxAsideDir() + QDir::separator() + QStringLiteral("amBX_InterfacesCOM.dll"));
-#else
-    return false;
-#endif
-}
 
 long long NowMs()
 {
@@ -115,7 +67,7 @@ QWidget* GameRow(QWidget* parent, const QString& name, QLabel** detail, PluginSt
 void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
 {
     QVBoxLayout* host_l = host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
-    if(!host_l || setup_ambx_chip_)
+    if(!host_l || setup_cs2_chip_)
         return;
 
     PluginCard* games = new PluginCard(host);
@@ -124,16 +76,6 @@ void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
     games->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     QHBoxLayout* buttons = nullptr;
-    games->body()->addWidget(
-        GameRow(games, QStringLiteral("amBX games"), &setup_ambx_detail_, &setup_ambx_chip_, &buttons));
-    setup_ambx_btn_ = new QPushButton(QStringLiteral("Open folder"), games);
-    setup_ambx_btn_->setToolTip(QStringLiteral("Open the folder the amBX helper is installed to"));
-    buttons->addWidget(setup_ambx_btn_);
-    connect(setup_ambx_btn_, &QPushButton::clicked, this, []() {
-        QDir().mkpath(AmbxAsideDir());
-        QDesktopServices::openUrl(QUrl::fromLocalFile(AmbxAsideDir()));
-    });
-
     games->body()->addWidget(
         GameRow(games, QStringLiteral("Counter-Strike 2"), &setup_cs2_detail_, &setup_cs2_chip_, &buttons));
     cs2_install_btn_ = new QPushButton(QStringLiteral("Install"), games);
@@ -147,7 +89,8 @@ void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
     connect(cs2_uninstall_btn_, &QPushButton::clicked, this, &GameWrapperCaptureEffect3D::UninstallCs2GsiCfg);
 
     games->body()->addWidget(
-        MutedLabel(QStringLiteral("Razer Chroma, Logitech, LightFX, iCUE and GameSense games show up when they start."),
+        MutedLabel(QStringLiteral("amBX, Razer Chroma, Logitech, LightFX and iCUE games need our file beside the "
+                                  "game (see SUPPORTED_GAMES.md) and show up when they start."),
                    games));
     host_l->addWidget(games);
 
@@ -157,22 +100,14 @@ void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
 
 void GameWrapperCaptureEffect3D::RefreshSetupStatus(bool force_probe)
 {
-    if(!setup_ambx_chip_ || !setup_cs2_chip_)
+    if(!setup_cs2_chip_)
         return;
 
     /* Registry and Steam-library probes: while the Setup tab shows, at most every few seconds. */
     const long long now = NowMs();
-    if(!force_probe && (!setup_ambx_chip_->isVisible() || (setup_probe_ms_ != 0 && now - setup_probe_ms_ < 5000)))
+    if(!force_probe && (!setup_cs2_chip_->isVisible() || (setup_probe_ms_ != 0 && now - setup_probe_ms_ < 5000)))
         return;
     setup_probe_ms_ = now;
-
-    const bool ambx_ok = AmbxComLooksInstalled();
-    setup_ambx_chip_->setStatus(ambx_ok ? QStringLiteral("Ready") : QStringLiteral("Not set up"),
-                                ambx_ok ? PluginTheme::Status::Active : PluginTheme::Status::Warning);
-    setup_ambx_detail_->setText(ambx_ok ? QStringLiteral("Every installed amBX game lights the room.")
-                                        : QStringLiteral("The amBX helper isn't installed. Games with their own "
-                                                         "amBX mod still work."));
-    setup_ambx_btn_->setVisible(!ambx_ok);
 
     const QString dir = Cs2GsiListener::FindCs2CfgDir();
     const bool cs2_found = !dir.isEmpty();

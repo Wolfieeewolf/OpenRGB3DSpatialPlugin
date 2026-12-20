@@ -100,6 +100,11 @@ private:
     void UninstallCs2GsiCfg();
     void RefreshSetupStatus(bool force_probe = false);
     void ApplyFeedMode(GameWrapperCapture::FeedMode mode);
+    /** Lights tab: which system's map is shown (picker, or the live game's system). */
+    void ApplyLightsMode(GameWrapperCapture::FeedMode mode);
+    void MountSetupPicker(QVBoxLayout* lights_layout);
+    /** Channel cards sit on Live or Lights, whichever tab is showing. */
+    void PlaceChannelCards(int tab_index);
     void RebuildTemplateMenu();
     void RebuildDestMenu(std::uint8_t channel);
     void RefreshDestButtonFor(std::uint8_t channel);
@@ -144,9 +149,6 @@ private:
     PluginCard* feel_kit_card_ = nullptr;
     QLabel* feel_kit_hint_ = nullptr;
     /* Setup tab: "Your games", one row per system */
-    PluginStatusChip* setup_ambx_chip_ = nullptr;
-    QLabel* setup_ambx_detail_ = nullptr;
-    QPushButton* setup_ambx_btn_ = nullptr;
     PluginStatusChip* setup_cs2_chip_ = nullptr;
     QLabel* setup_cs2_detail_ = nullptr;
     long long setup_probe_ms_ = 0;
@@ -159,6 +161,9 @@ private:
     QPushButton* cs2_uninstall_btn_ = nullptr;
     std::array<ChannelRow, GameLightingFormat::kDeviceCount> channel_rows_{};
     GameWrapperCapture::FeedMode last_feed_mode_ = GameWrapperCapture::FeedMode::Hub;
+    /** System the Lights tab is set up for: follows the live game, else the picker. */
+    GameWrapperCapture::FeedMode lights_mode_ = GameWrapperCapture::FeedMode::Ambx;
+    QComboBox* setup_picker_ = nullptr;
     bool feed_mode_ready_ = false;
     /** Lighting systems (FeedMode) each game has spoken this session, by PreferredGameKey. */
     std::map<std::string, std::set<int>> systems_seen_;

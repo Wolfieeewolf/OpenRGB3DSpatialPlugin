@@ -19,6 +19,7 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QHBoxLayout>
 #include <QComboBox>
 #include <QKeySequence>
 #include <QLabel>
@@ -124,7 +125,9 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
 
     cs2_gsi_ = new Cs2GsiListener(this);
     MountSetupTab(panel_ui_->setupHost);
+    MountSetupPicker(panel_ui_->lightsPageLayout);
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) {
+        PlaceChannelCards(index);
         if(index == kTabSetup)
             RefreshSetupStatus(true);
     });
@@ -498,13 +501,9 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
     const bool hub = mode == GameWrapperCapture::FeedMode::Hub;
     const bool ambx = mode == GameWrapperCapture::FeedMode::Ambx;
     const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
-    const bool mapped = !hub && !ambx;
 
     if(live_stack_)
         live_stack_->setCurrentIndex(hub ? kLiveIdle : ambx ? kLiveAmbx : kLiveMap);
-    /* No game: the amBX light table (a room setting) stays reachable. */
-    if(lights_stack_)
-        lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
     if(panel_ui_ && panel_ui_->washLiveHost)
         panel_ui_->washLiveHost->setVisible(semantic);
     if(tabs_ && feed_mode_ready_)
@@ -516,7 +515,29 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
     }
 
     ApplySemanticWashCopy(mode);
+    /* A live game sets up its own system; with no game the picker's choice stays. */
+    ApplyLightsMode(hub ? lights_mode_ : mode);
+    RefreshSetupStatus(true);
+}
 
+void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mode)
+{
+    if(mode == GameWrapperCapture::FeedMode::Hub || mode == GameWrapperCapture::FeedMode::Msi)
+        mode = GameWrapperCapture::FeedMode::Ambx;
+    lights_mode_ = mode;
+
+    const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
+    const bool mapped = mode != GameWrapperCapture::FeedMode::Ambx;
+
+    if(setup_picker_)
+    {
+        QSignalBlocker block(setup_picker_);
+        const int idx = setup_picker_->findData((int)mode);
+        if(idx >= 0)
+            setup_picker_->setCurrentIndex(idx);
+    }
+    if(lights_stack_)
+        lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
     if(template_btn_)
         template_btn_->setVisible(mapped);
 
@@ -553,7 +574,48 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
     }
 
     RebuildTemplateMenu();
-    RefreshSetupStatus(true);
+    if(tabs_)
+        PlaceChannelCards(tabs_->currentIndex());
+}
+
+void GameWrapperCaptureEffect3D::MountSetupPicker(QVBoxLayout* lights_layout)
+{
+    if(!lights_layout || setup_picker_)
+        return;
+    QWidget* row = new QWidget(lights_layout->parentWidget());
+    QHBoxLayout* l = new QHBoxLayout(row);
+    l->setContentsMargins(0, 0, 0, 4);
+    l->setSpacing(8);
+    l->addWidget(new QLabel(QStringLiteral("Set up lights for"), row));
+    setup_picker_ = new QComboBox(row);
+    setup_picker_->setToolTip(QStringLiteral("Place each system's lights before you start a game. "
+                                             "Switches by itself when a game starts."));
+    using GameWrapperCapture::FeedMode;
+    const std::pair<const char*, FeedMode> systems[] = {
+        {"amBX", FeedMode::Ambx},         {"Razer Chroma", FeedMode::Razer},
+        {"Logitech", FeedMode::Logitech}, {"Alienware LightFX", FeedMode::LightFx},
+        {"Corsair iCUE", FeedMode::Icue}, {"Counter-Strike 2", FeedMode::GameSense},
+    };
+    for(const auto& s : systems)
+        setup_picker_->addItem(QString::fromUtf8(s.first), (int)s.second);
+    l->addWidget(setup_picker_, 1);
+    lights_layout->insertWidget(0, row);
+    connect(setup_picker_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+        if(idx >= 0)
+            ApplyLightsMode((GameWrapperCapture::FeedMode)setup_picker_->itemData(idx).toInt());
+    });
+}
+
+void GameWrapperCaptureEffect3D::PlaceChannelCards(int tab_index)
+{
+    if(!panel_ui_ || !panel_ui_->channelsHost)
+        return;
+    QWidget* cards = panel_ui_->channelsHost;
+    QVBoxLayout* want = tab_index == kTabLights ? panel_ui_->lightsMapLayout : panel_ui_->liveMapLayout;
+    if(cards->parentWidget() == want->parentWidget())
+        return;
+    /* Live: under the wash card. Lights: above the profile card. */
+    want->insertWidget(tab_index == kTabLights ? 0 : 1, cards);
 }
 
 
@@ -564,10 +626,10 @@ void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
         return;
     }
     template_menu_->clear();
-    const bool logi = last_feed_mode_ == GameWrapperCapture::FeedMode::Logitech;
-    const bool razer = last_feed_mode_ == GameWrapperCapture::FeedMode::Razer;
-    const bool semantic = GameWrapperCapture::IsSemanticWashMode(last_feed_mode_);
-    const bool hub = last_feed_mode_ == GameWrapperCapture::FeedMode::Hub;
+    const bool logi = lights_mode_ == GameWrapperCapture::FeedMode::Logitech;
+    const bool razer = lights_mode_ == GameWrapperCapture::FeedMode::Razer;
+    const bool semantic = GameWrapperCapture::IsSemanticWashMode(lights_mode_);
+    const bool hub = lights_mode_ == GameWrapperCapture::FeedMode::Hub;
     if(!logi && !razer && !semantic && !hub)
     {
         return;
@@ -590,7 +652,7 @@ void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
     }
     const QString kb_room =
         semantic ? QString::fromUtf8(
-                       GameWrapperCapture::SemanticWashCopyFor(last_feed_mode_).template_whole_room)
+                       GameWrapperCapture::SemanticWashCopyFor(lights_mode_).template_whole_room)
                  : QStringLiteral("Keyboard → whole room");
     template_menu_->addAction(kb_room, this, [this, refresh]() {
         GameWrapperCapture::ApplyPresetKeyboardWholeRoom(capture_settings_);
