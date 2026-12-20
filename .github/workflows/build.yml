@@ -122,6 +122,21 @@ jobs:
           path: libOpenRGB3DSpatialPlugin.dylib
           if-no-files-found: error
 
+  # Game wrapper DLLs (integrations/game_wrappers): users copy them beside their games.
+  build-game-wrappers:
+    name: Game wrapper DLLs
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build shims
+        shell: pwsh
+        run: ./integrations/game_wrappers/build_shims.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: game-wrappers
+          path: integrations/game_wrappers/out/game-wrappers.zip
+          if-no-files-found: error
+
   presets-smoke:
     name: Presets content smoke
     runs-on: ubuntu-24.04

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 //
 // OpenRGB SDK plugin-specific packets for live game-wrapper (GW01) capture.
 // Push (12) / poll (11) over ORGB :6742.

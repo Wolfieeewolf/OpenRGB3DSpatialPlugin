@@ -5,24 +5,21 @@
 #include "GameWrapperCaptureEffect3D_UI_Helpers.h"
 #include "GameWrapperCaptureWidgets.h"
 #include "GameWrapperStatusCard.h"
-#include "GameArtLookup.h"
 #include "Game/Cs2GsiListener.h"
 #include "GameWrapperSessionMonitor.h"
-#include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "PluginCard.h"
-#include "PluginCardSection.h"
+#include "PluginStatusChip.h"
+#include "PluginTabBar.h"
 #include "PluginTheme.h"
 #include "ControllerDisplayUtils.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
-#include "ui_GameWrapperAmbxBridgeCard.h"
 #include "ui_GameWrapperCapturePanel.h"
 #include "ui_GameWrapperMapControls.h"
 
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
@@ -30,8 +27,9 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSizePolicy>
-#include <QTimer>
 #include <QStackedWidget>
+#include <QTabWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <map>
@@ -42,6 +40,19 @@
 using GameWrapperCaptureUi::TargetsSummary;
 using GameWrapperCaptureUi::kSpatialDestinations;
 using GameWrapperCaptureUi::SpatialDestInfo;
+
+namespace
+{
+/* Tab and page order in ui/forms/GameWrapperCapturePanel.ui */
+enum Tab { kTabLive = 0, kTabLights = 1, kTabFeel = 2, kTabSetup = 3 };
+enum LivePage { kLiveIdle = 0, kLiveAmbx = 1, kLiveMap = 2 };
+enum LightsPage { kLightsAmbx = 0, kLightsMap = 1 };
+
+QVBoxLayout* HostLayout(QWidget* host)
+{
+    return host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
+}
+} // namespace
 
 GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
     : SpatialEffect3D(parent)
@@ -63,6 +74,13 @@ GameWrapperCaptureEffect3D::~GameWrapperCaptureEffect3D()
 }
 
 
+QString GameWrapperCaptureEffect3D::CardStatusText(int& level) const
+{
+    level = card_level_;
+    return card_text_;
+}
+
+
 void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
 {
     QWidget* root = new QWidget(parent);
@@ -70,90 +88,65 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     panel_ui_->setupUi(root);
 
     banner_ = new GameWrapperBanner(panel_ui_->bannerHost);
-    if(QVBoxLayout* bl = qobject_cast<QVBoxLayout*>(panel_ui_->bannerHost->layout()))
-        bl->addWidget(banner_);
-    else
-    {
-        QVBoxLayout* bl2 = new QVBoxLayout(panel_ui_->bannerHost);
-        bl2->setContentsMargins(0, 0, 0, 0);
-        bl2->addWidget(banner_);
-    }
+    panel_ui_->bannerHostLayout->addWidget(banner_);
 
+    tabs_ = panel_ui_->tabs;
+    PluginTabWidgetAccess::Adopt(tabs_);
+    live_stack_ = panel_ui_->liveStack;
+    lights_stack_ = panel_ui_->lightsStack;
     status_card_ = panel_ui_->statusCard;
-    mode_stack_ = panel_ui_->modeStack;
-    logitech_page_ = panel_ui_->logitechPage;
-    razer_page_ = panel_ui_->razerPage;
-    wash_page_ = panel_ui_->washPage;
-    MountPreferredSystemRow(root);
-
+    if(QLabel* idle = panel_ui_->liveIdleLabel)
     {
-        PluginCard* hub_card = new PluginCard(panel_ui_->hubCardHost);
-        hub_card->setTitle(QStringLiteral("Idle"));
-        hub_card->setSubtitle(QStringLiteral("Waiting for a wrapped game"));
-        hub_card->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
-        if(panel_ui_->hubPageLayout)
-            panel_ui_->hubPageLayout->removeWidget(panel_ui_->hubBodyLabel);
-        panel_ui_->hubBodyLabel->setParent(hub_card);
-        hub_card->body()->addWidget(panel_ui_->hubBodyLabel);
-        QVBoxLayout* host_l = new QVBoxLayout(panel_ui_->hubCardHost);
-        host_l->setContentsMargins(0, 0, 0, 0);
-        host_l->addWidget(hub_card);
+        QPalette pal = idle->palette();
+        pal.setColor(QPalette::WindowText, PluginTheme::MutedText(pal));
+        idle->setPalette(pal);
     }
 
+    /* Live: amBX radars, or the wash + channel cards */
     MountAmbxLane(panel_ui_->ambxLiveHost);
-    ambx_lights_section_ = new PluginCardSection(QStringLiteral("Lights"), panel_ui_->ambxLightsHost);
-    ambx_lights_section_->addHelp(
-        QStringLiteral("Auto follows each light's place around the Spatial Anchor. "
-                       "Pin a zone to override, or turn a light off for amBX games."));
-    ambx_lights_section_->setSummary(QStringLiteral("Auto follows room place; pin overrides"));
-    {
-        QVBoxLayout* lights_l = new QVBoxLayout(panel_ui_->ambxLightsHost);
-        lights_l->setContentsMargins(0, 0, 0, 0);
-        lights_l->addWidget(ambx_lights_section_);
-    }
-    ambx_pins_host_ = new QWidget(ambx_lights_section_);
+    MountSemanticWashLane(panel_ui_->washLiveHost);
+    BuildChannelRows(panel_ui_->channelsHost, panel_ui_->channelsLayout);
+
+    /* Lights: one row per placed light for amBX games */
+    ambx_lights_card_ = new PluginCard(panel_ui_->ambxLightsHost);
+    ambx_lights_card_->setTitle(QStringLiteral("Lights"));
+    ambx_lights_card_->setSubtitle(QStringLiteral("Auto follows each light's place in the room"));
+    ambx_lights_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    ambx_pins_host_ = new QWidget(ambx_lights_card_);
     ambx_pins_layout_ = new QVBoxLayout(ambx_pins_host_);
     ambx_pins_layout_->setContentsMargins(0, 0, 0, 0);
-    ambx_pins_layout_->setSpacing(4);
-    ambx_lights_section_->body()->addWidget(ambx_pins_host_);
+    ambx_pins_layout_->setSpacing(2);
+    ambx_lights_card_->body()->addWidget(ambx_pins_host_);
+    panel_ui_->ambxLightsHostLayout->addWidget(ambx_lights_card_);
     RebuildAmbxPinRows();
-    MountAmbxSetup(panel_ui_->ambxBridgeHost);
-    MountSemanticWashLane(panel_ui_->washLiveHost);
-    MountCs2GsiCard(panel_ui_->washLiveHost);
+
+    MountFeelTab(panel_ui_->feelHost);
+
     cs2_gsi_ = new Cs2GsiListener(this);
+    MountSetupTab(panel_ui_->setupHost);
+    connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) {
+        if(index == kTabSetup)
+            RefreshSetupStatus(true);
+    });
     {
         QString err;
-        if(!cs2_gsi_->Start(Cs2GsiListener::kDefaultPort, &err) && cs2_gsi_status_)
-        {
-            cs2_gsi_status_->setText(QStringLiteral("CS2 GSI listen failed: %1").arg(err));
-        }
+        if(!cs2_gsi_->Start(Cs2GsiListener::kDefaultPort, &err) && setup_cs2_chip_)
+            setup_cs2_chip_->setToolTip(QStringLiteral("CS2 listener could not start: %1").arg(err));
         connect(cs2_gsi_, &Cs2GsiListener::statusChanged, this,
                 &GameWrapperCaptureEffect3D::RefreshCs2GsiStatus);
-        RefreshCs2GsiStatus();
     }
 
+    /* Lights (Razer / Logitech / wash games): the per-game channel map */
     GameWrapperCapture::Settings& s = capture_settings_;
     map_ui_ = std::make_unique<Ui::GameWrapperMapControls>();
-    map_controls_ = new QWidget();
-    map_ui_->setupUi(map_controls_);
-
-    PluginCardSection* channels_sec =
-        new PluginCardSection(QStringLiteral("Channels"), map_controls_);
-    channels_sec->addHelp(
-        QStringLiteral("Each game channel shows its live look. Assign placed controllers "
-                       "(and optional room bands) under → controllers. Unassigned = silent."));
-    channels_sec->setSummary(QStringLiteral("Live look and destinations"));
-    if(map_ui_->mapLayout)
-    {
-        map_ui_->mapLayout->insertWidget(0, channels_sec);
-        map_ui_->mapLayout->removeWidget(map_ui_->channelsHost);
-        map_ui_->channelsHost->setParent(channels_sec);
-        channels_sec->body()->addWidget(map_ui_->channelsHost);
-        map_ui_->mapLayout->removeWidget(map_ui_->maxBlendCheck);
-        map_ui_->maxBlendCheck->setParent(channels_sec);
-        channels_sec->body()->addWidget(map_ui_->maxBlendCheck);
-    }
-    BuildChannelRows(map_ui_->channelsHost, map_ui_->channelsHostLayout);
+    PluginCard* profile_card = new PluginCard(panel_ui_->profileHost);
+    profile_card->setTitle(QStringLiteral("Game profile"));
+    profile_card->setSubtitle(QStringLiteral("Which lights each game channel drives, saved per game"));
+    profile_card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    QWidget* map_body = new QWidget(profile_card);
+    map_ui_->setupUi(map_body);
+    profile_card->body()->addWidget(map_body);
+    panel_ui_->profileHostLayout->addWidget(profile_card);
 
     max_blend_check_ = map_ui_->maxBlendCheck;
     max_blend_check_->setChecked(s.max_blend);
@@ -163,18 +156,6 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
             s.game_profiles[s.active_game] = s.devices;
         emit ParametersChanged();
     });
-
-    PluginCard* profile_card = new PluginCard(map_controls_);
-    profile_card->setTitle(QStringLiteral("Game profile"));
-    profile_card->setSubtitle(QStringLiteral("Per-game channel → controller maps"));
-    profile_card->setStatus(QStringLiteral("Auto"), PluginTheme::Status::Active);
-    if(map_ui_->mapLayout)
-    {
-        map_ui_->mapLayout->removeWidget(map_ui_->profileBody);
-        map_ui_->profileBody->setParent(profile_card);
-        profile_card->body()->addWidget(map_ui_->profileBody);
-        map_ui_->mapLayout->addWidget(profile_card);
-    }
 
     active_game_label_ = map_ui_->activeGameLabel;
     profile_games_combo_ = map_ui_->profileGamesCombo;
@@ -403,97 +384,51 @@ void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
     RefreshPreferredSystemCombo();
 }
 
-void GameWrapperCaptureEffect3D::MountPreferredSystemRow(QWidget* root)
+void GameWrapperCaptureEffect3D::MountPreferredSystemTile(QWidget* host)
 {
-    if(!root || preferred_system_row_)
-        return;
-    QVBoxLayout* root_l = qobject_cast<QVBoxLayout*>(root->layout());
-    if(!root_l)
+    QVBoxLayout* host_l = HostLayout(host);
+    if(!host_l || preferred_system_tile_)
         return;
 
-    preferred_system_row_ = new QWidget(root);
-    preferred_system_row_->setObjectName(QStringLiteral("preferredSystemRow"));
-    QHBoxLayout* row = new QHBoxLayout(preferred_system_row_);
-    row->setContentsMargins(0, 0, 0, 4);
-    row->setSpacing(8);
+    preferred_system_tile_ = new PluginCard(host);
+    preferred_system_tile_->setTitle(QStringLiteral("Game with two systems"));
+    preferred_system_tile_->setSubtitle(QStringLiteral("This game can light the room two ways; pick one"));
+    preferred_system_tile_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    preferred_system_label_ = new QLabel(QStringLiteral("Lighting system"), preferred_system_row_);
-    preferred_system_label_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-
-    preferred_system_combo_ = new QComboBox(preferred_system_row_);
+    preferred_system_combo_ = new QComboBox(preferred_system_tile_);
     preferred_system_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    preferred_system_combo_->setAccessibleName(QStringLiteral("Preferred lighting system"));
+    preferred_system_combo_->setAccessibleName(QStringLiteral("Lighting system for this game"));
     preferred_system_combo_->setToolTip(
-        QStringLiteral("When a game can speak more than one lighting SDK, pick which GW01 feed "
-                       "wins the room.\n"
-                       "Mouse: choose in the list. Keyboard: Tab here, arrows, Enter.\n"
-                       "Menu: right-click for the same choices."));
+        QStringLiteral("Automatic keeps whichever system the game started with. (Ctrl+Shift+L)"));
     struct Opt
     {
         const char* id;
         const char* label;
     };
     static const Opt kOpts[] = {
-        {"auto", "Auto (sticky handover)"},
+        {"auto", "Automatic"},
         {"chroma", "Razer Chroma"},
         {"ambx", "amBX"},
         {"logitech", "Logitech Lightsync"},
         {"lightfx", "LightFX"},
-        {"icue", "iCUE / CgSDK"},
-        {"gamesense", "GameSense / CS2 GSI"},
+        {"icue", "Corsair iCUE"},
+        {"gamesense", "SteelSeries GameSense"},
         {"msi", "MSI Ambient Link"},
     };
     for(const Opt& o : kOpts)
         preferred_system_combo_->addItem(QString::fromUtf8(o.label), QString::fromUtf8(o.id));
-
-    preferred_system_label_->setBuddy(preferred_system_combo_);
-    row->addWidget(preferred_system_label_);
-    row->addWidget(preferred_system_combo_, 1);
-
-    int insert_at = 2;
-    for(int i = 0; i < root_l->count(); ++i)
-    {
-        if(QLayoutItem* it = root_l->itemAt(i))
-        {
-            if(it->widget() == status_card_)
-            {
-                insert_at = i + 1;
-                break;
-            }
-        }
-    }
-    root_l->insertWidget(insert_at, preferred_system_row_);
+    preferred_system_tile_->body()->addWidget(preferred_system_combo_);
+    host_l->addWidget(preferred_system_tile_);
 
     connect(preferred_system_combo_, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        if(!preferred_system_combo_)
-            return;
-        ApplyPreferredSystemId(preferred_system_combo_->currentData().toString());
+        if(preferred_system_combo_)
+            ApplyPreferredSystemId(preferred_system_combo_->currentData().toString());
     });
 
-    QMenu* ctx = new QMenu(preferred_system_row_);
-    for(const Opt& o : kOpts)
-    {
-        QAction* act = ctx->addAction(QString::fromUtf8(o.label));
-        const QString id = QString::fromUtf8(o.id);
-        connect(act, &QAction::triggered, this, [this, id]() { ApplyPreferredSystemId(id); });
-    }
-    preferred_system_row_->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(preferred_system_row_, &QWidget::customContextMenuRequested, this,
-            [this, ctx](const QPoint& p) {
-                if(preferred_system_row_)
-                    ctx->exec(preferred_system_row_->mapToGlobal(p));
-            });
-    preferred_system_combo_->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(preferred_system_combo_, &QWidget::customContextMenuRequested, this,
-            [this, ctx](const QPoint& p) {
-                if(preferred_system_combo_)
-                    ctx->exec(preferred_system_combo_->mapToGlobal(p));
-            });
-
-    QShortcut* sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")), preferred_system_row_);
+    QShortcut* sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")), host);
     sc->setContext(Qt::WidgetWithChildrenShortcut);
     connect(sc, &QShortcut::activated, this, [this]() {
-        if(preferred_system_combo_)
+        if(preferred_system_combo_ && preferred_system_combo_->isVisible())
             preferred_system_combo_->setFocus(Qt::ShortcutFocusReason);
     });
 
@@ -527,16 +462,16 @@ void GameWrapperCaptureEffect3D::RefreshPreferredSystemCombo()
     const int idx = preferred_system_combo_->findData(id);
     QSignalBlocker block(preferred_system_combo_);
     preferred_system_combo_->setCurrentIndex(idx >= 0 ? idx : 0);
-    const bool enable = !key.empty();
-    preferred_system_combo_->setEnabled(enable);
-    if(preferred_system_label_)
-        preferred_system_label_->setEnabled(enable);
-    if(preferred_system_row_)
+    /* Only shown for a game that has spoken more than one system, or already has a choice saved. */
+    const std::map<std::string, std::set<int>>::const_iterator seen = systems_seen_.find(key);
+    const bool show = !key.empty() && ((seen != systems_seen_.end() && seen->second.size() > 1) ||
+                                       capture_settings_.preferred_system.count(key) > 0);
+    if(preferred_system_tile_)
     {
-        preferred_system_row_->setToolTip(
-            enable ? QStringLiteral("Preferred GW01 system for “%1”.")
-                         .arg(QString::fromStdString(key))
-                   : QStringLiteral("Launch a wrapped game (or pick a profile) to set a preferred system."));
+        preferred_system_tile_->setVisible(show);
+        preferred_system_tile_->setSubtitle(
+            show ? QStringLiteral("%1 can light the room two ways; pick one").arg(QString::fromStdString(key))
+                 : QString());
     }
 }
 
@@ -555,62 +490,29 @@ void GameWrapperCaptureEffect3D::RefreshMapRowWidgets()
     }
 }
 
-void GameWrapperCaptureEffect3D::PlaceMapControlsOn(QWidget* page)
-{
-    if(!map_controls_ || !page)
-        return;
-    QVBoxLayout* page_l = qobject_cast<QVBoxLayout*>(page->layout());
-    if(!page_l)
-        return;
-    if(map_controls_->parentWidget() == page)
-        return;
-    if(QWidget* old = map_controls_->parentWidget())
-    {
-        if(QVBoxLayout* old_l = qobject_cast<QVBoxLayout*>(old->layout()))
-            old_l->removeWidget(map_controls_);
-    }
-    while(page_l->count() > 0)
-    {
-        QLayoutItem* tail = page_l->itemAt(page_l->count() - 1);
-        if(!tail || !tail->spacerItem())
-            break;
-        delete page_l->takeAt(page_l->count() - 1);
-    }
-    page_l->addWidget(map_controls_, 1);
-}
-
-
 void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode)
 {
+    const bool was_hub = last_feed_mode_ == GameWrapperCapture::FeedMode::Hub;
     last_feed_mode_ = mode;
 
+    const bool hub = mode == GameWrapperCapture::FeedMode::Hub;
     const bool ambx = mode == GameWrapperCapture::FeedMode::Ambx;
-    const bool logi = mode == GameWrapperCapture::FeedMode::Logitech;
-    const bool razer = mode == GameWrapperCapture::FeedMode::Razer;
     const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
-    const bool mapped = logi || razer || semantic;
+    const bool mapped = !hub && !ambx;
 
-    if(mode_stack_)
+    if(live_stack_)
+        live_stack_->setCurrentIndex(hub ? kLiveIdle : ambx ? kLiveAmbx : kLiveMap);
+    /* No game: the amBX light table (a room setting) stays reachable. */
+    if(lights_stack_)
+        lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
+    if(panel_ui_ && panel_ui_->washLiveHost)
+        panel_ui_->washLiveHost->setVisible(semantic);
+    if(tabs_ && feed_mode_ready_)
     {
-        int page = 0;
-        if(ambx)
-            page = 1;
-        else if(logi)
-        {
-            PlaceMapControlsOn(logitech_page_);
-            page = 2;
-        }
-        else if(razer)
-        {
-            PlaceMapControlsOn(razer_page_);
-            page = 3;
-        }
-        else if(semantic)
-        {
-            PlaceMapControlsOn(wash_page_);
-            page = 4;
-        }
-        mode_stack_->setCurrentIndex(page);
+        if(hub)
+            tabs_->setCurrentIndex(kTabSetup);
+        else if(was_hub)
+            tabs_->setCurrentIndex(kTabLive);
     }
 
     ApplySemanticWashCopy(mode);
@@ -650,28 +552,8 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
         }
     }
 
-    if(status_card_)
-    {
-        if(ambx)
-            status_card_->setModeHint(
-                QStringLiteral("amBX: room LEDs follow compass from your seat. Pin or dim under Lights."));
-        else if(semantic)
-            status_card_->setModeHint(QString::fromUtf8(wash_copy.mode_hint));
-        else if(logi)
-            status_card_->setModeHint(
-                QStringLiteral("Logitech: each channel shows live look and assigned controllers."));
-        else if(razer)
-            status_card_->setModeHint(
-                QStringLiteral("Razer Chroma: each channel shows live look and assigned controllers."));
-        else
-            status_card_->setModeHint(
-                QStringLiteral("Start a wrapped game — only that wrapper’s panel appears."));
-    }
-
     RebuildTemplateMenu();
-
-    if(ambx)
-        RefreshAmbxSetupStatus(true);
+    RefreshSetupStatus(true);
 }
 
 
@@ -722,5 +604,3 @@ void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
         });
     }
 }
-
-

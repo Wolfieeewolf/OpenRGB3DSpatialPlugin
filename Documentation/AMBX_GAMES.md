@@ -31,13 +31,13 @@ Status key:
 | Overlord | 2007 | Tested (engine route) | v1.4 patch. Lights (fades), fans, rumble (`amBX_hit`) via the Philips engine + `ambx_device_client` |
 | Supreme Commander | 2007 | Tested (engine route) | amBX patch 1.1.3280. Works via the Philips engine + `ambx_device_client`; the game itself can crash in `xactengine2_4.dll` (its XACT audio), not in amBX |
 | Clive Barker's Jericho | 2007 | Unknown | Setup in the mods folder |
-| DEFCON | 2006 | Unknown | |
+| DEFCON | 2006 | Tested | Lights (the game sends lights only); amBX build in the `1.62` folder, `winmm.dll` |
 | Multiwinia | 2008 | Unknown | Lights, air and rumble announced |
 | HAWX | 2009 | Unknown | |
 | Mass Effect | 2008 | Unknown | |
 | Legendary | 2008 | Unknown | |
 | Turning Point: Fall of Liberty | 2008 | Unknown | |
-| Operation Flashpoint: Dragon Rising | 2009 | Unknown | |
+| Operation Flashpoint: Dragon Rising | 2009 | Tested | Lights, fans, rumble; `ambxrt.dll` replaces the game's own |
 | Broken Sword: The Angel of Death | 2006 | Unknown | |
 | Rail Simulator | 2007 | Unknown | |
 | Ship Simulator 2008 | 2007 | Unknown | Listed as native in the amBX Control Panel |

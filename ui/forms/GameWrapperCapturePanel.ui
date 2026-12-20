@@ -15,7 +15,7 @@
    <property name="topMargin"><number>0</number></property>
    <property name="rightMargin"><number>0</number></property>
    <property name="bottomMargin"><number>0</number></property>
-   <property name="spacing"><number>4</number></property>
+   <property name="spacing"><number>6</number></property>
    <item>
     <widget class="QWidget" name="bannerHost">
      <property name="sizePolicy">
@@ -24,159 +24,242 @@
        <verstretch>0</verstretch>
       </sizepolicy>
      </property>
+     <layout class="QVBoxLayout" name="bannerHostLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+     </layout>
     </widget>
    </item>
    <item>
-    <widget class="GameWrapperStatusCard" name="statusCard">
-     <property name="sizePolicy">
-      <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
-       <horstretch>0</horstretch>
-       <verstretch>0</verstretch>
-      </sizepolicy>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QStackedWidget" name="modeStack">
+    <widget class="QTabWidget" name="tabs">
      <property name="currentIndex">
-      <number>0</number>
+      <number>3</number>
      </property>
-     <widget class="QWidget" name="hubPage">
-      <layout class="QVBoxLayout" name="hubPageLayout">
+     <widget class="QWidget" name="livePage">
+      <attribute name="title">
+       <string>Live</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="livePageLayout">
        <property name="leftMargin"><number>0</number></property>
-       <property name="topMargin"><number>0</number></property>
+       <property name="topMargin"><number>6</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item>
+        <widget class="QStackedWidget" name="liveStack">
+         <widget class="QWidget" name="liveIdlePage">
+          <layout class="QVBoxLayout" name="liveIdleLayout">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QLabel" name="liveIdleLabel">
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+             <property name="text">
+              <string>Start one of your games. What it sends to your lights shows here.</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="liveIdleStretch">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="liveAmbxPage">
+          <layout class="QVBoxLayout" name="liveAmbxLayout">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QWidget" name="ambxLiveHost">
+             <layout class="QVBoxLayout" name="ambxLiveHostLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>6</number></property>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <spacer name="liveAmbxStretch">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="liveMapPage">
+          <layout class="QVBoxLayout" name="liveMapLayout">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+           <property name="spacing"><number>6</number></property>
+           <item>
+            <widget class="QWidget" name="washLiveHost">
+             <layout class="QVBoxLayout" name="washLiveHostLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>6</number></property>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="channelsHost">
+             <layout class="QVBoxLayout" name="channelsLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>4</number></property>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <spacer name="liveMapStretch">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="lightsPage">
+      <attribute name="title">
+       <string>Lights</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="lightsPageLayout">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>6</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item>
+        <widget class="QStackedWidget" name="lightsStack">
+         <widget class="QWidget" name="lightsAmbxPage">
+          <layout class="QVBoxLayout" name="lightsAmbxLayout">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QWidget" name="ambxLightsHost">
+             <layout class="QVBoxLayout" name="ambxLightsHostLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>6</number></property>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <spacer name="lightsAmbxStretch">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="lightsMapPage">
+          <layout class="QVBoxLayout" name="lightsMapLayout">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QWidget" name="profileHost">
+             <layout class="QVBoxLayout" name="profileHostLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>6</number></property>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <spacer name="lightsMapStretch">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="feelPage">
+      <attribute name="title">
+       <string>Feel</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="feelPageLayout">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>6</number></property>
        <property name="rightMargin"><number>0</number></property>
        <property name="bottomMargin"><number>0</number></property>
        <property name="spacing"><number>6</number></property>
        <item>
-        <widget class="QWidget" name="hubCardHost"/>
+        <widget class="QWidget" name="feelHost">
+             <layout class="QVBoxLayout" name="feelHostLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>6</number></property>
+             </layout>
+            </widget>
        </item>
        <item>
-        <widget class="QLabel" name="hubBodyLabel">
-         <property name="wordWrap">
-          <bool>true</bool>
-         </property>
-         <property name="text">
-          <string>Nothing is driving the room. Launch a game — this panel switches to that vendor and lights follow. When it exits, everything clears and you return here.
-
-Razer / Logitech — channel cards with live look and controller assign
-LightFX / iCUE / GameSense / MSI — Wash/Cue/Event map (controllers / room bands)
-amBX — Top/Mid/Bottom radars and light cards
-Dual SDK titles — set Lighting system below the status card</string>
+        <spacer name="feelStretch">
+         <property name="orientation"><enum>Qt::Vertical</enum></property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="setupPage">
+      <attribute name="title">
+       <string>Setup</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="setupPageLayout">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>6</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <property name="spacing"><number>6</number></property>
+       <item>
+        <widget class="QWidget" name="setupHost">
+             <layout class="QVBoxLayout" name="setupHostLayout">
+              <property name="leftMargin"><number>0</number></property>
+              <property name="topMargin"><number>0</number></property>
+              <property name="rightMargin"><number>0</number></property>
+              <property name="bottomMargin"><number>0</number></property>
+              <property name="spacing"><number>6</number></property>
+             </layout>
+            </widget>
+       </item>
+       <item>
+        <widget class="GameWrapperStatusCard" name="statusCard">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
          </property>
         </widget>
        </item>
        <item>
-        <spacer name="hubStretch">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="ambxPage">
-      <layout class="QVBoxLayout" name="ambxPageLayout">
-       <property name="leftMargin"><number>0</number></property>
-       <property name="topMargin"><number>0</number></property>
-       <property name="rightMargin"><number>0</number></property>
-       <property name="bottomMargin"><number>0</number></property>
-       <property name="spacing"><number>6</number></property>
-       <item>
-        <widget class="QWidget" name="ambxLiveHost"/>
-       </item>
-       <item>
-        <widget class="QWidget" name="ambxLightsHost"/>
-       </item>
-       <item>
-        <widget class="QWidget" name="ambxBridgeHost"/>
-       </item>
-       <item>
-        <spacer name="ambxStretch">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="logitechPage">
-      <layout class="QVBoxLayout" name="logitechPageLayout">
-       <property name="leftMargin"><number>0</number></property>
-       <property name="topMargin"><number>0</number></property>
-       <property name="rightMargin"><number>0</number></property>
-       <property name="bottomMargin"><number>0</number></property>
-       <property name="spacing"><number>6</number></property>
-       <item>
-        <spacer name="logitechStretch">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="razerPage">
-      <layout class="QVBoxLayout" name="razerPageLayout">
-       <property name="leftMargin"><number>0</number></property>
-       <property name="topMargin"><number>0</number></property>
-       <property name="rightMargin"><number>0</number></property>
-       <property name="bottomMargin"><number>0</number></property>
-       <property name="spacing"><number>6</number></property>
-       <item>
-        <spacer name="razerStretch">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="washPage">
-      <layout class="QVBoxLayout" name="washPageLayout">
-       <property name="leftMargin"><number>0</number></property>
-       <property name="topMargin"><number>0</number></property>
-       <property name="rightMargin"><number>0</number></property>
-       <property name="bottomMargin"><number>0</number></property>
-       <property name="spacing"><number>6</number></property>
-       <item>
-        <widget class="QWidget" name="washLiveHost"/>
-       </item>
-       <item>
-        <spacer name="washStretch">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
+        <spacer name="setupStretch">
+         <property name="orientation"><enum>Qt::Vertical</enum></property>
         </spacer>
        </item>
       </layout>

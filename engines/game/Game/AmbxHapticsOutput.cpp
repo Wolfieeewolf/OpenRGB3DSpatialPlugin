@@ -1,8 +1,8 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "AmbxHapticsOutput.h"
 #include "GameLightingBridge.h"
-#include "../../../tools/game_wrappers/ambx/cube/ambx_waveform.h"
+#include "../../../integrations/game_wrappers/ambx/cube/ambx_waveform.h"
 
 #include "OpenRGBPluginInterface.h"
 #include "RGBController/RGBControllerInterface.h"
@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <atomic>
 #include <mutex>
 #include <thread>
 
@@ -65,6 +66,7 @@ bool                      g_need_scan = true;
 int                       g_users = 0;
 Levels                    g_sent;        /* last levels the controller has */
 bool                      g_sent_valid = false;
+std::atomic<bool>         g_has_kit{false}; /* for the UI, without waiting on g_mutex */
 thread_local bool         t_in_write = false;
 
 double NowSec()
@@ -193,6 +195,7 @@ void Run()
         if(g_need_scan)
         {
             g_kit = FindKit(g_api);
+            g_has_kit = g_kit != nullptr;
             g_sent_valid = false;
             g_need_scan = false;
         }
@@ -248,6 +251,7 @@ void Run()
         SendLocked(Levels{});
     }
     g_kit = nullptr;
+    g_has_kit = false;
 }
 
 } // namespace
@@ -294,6 +298,11 @@ void RemoveUser()
     g_wake.notify_all(); /* zero promptly when the last user goes */
 }
 
+bool HasKit()
+{
+    return g_has_kit;
+}
+
 bool InOwnWrite()
 {
     return t_in_write;
@@ -305,6 +314,7 @@ void Pause()
     std::lock_guard<std::mutex> lock(g_mutex);
     g_paused = true;
     g_kit = nullptr;
+    g_has_kit = false;
     g_sent_valid = false;
 }
 

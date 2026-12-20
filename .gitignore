@@ -91,23 +91,27 @@ integrations/**/run/
 # Local game-wrapper / tools CMake outs
 tools/**/build/
 tools/**/build32/
+integrations/**/build32/
+integrations/**/out/
+integrations/game_wrappers/**/*.auto.fx
+integrations/game_wrappers/**/events.log
 tools/**/_stage_*/
 tools/**/_ref/
-tools/game_wrappers/ambx/_scratch/
-tools/game_wrappers/**/__pycache__/
+integrations/game_wrappers/ambx/_scratch/
+integrations/game_wrappers/**/__pycache__/
 integrations/browser-extension/dist/
 
 # Local Steam ∩ Chroma shortlists (personal library dump)
-tools/game_wrappers/razer/owned_chroma_candidates.txt
+integrations/game_wrappers/razer/owned_chroma_candidates.txt
 
 # Local one-off deploy/elevation helpers, logs, and archived later-use dumps
 /_scratch/
-tools/game_wrappers/_later/
-tools/game_wrappers/**/_elev_*.ps1
-tools/game_wrappers/**/_deploy_*
-tools/game_wrappers/**/_install_*
-tools/game_wrappers/**/_rebuild_*
-tools/game_wrappers/**/_copy_link_games_elev.ps1
+integrations/game_wrappers/_later/
+integrations/game_wrappers/**/_elev_*.ps1
+integrations/game_wrappers/**/_deploy_*
+integrations/game_wrappers/**/_install_*
+integrations/game_wrappers/**/_rebuild_*
+integrations/game_wrappers/**/_copy_link_games_elev.ps1
 
 # Local agent coordination notes (Claude Code / Cursor)
 Documentation/AGENT_HANDOFF.md

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Drives a real amBX kit's two fans and two rumble motors from game wrapper data.
 //
 // amBX games send fan / rumble per compass cell (GW01 AmbxAux, see GameLightingBridge). This
@@ -31,6 +31,9 @@ void Pause();
 
 /** The device list settled: look for the amBX controller again. */
 void Resume();
+
+/** An amBX kit with fan and rumble keys is connected (for the UI). */
+bool HasKit();
 
 /** True on the output thread while it is setting the kit's levels. The controller signals
     SETDEVICESPECIFICCONFIGURATION for each write; these writes never change zones or LEDs. */

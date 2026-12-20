@@ -1,113 +1,38 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// amBX parts of the Game wrapper panel: Live radars, the Lights table, the Feel tab.
 
 #include "GameWrapperCaptureEffect3D.h"
+#include "Game/AmbxHapticsOutput.h"
 #include "GameWrapperCaptureWidgets.h"
 #include "EffectSliderRow.h"
 #include "PluginCard.h"
-#include "PluginCardSection.h"
-#include "PluginStatusChip.h"
 #include "PluginTheme.h"
 #include "ControllerDisplayUtils.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
-#include "ui_GameWrapperAmbxBridgeCard.h"
 
 #include <QAction>
-#include <QApplication>
 #include <QCheckBox>
-#include <QClipboard>
 #include <QComboBox>
-#include <QDesktopServices>
-#include <QDir>
-#include <QFileInfo>
 #include <QHBoxLayout>
-#include <QKeySequence>
-#include <QFont>
 #include <QLabel>
 #include <QMenu>
-#include <QPlainTextEdit>
 #include <QPushButton>
-#include <QShortcut>
-#include <QSpinBox>
+#include <QSignalBlocker>
 #include <QSizePolicy>
-#include <QUrl>
+#include <QSpinBox>
+#include <QToolButton>
 #include <QVBoxLayout>
-#include <chrono>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
-static QString AmbxAsideDir()
+namespace
 {
-    QString base = QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"));
-    if(base.isEmpty())
-    {
-        base = QDir::homePath() + QStringLiteral("/AppData/Local");
-    }
-    return QDir::toNativeSeparators(base + QStringLiteral("/OpenRGB/ambx"));
-}
-
-static bool AmbxAsideHas(const QString& file_name)
-{
-    return QFileInfo::exists(AmbxAsideDir() + QDir::separator() + file_name);
-}
-
-/** CamBXCOM InprocServer32 points at our COM DLL and the file still exists. */
-static bool AmbxComLooksInstalled()
-{
-#ifdef _WIN32
-    HKEY key = nullptr;
-    const wchar_t* path =
-        L"SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
-    if(RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
-    {
-        path = L"SOFTWARE\\Classes\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
-        if(RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
-        {
-            return false;
-        }
-    }
-    wchar_t buf[MAX_PATH]{};
-    DWORD type = 0;
-    DWORD bytes = sizeof(buf);
-    const LONG st = RegQueryValueExW(key, nullptr, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &bytes);
-    RegCloseKey(key);
-    if(st != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ))
-    {
-        return false;
-    }
-    const QString val = QDir::toNativeSeparators(QString::fromWCharArray(buf));
-    const QFileInfo fi(val);
-    if(!fi.exists())
-    {
-        return false;
-    }
-    if(fi.fileName().compare(QStringLiteral("amBX_InterfacesCOM.dll"), Qt::CaseInsensitive) != 0)
-    {
-        return false;
-    }
-    return val.contains(QStringLiteral("OpenRGB"), Qt::CaseInsensitive)
-           || AmbxAsideHas(QStringLiteral("amBX_InterfacesCOM.dll"));
-#else
-    return false;
-#endif
-}
-
-static QString AmbxInstallCommand()
-{
-    return QStringLiteral(
-        "powershell -ExecutionPolicy Bypass -File .\\tools\\game_wrappers\\ambx\\install_ambx_bridge.ps1 -Mode local");
-}
 
 /** Signature of the placed controller list; rows rebuild only when it changes. */
-static QString AmbxPinListSignature()
+QString AmbxPinListSignature()
 {
     QString sig;
     SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
@@ -124,127 +49,47 @@ static QString AmbxPinListSignature()
     return sig;
 }
 
-void GameWrapperCaptureEffect3D::MountAmbxSetup(QWidget* host)
+struct ZoneOpt
 {
-    if(!host || ambx_bridge_card_)
-        return;
+    const char* label;
+    int cell;
+};
+const ZoneOpt kZones[] = {
+    {"Auto", -1}, {"N", 1}, {"NE", 2}, {"E", 5}, {"SE", 8}, {"S", 7},
+    {"SW", 6}, {"W", 3}, {"NW", 0}, {"Centre", 4}};
 
-    ambx_bridge_ui_ = std::make_unique<Ui::GameWrapperAmbxBridgeCard>();
-    QWidget* bridge_body = new QWidget(host);
-    ambx_bridge_ui_->setupUi(bridge_body);
-
-    ambx_bridge_card_ = new PluginCard(host);
-    ambx_bridge_card_->setTitle(QStringLiteral("Bridge"));
-    ambx_bridge_card_->setSubtitle(
-        QStringLiteral("Games talk amBX; the bridge sends the cube to OpenRGB."));
-    ambx_bridge_card_->setStatus(QStringLiteral("…"), PluginTheme::Status::Off);
-    ambx_bridge_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    if(QVBoxLayout* ol = ambx_bridge_ui_->outerLayout)
-        ol->removeWidget(ambx_bridge_ui_->bodyContent);
-    ambx_bridge_ui_->bodyContent->setParent(ambx_bridge_card_);
-    ambx_bridge_card_->body()->addWidget(ambx_bridge_ui_->bodyContent);
-
-    ambx_chip_com_ = new PluginStatusChip(ambx_bridge_ui_->chipComHost);
-    ambx_chip_soft_ = new PluginStatusChip(ambx_bridge_ui_->chipSoftHost);
-    ambx_chip_watch_ = new PluginStatusChip(ambx_bridge_ui_->chipWatchHost);
-    auto mount_chip = [](QWidget* h, QWidget* chip) {
-        QVBoxLayout* l = new QVBoxLayout(h);
-        l->setContentsMargins(0, 0, 0, 0);
-        l->addWidget(chip);
-    };
-    mount_chip(ambx_bridge_ui_->chipComHost, ambx_chip_com_);
-    mount_chip(ambx_bridge_ui_->chipSoftHost, ambx_chip_soft_);
-    mount_chip(ambx_bridge_ui_->chipWatchHost, ambx_chip_watch_);
-
-    ambx_setup_detail_ = ambx_bridge_ui_->setupDetail;
-    QPushButton* open_btn = ambx_bridge_ui_->openFolderButton;
-    QPushButton* copy_btn = ambx_bridge_ui_->copyInstallButton;
-
+QString ZoneLabel(int cell)
+{
+    for(const ZoneOpt& z : kZones)
     {
-        QVBoxLayout* host_l = new QVBoxLayout(host);
-        host_l->setContentsMargins(0, 0, 0, 0);
-        host_l->addWidget(ambx_bridge_card_);
-        bridge_body->deleteLater();
+        if(z.cell == cell)
+            return QString::fromLatin1(z.label);
     }
-
-    auto open_folder = []() {
-        QDir().mkpath(AmbxAsideDir());
-        QDesktopServices::openUrl(QUrl::fromLocalFile(AmbxAsideDir()));
-    };
-    auto copy_install = []() {
-        if(QClipboard* clip = QApplication::clipboard())
-        {
-            clip->setText(AmbxInstallCommand());
-        }
-    };
-
-    QObject::connect(open_btn, &QPushButton::clicked, ambx_bridge_card_, open_folder);
-    QObject::connect(copy_btn, &QPushButton::clicked, ambx_bridge_card_, copy_install);
-
-    ambx_bridge_card_->setContextMenuPolicy(Qt::CustomContextMenu);
-    QObject::connect(ambx_bridge_card_, &QWidget::customContextMenuRequested, ambx_bridge_card_,
-                     [this, open_folder, copy_install](const QPoint& pos) {
-                         QMenu menu(ambx_bridge_card_);
-                         menu.addAction(QStringLiteral("Open bridge folder"), ambx_bridge_card_, open_folder);
-                         menu.addAction(QStringLiteral("Copy install command"), ambx_bridge_card_,
-                                        copy_install);
-                         menu.exec(ambx_bridge_card_->mapToGlobal(pos));
-                     });
-
-    QShortcut* folder_sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")), ambx_bridge_card_);
-    folder_sc->setContext(Qt::WidgetWithChildrenShortcut);
-    QObject::connect(folder_sc, &QShortcut::activated, ambx_bridge_card_, open_folder);
-
-    RefreshAmbxSetupStatus();
+    return QStringLiteral("Auto");
 }
 
-
-void GameWrapperCaptureEffect3D::RefreshAmbxSetupStatus(bool force_probe)
+void SetMuted(QLabel* label)
 {
-    if(!ambx_bridge_card_ || !ambx_chip_com_ || !ambx_chip_soft_ || !ambx_chip_watch_)
-    {
-        return;
-    }
-    const long long now_ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now().time_since_epoch())
-                                 .count();
-    static long long s_last_probe_ms = 0;
-    static bool s_com = false;
-    static bool s_soft = false;
-    static bool s_watch = false;
-    static bool s_test_shim = false;
-    if(force_probe || s_last_probe_ms == 0 || now_ms - s_last_probe_ms >= 2000)
-    {
-        s_last_probe_ms = now_ms;
-        s_com = AmbxComLooksInstalled();
-        s_soft = AmbxAsideHas(QStringLiteral("ambx_soft_capture.exe"));
-        s_watch = AmbxAsideHas(QStringLiteral("ambx_bridge_watch.exe"));
-        s_test_shim =
-            AmbxAsideHas(QStringLiteral("TestTool") + QDir::separator() + QStringLiteral("ambxrt.dll"));
-    }
-
-    ambx_chip_com_->setStatus(QStringLiteral("COM"),
-                              s_com ? PluginTheme::Status::Active : PluginTheme::Status::Error);
-    ambx_chip_soft_->setStatus(QStringLiteral("soft"),
-                               s_soft ? PluginTheme::Status::Active : PluginTheme::Status::Off);
-    ambx_chip_watch_->setStatus(QStringLiteral("watch"),
-                                s_watch ? PluginTheme::Status::Active : PluginTheme::Status::Off);
-
-    const bool healthy = s_com;
-    if(ambx_setup_detail_)
-    {
-        ambx_setup_detail_->setVisible(!healthy);
-    }
-    ambx_bridge_card_->setStatus(healthy ? QStringLiteral("Ready") : QStringLiteral("Install"),
-                                 healthy ? PluginTheme::Status::Active : PluginTheme::Status::Warning);
-    ambx_bridge_card_->setToolTip(
-        s_test_shim
-            ? QStringLiteral("SDK Test Tool: run %LOCALAPPDATA%\\OpenRGB\\ambx\\Launch_amBX_TestTool.cmd "
-                             "(not the Program Files copy). Right-click for Open folder / Copy install.")
-            : QStringLiteral("Bridge under %LOCALAPPDATA%\\OpenRGB\\ambx and CamBXCOM registration. "
-                             "Mouse / keyboard / menu share Open folder and Copy install."));
+    QPalette pal = label->palette();
+    pal.setColor(QPalette::WindowText, PluginTheme::MutedText(pal));
+    label->setPalette(pal);
 }
+
+/* Compass cells NW0 N1 NE2 / W3 C4 E5 / SW6 S7 SE8: the west column is left, the east column
+   right, the centre column both (as AmbxHapticsOutput drives the kit). */
+constexpr int kLeft[3] = {0, 3, 6};
+constexpr int kRight[3] = {2, 5, 8};
+constexpr int kCentre[3] = {1, 4, 7};
+
+float SideMax(const std::array<float, 9>& v, const int (&side)[3])
+{
+    float m = 0.f;
+    for(int i = 0; i < 3; ++i)
+        m = std::max({m, v[(std::size_t)side[i]], v[(std::size_t)kCentre[i]]});
+    return m;
+}
+
+} // namespace
 
 
 void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
@@ -269,29 +114,12 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
     {
         QLabel* empty = new QLabel(QStringLiteral("No lights placed in the room yet."), ambx_pins_host_);
         empty->setWordWrap(true);
+        SetMuted(empty);
         ambx_pins_layout_->addWidget(empty);
-        if(ambx_lights_section_)
-            ambx_lights_section_->setSummary(QStringLiteral("No lights yet"));
+        if(ambx_lights_card_)
+            ambx_lights_card_->setStatus(QString(), PluginTheme::Status::Off);
         return;
     }
-
-    struct ZoneOpt
-    {
-        const char* label;
-        int cell;
-    };
-    static const ZoneOpt kZones[] = {
-        {"Auto", -1}, {"N", 1}, {"NE", 2}, {"E", 5}, {"SE", 8}, {"S", 7},
-        {"SW", 6}, {"W", 3}, {"NW", 0}, {"Centre", 4}};
-
-    auto zone_label = [](int cell) -> QString {
-        for(const ZoneOpt& z : kZones)
-        {
-            if(z.cell == cell)
-                return QString::fromLatin1(z.label);
-        }
-        return QStringLiteral("Auto");
-    };
 
     int index = 0;
     int shown = 0;
@@ -300,58 +128,89 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         const std::string key = GameWrapperCapture::AmbxPinKey(t.get());
         const int my_index = index++;
         if(key.empty())
-        {
             continue;
-        }
         GameWrapperCapture::AmbxPin pin;
         const std::map<std::string, GameWrapperCapture::AmbxPin>::const_iterator found =
             capture_settings_.ambx_pins.find(key);
         if(found != capture_settings_.ambx_pins.end())
-        {
             pin = found->second;
-        }
-
-        PluginCard* card = new PluginCard(ambx_pins_host_);
         const QString name = ControllerDisplay::FormatControllerTransformLabel(t.get(), my_index);
-        card->setTitle(name);
-        card->setSubtitle(pin.enabled ? zone_label(pin.zone)
-                                      : QStringLiteral("Off for amBX"));
-        card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-        QCheckBox* use = new QCheckBox(card);
+        /* One line per light: on / name · zone · brightness · expand. The pin editor opens under it. */
+        QWidget* row = new QWidget(ambx_pins_host_);
+        QVBoxLayout* row_l = new QVBoxLayout(row);
+        row_l->setContentsMargins(0, 0, 0, 0);
+        row_l->setSpacing(2);
+        QHBoxLayout* line = new QHBoxLayout();
+        line->setSpacing(8);
+        QCheckBox* use = new QCheckBox(name, row);
         use->setChecked(pin.enabled);
-        use->setText(QStringLiteral("On"));
-        use->setToolTip(QStringLiteral("Light this device in amBX games (mouse / Space / right-click)."));
-        use->setAccessibleName(QStringLiteral("Use %1 in amBX").arg(name));
-        card->setHeaderWidget(use);
+        use->setToolTip(QStringLiteral("Light this device in amBX games."));
+        use->setAccessibleName(QStringLiteral("Use %1 in amBX games").arg(name));
+        use->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        QLabel* zone_text = new QLabel(row);
+        QLabel* bright_text = new QLabel(row);
+        SetMuted(zone_text);
+        SetMuted(bright_text);
+        bright_text->setMinimumWidth(bright_text->fontMetrics().horizontalAdvance(QStringLiteral("100%")));
+        bright_text->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        QToolButton* expand = new QToolButton(row);
+        expand->setAutoRaise(true);
+        expand->setCheckable(true);
+        expand->setArrowType(Qt::RightArrow);
+        expand->setToolTip(QStringLiteral("Pin this light to a place or dim it"));
+        expand->setAccessibleName(QStringLiteral("Edit %1").arg(name));
+        line->addWidget(use, 1);
+        line->addWidget(zone_text);
+        line->addWidget(bright_text);
+        line->addWidget(expand);
+        row_l->addLayout(line);
 
-        QComboBox* zone = new QComboBox(card);
+        QWidget* detail = new QWidget(row);
+        QVBoxLayout* detail_l = new QVBoxLayout(detail);
+        detail_l->setContentsMargins(24, 0, 0, 6);
+        detail_l->setSpacing(4);
+        QHBoxLayout* zone_line = new QHBoxLayout();
+        QLabel* zone_caption = new QLabel(QStringLiteral("Place"), detail);
+        QComboBox* zone = new QComboBox(detail);
         for(const ZoneOpt& z : kZones)
-        {
             zone->addItem(QString::fromLatin1(z.label), z.cell);
-        }
         zone->setCurrentIndex(std::max(0, zone->findData(pin.zone)));
-        zone->setToolTip(QStringLiteral("Auto follows the light's room position; a zone pins it there."));
-        zone->setAccessibleName(QStringLiteral("amBX zone for %1").arg(name));
-        card->body()->addWidget(zone);
-
-        EffectSliderRow* bright = new EffectSliderRow(card);
-        bright->setCaptionText(QStringLiteral("Bright"));
+        zone->setToolTip(QStringLiteral("Auto follows the light's place in the room; a compass point pins it there."));
+        zone->setAccessibleName(QStringLiteral("amBX place for %1").arg(name));
+        zone_caption->setBuddy(zone);
+        zone_line->addWidget(zone_caption);
+        zone_line->addWidget(zone, 1);
+        detail_l->addLayout(zone_line);
+        EffectSliderRow* bright = new EffectSliderRow(detail);
+        bright->setCaptionText(QStringLiteral("Brightness"));
         bright->setSuffix(QStringLiteral(" %"));
         bright->configure(0, 100, pin.brightness,
-                          EffectSpinOverSliderTip(QStringLiteral("Brightness in amBX games")));
-        card->body()->addWidget(bright);
-        zone->setEnabled(pin.enabled);
-        bright->setEnabled(pin.enabled);
+                          EffectSpinOverSliderTip(QStringLiteral("Brightness of this light in amBX games")));
+        detail_l->addWidget(bright);
+        QPushButton* reset = new QPushButton(QStringLiteral("Back to auto"), detail);
+        reset->setToolTip(QStringLiteral("On, Auto place, full brightness"));
+        detail_l->addWidget(reset, 0, Qt::AlignLeft);
+        detail->hide();
+        row_l->addWidget(detail);
 
-        auto apply = [this, key, use, zone, bright, card, zone_label]() {
+        auto show_state = [use, zone, bright, zone_text, bright_text, reset]() {
+            const bool on = use->isChecked();
+            const int b = bright->spinBox() ? bright->spinBox()->value() : 100;
+            zone_text->setText(on ? zone->currentText() : QStringLiteral("Off"));
+            bright_text->setText(on ? QStringLiteral("%1%").arg(b) : QString());
+            zone->setEnabled(on);
+            bright->setEnabled(on);
+            reset->setEnabled(!(on && zone->currentData().toInt() == -1 && b == 100));
+        };
+        show_state();
+
+        auto apply = [this, key, use, zone, bright, show_state]() {
             GameWrapperCapture::AmbxPin p;
             p.enabled = use->isChecked();
             p.zone = zone->currentData().toInt();
             p.brightness = bright->spinBox() ? bright->spinBox()->value() : 100;
-            zone->setEnabled(p.enabled);
-            bright->setEnabled(p.enabled);
-            card->setSubtitle(p.enabled ? zone_label(p.zone) : QStringLiteral("Off for amBX"));
+            show_state();
             if(p.IsDefault())
                 capture_settings_.ambx_pins.erase(key);
             else
@@ -361,13 +220,30 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         QObject::connect(use, &QCheckBox::toggled, this, apply);
         QObject::connect(zone, QOverload<int>::of(&QComboBox::currentIndexChanged), this, apply);
         if(QSpinBox* spin = bright->spinBox())
-        {
             QObject::connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), this, apply);
-        }
+        QObject::connect(reset, &QPushButton::clicked, this, [use, zone, bright, apply]() {
+            {
+                QSignalBlocker b1(use);
+                QSignalBlocker b2(zone);
+                use->setChecked(true);
+                zone->setCurrentIndex(0);
+            }
+            if(QSpinBox* spin = bright->spinBox())
+            {
+                QSignalBlocker b3(spin);
+                spin->setValue(100);
+            }
+            bright->syncSliderValue(100);
+            apply();
+        });
+        QObject::connect(expand, &QToolButton::toggled, detail, [expand, detail](bool open) {
+            expand->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+            detail->setVisible(open);
+        });
 
-        card->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(card, &QWidget::customContextMenuRequested, card, [card, use, zone](const QPoint& pos) {
-            QMenu menu(card);
+        row->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(row, &QWidget::customContextMenuRequested, row, [row, use, zone, reset](const QPoint& pos) {
+            QMenu menu(row);
             QAction* toggle = menu.addAction(use->isChecked() ? QStringLiteral("Turn off for amBX")
                                                               : QStringLiteral("Turn on for amBX"));
             QObject::connect(toggle, &QAction::triggered, use, [use]() { use->toggle(); });
@@ -379,52 +255,52 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
                 za->setEnabled(use->isChecked());
                 QObject::connect(za, &QAction::triggered, zone, [zone, idx]() { zone->setCurrentIndex(idx); });
             }
-            menu.exec(card->mapToGlobal(pos));
+            menu.addSeparator();
+            QAction* back = menu.addAction(QStringLiteral("Back to auto"));
+            back->setEnabled(reset->isEnabled());
+            QObject::connect(back, &QAction::triggered, reset, &QPushButton::click);
+            menu.exec(row->mapToGlobal(pos));
         });
 
-        ambx_pins_layout_->addWidget(card);
+        ambx_pins_layout_->addWidget(row);
         ++shown;
     }
-    if(ambx_lights_section_)
+    if(ambx_lights_card_)
     {
-        ambx_lights_section_->setSummary(
-            shown == 1 ? QStringLiteral("1 light")
-                       : QStringLiteral("%1 lights").arg(shown));
+        ambx_lights_card_->setStatus(shown == 1 ? QStringLiteral("1 light") : QStringLiteral("%1 lights").arg(shown),
+                                     PluginTheme::Status::Off);
     }
 }
 
 
 void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
 {
-    if(!host || ambx_live_card_)
+    QVBoxLayout* host_l = host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
+    if(!host_l || ambx_compass_[0])
         return;
 
-    ambx_live_card_ = new PluginCard(host);
-    ambx_live_card_->setTitle(QStringLiteral("Live"));
-    ambx_live_card_->setSubtitle(
-        QStringLiteral("Top / Mid / Bottom radars — N is the front wall from your seat"));
-    ambx_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
-    ambx_live_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    PluginCard* card = new PluginCard(host);
+    card->setTitle(QStringLiteral("Room"));
+    card->setSubtitle(QStringLiteral("Top, middle and bottom of the room; N is the wall in front of you"));
+    card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    QWidget* radars = new QWidget(ambx_live_card_);
+    QWidget* radars = new QWidget(card);
     QHBoxLayout* radar_row = new QHBoxLayout(radars);
     radar_row->setContentsMargins(0, 0, 0, 0);
     radar_row->setSpacing(4);
-    static const char* kBandNames[3] = {"Top", "Mid", "Bottom"};
+    static const char* kBandNames[3] = {"Top", "Middle", "Bottom"};
     for(int band = 0; band < 3; ++band)
     {
         ambx_compass_[band] = new AmbxCompassPreview(radars);
         ambx_compass_[band]->setBandLabel(QString::fromLatin1(kBandNames[band]));
         ambx_compass_[band]->setToolTip(
-            QStringLiteral("%1 height of the amBX cube (9 compass cells). "
-                           "C = Spatial Anchor; N = front wall.")
+            QStringLiteral("%1 of the room. C is the Spatial Anchor; N is the wall in front of you.")
                 .arg(QString::fromLatin1(kBandNames[band])));
         radar_row->addWidget(ambx_compass_[band], 1);
     }
-    ambx_live_card_->body()->addWidget(radars);
+    card->body()->addWidget(radars);
 
-    /* Fan and rumble share one slim row under the radars, so the radars keep their full width. */
-    QWidget* outputs = new QWidget(ambx_live_card_);
+    QWidget* outputs = new QWidget(card);
     QHBoxLayout* out_row = new QHBoxLayout(outputs);
     out_row->setContentsMargins(0, 0, 0, 0);
     out_row->setSpacing(4);
@@ -432,17 +308,96 @@ void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
     ambx_rumble_meter_ = new AmbxRumbleMeter(outputs);
     out_row->addWidget(ambx_fan_meter_, 1);
     out_row->addWidget(ambx_rumble_meter_, 1);
-    ambx_live_card_->body()->addWidget(outputs);
+    card->body()->addWidget(outputs);
 
-    ambx_status_ = new QLabel(ambx_live_card_);
-    ambx_status_->setWordWrap(true);
-    ambx_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    ambx_status_->setText(QStringLiteral("Waiting for an amBX game"));
-    ambx_status_->setToolTip(
-        QStringLiteral("Three radars = Top / Mid / Bottom of the amBX 9\u00d73 cube from your seat."));
-    ambx_live_card_->body()->addWidget(ambx_status_);
+    host_l->addWidget(card);
+}
 
-    QVBoxLayout* host_l = new QVBoxLayout(host);
-    host_l->setContentsMargins(0, 0, 0, 0);
-    host_l->addWidget(ambx_live_card_);
+
+void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
+{
+    QVBoxLayout* host_l = host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
+    if(!host_l || feel_amb_)
+        return;
+
+    feel_none_ = new QLabel(QStringLiteral("This game sends no wind or rumble. amBX games do."), host);
+    feel_none_->setWordWrap(true);
+    SetMuted(feel_none_);
+    host_l->addWidget(feel_none_);
+
+    feel_amb_ = new QWidget(host);
+    QVBoxLayout* amb_l = new QVBoxLayout(feel_amb_);
+    amb_l->setContentsMargins(0, 0, 0, 0);
+    amb_l->setSpacing(6);
+
+    PluginCard* wind = new PluginCard(feel_amb_);
+    wind->setTitle(QStringLiteral("Wind"));
+    wind->setSubtitle(QStringLiteral("What the game asks the fans for"));
+    wind->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    feel_wind_ = new AmbxSideMeter(QStringLiteral("Fans"), wind);
+    wind->body()->addWidget(feel_wind_);
+    amb_l->addWidget(wind);
+
+    PluginCard* rumble = new PluginCard(feel_amb_);
+    rumble->setTitle(QStringLiteral("Rumble"));
+    rumble->setSubtitle(QStringLiteral("What the game asks the rumbler for"));
+    rumble->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    feel_rumble_ = new AmbxSideMeter(QStringLiteral("Rumble"), rumble);
+    rumble->body()->addWidget(feel_rumble_);
+    amb_l->addWidget(rumble);
+    host_l->addWidget(feel_amb_);
+
+    PluginCard* outputs = new PluginCard(host);
+    outputs->setTitle(QStringLiteral("Outputs"));
+    outputs->setSubtitle(QStringLiteral("amBX fans and wrist rumbler"));
+    outputs->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    feel_kit_hint_ = new QLabel(outputs);
+    feel_kit_hint_->setWordWrap(true);
+    SetMuted(feel_kit_hint_);
+    outputs->body()->addWidget(feel_kit_hint_);
+    host_l->addWidget(outputs);
+    feel_kit_card_ = outputs;
+
+    GameLightingBridge::LightingSnapshot none;
+    RefreshFeelTab(none, false);
+}
+
+
+void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live)
+{
+    if(!feel_amb_)
+        return;
+    feel_none_->setVisible(!ambx_live);
+    feel_amb_->setVisible(ambx_live);
+
+    if(ambx_live && snap.has_ambx_aux)
+    {
+        feel_wind_->setLevels(SideMax(snap.ambx_fan, kLeft), SideMax(snap.ambx_fan, kRight), QString());
+        float best = 0.f;
+        std::uint8_t wave = 0;
+        for(int i = 0; i < 9; ++i)
+        {
+            if(snap.ambx_rumble[(std::size_t)i] > best)
+            {
+                best = snap.ambx_rumble[(std::size_t)i];
+                wave = snap.has_ambx_waveforms ? snap.ambx_rumble_wave[(std::size_t)i] : 0;
+            }
+        }
+        feel_rumble_->setLevels(SideMax(snap.ambx_rumble, kLeft), SideMax(snap.ambx_rumble, kRight),
+                                QString::fromUtf8(AmbxWaveformLabel(wave)));
+    }
+    else
+    {
+        feel_wind_->clear();
+        feel_rumble_->clear();
+    }
+
+    const bool kit = AmbxHapticsOutput::HasKit();
+    if(feel_kit_card_)
+        feel_kit_card_->setStatus(kit ? QStringLiteral("Connected") : QStringLiteral("Not found"),
+                                  kit ? PluginTheme::Status::Active : PluginTheme::Status::Off);
+    const QString hint = kit ? QStringLiteral("Your amBX kit's fans and wrist rumbler follow the game. More outputs later.")
+                             : QStringLiteral("No amBX kit with fans and rumble found. More outputs later.");
+    if(feel_kit_hint_->text() != hint)
+        feel_kit_hint_->setText(hint);
 }

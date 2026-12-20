@@ -12,7 +12,7 @@ namespace Ui {
 class GameWrapperStatusCard;
 }
 
-/** Top-of-panel feed status for Game Wrapper Capture — Minecraft-style dots + thin bars.
+/** "Details" tile on the Game wrapper Setup tab: SDK server, signal quality and rate.
  *  Layout from ui/forms/GameWrapperStatusCard.ui; PluginCard shell mounted in the ctor. */
 class GameWrapperStatusCard : public QWidget
 {
@@ -22,25 +22,17 @@ public:
     explicit GameWrapperStatusCard(QWidget* parent = nullptr);
     ~GameWrapperStatusCard() override;
 
-    /** @param feed  idle | start | hold | live
-     *  @param vendor short system label (amBX, Chroma, …) or empty when idle
-     *  @param game   display name / exe basename, or empty
-     */
-    void setState(const QString& feed,
-                  const QString& vendor,
-                  const QString& game,
-                  unsigned packets_ok,
-                  unsigned packets_err);
+    /** @param feed idle | start | hold | live */
+    void setState(const QString& feed, unsigned packets_ok, unsigned packets_err);
 
-    void setModeHint(const QString& tip);
+    /** OpenRGB's SDK server answers on port 6742 (probed at most every 2 s). */
+    bool probeSdkServer();
 
 private:
-    bool probeSdkServer();
 
     Ui::GameWrapperStatusCard* ui_ = nullptr;
     PluginCard* card_ = nullptr;
-    QLabel* dots_ = nullptr;
-    QLabel* sdk_hint_ = nullptr;
+    QLabel* sdk_line_ = nullptr;
     QProgressBar* quality_bar_ = nullptr;
     QLabel* quality_text_ = nullptr;
     QProgressBar* rate_bar_ = nullptr;

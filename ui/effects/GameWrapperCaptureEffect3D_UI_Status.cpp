@@ -12,7 +12,6 @@
 
 #include <QCheckBox>
 #include <QLabel>
-#include <QPlainTextEdit>
 #include <QSignalBlocker>
 #include <algorithm>
 #include <cmath>
@@ -25,135 +24,8 @@ using GameWrapperCaptureUi::ChannelLook;
 using GameWrapperCaptureUi::DescribeHue;
 using GameWrapperCaptureUi::TargetsSummary;
 
-namespace {
-
-/** Compass cell index 0..8 → NW..SE (row-major, N = front wall). */
-const char* AmbxCellDir(int cell)
-{
-    static const char* kDir[9] = {"NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"};
-    return (cell >= 0 && cell < 9) ? kDir[cell] : "?";
-}
-
-QString AmbxBuildLiveConsole(const GameLightingBridge::DeviceSample& kb,
-                             const GameLightingBridge::LightingSnapshot& snap,
-                             QString* out_sig)
-{
-    static const char* kBands[3] = {"Top", "Mid", "Bot"};
-    QString text;
-    QString sig;
-
-    if(!kb.active || !GameWrapperCapture::IsAmbxCubeGrid(kb))
-    {
-        text = QStringLiteral("cube idle — no 9\u00d73 grid yet");
-        if(out_sig)
-            *out_sig = text;
-        return text;
-    }
-
-    for(int band = 0; band < 3; ++band)
-    {
-        QStringList lit;
-        for(int cell = 0; cell < 9; ++cell)
-        {
-            const int crow = cell / 3;
-            const int ccol = cell % 3;
-            const int row = band * 3 + crow;
-            const std::size_t off = ((std::size_t)row * 3u + (std::size_t)ccol) * 3u;
-            const float r = kb.grid_rgb[off + 0] / 255.f;
-            const float g = kb.grid_rgb[off + 1] / 255.f;
-            const float b = kb.grid_rgb[off + 2] / 255.f;
-            if(std::max({r, g, b}) < 0.04f)
-                continue;
-            const QString hue = DescribeHue(r, g, b);
-            lit << QStringLiteral("%1:%2").arg(QLatin1String(AmbxCellDir(cell)), hue);
-            sig += QString::number(kb.grid_rgb[off + 0]) + QChar(',')
-                   + QString::number(kb.grid_rgb[off + 1]) + QChar(',')
-                   + QString::number(kb.grid_rgb[off + 2]) + QChar(';');
-        }
-        text += QString::fromLatin1(kBands[band]);
-        text += lit.isEmpty() ? QStringLiteral("  —")
-                              : QStringLiteral("  ") + lit.join(QStringLiteral("  "));
-        text += QChar('\n');
-    }
-
-    if(snap.has_ambx_aux)
-    {
-        float fmax = 0.f, rmax = 0.f;
-        int fcell = -1, rcell = -1;
-        std::uint8_t wave = 0;
-        QStringList fans;
-        QStringList rumbles;
-        for(int i = 0; i < 9; ++i)
-        {
-            const float f = snap.ambx_fan[(size_t)i];
-            const float r = snap.ambx_rumble[(size_t)i];
-            if(f > 0.02f)
-                fans << QStringLiteral("%1 %2%").arg(QLatin1String(AmbxCellDir(i))).arg(qRound(f * 100.f));
-            if(r > 0.02f)
-                rumbles << QStringLiteral("%1 %2%").arg(QLatin1String(AmbxCellDir(i))).arg(qRound(r * 100.f));
-            if(f >= fmax)
-            {
-                fmax = f;
-                fcell = i;
-            }
-            if(r >= rmax)
-            {
-                rmax = r;
-                rcell = i;
-                if(snap.has_ambx_waveforms)
-                    wave = snap.ambx_rumble_wave[(size_t)i];
-            }
-        }
-        if(fmax > 0.02f)
-        {
-            text += QStringLiteral("Fan   max %1% @ %2")
-                        .arg(qRound(fmax * 100.f))
-                        .arg(QLatin1String(AmbxCellDir(fcell)));
-            if(fans.size() > 1)
-                text += QStringLiteral("  (") + fans.join(QStringLiteral(", ")) + QChar(')');
-            text += QChar('\n');
-        }
-        else
-        {
-            text += QStringLiteral("Fan   off\n");
-        }
-        if(rmax > 0.02f)
-        {
-            text += QStringLiteral("Rumble max %1% @ %2")
-                        .arg(qRound(rmax * 100.f))
-                        .arg(QLatin1String(AmbxCellDir(rcell)));
-            if(snap.has_ambx_waveforms && wave != 0)
-                text += QStringLiteral("  %1").arg(QLatin1String(AmbxWaveformLabel(wave)));
-            if(rumbles.size() > 1)
-                text += QStringLiteral("  (") + rumbles.join(QStringLiteral(", ")) + QChar(')');
-            text += QChar('\n');
-        }
-        else
-        {
-            text += QStringLiteral("Rumble off\n");
-        }
-        sig += QStringLiteral("f%1r%2w%3")
-                   .arg(qRound(fmax * 100.f))
-                   .arg(qRound(rmax * 100.f))
-                   .arg((int)wave);
-    }
-    else
-    {
-        text += QStringLiteral("Fan/Rumble  — no AmbxAux\n");
-        sig += QStringLiteral("noaux");
-    }
-
-    if(out_sig)
-        *out_sig = sig;
-    return text.trimmed();
-}
-
-} // namespace
-
 void GameWrapperCaptureEffect3D::RefreshStatusLabel()
 {
-    RefreshCs2GsiStatus();
-
     if(!status_card_)
     {
         return;
@@ -213,9 +85,17 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         }
     }
 
-    const QString game = capture_settings_.active_game.empty()
-                             ? QStringLiteral("\u2014")
-                             : QString::fromStdString(capture_settings_.active_game);
+    /* Remember which systems this game has spoken, for the "Game with two systems" tile. */
+    if(session_active && !capture_settings_.active_game.empty())
+    {
+        std::set<int>& seen = systems_seen_[GameWrapperCapture::PreferredGameKey(capture_settings_.active_game)];
+        const std::size_t before = seen.size();
+        seen.insert((int)snap_mode);
+        if(pending_other)
+            seen.insert((int)pending_mode);
+        if(seen.size() != before)
+            RefreshPreferredSystemCombo();
+    }
 
     if(banner_)
     {
@@ -224,6 +104,10 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
                                    ? QString()
                                    : QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(banner_last_source_));
         banner_->setGame(system, GameArtLookup::ExeFromSource(src), feed_live);
+        banner_->setWarning(status_card_->probeSdkServer()
+                                ? QString()
+                                : QStringLiteral("The SDK server is off, so games can't reach your lights. "
+                                                 "Turn it on in OpenRGB's SDK Server tab."));
     }
 
     const GameWrapperCapture::FeedMode feed_mode = GameWrapperCapture::DetectFeedMode(mode_source);
@@ -239,27 +123,6 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             if(wash_live_card_)
                 wash_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
             ApplySemanticWashCopy(GameWrapperCapture::FeedMode::Hub);
-            {
-                GameLightingBridge::DeviceSample empty;
-                for(int band = 0; band < 3; ++band)
-                {
-                    if(ambx_compass_[band])
-                        ambx_compass_[band]->setFromCube(empty, band);
-                }
-            }
-            if(ambx_live_card_)
-                ambx_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
-            if(ambx_status_)
-                ambx_status_->setText(QStringLiteral("Waiting for an amBX game"));
-            if(ambx_fan_meter_)
-                ambx_fan_meter_->clear();
-            if(ambx_rumble_meter_)
-                ambx_rumble_meter_->clear();
-            if(ambx_console_)
-            {
-                ambx_console_->setPlainText(QStringLiteral("— waiting for amBX feed —"));
-                ambx_console_sig_.clear();
-            }
             emit ParametersChanged();
         }
     }
@@ -267,33 +130,39 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     const bool ambx_live = feed_mode == GameWrapperCapture::FeedMode::Ambx;
     const bool semantic_live = GameWrapperCapture::IsSemanticWashMode(feed_mode);
     const bool cube_live = ambx_live;
-    if(ambx_live)
-    {
-        RefreshAmbxSetupStatus();
-        RebuildAmbxPinRows();
-    }
+    RebuildAmbxPinRows();
+    RefreshSetupStatus();
 
     {
-        const char* vendor_c = GameWrapperCapture::VendorSystemLabel(mode_source);
-        const QString vendor = (vendor_c && vendor_c[0]) ? QString::fromUtf8(vendor_c) : QString();
         const QString feed = !session_active && !pending_other ? QStringLiteral("idle")
                              : feed_live                       ? QStringLiteral("live")
                              : session_active                  ? QStringLiteral("hold")
                                                                : QStringLiteral("start");
-        const QString exe = GameArtLookup::ExeFromSource(
-            QString::fromUtf8(mode_source.c_str(), (int)mode_source.size()));
-        QString game_name = exe;
-        if(!exe.isEmpty())
+        status_card_->setState(feed, valid, err);
+
+        /* Layer card chip */
+        const char* vendor_c = GameWrapperCapture::VendorSystemLabel(mode_source);
+        const QString vendor = (vendor_c && vendor_c[0]) ? QString::fromUtf8(vendor_c) : QString();
+        if(!status_card_->probeSdkServer())
         {
-            const GameArtLookup::GameInfo& info = GameArtLookup::Lookup(exe);
-            if(!info.name.isEmpty())
-                game_name = info.name;
+            card_text_ = QStringLiteral("SDK server off");
+            card_level_ = 2;
         }
-        else if(game != QLatin1String("\u2014"))
+        else if(feed_live)
         {
-            game_name = game;
+            card_text_ = vendor.isEmpty() ? QStringLiteral("Live") : QStringLiteral("Live \u00b7 %1").arg(vendor);
+            card_level_ = 1;
         }
-        status_card_->setState(feed, vendor, game_name, valid, err);
+        else if(session_active || pending_other)
+        {
+            card_text_ = QStringLiteral("Game quiet");
+            card_level_ = 0;
+        }
+        else
+        {
+            card_text_ = QStringLiteral("Waiting for a game");
+            card_level_ = 0;
+        }
     }
 
     const GameLightingBridge::DeviceSample& kb_sample =
@@ -309,11 +178,6 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             else
                 ambx_compass_[band]->setFromCube(empty, band);
         }
-    }
-    if(ambx_live_card_)
-    {
-        ambx_live_card_->setStatus(ambx_live ? QStringLiteral("Live") : QStringLiteral("Idle"),
-                                   ambx_live ? PluginTheme::Status::Active : PluginTheme::Status::Off);
     }
     if(wash_swatch_)
     {
@@ -364,74 +228,33 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         last_feed_rgb_.clear();
         emit ParametersChanged();
     }
-    if(ambx_status_)
+    /* Room fan / rumble meters (strongest anywhere) and the Feel tab (left / right) */
+    if(ambx_live && snap.has_ambx_aux)
     {
-        if(ambx_live)
+        float fmax = 0.f, rmax = 0.f;
+        std::uint8_t wave = 0;
+        for(int i = 0; i < 9; ++i)
         {
-            const ChannelLook look = AnalyzeChannel(kb_sample);
-            QString line = kb_sample.active
-                               ? QStringLiteral("Top/Mid/Bottom %1 \u2192 room").arg(look.label)
-                               : QStringLiteral("Cube idle");
-            if(snap.has_ambx_aux)
+            fmax = std::max(fmax, snap.ambx_fan[(size_t)i]);
+            if(snap.ambx_rumble[(size_t)i] > rmax)
             {
-                float fmax = 0.f, rmax = 0.f;
-                std::uint8_t wave = 0;
-                for(int i = 0; i < 9; ++i)
-                {
-                    fmax = std::max(fmax, snap.ambx_fan[(size_t)i]);
-                    if(snap.ambx_rumble[(size_t)i] >= rmax)
-                    {
-                        rmax = snap.ambx_rumble[(size_t)i];
-                        if(snap.has_ambx_waveforms)
-                            wave = snap.ambx_rumble_wave[(size_t)i];
-                    }
-                }
-                if(ambx_fan_meter_)
-                    ambx_fan_meter_->setLevel(fmax);
-                if(ambx_rumble_meter_)
-                    ambx_rumble_meter_->setLevel(rmax, snap.has_ambx_waveforms ? wave : 0);
-            }
-            else
-            {
-                if(ambx_fan_meter_)
-                    ambx_fan_meter_->clear();
-                if(ambx_rumble_meter_)
-                    ambx_rumble_meter_->clear();
-            }
-            if(ambx_status_->text() != line)
-            {
-                ambx_status_->setText(line);
-                ambx_status_->setToolTip(line);
-            }
-            if(ambx_console_)
-            {
-                QString sig;
-                const QString dump = AmbxBuildLiveConsole(kb_sample, snap, &sig);
-                if(sig != ambx_console_sig_)
-                {
-                    ambx_console_sig_ = sig;
-                    ambx_console_->setPlainText(dump);
-                }
+                rmax = snap.ambx_rumble[(size_t)i];
+                wave = snap.has_ambx_waveforms ? snap.ambx_rumble_wave[(size_t)i] : 0;
             }
         }
-        else
-        {
-            if(ambx_fan_meter_)
-                ambx_fan_meter_->clear();
-            if(ambx_rumble_meter_)
-                ambx_rumble_meter_->clear();
-            if(ambx_status_->text() != QStringLiteral("Waiting for an amBX game"))
-            {
-                ambx_status_->setText(QStringLiteral("Waiting for an amBX game"));
-                ambx_status_->setToolTip(QStringLiteral("Live amBX cube \u2192 room radar from your seat."));
-            }
-            if(ambx_console_ && !ambx_console_sig_.isEmpty())
-            {
-                ambx_console_->setPlainText(QStringLiteral("— waiting for amBX feed —"));
-                ambx_console_sig_.clear();
-            }
-        }
+        if(ambx_fan_meter_)
+            ambx_fan_meter_->setLevel(fmax);
+        if(ambx_rumble_meter_)
+            ambx_rumble_meter_->setLevel(rmax, wave);
     }
+    else
+    {
+        if(ambx_fan_meter_)
+            ambx_fan_meter_->clear();
+        if(ambx_rumble_meter_)
+            ambx_rumble_meter_->clear();
+    }
+    RefreshFeelTab(snap, ambx_live);
 
     const GameWrapperCapture::SemanticWashCopy& wash_copy =
         GameWrapperCapture::SemanticWashCopyFor(

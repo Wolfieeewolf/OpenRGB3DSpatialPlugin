@@ -39,7 +39,7 @@ Sources:
 - **qdot/libambx**, https://github.com/qdot/libambx. BSD 3-clause, © 2007–2009 Kyle Machulis /
   Nonpolynomial Labs. It contains Python 2 code and `doc/ambx_protocol_notes.asciidoc` (v1.0, May 2009).
   Paraphrased here, nothing copied.
-- **Our bridge**, `tools/game_wrappers/ambx/mods/metamorphabet/bridge/meta_bridge.cpp`
+- **Our bridge**, `integrations/game_wrappers/ambx/mods/metamorphabet/bridge/meta_bridge.cpp`
   (its struct `AmbxUsb` talked to the kit over WinUSB; removed 2026-12-19 once the plugin drove the kit
   through OpenRGB).
 - **Roger Mather's amBX notes** (microlp.co.uk/amBX), as summarised in our project memory:

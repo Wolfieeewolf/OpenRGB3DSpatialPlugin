@@ -5,7 +5,7 @@ Local inventory of Philips amBX on this machine + how OpenRGB attaches.
 
 Machine root: `C:\Program Files (x86)\amBX`  
 OpenRGB Aside: `%LOCALAPPDATA%\OpenRGB\ambx\`  
-Repo faces: `tools/game_wrappers/ambx/`
+Repo faces: `integrations/game_wrappers/ambx/`
 
 Status: **Known** = we capture onto GW01/AmbxAux · **Partial** = hooked but incomplete · **Unknown** = need gap RE · **Skip** = hardware/USB only (not needed for OpenRGB-only)
 

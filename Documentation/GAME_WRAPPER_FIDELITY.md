@@ -6,11 +6,11 @@ index and the cross-vendor priorities. Reports were written 2026-12-16; counts a
 
 | Lane | Checklist | Rows | MATCH | PARTIAL | DIFFERENT | MISSING | UNKNOWN |
 |---|---|---|---|---|---|---|---|
-| Razer Chroma | [razer/FIDELITY.md](../tools/game_wrappers/razer/FIDELITY.md) | 91 | 29 | 27 | 17 | 11 | 7 |
-| amBX | [ambx/FIDELITY.md](../tools/game_wrappers/ambx/FIDELITY.md) | 124 | 46 | 32 | 19 | 19 | 8 |
-| Logitech LED | [logitech/FIDELITY.md](../tools/game_wrappers/logitech/FIDELITY.md) | hand-written | most core API | zones, effects, target device | intended differences | G-keys | timing, SDK version |
-| Alienware LightFX | [lightfx/FIDELITY.md](../tools/game_wrappers/lightfx/FIDELITY.md) | 47 | 21 | 7 | 5 | 5 | 9 |
-| Corsair iCUE (CgSDK) | [icue/FIDELITY.md](../tools/game_wrappers/icue/FIDELITY.md) | 35 | live + CgCueMap (Chernobylite); checklist rows partly stale | | | | |
+| Razer Chroma | [razer/FIDELITY.md](../integrations/game_wrappers/razer/FIDELITY.md) | 91 | 29 | 27 | 17 | 11 | 7 |
+| amBX | [ambx/FIDELITY.md](../integrations/game_wrappers/ambx/FIDELITY.md) | 124 | 46 | 32 | 19 | 19 | 8 |
+| Logitech LED | [logitech/FIDELITY.md](../integrations/game_wrappers/logitech/FIDELITY.md) | hand-written | most core API | zones, effects, target device | intended differences | G-keys | timing, SDK version |
+| Alienware LightFX | [lightfx/FIDELITY.md](../integrations/game_wrappers/lightfx/FIDELITY.md) | 47 | 21 | 7 | 5 | 5 | 9 |
+| Corsair iCUE (CgSDK) | [icue/FIDELITY.md](../integrations/game_wrappers/icue/FIDELITY.md) | 35 | live + CgCueMap (Chernobylite); checklist rows partly stale | | | | |
 
 ## Cross-vendor themes
 

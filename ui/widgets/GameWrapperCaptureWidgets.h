@@ -9,6 +9,7 @@
 #include "PluginTheme.h"
 
 #include <QColor>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -253,7 +254,25 @@ public:
         info->addWidget(detail_);
         row->addLayout(info, 1);
         col->addLayout(row);
+        warn_ = new QLabel(this);
+        warn_->setWordWrap(true);
+        {
+            QPalette wp = warn_->palette();
+            wp.setColor(QPalette::WindowText, PluginTheme::StatusColor(wp, PluginTheme::Status::Warning));
+            warn_->setPalette(wp);
+        }
+        warn_->hide();
+        col->addWidget(warn_);
         setGame(QString(), QString(), false);
+    }
+
+    /** Something stops the game reaching the lights (empty: all fine). Shown under the game, amber. */
+    void setWarning(const QString& text)
+    {
+        if(warn_->text() == text && warn_->isVisible() == !text.isEmpty())
+            return;
+        warn_->setText(text);
+        warn_->setVisible(!text.isEmpty());
     }
 
     void setGame(const QString& system, const QString& exe, bool live)
@@ -281,8 +300,7 @@ public:
             title_->setText(system.isEmpty() ? QStringLiteral("Waiting for a game")
                                              : QStringLiteral("%1 game").arg(system));
             detail_->setText(system.isEmpty()
-                                 ? QStringLiteral(
-                                       "Start a game that uses amBX, Chroma, Lightsync, or LightFX; it shows here.")
+                                 ? QStringLiteral("Start one of your games; it shows here.")
                                  : QString());
         }
         else
@@ -350,6 +368,7 @@ private:
     QLabel* thumb_ = nullptr;
     QLabel* system_ = nullptr;
     QLabel* live_ = nullptr;
+    QLabel* warn_ = nullptr;
     QLabel* title_ = nullptr;
     QLabel* detail_ = nullptr;
     QPixmap art_src_;
@@ -538,6 +557,7 @@ private:
 };
 
 /** amBX AmbxAux waveform id → short label (0 = none). */
+/** Plain name of an amBX rumble waveform (ambx_waveform.h ids); empty when the game named none. */
 inline const char* AmbxWaveformLabel(std::uint8_t wave)
 {
     switch(wave)
@@ -545,11 +565,11 @@ inline const char* AmbxWaveformLabel(std::uint8_t wave)
         case 1: return "hit";
         case 2: return "thud";
         case 3: return "explosion";
-        case 4: return "shot";
-        case 5: return "road";
-        case 6: return "soft";
-        case 7: return "hard";
-        default: return wave == 0 ? "off" : "other";
+        case 4: return "gunshot";
+        case 5: return "road rumble";
+        case 6: return "soft rumble";
+        case 7: return "hard rumble";
+        default: return "";
     }
 }
 
@@ -752,8 +772,9 @@ protected:
         if(on)
         {
             value = QStringLiteral("%1%").arg(qRound(level_ * 100.f));
-            if(wave_ != 0)
-                value += QStringLiteral(" \u00b7 ") + QString::fromUtf8(AmbxWaveformLabel(wave_));
+            const char* name = AmbxWaveformLabel(wave_);
+            if(name[0])
+                value += QStringLiteral(" \u00b7 ") + QString::fromUtf8(name);
         }
         PaintAmbxMeterText(p, pal, QRectF(disc.right() + 8.0, 0, width() - disc.right() - 12.0, height()),
                            QStringLiteral("Rumble"), value, on);
@@ -764,6 +785,93 @@ private:
     std::uint8_t wave_ = 0;
     double phase_ = 0.0;
     QTimer timer_;
+};
+
+
+/** Left and right output of a two-sided device (kit fans, wrist rumbler): two bars and a caption. */
+class AmbxSideMeter : public QWidget
+{
+public:
+    explicit AmbxSideMeter(const QString& name, QWidget* parent = nullptr)
+        : QWidget(parent)
+        , name_(name)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setFixedHeight(54);
+    }
+
+    void clear()
+    {
+        setLevels(0.f, 0.f, QString());
+    }
+
+    /** @param note short plain text after the name ("explosion"), or empty */
+    void setLevels(float left01, float right01, const QString& note)
+    {
+        left01 = std::clamp(left01, 0.f, 1.f);
+        right01 = std::clamp(right01, 0.f, 1.f);
+        if(std::fabs(left_ - left01) < 0.005f && std::fabs(right_ - right01) < 0.005f && note_ == note)
+            return;
+        left_ = left01;
+        right_ = right01;
+        note_ = note;
+        update();
+    }
+
+    QSize sizeHint() const override
+    {
+        return QSize(160, 54);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        const QPalette& pal = palette();
+        p.fillRect(rect(), PluginTheme::TileFill(pal));
+        const QColor accent = PluginTheme::Accent(pal);
+        const QColor track = PluginTheme::Line(pal, 40, 50);
+        const bool on = left_ > 0.004f || right_ > 0.004f;
+        const QFontMetrics fm(font());
+
+        const QRectF head(8.0, 4.0, width() - 16.0, fm.height());
+        p.setPen(pal.color(QPalette::Text));
+        p.drawText(head, Qt::AlignLeft | Qt::AlignVCenter, name_);
+        p.setPen(PluginTheme::MutedText(pal));
+        p.drawText(head, Qt::AlignRight | Qt::AlignVCenter,
+                   on ? (note_.isEmpty() ? QStringLiteral("On") : note_) : QStringLiteral("Off"));
+
+        const int label_w = fm.horizontalAdvance(QStringLiteral("Right")) + 8;
+        const qreal bar_x = 8.0 + label_w;
+        const qreal bar_w = std::max(10.0, width() - bar_x - 8.0 - fm.horizontalAdvance(QStringLiteral("100%")) - 6);
+        const float levels[2] = {left_, right_};
+        const char* sides[2] = {"Left", "Right"};
+        for(int i = 0; i < 2; ++i)
+        {
+            const qreal y = head.bottom() + 4.0 + i * (fm.height() + 2.0);
+            const QRectF lab(8.0, y, label_w, fm.height());
+            p.setPen(PluginTheme::MutedText(pal));
+            p.drawText(lab, Qt::AlignLeft | Qt::AlignVCenter, QString::fromLatin1(sides[i]));
+            const QRectF bar(bar_x, y + fm.height() * 0.5 - 3.0, bar_w, 6.0);
+            p.setPen(Qt::NoPen);
+            p.setBrush(track);
+            p.drawRoundedRect(bar, 3.0, 3.0);
+            if(levels[i] > 0.004f)
+            {
+                p.setBrush(accent);
+                p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * levels[i], bar.height()), 3.0, 3.0);
+            }
+            p.setPen(levels[i] > 0.004f ? pal.color(QPalette::Text) : PluginTheme::MutedText(pal));
+            p.drawText(QRectF(bar.right() + 6.0, y, width() - bar.right() - 14.0, fm.height()),
+                       Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("%1%").arg(qRound(levels[i] * 100.f)));
+        }
+    }
+
+private:
+    QString name_;
+    QString note_;
+    float left_ = 0.f;
+    float right_ = 0.f;
 };
 
 

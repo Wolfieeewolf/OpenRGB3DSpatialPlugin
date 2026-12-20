@@ -20,7 +20,7 @@ Route BiA HH amBX lighting through OpenRGB CamBXCOM **local** → GW01 / Spatial
 - User builds Spatial plugin themselves — **do not** run nmake/qmake/plugin rebuild unless asked.
 - Wrapper COM (`ambx_com`) rebuild + copy to `%LOCALAPPDATA%\OpenRGB\ambx\` is OK.
 - No git commit / force-push unless asked.
-- Launch via `tools/game_wrappers/ambx/Launch_biahh_openrgb.cmd`.
+- Launch via `integrations/game_wrappers/ambx/Launch_biahh_openrgb.cmd`.
 
 ---
 
@@ -169,17 +169,17 @@ Logs dir:
 
 | Path | Role |
 |------|------|
-| `tools/game_wrappers/ambx/ambx_com/ambx_com.cpp` | HH bootstrap, CreateFile A/W, Bink, sticky clear, menusbg schedule, Flat createEvent/Movie |
-| `tools/game_wrappers/ambx/ambx_com/build32/` | Win32 Release output `amBX_InterfacesCOM.dll` |
-| `tools/game_wrappers/ambx/Launch_biahh_openrgb.cmd` | PhysX beside exe, `.openrgb_new` swap, quality=3, Steam 15390 |
-| `tools/game_wrappers/ambx/player/ambx_hh.*` | HH scramble decode |
+| `integrations/game_wrappers/ambx/ambx_com/ambx_com.cpp` | HH bootstrap, CreateFile A/W, Bink, sticky clear, menusbg schedule, Flat createEvent/Movie |
+| `integrations/game_wrappers/ambx/ambx_com/build32/` | Win32 Release output `amBX_InterfacesCOM.dll` |
+| `integrations/game_wrappers/ambx/Launch_biahh_openrgb.cmd` | PhysX beside exe, `.openrgb_new` swap, quality=3, Steam 15390 |
+| `integrations/game_wrappers/ambx/player/ambx_hh.*` | HH scramble decode |
 | `Documentation/ambx-surface.md` | Surface map (HH + RD3) |
 | `Documentation/GAME_WRAPPERS.md` | Wrapper overview |
 
 ### Build / deploy
 
 ```text
-cmake --build tools/game_wrappers/ambx/ambx_com/build32 --config Release
+cmake --build integrations/game_wrappers/ambx/ambx_com/build32 --config Release
 ```
 
 On this machine cmake lives under VS 18 Insiders  
@@ -254,7 +254,7 @@ Get-Content "$env:USERPROFILE\Documents\My Games\BIA Hells Highway\SumacGame\Log
 
 - HH's own traffic was recorded with `record.on` and replayed through our DLL (`ambx_replay`, `ambx_compare.py`).
   Lights 87–98% within 0.03 of Philips, fans 94–100%, rumble 99%.
-- Fixed on the way (see `tools/game_wrappers/ambx/README.md`, "Matching Philips 1:1"): per-device fades,
+- Fixed on the way (see `integrations/game_wrappers/ambx/README.md`, "Matching Philips 1:1"): per-device fades,
   fade-out gives way, `<when>` locations add up, level per fragment, one movie per engine connection,
   hold (8/9) vs freeze (10/11), 60 fps render loop on a high-resolution timer.
 - The HH movie path now goes through the engine (Send with p5 = 1) like any game; the old side channel

@@ -445,7 +445,7 @@ SOURCES += \
     ui/effects/GameWrapperCaptureEffect3D_UI.cpp \
     ui/effects/GameWrapperCaptureEffect3D_UI_Ambx.cpp \
     ui/effects/GameWrapperCaptureEffect3D_UI_Wash.cpp \
-    ui/effects/GameWrapperCaptureEffect3D_UI_Cs2.cpp \
+    ui/effects/GameWrapperCaptureEffect3D_UI_Setup.cpp \
     ui/effects/GameWrapperCaptureEffect3D_UI_Status.cpp \
     engines/game/GameWrappers/GameWrapperSessionMonitor.cpp \
     engines/game/GameWrappers/CgCueMap.cpp \
@@ -791,8 +791,7 @@ FORMS += \
     ui/forms/GameWrapperCapturePanel.ui \
     ui/forms/GameWrapperStatusCard.ui \
     ui/forms/GameWrapperMapControls.ui \
-    ui/forms/GameWrapperChannelCard.ui \
-    ui/forms/GameWrapperAmbxBridgeCard.ui
+    ui/forms/GameWrapperChannelCard.ui
 
 unix:!macx {
     QT += dbus

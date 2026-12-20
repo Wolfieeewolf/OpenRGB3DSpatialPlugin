@@ -1,12 +1,12 @@
 # Game wrappers (universal Chroma middleman)
 
-Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer**, **amBX**, **Logitech** (Terraria), **LightFX** (Race The Sun), and **Corsair iCUE / CgSDK** (Chernobylite) are live. **GameSense** for CS2 is Valve **GSI** listened **inside the plugin** (`Cs2GsiListener` → `gs:cs2` via `IngestFrame`, same path as SDK pkt 12). **LightFX / iCUE / GameSense / MSI (planned)** share one **Wash/Cue/Event destination-map** UI (`SemanticWashCopyFor` — not amBX seat radar). amBX stays the cube/radar odd one out. **iCUE** emits GW01 **SemanticCue (type 4)** (winner name / kind / priority / active set + wash RGB hint); the bridge synthesizes Keyboard 1×1 for the Cue map. Per-game **`CgCueMap`** JSON (shipped under `tools/game_wrappers/icue/cg_cue_maps/`, also `:/game_wrappers/cg_cue_maps/`) owns palette / animation / zone looks — Chernobylite first; unknown cues fall back to wash RGB or a hash palette. **MSI Ambient Link** is scaffolded under `tools/game_wrappers/msi/` (shim awaits game RE). When a title can feed **two or more** systems, set **Lighting system** (per-game `preferred_system`) so the chosen GW01 vendor wins immediately.
+Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer**, **amBX**, **Logitech** (Terraria), **LightFX** (Race The Sun), and **Corsair iCUE / CgSDK** (Chernobylite) are live. **GameSense** for CS2 is Valve **GSI** listened **inside the plugin** (`Cs2GsiListener` → `gs:cs2` via `IngestFrame`, same path as SDK pkt 12). **LightFX / iCUE / GameSense / MSI (planned)** share one **Wash/Cue/Event destination-map** UI (`SemanticWashCopyFor` — not amBX seat radar). amBX stays the cube/radar odd one out. **iCUE** emits GW01 **SemanticCue (type 4)** (winner name / kind / priority / active set + wash RGB hint); the bridge synthesizes Keyboard 1×1 for the Cue map. Per-game **`CgCueMap`** JSON (shipped under `integrations/game_wrappers/icue/cg_cue_maps/`, also `:/game_wrappers/cg_cue_maps/`) owns palette / animation / zone looks — Chernobylite first; unknown cues fall back to wash RGB or a hash palette. **MSI Ambient Link** is scaffolded under `integrations/game_wrappers/msi/` (shim awaits game RE). When a title can feed **two or more** systems, set **Lighting system** (per-game `preferred_system`) so the chosen GW01 vendor wins immediately.
 
 **Later (not started):** a separate **profile wrapper** effect that reuses this GW01 / destination-map stack to play **downloaded vendor lighting profiles** (Razer / iCUE / MSI / Logitech / …) on Spatial hardware — after the live game-wrapper lane is finished.
 
-**amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge; place/pin lights under **amBX devices**. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `tools/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md).
+**amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). The plugin **Game wrapper capture → amBX wrapper** section checks the bridge; place/pin lights under **amBX devices**. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Install once: elevated `integrations/game_wrappers/ambx/install_ambx_bridge.ps1 -Mode local`. Details: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md).
 
-Vendor code is isolated under `tools/game_wrappers/<vendor>/` so changing one SDK cannot break another. Only the shared wire (`common/`) and the plugin capture effect are cross-vendor.
+Vendor code is isolated under `integrations/game_wrappers/<vendor>/` so changing one SDK cannot break another. Only the shared wire (`common/`) and the plugin capture effect are cross-vendor.
 
 **Scope (live):** titles that load a local Razer Chroma SDK DLL (`RzChromaSDK64.dll` / `RzChromaSDK.dll`). Drop in the Razer shim → Spatial over OpenRGB SDK **:6742**.
 
@@ -41,7 +41,7 @@ Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
 - **Source name** is 24 bytes on the wire (`logi:` / `lfx:` + exe), so long exe names are truncated; saved profiles key on the truncated string.
 - **Logitech / LightFX shims** log in `sampled` mode by default (`OPENRGB_GW_CAPTURE=full` to record everything), skip identical frames (250 ms keep-alive) and never do network/file work in `DllMain`.
 - **Emit path:** `gw_udp_emit` builds GW01 and `gw_sdk_client` pushes pkt `12` on a worker thread (inject must not block on TCP). `PushEndSession` / pkt `13` clears the bridge. SDK server off → no lights. Do not point shims at `UpdateLEDs`; that bypasses spatial remap and cannot carry AmbxAux fan/rumble.
-- Live tap: `python tools/game_wrappers/common/gw_sdk_tap.py` (OpenRGB SDK server + this plugin loaded). File logs remain: `%TEMP%\openrgb_gw_capture_*.log`. Session watch log: `%TEMP%\openrgb_gw_session_watch.log`.
+- Live tap: `python integrations/game_wrappers/common/gw_sdk_tap.py` (OpenRGB SDK server + this plugin loaded). File logs remain: `%TEMP%\openrgb_gw_capture_*.log`. Session watch log: `%TEMP%\openrgb_gw_session_watch.log`.
 - Install script ensures registry `HKLM\SOFTWARE\WOW6432Node\Razer Chroma SDK` `Enable=1` (needed by Colore; harmless otherwise).
 
 ## Finding more DLL games
@@ -73,17 +73,17 @@ Grids are sent **verbatim**. The capture effect samples real cells on the **matc
 
 Still **one effect** (“Game wrapper capture”). UI shells live under **`ui/forms/GameWrapper*.ui`** (StatusCard widget in `ui/widgets/`); the effect only wires signals and fills dynamic pin/channel rows. The live GW01 source picks which panel and which lighting pipeline run — like switching effects: you would not put Screen Mirror sliders on Spiral, and you do not run amBX pins/radar while Logitech or Razer owns the feed.
 
-Hub / amBX / Logitech / Razer / **wash** (LightFX·iCUE·GameSense) are stack pages, all using **PluginCards**. One shared wash page retitles via `SemanticWashCopyFor`. amBX light cards and the bridge installer exist only on the amBX page. Render path: **amBX only** → 9×3 compass + pins; **wash modes** → flat Keyboard colour via **destination map** (controllers / room bands); Logitech/Razer → channel cards. No non-amBX feed uses the seat radar.
+The panel is a banner plus four tabs, all **PluginCards**: **Live** (what the game sends now), **Lights** (amBX light rows, or the Game profile map for other systems), **Feel** (wind and rumble, left/right, and the amBX kit outputs) and **Setup** (your games: amBX and CS2 status, the two-systems picker, signal details). The banner says when the SDK server is off. Render path: **amBX only** → 9×3 compass + pins; **wash modes** → flat Keyboard colour via **destination map** (controllers / room bands); Logitech/Razer → channel cards. No non-amBX feed uses the seat radar.
 
 | Live source | Mode | What you see | What lights the room |
 |-------------|------|--------------|----------------------|
-| (none) | Hub / idle | Idle card — waiting for a game | off (bridge empty) |
-| `amBX…` | amBX | **Live** Top/Mid/Bottom radars, **Lights** cards, **Bridge** chips | Radar by seat + optional pins |
-| `logi:` | Logitech | Channel cards (On + look + → controllers) + Game profile card | Assigned controllers / room bands |
+| (none) | Hub / idle | Setup tab; Live says to start a game | off (bridge empty) |
+| `amBX…` | amBX | **Live** Top/Mid/Bottom radars + wind/rumble; **Lights** rows; **Feel** left/right | Radar by seat + optional pins |
+| `logi:` | Logitech | **Live** channel cards; **Lights** Game profile | Assigned controllers / room bands |
 | bare exe | Razer | Same channel + profile cards | Assigned controllers / room bands |
-| `lfx:` | LightFX | **Wash** swatch + map (shared wash page) | Assigned controllers / room bands |
-| `gs:` | GameSense (CS2 GSI) | **Event** swatch + map (same page) | Assigned controllers / room bands |
-| `cg:` | iCUE CgSDK | **Cue** swatch + map (same page) | Assigned controllers / room bands |
+| `lfx:` | LightFX | **Live** wash swatch; **Lights** map | Assigned controllers / room bands |
+| `gs:` | GameSense (CS2 GSI) | **Live** event swatch; **Lights** map | Assigned controllers / room bands |
+| `cg:` | iCUE CgSDK | **Live** cue swatch; **Lights** map | Assigned controllers / room bands |
 | after exit | Hub / idle | pkt `13` clears bridge + banner → idle page | off |
 
 **Template** (Logitech / Razer / **wash modes**, under Game profile): identity (Logi/Razer), Keyboard/Wash/Cue/Event→whole room, all→whole room (Logi/Razer). amBX has no destination templates — radar only. Profiles still save **per game**.
@@ -140,14 +140,14 @@ While a shimmed game runs, the DLL writes `%TEMP%\openrgb_gw_capture_<exe>_<pid>
 
 **SDK tap:** with OpenRGB’s SDK server enabled and this plugin loaded, run:
 
-`python tools/game_wrappers/common/gw_sdk_tap.py`
+`python integrations/game_wrappers/common/gw_sdk_tap.py`
 
 Polls plugin packet `11` (`kSdkGwGetFrame`) and prints DeviceGrid / AmbxAux summaries. Shared client: `common/gw_sdk_client.py` / `gw_sdk_client.cpp` (also used for push pkt `12`).
 
 ## Build / install
 
-- Index: [`tools/game_wrappers/README.md`](../tools/game_wrappers/README.md)
-- Razer: [`tools/game_wrappers/razer/README.md`](../tools/game_wrappers/razer/README.md)
-- Logitech: [`tools/game_wrappers/logitech/README.md`](../tools/game_wrappers/logitech/README.md)
-- LightFX: [`tools/game_wrappers/lightfx/README.md`](../tools/game_wrappers/lightfx/README.md)
-- amBX: [`tools/game_wrappers/ambx/README.md`](../tools/game_wrappers/ambx/README.md) — `install_ambx_bridge.ps1` + `smoke_ambx_parity.ps1`
+- Index: [`integrations/game_wrappers/README.md`](../integrations/game_wrappers/README.md)
+- Razer: [`integrations/game_wrappers/razer/README.md`](../integrations/game_wrappers/razer/README.md)
+- Logitech: [`integrations/game_wrappers/logitech/README.md`](../integrations/game_wrappers/logitech/README.md)
+- LightFX: [`integrations/game_wrappers/lightfx/README.md`](../integrations/game_wrappers/lightfx/README.md)
+- amBX: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md) — `install_ambx_bridge.ps1` + `smoke_ambx_parity.ps1`

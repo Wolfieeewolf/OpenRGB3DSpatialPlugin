@@ -25,28 +25,12 @@
       <property name="bottomMargin"><number>0</number></property>
       <property name="spacing"><number>4</number></property>
       <item>
-       <widget class="QLabel" name="dotsLabel">
-        <property name="textFormat">
-         <enum>Qt::RichText</enum>
-        </property>
+       <widget class="QLabel" name="sdkLabel">
         <property name="wordWrap">
          <bool>true</bool>
         </property>
         <property name="text">
          <string/>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLabel" name="sdkHintLabel">
-        <property name="wordWrap">
-         <bool>true</bool>
-        </property>
-        <property name="visible">
-         <bool>false</bool>
-        </property>
-        <property name="text">
-         <string>Start OpenRGB’s SDK Server tab (port 6742) if nothing arrives.</string>
         </property>
        </widget>
       </item>
