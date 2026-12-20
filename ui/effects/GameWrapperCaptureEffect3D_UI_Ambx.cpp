@@ -8,6 +8,7 @@
 #include "PluginCard.h"
 #include "PluginTheme.h"
 #include "ControllerDisplayUtils.h"
+#include "GameWrapperCaptureEffect3D_UI_Helpers.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 
 #include <QAction>
@@ -121,6 +122,11 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         return;
     }
 
+    QStringList labels;
+    for(std::size_t i = 0; i < list->size(); ++i)
+        labels << ControllerDisplay::FormatControllerTransformLabel((*list)[i].get(), (int)i);
+    const QStringList names = GameWrapperCaptureUi::LightNames(labels);
+
     int index = 0;
     int shown = 0;
     for(const std::unique_ptr<ControllerTransform>& t : *list)
@@ -134,7 +140,7 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
             capture_settings_.ambx_pins.find(key);
         if(found != capture_settings_.ambx_pins.end())
             pin = found->second;
-        const QString name = ControllerDisplay::FormatControllerTransformLabel(t.get(), my_index);
+        const QString name = names.value(my_index);
 
         /* One line per light: on / name · zone · brightness · expand. The pin editor opens under it. */
         QWidget* row = new QWidget(ambx_pins_host_);
@@ -143,9 +149,10 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         row_l->setSpacing(2);
         QHBoxLayout* line = new QHBoxLayout();
         line->setSpacing(8);
-        QCheckBox* use = new QCheckBox(name, row);
+        QCheckBox* use = new QCheckBox(row);
+        use->setText(use->fontMetrics().elidedText(name, Qt::ElideRight, 220));
         use->setChecked(pin.enabled);
-        use->setToolTip(QStringLiteral("Light this device in amBX games."));
+        use->setToolTip(QStringLiteral("%1\nLight it in amBX games.").arg(name));
         use->setAccessibleName(QStringLiteral("Use %1 in amBX games").arg(name));
         use->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         QLabel* zone_text = new QLabel(row);
@@ -320,7 +327,7 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
     if(!host_l || feel_amb_)
         return;
 
-    feel_none_ = new QLabel(QStringLiteral("This game sends no wind or rumble. amBX games do."), host);
+    feel_none_ = new QLabel(QString(), host);
     feel_none_->setWordWrap(true);
     SetMuted(feel_none_);
     host_l->addWidget(feel_none_);
@@ -368,6 +375,12 @@ void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::Lighti
     if(!feel_amb_)
         return;
     feel_none_->setVisible(!ambx_live);
+    {
+        const QString none = snap.source.empty() ? QStringLiteral("Wind and rumble show here while an amBX game plays.")
+                                                 : QStringLiteral("This game sends no wind or rumble. amBX games do.");
+        if(feel_none_->text() != none)
+            feel_none_->setText(none);
+    }
     feel_amb_->setVisible(ambx_live);
 
     if(ambx_live && snap.has_ambx_aux)
@@ -396,8 +409,8 @@ void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::Lighti
     if(feel_kit_card_)
         feel_kit_card_->setStatus(kit ? QStringLiteral("Connected") : QStringLiteral("Not found"),
                                   kit ? PluginTheme::Status::Active : PluginTheme::Status::Off);
-    const QString hint = kit ? QStringLiteral("Your amBX kit's fans and wrist rumbler follow the game. More outputs later.")
-                             : QStringLiteral("No amBX kit with fans and rumble found. More outputs later.");
+    const QString hint = kit ? QStringLiteral("Your amBX kit's fans and wrist rumbler follow the game.")
+                             : QStringLiteral("No amBX kit with fans and a rumbler found.");
     if(feel_kit_hint_->text() != hint)
         feel_kit_hint_->setText(hint);
 }

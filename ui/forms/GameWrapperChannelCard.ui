@@ -60,7 +60,7 @@
             <set>Qt::TextSelectableByMouse</set>
            </property>
            <property name="toolTip">
-            <string>Live look for this channel.</string>
+            <string>What the game shows on this channel right now.</string>
            </property>
            <property name="text">
             <string/>
@@ -101,7 +101,7 @@
          <enum>Qt::ToolButtonTextOnly</enum>
         </property>
         <property name="text">
-         <string>→ controllers</string>
+         <string>Choose lights</string>
         </property>
        </widget>
       </item>

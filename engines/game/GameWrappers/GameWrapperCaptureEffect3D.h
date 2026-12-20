@@ -32,7 +32,6 @@ class AmbxCompassPreview;
 class AmbxFanMeter;
 class AmbxRumbleMeter;
 class AmbxSideMeter;
-class Cs2GsiListener;
 class GameWrapperBanner;
 class GameWrapperSessionMonitor;
 class GameWrapperStatusCard;
@@ -95,10 +94,6 @@ private:
     void MountSetupTab(QWidget* host);
     void MountSemanticWashLane(QWidget* host);
     void ApplySemanticWashCopy(GameWrapperCapture::FeedMode mode);
-    void RefreshCs2GsiStatus();
-    void InstallCs2GsiCfg();
-    void UninstallCs2GsiCfg();
-    void RefreshSetupStatus(bool force_probe = false);
     void ApplyFeedMode(GameWrapperCapture::FeedMode mode);
     /** Lights tab: which system's map is shown (picker, or the live game's system). */
     void ApplyLightsMode(GameWrapperCapture::FeedMode mode);
@@ -148,17 +143,10 @@ private:
     AmbxSideMeter* feel_rumble_ = nullptr;
     PluginCard* feel_kit_card_ = nullptr;
     QLabel* feel_kit_hint_ = nullptr;
-    /* Setup tab: "Your games", one row per system */
-    PluginStatusChip* setup_cs2_chip_ = nullptr;
-    QLabel* setup_cs2_detail_ = nullptr;
-    long long setup_probe_ms_ = 0;
     PluginCard* wash_live_card_ = nullptr;
     QLabel* wash_status_ = nullptr;
     ChromaGridPreview* wash_swatch_ = nullptr;
-    Cs2GsiListener* cs2_gsi_ = nullptr;
     GameWrapperSessionMonitor* session_monitor_ = nullptr;
-    QPushButton* cs2_install_btn_ = nullptr;
-    QPushButton* cs2_uninstall_btn_ = nullptr;
     std::array<ChannelRow, GameLightingFormat::kDeviceCount> channel_rows_{};
     GameWrapperCapture::FeedMode last_feed_mode_ = GameWrapperCapture::FeedMode::Hub;
     /** System the Lights tab is set up for: follows the live game, else the picker. */

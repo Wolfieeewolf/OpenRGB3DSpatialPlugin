@@ -5,6 +5,7 @@
 #include "GameWrapperCapture.h"
 
 #include <QColor>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
@@ -63,17 +64,34 @@ inline QString ControllerShortLabel(const std::string& key)
     return name;
 }
 
+/** Names for a list of placed lights: "(2)", "(3)" on repeats so two lights with the same name
+ *  can be told apart. The "[Custom] " tag stays (user-made controllers). Same order as `labels`. */
+inline QStringList LightNames(const QStringList& labels)
+{
+    QStringList out;
+    QMap<QString, int> seen;
+    QMap<QString, int> total;
+    for(const QString& n : labels)
+        ++total[n];
+    for(const QString& n : labels)
+    {
+        const int k = ++seen[n];
+        out << ((total[n] > 1 && k > 1) ? QStringLiteral("%1 (%2)").arg(n).arg(k) : n);
+    }
+    return out;
+}
+
 inline QString TargetsSummary(const GameWrapperCapture::DeviceMapping& map)
 {
     if(!map.enabled || !map.HasAnyDestination())
-        return QStringLiteral("None \u2014 silent");
+        return QStringLiteral("No lights chosen");
     QStringList parts;
     for(const std::string& key : map.controllers)
         parts << ControllerShortLabel(key);
     for(GameWrapperCapture::TargetDevice t : map.ListedSpatialTargets())
         parts << SpatialShortName(t);
     if(parts.isEmpty())
-        return QStringLiteral("None \u2014 silent");
+        return QStringLiteral("No lights chosen");
     if(parts.size() > 3)
         return QStringLiteral("%1 +%2 more")
             .arg(parts.mid(0, 2).join(QStringLiteral(", ")))
@@ -115,12 +133,21 @@ inline QString DescribeHue(float r, float g, float b)
     return QStringLiteral("blue");
 }
 
+/** "Red", or "Red, moving" when the colours shift across the device. */
+inline QString ColourWords(const QString& hue, bool moving)
+{
+    QString h = hue;
+    if(!h.isEmpty())
+        h[0] = h[0].toUpper();
+    return moving ? QStringLiteral("%1, moving").arg(h) : h;
+}
+
 inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample)
 {
     ChannelLook look;
     if(!sample.active)
     {
-        look.label = QStringLiteral("idle");
+        look.label = QStringLiteral("Nothing yet");
         look.swatch = QColor(20, 20, 20);
         return look;
     }
@@ -157,7 +184,7 @@ inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample
     look.lit = lit;
     if(lit <= 0)
     {
-        look.label = QStringLiteral("off / black");
+        look.label = QStringLiteral("Off");
         look.swatch = QColor(12, 12, 12);
         return look;
     }
@@ -186,16 +213,8 @@ inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample
         look.variance = (float)std::sqrt((vr + vg + vb) / (double)lit);
     }
 
-    const QString hue = DescribeHue(look.mean_r, look.mean_g, look.mean_b);
-    const bool big_grid = sample.has_grid && cells >= 20;
-    if(big_grid && look.variance > 0.12f)
-        look.label = QStringLiteral("anim/%1").arg(hue);
-    else if(big_grid)
-        look.label = QStringLiteral("wash/%1").arg(hue);
-    else if(sample.has_grid && cells > 1)
-        look.label = QStringLiteral("strip/%1").arg(hue);
-    else
-        look.label = QStringLiteral("solid/%1").arg(hue);
+    look.label = ColourWords(DescribeHue(look.mean_r, look.mean_g, look.mean_b),
+                             sample.has_grid && cells >= 20 && look.variance > 0.12f);
     return look;
 }
 

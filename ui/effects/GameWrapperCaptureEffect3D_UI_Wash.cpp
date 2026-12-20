@@ -36,25 +36,23 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
 
         ch.row = new PluginCard(channels_host);
         ch.row->setTitle(name);
-        ch.row->setSubtitle(QStringLiteral("→ controllers"));
+        ch.row->setSubtitle(QStringLiteral("Choose lights"));
         ch.row->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
         ch.row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
         ch.enable = new QCheckBox(QStringLiteral("On"), ch.row);
         ch.enable->setChecked(m.enabled);
-        ch.enable->setAccessibleName(QStringLiteral("Enable game %1 channel").arg(name));
+        ch.enable->setAccessibleName(QStringLiteral("Show the game's %1 channel").arg(name));
         if(id == GameLightingFormat::DeviceId::ChromaLink)
         {
             ch.enable->setToolTip(
-                QStringLiteral(
-                    "Chroma Link: five virtual LEDs (CL1–CL5) for 3rd-party Chroma strips/cases/"
-                    "lights — not whole-room. Off by default; enable and assign LED-strip / case / "
-                    "light controllers under → controllers. CL1 is the base colour on all linked "
-                    "LEDs; CL2–CL5 are optional motion overlays."));
+                QStringLiteral("Chroma Link is what the game sends to extra Razer lights such as strips "
+                               "and cases. Off at first: turn it on and choose your strips or case lights. "
+                               "Its first colour is the base; the other four add movement."));
         }
         else
         {
-            ch.enable->setToolTip(QStringLiteral("Include this game channel from the feed."));
+            ch.enable->setToolTip(QStringLiteral("Show what the game sends on this channel."));
         }
         ch.row->setHeaderWidget(ch.enable);
 
@@ -93,12 +91,12 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
         });
 
         QMenu* map_ctx = new QMenu(ch.row);
-        map_ctx->addAction(QStringLiteral("Toggle enable"), ch.enable, &QCheckBox::click);
-        map_ctx->addAction(QStringLiteral("Edit controllers…"), this, [btn = ch.dest_btn]() {
+        map_ctx->addAction(QStringLiteral("Turn on or off"), ch.enable, &QCheckBox::click);
+        map_ctx->addAction(QStringLiteral("Choose lights…"), this, [btn = ch.dest_btn]() {
             if(btn)
                 btn->showMenu();
         });
-        map_ctx->addAction(QStringLiteral("Clear controllers"), this, [this, i]() {
+        map_ctx->addAction(QStringLiteral("No lights"), this, [this, i]() {
             capture_settings_.devices[i].ClearDestinations();
             if(!capture_settings_.active_game.empty())
                 capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
@@ -123,7 +121,7 @@ void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
         return;
 
     wash_live_card_ = new PluginCard(host);
-    wash_live_card_->setTitle(QStringLiteral("Wash"));
+    wash_live_card_->setTitle(QStringLiteral("Colour"));
     wash_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
     wash_live_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 

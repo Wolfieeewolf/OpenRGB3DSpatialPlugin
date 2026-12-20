@@ -217,6 +217,7 @@ public:
         thumb_ = new QLabel(this);
         thumb_->setFixedSize(kThumb, kThumb);
         thumb_->setAlignment(Qt::AlignCenter);
+        thumb_->hide(); /* shown once a game with art or an icon is found */
         row->addWidget(thumb_, 0, Qt::AlignTop);
         auto* info = new QVBoxLayout();
         info->setSpacing(2);
@@ -286,8 +287,11 @@ public:
             return;
         key_ = key;
 
-        system_->setText(system.isEmpty() ? QStringLiteral("No game") : system);
-        live_->setText(live ? QStringLiteral("● Live") : QStringLiteral("● Waiting"));
+        /* The system chip only names a real system; with no game the title says it all. */
+        system_->setText(system);
+        system_->setVisible(!system.isEmpty());
+        live_->setText(live ? QStringLiteral("● Live") : system.isEmpty() ? QString() : QStringLiteral("● Quiet"));
+        live_->setVisible(!live_->text().isEmpty());
         {
             QPalette lp = live_->palette();
             lp.setColor(QPalette::WindowText,
@@ -299,9 +303,8 @@ public:
         {
             title_->setText(system.isEmpty() ? QStringLiteral("Waiting for a game")
                                              : QStringLiteral("%1 game").arg(system));
-            detail_->setText(system.isEmpty()
-                                 ? QStringLiteral("Start one of your games; it shows here.")
-                                 : QString());
+            detail_->setText(system.isEmpty() ? QStringLiteral("Start one of your games and it shows here.")
+                                              : QString());
         }
         else
         {

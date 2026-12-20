@@ -21,6 +21,7 @@
 
 using GameWrapperCaptureUi::AnalyzeChannel;
 using GameWrapperCaptureUi::ChannelLook;
+using GameWrapperCaptureUi::ColourWords;
 using GameWrapperCaptureUi::DescribeHue;
 using GameWrapperCaptureUi::TargetsSummary;
 
@@ -131,7 +132,6 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     const bool semantic_live = GameWrapperCapture::IsSemanticWashMode(feed_mode);
     const bool cube_live = ambx_live;
     RebuildAmbxPinRows();
-    RefreshSetupStatus();
 
     {
         const QString feed = !session_active && !pending_other ? QStringLiteral("idle")
@@ -272,41 +272,27 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             const ChannelLook look = AnalyzeChannel(kb_sample);
             const GameWrapperCapture::DeviceMapping& cue_map =
                 capture_settings_.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
-            const QString dest = cue_map.HasAnyDestination()
-                                     ? QStringLiteral("mapped")
-                                     : QStringLiteral("no destinations");
-            const QString kind = QString::fromUtf8(wash_copy.channel_title);
+            const QString no_lights = cue_map.HasAnyDestination() ? QString()
+                                                                  : QStringLiteral(" \u00b7 no lights chosen yet");
             QString line;
-            QString tip = QStringLiteral("Assign controllers or room bands on the %1 card (or Template).")
-                              .arg(kind);
+            QString tip = QStringLiteral("Choose which lights show it on the card below.");
             if(feed_mode == GameWrapperCapture::FeedMode::Icue && snap.semantic_cue.present)
             {
+                /* iCUE games name what is happening ("low health"); show that name. */
                 const GameLightingBridge::SemanticCueSample& cue = snap.semantic_cue;
-                const QString winner = cue.winner.empty()
-                                           ? QStringLiteral("(none)")
-                                           : QString::fromUtf8(cue.winner.c_str(), (int)cue.winner.size());
-                const char* kind_s = "none";
-                if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::State))
-                    kind_s = "state";
-                else if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::Event))
-                    kind_s = "event";
-                line = QStringLiteral("%1 %2 \u00b7 %3 p%4 \u00b7 %5 \u00b7 %6")
-                           .arg(kind, winner, QLatin1String(kind_s))
-                           .arg(cue.winner_priority)
-                           .arg(look.label, dest);
-                if(!cue.game.empty())
-                    tip = QStringLiteral(
-                             "CgSDK game=%1 \u00b7 %2 active \u00b7 CgCueMap look (or wash fallback) \u2192 Cue destinations.")
-                              .arg(QString::fromUtf8(cue.game.c_str(), (int)cue.game.size()))
-                              .arg(cue.actives.size());
-                else
-                    tip = QStringLiteral("%1 active cues \u00b7 CgCueMap / wash \u2192 Cue destinations.")
-                              .arg(cue.actives.size());
+                QString what = QString::fromUtf8(cue.winner.c_str(), (int)cue.winner.size());
+                what.replace(QLatin1Char('_'), QLatin1Char(' '));
+                line = what.isEmpty() ? QStringLiteral("%1%2").arg(look.label, no_lights)
+                                      : QStringLiteral("%1 \u00b7 %2%3").arg(what, look.label, no_lights);
+                if(cue.actives.size() > 1)
+                    tip = QStringLiteral("%1 things happening at once; the most important one shows. %2")
+                              .arg(cue.actives.size())
+                              .arg(tip);
             }
             else
             {
-                line = kb_sample.active ? QStringLiteral("%1 %2 \u00b7 %3").arg(kind, look.label, dest)
-                                        : QStringLiteral("%1 idle").arg(kind);
+                line = kb_sample.active ? QStringLiteral("%1%2").arg(look.label, no_lights)
+                                        : QStringLiteral("Nothing yet");
             }
             if(wash_status_->text() != line)
             {
@@ -350,12 +336,6 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             ch.row->setStatus(sample.active ? QStringLiteral("Live") : QStringLiteral("Idle"),
                              sample.active ? PluginTheme::Status::Active : PluginTheme::Status::Off);
         }
-        if(ch.enable)
-        {
-            QSignalBlocker block(ch.enable);
-            ch.enable->setText(QStringLiteral("On"));
-        }
-
         const int cells = sample.has_grid ? (int)sample.grid_rows * (int)sample.grid_cols : 0;
         if(sample.active && sample.has_grid && cells >= 20)
         {
@@ -363,37 +343,21 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
                 ch.anim_latch = true;
             else if(look.variance < 0.08f)
                 ch.anim_latch = false;
-            const QString hue = DescribeHue(look.mean_r, look.mean_g, look.mean_b);
-            look.label = ch.anim_latch ? QStringLiteral("anim/%1").arg(hue)
-                                       : QStringLiteral("wash/%1").arg(hue);
+            look.label = ColourWords(DescribeHue(look.mean_r, look.mean_g, look.mean_b), ch.anim_latch);
         }
-
-        QString grid;
-        if(sample.active && sample.has_grid)
-            grid = QStringLiteral("%1\u00d7%2").arg(sample.grid_rows).arg(sample.grid_cols);
-        else if(sample.active)
-            grid = QStringLiteral("1\u00d71");
-        else
-            grid = QStringLiteral("\u2014");
 
         const QString name =
             (semantic_live && id == GameLightingFormat::DeviceId::Keyboard)
                 ? QString::fromUtf8(wash_copy.channel_title)
                 : QString::fromUtf8(GameLightingFormat::DeviceName(id));
-        const QString line = sample.active
-                                 ? QStringLiteral("%1 %2").arg(grid, look.label)
-                                 : QStringLiteral("idle");
+        const QString line = look.label;
         if(line != ch.last_line)
         {
             ch.last_line = line;
             ch.text->setText(line);
             if(ch.row)
                 ch.row->setSubtitle(TargetsSummary(map));
-            ch.text->setToolTip(
-                QStringLiteral("%1 %2 \u2192 %3\nlit %4  var %5")
-                    .arg(name, line, TargetsSummary(map))
-                    .arg(look.lit)
-                    .arg(look.variance, 0, 'f', 3));
+            ch.text->setToolTip(QStringLiteral("%1: %2\nShows on: %3").arg(name, line, TargetsSummary(map)));
         }
 
         if(ch.swatch)

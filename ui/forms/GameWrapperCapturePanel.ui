@@ -35,7 +35,7 @@
    <item>
     <widget class="QTabWidget" name="tabs">
      <property name="currentIndex">
-      <number>3</number>
+      <number>0</number>
      </property>
      <widget class="QWidget" name="livePage">
       <attribute name="title">
@@ -60,7 +60,7 @@
               <bool>true</bool>
              </property>
              <property name="text">
-              <string>Start one of your games. What it sends to your lights shows here.</string>
+              <string>While a game plays, its colours, wind and rumble show here.</string>
              </property>
             </widget>
            </item>
