@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameWrapperCaptureEffect3D.h"
+#include "GameWrapperLightPicker.h"
 #include "Game/AmbxHapticsOutput.h"
 #include "GameWrapperCaptureEffect3D_UI_Helpers.h"
 #include "GameWrapperCaptureWidgets.h"
@@ -32,6 +33,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -235,19 +237,57 @@ void GameWrapperCaptureEffect3D::RefreshDestButtonFor(std::uint8_t channel)
     {
         return;
     }
-    QToolButton* btn = channel_rows_[channel].dest_btn;
-    if(!btn)
+    ChannelRow& row = channel_rows_[channel];
+    if(row.row)
+        row.row->setSubtitle(TargetsSummary(capture_settings_.devices[channel]));
+}
+
+
+GameWrapperCapture::LightPick& GameWrapperCaptureEffect3D::PickFor(std::uint8_t channel, int slot)
+{
+    GameWrapperCapture::DeviceMapping& m = capture_settings_.devices[channel];
+    if(slot >= 0 && static_cast<std::size_t>(slot) < GameWrapperCapture::kChromaLinkSlots)
+        return m.link_slots[static_cast<std::size_t>(slot)];
+    return m;
+}
+
+
+/* Dropdown ids: "c:<controller key>" for a placed light, "t:<n>" for a part of the room. */
+static QStringList PickIds(const GameWrapperCapture::LightPick& pick)
+{
+    QStringList ids;
+    for(const std::string& key : pick.controllers)
+        ids << QStringLiteral("c:") + QString::fromStdString(key);
+    for(GameWrapperCapture::TargetDevice t : pick.ListedSpatialTargets())
+        ids << QStringLiteral("t:%1").arg(static_cast<int>(t));
+    return ids;
+}
+
+
+void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, std::uint8_t channel, int slot)
+{
+    if(!picker)
     {
         return;
     }
-    const GameWrapperCapture::DeviceMapping& map = capture_settings_.devices[channel];
-    const QString summary = TargetsSummary(map);
-    btn->setText(summary);
-    btn->setToolTip(QStringLiteral("Lights this game channel shows on: %1.\n"
-                                   "Pick your lights or parts of the room. With none, the channel stays dark.")
-                        .arg(summary));
-    if(channel_rows_[channel].row)
-        channel_rows_[channel].row->setSubtitle(summary);
+    QObject::connect(picker, &GameWrapperLightPicker::SelectionChanged, this, [this, picker, channel, slot]() {
+        GameWrapperCapture::LightPick& pick = PickFor(channel, slot);
+        pick.ClearDestinations();
+        for(const QString& id : picker->Selection())
+        {
+            if(id.startsWith(QStringLiteral("c:")))
+                pick.SetController(id.mid(2).toStdString(), true);
+            else if(id.startsWith(QStringLiteral("t:")))
+                pick.SetTarget(static_cast<GameWrapperCapture::TargetDevice>(id.mid(2).toInt()), true);
+        }
+        pick.targets &= GameWrapperCapture::kSpatialDestinationBits;
+        if(!capture_settings_.active_game.empty())
+        {
+            capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
+        }
+        RefreshDestButtonFor(channel);
+        emit ParametersChanged();
+    });
 }
 
 
@@ -258,89 +298,50 @@ void GameWrapperCaptureEffect3D::RebuildDestMenu(std::uint8_t channel)
         return;
     }
     ChannelRow& row = channel_rows_[channel];
-    if(!row.dest_btn)
-    {
-        return;
-    }
-    GameWrapperCapture::DeviceMapping& m = capture_settings_.devices[channel];
 
-    QMenu* menu = row.dest_btn->menu();
-    if(!menu)
-    {
-        menu = new QMenu(row.dest_btn);
-        row.dest_btn->setMenu(menu);
-    }
-    menu->clear();
-    QAction* clear_act = menu->addAction(QStringLiteral("None"));
-    QObject::connect(clear_act, &QAction::triggered, this, [this, channel]() {
-        capture_settings_.devices[channel].ClearDestinations();
-        if(!capture_settings_.active_game.empty())
-        {
-            capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
-        }
-        RebuildDestMenu(channel);
-        emit ParametersChanged();
-    });
-    menu->addSeparator();
-
+    QVector<GameWrapperLightOption> lights;
     SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
     const std::vector<std::unique_ptr<ControllerTransform>>* list =
         provider ? provider->controllers() : nullptr;
-    if(!list || list->empty())
+    if(list)
     {
-        QAction* empty = menu->addAction(QStringLiteral("No lights placed in the room yet"));
-        empty->setEnabled(false);
-    }
-    else
-    {
-        QMenu* ctrl_menu = menu->addMenu(QStringLiteral("Your lights"));
         QStringList labels;
         for(std::size_t ti = 0; ti < list->size(); ++ti)
             labels << ControllerDisplay::FormatControllerTransformLabel((*list)[ti].get(), static_cast<int>(ti));
         const QStringList names = GameWrapperCaptureUi::LightNames(labels);
-        ctrl_menu->setToolTipsVisible(true);
         for(std::size_t ti = 0; ti < list->size(); ++ti)
         {
-            const ControllerTransform* ctrl = (*list)[ti].get();
-            const std::string key = GameWrapperCapture::AmbxPinKey(ctrl);
-            if(key.empty())
-            {
-                continue;
-            }
-            const QString full = names.value(static_cast<int>(ti));
-            QAction* act = ctrl_menu->addAction(ctrl_menu->fontMetrics().elidedText(full, Qt::ElideRight, 280));
-            act->setToolTip(full);
-            act->setCheckable(true);
-            act->setChecked(m.HasController(key));
-            QObject::connect(act, &QAction::toggled, this, [this, channel, key](bool on) {
-                capture_settings_.devices[channel].SetController(key, on);
-                if(!capture_settings_.active_game.empty())
-                {
-                    capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
-                }
-                RefreshDestButtonFor(channel);
-                emit ParametersChanged();
-            });
+            const std::string key = GameWrapperCapture::AmbxPinKey((*list)[ti].get());
+            if(!key.empty())
+                lights.push_back({QStringLiteral("c:") + QString::fromStdString(key), names.value(static_cast<int>(ti))});
         }
     }
-
-    QMenu* spatial_menu = menu->addMenu(QStringLiteral("Parts of the room"));
+    QVector<GameWrapperLightOption> room;
     for(const SpatialDestInfo& d : kSpatialDestinations)
-    {
-        QAction* act = spatial_menu->addAction(QString::fromUtf8(d.label));
-        act->setCheckable(true);
-        act->setChecked(m.HasTarget(d.target));
-        const GameWrapperCapture::TargetDevice dest = d.target;
-        QObject::connect(act, &QAction::toggled, this, [this, channel, dest](bool on) {
-            capture_settings_.devices[channel].SetTarget(dest, on);
-            if(!capture_settings_.active_game.empty())
-            {
-                capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
-            }
-            RefreshDestButtonFor(channel);
-            emit ParametersChanged();
-        });
-    }
+        room.push_back({QStringLiteral("t:%1").arg(static_cast<int>(d.target)), QString::fromUtf8(d.label)});
+
+    const auto fill = [&](GameWrapperLightPicker* picker, int slot) {
+        if(!picker)
+            return;
+        const QStringList ids = PickIds(PickFor(channel, slot));
+        /* Saved lights not in the room right now keep a readable name. */
+        QVector<GameWrapperLightOption> all = lights;
+        for(const QString& id : ids)
+        {
+            if(!id.startsWith(QStringLiteral("c:")))
+                continue;
+            const bool known = std::any_of(all.begin(), all.end(), [&](const GameWrapperLightOption& o) { return o.id == id; });
+            if(!known)
+                all.push_back({id, QStringLiteral("%1 (not in the room)")
+                                       .arg(GameWrapperCaptureUi::ControllerShortLabel(id.mid(2).toStdString()))});
+        }
+        QSignalBlocker block(picker);
+        picker->SetOptions(all, room);
+        picker->SetSelection(ids);
+    };
+    fill(row.picker, -1);
+    for(std::size_t k = 0; k < row.link_pickers.size(); ++k)
+        fill(row.link_pickers[k], static_cast<int>(k));
     RefreshDestButtonFor(channel);
 }
 
@@ -532,8 +533,11 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
         ChannelRow& ch = channel_rows_[i];
         if(!ch.row)
             continue;
-        const bool show = !semantic || i == kb_ch;
-        ch.row->setVisible(show);
+        /* Only the devices this system's games send their own lighting for. */
+        const auto channel = static_cast<GameLightingFormat::DeviceId>(i);
+        ch.row->setVisible(GameWrapperCapture::ChannelSentBy(mode, channel));
+        if(!semantic && i != kb_ch)
+            ch.row->setTitle(QString::fromUtf8(GameWrapperCapture::ChannelTitleFor(mode, channel)));
         if(semantic && i == kb_ch)
         {
             ch.row->setTitle(QString::fromUtf8(wash_copy.channel_title));

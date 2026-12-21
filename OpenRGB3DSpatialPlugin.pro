@@ -204,6 +204,7 @@ HEADERS += \
     engines/game/GameWrappers/GameWrapperCaptureEffect3D.h \
     ui/effects/GameWrapperCaptureEffect3D_UI_Helpers.h \
     ui/widgets/GameWrapperCaptureWidgets.h \
+    ui/widgets/GameWrapperLightPicker.h \
     engines/game/GameWrappers/GameWrapperSessionMonitor.h \
     engines/game/GameWrappers/CgCueMap.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
@@ -430,6 +431,7 @@ SOURCES += \
     engines/screen-mirror/ScreenCaptureManager.cpp \
     ui/widgets/MinecraftStatusCard.cpp \
     ui/widgets/GameWrapperStatusCard.cpp \
+    ui/widgets/GameWrapperLightPicker.cpp \
     ui/widgets/PluginCard.cpp \
     ui/widgets/PluginCardSection.cpp \
     ui/widgets/PluginStatusChip.cpp \

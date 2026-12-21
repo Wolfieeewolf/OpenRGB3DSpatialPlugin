@@ -30,7 +30,8 @@ enum class DeviceId : std::uint8_t
     Headset = 3,
     Keypad = 4,
     ChromaLink = 5,
-    Count = 6,
+    Speaker = 6, /**< Logitech speaker zones (LogiLed Speaker target) */
+    Count = 7,
 };
 
 /** Winner / active entry kind for FrameType::SemanticCue. */
@@ -133,6 +134,7 @@ inline const char* DeviceName(DeviceId id)
         case DeviceId::Headset: return "Headset";
         case DeviceId::Keypad: return "Keypad";
         case DeviceId::ChromaLink: return "ChromaLink";
+        case DeviceId::Speaker: return "Speakers";
         default: return "Unknown";
     }
 }

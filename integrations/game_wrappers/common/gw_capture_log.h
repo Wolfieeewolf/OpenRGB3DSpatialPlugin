@@ -12,6 +12,8 @@ void BeginSession();
 void EndSession();
 
 void LogApi(const char* api, const char* detail);
+/* Never sampled: for rare, one-off facts (setup queries, first use of a light). */
+void LogApiAlways(const char* api, const char* detail);
 void LogUnhandled(const char* api, int effect, const char* detail);
 void LogParamDump(const char* api, int effect, const void* data, std::size_t bytes);
 

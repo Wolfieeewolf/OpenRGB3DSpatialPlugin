@@ -533,6 +533,33 @@ bool IsSemanticWashMode(FeedMode mode)
            mode == FeedMode::Msi;
 }
 
+bool ChannelSentBy(FeedMode mode, GameLightingFormat::DeviceId channel)
+{
+    using Id = GameLightingFormat::DeviceId;
+    if(IsSemanticWashMode(mode))
+        return channel == Id::Keyboard;
+    switch(mode)
+    {
+        case FeedMode::Razer:
+            return channel != Id::Speaker;
+        case FeedMode::Logitech:
+            return channel != Id::ChromaLink;
+        case FeedMode::Ambx:
+            return channel == Id::Keyboard;
+        default:
+            return true;
+    }
+}
+
+const char* ChannelTitleFor(FeedMode mode, GameLightingFormat::DeviceId channel)
+{
+    if(mode == FeedMode::Logitech && channel == GameLightingFormat::DeviceId::Keypad)
+        return "G-keys and logo";
+    if(channel == GameLightingFormat::DeviceId::ChromaLink)
+        return "Chroma Link";
+    return GameLightingFormat::DeviceName(channel);
+}
+
 const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
 {
     /* Shown to the user: plain words, no SDK names. */
@@ -661,6 +688,8 @@ bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId cha
              * non-keyboard" and not whole-room spatial. */
             return type == DEVICE_TYPE_LEDSTRIP || type == DEVICE_TYPE_CASE ||
                    type == DEVICE_TYPE_LIGHT || type == DEVICE_TYPE_ACCESSORY;
+        case GameLightingFormat::DeviceId::Speaker:
+            return type == DEVICE_TYPE_SPEAKER;
         default:
             return false;
     }
@@ -910,7 +939,11 @@ void ApplyPresetAllWholeRoom(Settings& s)
     {
         s.devices[i].enabled = true;
         s.devices[i].ClearDestinations();
-        s.devices[i].SetTarget(TargetDevice::WholeRoom, true);
+        /* Chroma Link plays per link colour: its base colour (link 1) fills the room. */
+        LightPick& pick = i == static_cast<std::uint8_t>(GameLightingFormat::DeviceId::ChromaLink)
+                              ? s.devices[i].link_slots[0]
+                              : s.devices[i];
+        pick.SetTarget(TargetDevice::WholeRoom, true);
     }
     if(!s.active_game.empty())
     {
@@ -1088,14 +1121,37 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
 
         const bool is_chroma_link =
             i == static_cast<std::uint8_t>(GameLightingFormat::DeviceId::ChromaLink);
+        if(is_chroma_link)
+        {
+            /* Each link colour plays on its own lights: link k = element k of the 5. */
+            for(std::size_t k = 0; k < kChromaLinkSlots; ++k)
+            {
+                const LightPick& slot = map.link_slots[k];
+                bool hit = !ctrl_key.empty() && slot.HasController(ctrl_key);
+                for(TargetDevice dest : slot.ListedSpatialTargets())
+                {
+                    if(!(kb_matrix_room && dest == TargetDevice::WholeRoom) && SpatialTargetApplies(dest, x01, y01))
+                    {
+                        hit = true;
+                    }
+                }
+                if(!hit)
+                {
+                    continue;
+                }
+                float r, g, b;
+                SampleDeviceColor(sample, (static_cast<float>(k) + 0.5f) / static_cast<float>(kChromaLinkSlots),
+                                  0.5f, r, g, b);
+                const RGBColor c = MakeRgb(r, g, b);
+                out = !any ? c : settings.max_blend ? MaxRgb(out, c) : out;
+                any = true;
+            }
+            continue;
+        }
         const bool hit_controller = !ctrl_key.empty() && map.HasController(ctrl_key);
         bool hit_spatial = false;
         for(TargetDevice dest : map.ListedSpatialTargets())
         {
-            if(is_chroma_link && kb_matrix_room && dest == TargetDevice::WholeRoom)
-            {
-                continue;
-            }
             if(SpatialTargetApplies(dest, x01, y01))
             {
                 hit_spatial = true;

@@ -2,12 +2,14 @@
 
 #include "GameWrapperCaptureEffect3D.h"
 #include "GameWrapperCaptureWidgets.h"
+#include "GameWrapperLightPicker.h"
 #include "PluginCard.h"
 #include "PluginTheme.h"
 #include "Game/GameLightingFormat.h"
 #include "ui_GameWrapperChannelCard.h"
 
 #include <QCheckBox>
+#include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QSizePolicy>
@@ -46,9 +48,9 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
         if(id == GameLightingFormat::DeviceId::ChromaLink)
         {
             ch.enable->setToolTip(
-                QStringLiteral("Chroma Link is what the game sends to extra Razer lights such as strips "
-                               "and cases. Off at first: turn it on and choose your strips or case lights. "
-                               "Its first colour is the base; the other four add movement."));
+                QStringLiteral("Chroma Link is five colours the game sends to extra lights such as strips "
+                               "and cases. Off at first: turn it on and pick lights for each colour. "
+                               "Link 1 is the base colour; links 2 to 5 add movement."));
         }
         else
         {
@@ -76,9 +78,43 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
             ml->setContentsMargins(0, 0, 0, 0);
             ml->addWidget(ch.matrix);
         }
-        ch.dest_btn = form.destButton;
-        ch.dest_btn->setAccessibleName(QStringLiteral("%1 controllers").arg(name));
-        ch.dest_btn->setMenu(new QMenu(ch.dest_btn));
+        /* Light dropdowns replace the old menu button: one row per light, + adds another. */
+        form.destButton->hide();
+        QBoxLayout* body_l = qobject_cast<QBoxLayout*>(form.bodyContent->layout());
+        if(id == GameLightingFormat::DeviceId::ChromaLink)
+        {
+            /* The game sends 5 Chroma Link colours: each gets its own lights. */
+            QWidget* links = new QWidget(form.bodyContent);
+            QGridLayout* grid = new QGridLayout(links);
+            grid->setContentsMargins(0, 0, 0, 0);
+            grid->setHorizontalSpacing(8);
+            grid->setVerticalSpacing(6);
+            for(std::size_t k = 0; k < GameWrapperCapture::kChromaLinkSlots; ++k)
+            {
+                QLabel* label = new QLabel(k == 0 ? QStringLiteral("Link 1 (base)")
+                                                  : QStringLiteral("Link %1").arg(k + 1),
+                                           links);
+                label->setToolTip(k == 0 ? QStringLiteral("The base colour: what single-colour lights show")
+                                         : QStringLiteral("Adds movement on lights with more zones"));
+                GameWrapperLightPicker* picker = new GameWrapperLightPicker(links);
+                picker->setAccessibleName(QStringLiteral("Lights for Chroma Link colour %1").arg(k + 1));
+                grid->addWidget(label, static_cast<int>(k), 0, Qt::AlignTop);
+                grid->addWidget(picker, static_cast<int>(k), 1);
+                ch.link_pickers[k] = picker;
+                ConnectPicker(picker, i, static_cast<int>(k));
+            }
+            grid->setColumnStretch(1, 1);
+            if(body_l)
+                body_l->addWidget(links);
+        }
+        else
+        {
+            ch.picker = new GameWrapperLightPicker(form.bodyContent);
+            ch.picker->setAccessibleName(QStringLiteral("%1 lights").arg(name));
+            ConnectPicker(ch.picker, i, -1);
+            if(body_l)
+                body_l->addWidget(ch.picker);
+        }
 
         form_root->deleteLater();
 
@@ -92,10 +128,6 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
 
         QMenu* map_ctx = new QMenu(ch.row);
         map_ctx->addAction(QStringLiteral("Turn on or off"), ch.enable, &QCheckBox::click);
-        map_ctx->addAction(QStringLiteral("Choose lights…"), this, [btn = ch.dest_btn]() {
-            if(btn)
-                btn->showMenu();
-        });
         map_ctx->addAction(QStringLiteral("No lights"), this, [this, i]() {
             capture_settings_.devices[i].ClearDestinations();
             if(!capture_settings_.active_game.empty())

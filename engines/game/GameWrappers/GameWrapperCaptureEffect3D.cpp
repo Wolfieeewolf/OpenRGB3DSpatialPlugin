@@ -17,37 +17,84 @@
 REGISTER_EFFECT_3D(GameWrapperCaptureEffect3D);
 
 
+static bool IsValidSpatialTarget(int value)
+{
+    return value >= static_cast<int>(GameWrapperCapture::TargetDevice::WholeRoom) &&
+           value <= static_cast<int>(GameWrapperCapture::TargetDevice::Right);
+}
+
+static void PickToJson(const GameWrapperCapture::LightPick& pick, nlohmann::json& out)
+{
+    nlohmann::json targets = nlohmann::json::array();
+    for(GameWrapperCapture::TargetDevice t : pick.ListedSpatialTargets())
+    {
+        targets.push_back(static_cast<int>(t));
+    }
+    nlohmann::json controllers = nlohmann::json::array();
+    for(const std::string& key : pick.controllers)
+    {
+        if(!key.empty() && key.size() <= 512)
+        {
+            controllers.push_back(key);
+        }
+    }
+    out["targets"] = targets;
+    out["controllers"] = controllers;
+}
+
+static void PickFromJson(const nlohmann::json& d, GameWrapperCapture::LightPick& pick)
+{
+    pick.ClearDestinations();
+    if(d.contains("targets") && d["targets"].is_array())
+    {
+        for(const nlohmann::json& t : d["targets"])
+        {
+            if(t.is_number_integer() && IsValidSpatialTarget(t.get<int>()))
+            {
+                pick.SetTarget(static_cast<GameWrapperCapture::TargetDevice>(t.get<int>()), true);
+            }
+        }
+    }
+    if(d.contains("controllers") && d["controllers"].is_array())
+    {
+        constexpr std::size_t kMaxControllers = 256;
+        for(const nlohmann::json& c : d["controllers"])
+        {
+            if(!c.is_string() || pick.controllers.size() >= kMaxControllers)
+            {
+                continue;
+            }
+            const std::string key = c.get<std::string>();
+            if(!key.empty() && key.size() <= 512)
+            {
+                pick.SetController(key, true);
+            }
+        }
+    }
+    pick.targets &= GameWrapperCapture::kSpatialDestinationBits;
+}
+
 static nlohmann::json DeviceMapToJson(const GameWrapperCapture::DeviceMapArray& devices)
 {
     nlohmann::json arr = nlohmann::json::array();
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
-        nlohmann::json targets = nlohmann::json::array();
-        for(GameWrapperCapture::TargetDevice t : devices[i].ListedSpatialTargets())
+        nlohmann::json d = {{"enabled", devices[i].enabled}};
+        PickToJson(devices[i], d);
+        if(devices[i].HasAnyLinkSlot())
         {
-            targets.push_back(static_cast<int>(t));
-        }
-        nlohmann::json controllers = nlohmann::json::array();
-        for(const std::string& key : devices[i].controllers)
-        {
-            if(!key.empty() && key.size() <= 512)
+            nlohmann::json link_arr = nlohmann::json::array();
+            for(const GameWrapperCapture::LightPick& slot : devices[i].link_slots)
             {
-                controllers.push_back(key);
+                nlohmann::json js = nlohmann::json::object();
+                PickToJson(slot, js);
+                link_arr.push_back(js);
             }
+            d["link_slots"] = link_arr;
         }
-        arr.push_back({
-            {"enabled", devices[i].enabled},
-            {"targets", targets},
-            {"controllers", controllers},
-        });
+        arr.push_back(d);
     }
     return arr;
-}
-
-static bool IsValidSpatialTarget(int value)
-{
-    return value >= static_cast<int>(GameWrapperCapture::TargetDevice::WholeRoom) &&
-           value <= static_cast<int>(GameWrapperCapture::TargetDevice::Right);
 }
 
 static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::DeviceMapArray& devices)
@@ -56,6 +103,7 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
     {
         return;
     }
+    const std::uint8_t link = static_cast<std::uint8_t>(GameLightingFormat::DeviceId::ChromaLink);
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount && i < arr.size(); ++i)
     {
         const nlohmann::json& d = arr[i];
@@ -65,39 +113,27 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
         }
         devices[i].enabled = d.value("enabled", devices[i].enabled);
         devices[i].ClearDestinations();
-        if(d.contains("targets") && d["targets"].is_array())
+        PickFromJson(d, devices[i]);
+        if(d.contains("link_slots") && d["link_slots"].is_array())
         {
-            for(const nlohmann::json& t : d["targets"])
+            const nlohmann::json& link_arr = d["link_slots"];
+            for(std::size_t k = 0; k < GameWrapperCapture::kChromaLinkSlots && k < link_arr.size(); ++k)
             {
-                if(!t.is_number_integer())
+                if(link_arr[k].is_object())
                 {
-                    continue;
-                }
-                const int v = t.get<int>();
-                if(IsValidSpatialTarget(v))
-                {
-                    devices[i].SetTarget(static_cast<GameWrapperCapture::TargetDevice>(v), true);
+                    PickFromJson(link_arr[k], devices[i].link_slots[k]);
                 }
             }
         }
-        if(d.contains("controllers") && d["controllers"].is_array())
+        /* Older saves spread Chroma Link over one pick: it becomes link 1 (the base colour). */
+        if(i == link && devices[i].LightPick::HasAnyDestination())
         {
-            constexpr std::size_t kMaxControllers = 256;
-            for(const nlohmann::json& c : d["controllers"])
+            if(!devices[i].HasAnyLinkSlot())
             {
-                if(!c.is_string() || devices[i].controllers.size() >= kMaxControllers)
-                {
-                    continue;
-                }
-                const std::string key = c.get<std::string>();
-                if(key.empty() || key.size() > 512)
-                {
-                    continue;
-                }
-                devices[i].SetController(key, true);
+                devices[i].link_slots[0] = static_cast<const GameWrapperCapture::LightPick&>(devices[i]);
             }
+            devices[i].LightPick::ClearDestinations();
         }
-        devices[i].targets &= GameWrapperCapture::kSpatialDestinationBits;
     }
 }
 

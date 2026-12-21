@@ -415,6 +415,19 @@ void LogApi(const char* api, const char* detail)
               detail ? detail : "");
 }
 
+void LogApiAlways(const char* api, const char* detail)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if(!g_enabled || !g_file)
+    {
+        return;
+    }
+    ++g_api_lines;
+    WriteLine("api\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\t%s\t%s",
+              api ? api : "",
+              detail ? detail : "");
+}
+
 void LogUnhandled(const char* api, int effect, const char* detail)
 {
     std::lock_guard<std::mutex> lock(g_mutex);

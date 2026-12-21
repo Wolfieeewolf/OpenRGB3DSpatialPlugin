@@ -43,6 +43,71 @@ std::uint64_t g_last_emit_ms = 0;
 bool g_emit_valid = false;
 char g_source[GwSource::kSourceBytes] = "lfx:";
 
+/* Research log: first use of each light / mask, never sampled, plus per-light totals at release. */
+unsigned int g_seen_lights = 0;
+unsigned int g_seen_masks[64]{};
+unsigned g_seen_mask_count = 0;
+unsigned long g_light_calls[kZones]{};
+unsigned long g_frames_same = 0;  /* updates where every light held one colour */
+unsigned long g_frames_mixed = 0; /* updates where lights differed */
+
+void NoteFrame()
+{
+    bool mixed = false;
+    for(unsigned i = 1; i < kZones && !mixed; ++i)
+        mixed = std::memcmp(&g_zone[i], &g_zone[0], sizeof(LFX_COLOR)) != 0;
+    if(!mixed)
+    {
+        ++g_frames_same;
+        return;
+    }
+    if(g_frames_mixed++ < 8)
+    {
+        char line[480];
+        int n = std::snprintf(line, sizeof(line), "mixed frame:");
+        for(unsigned i = 0; i < kZones && n > 0 && n < (int)sizeof(line) - 20; ++i)
+            n += std::snprintf(line + n, sizeof(line) - n, " %u=%u,%u,%u", i, g_zone[i].red, g_zone[i].green,
+                               g_zone[i].blue);
+        GwCapture::LogApiAlways("LFX_MixedFrame", line);
+    }
+}
+
+void NoteLight(const char* api, unsigned lightIndex, const char* detail)
+{
+    if(lightIndex >= kZones)
+        return;
+    ++g_light_calls[lightIndex];
+    if(g_seen_lights & (1u << lightIndex))
+        return;
+    g_seen_lights |= 1u << lightIndex;
+    char line[128];
+    std::snprintf(line, sizeof(line), "%s first light=%u %s", api, lightIndex, detail ? detail : "");
+    GwCapture::LogApiAlways("LFX_NewLight", line);
+}
+
+void NoteMask(const char* api, unsigned int mask, const char* detail)
+{
+    for(unsigned i = 0; i < g_seen_mask_count; ++i)
+        if(g_seen_masks[i] == mask)
+            return;
+    if(g_seen_mask_count < 64)
+        g_seen_masks[g_seen_mask_count++] = mask;
+    char line[128];
+    std::snprintf(line, sizeof(line), "%s first %s", api, detail ? detail : "");
+    GwCapture::LogApiAlways("LFX_NewMask", line);
+}
+
+void LogLightTotals()
+{
+    char line[512];
+    int n = std::snprintf(line, sizeof(line), "seen=0x%08X frames_same=%lu frames_mixed=%lu", g_seen_lights,
+                          g_frames_same, g_frames_mixed);
+    for(unsigned i = 0; i < kZones && n > 0 && n < (int)sizeof(line) - 16; ++i)
+        if(g_light_calls[i])
+            n += std::snprintf(line + n, sizeof(line) - n, " L%u=%lu", i, g_light_calls[i]);
+    GwCapture::LogApiAlways("LFX_LightTotals", line);
+}
+
 void InitSourceName()
 {
     GwSource::FromHostExe(g_source, "lfx:");
@@ -253,6 +318,7 @@ LFX_RESULT STDCALL LFX_Release()
 {
     std::lock_guard<std::mutex> lock(g_mu);
     GwCapture::LogApi("LFX_Release", "ok");
+    LogLightTotals();
     GwUdp::PushEndSession(Source());
     GwCapture::EndSession();
     g_init = false;
@@ -281,6 +347,7 @@ LFX_RESULT STDCALL LFX_Update()
     if(!g_init)
         return LFX_ERROR_NOINIT;
     GwCapture::LogApi("LFX_Update", "ok");
+    NoteFrame();
     EmitLocked();
     return LFX_SUCCESS;
 }
@@ -298,6 +365,7 @@ LFX_RESULT STDCALL LFX_GetNumDevices(unsigned int* const numDevices)
     if(!g_init)
         return LFX_ERROR_NOINIT;
     *numDevices = 1;
+    GwCapture::LogApiAlways("LFX_GetNumDevices", "1");
     return LFX_SUCCESS;
 }
 
@@ -329,6 +397,7 @@ LFX_RESULT STDCALL LFX_GetNumLights(const unsigned int deviceIndex, unsigned int
     if(deviceIndex != 0)
         return LFX_ERROR_NODEVS;
     *numLights = kZones;
+    GwCapture::LogApiAlways("LFX_GetNumLights", "27");
     return LFX_SUCCESS;
 }
 
@@ -357,6 +426,9 @@ LFX_RESULT STDCALL LFX_GetLightLocation(const unsigned int deviceIndex,
     if(!ValidLight(deviceIndex, lightIndex) || !location)
         return g_init ? (deviceIndex != 0 ? LFX_ERROR_NODEVS : LFX_ERROR_NOLIGHTS) : LFX_ERROR_NOINIT;
     *location = IndexToPosition(lightIndex);
+    char loc[64];
+    std::snprintf(loc, sizeof(loc), "light=%u x=%u y=%u z=%u", lightIndex, location->x, location->y, location->z);
+    GwCapture::LogApiAlways("LFX_GetLightLocation", loc);
     return LFX_SUCCESS;
 }
 
@@ -381,6 +453,11 @@ LFX_RESULT STDCALL LFX_SetLightColor(const unsigned int deviceIndex,
     g_zone[lightIndex] = *color;
     g_action_type[lightIndex] = 0;
     g_touched |= 1u << lightIndex;
+    char detail[80];
+    std::snprintf(detail, sizeof(detail), "dev=%u light=%u rgb=%u,%u,%u a=%u", deviceIndex, lightIndex,
+                  color->red, color->green, color->blue, color->brightness);
+    GwCapture::LogApi("LFX_SetLightColor", detail);
+    NoteLight("LFX_SetLightColor", lightIndex, detail);
     return LFX_SUCCESS;
 }
 
@@ -395,6 +472,7 @@ LFX_RESULT STDCALL LFX_Light(const unsigned int locationMask, const unsigned int
     char detail[80];
     std::snprintf(detail, sizeof(detail), "mask=0x%08X color=0x%08X", locationMask, packedColor);
     GwCapture::LogApi("LFX_Light", detail);
+    NoteMask("LFX_Light", locationMask & LFX_ALL, detail);
     return LFX_SUCCESS;
 }
 
@@ -408,6 +486,11 @@ LFX_RESULT STDCALL LFX_SetLightActionColor(const unsigned int deviceIndex,
         return g_init ? LFX_FAILURE : LFX_ERROR_NOINIT;
     LFX_COLOR black{};
     SetActionMask(1u << lightIndex, actionType, *color, black);
+    char detail[80];
+    std::snprintf(detail, sizeof(detail), "dev=%u light=%u action=%u rgb=%u,%u,%u", deviceIndex, lightIndex,
+                  actionType, color->red, color->green, color->blue);
+    GwCapture::LogApi("LFX_SetLightActionColor", detail);
+    NoteLight("LFX_SetLightActionColor", lightIndex, detail);
     return LFX_SUCCESS;
 }
 
@@ -424,6 +507,10 @@ LFX_RESULT STDCALL LFX_SetLightActionColorEx(const unsigned int deviceIndex,
     if(secondary)
         sec = *secondary;
     SetActionMask(1u << lightIndex, actionType, *primary, sec);
+    char detail[80];
+    std::snprintf(detail, sizeof(detail), "dev=%u light=%u action=%u", deviceIndex, lightIndex, actionType);
+    GwCapture::LogApi("LFX_SetLightActionColorEx", detail);
+    NoteLight("LFX_SetLightActionColorEx", lightIndex, detail);
     return LFX_SUCCESS;
 }
 
@@ -438,6 +525,10 @@ LFX_RESULT STDCALL LFX_ActionColor(const unsigned int locationMask,
         return LFX_ERROR_NOLIGHTS;
     LFX_COLOR black{};
     SetActionMask(locationMask & LFX_ALL, actionType, PackedToColor(packedColor), black);
+    char detail[80];
+    std::snprintf(detail, sizeof(detail), "mask=0x%08X action=%u color=0x%08X", locationMask, actionType, packedColor);
+    GwCapture::LogApi("LFX_ActionColor", detail);
+    NoteMask("LFX_ActionColor", locationMask & LFX_ALL, detail);
     return LFX_SUCCESS;
 }
 
@@ -464,6 +555,7 @@ LFX_RESULT STDCALL LFX_ActionColorEx(const unsigned int locationMask,
                   packedPrimary,
                   packedSecondary);
     GwCapture::LogApi("LFX_ActionColorEx", detail);
+    NoteMask("LFX_ActionColorEx", locationMask & LFX_ALL, detail);
     return LFX_SUCCESS;
 }
 

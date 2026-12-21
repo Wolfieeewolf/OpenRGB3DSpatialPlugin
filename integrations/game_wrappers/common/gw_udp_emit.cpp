@@ -15,7 +15,7 @@
 namespace
 {
 constexpr char kMagic[4] = {'G', 'W', '0', '1'};
-constexpr std::uint8_t kDeviceCount = 6;
+constexpr std::uint8_t kDeviceCount = 7;
 constexpr std::uint8_t kFrameDeviceGrid = 2;
 constexpr std::uint8_t kFrameAmbxAux = 3;
 constexpr std::uint8_t kFrameSemanticCue = 4;

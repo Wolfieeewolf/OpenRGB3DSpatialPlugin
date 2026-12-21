@@ -44,9 +44,9 @@ inline constexpr TargetMask kSpatialDestinationBits =
     TargetBit(TargetDevice::WholeRoom) | TargetBit(TargetDevice::Desk) | TargetBit(TargetDevice::Floor) |
     TargetBit(TargetDevice::Ceiling) | TargetBit(TargetDevice::Left) | TargetBit(TargetDevice::Right);
 
-struct DeviceMapping
+/** Lights one game colour plays on: placed controllers and/or parts of the room. */
+struct LightPick
 {
-    bool enabled = true;
     /** Spatial room bands only (WholeRoom…Right). */
     TargetMask targets = 0;
     /** Placed scene controllers (AmbxPinKey) that play this channel. */
@@ -147,6 +147,43 @@ struct DeviceMapping
     }
 };
 
+/** Razer Chroma Link: the game sends 5 colours. Link 1 is the base colour (what single-colour
+ *  lights show); links 2–5 add movement on lights with more zones. */
+inline constexpr std::size_t kChromaLinkSlots = 5;
+
+struct DeviceMapping : LightPick
+{
+    bool enabled = true;
+    /** Chroma Link channel only: lights per link colour (the channel's own pick is unused). */
+    std::array<LightPick, kChromaLinkSlots> link_slots{};
+
+    void ClearDestinations()
+    {
+        LightPick::ClearDestinations();
+        for(LightPick& slot : link_slots)
+        {
+            slot.ClearDestinations();
+        }
+    }
+
+    bool HasAnyLinkSlot() const
+    {
+        for(const LightPick& slot : link_slots)
+        {
+            if(slot.HasAnyDestination())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool HasAnyDestination() const
+    {
+        return LightPick::HasAnyDestination() || HasAnyLinkSlot();
+    }
+};
+
 using DeviceMapArray = std::array<DeviceMapping, GameLightingFormat::kDeviceCount>;
 
 /** Per-device amBX pin: Auto by position, or lock to a compass cell. */
@@ -234,6 +271,15 @@ bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
 
 /** LightFX / iCUE / GameSense / MSI — one UI + Keyboard-slot destination map (not amBX cube). */
 bool IsSemanticWashMode(FeedMode mode);
+
+/** True when this system's games send their own lighting for this device channel.
+ *  Razer: keyboard, mouse, mousepad, headset, keypad, Chroma Link.
+ *  Logitech: keyboard, mouse, mousepad, headset, G-keys/logo (Keypad slot), speakers.
+ *  Wash systems: the one shared slot. Hub (no game yet): every channel. */
+bool ChannelSentBy(FeedMode mode, GameLightingFormat::DeviceId channel);
+
+/** Card title for a channel under a system (Logitech's Keypad slot is its G-keys and logo). */
+const char* ChannelTitleFor(FeedMode mode, GameLightingFormat::DeviceId channel);
 
 /** Per-vendor strings for the shared wash page (channel title, tips, Template label). */
 struct SemanticWashCopy

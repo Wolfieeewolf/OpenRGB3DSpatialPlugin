@@ -38,6 +38,7 @@ class GameWrapperStatusCard;
 class PluginCard;
 class PluginStatusChip;
 class QPushButton;
+class GameWrapperLightPicker;
 class QStackedWidget;
 class QTabWidget;
 
@@ -81,7 +82,9 @@ private:
         ChannelColorSwatch* swatch = nullptr;
         QLabel* text = nullptr;
         ChromaGridPreview* matrix = nullptr;
-        QToolButton* dest_btn = nullptr;
+        /** Light dropdowns (+ adds one). Chroma Link has one list per link colour instead. */
+        GameWrapperLightPicker* picker = nullptr;
+        std::array<GameWrapperLightPicker*, GameWrapperCapture::kChromaLinkSlots> link_pickers{};
         QString last_line;
         bool anim_latch = false;
     };
@@ -101,7 +104,12 @@ private:
     /** Channel cards sit on Live or Lights, whichever tab is showing. */
     void PlaceChannelCards(int tab_index);
     void RebuildTemplateMenu();
+    /** Refills a channel's light dropdowns from the room and its saved picks. */
     void RebuildDestMenu(std::uint8_t channel);
+    /** The lights a channel plays on; slot >= 0 is one Chroma Link colour. */
+    GameWrapperCapture::LightPick& PickFor(std::uint8_t channel, int slot);
+    /** Wires one dropdown list to a channel (slot -1) or a Chroma Link colour. */
+    void ConnectPicker(GameWrapperLightPicker* picker, std::uint8_t channel, int slot);
     void RefreshDestButtonFor(std::uint8_t channel);
     void RefreshProfileGamesCombo();
     void RefreshPreferredSystemCombo();

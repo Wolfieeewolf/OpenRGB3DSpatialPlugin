@@ -81,14 +81,12 @@ inline QStringList LightNames(const QStringList& labels)
     return out;
 }
 
-inline QString TargetsSummary(const GameWrapperCapture::DeviceMapping& map)
+inline QString PickSummary(const GameWrapperCapture::LightPick& pick)
 {
-    if(!map.enabled || !map.HasAnyDestination())
-        return QStringLiteral("No lights chosen");
     QStringList parts;
-    for(const std::string& key : map.controllers)
+    for(const std::string& key : pick.controllers)
         parts << ControllerShortLabel(key);
-    for(GameWrapperCapture::TargetDevice t : map.ListedSpatialTargets())
+    for(GameWrapperCapture::TargetDevice t : pick.ListedSpatialTargets())
         parts << SpatialShortName(t);
     if(parts.isEmpty())
         return QStringLiteral("No lights chosen");
@@ -97,6 +95,20 @@ inline QString TargetsSummary(const GameWrapperCapture::DeviceMapping& map)
             .arg(parts.mid(0, 2).join(QStringLiteral(", ")))
             .arg(parts.size() - 2);
     return parts.join(QStringLiteral(", "));
+}
+
+inline QString TargetsSummary(const GameWrapperCapture::DeviceMapping& map)
+{
+    if(!map.enabled || !map.HasAnyDestination())
+        return QStringLiteral("No lights chosen");
+    if(map.HasAnyLinkSlot())
+    {
+        int set = 0;
+        for(const GameWrapperCapture::LightPick& slot : map.link_slots)
+            set += slot.HasAnyDestination() ? 1 : 0;
+        return QStringLiteral("%1 of %2 link colours placed").arg(set).arg(GameWrapperCapture::kChromaLinkSlots);
+    }
+    return PickSummary(map);
 }
 
 inline QString DescribeHue(float r, float g, float b)

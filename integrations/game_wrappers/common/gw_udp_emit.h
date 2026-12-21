@@ -17,7 +17,8 @@ enum class DeviceId : std::uint8_t
     Headset = 3,
     Keypad = 4,
     ChromaLink = 5,
-    Count = 6,
+    Speaker = 6, /**< Logitech speaker zones (LogiLed Speaker target) */
+    Count = 7,
 };
 
 /** Matches GameLightingFormat::SemanticCueKind. */

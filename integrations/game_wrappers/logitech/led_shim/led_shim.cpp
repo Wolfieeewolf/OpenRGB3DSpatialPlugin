@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-or-later
-// Logitech LED / Lightsync proxy → GW01 DeviceGrid (21×6 BGRA bitmap + peri solids).
+// Logitech LED / Lightsync proxy → GW01 DeviceGrid (21×6 BGRA bitmap; mouse, mousemat,
+// headset and speaker zones as 1×N rows; G-keys/logo on the Keypad slot).
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -31,14 +32,32 @@ bool g_init = false;
 int g_target = LOGI_DEVICETYPE_ALL;
 std::uint32_t g_kb[kBitmapKeys]{};
 std::uint32_t g_saved_kb[kBitmapKeys]{};
-std::uint32_t g_mouse = 0;
-std::uint32_t g_mousepad = 0;
-std::uint32_t g_headset = 0;
-std::uint32_t g_speaker = 0;
-std::uint32_t g_saved_mouse = 0;
-std::uint32_t g_saved_mousepad = 0;
-std::uint32_t g_saved_headset = 0;
-std::uint32_t g_saved_speaker = 0;
+/* Mouse, mousemat, headset and speakers: each keeps the zones the game paints
+ * (LogiLedSetLightingForTargetZone) and is sent as a 1×N row, one cell per zone. */
+enum Peri { kPeriMouse = 0, kPeriMousepad, kPeriHeadset, kPeriSpeaker, kPeriCount };
+constexpr int kMaxZones = 8;
+struct PeriState
+{
+    std::uint32_t zone[kPeriCount][kMaxZones]{};
+    int used[kPeriCount]{1, 1, 1, 1}; /**< zones seen (highest zone + 1) */
+
+    void Fill(std::uint32_t c)
+    {
+        for(auto& dev : zone)
+            for(std::uint32_t& z : dev)
+                z = c;
+    }
+    void Set(int dev, int z, std::uint32_t c)
+    {
+        if(z < 0 || z >= kMaxZones)
+            return;
+        zone[dev][z] = c;
+        if(z + 1 > used[dev])
+            used[dev] = z + 1;
+    }
+};
+PeriState g_peri;
+PeriState g_saved_peri;
 char g_source[GwSource::kSourceBytes] = "logi:";
 constexpr int kGKeyCount = 9;
 std::uint32_t g_gkey[kGKeyCount]{};
@@ -78,7 +97,7 @@ void FillKeyboard(std::uint32_t color)
 
 constexpr std::uint64_t kKeepAliveMs = 250;
 std::uint32_t g_last_kb[kBitmapKeys]{};
-std::uint32_t g_last_peri[4]{};
+PeriState g_last_peri;
 std::uint64_t g_last_emit_ms = 0;
 bool g_emit_valid = false;
 
@@ -88,27 +107,29 @@ void EmitLocked()
         return;
 
     /* Dedup identical frames; keep-alive re-send so the plugin does not idle-out. */
-    const std::uint32_t peri[4] = {g_mouse, g_mousepad, g_headset, g_speaker};
     const std::uint64_t now = GetTickCount64();
     if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs &&
        std::memcmp(g_last_kb, g_kb, sizeof(g_last_kb)) == 0 &&
-       std::memcmp(g_last_peri, peri, sizeof(g_last_peri)) == 0)
+       std::memcmp(&g_last_peri, &g_peri, sizeof(g_peri)) == 0)
         return;
     std::memcpy(g_last_kb, g_kb, sizeof(g_last_kb));
-    std::memcpy(g_last_peri, peri, sizeof(g_last_peri));
+    g_last_peri = g_peri;
     g_emit_valid = true;
     g_last_emit_ms = now;
 
     GwCapture::LogGrid("Keyboard", 0, g_kb, kBitmapH, kBitmapW);
     GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, g_kb, kBitmapH, kBitmapW, Source());
-    GwCapture::LogStatic("Mouse", 0, g_mouse);
-    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Mouse, g_mouse, Source());
-    GwCapture::LogStatic("Mousepad", 0, g_mousepad);
-    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Mousepad, g_mousepad, Source());
-    GwCapture::LogStatic("Headset", 0, g_headset);
-    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::Headset, g_headset, Source());
-    GwCapture::LogStatic("ChromaLink", 0, g_speaker);
-    GwUdp::SetDeviceColorRef(GwUdp::DeviceId::ChromaLink, g_speaker, Source());
+    static const struct { const char* name; GwUdp::DeviceId id; } kPeriOut[kPeriCount] = {
+        {"Mouse", GwUdp::DeviceId::Mouse},
+        {"Mousepad", GwUdp::DeviceId::Mousepad},
+        {"Headset", GwUdp::DeviceId::Headset},
+        {"Speakers", GwUdp::DeviceId::Speaker},
+    };
+    for(int p = 0; p < kPeriCount; ++p)
+    {
+        GwCapture::LogGrid(kPeriOut[p].name, 0, g_peri.zone[p], 1, g_peri.used[p]);
+        GwUdp::SetDeviceGridColorRef(kPeriOut[p].id, g_peri.zone[p], 1, g_peri.used[p], Source());
+    }
 
     /* G-keys / logo / badge ride the Keypad channel (not in the 21×6 bitmap). */
     std::uint32_t gpad[kGKeyCount + 2]{};
@@ -274,10 +295,7 @@ LightFx g_fx;
 KeyFx g_keyfx[kBitmapKeys];
 bool g_fx_thread = false;
 std::uint32_t g_fx_saved_kb[kBitmapKeys]{};
-std::uint32_t g_fx_saved_mouse = 0;
-std::uint32_t g_fx_saved_mousepad = 0;
-std::uint32_t g_fx_saved_headset = 0;
-std::uint32_t g_fx_saved_speaker = 0;
+PeriState g_fx_saved_peri;
 std::uint32_t g_saved_key[kBitmapKeys]{};
 bool g_excluded[kBitmapKeys]{};
 
@@ -293,7 +311,7 @@ void ApplyColorForTarget(std::uint32_t c, int target)
     if(target & LOGI_DEVICETYPE_PERKEY_RGB)
         FillKeyboard(c);
     if(target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME))
-        g_mouse = g_mousepad = g_headset = g_speaker = c;
+        g_peri.Fill(c);
 }
 
 bool KeyboardTargeted()
@@ -304,10 +322,7 @@ bool KeyboardTargeted()
 void RestoreFxSavedLocked()
 {
     std::memcpy(g_kb, g_fx_saved_kb, sizeof(g_kb));
-    g_mouse = g_fx_saved_mouse;
-    g_mousepad = g_fx_saved_mousepad;
-    g_headset = g_fx_saved_headset;
-    g_speaker = g_fx_saved_speaker;
+    g_peri = g_fx_saved_peri;
 }
 
 bool TickEffectsLocked()
@@ -409,10 +424,7 @@ void EnsureFxThreadLocked()
 void SnapshotForFxLocked()
 {
     std::memcpy(g_fx_saved_kb, g_kb, sizeof(g_kb));
-    g_fx_saved_mouse = g_mouse;
-    g_fx_saved_mousepad = g_mousepad;
-    g_fx_saved_headset = g_headset;
-    g_fx_saved_speaker = g_speaker;
+    g_fx_saved_peri = g_peri;
 }
 
 bool StartLightFx(bool pulse, int r, int g, int b, int durationMs, int intervalMs)
@@ -488,7 +500,7 @@ void InitLocked()
     StopAllEffectsLocked();
     std::memset(g_excluded, 0, sizeof(g_excluded));
     FillKeyboard(0);
-    g_mouse = g_mousepad = g_headset = g_speaker = 0;
+    g_peri = PeriState{};
     GwCapture::BeginSession();
 }
 
@@ -588,10 +600,7 @@ bool LogiLedSaveCurrentLighting()
     if(!g_init)
         return false;
     std::memcpy(g_saved_kb, g_kb, sizeof(g_kb));
-    g_saved_mouse = g_mouse;
-    g_saved_mousepad = g_mousepad;
-    g_saved_headset = g_headset;
-    g_saved_speaker = g_speaker;
+    g_saved_peri = g_peri;
     GwCapture::LogApi("LogiLedSaveCurrentLighting", "ok");
     return true;
 }
@@ -602,10 +611,7 @@ bool LogiLedRestoreLighting()
     if(!g_init)
         return false;
     std::memcpy(g_kb, g_saved_kb, sizeof(g_kb));
-    g_mouse = g_saved_mouse;
-    g_mousepad = g_saved_mousepad;
-    g_headset = g_saved_headset;
-    g_speaker = g_saved_speaker;
+    g_peri = g_saved_peri;
     GwCapture::LogApi("LogiLedRestoreLighting", "ok");
     EmitLocked();
     return true;
@@ -841,23 +847,22 @@ bool LogiLedSetLightingForTargetZone(LogiLed::DeviceType deviceType,
     case LogiLed::Mouse:
         if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
             break;
-        /* zone 0 DPI / 1 logo collapsed to one mouse colour (no per-LED mouse grid). */
-        g_mouse = c;
+        g_peri.Set(kPeriMouse, zone, c);
         break;
     case LogiLed::Mousemat:
         if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
             break;
-        g_mousepad = c;
+        g_peri.Set(kPeriMousepad, zone, c);
         break;
     case LogiLed::Headset:
         if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
             break;
-        g_headset = c;
+        g_peri.Set(kPeriHeadset, zone, c);
         break;
     case LogiLed::Speaker:
         if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
             break;
-        g_speaker = c;
+        g_peri.Set(kPeriSpeaker, zone, c);
         break;
     default:
         break;
