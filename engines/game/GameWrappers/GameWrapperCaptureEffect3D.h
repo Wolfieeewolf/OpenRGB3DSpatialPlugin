@@ -5,7 +5,6 @@
 
 #include "GameWrapperCapture.h"
 #include "SpatialEffect3D.h"
-#include "SpatialOverlayHandoff.h"
 #include "EffectRegisterer3D.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
@@ -180,7 +179,6 @@ private:
     int card_level_ = 0;
     /** Cube RGB fingerprint — dirty the overlay when the feed moves. */
     std::vector<std::uint8_t> last_feed_rgb_;
-    mutable SpatialOverlayHandoff room_overlay_handoff_;
 };
 
 #endif

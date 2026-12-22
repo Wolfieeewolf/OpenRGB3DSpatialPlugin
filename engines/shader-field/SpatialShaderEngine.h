@@ -2,10 +2,8 @@
 #pragma once
 
 #include "GpuReadbackRing.h"
-#include "SpatialOverlayHandoff.h"
 #include "SpatialShaderUniforms.h"
 
-#include <QImage>
 #include <QObject>
 #include <QString>
 #include <atomic>
@@ -22,7 +20,7 @@ class QOpenGLShaderProgram;
  * combined with the viewport.
  *
  * LED colours: evaluate spatialMain at exact UVs (point FBO + small readback).
- * Full atlas CPU readback only for overlay via exportAtlasRgba8.
+ * Room-grid overlay: the whole frame, via readFrame.
  */
 class SpatialShaderEngine : public QObject
 {
@@ -52,15 +50,12 @@ public:
      */
     bool sampleAtUvs(const float* uv01, int count, float* out_rgb);
 
-    /** Bake atlas + upright overlay handoff (no CPU readback). */
-    bool ensureAtlasTextureReady();
-    /** Durable top-left handoff texture (share-group) for the room-grid overlay. */
-    unsigned int atlasTextureId() const;
-    int atlasTextureWidth() const;
-    int atlasTextureHeight() const;
-
-    /** Full atlas bake + RGBA8 readback for room-grid overlay (top-left origin). */
-    bool exportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_w, int& out_h);
+    /**
+     * Draw the whole frame for the room-grid overlay and copy out its pixels: RGBA8, top row
+     * first. With `wait` they are this call's pixels; without, the newest the GPU has finished
+     * (a frame or two old, no stall).
+     */
+    bool readFrame(std::vector<unsigned char>& out_rgba, int& out_w, int& out_h, bool wait);
 
     QString lastError() const;
 
@@ -70,9 +65,7 @@ signals:
 private:
     bool compilePrograms(const QString& body);
     bool ensurePrograms();
-    bool renderAtlas(bool readback_cpu);
     void destroyPointResources();
-    void destroyPointPbos();
     bool ensurePointFbo(int w, int h);
     bool uploadUvTexture(const float* uv01, int count, int w, int h);
     void unpackPointReadback(const unsigned char* rgba, int w, int count, float* out_rgb) const;
@@ -85,16 +78,13 @@ private:
     mutable std::mutex mutex_;
     std::atomic<bool> running_{false};
     bool body_dirty_ = true;
-    bool size_dirty_ = true;
-    bool params_dirty_ = true;
+    std::uint64_t body_revision_ = 0; /* part of the frame read key: no old shader's pixels */
     QString last_error_;
-    QImage latest_frame_;
 
     std::unique_ptr<QOpenGLShaderProgram> program_;
     std::unique_ptr<QOpenGLShaderProgram> point_program_;
     std::unique_ptr<QOpenGLFramebufferObject> fbo_;
     std::unique_ptr<QOpenGLFramebufferObject> point_fbo_;
-    SpatialOverlayHandoff overlay_handoff_;
     int fbo_w_ = 0;
     int fbo_h_ = 0;
     int point_fbo_w_ = 0;
@@ -103,8 +93,7 @@ private:
     int uv_tex_w_ = 0;
     int uv_tex_h_ = 0;
     std::vector<float> uv_upload_;
-    std::vector<unsigned char> readback_staging_;
 
-    /** sampleAtUvs read-back: never waits on the GPU (fenced, three buffers). */
     GpuReadbackRing point_readback_;
+    GpuReadbackRing frame_readback_;
 };

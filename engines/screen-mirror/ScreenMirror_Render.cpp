@@ -10,10 +10,10 @@
 #include "ScreenMirrorCalibrationPattern.h"
 #include "ScreenMirror_Internal.h"
 #include "GpuRoomGridOverlay.h"
-#include "SpatialOffscreenGlPool.h"
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <limits>
 #include <algorithm>
@@ -814,58 +814,26 @@ bool ScreenMirror::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     out.tex_w = tex_w;
     out.tex_h = tex_h;
 
-    /* GPU NEAREST scale into durable handoff. Pool warm → fail closed (no CPU dual). */
-    if(SpatialOffscreenGlPool::hostContextReady())
-    {
-        SpatialOffscreenGlPool::Session gl;
-        if(!gl)
-        {
-            return false;
-        }
-        overlay_handoff_.releaseDeferred();
-        if(!overlay_handoff_.beginCompositeRgba8(tex_w, tex_h))
-        {
-            return false;
-        }
-        for(size_t pi = 0; pi < srcs.size(); ++pi)
-        {
-            const Src& s = srcs[pi];
-            const int row0 = out.screen_planes[pi].row0;
-            if(!overlay_handoff_.compositePlaneRgba8(s.rgba, s.w, s.h, 0, row0, s.ow, s.oh))
-            {
-                return false;
-            }
-        }
-        if(overlay_handoff_.empty())
-        {
-            return false;
-        }
-        out.pool_src_tex = overlay_handoff_.textureId();
-        out.pool_src_w = tex_w;
-        out.pool_src_h = tex_h;
-        out.pool_src_flip_y = false;
-        out.atlas_rgba.clear();
-        return true;
-    }
-
-    /* Pool cold (viewport GL not up yet) — CPU pack is the only path. */
+    /* Nearest pixel, picked at each target pixel's centre. */
     out.atlas_rgba.assign((size_t)tex_w * (size_t)tex_h * 4u, 0);
+    std::vector<int> src_x;
     for(size_t pi = 0; pi < srcs.size(); ++pi)
     {
         const Src& s = srcs[pi];
         const int row0 = out.screen_planes[pi].row0;
+        src_x.resize((size_t)s.ow);
+        for(int x = 0; x < s.ow; ++x)
+        {
+            src_x[(size_t)x] = (2 * x + 1) * s.w / (2 * s.ow);
+        }
         for(int y = 0; y < s.oh; ++y)
         {
-            const int sy = (s.oh <= 1) ? 0 : (int)std::lround((float)y * (float)(s.h - 1) / (float)(s.oh - 1));
-            for(int x = 0; x < s.ow; ++x)
+            const int sy = (2 * y + 1) * s.h / (2 * s.oh);
+            const uint8_t* src_row = s.rgba + (size_t)sy * (size_t)s.w * 4u;
+            uint8_t* dst = out.atlas_rgba.data() + (size_t)(row0 + y) * (size_t)tex_w * 4u;
+            for(int x = 0; x < s.ow; ++x, dst += 4)
             {
-                const int sx = (s.ow <= 1) ? 0 : (int)std::lround((float)x * (float)(s.w - 1) / (float)(s.ow - 1));
-                const uint8_t* src = s.rgba + ((size_t)sy * (size_t)s.w + (size_t)sx) * 4u;
-                uint8_t* dst = out.atlas_rgba.data() + ((size_t)(row0 + y) * (size_t)tex_w + (size_t)x) * 4u;
-                dst[0] = src[0];
-                dst[1] = src[1];
-                dst[2] = src[2];
-                dst[3] = 255;
+                std::memcpy(dst, src_row + (size_t)src_x[(size_t)x] * 4u, 4);
             }
         }
     }

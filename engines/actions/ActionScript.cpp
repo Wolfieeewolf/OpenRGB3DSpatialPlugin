@@ -2,12 +2,12 @@
 
 #include "ActionScript.h"
 #include "ActionBuiltinGpu.h"
-#include "ActionScriptGpu.h"
-#include "ActionDetail.h"
-#include "ActionMedia.h"
 #include "ActionParticleField.h"
 #include "ActionRibbonField.h"
 #include "ActionVolumeField.h"
+#include "ActionScriptGpu.h"
+#include "ActionDetail.h"
+#include "ActionMedia.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1453,6 +1453,15 @@ struct Machine
     RGBColor color = 0;
     bool off = false;
 
+    /** field_paint and friends: take the field's colour, return how bright it is. */
+    float PaintField(const FieldRgb& samp)
+    {
+        color = ToRGBColor((int)std::lround(std::clamp(samp.r, 0.0f, 1.0f) * 255.0f),
+                           (int)std::lround(std::clamp(samp.g, 0.0f, 1.0f) * 255.0f),
+                           (int)std::lround(std::clamp(samp.b, 0.0f, 1.0f) * 255.0f));
+        return samp.Peak();
+    }
+
     double pop()
     {
         if(stack.empty())
@@ -1557,69 +1566,24 @@ struct Machine
                 {
                     return 0.0f;
                 }
-                const volume_field::SampleRgb samp = volume_field::Sample01(led->nx, led->ny, led->nz);
-                if(fn == FnFieldR)
+                const FieldRgb samp = VolumeField().Sample01(led->nx, led->ny, led->nz);
+                switch(fn)
                 {
-                    return samp.r;
+                    case FnFieldR: return samp.r;
+                    case FnFieldG: return samp.g;
+                    case FnFieldB: return samp.b;
+                    case FnFieldA: return (samp.r + samp.g + samp.b) > 1e-4f ? 1.0f : 0.0f;
+                    default:       return PaintField(samp);
                 }
-                if(fn == FnFieldG)
-                {
-                    return samp.g;
-                }
-                if(fn == FnFieldB)
-                {
-                    return samp.b;
-                }
-                if(fn == FnFieldA)
-                {
-                    return volume_field::SampleA01(led->nx, led->ny, led->nz);
-                }
-                const int r = (int)std::lround(std::clamp(samp.r, 0.0f, 1.0f) * 255.0f);
-                const int g = (int)std::lround(std::clamp(samp.g, 0.0f, 1.0f) * 255.0f);
-                const int b = (int)std::lround(std::clamp(samp.b, 0.0f, 1.0f) * 255.0f);
-                color = ToRGBColor(r, g, b);
-                return std::max(samp.r, std::max(samp.g, samp.b));
             }
             case FnParticleD:
-                if(!led)
-                {
-                    return 0.0f;
-                }
-                return particle_field::SampleDensity01(led->nx, led->ny, led->nz);
+                return led ? ParticleField().Sample01(led->nx, led->ny, led->nz).Peak() : 0.0f;
             case FnParticlePaint:
-            {
-                if(!led)
-                {
-                    return 0.0f;
-                }
-                const particle_field::SampleRgb samp =
-                    particle_field::Sample01(led->nx, led->ny, led->nz);
-                const int r = (int)std::lround(std::clamp(samp.r, 0.0f, 1.0f) * 255.0f);
-                const int g = (int)std::lround(std::clamp(samp.g, 0.0f, 1.0f) * 255.0f);
-                const int b = (int)std::lround(std::clamp(samp.b, 0.0f, 1.0f) * 255.0f);
-                color = ToRGBColor(r, g, b);
-                return std::max(samp.r, std::max(samp.g, samp.b));
-            }
+                return led ? PaintField(ParticleField().Sample01(led->nx, led->ny, led->nz)) : 0.0f;
             case FnRibbonD:
-                if(!led)
-                {
-                    return 0.0f;
-                }
-                return ribbon_field::SampleDensity01(led->nx, led->ny, led->nz);
+                return led ? RibbonField().Sample01(led->nx, led->ny, led->nz).Peak() : 0.0f;
             case FnRibbonPaint:
-            {
-                if(!led)
-                {
-                    return 0.0f;
-                }
-                const ribbon_field::SampleRgb samp =
-                    ribbon_field::Sample01(led->nx, led->ny, led->nz);
-                const int r = (int)std::lround(std::clamp(samp.r, 0.0f, 1.0f) * 255.0f);
-                const int g = (int)std::lround(std::clamp(samp.g, 0.0f, 1.0f) * 255.0f);
-                const int b = (int)std::lround(std::clamp(samp.b, 0.0f, 1.0f) * 255.0f);
-                color = ToRGBColor(r, g, b);
-                return std::max(samp.r, std::max(samp.g, samp.b));
-            }
+                return led ? PaintField(RibbonField().Sample01(led->nx, led->ny, led->nz)) : 0.0f;
             default:
                 return 0.0f;
         }
@@ -2031,11 +1995,7 @@ void SetDirectory(const filesystem::path& dir)
         g_alias.clear();
         ScanDir(dir, "", 0);
     }
-    volume_field::SetToolboxDirectory(dir);
-    volume_field::Reset();
-    particle_field::Reset();
-    ribbon_field::Reset();
-    builtin_gpu::Reset();
+    SetFieldToolboxDirectory(dir);
     ResetMediaGpu();
 }
 
@@ -2051,10 +2011,7 @@ void ReloadDirectory()
         g_alias.clear();
         ScanDir(g_dir, "", 0);
     }
-    volume_field::Reset();
-    particle_field::Reset();
-    ribbon_field::Reset();
-    builtin_gpu::Reset();
+    ResetFields();
     ResetMediaGpu();
 }
 
@@ -2204,7 +2161,7 @@ bool Run(const std::string& id, LedView* led)
 
 bool GpuCapable(const std::string& id)
 {
-    if(builtin_gpu::Uses(id))
+    if(BuiltinField().Uses(id))
     {
         return false;
     }

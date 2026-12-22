@@ -8,7 +8,6 @@
 #include "EffectListManager3D.h"
 #include "EffectUiRows.h"
 #include "GpuRoomGridOverlay.h"
-#include "SpatialOffscreenGlPool.h"
 
 #include <QDir>
 #include <QFile>
@@ -256,7 +255,7 @@ void ShaderField::SyncUniforms(float time)
     shader_engine->setUniforms(u);
 }
 
-/* Mirrored in ViewportShaders VolumeAtlasPoint projectUv() for the room-grid overlay — keep in sync. */
+/* Mirrored in projectUv() of resources/shaders/viewport/grid_frame.frag for the room-grid overlay — keep in sync. */
 void ShaderField::SampleUv(float nx, float ny, float nz, float& u, float& v) const
 {
     const int mode = NormalizeProjectionMode(projection_mode);
@@ -598,38 +597,10 @@ bool ShaderField::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     out = GpuRoomGridOverlayLayer{};
     out.kind = GpuRoomGridOverlayLayer::KindProjected2D;
     out.projection = NormalizeProjectionMode(projection_mode);
-    if(shader_engine->ensureAtlasTextureReady())
+    /* A preview is drawn once, so it needs this very picture. */
+    if(!shader_engine->readFrame(out.atlas_rgba, out.tex_w, out.tex_h, grid.IsPreview()))
     {
-        const unsigned int src = shader_engine->atlasTextureId();
-        const int w = shader_engine->atlasTextureWidth();
-        const int h = shader_engine->atlasTextureHeight();
-        if(src != 0 && w >= 1 && h >= 1)
-        {
-            out.pool_src_tex = src;
-            out.pool_src_w = w;
-            out.pool_src_h = h;
-            out.pool_src_flip_y = false; /* handoff publishCopy already upright */
-            out.tex_w = w;
-            out.tex_h = h;
-        }
-    }
-    if(out.pool_src_tex == 0)
-    {
-        if(SpatialOffscreenGlPool::hostContextReady())
-        {
-            return false; /* pool warm — fail closed, no CPU dual */
-        }
-        std::vector<unsigned char> rgba;
-        int w = 0;
-        int h = 0;
-        if(!shader_engine->exportAtlasRgba8(rgba, w, h) || w < 1 || h < 1
-           || rgba.size() < (size_t)w * (size_t)h * 4u)
-        {
-            return false;
-        }
-        out.tex_w = w;
-        out.tex_h = h;
-        out.atlas_rgba = std::move(rgba);
+        return false;
     }
     /* Same box as CalculateColorGrid's SampleVolumeLocalUv01. */
     FillOverlayVolumeFrame(out, grid);

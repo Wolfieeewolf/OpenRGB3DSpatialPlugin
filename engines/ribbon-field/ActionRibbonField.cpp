@@ -2,33 +2,15 @@
 
 #include "ActionRibbonField.h"
 #include "ActionScript.h"
-#include "SpatialVolumeFieldAssist.h"
 
 #include <QString>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-#include <memory>
-#include <mutex>
 #include <string>
-#include <vector>
 
 namespace Action
 {
-namespace ribbon_field
-{
-
-static std::mutex g_mu;
-static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-static bool g_ready = false;
-static bool g_shader_loaded = false;
-static float g_last_time = -1.0f;
-static float g_ox = 0.5f;
-static float g_oy = 0.5f;
-static float g_oz = 0.5f;
-static float g_size = 1.0f;
-static std::string g_gpu_mode;
 
 /* Sweep: primary beam + faint dual ghost planes (laser / wipe feel). */
 static const char* kSweepBody = R"GLSL(
@@ -278,189 +260,67 @@ void volumeMain(out vec4 out_color, vec3 p01)
 }
 )GLSL";
 
-static bool PrepareGpu(const Clip& clip,
-                float progress,
-                int anim_ms,
-                const std::string& mode,
-                std::uint64_t render_sequence)
+class RibbonFieldImpl : public ActionField
 {
-    if(!g_assist)
+public:
+    bool Uses(const std::string& effect_id) const override
     {
-        g_assist = std::make_unique<SpatialVolumeFieldAssist>();
-        /* One engine serves every clip and lane: never hand back another call's colours. */
-        g_assist->setDeferredPointReadback(false);
-    }
-    const float size = std::clamp(g_size > 0.0f ? g_size : clip.effect_size, 0.05f, 2.0f);
-    const bool helix = (mode == "helix");
-    const bool sweep = (mode == "sweep");
-    const bool cables = (mode == "cables");
-    const char* body = helix ? kHelixBody
-        : (sweep ? kSweepBody : (cables ? kCablesBody : kArcBody));
-    if(!g_shader_loaded || g_gpu_mode != mode)
-    {
-        g_assist->setFragmentBody(QString::fromUtf8(body));
-        g_assist->clearMediaTexture();
-        g_shader_loaded = true;
-        g_gpu_mode = mode;
-    }
-    const float reach = helix
-        ? (0.28f + clip.pulse_length * 0.35f) * size
-        : sweep
-            ? (0.55f + clip.pulse_length * 0.4f) * size
-            : cables
-                ? (0.30f + clip.pulse_length * 0.38f) * size
-                : (0.32f + clip.pulse_length * 0.4f) * size;
-    const float height_or_speed = helix
-        ? (0.45f + clip.pulse_length * 0.4f) * size
-        : std::max(0.15f, clip.speed);
-    const float radius = helix
-        ? std::max(0.05f, (0.06f + clip.pulse_length * 0.08f) * size)
-        : sweep
-            ? std::max(0.04f, (0.05f + clip.pulse_length * 0.07f) * size)
-            : cables
-                ? std::max(0.045f, (0.05f + clip.pulse_length * 0.07f) * size)
-                : std::max(0.05f, (0.06f + clip.pulse_length * 0.08f) * size);
-    // Sweep is a one-shot wipe driven by span progress; helix/arc/cables head from u_time.
-    const float head = sweep ? std::clamp(progress, 0.0f, 1.0f) : 0.0f;
-    float params[8] = {
-        progress,
-        g_ox,
-        g_oy,
-        g_oz,
-        reach,
-        head,
-        height_or_speed,
-        std::max(0.001f, radius)
-    };
-    const float time_sec = (float)std::max(0, anim_ms) * 0.001f * std::max(0.05f, clip.speed);
-    return g_assist->prepareProgram(render_sequence ? render_sequence : 1, time_sec, params, 8);
-}
-
-static bool EvalPointsLocked(const float* xyz01, int count, float* out_rgb)
-{
-    if(!g_ready || !g_assist || !g_assist->isAvailable() || !xyz01 || !out_rgb || count <= 0)
-    {
-        return false;
-    }
-    std::vector<float> clamped((size_t)count * 3u);
-    for(int i = 0; i < count; ++i)
-    {
-        clamped[(size_t)i * 3u + 0u] = std::clamp(xyz01[(size_t)i * 3u + 0u], 0.0f, 1.0f);
-        clamped[(size_t)i * 3u + 1u] = std::clamp(xyz01[(size_t)i * 3u + 1u], 0.0f, 1.0f);
-        clamped[(size_t)i * 3u + 2u] = std::clamp(xyz01[(size_t)i * 3u + 2u], 0.0f, 1.0f);
-    }
-    return g_assist->evaluateAtPoints(clamped.data(), count, out_rgb);
-}
-
-
-void Reset()
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_assist.reset();
-    g_ready = false;
-    g_shader_loaded = false;
-    g_gpu_mode.clear();
-    g_last_time = -1.0f;
-    g_ox = g_oy = g_oz = 0.5f;
-    g_size = 1.0f;
-}
-
-void SetSampleOrigin01(float ox, float oy, float oz, float size)
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_ox = std::clamp(ox, 0.0f, 1.0f);
-    g_oy = std::clamp(oy, 0.0f, 1.0f);
-    g_oz = std::clamp(oz, 0.0f, 1.0f);
-    g_size = std::clamp(size, 0.05f, 2.0f);
-}
-
-bool PrepareForClip(const Clip& clip, int local_ms, std::uint64_t render_sequence)
-{
-    const std::string effect_id = script::FileId(clip);
-    const std::string mode = script::RibbonsMode(effect_id);
-    if(mode.empty())
-    {
-        return false;
+        return !script::RibbonsMode(effect_id).empty();
     }
 
-    std::lock_guard<std::mutex> lock(g_mu);
-    const float progress = ClipSpanProgress(clip, local_ms);
-    const int anim_ms = GpuAnimMsOr(local_ms);
-    const float time_key = progress * 1000.0f + (float)anim_ms * 0.001f;
-    if(render_sequence == 0 && g_ready && g_gpu_mode == mode
-       && std::fabs(time_key - g_last_time) < 1e-3f)
+    bool PrepareForClip(const Clip& clip, int local_ms) override
     {
-        return g_ready;
+        const std::string mode = script::RibbonsMode(script::FileId(clip));
+        if(mode.empty())
+        {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        const float progress = ClipSpanProgress(clip, local_ms);
+        const float size = origin_.size;
+        const bool helix = (mode == "helix");
+        const bool sweep = (mode == "sweep");
+        const bool cables = (mode == "cables");
+        const char* body = helix ? kHelixBody
+            : (sweep ? kSweepBody : (cables ? kCablesBody : kArcBody));
+        const float reach = helix
+            ? (0.28f + clip.pulse_length * 0.35f) * size
+            : sweep
+                ? (0.55f + clip.pulse_length * 0.4f) * size
+                : cables
+                    ? (0.30f + clip.pulse_length * 0.38f) * size
+                    : (0.32f + clip.pulse_length * 0.4f) * size;
+        const float height_or_speed = helix
+            ? (0.45f + clip.pulse_length * 0.4f) * size
+            : std::max(0.15f, clip.speed);
+        const float radius = helix
+            ? std::max(0.05f, (0.06f + clip.pulse_length * 0.08f) * size)
+            : sweep
+                ? std::max(0.04f, (0.05f + clip.pulse_length * 0.07f) * size)
+                : cables
+                    ? std::max(0.045f, (0.05f + clip.pulse_length * 0.07f) * size)
+                    : std::max(0.05f, (0.06f + clip.pulse_length * 0.08f) * size);
+        // Sweep is a one-shot wipe driven by span progress; helix/arc/cables head from u_time.
+        const float head = sweep ? std::clamp(progress, 0.0f, 1.0f) : 0.0f;
+        float params[8] = {
+            progress,
+            origin_.ox,
+            origin_.oy,
+            origin_.oz,
+            reach,
+            head,
+            height_or_speed,
+            std::max(0.001f, radius)
+        };
+        const float time_sec = (float)std::max(0, GpuAnimMsOr(local_ms)) * 0.001f * std::max(0.05f, clip.speed);
+        return Prepare(mode, QString::fromUtf8(body), time_sec, params, 8);
     }
+};
 
-    g_ready = PrepareGpu(clip, progress, anim_ms, mode, render_sequence);
-    g_last_time = time_key;
-    return g_ready;
-}
-
-bool IsAvailable()
+ActionField& RibbonField()
 {
-    std::lock_guard<std::mutex> lock(g_mu);
-    return g_ready && g_assist && g_assist->isAvailable();
+    static RibbonFieldImpl field;
+    return field;
 }
 
-bool ExportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_n)
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!g_ready || !g_assist)
-    {
-        return false;
-    }
-    return g_assist->exportAtlasRgba8(out_rgba, out_n);
-}
-
-bool ExportAtlasGpu(unsigned int& out_tex, int& out_n)
-{
-    out_tex = 0;
-    out_n = 0;
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!g_ready || !g_assist || !g_assist->ensureAtlasTextureReady())
-    {
-        return false;
-    }
-    out_tex = g_assist->atlasTextureId();
-    out_n = g_assist->atlasTextureResolution();
-    return out_tex != 0 && out_n >= 2;
-}
-
-bool EvaluateAtPoints(const float* xyz01, int count, float* out_rgb)
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    return EvalPointsLocked(xyz01, count, out_rgb);
-}
-
-float SampleDensity01(float nx, float ny, float nz)
-{
-    float xyz[3] = {nx, ny, nz};
-    float rgb[3] = {};
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!EvalPointsLocked(xyz, 1, rgb))
-    {
-        return 0.0f;
-    }
-    return std::max(rgb[0], std::max(rgb[1], rgb[2]));
-}
-
-SampleRgb Sample01(float nx, float ny, float nz)
-{
-    SampleRgb out;
-    float xyz[3] = {nx, ny, nz};
-    float rgb[3] = {};
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!EvalPointsLocked(xyz, 1, rgb))
-    {
-        return out;
-    }
-    out.r = rgb[0];
-    out.g = rgb[1];
-    out.b = rgb[2];
-    return out;
-}
-
-} // namespace ribbon_field
 } // namespace Action

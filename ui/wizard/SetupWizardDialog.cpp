@@ -15,7 +15,6 @@
 #include "GridSpaceUtils.h"
 #include "LEDViewport3D.h"
 #include "VirtualReferencePoint3D.h"
-#include "viewport/ViewportGLFormat.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -1101,7 +1100,6 @@ SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
     QVBoxLayout* view_column = new QVBoxLayout(view_box);
     view_column->setContentsMargins(0, 0, 0, 0);
     view_ = new LEDViewport3D(this);
-    ViewportGLFormat::ApplyToWidget(view_);
     view_->setMinimumSize(380, 300);
     view_->SetShowRoomGuideLabels(true);
     view_->SetShowRoomGridOverlay(false);

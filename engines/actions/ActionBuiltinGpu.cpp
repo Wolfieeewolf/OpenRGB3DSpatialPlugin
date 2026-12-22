@@ -2,26 +2,14 @@
 
 #include "ActionBuiltinGpu.h"
 #include "ActionScript.h"
-#include "SpatialVolumeFieldAssist.h"
 
 #include <QString>
 
 #include <algorithm>
-#include <cmath>
-#include <memory>
-#include <mutex>
 #include <string>
-#include <vector>
 
 namespace Action
 {
-namespace builtin_gpu
-{
-
-static std::mutex g_mu;
-static std::unique_ptr<SpatialVolumeFieldAssist> g_assist;
-static std::string g_loaded_id;
-static bool g_ready = false;
 
 static const char* BodyFor(const std::string& id)
 {
@@ -107,128 +95,40 @@ void volumeMain(out vec4 out_color, vec3 p01)
     return nullptr;
 }
 
-
-bool Uses(const std::string& effect_id)
+class BuiltinFieldImpl : public ActionField
 {
-    return BodyFor(effect_id) != nullptr;
+public:
+    bool Uses(const std::string& effect_id) const override
+    {
+        return BodyFor(effect_id) != nullptr && !script::UsesField(effect_id);
+    }
+
+    bool PrepareForClip(const Clip& clip, int local_ms) override
+    {
+        const std::string id = script::FileId(clip);
+        if(!Uses(id))
+        {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        const float speed = std::max(0.05f, clip.speed);
+        const float params[6] = {
+            ClipSpanProgress(clip, local_ms),
+            std::clamp(clip.intensity, 0.0f, 1.0f),
+            std::clamp(clip.pulse_length, 0.02f, 1.0f),
+            speed,
+            std::clamp(clip.min_intensity, 0.0f, 1.0f),
+            std::clamp(clip.max_intensity, 0.0f, 1.0f)
+        };
+        const float time_sec = (float)GpuAnimMsOr(local_ms) * 0.001f * speed;
+        return Prepare(id, QString::fromUtf8(BodyFor(id)), time_sec, params, 6);
+    }
+};
+
+ActionField& BuiltinField()
+{
+    static BuiltinFieldImpl field;
+    return field;
 }
 
-void Reset()
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_assist.reset();
-    g_loaded_id.clear();
-    g_ready = false;
-}
-
-bool PrepareForClip(const Clip& clip, int local_ms, std::uint64_t render_sequence)
-{
-    const std::string id = script::FileId(clip);
-    const char* body = BodyFor(id);
-    if(!body)
-    {
-        return false;
-    }
-    // Prefer toolbox `shader:` bodies when present.
-    if(!script::FieldShader(id).empty())
-    {
-        return false;
-    }
-
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!g_assist)
-    {
-        g_assist = std::make_unique<SpatialVolumeFieldAssist>();
-        /* One engine serves every clip and lane: never hand back another call's colours. */
-        g_assist->setDeferredPointReadback(false);
-    }
-    if(g_loaded_id != id)
-    {
-        g_assist->setFragmentBody(QString::fromUtf8(body));
-        g_loaded_id = id;
-    }
-    const float progress = ClipSpanProgress(clip, local_ms);
-    const float speed = std::max(0.05f, clip.speed);
-    float params[8] = {
-        progress,
-        std::clamp(clip.intensity, 0.0f, 1.0f),
-        std::clamp(clip.pulse_length, 0.02f, 1.0f),
-        speed,
-        std::clamp(clip.min_intensity, 0.0f, 1.0f),
-        std::clamp(clip.max_intensity, 0.0f, 1.0f),
-        0.0f,
-        0.0f
-    };
-    const float time_sec = (float)GpuAnimMsOr(local_ms) * 0.001f * speed;
-    g_ready = g_assist->prepareProgram(render_sequence ? render_sequence : 1, time_sec, params, 6);
-    return g_ready;
-}
-
-bool IsAvailable()
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    return g_ready && g_assist && g_assist->isAvailable();
-}
-
-bool ExportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_n)
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!g_ready || !g_assist)
-    {
-        return false;
-    }
-    return g_assist->exportAtlasRgba8(out_rgba, out_n);
-}
-
-bool ExportAtlasGpu(unsigned int& out_tex, int& out_n)
-{
-    out_tex = 0;
-    out_n = 0;
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!g_ready || !g_assist || !g_assist->ensureAtlasTextureReady())
-    {
-        return false;
-    }
-    out_tex = g_assist->atlasTextureId();
-    out_n = g_assist->atlasTextureResolution();
-    return out_tex != 0 && out_n >= 2;
-}
-
-bool EvaluateAtPoints(const float* xyz01, int count, float* out_rgb)
-{
-    if(!xyz01 || !out_rgb || count <= 0)
-    {
-        return false;
-    }
-    std::lock_guard<std::mutex> lock(g_mu);
-    if(!g_ready || !g_assist || !g_assist->isAvailable())
-    {
-        return false;
-    }
-    std::vector<float> clamped((size_t)count * 3u);
-    for(int i = 0; i < count; ++i)
-    {
-        clamped[(size_t)i * 3u + 0u] = std::clamp(xyz01[(size_t)i * 3u + 0u], 0.0f, 1.0f);
-        clamped[(size_t)i * 3u + 1u] = std::clamp(xyz01[(size_t)i * 3u + 1u], 0.0f, 1.0f);
-        clamped[(size_t)i * 3u + 2u] = std::clamp(xyz01[(size_t)i * 3u + 2u], 0.0f, 1.0f);
-    }
-    return g_assist->evaluateAtPoints(clamped.data(), count, out_rgb);
-}
-
-SampleRgb Sample01(float nx, float ny, float nz)
-{
-    SampleRgb out;
-    float xyz[3] = {nx, ny, nz};
-    float rgb[3] = {};
-    if(!EvaluateAtPoints(xyz, 1, rgb))
-    {
-        return out;
-    }
-    out.r = rgb[0];
-    out.g = rgb[1];
-    out.b = rgb[2];
-    return out;
-}
-
-} // namespace builtin_gpu
 } // namespace Action

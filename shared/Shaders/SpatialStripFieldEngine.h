@@ -40,8 +40,6 @@ public:
     void setParams(const Params& params);
 
     bool ensureReady();
-    /** Strips always bake a 1D atlas; same as ensureReady (API parity with volume). */
-    bool ensureProgramReady() { return ensureReady(); }
     /** Linear sample of red channel as signed kernel (-1..1) encoded in R as (k+1)/2. */
     float sampleKernelSigned(float s01) const;
     float sample01(float s01) const;
@@ -52,7 +50,6 @@ public:
     QString lastError() const;
 
 private:
-    bool initGl();
     void shutdownGl();
     bool compileProgram(const QString& body);
     bool ensureFbo(int w);
@@ -75,5 +72,4 @@ private:
     std::unique_ptr<QOpenGLShaderProgram> program_;
     std::unique_ptr<QOpenGLFramebufferObject> fbo_;
     int fbo_w_ = 0;
-    bool gl_ok_ = false;
 };

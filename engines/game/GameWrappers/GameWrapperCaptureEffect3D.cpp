@@ -6,7 +6,6 @@
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "GpuRoomGridOverlay.h"
-#include "SpatialOffscreenGlPool.h"
 
 #include <QCheckBox>
 #include <QSignalBlocker>
@@ -495,34 +494,7 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
     FillOverlayVolumeFrame(out, grid);
     out.sample_room = true;
 
-    if(SpatialOffscreenGlPool::hostContextReady())
-    {
-        SpatialOffscreenGlPool::Session gl;
-        if(!gl)
-        {
-            return false;
-        }
-        room_overlay_handoff_.releaseDeferred();
-        if(!room_overlay_handoff_.beginCompositeRgba8(n, n * n))
-        {
-            return false;
-        }
-        if(!room_overlay_handoff_.compositePlaneRgba8(rgba.data(), n, n * n, 0, 0, n, n * n))
-        {
-            return false;
-        }
-        if(room_overlay_handoff_.empty())
-        {
-            return false;
-        }
-        out.pool_src_tex = room_overlay_handoff_.textureId();
-        out.pool_src_w = n;
-        out.pool_src_h = n * n;
-    }
-    else
-    {
-        out.atlas_rgba = std::move(rgba);
-    }
+    out.atlas_rgba = std::move(rgba);
     return true;
 }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Faster 3D view and effects
+- The 3D view draws with Direct3D on Windows and Metal on macOS; Linux keeps OpenGL. If a Windows
+  graphics driver has trouble with it, `"graphics_api": "opengl"` under `3DSpatialPlugin` in
+  `OpenRGB.json` switches back.
+- Effects light your room even if you never open the 3D tab.
+- The room grid overlay is lighter on the graphics card, most of all with several layers and big
+  dots, and uses less memory. It shows more than one Screen Mirror, Reactive or Minecraft layer at
+  the same time.
+- Imported models are drawn whole, however big they are, in the 3D view and in the small preview.
+- What you select in the 3D view has a thicker outline, so it is easier to spot.
+
 ## 0.5.0 (23 December 2026)
 
 ### Simpler downloads

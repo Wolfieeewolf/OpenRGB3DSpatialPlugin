@@ -123,7 +123,7 @@ World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a
 
 Colour still comes from the clip's gradient (`paint`), so these shape the light and the user's palette stays in charge.
 
-**GL pool / thumbs:** field, particle, ribbon, and built-in GPU clips share **`SpatialOffscreenGlPool`** with the room viewport (no second offscreen context). Action Editor timeline thumbs use the same pool — deferred, cached, fail closed to black (no gradient / CPU fake).
+**GL pool / thumbs:** field, particle, ribbon, and built-in GPU clips share one offscreen context, **`SpatialOffscreenGlPool`**. Action Editor timeline thumbs use the same pool — deferred, cached, fail closed to black (no gradient / CPU fake).
 
 **Clocks / progress:** once fades and envelopes use `ClipSpanProgress`; script `progress` uses `ClipSweepProgress`; forever / `while_active` ambient time uses `GpuAnimMs` / `GpuAnimMsOr` (continuous player elapsed — not wrapping `local_ms`).
 

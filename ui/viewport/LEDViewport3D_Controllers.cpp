@@ -60,28 +60,6 @@ static bool TryGetViewportGlobalLedIndex(RGBControllerInterface* controller,
     return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_led_idx);
 }
 
-void LEDViewport3D::releaseControllerDrawCache(bool gl_alive)
-{
-    for(std::pair<const ControllerTransform* const, ControllerDrawCache>& kv : controller_draw_cache_)
-    {
-        for(std::unique_ptr<MeshBatch>* batch : {&kv.second.faces, &kv.second.edges, &kv.second.indicator, &kv.second.leds})
-        {
-            if(*batch)
-            {
-                if(gl_alive)
-                {
-                    (*batch)->Destroy();
-                }
-                else
-                {
-                    (*batch)->Abandon();
-                }
-            }
-        }
-    }
-    controller_draw_cache_.clear();
-}
-
 LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(ControllerTransform* ctrl, int selection_state)
 {
     ControllerDrawCache& cache = controller_draw_cache_[ctrl];
@@ -104,30 +82,13 @@ LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(Controlle
     }
     mix(ctrl->virtual_controller ? ctrl->virtual_controller->GetLightBlockers().size() : 0u);
 
-    const bool geometry_changed = !cache.faces || !cache.faces->IsValid() || cache.key != key;
+    const bool geometry_changed = !cache.faces.IsValid() || cache.key != key;
     if(geometry_changed)
     {
         cache.key = key;
         CalculateControllerBounds(ctrl, cache.min_bounds, cache.max_bounds);
         cache.strip_samples.clear();
         ControllerLayout3D::BuildViewportStripDrawSamples(ctrl, grid_scale_mm, cache.strip_samples);
-        if(!cache.faces)
-        {
-            cache.faces = std::make_unique<MeshBatch>();
-        }
-        if(!cache.edges)
-        {
-            cache.edges = std::make_unique<MeshBatch>();
-        }
-        if(!cache.indicator)
-        {
-            cache.indicator = std::make_unique<MeshBatch>();
-        }
-        if(!cache.leds)
-        {
-            cache.leds = std::make_unique<MeshBatch>();
-        }
-
         std::vector<float> indicator;
         AppendControllerIndicatorSphere(indicator,
                                         (cache.min_bounds.x + cache.max_bounds.x) * 0.5f,
@@ -135,7 +96,7 @@ LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(Controlle
                                         (cache.min_bounds.z + cache.max_bounds.z) * 0.5f,
                                         0.15f,
                                         8);
-        cache.indicator->Upload(MeshBatch::Layout::PosColor, indicator.data(), indicator.size() / 6);
+        renderer_.Upload(cache.indicator, ViewportRenderer::Shape::Triangles, indicator);
     }
 
     if(geometry_changed || cache.selection_state != selection_state)
@@ -144,7 +105,7 @@ LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(Controlle
         float face_r = 0.42f, face_g = 0.46f, face_b = 0.52f;
         float edge_r = 0.50f, edge_g = 0.54f, edge_b = 0.60f;
         cache.face_alpha = 0.10f;
-        cache.edge_width = 1.25f;
+        cache.edge_width = 1.0f;
         if(selection_state == 2)
         {
             face_r = 0.95f; face_g = 0.85f; face_b = 0.20f;
@@ -164,13 +125,13 @@ LEDViewport3D::ControllerDrawCache& LEDViewport3D::controllerDrawCache(Controlle
                                   cache.min_bounds.x, cache.min_bounds.y, cache.min_bounds.z,
                                   cache.max_bounds.x, cache.max_bounds.y, cache.max_bounds.z,
                                   face_r, face_g, face_b);
-        cache.faces->Upload(MeshBatch::Layout::PosColor, faces.data(), faces.size() / 6);
+        renderer_.Upload(cache.faces, ViewportRenderer::Shape::Triangles, faces);
         std::vector<float> edges;
         AppendAxisAlignedBoxEdges(edges,
                                   cache.min_bounds.x, cache.min_bounds.y, cache.min_bounds.z,
                                   cache.max_bounds.x, cache.max_bounds.y, cache.max_bounds.z,
                                   edge_r, edge_g, edge_b);
-        cache.edges->Upload(MeshBatch::Layout::PosColor, edges.data(), edges.size() / 6);
+        renderer_.Upload(cache.edges, ViewportRenderer::Shape::Lines, edges);
     }
     return cache;
 }
@@ -181,10 +142,6 @@ void LEDViewport3D::DrawControllers()
     {
         return;
     }
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
     /* Free the caches of devices that are gone. */
     for(std::map<const ControllerTransform *, ControllerDrawCache>::iterator it = controller_draw_cache_.begin(); it != controller_draw_cache_.end();)
     {
@@ -201,13 +158,6 @@ void LEDViewport3D::DrawControllers()
         {
             ++it;
             continue;
-        }
-        for(std::unique_ptr<MeshBatch>* batch : {&it->second.faces, &it->second.edges, &it->second.indicator, &it->second.leds})
-        {
-            if(*batch)
-            {
-                (*batch)->Destroy();
-            }
         }
         it = controller_draw_cache_.erase(it);
     }
@@ -231,61 +181,35 @@ void LEDViewport3D::DrawControllers()
             ViewportMath::FromTransform3D(ctrl->transform),
             ViewportMath::Translation(-led_center.x, -led_center.y, -led_center.z));
 
-        /* Alpha faces must not write depth or interior LED points disappear when zoomed in. */
-        glDepthMask(GL_FALSE);
-        drawUnlitBatch(*cache.faces, MeshBatch::Primitive::Triangles, 1.0f, cache.face_alpha, &model);
-        glDepthMask(GL_TRUE);
+        ViewportRenderer::Look look;
+        look.model = &model;
 
-        DrawLEDs(ctrl, model, cache);
+        /* The box must not hide its own LEDs. */
+        look.style = ViewportRenderer::Style::SeeThrough;
+        look.alpha = cache.face_alpha;
+        renderer_.Draw(cache.faces, look);
 
-        drawUnlitBatch(*cache.edges, MeshBatch::Primitive::Lines, cache.edge_width, 1.0f, &model);
-        drawUnlitBatch(*cache.indicator, MeshBatch::Primitive::Triangles, 1.0f, 1.0f, &model);
+        look.style = ViewportRenderer::Style::Solid;
+        look.alpha = 1.0f;
+        look.size = ledPreviewPointSizeGl();
+        collectLedVertices(ctrl, cache);
+        renderer_.Draw(ViewportRenderer::Shape::Dots, led_vertices_, look);
+
+        look.size = cache.edge_width;
+        renderer_.Draw(cache.edges, look);
+        renderer_.Draw(cache.indicator, look);
     }
 }
 
-void LEDViewport3D::DrawLEDs(ControllerTransform* ctrl, const ViewportMat4& model, const ControllerDrawCache& cache)
+/* Positions are cached; only this frame's colours are looked up. */
+void LEDViewport3D::collectLedVertices(ControllerTransform* ctrl, const ControllerDrawCache& cache)
 {
-    if(!ctrl || ctrl->hidden_by_virtual)
-    {
-        return;
-    }
+    led_vertices_.clear();
     if(!ctrl->controller && !ctrl->virtual_controller)
     {
         return;
     }
-
-    const size_t draw_count = populateLedDrawBuffers(ctrl, cache);
-    if(draw_count == 0 || !cache.leds)
-    {
-        return;
-    }
-
-    /* Positions are cached; only this frame's colours are written into them. */
-    cache.leds->Upload(MeshBatch::Layout::PosColor, led_draw_interleaved_.data(), draw_count);
-
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    drawUnlitPoints(*cache.leds, ledPreviewPointSizeGl(), 1.0f, model);
-}
-
-size_t LEDViewport3D::populateLedDrawBuffers(ControllerTransform* ctrl, const ControllerDrawCache& cache)
-{
-    if(!ctrl || ctrl->hidden_by_virtual)
-    {
-        return 0;
-    }
-    if(!ctrl->controller && !ctrl->virtual_controller)
-    {
-        return 0;
-    }
-
     const size_t led_count = ctrl->led_positions.size();
-    if(led_count == 0)
-    {
-        return 0;
-    }
 
     auto resolve_mapped_led_color = [](const LEDPosition3D& led_pos) -> RGBColor
     {
@@ -306,8 +230,7 @@ size_t LEDViewport3D::populateLedDrawBuffers(ControllerTransform* ctrl, const Co
         return (RGBColor)0x00FFFFFF;
     };
 
-    led_draw_interleaved_.clear();
-    led_draw_interleaved_.reserve(cache.strip_samples.size() * 6);
+    led_vertices_.reserve(cache.strip_samples.size() * 6);
     for(const ControllerLayout3D::ViewportStripDrawSample& sample : cache.strip_samples)
     {
         if(sample.logical_index >= led_count)
@@ -319,10 +242,8 @@ size_t LEDViewport3D::populateLedDrawBuffers(ControllerTransform* ctrl, const Co
         const float    g            = static_cast<float>(RGBGetGValue(mapped_color)) / 255.0f;
         const float    b            = static_cast<float>(RGBGetBValue(mapped_color)) / 255.0f;
 
-        PushPosColor(led_draw_interleaved_, sample.position.x, sample.position.y, sample.position.z, r, g, b);
+        PushPosColor(led_vertices_, sample.position.x, sample.position.y, sample.position.z, r, g, b);
     }
-
-    return led_draw_interleaved_.size() / 6;
 }
 
 void LEDViewport3D::CalculateControllerBounds(const ControllerTransform* ctrl, Vector3D& min_bounds, Vector3D& max_bounds) const

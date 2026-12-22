@@ -5,7 +5,7 @@
 
 #include <vector>
 
-/** CPU PosColor mesh builders for MeshBatch uploads (6 floats/vert). */
+/** Mesh builders for ViewportRenderer: x y z r g b for each vertex. */
 namespace MeshGeometry
 {
 void PushPosColor(std::vector<float>& out, float x, float y, float z, float r, float g, float b);

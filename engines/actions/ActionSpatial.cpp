@@ -3,10 +3,7 @@
 #include "ActionBuiltinGpu.h"
 #include "ActionClipEval.h"
 #include "ActionMedia.h"
-#include "ActionParticleField.h"
-#include "ActionRibbonField.h"
 #include "ActionScript.h"
-#include "ActionVolumeField.h"
 
 #include <algorithm>
 #include <cmath>
@@ -580,53 +577,39 @@ bool EvaluateClipAtWorld(const Clip& clip,
         return false;
     }
 
+    // GPU field engines fail closed (no silent CPU / black-as-success dual).
+    ActionField* const field = FieldForEffect(script::FileId(clip));
+    if(field && !field->IsAvailable())
     {
-        const std::string bid = script::FileId(clip);
-        // GPU field engines fail closed (no silent CPU / black-as-success dual).
-        if(script::UsesField(bid) && !volume_field::IsAvailable())
+        return false;
+    }
+    if(field == &BuiltinField())
+    {
+        const WorldNorm s = MakeNormSample(x, y, z, min_x, max_x, min_y, max_y, min_z, max_z);
+        float nx = s.nx;
+        float ny = s.ny;
+        ApplyClipUvTransform(clip, &nx, &ny);
+        const FieldRgb samp = field->Sample01(nx, ny, s.nz);
+        const float peak = samp.Peak();
+        if(peak < 0.02f)
         {
             return false;
         }
-        if(script::UsesParticles(bid) && !particle_field::IsAvailable())
+        float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
+        ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms),
+                              ClipPeriodProgress(clip, local_ms), &intensity);
+        if(out_color)
         {
-            return false;
+            *out_color = ToRGBColor(
+                (int)std::lround(std::clamp(samp.r * intensity, 0.0f, 1.0f) * 255.0f),
+                (int)std::lround(std::clamp(samp.g * intensity, 0.0f, 1.0f) * 255.0f),
+                (int)std::lround(std::clamp(samp.b * intensity, 0.0f, 1.0f) * 255.0f));
         }
-        if(script::UsesRibbons(bid) && !ribbon_field::IsAvailable())
+        if(out_intensity)
         {
-            return false;
+            *out_intensity = intensity * peak;
         }
-        if(builtin_gpu::Uses(bid) && script::FieldShader(bid).empty())
-        {
-            if(!builtin_gpu::IsAvailable())
-            {
-                return false;
-            }
-            const WorldNorm s = MakeNormSample(x, y, z, min_x, max_x, min_y, max_y, min_z, max_z);
-            float nx = s.nx;
-            float ny = s.ny;
-            ApplyClipUvTransform(clip, &nx, &ny);
-            const builtin_gpu::SampleRgb samp = builtin_gpu::Sample01(nx, ny, s.nz);
-            const float peak = std::max(samp.r, std::max(samp.g, samp.b));
-            if(peak < 0.02f)
-            {
-                return false;
-            }
-            float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-            ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms),
-                                  ClipPeriodProgress(clip, local_ms), &intensity);
-            if(out_color)
-            {
-                *out_color = ToRGBColor(
-                    (int)std::lround(std::clamp(samp.r * intensity, 0.0f, 1.0f) * 255.0f),
-                    (int)std::lround(std::clamp(samp.g * intensity, 0.0f, 1.0f) * 255.0f),
-                    (int)std::lround(std::clamp(samp.b * intensity, 0.0f, 1.0f) * 255.0f));
-            }
-            if(out_intensity)
-            {
-                *out_intensity = intensity * peak;
-            }
-            return true;
-        }
+        return true;
     }
 
     if(IsMediaClip(clip))

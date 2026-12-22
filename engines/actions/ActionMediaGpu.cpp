@@ -226,16 +226,6 @@ static bool UploadColumnStrip(const QImage& frame)
 void Reset()
 {
     std::lock_guard<std::mutex> lock(g_mu);
-    if(!SpatialOffscreenGlPool::hostContextReady())
-    {
-        g_media_tex = g_column_tex = g_uv_tex = g_flag_tex = 0;
-        g_uv_tex_w = g_uv_tex_h = 0;
-        g_program.reset();
-        g_point_fbo.reset();
-        g_ready = false;
-        g_frame_key = 0;
-        return;
-    }
     SpatialOffscreenGlPool::Session gl;
     if(gl)
     {
@@ -265,16 +255,6 @@ bool UploadPreparedFrame(const QImage& frame)
     {
         return false;
     }
-    if(!SpatialOffscreenGlPool::hostContextReady())
-    {
-        return false;
-    }
-    QString err;
-    if(!SpatialOffscreenGlPool::warmUp(&err))
-    {
-        return false;
-    }
-
     std::lock_guard<std::mutex> lock(g_mu);
     const qint64 key = FrameKey(frame);
     if(g_ready && g_frame_key == key && g_media_tex != 0)

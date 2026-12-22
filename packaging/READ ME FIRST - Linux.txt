@@ -8,7 +8,7 @@ plugin's source code. The Flatpak OpenRGB needs a plugin built with its own Qt (
 
 1. Close OpenRGB.
 
-2. Copy both files from "1 - Copy into your OpenRGB plugins folder" into
+2. Copy everything from "1 - Copy into your OpenRGB plugins folder" into
        ~/.config/OpenRGB/plugins/
    (make the folder if it isn't there). The plugin won't load without them.
 

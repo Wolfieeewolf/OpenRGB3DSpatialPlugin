@@ -424,7 +424,7 @@
   </customwidget>
   <customwidget>
    <class>LEDViewport3D</class>
-   <extends>QOpenGLWidget</extends>
+   <extends>QWidget</extends>
    <header>LEDViewport3D.h</header>
   </customwidget>
  </customwidgets>

@@ -257,4 +257,21 @@ void AabbCenter(const TriangleMesh& mesh, float* out_cx, float* out_cy, float* o
         *out_cz = 0.5f * (mesh.aabb_min[2] + mesh.aabb_max[2]);
     }
 }
+
+void AppendUnitTriangles(const TriangleMesh& mesh, std::vector<float>& out, float r, float g, float b)
+{
+    float size[3];
+    float center[3];
+    AabbExtents(mesh, &size[0], &size[1], &size[2]);
+    AabbCenter(mesh, &center[0], &center[1], &center[2]);
+    const size_t floats = mesh.triangleCount() * 9;
+    out.reserve(out.size() + floats * 2);
+    for(size_t i = 0; i < floats; i += 3)
+    {
+        const float vertex[6] = {(mesh.positions[i] - center[0]) / size[0],
+                                 (mesh.positions[i + 1] - center[1]) / size[1],
+                                 (mesh.positions[i + 2] - center[2]) / size[2], r, g, b};
+        out.insert(out.end(), vertex, vertex + 6);
+    }
+}
 } // namespace MeshImport

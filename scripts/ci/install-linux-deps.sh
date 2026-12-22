@@ -35,7 +35,7 @@ QT_INSTALL_DIR="${QT_INSTALL_DIR:-/opt/qt}"
 if [ -n "$QT_AQT_VERSION" ]; then
   python3 -m pip install --quiet --break-system-packages aqtinstall 2>/dev/null \
     || python3 -m pip install --quiet aqtinstall
-  python3 -m aqt install-qt linux desktop "$QT_AQT_VERSION" "$QT_AQT_ARCH" -O "$QT_INSTALL_DIR"
+  python3 -m aqt install-qt linux desktop "$QT_AQT_VERSION" "$QT_AQT_ARCH" -m qtshadertools -O "$QT_INSTALL_DIR"
 
   QT_BIN_DIR="${QT_INSTALL_DIR}/${QT_AQT_VERSION}/gcc_64/bin"
   if [ ! -x "${QT_BIN_DIR}/qmake" ]; then
@@ -49,5 +49,5 @@ if [ -n "$QT_AQT_VERSION" ]; then
   echo "Qt ${QT_AQT_VERSION} installed via aqtinstall; qmake at ${QT_BIN_DIR}/qmake"
   qmake -v
 else
-  apt-get install -y -qq qt6-base-dev qt6-base-dev-tools
+  apt-get install -y -qq qt6-base-dev qt6-base-dev-tools qt6-base-private-dev qt6-shadertools-dev
 fi

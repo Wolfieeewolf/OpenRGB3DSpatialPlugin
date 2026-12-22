@@ -14,116 +14,20 @@
 #include <cfloat>
 #include <cmath>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-namespace
-{
-void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
+using Shape = ViewportRenderer::Shape;
+using Style = ViewportRenderer::Style;
+
+static void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
 {
     *r = ((rgb >> 16) & 0xFF) / 255.0f;
     *g = ((rgb >> 8) & 0xFF) / 255.0f;
     *b = (rgb & 0xFF) / 255.0f;
 }
 
-/* Scale mesh-local verts so AABB fits target half-extents (grid units), centered. */
-void AppendScaledMeshPosColor(std::vector<float>& out,
-                              const MeshImport::TriangleMesh& mesh,
-                              float hw, float hh, float hd,
-                              float r, float g, float b)
-{
-    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
-    float cx = 0.0f, cy = 0.0f, cz = 0.0f;
-    MeshImport::AabbExtents(mesh, &sx, &sy, &sz);
-    MeshImport::AabbCenter(mesh, &cx, &cy, &cz);
-    const float scale_x = (2.0f * hw) / std::max(sx, 1e-6f);
-    const float scale_y = (2.0f * hh) / std::max(sy, 1e-6f);
-    const float scale_z = (2.0f * hd) / std::max(sz, 1e-6f);
-
-    constexpr size_t kMaxDrawTris = 200000;
-    const size_t tri_count = mesh.triangleCount();
-    const size_t step = (tri_count > kMaxDrawTris)
-                            ? std::max<size_t>(1, tri_count / kMaxDrawTris)
-                            : 1;
-
-    out.reserve(out.size() + (tri_count / step) * 18);
-    for(size_t t = 0; t < tri_count; t += step)
-    {
-        const size_t i = t * 9;
-        if(i + 8 >= mesh.positions.size())
-        {
-            break;
-        }
-        for(size_t v = 0; v < 3; ++v)
-        {
-            const size_t vi = i + v * 3;
-            const float x = (mesh.positions[vi] - cx) * scale_x;
-            const float y = (mesh.positions[vi + 1] - cy) * scale_y;
-            const float z = (mesh.positions[vi + 2] - cz) * scale_z;
-            MeshGeometry::PushPosColor(out, x, y, z, r, g, b);
-        }
-    }
-}
-
-struct MeshDrawCacheEntry
-{
-    std::string path;
-    float hw = 0.0f;
-    float hh = 0.0f;
-    float hd = 0.0f;
-    float r = 0.0f;
-    float g = 0.0f;
-    float b = 0.0f;
-    std::vector<float> tris;
-    unsigned int version = 0; /* bumped whenever tris is rebuilt */
-};
-
-std::unordered_map<int, MeshDrawCacheEntry>& MeshDrawCache()
-{
-    static std::unordered_map<int, MeshDrawCacheEntry> cache;
-    return cache;
-}
-
-unsigned int CachedScaledMeshVersion(int prop_id)
-{
-    std::unordered_map<int, MeshDrawCacheEntry>::iterator it = MeshDrawCache().find(prop_id);
-    return it == MeshDrawCache().end() ? 0u : it->second.version;
-}
-
-const std::vector<float>& CachedScaledMesh(int prop_id,
-                                           const std::string& path,
-                                           const MeshImport::TriangleMesh& mesh,
-                                           float hw, float hh, float hd,
-                                           float r, float g, float b)
-{
-    MeshDrawCacheEntry& entry = MeshDrawCache()[prop_id];
-    if(entry.path == path
-       && entry.hw == hw && entry.hh == hh && entry.hd == hd
-       && entry.r == r && entry.g == g && entry.b == b
-       && !entry.tris.empty())
-    {
-        return entry.tris;
-    }
-    entry.path = path;
-    entry.hw = hw;
-    entry.hh = hh;
-    entry.hd = hd;
-    entry.r = r;
-    entry.g = g;
-    entry.b = b;
-    entry.tris.clear();
-    AppendScaledMeshPosColor(entry.tris, mesh, hw, hh, hd, r, g, b);
-    /* One counter for all entries that never restarts: the cache is cleared on every prop
-       edit, and a per-entry count starting again would match the GPU copy and skip the upload. */
-    static unsigned int s_mesh_version = 0;
-    entry.version = ++s_mesh_version;
-    return entry.tris;
-}
-} // namespace
-
 void LEDViewport3D::SetSceneProps(std::vector<std::unique_ptr<SceneProp3D>>* props)
 {
-    MeshDrawCache().clear();
     scene_props_ = props;
     if(!scene_props_)
     {
@@ -167,7 +71,6 @@ void LEDViewport3D::SelectSceneProp(int index)
 
 void LEDViewport3D::NotifyScenePropChanged()
 {
-    MeshDrawCache().clear();
     if(scene_props_ && selected_scene_prop_idx_ >= 0
        && selected_scene_prop_idx_ < (int)scene_props_->size())
     {
@@ -192,12 +95,8 @@ void LEDViewport3D::DrawSceneProps()
         return;
     }
 
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    /* Free the GPU buffers of models no longer in the scene. */
-    for(std::map<int, ScenePropMeshGpu>::iterator it = scene_prop_mesh_gpu_.begin(); it != scene_prop_mesh_gpu_.end();)
+    /* Drop models no longer in the scene. */
+    for(std::map<int, ScenePropMesh>::iterator it = scene_prop_meshes_.begin(); it != scene_prop_meshes_.end();)
     {
         bool alive = false;
         for(const std::unique_ptr<SceneProp3D>& p : *scene_props_)
@@ -210,11 +109,7 @@ void LEDViewport3D::DrawSceneProps()
         }
         if(!alive)
         {
-            if(it->second.batch)
-            {
-                it->second.batch->Destroy();
-            }
-            it = scene_prop_mesh_gpu_.erase(it);
+            it = scene_prop_meshes_.erase(it);
         }
         else
         {
@@ -249,7 +144,9 @@ void LEDViewport3D::DrawSceneProps()
         const float block_g = 0.12f;
         const float block_b = 0.14f;
         const bool selected = ((int)i == selected_scene_prop_idx_);
-        ViewportMat4 model = ViewportMath::FromTransform3D(prop->GetTransform());
+        const float edge_alpha = selected ? 0.95f : 0.70f;
+        const float edge_width = selected ? 2.5f : 1.0f;
+        const ViewportMat4 model = ViewportMath::FromTransform3D(prop->GetTransform());
 
         if(prop->GetShape() == ScenePropShape::Mesh)
         {
@@ -275,43 +172,29 @@ void LEDViewport3D::DrawSceneProps()
                 alpha = selected ? 0.28f : 0.22f;
             }
 
-            const std::string path = abs.string();
-            const std::vector<float>& tris =
-                CachedScaledMesh(prop->GetId(), path, *mesh, hw, hh, hd, r, g, b);
             std::vector<float> edges;
             const float er = selected ? 0.95f : 0.55f;
             const float eg = selected ? 0.85f : 0.55f;
             const float eb = selected ? 0.25f : 0.58f;
             MeshGeometry::AppendAxisAlignedBoxEdges(edges, -hw, -hh, -hd, hw, hh, hd, er, eg, eb);
 
-            if(prop->GetMeshBodyKind() == ScenePropFaceKind::Glass)
+            /* On the GPU as a 1 x 1 x 1 model: size and place are in the matrix, so it is only sent again
+               for another model or colour. */
+            ScenePropMesh& kept = scene_prop_meshes_[prop->GetId()];
+            const unsigned int color = ((unsigned int)(r * 255.0f) << 16) | ((unsigned int)(g * 255.0f) << 8)
+                                       | (unsigned int)(b * 255.0f);
+            if(!kept.mesh.IsValid() || kept.source != mesh->positions.data() || kept.color != color)
             {
-                glDepthMask(GL_FALSE);
+                std::vector<float> tris;
+                MeshImport::AppendUnitTriangles(*mesh, tris, r, g, b);
+                renderer_.Upload(kept.mesh, Shape::Triangles, tris);
+                kept.source = mesh->positions.data();
+                kept.color = color;
             }
-            if(!tris.empty())
-            {
-                /* Each model keeps its own GPU buffer, filled again only when its shape, size or
-                   colour changes (it used to be re-sent to the GPU on every redraw). */
-                ScenePropMeshGpu& gpu = scene_prop_mesh_gpu_[prop->GetId()];
-                if(!gpu.batch)
-                {
-                    gpu.batch = std::make_unique<MeshBatch>();
-                }
-                const unsigned int version = CachedScaledMeshVersion(prop->GetId());
-                if(!gpu.batch->IsValid() || gpu.version != version)
-                {
-                    gpu.batch->Upload(MeshBatch::Layout::PosColor, tris.data(), tris.size() / 6);
-                    gpu.version = version;
-                }
-                drawUnlitBatch(*gpu.batch, MeshBatch::Primitive::Triangles, 1.0f, alpha, &model);
-            }
-            if(prop->GetMeshBodyKind() == ScenePropFaceKind::Glass)
-            {
-                glDepthMask(GL_TRUE);
-            }
-            scene_prop_edges_batch_.Upload(MeshBatch::Layout::PosColor, edges.data(), edges.size() / 6);
-            drawUnlitBatch(scene_prop_edges_batch_, MeshBatch::Primitive::Lines,
-                           selected ? 2.5f : 1.5f, selected ? 0.95f : 0.70f, &model);
+            const ViewportMat4 sized = ViewportMath::Multiply(model, ViewportMath::Scale(w, h, d));
+            const bool glass = prop->GetMeshBodyKind() == ScenePropFaceKind::Glass;
+            renderer_.Draw(kept.mesh, {glass ? Style::SeeThrough : Style::Solid, alpha, 1.0f, &sized});
+            renderer_.Draw(Shape::Lines, edges, {Style::Solid, edge_alpha, edge_width, &model});
             continue;
         }
 
@@ -358,33 +241,10 @@ void LEDViewport3D::DrawSceneProps()
         const float eb = selected ? 0.25f : 0.58f;
         MeshGeometry::AppendAxisAlignedBoxEdges(edges, -hw, -hh, -hd, hw, hh, hd, er, eg, eb);
 
-        if(!blocker_faces.empty())
-        {
-            scene_prop_faces_batch_.Upload(MeshBatch::Layout::PosColor,
-                                           blocker_faces.data(), blocker_faces.size() / 6);
-            drawUnlitBatch(scene_prop_faces_batch_, MeshBatch::Primitive::Triangles, 1.0f,
-                           selected ? 0.88f : 0.82f, &model);
-        }
-        if(!solid_faces.empty())
-        {
-            scene_prop_faces_batch_.Upload(MeshBatch::Layout::PosColor,
-                                           solid_faces.data(), solid_faces.size() / 6);
-            drawUnlitBatch(scene_prop_faces_batch_, MeshBatch::Primitive::Triangles, 1.0f,
-                           selected ? 0.62f : 0.50f, &model);
-        }
-        if(!glass_faces.empty())
-        {
-            glDepthMask(GL_FALSE);
-            scene_prop_faces_batch_.Upload(MeshBatch::Layout::PosColor,
-                                           glass_faces.data(), glass_faces.size() / 6);
-            drawUnlitBatch(scene_prop_faces_batch_, MeshBatch::Primitive::Triangles, 1.0f,
-                           selected ? 0.28f : 0.22f, &model);
-            glDepthMask(GL_TRUE);
-        }
-
-        scene_prop_edges_batch_.Upload(MeshBatch::Layout::PosColor, edges.data(), edges.size() / 6);
-        drawUnlitBatch(scene_prop_edges_batch_, MeshBatch::Primitive::Lines,
-                       selected ? 2.5f : 1.5f, selected ? 0.95f : 0.70f, &model);
+        renderer_.Draw(Shape::Triangles, blocker_faces, {Style::Solid, selected ? 0.88f : 0.82f, 1.0f, &model});
+        renderer_.Draw(Shape::Triangles, solid_faces, {Style::Solid, selected ? 0.62f : 0.50f, 1.0f, &model});
+        renderer_.Draw(Shape::Triangles, glass_faces, {Style::SeeThrough, selected ? 0.28f : 0.22f, 1.0f, &model});
+        renderer_.Draw(Shape::Lines, edges, {Style::Solid, edge_alpha, edge_width, &model});
     }
 }
 

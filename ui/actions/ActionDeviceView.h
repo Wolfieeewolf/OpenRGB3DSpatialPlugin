@@ -3,7 +3,7 @@
 
 #include "Action.h"
 #include "LEDPosition3D.h"
-#include <QOpenGLWidget>
+#include <QWidget>
 #include <QPoint>
 #include <QRectF>
 #include <QWidget>
@@ -46,7 +46,7 @@ RGBColor ShownColor(const LEDPosition3D& led);
  * as their key grid (with key names), strips and single LEDs as rows of cells. Drawn with
  * QPainter on an OpenGL surface, so it is GPU rasterised.
  */
-class ActionDeviceMatrixView : public QOpenGLWidget
+class ActionDeviceMatrixView : public QWidget
 {
     Q_OBJECT
 
@@ -61,7 +61,7 @@ public:
     int lightCount() const { return light_count_; }
 
 protected:
-    void paintGL() override;
+    void paintEvent(QPaintEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
 

@@ -37,7 +37,7 @@ rewrite() {
 rewrite QtCore
 rewrite QtGui
 rewrite QtOpenGL
-rewrite QtOpenGLWidgets
+rewrite QtShaderTools
 rewrite QtWidgets
 
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then

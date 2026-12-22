@@ -2,7 +2,6 @@
 #pragma once
 
 #include "GpuReadbackRing.h"
-#include "SpatialOverlayHandoff.h"
 
 #include <QImage>
 #include <QString>
@@ -20,8 +19,7 @@ class QOpenGLShaderProgram;
 /**
  * Volume field GPU: GLSL `volumeMain(out, p01)` with optional `u_media`.
  *
- * Production path: ensureProgramReady + evaluateAtPoints (exact sample UVs).
- * ensureReady / sample01 remain for callers that still request a dense bake.
+ * LEDs: ensureReady + evaluateAtPoints (exact sample UVs). Room-grid overlay: readAtlas.
  */
 class SpatialVolumeFieldEngine
 {
@@ -53,32 +51,20 @@ public:
     /** Optional 2D media for volumeMain (sampler2D u_media). Empty clears to 1x1 black. */
     void setMediaTexture(const QImage& image, bool wrap);
     void clearMediaTexture();
-    bool mediaDirty() const;
 
-    /**
-     * Compile program + upload media/params (no atlas bake). Enough for evaluateAtPoints.
-     * Returns false if GL unavailable or compile failed.
-     */
-    bool ensureProgramReady();
-
-    /** Rebuild atlas if dirty (includes CPU readback for sample01). */
+    /** Compile the programs and upload the media. False if there is no GL or the compile failed. */
     bool ensureReady();
 
-    /** Dense atlas FBO + overlay handoff (no CPU readback) for room-grid overlay. */
-    bool ensureAtlasTextureReady();
-    /** Durable handoff texture (share-group); never the transient bake-FBO id alone. */
-    unsigned int atlasTextureId() const;
-    int atlasTextureResolution() const;
     /**
-     * Bake atlas if needed, then copy RGBA8 pixels out of the pool FBO.
-     * out_rgba is width=n, height=n*n, tightly packed. Safe across Stop/idle re-bakes.
+     * Bake the dense atlas for the room-grid overlay and copy out its pixels: RGBA8, width n,
+     * height n*n, tightly packed. With `wait` they are this call's pixels; without, the newest
+     * the GPU has finished (a frame or two old, no stall).
      */
-    bool exportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_n);
+    bool readAtlas(std::vector<unsigned char>& out_rgba, int& out_n, bool wait);
 
     /**
      * True effect: run volumeMain at each XYZ in [0,1]^3 (interleaved xyz, count points).
      * Writes interleaved RGB float [0,1] into out_rgb (count*3).
-     * Uses PBO double-buffer readback when available (avoids GPU→CPU pipeline stalls).
      */
     bool evaluateAtPoints(const float* xyz01, int count, float* out_rgb);
 
@@ -107,42 +93,30 @@ public:
         float palette[8][3] = {};
     };
 
-    /** Trilinear sample of atlas RGB (0..1). Safe if ensureReady failed (returns 0). */
-    QVector3D sample01(float x, float y, float z) const;
-
     bool isAvailable() const { return available_.load(); }
     QString lastError() const;
 
 private:
-    bool initGl();
     void shutdownGl();
+    /** Programs compiled and media uploaded (pool context current). */
+    bool prepareGpu();
     bool compilePrograms(const QString& body);
     bool ensureFinishProgram();
     bool ensureFbo(int n);
     bool ensurePointFbo(int w, int h);
-    bool renderAtlas(bool readback_cpu);
-    void readbackAtlas(int n);
-    void destroyPbos();
-    bool ensurePbos(int n);
-    void destroyPointPbos();
     void destroyMediaTexture();
     bool uploadMediaTexture();
     void destroyPointsTexture();
     bool uploadPointsTexture(const float* xyz01, int count, int w, int h);
-    void unpackPointReadback(const unsigned char* rgba, int w, int h, int count, float* out_rgb);
+    void unpackPointReadback(const unsigned char* rgba, int w, int count, float* out_rgb) const;
 
     QString fragment_body_;
     Params params_{};
     int resolution_ = 32;
 
     mutable std::mutex mutex_;
-    std::vector<float> atlas_rgb_;
-    int atlas_res_ = 0;
-    int atlas_gpu_n_ = 0;
-    float atlas_gpu_time_sec_ = -1e9f;
     bool body_dirty_ = true;
-    bool params_dirty_ = true;
-    bool size_dirty_ = true;
+    std::uint64_t body_revision_ = 0; /* part of the atlas read key: no old shader's pixels */
     bool media_dirty_ = false;
     std::atomic<bool> available_{false};
     QString last_error_;
@@ -160,25 +134,16 @@ private:
     std::unique_ptr<QOpenGLFramebufferObject> finish_fbo_; /* finish chained after point eval */
     std::unique_ptr<QOpenGLFramebufferObject> fbo_;
     std::unique_ptr<QOpenGLFramebufferObject> point_fbo_;
-    SpatialOverlayHandoff overlay_handoff_;
     int fbo_n_ = 0;
     int point_fbo_w_ = 0;
     int point_fbo_h_ = 0;
     unsigned int points_tex_id_ = 0;
     int points_tex_w_ = 0;
     int points_tex_h_ = 0;
-    bool gl_ok_ = false;
 
-    unsigned int pbos_[2] = {0, 0};
-    int pbo_write_idx_ = 0;
-    int pbo_bytes_ = 0;
-    bool pbo_has_pending_ = false;
-    int pbo_pending_n_ = 0;
-
-    /** LED point read-back (separate from the atlas PBOs): never waits on the GPU. */
     GpuReadbackRing point_readback_;
+    GpuReadbackRing atlas_readback_;
     bool deferred_point_readback_ = true;
 
-    std::vector<unsigned char> readback_staging_;
     std::vector<float> points_upload_;
 };

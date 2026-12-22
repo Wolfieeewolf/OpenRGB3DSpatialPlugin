@@ -1304,7 +1304,7 @@ bool Reactive::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
 
     const float zone_diag =
         std::sqrt(grid.width * grid.width + grid.height * grid.height + grid.depth * grid.depth);
-    /* 4 RGBA32F texels per wave — see ViewportShaders reactiveColor(). */
+    /* 4 RGBA32F texels per wave — see reactiveColor() in resources/shaders/viewport/grid_reactive.frag. */
     out.data_f32.clear();
     out.data_f32.reserve((size_t)GpuRoomGridOverlayLayer::kMaxReactiveWaves * 16u);
     int rows = 0;

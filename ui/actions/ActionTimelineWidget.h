@@ -19,6 +19,11 @@
 #include <memory>
 #include <vector>
 
+namespace Action
+{
+class ActionField;
+}
+
 class QMimeData;
 class ZoneManager3D;
 struct ControllerTransform;
@@ -333,10 +338,7 @@ private:
         std::vector<float> xyz;
         int sample_w = 0;
         int rows = 0;
-        bool field = false;
-        bool particle = false;
-        bool ribbon = false;
-        bool builtin = false;
+        Action::ActionField* field = nullptr;
     };
     void enqueueGpuThumb(GpuThumbRequest req) const;
     QImage renderGpuEngineThumb(const GpuThumbRequest& req) const;

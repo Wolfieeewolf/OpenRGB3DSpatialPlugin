@@ -33,7 +33,7 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 ## Requirements
 
 * OpenRGB 1.0 with Qt 6 (Plugin API 5). Earlier versions and Qt 5 builds are not supported.
-* A GPU with OpenGL 4.1 or newer.
+* A GPU with OpenGL 4.1 or newer (the effects use it), and Direct3D 11 on Windows.
 
 ## Installation
 
@@ -60,7 +60,7 @@ Get everything from the [latest release](https://github.com/Wolfieeewolf/OpenRGB
 
 ### Linux notes
 
-* The release `.so` is built for the OpenRGB AppImage. With a distribution package of OpenRGB (Arch, CachyOS, Fedora and others), build the plugin against your system Qt with `scripts/install-linux-user.sh` and do not add the `libQt6*.so.6` files.
+* The release `.so` is built for the OpenRGB AppImage. With a distribution package of OpenRGB (Arch, CachyOS, Fedora and others), build the plugin against your system Qt with `scripts/install-linux-user.sh` and do not add the `libQt6*.so.6` files. Build it again after a Qt update such as 6.8 to 6.9.
 * The Flatpak version of OpenRGB needs a plugin built with its own Qt (`org.kde.Sdk//6.10`); there is no download for that yet.
 * Audio effects need `pactl` and `parec` (the `pulseaudio-utils` package, or `libpulse` on Arch). They work with PulseAudio and PipeWire.
 * Reactive effects read input devices directly, which requires your user to be in the `input` group.

@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionApplier.h"
-#include "ActionBuiltinGpu.h"
+#include "ActionField.h"
 #include "ActionMedia.h"
-#include "ActionParticleField.h"
-#include "ActionRibbonField.h"
 #include "ActionScript.h"
-#include "ActionVolumeField.h"
 #include "ActionApplierDetail.h"
 #include "ActionColorMath.h"
 #include "ZoneManager3D.h"
@@ -302,13 +299,9 @@ void AccumulateClipOverlay(const Clip& clip, int local_ms, const ApplySpatialCon
         return;
     }
     const std::string id = script::FileId(clip);
-    const bool field = script::UsesField(id);
-    const bool particles = script::UsesParticles(id);
-    const bool ribbons = script::UsesRibbons(id);
-    const bool builtin = builtin_gpu::Uses(id);
-    const bool gpu_field = field || particles || ribbons || builtin;
+    ActionField* const field = FieldForEffect(id);
 
-    if(gpu_field && ClipFieldUsesRoomGrid(clip, &ctx))
+    if(field && ClipFieldUsesRoomGrid(clip, &ctx))
     {
         StartOverlayLattice(lat, ctx);
         const int n = (int)lat->points.size();
@@ -328,24 +321,7 @@ void AccumulateClipOverlay(const Clip& clip, int local_ms, const ApplySpatialCon
             xyz[(size_t)k * 3u + 2u] = w;
         }
         std::vector<float> rgb((size_t)n * 3u, 0.0f);
-        bool ok = false;
-        if(field)
-        {
-            ok = volume_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        else if(particles)
-        {
-            ok = particle_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        else if(ribbons)
-        {
-            ok = ribbon_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        else
-        {
-            ok = builtin_gpu::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        if(!ok)
+        if(!field->EvaluateAtPoints(xyz.data(), n, rgb.data()))
         {
             return;
         }
@@ -371,7 +347,7 @@ void AccumulateClipOverlay(const Clip& clip, int local_ms, const ApplySpatialCon
 
     /* Effect scripts (.fx) on the room box: the same GPU batch the LEDs use, fed the
        lattice points as if they were lights. */
-    if(!gpu_field && script::GpuCapable(id) && ctx.has_world_bounds)
+    if(!field && script::GpuCapable(id) && ctx.has_world_bounds)
     {
         StartOverlayLattice(lat, ctx);
         const int n = (int)lat->points.size();
@@ -610,25 +586,13 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                         origin_ctx = &row_ctx;
                     }
                     BindClipOrigin(*top, origin_ctx);
-                    if(script::UsesField(effect_id))
+                    if(ActionField* const field = FieldForEffect(effect_id))
                     {
-                        volume_field::PrepareForClip(*top, local_ms, field_sequence);
-                    }
-                    if(script::UsesParticles(effect_id))
-                    {
-                        particle_field::PrepareForClip(*top, local_ms, field_sequence);
-                    }
-                    if(script::UsesRibbons(effect_id))
-                    {
-                        ribbon_field::PrepareForClip(*top, local_ms, field_sequence);
+                        field->PrepareForClip(*top, local_ms);
                     }
                     if(IsMediaClip(*top))
                     {
                         PrepareMediaForClip(*top, local_ms, field_sequence);
-                    }
-                    if(builtin_gpu::Uses(effect_id))
-                    {
-                        builtin_gpu::PrepareForClip(*top, local_ms, field_sequence);
                     }
                 }
                 if(want_room_box)
@@ -698,7 +662,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                     }
                     painted += applier_detail::PaintTransformTargetSpatial(transform, track, top, local_ms, &touched,
                                                            shared_bounds.valid ? &shared_bounds : nullptr,
-                                                           seq_axes, &field_batch);
+                                                           seq_axes, field_batch);
                 }
                 /* Every device this clip lights, in one GPU evaluation. */
                 if(top)

@@ -6,9 +6,6 @@
 #include <QNativeGestureEvent>
 #include <QTimer>
 #include <QDateTime>
-#include <QSurfaceFormat>
-#include <QOpenGLContext>
-#include <QOpenGLExtraFunctions>
 
 #include <cmath>
 #include <cfloat>
@@ -23,13 +20,12 @@
 #include "LEDViewport3D_Internal.h"
 #include "ControllerLayout3D.h"
 #include "Geometry3DUtils.h"
-#include "viewport/ViewportGLFormat.h"
-#include "SpatialOffscreenGlPool.h"
 #include "VirtualReferencePoint3D.h"
 #include "ScreenCaptureManager.h"
 #include "PluginLog.h"
 #include "viewport/ViewportMath.h"
-#include "viewport/ViewportShaders.h"
+#include "viewport/ViewportLabels.h"
+#include "gpu/GpuSupport.h"
 
 #ifdef near
 #undef near
@@ -38,23 +34,8 @@
 #undef far
 #endif
 
-bool LEDViewport3D::ensureGlCurrent() const
-{
-    if(!isValid())
-    {
-        return false;
-    }
-    QOpenGLContext* ctx = context();
-    if(!ctx || !ctx->isValid())
-    {
-        return false;
-    }
-    const_cast<LEDViewport3D*>(this)->makeCurrent();
-    return true;
-}
-
 LEDViewport3D::LEDViewport3D(QWidget *parent)
-    : QOpenGLWidget(parent)
+    : QRhiWidget(parent)
     , controller_transforms(nullptr)
     , selected_controller_idx(-1)
     , grid_x(10)
@@ -76,10 +57,6 @@ LEDViewport3D::LEDViewport3D(QWidget *parent)
     , room_grid_brightness(1.0f)
     , room_grid_point_size(3.0f)
     , room_grid_step(4)
-    , room_grid_overlay_last_nx(-1)
-    , room_grid_overlay_last_ny(-1)
-    , room_grid_overlay_last_nz(-1)
-    , room_grid_overlay_last_step(-1)
     , room_grid_overlay_use_bounds(false)
     , room_grid_overlay_min_x(0), room_grid_overlay_max_x(0)
     , room_grid_overlay_min_y(0), room_grid_overlay_max_y(0)
@@ -102,13 +79,12 @@ LEDViewport3D::LEDViewport3D(QWidget *parent)
     , cached_floor_grid_max_x(-1.0f)
     , cached_floor_grid_max_z(-1.0f)
 {
-    ViewportGLFormat::ApplyToWidget(this);
-    QSurfaceFormat fmt = format();
-    fmt.setSwapInterval(1);
-    setFormat(fmt);
-    setUpdateBehavior(QOpenGLWidget::NoPartialUpdate);
+    setApi(GpuSupport::WidgetApi());
+    setSampleCount(4);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
+    labels_ = new ViewportLabels(this);
+    AddQtMismatchNote(this);
     /* Keys and mouse are listed on the view's keys card (ViewportOverlay). */
 
     gizmo_mode_feedback_timer_.setSingleShot(true);
@@ -120,24 +96,12 @@ LEDViewport3D::LEDViewport3D(QWidget *parent)
 
 LEDViewport3D::~LEDViewport3D()
 {
-    SpatialOffscreenGlPool::clearHostMakeCurrent(this);
     if(screen_preview_refresh_timer)
     {
         screen_preview_refresh_timer->stop();
         delete screen_preview_refresh_timer;
         screen_preview_refresh_timer = nullptr;
     }
-    if(ensureGlCurrent())
-    {
-        destroyViewportGlResources();
-        for(std::pair<const std::string, DisplayPlaneTexSet>& entry : display_plane_textures)
-        {
-            deleteDisplayPlaneTexSet(entry.second);
-        }
-        doneCurrent();
-    }
-    display_plane_textures.clear();
-    display_plane_tex_upload_state.clear();
 }
 
 bool LEDViewport3D::PlaneWantsScreenPreview(DisplayPlane3D* plane) const
@@ -234,12 +198,6 @@ void LEDViewport3D::SyncScreenPreviewTimer()
                 {
                     return;
                 }
-                makeCurrent();
-                if(isValid())
-                {
-                    UpdateDisplayPlaneTextures();
-                }
-                doneCurrent();
                 if(screen_preview_tick_cb)
                 {
                     screen_preview_tick_cb();
@@ -257,15 +215,6 @@ void LEDViewport3D::SyncScreenPreviewTimer()
         if(screen_preview_refresh_timer)
         {
             screen_preview_refresh_timer->stop();
-    }
-        if(!display_plane_textures.empty())
-        {
-            makeCurrent();
-            if(isValid())
-            {
-                ClearDisplayPlaneTextures();
-            }
-            doneCurrent();
         }
     }
 }
@@ -420,6 +369,7 @@ void LEDViewport3D::SetViewportPaintingEnabled(bool enabled)
         return;
     }
     viewport_paint_enabled_ = enabled;
+    labels_->setVisible(enabled);
     SyncScreenPreviewTimer();
     if(enabled)
     {
@@ -434,6 +384,11 @@ void LEDViewport3D::UpdateColors()
     {
         return;
     }
+    RedrawForEffects();
+}
+
+void LEDViewport3D::RedrawForEffects()
+{
     /* About 30 redraws a second is plenty to watch effects by. Each redraw shares the window
        thread with the effect loop (and waits on a GPU a game keeps busy), so drawing at the
        full effect rate took time away from the LEDs. */
@@ -442,7 +397,7 @@ void LEDViewport3D::UpdateColors()
     if(since >= kColorsRedrawGapMs || since < 0)
     {
         colors_redraw_last_ms_ = now;
-        update();
+        QRhiWidget::update(); /* the labels don't move with the colours */
         return;
     }
     if(colors_redraw_pending_)
@@ -453,7 +408,7 @@ void LEDViewport3D::UpdateColors()
     QTimer::singleShot((int)(kColorsRedrawGapMs - since), this, [this]() {
         colors_redraw_pending_ = false;
         colors_redraw_last_ms_ = QDateTime::currentMSecsSinceEpoch();
-        update();
+        QRhiWidget::update(); /* the labels don't move with the colours */
     });
 }
 
@@ -558,20 +513,6 @@ bool LEDViewport3D::FocusSelectionInView()
     camera_pitch = 30.0f;
     update();
     return true;
-}
-
-void LEDViewport3D::UploadDisplayPlaneCaptureTexturesDuringEffectTick()
-{
-    if(!viewport_paint_enabled_ || !AnyDisplayPlaneWantsScreenPreview())
-    {
-        return;
-    }
-    makeCurrent();
-    if(isValid())
-    {
-        UpdateDisplayPlaneTextures();
-    }
-    doneCurrent();
 }
 
 void LEDViewport3D::SetGridDimensions(int x, int y, int z)
@@ -774,213 +715,32 @@ void LEDViewport3D::NotifyControllerTransformChanged()
     update();
 }
 
-void LEDViewport3D::initializeGL()
+void LEDViewport3D::initialize(QRhiCommandBuffer* /*commands*/)
 {
-    initializeOpenGLFunctions();
-    if(QOpenGLExtraFunctions* xf = context() ? context()->extraFunctions() : nullptr)
+    /* Runs for every new size too. The device is new at the start and when the view moves to another
+       window. */
+    if(GpuSupport::QtMatches() && renderer_.Initialize(rhi(), renderTarget()))
     {
-        xf->initializeOpenGLFunctions();
-    }
-
-    {
-        const QSurfaceFormat req = format();
-        const char* gl_version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-        const char* gl_renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-        const char* gl_vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
-        const char* profile =
-            (req.profile() == QSurfaceFormat::CoreProfile) ? "Core" :
-            (req.profile() == QSurfaceFormat::CompatibilityProfile) ? "Compatibility" : "NoProfile";
-        LOG_INFO("[3DSpatial] Viewport GL requested %d.%d %s; GL_VERSION=\"%s\" GL_RENDERER=\"%s\" GL_VENDOR=\"%s\"",
-                 req.majorVersion(),
-                 req.minorVersion(),
-                 profile,
-                 gl_version ? gl_version : "(null)",
-                 gl_renderer ? gl_renderer : "(null)",
-                 gl_vendor ? gl_vendor : "(null)");
-    }
-
-    SpatialOffscreenGlPool::setHostMakeCurrent(
-        [](void* user) {
-            LEDViewport3D* viewport = static_cast<LEDViewport3D*>(user);
-            if(viewport && viewport->isValid())
-            {
-                viewport->makeCurrent();
-            }
-        },
-        this,
-        context());
-    SpatialOffscreenGlPool::notifyHostContextReady();
-    /* Idle overlay bake before initializeGL soft-fails (Host GL not ready). Retry once share is up. */
-    emit HostGlContextReady();
-
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-
-    /* Context may have been recreated; old VAO/VBO/texture names are invalid. */
-    abandonViewportGlHandles();
-    initViewportShaderPrograms();
-}
-
-void LEDViewport3D::initViewportShaderPrograms()
-{
-    viewport_shader_programs_ok_ = false;
-
-    QString err;
-    auto compile_one = [&](const char* name, bool (*fn)(GlProgram&, QString*), GlProgram& prog) -> bool {
-        err.clear();
-        if(!fn(prog, &err))
-        {
-            LOG_WARNING("[3DSpatial] Viewport shader %s failed: %s",
-                        name,
-                        err.isEmpty() ? "(no log)" : err.toUtf8().constData());
-            return false;
-        }
-        LOG_INFO("[3DSpatial] Viewport shader %s linked (program %u)", name, prog.Id());
-        return true;
-    };
-
-    const bool ok_color = compile_one("unlit_color", &ViewportShaders::CompileUnlitColor, gl_prog_unlit_color_);
-    const bool ok_point = compile_one("unlit_point", &ViewportShaders::CompileUnlitPoint, gl_prog_unlit_point_);
-    const bool ok_tex = compile_one("textured_unlit", &ViewportShaders::CompileTexturedUnlit, gl_prog_textured_unlit_);
-    const bool ok_atlas = compile_one("volume_atlas_point", &ViewportShaders::CompileVolumeAtlasPoint,
-                                      gl_prog_volume_atlas_point_);
-    /* Optional: Real light overlay falls back to the effect field when this fails. */
-    compile_one("real_light_point", &ViewportShaders::CompileRealLightPoint, gl_prog_real_light_point_);
-    viewport_shader_programs_ok_ = ok_color && ok_point && ok_tex && ok_atlas;
-    if(viewport_shader_programs_ok_)
-    {
-        LOG_INFO("[3DSpatial] Viewport GLSL 410 programs ready");
+        overlay_layers_.clear(); /* layers not uploaded yet are plain pixels: kept */
+        emit ViewportPaintingResumed();
     }
 }
 
-void LEDViewport3D::destroyViewportGlResources()
+void LEDViewport3D::releaseResources()
 {
-    releaseOwnedOverlayAtlasTextures();
-    gpu_room_grid_overlay_layers_.clear();
-    pending_overlay_layers_.clear();
-    overlay_layers_dirty_ = false;
-    floor_fill_batch_.Destroy();
-    floor_grid_batch_.Destroy();
-    floor_border_batch_.Destroy();
-    room_sel_lines_batch_.Destroy();
-    room_sel_fill_batch_.Destroy();
-    axes_lines_batch_.Destroy();
-    axes_heads_batch_.Destroy();
-    room_boundary_batch_.Destroy();
-    room_walls_batch_.Destroy();
-    controller_faces_batch_.Destroy();
-    controller_edges_batch_.Destroy();
-    controller_leds_batch_.Destroy();
-    controller_indicator_batch_.Destroy();
-    releaseControllerDrawCache(true);
-    room_grid_overlay_batch_.Destroy();
-    display_plane_batch_.Destroy();
-    scene_prop_faces_batch_.Destroy();
-    scene_prop_edges_batch_.Destroy();
-    for(std::pair<const int, ScenePropMeshGpu>& kv : scene_prop_mesh_gpu_)
-    {
-        if(kv.second.batch)
-        {
-            kv.second.batch->Destroy();
-        }
-    }
-    scene_prop_mesh_gpu_.clear();
-    for(MeshBatch& batch : gizmo_line_batches_)
-    {
-        batch.Destroy();
-    }
-    gizmo_tris_batch_.Destroy();
-    room_boundary_cached_max_x_ = -1.0f;
-    room_boundary_cached_max_y_ = -1.0f;
-    room_boundary_cached_max_z_ = -1.0f;
-    gl_prog_unlit_color_.Destroy();
-    gl_prog_unlit_point_.Destroy();
-    gl_prog_textured_unlit_.Destroy();
-    gl_prog_volume_atlas_point_.Destroy();
-    gl_prog_real_light_point_.Destroy();
-    for(int t = 0; t < kRealLightTexTurns; t++)
-    {
-        if(real_light_tex_[t] != 0)
-        {
-            GLuint id = real_light_tex_[t];
-            glDeleteTextures(1, &id);
-            real_light_tex_[t] = 0;
-        }
-        real_light_tex_rows_[t] = 0;
-    }
-    real_light_uploaded_.clear();
-    viewport_shader_programs_ok_ = false;
-}
-
-void LEDViewport3D::abandonViewportGlHandles()
-{
-    /* Context is going away — drop IDs without glDelete. */
-    overlay_tex_pool_.clear();
-    for(int t = 0; t < kRealLightTexTurns; t++)
-    {
-        real_light_tex_[t] = 0;
-        real_light_tex_rows_[t] = 0;
-    }
-    real_light_uploaded_.clear();
-    gpu_room_grid_overlay_layers_.clear();
-    pending_overlay_layers_.clear();
-    overlay_layers_dirty_ = false;
-    floor_fill_batch_.Abandon();
-    floor_grid_batch_.Abandon();
-    floor_border_batch_.Abandon();
-    room_sel_lines_batch_.Abandon();
-    room_sel_fill_batch_.Abandon();
-    axes_lines_batch_.Abandon();
-    axes_heads_batch_.Abandon();
-    room_boundary_batch_.Abandon();
-    room_walls_batch_.Abandon();
-    controller_faces_batch_.Abandon();
-    controller_edges_batch_.Abandon();
-    controller_leds_batch_.Abandon();
-    controller_indicator_batch_.Abandon();
-    releaseControllerDrawCache(false);
-    room_grid_overlay_batch_.Abandon();
-    display_plane_batch_.Abandon();
-    scene_prop_faces_batch_.Abandon();
-    scene_prop_edges_batch_.Abandon();
-    for(std::pair<const int, ScenePropMeshGpu>& kv : scene_prop_mesh_gpu_)
-    {
-        if(kv.second.batch)
-        {
-            kv.second.batch->Abandon();
-        }
-    }
-    scene_prop_mesh_gpu_.clear();
-    for(MeshBatch& batch : gizmo_line_batches_)
-    {
-        batch.Abandon();
-    }
-    gizmo_tris_batch_.Abandon();
-    room_boundary_cached_max_x_ = -1.0f;
-    room_boundary_cached_max_y_ = -1.0f;
-    room_boundary_cached_max_z_ = -1.0f;
-    display_plane_textures.clear();
-    display_plane_tex_upload_state.clear();
-    gl_prog_unlit_color_.Destroy();
-    gl_prog_unlit_point_.Destroy();
-    gl_prog_textured_unlit_.Destroy();
-    gl_prog_volume_atlas_point_.Destroy();
-    gl_prog_real_light_point_.Destroy();
-    viewport_shader_programs_ok_ = false;
+    renderer_.Release();
 }
 
 void LEDViewport3D::hideEvent(QHideEvent* event)
 {
-    QOpenGLWidget::hideEvent(event);
+    QRhiWidget::hideEvent(event);
     viewport_paint_enabled_ = false;
     SyncScreenPreviewTimer(); /* the 50 ms preview timer kept waking while hidden */
 }
 
 void LEDViewport3D::showEvent(QShowEvent* event)
 {
-    QOpenGLWidget::showEvent(event);
+    QRhiWidget::showEvent(event);
     const bool was_frozen = !viewport_paint_enabled_;
     viewport_paint_enabled_ = true;
     SyncScreenPreviewTimer();
@@ -997,7 +757,8 @@ void LEDViewport3D::update()
     {
         return;
     }
-    QOpenGLWidget::update();
+    refreshLabels();
+    QRhiWidget::update();
 }
 
 int LEDViewport3D::viewportFramebufferWidth(int logical_w) const
@@ -1012,22 +773,16 @@ int LEDViewport3D::viewportFramebufferHeight(int logical_h) const
     return std::max(1, qRound((qreal)std::max(1, logical_h) * dpr));
 }
 
-void LEDViewport3D::resizeGL(int w, int h)
+void LEDViewport3D::resizeEvent(QResizeEvent* event)
 {
-    if(h == 0)
-    {
-        h = 1;
-    }
-    if(w == 0)
-    {
-        w = 1;
-    }
+    QRhiWidget::resizeEvent(event);
+    syncViewSize();
+}
 
-    const int fb_w = viewportFramebufferWidth(w);
-    const int fb_h = viewportFramebufferHeight(h);
-
-    glViewport(0, 0, fb_w, fb_h);
-    gizmo.SetViewportSize(fb_w, fb_h, devicePixelRatioF());
+void LEDViewport3D::syncViewSize()
+{
+    gizmo.SetViewportSize(viewportFramebufferWidth(width()), viewportFramebufferHeight(height()), devicePixelRatioF());
+    refreshLabels();
 }
 
 bool LEDViewport3D::event(QEvent* event)
@@ -1048,16 +803,11 @@ bool LEDViewport3D::event(QEvent* event)
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     if(event->type() == QEvent::DevicePixelRatioChange)
     {
-        if(isValid())
-        {
-            makeCurrent();
-            resizeGL(width(), height());
-            doneCurrent();
-        }
+        syncViewSize();
         update();
     }
 #endif
-    return QOpenGLWidget::event(event);
+    return QRhiWidget::event(event);
 }
 
 GridExtents LEDViewport3D::GetRoomExtents() const

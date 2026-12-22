@@ -4,22 +4,20 @@
 #define SCENEPROPPREVIEWWIDGET_H
 
 #include "SceneProp3D.h"
-#include "viewport/GlProgram.h"
-#include "viewport/MeshBatch.h"
+#include "viewport/ViewportRenderer.h"
 
-#include <QOpenGLFunctions_4_1_Core>
-#include <QOpenGLWidget>
 #include <QPoint>
+#include <QRhiWidget>
 #include <QString>
 #include <vector>
 
-class ScenePropPreviewWidget : public QOpenGLWidget, protected QOpenGLFunctions_4_1_Core
+/** The small turnable picture of an object beside its settings. */
+class ScenePropPreviewWidget : public QRhiWidget
 {
     Q_OBJECT
 
 public:
     explicit ScenePropPreviewWidget(QWidget* parent = nullptr);
-    ~ScenePropPreviewWidget() override;
 
     void setBoxPreview(float width_mm, float height_mm, float depth_mm,
                        unsigned int solid_rgb, unsigned int glass_rgb,
@@ -30,17 +28,15 @@ public:
                         const QString& mesh_absolute_path);
 
 protected:
-    void initializeGL() override;
-    void resizeGL(int w, int h) override;
-    void paintGL() override;
+    void initialize(QRhiCommandBuffer* commands) override;
+    void render(QRhiCommandBuffer* commands) override;
+    void releaseResources() override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    void releaseGlResources();
     void rebuildGeometry();
-    void drawBatch(const MeshBatch& batch, MeshBatch::Primitive primitive, float alpha);
 
     enum class Mode { Empty, Box, Mesh };
 
@@ -59,12 +55,11 @@ private:
     float distance_ = 3.0f;
     QPoint last_mouse_;
 
-    bool gl_ready_ = false;
-    GlProgram unlit_;
-    MeshBatch faces_batch_;
-    MeshBatch edges_batch_;
-    std::vector<float> faces_cpu_;
-    std::vector<float> edges_cpu_;
+    bool geometry_stale_ = true;
+    ViewportMat4 faces_model_;
+    ViewportRenderer       renderer_;
+    ViewportRenderer::Mesh faces_mesh_;
+    ViewportRenderer::Mesh edges_mesh_;
 };
 
 #endif

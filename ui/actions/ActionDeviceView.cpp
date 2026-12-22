@@ -6,7 +6,6 @@
 #include "LEDViewport3D.h"
 #include "VirtualController3D.h"
 #include "ZoneManager3D.h"
-#include "viewport/ViewportGLFormat.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -236,12 +235,11 @@ ActionDeviceMatrixView::ActionDeviceMatrixView(const Action::Target& target,
                                                std::vector<std::unique_ptr<ControllerTransform>>* transforms,
                                                ZoneManager3D* zone_manager,
                                                QWidget* parent)
-    : QOpenGLWidget(parent)
+    : QWidget(parent)
     , target_(target)
     , transforms_(transforms)
     , zone_manager_(zone_manager)
 {
-    ViewportGLFormat::ApplyToWidget(this);
     setMinimumSize(320, 160);
     setMouseTracking(true);
 }
@@ -427,7 +425,7 @@ QRectF ActionDeviceMatrixView::cellRect(const Section& s, const Cell& c, float t
                   cell_px_ - gap);
 }
 
-void ActionDeviceMatrixView::paintGL()
+void ActionDeviceMatrixView::paintEvent(QPaintEvent* /*event*/)
 {
     const RowLights lights = Action::device_view::CollectRowLights(target_, transforms_, zone_manager_);
     light_count_ = (int)lights.count;
@@ -663,7 +661,7 @@ void ActionDeviceMatrixView::leaveEvent(QEvent* event)
     hover_section_ = hover_cell_ = -1;
     QToolTip::hideText();
     update();
-    QOpenGLWidget::leaveEvent(event);
+    QWidget::leaveEvent(event);
 }
 
 /* -------------------------------------------------------------------- 3D -- */
@@ -680,7 +678,6 @@ ActionDevice3DView::ActionDevice3DView(const Action::Target& target,
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     viewport_ = new LEDViewport3D(this);
-    ViewportGLFormat::ApplyToWidget(viewport_);
     viewport_->setFocusPolicy(Qt::StrongFocus);
     viewport_->SetShowRoomGuideLabels(false);
     viewport_->SetShowRoomGridOverlay(false);

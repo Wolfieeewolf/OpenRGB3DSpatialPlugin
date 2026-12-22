@@ -2,7 +2,6 @@
 
 #include "LEDViewport3D.h"
 #include "viewport/ViewportMath.h"
-#include "viewport/ViewportGLFormat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,10 +37,10 @@ ViewportFrame LEDViewport3D::BuildViewportFrame() const
     frame.viewport[3] = fb_h;
 
     const float aspect = (float)fb_w / (float)std::max(1, fb_h);
-    frame.projection = ViewportMath::Perspective(ViewportGLFormat::kDefaultFovyDegrees,
+    frame.projection = ViewportMath::Perspective(ViewportMath::kCameraFovyDegrees,
                                                  aspect,
-                                                 ViewportGLFormat::kDefaultNearPlane,
-                                                 ViewportGLFormat::kDefaultFarPlane);
+                                                 ViewportMath::kCameraNear,
+                                                 ViewportMath::kCameraFar);
 
     const float pitch_rad = camera_pitch * (float)M_PI / 180.0f;
     const float yaw_rad = camera_yaw * (float)M_PI / 180.0f;
@@ -341,7 +340,7 @@ void LEDViewport3D::FrameBox(const Bounds3D& box, const Vector3D& target, float 
     /* Before the first layout the size is meaningless: frame for a square view until then. */
     const bool laid_out = width() >= 50 && height() >= 50;
     const float aspect = laid_out ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
-    const float half_v = ViewportGLFormat::kDefaultFovyDegrees * 0.5f * 3.14159265f / 180.0f;
+    const float half_v = ViewportMath::kCameraFovyDegrees * 0.5f * 3.14159265f / 180.0f;
     const float half_h = std::atan(std::tan(half_v) * aspect);
     SetCamera(radius / std::sin(std::min(half_v, half_h)) * margin, yaw, pitch, target.x, target.y, target.z);
 }

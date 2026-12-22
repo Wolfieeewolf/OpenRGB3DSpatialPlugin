@@ -8,7 +8,6 @@
 #include "PluginUiUtils.h"
 #include "VirtualController3D.h"
 #include "ui_CustomControllerPreviewDialog.h"
-#include "viewport/ViewportGLFormat.h"
 #include <QPushButton>
 #include <QShowEvent>
 #include <QHideEvent>
@@ -63,7 +62,6 @@ CustomControllerPreviewDialog::CustomControllerPreviewDialog(QWidget* parent)
     QVBoxLayout* viewport_layout = new QVBoxLayout(ui->viewportHost);
     viewport_layout->setContentsMargins(0, 0, 0, 0);
     viewport = new LEDViewport3D(ui->viewportHost);
-    ViewportGLFormat::ApplyToWidget(viewport);
     viewport->setFocusPolicy(Qt::StrongFocus);
     viewport->installViewportKeyboardShortcuts(this);
     viewport->SetShowRoomGuideLabels(false);

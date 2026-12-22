@@ -44,37 +44,9 @@ void SpatialVolumeFieldAssist::applyEngineSize(SpatialVolumeFieldEngine& engine)
     }
 }
 
-bool SpatialVolumeFieldAssist::engineNeedsRefresh() const
+bool SpatialVolumeFieldAssist::readAtlas(std::vector<unsigned char>& out_rgba, int& out_n, bool wait)
 {
-    return engine_ && engine_->mediaDirty();
-}
-
-bool SpatialVolumeFieldAssist::prepareProgram(std::uint64_t render_sequence,
-                                              float time_sec,
-                                              const float* params,
-                                              int param_count)
-{
-    return finishPrepare(render_sequence, time_sec, params, param_count, /*atlas=*/false);
-}
-
-bool SpatialVolumeFieldAssist::ensureAtlasTextureReady()
-{
-    return engine_ && engine_->ensureAtlasTextureReady();
-}
-
-unsigned int SpatialVolumeFieldAssist::atlasTextureId() const
-{
-    return engine_ ? engine_->atlasTextureId() : 0;
-}
-
-int SpatialVolumeFieldAssist::atlasTextureResolution() const
-{
-    return engine_ ? engine_->atlasTextureResolution() : 0;
-}
-
-bool SpatialVolumeFieldAssist::exportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_n)
-{
-    return engine_ && engine_->exportAtlasRgba8(out_rgba, out_n);
+    return engine_ && engine_->readAtlas(out_rgba, out_n, wait);
 }
 
 bool SpatialVolumeFieldAssist::evaluateAtPoints(const float* xyz01, int count, float* out_rgb)

@@ -12,7 +12,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Shader Field** | `effects/shader-field/*.fs` | Authors — thin `.fs` |
 | **Patterns** | `effects/patterns/*.kernel` | Authors — strip kernels |
 | **Triggers / Actions** | `triggers/effects/*.action.json` | Action Editor → Save for Triggers |
-| **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on shared **`SpatialOffscreenGlPool`** (OpenGL 4.1; fail closed — no CPU dual, no second context, no gradient fake thumbs). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. Clear-on-idle uses `ClearActionPreview`. |
+| **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on **`SpatialOffscreenGlPool`** (OpenGL 4.1; fail closed — no CPU dual, no gradient fake thumbs). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. Clear-on-idle uses `ClearActionPreview`. |
 | **Reactive** | Player codec (no Effect Library folder) | HID input + waves |
 | **Ambilight** | Player codec (no Effect Library folder) | Screen Mirror capture |
 | **Movie Sync** | Player codec + `movie-sync/effects/`, `movie-sync/streams/` | Script API, VLC sidecars, browser extension (streaming), system media controls |
@@ -39,7 +39,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 3. No parallel CPU formula beside a GPU `volumeMain` / field program for the same look (fail closed if GL is unavailable).
 4. Prefer shared globals (`speed`, `brightness`, `size`, `scale`, ...) over one-off knobs when >=2 effects need the same control.
 5. Reject ports that need `iChannel`, `iMouse`, raymarch, webcam, or per-effect native hooks unless you are writing a programmed addon.
-6. **GPU standard:** viewport, preview, Volume/Audio/Media/Shader Field LED point-eval, room-grid overlay atlas sampling, and strip kernels run **OpenGL 4.1 Core**. Engine wrappers inject `#version 410 core`. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
+6. **GPU standard:** Volume/Audio/Media/Shader Field LED point-eval and strip kernels run **OpenGL 4.1 Core**; the 3D view and its room-grid overlay run on Qt's QRhi. Engine wrappers inject `#version 410 core`. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
 
 7. **Time and sliders:** `u_time` is **Speed-scaled seconds** in every engine (Shadertoy `iTime`; real seconds at Speed 100, frozen at Speed 0). Speed drives motion, Frequency drives hue cycling, **Size** is feature size, **Scale** is occupancy. Full slider and coordinate contract: wiki [Effect Controls](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Effect-Controls) and [Coordinate Spaces](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Coordinate-Spaces).
 8. **Overlay:** every engine draws its own GPU room-grid overlay layer from the same data as its LEDs. No CPU overlay path.
@@ -66,7 +66,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 ## Volume engine
 
-**Runs:** soft 3D fields via `engines/volume-field` (`SpatialVolumeFieldEngine`) hosted by `engines/folder-volume` (FolderVolume) on shared **`SpatialOffscreenGlPool`** (**4.1 Core**; shares with the room viewport — no second context). LEDs use **true** `volumeMain` via `evaluateAtPoints`, with the FolderVolume finish (HSV/surface/rainbow/…) run on the GPU right after it in the same pass pair, then one never-wait read-back (`GpuReadbackRing`: fenced, three buffers, newest finished result). Room-grid overlay samples the dense atlas on the GPU and applies the same finish family in `VolumeAtlasPoint` (no voxel CPU readback / no CPU overlay path). Fail closed if GL is unavailable.
+**Runs:** soft 3D fields via `engines/volume-field` (`SpatialVolumeFieldEngine`) hosted by `engines/folder-volume` (FolderVolume) on **`SpatialOffscreenGlPool`** (**4.1 Core**, its own context, separate from the room viewport). LEDs use **true** `volumeMain` via `evaluateAtPoints`, with the FolderVolume finish (HSV/surface/rainbow/…) run on the GPU right after it in the same pass pair, then one never-wait read-back (`GpuReadbackRing`: fenced, three buffers, newest finished result). The room-grid overlay gets the dense atlas as pixels (`readAtlas`, read back without waiting while an effect runs); the viewport uploads it and applies the same finish family in `resources/shaders/viewport/grid_volume.frag`. Fail closed if GL is unavailable.
 
 **Colors:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich; Flat/Basic stay first-class. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
@@ -96,7 +96,7 @@ Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local 
 
 ## Shader Field engine
 
-**Runs:** 2D `spatialMain` via `SpatialShaderEngine`. LED colours use **true GPU UV point-eval** (`BakeTrueGpuVolumeSamples` → `sampleAtUvs` with a never-wait `GpuReadbackRing` read-back) — same idea as Volume `evaluateAtPoints`; projection (floor/walls/sphere/…) stays on CPU. Overlay borrows a durable upright `SpatialOverlayHandoff` of the atlas (default 1024×576); fail closed when the GL pool is warm (CPU `exportAtlasRgba8` only if the pool is cold). Bodies load through `SpatialShaderCatalog::LoadShaderBodyFromPath` (same `#` / `key: value` header strip as Volume `.fs`).  
+**Runs:** 2D `spatialMain` via `SpatialShaderEngine`. LED colours use **true GPU UV point-eval** (`BakeTrueGpuVolumeSamples` → `sampleAtUvs` with a never-wait `GpuReadbackRing` read-back) — same idea as Volume `evaluateAtPoints`; projection (floor/walls/sphere/…) stays on CPU. The overlay gets the whole frame as pixels, top row first (`readFrame`, default 1024×576). Bodies load through `SpatialShaderCatalog::LoadShaderBodyFromPath` (same `#` / `key: value` header strip as Volume `.fs`).  
 **Library category:** Shader Field (`effects/shader-field/`).
 
 **Spatial Anchor:** same origin-local path as Volume (`SampleVolumeLocalUv01` + `FillOverlayVolumeFrame`). Stack Spatial Anchor and Position offset apply every LED frame. Scale 100% behaviour matches Volume (hub recentres UV; occupancy still fills the room).
@@ -146,7 +146,7 @@ Library category **Ambilight**. No Effect Library content folder.
 
 **GPU vs CPU:** DXGI capture + quality downscale are GPU (D3D11); LED mapping (plane UV, zones, reach/falloff, wave, grade) stays CPU — same pattern as Action Media frame sampling, not FolderVolume `volumeMain`. Default capture quality is **1080p** so DXGI GPU-scales before CPU readback; **Native** is opt-in for full-res.
 
-**Overlay:** stacked plane atlas via `SpatialOverlayHandoff` (GPU NEAREST scale into durable handoff; viewport borrows). Up to 4 planes, preview denseness up to 640×360. Temporal wave and smoothing are LED-only.
+**Overlay:** stacked plane atlas, scaled to the nearest pixel on the CPU and uploaded by the viewport. Up to 4 planes, preview denseness up to 640×360. Temporal wave and smoothing are LED-only.
 
 **Reach / wave origin:** always each **display plane’s centre**. Screen Mirror does **not** use the stack Spatial Anchor (explicit LED-frame exception alongside Reactive). That control is for Volume / Audio / Media / Shader Field / Movie Sync / Minecraft (and for `sample: room` occupancy).
 
@@ -188,9 +188,9 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 | Action `.fx` scripts (blink, wipe, chase…) | Yes — translated to GLSL at load (`ActionScriptGpu`) | One draw per clip, all LEDs; per-LED inputs (axis, world sample, `sample_axis`) built on the CPU as before. CPU interpreter only if GL is down or a shader fails to compile; editor timeline thumbnails stay CPU |
 | Action Media LEDs | Yes — `EvaluateMediaAtUvsGpu` | NEAREST + alpha; column-max for 1D; fail closed (no CPU dual) |
 | Patterns strip bake | Yes bake, CPU sample | 512×1 — negligible |
-| Room-grid Volume/Shader/Action overlay | Borrow `SpatialOverlayHandoff` | Volume zero-copy shared; Shader upright copy; fail closed when pool warm |
-| Ambilight overlay atlas | GPU composite handoff | NEAREST scale + stack; fail closed when pool warm; CPU pack only if pool cold |
-| Patterns overlay W×2 atlas | Pool `publishFromRgba32f` handoff | Fail closed when pool warm; LEDs still CPU `sample01` (512) |
+| Room-grid Volume/Shader overlay | Yes — drawn in the pool, read back with `GpuReadbackRing` | At most a frame or two old while running; a still preview waits for its own picture |
+| Ambilight overlay atlas | CPU pack, viewport upload | Nearest pixel scale + stack |
+| Patterns overlay W×2 atlas | CPU pack, viewport upload | From the strip bake; LEDs still CPU `sample01` (512) |
 | Ambilight capture | DXGI GPU | LED map intentionally CPU |
 | Reactive waves | CPU (cheap) | Overlay wave tex GPU |
 

@@ -503,7 +503,7 @@ RGBColor RenderColor(const GameTelemetryBridge::TelemetrySnapshot& t,
     return out;
 }
 
-/* KindMinecraft slot map (keep in sync with ViewportShaders minecraftColor):
+/* KindMinecraft slot map (keep in sync with layerColor in resources/shaders/viewport/grid_minecraft.frag):
  *  0  flags (1 strip usable, 2 invert, 4 directional damage), strip axis 1..3, health mode
  *  1  health colour (uniform / strip fallback)   2 health bar colour   3 health fill (end, slots)
  *  4..6  hunger / air / durability colour        7..9  (mix, per_strip, active)

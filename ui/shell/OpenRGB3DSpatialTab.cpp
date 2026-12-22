@@ -14,11 +14,7 @@
 #include "TriggersPanel.h"
 #include "Action.h"
 #include "ActionApplier.h"
-#include "ActionBuiltinGpu.h"
 #include "ActionScript.h"
-#include "ActionParticleField.h"
-#include "ActionRibbonField.h"
-#include "ActionVolumeField.h"
 #include "EffectStackPanel.h"
 #include "GridSettingsPanel.h"
 #include "ObjectCreatorTabPanel.h"
@@ -631,9 +627,7 @@ void OpenRGB3DSpatialTab::InitLedViewport()
     connect(viewport, &LEDViewport3D::ScenePropPositionChanged, this, &OpenRGB3DSpatialTab::scenePropPositionSignal);
     connect(viewport, &LEDViewport3D::ScenePropRotationChanged, this, &OpenRGB3DSpatialTab::scenePropRotationSignal);
     connect(viewport, &LEDViewport3D::EffectVolumeChanged, this, &OpenRGB3DSpatialTab::viewportEffectVolumeChanged);
-    /* Queued: initializeGL/unfreeze must finish before we touch the shared volume pool. */
-    connect(viewport, &LEDViewport3D::HostGlContextReady, this, &OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview,
-            Qt::QueuedConnection);
+    /* Queued: the view must finish starting or unfreezing before the overlay is baked again. */
     connect(viewport, &LEDViewport3D::ViewportPaintingResumed, this, &OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview,
             Qt::QueuedConnection);
 

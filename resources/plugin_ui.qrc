@@ -4,5 +4,21 @@
         <file alias="images/OpenRGB3DSpatialPlugin.png">../images/OpenRGB3DSpatialPlugin.png</file>
         <file alias="game_wrappers/gw_session_catalog.txt">game_wrappers/gw_session_catalog.txt</file>
         <file alias="game_wrappers/cg_cue_maps/chernobylite.json">game_wrappers/cg_cue_maps/chernobylite.json</file>
+        <file>shaders/viewport/dot.vert</file>
+        <file>shaders/viewport/fill.vert</file>
+        <file>shaders/viewport/flat.frag</file>
+        <file>shaders/viewport/flat.vert</file>
+        <file>shaders/viewport/glow.frag</file>
+        <file>shaders/viewport/grid_dot.vert</file>
+        <file>shaders/viewport/grid_frame.frag</file>
+        <file>shaders/viewport/grid_layer.glsl</file>
+        <file>shaders/viewport/grid_light.frag</file>
+        <file>shaders/viewport/grid_minecraft.frag</file>
+        <file>shaders/viewport/grid_reactive.frag</file>
+        <file>shaders/viewport/grid_screen_mirror.frag</file>
+        <file>shaders/viewport/grid_volume.frag</file>
+        <file>shaders/viewport/line.vert</file>
+        <file>shaders/viewport/picture.frag</file>
+        <file>shaders/viewport/picture.vert</file>
     </qresource>
 </RCC>

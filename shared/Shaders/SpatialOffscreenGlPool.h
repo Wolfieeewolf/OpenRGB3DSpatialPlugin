@@ -8,32 +8,29 @@ class QOpenGLContext;
 class QSurface;
 
 /**
- * One shared offscreen GL context for all volume/strip/shader-field assists.
- * Creating a context per effect destabilizes Windows drivers when combined
- * with the main viewport context.
- *
- * Format matches the room viewport: OpenGL 4.1 Core (no MSAA). The pool
- * context shares with the host QOpenGLWidget context. After each Session,
- * restore the host via QOpenGLWidget::makeCurrent (never raw makeCurrent on
- * the widget context).
+ * One offscreen GL context (OpenGL 4.1 Core) for all volume/strip/shader-field work.
+ * Creating a context per effect destabilizes Windows drivers. It shares nothing with the
+ * 3D view: overlay pictures cross as plain pixels, so effects run whether or not the view
+ * has ever been shown. Window thread only.
  */
 class SpatialOffscreenGlPool
 {
 public:
-    using HostMakeCurrentFn = void (*)(void* user);
+    /** RAII: GPU work is possible while one exists (the plugin tab owns it). The context is made
+     *  on first use and destroyed with this; later Sessions fail instead of reviving it. */
+    class Lifetime
+    {
+    public:
+        Lifetime();
+        ~Lifetime();
+        Lifetime(const Lifetime&) = delete;
+        Lifetime& operator=(const Lifetime&) = delete;
+    };
 
-    /** Call from LEDViewport3D::initializeGL once the host GL stack is live. */
-    static void notifyHostContextReady();
-
-    /** Register QOpenGLWidget::makeCurrent + host context for shareContext. */
-    static void setHostMakeCurrent(HostMakeCurrentFn fn, void* user, QOpenGLContext* host_context);
-    static void clearHostMakeCurrent(void* user);
-
-    static bool hostContextReady();
-
+    /** The pool's context; null until the first Session or warmUp. */
     static QOpenGLContext* sharedContext();
 
-    /** Create the shared 4.1 Core context if needed (does not leave it current). */
+    /** Create the context if needed (does not leave it current). */
     static bool warmUp(QString* error = nullptr);
 
     /** RAII: serializes makeCurrent/doneCurrent for all field-engine GL work.
@@ -54,11 +51,10 @@ public:
         bool held_by_frame_ = false; /* the FrameScope restores the previous context */
         QOpenGLContext* previous_context_ = nullptr;
         QSurface* previous_surface_ = nullptr;
-        bool previous_was_host_ = false;
     };
 
     /** RAII around one effect / Action frame (window thread). Switching GL contexts per GPU
-     *  job (several per effect per frame, each with a doneCurrent flush and a host restore)
+     *  job (several per effect per frame, each with a doneCurrent flush and a restore)
      *  cost more than many of the jobs: now it happens at most once in and once out per frame,
      *  and not at all when the frame does no GPU work. */
     class FrameScope

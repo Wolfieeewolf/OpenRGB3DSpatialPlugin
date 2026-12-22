@@ -10,14 +10,14 @@
 #include <vector>
 
 using MeshGeometry::PushPosColor;
-using MeshGeometry::PushTri;
-using MeshGeometry::AppendAxisAlignedBoxFaces;
 using MeshGeometry::AppendAxisAlignedBoxEdges;
 using MeshGeometry::AppendFlatQuadXY;
 using MeshGeometry::AppendFlatQuadBorderXY;
 using MeshGeometry::AppendCircleLineLoopXY;
 using MeshGeometry::AppendCircleLineLoopXZ;
 using MeshGeometry::AppendUVSphere;
+using Shape = ViewportRenderer::Shape;
+using Style = ViewportRenderer::Style;
 
 static ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
 {
@@ -34,11 +34,6 @@ void LEDViewport3D::DrawLightBlockerLayers()
     {
         return;
     }
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
-
     constexpr float kCellFillR = 0.22f;
     constexpr float kCellFillG = 0.14f;
     constexpr float kCellFillB = 0.29f;
@@ -73,7 +68,7 @@ void LEDViewport3D::DrawLightBlockerLayers()
         const bool is_primary = ((int)i == selected_controller_idx);
         const bool is_selected = IsControllerSelected((int)i);
         const float cell_alpha = is_primary ? 0.50f : (is_selected ? 0.44f : kCellFillA);
-        const float border_width = is_primary ? 2.5f : (is_selected ? 2.0f : 1.5f);
+        const float border_width = is_primary ? 2.5f : (is_selected ? 2.0f : 1.0f);
 
         const ViewportMat4 model = ViewportMath::Multiply(
             ViewportMath::FromTransform3D(ctrl->transform),
@@ -99,20 +94,9 @@ void LEDViewport3D::DrawLightBlockerLayers()
             AppendFlatQuadBorderXY(borders, x0, y0, x1, y1, z_plane, kBorderR, kBorderG, kBorderB);
         }
 
-        if(!fills.empty())
-        {
-            controller_faces_batch_.Upload(MeshBatch::Layout::PosColor, fills.data(), fills.size() / 6);
-            drawUnlitBatch(controller_faces_batch_, MeshBatch::Primitive::Triangles, 1.0f, cell_alpha, &model);
-        }
-        if(!borders.empty())
-        {
-            controller_edges_batch_.Upload(MeshBatch::Layout::PosColor, borders.data(), borders.size() / 6);
-            drawUnlitBatch(controller_edges_batch_, MeshBatch::Primitive::Lines, border_width, kBorderA, &model);
-        }
+        renderer_.Draw(Shape::Triangles, fills, {Style::SeeThrough, cell_alpha, 1.0f, &model});
+        renderer_.Draw(Shape::Lines, borders, {Style::SeeThrough, kBorderA, border_width, &model});
     }
-
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
 }
 
 void LEDViewport3D::DrawUserFigure()
@@ -154,25 +138,20 @@ void LEDViewport3D::DrawUserFigure()
             PushPosColor(lines, 0.25f * std::cos(a0), -0.05f + 0.25f * std::sin(a0), 0.0f, r, g, b);
             PushPosColor(lines, 0.25f * std::cos(a1), -0.05f + 0.25f * std::sin(a1), 0.0f, r, g, b);
         }
-        controller_edges_batch_.Upload(MeshBatch::Layout::PosColor, lines.data(), lines.size() / 6);
-        drawUnlitBatch(controller_edges_batch_, MeshBatch::Primitive::Lines, 2.0f, 1.0f, &model);
+        renderer_.Draw(Shape::Lines, lines, {Style::Solid, 1.0f, 1.0f, &model});
 
-        const float eyes[] = {
+        const std::vector<float> eyes = {
             -0.15f, 0.1f, 0.0f, r, g, b,
             0.15f, 0.1f, 0.0f, r, g, b,
         };
-        controller_leds_batch_.Upload(MeshBatch::Layout::PosColor, eyes, 2);
-        drawUnlitPoints(controller_leds_batch_, 6.0f, 1.0f, model);
+        renderer_.Draw(Shape::Dots, eyes, {Style::Solid, 1.0f, 6.0f, &model});
 
         if(is_selected)
         {
-            glDisable(GL_DEPTH_TEST);
             const float box_size = head_radius * 1.5f;
             std::vector<float> sel;
             AppendAxisAlignedBoxEdges(sel, -box_size, -box_size, -box_size, box_size, box_size, box_size, 1.0f, 1.0f, 0.0f);
-            controller_edges_batch_.Upload(MeshBatch::Layout::PosColor, sel.data(), sel.size() / 6);
-            drawUnlitBatch(controller_edges_batch_, MeshBatch::Primitive::Lines, 3.0f, 1.0f, &model);
-            glEnable(GL_DEPTH_TEST);
+            renderer_.Draw(Shape::Lines, sel, {Style::OnTop, 1.0f, 3.0f, &model});
         }
 
         break;
@@ -210,8 +189,7 @@ void LEDViewport3D::DrawReferencePoints()
 
         std::vector<float> sphere;
         AppendUVSphere(sphere, sphere_radius, segments, rings, r, g, b);
-        controller_faces_batch_.Upload(MeshBatch::Layout::PosColor, sphere.data(), sphere.size() / 6);
-        drawUnlitBatch(controller_faces_batch_, MeshBatch::Primitive::Triangles, 1.0f, 1.0f, &model);
+        renderer_.Draw(Shape::Triangles, sphere, {Style::Solid, 1.0f, 1.0f, &model});
 
         std::vector<float> ring;
         if(is_selected)
@@ -222,18 +200,14 @@ void LEDViewport3D::DrawReferencePoints()
         {
             AppendCircleLineLoopXZ(ring, sphere_radius, segments, r * 0.5f, g * 0.5f, b * 0.5f);
         }
-        controller_edges_batch_.Upload(MeshBatch::Layout::PosColor, ring.data(), ring.size() / 6);
-        drawUnlitBatch(controller_edges_batch_, MeshBatch::Primitive::Lines, is_selected ? 4.0f : 2.0f, 1.0f, &model);
+        renderer_.Draw(Shape::Lines, ring, {Style::Solid, 1.0f, is_selected ? 4.0f : 1.0f, &model});
 
         if(is_selected)
         {
-            glDisable(GL_DEPTH_TEST);
             const float box_size = sphere_radius * 1.5f;
             std::vector<float> sel;
             AppendAxisAlignedBoxEdges(sel, -box_size, -box_size, -box_size, box_size, box_size, box_size, 1.0f, 1.0f, 0.0f);
-            controller_edges_batch_.Upload(MeshBatch::Layout::PosColor, sel.data(), sel.size() / 6);
-            drawUnlitBatch(controller_edges_batch_, MeshBatch::Primitive::Lines, 3.0f, 1.0f, &model);
-            glEnable(GL_DEPTH_TEST);
+            renderer_.Draw(Shape::Lines, sel, {Style::OnTop, 1.0f, 3.0f, &model});
         }
     }
 }

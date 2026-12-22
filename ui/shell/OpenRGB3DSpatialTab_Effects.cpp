@@ -1654,8 +1654,7 @@ void OpenRGB3DSpatialTab::stopEffectClicked()
         effect_timer->stop();
     }
     UpdateStartStopAllButtons();
-    /* Black LEDs, then re-publish overlay handoffs for the viewport to borrow.
-       Do not skip the overlay bake — Stop used to leave dead pool FBO tex ids. */
+    /* Black LEDs, then one still overlay picture. */
     if(was_running)
     {
         RenderEffectStack();

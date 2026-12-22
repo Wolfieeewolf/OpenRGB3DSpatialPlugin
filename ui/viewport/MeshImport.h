@@ -25,6 +25,8 @@ bool IsBlockedExtension(const std::string& path_or_ext);
 bool LoadTriangleMesh(const std::string& path, TriangleMesh* out, std::string* error_out = nullptr);
 void AabbExtents(const TriangleMesh& mesh, float* out_sx, float* out_sy, float* out_sz);
 void AabbCenter(const TriangleMesh& mesh, float* out_cx, float* out_cy, float* out_cz);
+/** The whole model, centred and stretched to 1 x 1 x 1: x y z r g b for each vertex (ViewportRenderer). */
+void AppendUnitTriangles(const TriangleMesh& mesh, std::vector<float>& out, float r, float g, float b);
 }
 
 #endif

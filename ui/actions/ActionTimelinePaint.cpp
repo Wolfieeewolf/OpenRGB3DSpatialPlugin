@@ -3,13 +3,9 @@
 #include "ActionTimelineWidget.h"
 #include "ActionCatalog.h"
 #include "ActionApplier.h"
-#include "ActionBuiltinGpu.h"
+#include "ActionField.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
-#include "ActionParticleField.h"
-#include "ActionRibbonField.h"
-#include "ActionVolumeField.h"
-#include "SpatialOffscreenGlPool.h"
 #include "ZoneManager3D.h"
 #include "PluginTheme.h"
 
@@ -175,7 +171,6 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
 
     const int dur = std::max(1, req.clip.end_ms - req.clip.start_ms);
     const int time_keys = std::max(4, std::min(req.sample_w, 8));
-    static std::uint64_t s_timeline_gpu_seq = 0;
     std::vector<float> rgb((size_t)n * 3u, 0.0f);
     std::vector<float> xyz = req.xyz;
 
@@ -184,53 +179,13 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
         const float t = (time_keys <= 1) ? 0.0f : (float)k / (float)(time_keys - 1);
         const int ms = req.clip.start_ms + (int)std::lround(t * (float)dur);
         const int sample_ms = std::min(std::max(ms, req.clip.start_ms), req.clip.end_ms - 1);
-        const std::uint64_t seq = ++s_timeline_gpu_seq;
         if(has_motion)
         {
             Action::ApplyClipMotion(&moving, sample_ms);
             Action::BindClipOrigin(moving, room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
         }
         const Action::Clip& at = has_motion ? moving : req.clip;
-        bool prepared = false;
-        if(req.field)
-        {
-            prepared = Action::volume_field::PrepareForClip(at, sample_ms, seq);
-        }
-        else if(req.particle)
-        {
-            prepared = Action::particle_field::PrepareForClip(at, sample_ms, seq);
-        }
-        else if(req.ribbon)
-        {
-            prepared = Action::ribbon_field::PrepareForClip(at, sample_ms, seq);
-        }
-        else if(req.builtin)
-        {
-            prepared = Action::builtin_gpu::PrepareForClip(at, sample_ms, seq);
-        }
-        if(!prepared)
-        {
-            break;
-        }
-
-        bool ok = false;
-        if(req.field)
-        {
-            ok = Action::volume_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        else if(req.particle)
-        {
-            ok = Action::particle_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        else if(req.ribbon)
-        {
-            ok = Action::ribbon_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        else if(req.builtin)
-        {
-            ok = Action::builtin_gpu::EvaluateAtPoints(xyz.data(), n, rgb.data());
-        }
-        if(!ok)
+        if(!req.field->PrepareForClip(at, sample_ms) || !req.field->EvaluateAtPoints(xyz.data(), n, rgb.data()))
         {
             break;
         }
@@ -268,14 +223,6 @@ void ActionTimelineWidget::pumpGpuThumbQueue()
     gpu_thumb_pump_scheduled_ = false;
     if(gpu_thumb_queue_.isEmpty())
     {
-        return;
-    }
-
-    // Host GL not live yet (editor opened before viewport init) — retry shortly.
-    if(!SpatialOffscreenGlPool::hostContextReady())
-    {
-        gpu_thumb_pump_scheduled_ = true;
-        QTimer::singleShot(32, this, &ActionTimelineWidget::pumpGpuThumbQueue);
         return;
     }
 
@@ -351,18 +298,13 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
     const std::string effect_id = Action::ClipFileId(sample);
     const bool world_eval = Action::ActionScriptUsesWorld(effect_id)
         || Action::IsMediaClip(sample);
-    const bool field_eval = Action::script::UsesField(effect_id);
-    const bool particle_eval = Action::script::UsesParticles(effect_id);
-    const bool ribbon_eval = Action::script::UsesRibbons(effect_id);
+    Action::ActionField* const field = Action::FieldForEffect(effect_id);
     const bool media_eval = Action::IsMediaClip(sample);
-    const bool builtin_eval = Action::builtin_gpu::Uses(effect_id)
-        && Action::script::FieldShader(effect_id).empty();
-    const bool gpu_engine = field_eval || particle_eval || ribbon_eval || builtin_eval;
 
     // GPU engines — best path under the single shared offscreen GL pool:
     // batched EvaluateAtPoints, low-res, cached, deferred off paintEvent.
     // Fail closed to black (no gradient / CPU fake).
-    if(gpu_engine)
+    if(field)
     {
         constexpr int kGpuMaxW = 32;
         constexpr int kGpuMaxRows = 8;
@@ -436,10 +378,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
         req.xyz = std::move(xyz);
         req.sample_w = sample_w;
         req.rows = n;
-        req.field = field_eval;
-        req.particle = particle_eval;
-        req.ribbon = ribbon_eval;
-        req.builtin = builtin_eval;
+        req.field = field;
         enqueueGpuThumb(std::move(req));
 
         p.fillRect(br, QColor(0, 0, 0));

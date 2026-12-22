@@ -4,7 +4,7 @@
 #include <QString>
 
 /**
- * Shared display-finish GLSL matching ViewportShaders::applyFinish (overlay).
+ * Shared display-finish GLSL matching applyFinish in resources/shaders/viewport/grid_volume.frag (overlay).
  * Used by SpatialVolumeFieldEngine to bake finished RGB into LED point samples.
  *
  * u_material_rich: 0 = Flat/Basic (legacy colour × intensity / classic HSV rainbow)

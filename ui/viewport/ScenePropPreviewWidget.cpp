@@ -3,12 +3,12 @@
 #include "ScenePropPreviewWidget.h"
 
 #include "GridSpaceUtils.h"
+#include "gpu/GpuSupport.h"
 #include "viewport/MeshGeometry.h"
 #include "viewport/MeshImport.h"
 #include "viewport/ScenePropMeshCache.h"
-#include "viewport/ViewportGLFormat.h"
+#include "viewport/ViewportLabels.h"
 #include "viewport/ViewportMath.h"
-#include "viewport/ViewportShaders.h"
 
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -24,44 +24,17 @@ static void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
 }
 
 ScenePropPreviewWidget::ScenePropPreviewWidget(QWidget* parent)
-    : QOpenGLWidget(parent)
+    : QRhiWidget(parent)
 {
-    ViewportGLFormat::ApplyToWidget(this);
+    setApi(GpuSupport::WidgetApi());
+    setSampleCount(4);
     setFixedSize(220, 180);
     setFocusPolicy(Qt::StrongFocus);
+    AddQtMismatchNote(this);
     for(int i = 0; i < SceneProp3D::kFaceCount; ++i)
     {
         faces_[i] = ScenePropFaceKind::Solid;
     }
-}
-
-ScenePropPreviewWidget::~ScenePropPreviewWidget()
-{
-    releaseGlResources();
-}
-
-void ScenePropPreviewWidget::releaseGlResources()
-{
-    if(!gl_ready_)
-    {
-        faces_batch_.Abandon();
-        edges_batch_.Abandon();
-        return;
-    }
-    if(context() && context()->isValid())
-    {
-        makeCurrent();
-        faces_batch_.Destroy();
-        edges_batch_.Destroy();
-        unlit_.Destroy();
-        doneCurrent();
-    }
-    else
-    {
-        faces_batch_.Abandon();
-        edges_batch_.Abandon();
-    }
-    gl_ready_ = false;
 }
 
 void ScenePropPreviewWidget::setBoxPreview(float width_mm, float height_mm, float depth_mm,
@@ -79,12 +52,7 @@ void ScenePropPreviewWidget::setBoxPreview(float width_mm, float height_mm, floa
         faces_[i] = faces ? faces[i] : ScenePropFaceKind::Solid;
     }
     mesh_path_.clear();
-    if(gl_ready_)
-    {
-        makeCurrent();
-        rebuildGeometry();
-        doneCurrent();
-    }
+    geometry_stale_ = true;
     update();
 }
 
@@ -101,39 +69,28 @@ void ScenePropPreviewWidget::setMeshPreview(float width_mm, float height_mm, flo
     glass_rgb_ = glass_rgb & 0x00FFFFFFu;
     mesh_body_ = body_kind;
     mesh_path_ = mesh_absolute_path;
-    if(gl_ready_)
-    {
-        makeCurrent();
-        rebuildGeometry();
-        doneCurrent();
-    }
+    geometry_stale_ = true;
     update();
 }
 
-void ScenePropPreviewWidget::initializeGL()
+void ScenePropPreviewWidget::initialize(QRhiCommandBuffer* /*commands*/)
 {
-    initializeOpenGLFunctions();
-    gl_ready_ = ViewportShaders::CompileUnlitColor(unlit_, nullptr);
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glClearColor(0.12f, 0.13f, 0.15f, 1.0f);
-    rebuildGeometry();
+    if(GpuSupport::QtMatches() && renderer_.Initialize(rhi(), renderTarget()))
+    {
+        geometry_stale_ = true;
+    }
 }
 
-void ScenePropPreviewWidget::resizeGL(int, int)
+void ScenePropPreviewWidget::releaseResources()
 {
+    renderer_.Release();
 }
 
 void ScenePropPreviewWidget::rebuildGeometry()
 {
-    if(!gl_ready_)
-    {
-        return;
-    }
-
-    faces_cpu_.clear();
-    edges_cpu_.clear();
+    std::vector<float> faces;
+    std::vector<float> edges;
+    faces_model_ = ViewportMath::Identity();
 
     const float scale = DEFAULT_GRID_SCALE_MM;
     const float w = MMToGridUnits(width_mm_, scale);
@@ -165,7 +122,7 @@ void ScenePropPreviewWidget::rebuildGeometry()
             {
                 r = br; g = bg; b = bb;
             }
-            MeshGeometry::PushQuadAsTris(faces_cpu_,
+            MeshGeometry::PushQuadAsTris(faces,
                                          corners[0].x, corners[0].y, corners[0].z,
                                          corners[1].x, corners[1].y, corners[1].z,
                                          corners[2].x, corners[2].y, corners[2].z,
@@ -188,62 +145,21 @@ void ScenePropPreviewWidget::rebuildGeometry()
             {
                 r = br; g = bg; b = bb;
             }
-            float sx = 0.0f, sy = 0.0f, sz = 0.0f;
-            float cx = 0.0f, cy = 0.0f, cz = 0.0f;
-            MeshImport::AabbExtents(*mesh, &sx, &sy, &sz);
-            MeshImport::AabbCenter(*mesh, &cx, &cy, &cz);
-            const float scale_x = (2.0f * hw) / std::max(sx, 1e-6f);
-            const float scale_y = (2.0f * hh) / std::max(sy, 1e-6f);
-            const float scale_z = (2.0f * hd) / std::max(sz, 1e-6f);
-
-            constexpr size_t kMaxPreviewTris = 80000;
-            const size_t tri_count = mesh->triangleCount();
-            const size_t step = (tri_count > kMaxPreviewTris)
-                                    ? std::max<size_t>(1, tri_count / kMaxPreviewTris)
-                                    : 1;
-            for(size_t t = 0; t < tri_count; t += step)
-            {
-                const size_t i = t * 9;
-                if(i + 8 >= mesh->positions.size())
-                {
-                    break;
-                }
-                for(size_t v = 0; v < 3; ++v)
-                {
-                    const size_t vi = i + v * 3;
-                    const float x = (mesh->positions[vi] - cx) * scale_x;
-                    const float y = (mesh->positions[vi + 1] - cy) * scale_y;
-                    const float z = (mesh->positions[vi + 2] - cz) * scale_z;
-                    MeshGeometry::PushPosColor(faces_cpu_, x, y, z, r, g, b);
-                }
-            }
+            MeshImport::AppendUnitTriangles(*mesh, faces, r, g, b);
+            faces_model_ = ViewportMath::Scale(w, h, d);
         }
     }
 
-    MeshGeometry::AppendAxisAlignedBoxEdges(edges_cpu_, -hw, -hh, -hd, hw, hh, hd,
+    MeshGeometry::AppendAxisAlignedBoxEdges(edges, -hw, -hh, -hd, hw, hh, hd,
                                             0.85f, 0.85f, 0.55f);
 
-    if(!faces_cpu_.empty())
-    {
-        faces_batch_.Upload(MeshBatch::Layout::PosColor, faces_cpu_.data(), faces_cpu_.size() / 6);
-    }
-    else
-    {
-        faces_batch_.Destroy();
-    }
-    if(!edges_cpu_.empty())
-    {
-        edges_batch_.Upload(MeshBatch::Layout::PosColor, edges_cpu_.data(), edges_cpu_.size() / 6);
-    }
-    else
-    {
-        edges_batch_.Destroy();
-    }
+    renderer_.Upload(faces_mesh_, ViewportRenderer::Shape::Triangles, faces);
+    renderer_.Upload(edges_mesh_, ViewportRenderer::Shape::Lines, edges);
 }
 
-void ScenePropPreviewWidget::drawBatch(const MeshBatch& batch, MeshBatch::Primitive primitive, float alpha)
+void ScenePropPreviewWidget::render(QRhiCommandBuffer* commands)
 {
-    if(!unlit_.IsValid() || !batch.IsValid())
+    if(!GpuSupport::QtMatches())
     {
         return;
     }
@@ -257,46 +173,20 @@ void ScenePropPreviewWidget::drawBatch(const MeshBatch& batch, MeshBatch::Primit
         distance_ * std::cos(pitch) * std::cos(yaw),
     };
     const ViewportMat4 view = ViewportMath::LookAt(eye, {0, 0, 0}, {0, 1, 0});
-    const ViewportMat4 mvp = ViewportMath::Multiply(projection, view);
-
-    if(primitive == MeshBatch::Primitive::Lines)
+    renderer_.BeginFrame(ViewportMath::Multiply(projection, view), renderTarget()->pixelSize());
+    if(geometry_stale_)
     {
-        glLineWidth(1.5f);
+        geometry_stale_ = false;
+        rebuildGeometry();
     }
-    unlit_.Bind();
-    unlit_.SetUniformMat4("u_mvp", mvp.m);
-    unlit_.SetUniform1f("u_alpha", alpha);
-    batch.Draw(primitive);
-    unlit_.Unbind();
-    if(primitive == MeshBatch::Primitive::Lines)
+    if(mode_ != Mode::Empty)
     {
-        glLineWidth(1.0f);
+        const bool glass = mode_ == Mode::Mesh && mesh_body_ == ScenePropFaceKind::Glass;
+        renderer_.Draw(faces_mesh_, {glass ? ViewportRenderer::Style::SeeThrough : ViewportRenderer::Style::Solid,
+                                     glass ? 0.28f : 0.72f, 1.0f, &faces_model_});
+        renderer_.Draw(edges_mesh_, {ViewportRenderer::Style::Solid, 0.9f});
     }
-}
-
-void ScenePropPreviewWidget::paintGL()
-{
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if(mode_ == Mode::Empty || !gl_ready_)
-    {
-        return;
-    }
-    const bool mesh_glass = (mode_ == Mode::Mesh && mesh_body_ == ScenePropFaceKind::Glass);
-    if(mesh_glass)
-    {
-        glDepthMask(GL_FALSE);
-    }
-    drawBatch(faces_batch_, MeshBatch::Primitive::Triangles, mesh_glass ? 0.28f : 0.72f);
-    if(mesh_glass)
-    {
-        glDepthMask(GL_TRUE);
-    }
-    drawBatch(edges_batch_, MeshBatch::Primitive::Lines, 0.9f);
-
-    /* Same as LEDViewport3D::sealOpaqueAlpha: blending must not make the window see-through. */
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    renderer_.EndFrame(commands, renderTarget(), QColor::fromRgbF(0.12f, 0.13f, 0.15f));
 }
 
 void ScenePropPreviewWidget::mousePressEvent(QMouseEvent* event)

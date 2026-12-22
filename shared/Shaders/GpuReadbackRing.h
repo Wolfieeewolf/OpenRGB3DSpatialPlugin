@@ -27,18 +27,15 @@ public:
     GpuReadbackRing& operator=(const GpuReadbackRing&) = delete;
 
     /*-----------------------------------------------------*\
-    | Queue a read of the bound framebuffer (0,0,w,h RGBA8) |
-    | for `key` (what the pixels mean: size, point count).  |
-    | Context must be current. False if buffers failed.     |
+    | Pixels of the bound framebuffer (0,0,w,h RGBA8) for   |
+    | `key` (what the pixels mean: size, points, shader).   |
+    | Queues this frame's read and returns the newest one   |
+    | the GPU has finished. Waits for the GPU only when     |
+    | there is none yet for the key (first frame, change)   |
+    | or when `wait` asks for this very frame. Context must |
+    | be current; the pointer is good until the next call.  |
     \*-----------------------------------------------------*/
-    bool Issue(QOpenGLExtraFunctions* gl, int w, int h, std::uint64_t key);
-
-    /*-----------------------------------------------------*\
-    | Newest finished read for `key`, without waiting.      |
-    | Null until one has finished for this key: the caller  |
-    | then reads synchronously (first frame, size change).  |
-    \*-----------------------------------------------------*/
-    const unsigned char* Latest(QOpenGLExtraFunctions* gl, std::uint64_t key);
+    const unsigned char* Read(QOpenGLExtraFunctions* gl, int w, int h, std::uint64_t key, bool wait);
 
     /*-----------------------------------------------------*\
     | Free the buffers and fences (context current), or     |
@@ -60,11 +57,21 @@ private:
     struct Slot
     {
         GLuint          pbo     = 0;
+        const void*     mapped  = nullptr;  /* always mapped (OpenGL 4.4), else mapped per read */
         GLsync          fence   = nullptr;
         bool            pending = false;
         std::uint64_t   key     = 0;
         std::uint64_t   seq     = 0;
     };
+
+    /** Make a slot's buffer. False if the driver gave none. */
+    static bool Create(QOpenGLExtraFunctions* gl, Slot& slot, int bytes);
+    /** Queue a read into the oldest buffer. False if the buffers could not be made. */
+    bool Issue(QOpenGLExtraFunctions* gl, int w, int h, std::uint64_t key);
+    /** Newest finished read for `key`, without waiting; null while there is none. */
+    const unsigned char* Latest(QOpenGLExtraFunctions* gl, std::uint64_t key);
+    /** Drop the reads still in flight. */
+    void ForgetPending(QOpenGLExtraFunctions* gl);
 
     Slot                        slots_[kSlots];
     int                         next_       = 0;

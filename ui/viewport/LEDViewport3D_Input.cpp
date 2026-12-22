@@ -25,7 +25,6 @@
 #include "ControllerLayout3D.h"
 #include "Geometry3DUtils.h"
 #include "viewport/ViewportMath.h"
-#include "viewport/ViewportGLFormat.h"
 #include "VirtualReferencePoint3D.h"
 
 #ifdef near
@@ -38,7 +37,7 @@
 static constexpr float kRoomTurntableSpinSensitivity = 0.25f;
 static constexpr float kViewportClickSlopQtPx = 3.0f;
 
-static void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const GLint vp[4], int& out_win_x, int& out_win_y)
+static void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event, const int vp[4], int& out_win_x, int& out_win_y)
 {
     const int qw = std::max(1, widget->width());
     const int qh = std::max(1, widget->height());
@@ -66,7 +65,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
 
     int gl_win_x = 0;
     int gl_win_y = 0;
-    MapQtMouseToGlWindow(this, event, reinterpret_cast<const GLint*>(viewport), gl_win_x, gl_win_y);
+    MapQtMouseToGlWindow(this, event, viewport, gl_win_x, gl_win_y);
 
     if(event->button() == Qt::LeftButton)
     {
@@ -249,7 +248,7 @@ void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
 
     int gl_win_x = 0;
     int gl_win_y = 0;
-    MapQtMouseToGlWindow(this, event, reinterpret_cast<const GLint*>(viewport), gl_win_x, gl_win_y);
+    MapQtMouseToGlWindow(this, event, viewport, gl_win_x, gl_win_y);
 
     gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
     syncGizmoScreenScale();
@@ -386,7 +385,7 @@ void LEDViewport3D::mouseReleaseEvent(QMouseEvent *event)
     loadPickViewport(viewport);
     int gl_win_x = 0;
     int gl_win_y = 0;
-    MapQtMouseToGlWindow(this, event, reinterpret_cast<const GLint*>(viewport), gl_win_x, gl_win_y);
+    MapQtMouseToGlWindow(this, event, viewport, gl_win_x, gl_win_y);
 
     if(dragging_grab && event->button() == Qt::LeftButton)
     {
@@ -446,7 +445,7 @@ void LEDViewport3D::mouseReleaseEvent(QMouseEvent *event)
 
 void LEDViewport3D::leaveEvent(QEvent *event)
 {
-    QOpenGLWidget::leaveEvent(event);
+    QRhiWidget::leaveEvent(event);
     clearCameraDragState();
 }
 
@@ -684,12 +683,12 @@ void LEDViewport3D::keyPressEvent(QKeyEvent *event)
         return;
     }
 
-    QOpenGLWidget::keyPressEvent(event);
+    QRhiWidget::keyPressEvent(event);
 }
 
 void LEDViewport3D::focusInEvent(QFocusEvent *event)
 {
-    QOpenGLWidget::focusInEvent(event);
+    QRhiWidget::focusInEvent(event);
 }
 
 int LEDViewport3D::PickController(const Ray3D& ray)

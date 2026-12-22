@@ -12,7 +12,6 @@
 #include "AudioReactiveUi.h"
 #include "AudioInputManager.h"
 #include "GpuRoomGridOverlay.h"
-#include "SpatialOffscreenGlPool.h"
 #include "Geometry3DUtils.h"
 
 #include <QDateTime>
@@ -144,14 +143,13 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
     return info;
 }
 
-void FolderVolumeEffect::SubmitVolumeGpu(std::uint64_t render_sequence,
-                                         float time_sec,
+void FolderVolumeEffect::SubmitVolumeGpu(float time_sec,
                                          const float* params,
                                          int count)
 {
     /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100.
        C++-side ages (audio pulses, GIF steps) stay in wall seconds via params. */
-    volume_assist_.prepareProgram(render_sequence, GetMotionSeconds(time_sec), params, count);
+    volume_assist_.prepare(GetMotionSeconds(time_sec), params, count);
 }
 
 std::uint32_t FolderVolumeEffect::PackNorm01Key(float n1, float n2, float n3)
@@ -181,38 +179,12 @@ bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer&
     {
         return false; /* caller built against another layout — skip, never overwrite */
     }
-    /* Prefer durable overlay handoff. Pool warm → fail closed (no CPU dual). */
     out = GpuRoomGridOverlayLayer{};
-    out.atlas_tex = 0;
     out.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
-    if(volume_assist_.ensureAtlasTextureReady())
+    /* A preview is drawn once, so it needs this very picture. */
+    if(!volume_assist_.readAtlas(out.atlas_rgba, out.atlas_n, grid.IsPreview()))
     {
-        const unsigned int src = volume_assist_.atlasTextureId();
-        const int n = volume_assist_.atlasTextureResolution();
-        if(src != 0 && n >= 2)
-        {
-            out.pool_src_tex = src;
-            out.pool_src_w = n;
-            out.pool_src_h = n * n;
-            out.atlas_n = n;
-        }
-    }
-    if(out.pool_src_tex == 0)
-    {
-        if(SpatialOffscreenGlPool::hostContextReady())
-        {
-            return false;
-        }
-        std::vector<unsigned char> rgba;
-        int n = 0;
-        if(!volume_assist_.exportAtlasRgba8(rgba, n)
-           || n < 2
-           || rgba.size() < (size_t)n * (size_t)n * (size_t)n * 4u)
-        {
-            return false;
-        }
-        out.atlas_rgba = std::move(rgba);
-        out.atlas_n = n;
+        return false;
     }
     FillOverlayVolumeFrame(out, grid);
     FillOverlayPattern(out, time_sec);
@@ -560,7 +532,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
         {
             volume_assist_.clearMediaTexture();
             float zp[13] = {};
-            SubmitVolumeGpu(render_sequence, time_sec, zp, 13);
+            SubmitVolumeGpu(time_sec, zp, 13);
             return;
         }
 
@@ -655,7 +627,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
                 packed_v,
                 tile_repeat_enabled ? 1.0f : 0.0f
             };
-            SubmitVolumeGpu(render_sequence, time_sec, vp, 13);
+            SubmitVolumeGpu(time_sec, vp, 13);
             return;
         }
 
@@ -697,12 +669,12 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
                 R_local,
                 packed_wrap
             };
-            SubmitVolumeGpu(render_sequence, time_sec, vp, 13);
+            SubmitVolumeGpu(time_sec, vp, 13);
             return;
         }
 
         float zp[13] = {};
-        SubmitVolumeGpu(render_sequence, time_sec, zp, 13);
+        SubmitVolumeGpu(time_sec, zp, 13);
         return;
     }
 
@@ -1004,7 +976,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
             audio_packed_color_slots[slot] = p.color_slot;
         }
 
-        SubmitVolumeGpu(render_sequence, time_sec, vp, 24);
+        SubmitVolumeGpu(time_sec, vp, 24);
         return;
     }
 
@@ -1069,7 +1041,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
         vp[20] = (float)audio_note_count;
         vp[21] = time_sec * speed_mul * GetNormalizedSpeed();
 
-        SubmitVolumeGpu(render_sequence, time_sec, vp, 22);
+        SubmitVolumeGpu(time_sec, vp, 22);
         return;
     }
 
@@ -1081,7 +1053,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
     }
     if(count > 0)
     {
-        SubmitVolumeGpu(render_sequence, time_sec, vp, count);
+        SubmitVolumeGpu(time_sec, vp, count);
     }
 }
 

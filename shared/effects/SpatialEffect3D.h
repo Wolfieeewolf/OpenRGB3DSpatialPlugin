@@ -31,7 +31,6 @@
 #include "SpatialLayerCore.h"
 #include "EffectStratumBlend.h"
 #include "AudioReactiveCommon.h"
-#include "SpatialOverlayHandoff.h"
 #include "SpatialStripFieldAssist.h"
 #include <nlohmann/json.hpp>
 #include <cstdint>
@@ -58,7 +57,10 @@ struct GridContext3D
     float anchor_override_z = 0.0f;
     bool has_anchor_override = false;
 
+    /** Which running frame this is. 0, or kPreviewSequence and up: a single preview picture. */
     uint64_t render_sequence = 0;
+    static constexpr uint64_t kPreviewSequence = 1ULL << 62;
+    bool IsPreview() const { return render_sequence == 0 || render_sequence >= kPreviewSequence; }
 
     GridContext3D(float minX,
                   float maxX,
@@ -533,7 +535,7 @@ public:
     }
 
     /** Once-per-frame: rebuild 1D strip-colormap atlas when Apply as = Pattern is on. */
-    void PrepareStripColormapAssist(std::uint64_t render_sequence, float time_sec);
+    void PrepareStripColormapAssist(float time_sec);
 
     float SampleEffectStripColormap01(float kernel_rep,
                                       int unfold_mode,
@@ -835,8 +837,6 @@ protected:
     StripKernelColormapPanel* effect_strip_cmap_panel = nullptr;
     SpatialStripFieldAssist strip_cmap_assist_;
     bool strip_cmap_body_ready_ = false;
-    /** Durable W×2 pattern atlas for overlay borrow (strip + palette). Mutable: FillOverlayPattern is const. */
-    mutable SpatialOverlayHandoff pattern_overlay_handoff_;
 
     RGBColor GetRainbowColor(float hue) const;
     RGBColor GetColorAtPosition(float position) const;

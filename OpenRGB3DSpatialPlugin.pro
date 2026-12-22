@@ -1,5 +1,6 @@
-QT += core gui widgets opengl network
-greaterThan(QT_MAJOR_VERSION, 5): QT += openglwidgets
+# gui-private and shadertools-private: QRhi, which draws through Direct3D, Metal or OpenGL. Its classes
+# may change between Qt minor versions, so build with the minor version OpenRGB runs (see GpuSupport).
+QT += core gui gui-private widgets opengl network shadertools shadertools-private
 
 DEFINES += OPENRGB3DSPATIALPLUGIN_LIBRARY QT_NO_CONNECT_SLOTS_BY_NAME
 TEMPLATE = lib
@@ -230,6 +231,7 @@ HEADERS += \
     engines/actions/ActionClipEval.h \
     engines/actions/ActionDetail.h \
     engines/actions/ActionScript.h \
+    engines/volume-field/ActionField.h \
     engines/volume-field/ActionVolumeField.h \
     engines/particle-field/ActionParticleField.h \
     engines/ribbon-field/ActionRibbonField.h \
@@ -324,14 +326,13 @@ HEADERS += \
     ui/widgets/PluginClickableLabel.h \
     ui/viewport/Gizmo3D.h \
     ui/viewport/ViewportMath.h \
-    ui/viewport/ViewportGLFormat.h \
-    ui/viewport/GlProgram.h \
-    ui/viewport/MeshBatch.h \
+    shared/gpu/GpuSupport.h \
+    ui/viewport/ViewportRenderer.h \
+    ui/viewport/ViewportLabels.h \
     ui/viewport/MeshGeometry.h \
     ui/viewport/MeshImport.h \
     ui/viewport/ScenePropMeshCache.h \
     ui/viewport/ScenePropMeshPaths.h \
-    ui/viewport/ViewportShaders.h \
     ui/screen/CaptureZonesWidget.h \
     ui/shell/PluginUiUtils.h \
     ui/shell/PluginTheme.h \
@@ -384,7 +385,6 @@ HEADERS += \
     engines/volume-field/SpatialVolumeFieldEngine.h \
     shared/Shaders/SpatialOffscreenGlPool.h \
     shared/Shaders/GpuReadbackRing.h \
-    shared/Shaders/SpatialOverlayHandoff.h \
     shared/Shaders/FieldFullscreenQuad410.h \
     shared/Shaders/SpatialVfxLib410.h \
     shared/Shaders/VolumeDisplayFinish410.h \
@@ -473,6 +473,7 @@ SOURCES += \
     engines/actions/ActionClipEvalAxis.cpp \
     engines/actions/ActionSpatial.cpp \
     engines/actions/ActionScript.cpp \
+    engines/volume-field/ActionField.cpp \
     engines/volume-field/ActionVolumeField.cpp \
     engines/particle-field/ActionParticleField.cpp \
     engines/ribbon-field/ActionRibbonField.cpp \
@@ -553,6 +554,7 @@ SOURCES += \
     ui/viewport/LEDViewport3D_Controllers.cpp \
     ui/viewport/LEDViewport3D_SceneObjects.cpp \
     ui/viewport/LEDViewport3D_DisplayPlanes.cpp \
+    ui/viewport/LEDViewport3D_RoomGrid.cpp \
     ui/viewport/LEDViewport3D_RealLight.cpp \
     ui/viewport/LEDViewport3D_SceneProps.cpp \
     ui/controllers/CustomControllerDialog.cpp \
@@ -581,12 +583,11 @@ SOURCES += \
     ui/viewport/Gizmo3D.cpp \
     ui/viewport/Gizmo3D_Mesh.cpp \
     ui/viewport/ViewportMath.cpp \
-    ui/viewport/ViewportGLFormat.cpp \
-    ui/viewport/GlProgram.cpp \
-    ui/viewport/MeshBatch.cpp \
+    shared/gpu/GpuSupport.cpp \
+    ui/viewport/ViewportRenderer.cpp \
+    ui/viewport/ViewportLabels.cpp \
     ui/viewport/MeshGeometry.cpp \
     ui/viewport/MeshImport.cpp \
-    ui/viewport/ViewportShaders.cpp \
     ui/screen/CaptureZonesWidget.cpp \
     ui/widgets/StratumBandPanel.cpp \
     ui/widgets/StripKernelColormapPanel.cpp \
@@ -620,7 +621,6 @@ SOURCES += \
     engines/volume-field/SpatialVolumeFieldEngine.cpp \
     shared/Shaders/SpatialOffscreenGlPool.cpp \
     shared/Shaders/GpuReadbackRing.cpp \
-    shared/Shaders/SpatialOverlayHandoff.cpp \
     shared/Shaders/FieldFullscreenQuad410.cpp \
     engines/volume-field/SpatialVolumeFieldAssist.cpp \
     shared/Shaders/SpatialStripFieldEngine.cpp \

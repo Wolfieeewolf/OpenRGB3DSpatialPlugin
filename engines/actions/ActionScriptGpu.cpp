@@ -51,21 +51,6 @@ int g_attr_tex_w = 0; /* texels */
 int g_attr_tex_h = 0;
 std::vector<unsigned char> g_readback;
 std::vector<float> g_attr_upload;
-bool g_gl_ok = false;
-
-bool InitGl()
-{
-    if(g_gl_ok)
-    {
-        return true;
-    }
-    if(!SpatialOffscreenGlPool::hostContextReady() || !SpatialOffscreenGlPool::warmUp(nullptr))
-    {
-        return false;
-    }
-    g_gl_ok = true;
-    return true;
-}
 
 QOpenGLShaderProgram* ProgramFor(const std::shared_ptr<const std::string>& source)
 {
@@ -173,7 +158,7 @@ bool UploadAttrs(QOpenGLFunctions* gl, const float* attrs, int count, int w, int
 bool Available()
 {
     std::lock_guard<std::mutex> lock(g_mu);
-    return InitGl();
+    return SpatialOffscreenGlPool::warmUp();
 }
 
 bool Run(const std::shared_ptr<const std::string>& fragment_source,
@@ -187,10 +172,6 @@ bool Run(const std::shared_ptr<const std::string>& fragment_source,
         return false;
     }
     std::lock_guard<std::mutex> lock(g_mu);
-    if(!InitGl())
-    {
-        return false;
-    }
     SpatialOffscreenGlPool::Session session;
     if(!session)
     {

@@ -153,7 +153,7 @@ private:
     /** Batched true-GPU sample, or single-point evaluateAtPoints on miss. */
     QVector3D SampleField01(float n1, float n2, float n3);
     static std::uint32_t PackNorm01Key(float n1, float n2, float n3);
-    void SubmitVolumeGpu(std::uint64_t render_sequence, float time_sec, const float* params, int count);
+    void SubmitVolumeGpu(float time_sec, const float* params, int count);
 
     void ClearMovie();
     void LoadMediaFile(const QString& path);

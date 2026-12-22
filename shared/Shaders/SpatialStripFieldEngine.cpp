@@ -51,18 +51,9 @@ SpatialStripFieldEngine::~SpatialStripFieldEngine()
 void SpatialStripFieldEngine::shutdownGl()
 {
     SpatialOffscreenGlPool::Session gl;
-    if(gl)
-    {
-        fbo_.reset();
-        program_.reset();
-    }
-    else
-    {
-        fbo_.reset();
-        program_.reset();
-    }
+    fbo_.reset();
+    program_.reset();
     fbo_w_ = 0;
-    gl_ok_ = false;
 }
 
 void SpatialStripFieldEngine::setFragmentBody(const QString& glsl_body)
@@ -133,25 +124,6 @@ bool SpatialStripFieldEngine::ensureReady()
     return renderStrip();
 }
 
-bool SpatialStripFieldEngine::initGl()
-{
-    if(gl_ok_)
-    {
-        return true;
-    }
-    if(!SpatialOffscreenGlPool::hostContextReady())
-    {
-        last_error_ = QStringLiteral("Host GL not ready.");
-        return false;
-    }
-    if(!SpatialOffscreenGlPool::warmUp(&last_error_))
-    {
-        return false;
-    }
-    gl_ok_ = true;
-    return true;
-}
-
 bool SpatialStripFieldEngine::compileProgram(const QString& body)
 {
     QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
@@ -207,12 +179,6 @@ bool SpatialStripFieldEngine::renderStrip()
     if(fragment_body_.trimmed().isEmpty())
     {
         last_error_ = QStringLiteral("Empty strip field body.");
-        available_.store(false);
-        return false;
-    }
-
-    if(!initGl())
-    {
         available_.store(false);
         return false;
     }

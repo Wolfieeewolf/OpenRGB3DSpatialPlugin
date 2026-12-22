@@ -34,6 +34,10 @@ struct Transform3D;
 
 namespace ViewportMath
 {
+constexpr float kCameraFovyDegrees = 45.0f;
+constexpr float kCameraNear = 0.1f;
+constexpr float kCameraFar = 100000.0f;
+
 ViewportMat4 Identity();
 ViewportMat4 Multiply(const ViewportMat4& a, const ViewportMat4& b);
 

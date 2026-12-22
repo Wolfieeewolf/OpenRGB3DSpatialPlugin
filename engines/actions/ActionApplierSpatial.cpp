@@ -5,11 +5,8 @@
 #include "ActionScript.h"
 #include "ActionApplierDetail.h"
 #include "ActionColorMath.h"
-#include "ActionBuiltinGpu.h"
+#include "ActionField.h"
 #include "ActionMedia.h"
-#include "ActionParticleField.h"
-#include "ActionRibbonField.h"
-#include "ActionVolumeField.h"
 #include "ControllerLayout3D.h"
 #include "EffectInstance3D.h"
 #include "Geometry3DUtils.h"
@@ -30,9 +27,7 @@ namespace Action
 
 static bool ClipIsFieldClip(const Clip& clip)
 {
-    const std::string id = script::FileId(clip);
-    return script::UsesField(id) || script::UsesParticles(id) || script::UsesRibbons(id)
-        || (builtin_gpu::Uses(id) && script::FieldShader(id).empty());
+    return FieldForEffect(script::FileId(clip)) != nullptr;
 }
 
 bool ClipFieldUsesRoomGrid(const Clip& clip, const ApplySpatialContext* ctx)
@@ -103,9 +98,7 @@ void BindClipOrigin(const Clip& clip, const ApplySpatialContext* ctx)
         field.ox = field.oy = field.oz = 0.5f;
         field.size = 1.0f;
     }
-    volume_field::SetSampleOrigin01(field.ox, field.oy, field.oz, field.size);
-    particle_field::SetSampleOrigin01(field.ox, field.oy, field.oz, field.size);
-    ribbon_field::SetSampleOrigin01(field.ox, field.oy, field.oz, field.size);
+    SetFieldOrigin01(field);
 }
 
 namespace applier_detail
@@ -233,21 +226,12 @@ int PaintFieldBatch(FieldBatch& batch,
                     std::unordered_set<RGBControllerInterface*>* touched)
 {
     const int n = (int)batch.leds.size();
-    if(batch.kind == FieldBatch::None || n == 0)
+    if(!batch.field || n == 0)
     {
         return 0;
     }
     std::vector<float> rgb((size_t)n * 3u, 0.0f);
-    bool ok = false;
-    switch(batch.kind)
-    {
-        case FieldBatch::Volume:   ok = volume_field::EvaluateAtPoints(batch.xyz.data(), n, rgb.data());   break;
-        case FieldBatch::Particle: ok = particle_field::EvaluateAtPoints(batch.xyz.data(), n, rgb.data()); break;
-        case FieldBatch::Ribbon:   ok = ribbon_field::EvaluateAtPoints(batch.xyz.data(), n, rgb.data());   break;
-        case FieldBatch::Builtin:  ok = builtin_gpu::EvaluateAtPoints(batch.xyz.data(), n, rgb.data());    break;
-        default: break;
-    }
-    if(!ok)
+    if(!batch.field->EvaluateAtPoints(batch.xyz.data(), n, rgb.data()))
     {
         return 0;
     }
@@ -304,7 +288,7 @@ int PaintTransformTargetSpatial(ControllerTransform* transform,
                                 std::unordered_set<RGBControllerInterface*>* touched,
                                 const SampleBounds* shared_bounds,
                                 const std::vector<float>* sequence_axes,
-                                FieldBatch* field_batch)
+                                FieldBatch& field_batch)
 {
     if(!transform)
     {
@@ -379,20 +363,10 @@ int PaintTransformTargetSpatial(ControllerTransform* transform,
     // GPU field engines: volumeMain at each LED. Fail closed — no CPU dual.
     if(top && have_bounds && !use_sequence)
     {
-        const std::string effect_id = script::FileId(*top);
-        const bool field_clip = script::UsesField(effect_id);
-        const bool particle_clip = script::UsesParticles(effect_id);
-        const bool ribbon_clip = script::UsesRibbons(effect_id);
-        const bool builtin_clip = builtin_gpu::Uses(effect_id)
-            && script::FieldShader(effect_id).empty();
-        if(field_clip || particle_clip || ribbon_clip || builtin_clip)
+        ActionField* const field = FieldForEffect(script::FileId(*top));
+        if(field)
         {
-            const bool gpu_ok =
-                (field_clip && volume_field::IsAvailable())
-                || (particle_clip && particle_field::IsAvailable())
-                || (ribbon_clip && ribbon_field::IsAvailable())
-                || (builtin_clip && builtin_gpu::IsAvailable());
-            if(!gpu_ok)
+            if(!field->IsAvailable())
             {
                 return 0;
             }
@@ -444,72 +418,12 @@ int PaintTransformTargetSpatial(ControllerTransform* transform,
                 xyz[(size_t)i * 3u + 2u] = nz;
             }
 
-            if(field_batch)
-            {
-                field_batch->kind = field_clip ? FieldBatch::Volume
-                                  : particle_clip ? FieldBatch::Particle
-                                  : ribbon_clip ? FieldBatch::Ribbon
-                                  : FieldBatch::Builtin;
-                field_batch->xyz.insert(field_batch->xyz.end(), xyz.begin(), xyz.end());
-                field_batch->outside.insert(field_batch->outside.end(), outside.begin(), outside.end());
-                for(int i = 0; i < n; ++i)
-                {
-                    field_batch->leds.push_back(matching[(size_t)i]);
-                    field_batch->controllers.push_back(transform->controller);
-                }
-                return 0;
-            }
-
-            std::vector<float> rgb((size_t)n * 3u, 0.0f);
-            bool ok = false;
-            if(field_clip)
-            {
-                ok = volume_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-            }
-            else if(particle_clip)
-            {
-                ok = particle_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-            }
-            else if(ribbon_clip)
-            {
-                ok = ribbon_field::EvaluateAtPoints(xyz.data(), n, rgb.data());
-            }
-            else
-            {
-                ok = builtin_gpu::EvaluateAtPoints(xyz.data(), n, rgb.data());
-            }
-            if(!ok)
-            {
-                return 0;
-            }
-
-            float intensity = std::clamp(top->intensity, 0.0f, 1.0f);
-            ModulateClipIntensity(*top, ClipSpanProgress(*top, local_ms),
-                                  ClipPeriodProgress(*top, local_ms), &intensity);
-            int painted = 0;
-            for(int i = 0; i < n; ++i)
-            {
-                if(outside[(size_t)i])
-                {
-                    continue;
-                }
-                const float r = rgb[(size_t)i * 3u + 0u];
-                const float g = rgb[(size_t)i * 3u + 1u];
-                const float b = rgb[(size_t)i * 3u + 2u];
-                const float peak = std::max(r, std::max(g, b));
-                if(peak < 0.02f)
-                {
-                    continue;
-                }
-                LEDPosition3D* led = matching[(size_t)i];
-                PaintClipLedF(*led, transform->controller, *top,
-                              std::clamp(r * intensity, 0.0f, 1.0f),
-                              std::clamp(g * intensity, 0.0f, 1.0f),
-                              std::clamp(b * intensity, 0.0f, 1.0f),
-                              TrailClockMs(), touched);
-                ++painted;
-            }
-            return painted;
+            field_batch.field = field;
+            field_batch.xyz.insert(field_batch.xyz.end(), xyz.begin(), xyz.end());
+            field_batch.outside.insert(field_batch.outside.end(), outside.begin(), outside.end());
+            field_batch.leds.insert(field_batch.leds.end(), matching.begin(), matching.end());
+            field_batch.controllers.insert(field_batch.controllers.end(), (size_t)n, transform->controller);
+            return 0;
         }
     }
 

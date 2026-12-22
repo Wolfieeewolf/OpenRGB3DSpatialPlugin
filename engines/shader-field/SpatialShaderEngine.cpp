@@ -5,7 +5,6 @@
 #include "FieldFullscreenQuad410.h"
 #include "GlslUniformArray.h"
 #include "SpatialVfxLib410.h"
-#include "QtCompat.h"
 
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -89,20 +88,15 @@ SpatialShaderEngine::SpatialShaderEngine(QObject* parent)
 SpatialShaderEngine::~SpatialShaderEngine()
 {
     stop();
-    destroyPointPbos();
     SpatialOffscreenGlPool::Session gl;
-    if(gl)
-    {
-        destroyPointResources();
-        fbo_.reset();
-        overlay_handoff_.destroy();
-        program_.reset();
-        point_program_.reset();
-    }
-    else
-    {
-        overlay_handoff_ = SpatialOverlayHandoff{};
-    }
+    /* Without a session the context is gone and took the buffers and textures with it. */
+    QOpenGLExtraFunctions* xf = gl ? SpatialOffscreenGlPool::sharedContext()->extraFunctions() : nullptr;
+    point_readback_.Release(xf);
+    frame_readback_.Release(xf);
+    destroyPointResources();
+    fbo_.reset();
+    program_.reset();
+    point_program_.reset();
 }
 
 void SpatialShaderEngine::setRenderSize(int width, int height)
@@ -110,7 +104,6 @@ void SpatialShaderEngine::setRenderSize(int width, int height)
     std::lock_guard<std::mutex> lock(mutex_);
     render_width_ = std::clamp(width, kMinEdge, kMaxEdge);
     render_height_ = std::clamp(height, kMinEdge, kMaxEdge);
-    size_dirty_ = true;
 }
 
 void SpatialShaderEngine::setFragmentBody(const QString& glsl_body)
@@ -118,7 +111,7 @@ void SpatialShaderEngine::setFragmentBody(const QString& glsl_body)
     std::lock_guard<std::mutex> lock(mutex_);
     fragment_body_ = glsl_body;
     body_dirty_ = true;
-    latest_frame_ = QImage();
+    ++body_revision_;
 }
 
 void SpatialShaderEngine::setUniforms(const SpatialShaderUniforms& uniforms)
@@ -130,7 +123,6 @@ void SpatialShaderEngine::setUniforms(const SpatialShaderUniforms& uniforms)
     {
         uniform_values_.params[i] = (i < uniforms.param_count) ? uniforms.params[i] : 0.0f;
     }
-    params_dirty_ = true;
 }
 
 void SpatialShaderEngine::start()
@@ -180,11 +172,6 @@ bool SpatialShaderEngine::ensurePrograms()
     {
         return true;
     }
-    if(!SpatialOffscreenGlPool::hostContextReady())
-    {
-        last_error_ = QStringLiteral("Host GL not ready.");
-        return false;
-    }
     if(!SpatialOffscreenGlPool::warmUp(&last_error_))
     {
         return false;
@@ -205,22 +192,6 @@ bool SpatialShaderEngine::ensurePrograms()
     emit compileMessage(QString());
     body_dirty_ = false;
     return true;
-}
-
-void SpatialShaderEngine::destroyPointPbos()
-{
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLExtraFunctions* xf = ctx ? ctx->extraFunctions() : nullptr;
-    if(xf && ctx && ctx->isValid())
-    {
-        SpatialOffscreenGlPool::Session gl;
-        if(gl)
-        {
-            point_readback_.Release(xf);
-            return;
-        }
-    }
-    point_readback_.Release(nullptr);
 }
 
 void SpatialShaderEngine::destroyPointResources()
@@ -318,13 +289,14 @@ void SpatialShaderEngine::unpackPointReadback(const unsigned char* rgba,
     }
 }
 
-bool SpatialShaderEngine::renderAtlas(bool readback_cpu)
+bool SpatialShaderEngine::readFrame(std::vector<unsigned char>& out_rgba, int& out_w, int& out_h, bool wait)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
+    running_.store(true);
     if(!ensurePrograms())
     {
         return false;
     }
-
     SpatialOffscreenGlPool::Session gl;
     if(!gl)
     {
@@ -332,79 +304,54 @@ bool SpatialShaderEngine::renderAtlas(bool readback_cpu)
         return false;
     }
 
-    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
-    QOpenGLFunctions* glf = ctx ? ctx->functions() : nullptr;
-    if(!glf || !program_)
-    {
-        last_error_ = QStringLiteral("OpenGL functions unavailable.");
-        return false;
-    }
-
-    /* Free ids retired last bake — viewport has already adopted the newer publish. */
-    overlay_handoff_.releaseDeferred();
-
     const int w = render_width_;
     const int h = render_height_;
-    if(size_dirty_ || !fbo_ || fbo_w_ != w || fbo_h_ != h)
+    if(!fbo_ || fbo_w_ != w || fbo_h_ != h)
     {
         fbo_ = std::make_unique<QOpenGLFramebufferObject>(w, h);
         if(!fbo_->isValid())
         {
             last_error_ = QStringLiteral("Shader Field FBO allocation failed.");
             fbo_.reset();
-            fbo_w_ = fbo_h_ = 0;
             emit compileMessage(last_error_);
             return false;
         }
         fbo_w_ = w;
         fbo_h_ = h;
-        size_dirty_ = false;
     }
 
-    float params[8] = {};
-    for(int i = 0; i < 8; ++i)
-    {
-        params[i] = uniform_values_.params[i];
-    }
-
+    QOpenGLContext* ctx = SpatialOffscreenGlPool::sharedContext();
+    QOpenGLExtraFunctions* xf = ctx->extraFunctions();
     program_->bind();
     fbo_->bind();
-    glf->glViewport(0, 0, w, h);
+    xf->glViewport(0, 0, w, h);
     program_->setUniformValue("u_time", uniform_values_.time_sec);
     program_->setUniformValue("u_resolution", QVector2D((float)w, (float)h));
-    SetGlslFloatUniformArray(*program_, glf, "u_params", params, 8);
+    SetGlslFloatUniformArray(*program_, xf, "u_params", uniform_values_.params, 8);
 
-    if(!FieldFullscreenQuad410::Draw(ctx))
+    const unsigned char* rgba = nullptr;
+    if(FieldFullscreenQuad410::Draw(ctx))
     {
-        last_error_ = QStringLiteral("Fullscreen quad draw failed.");
-        fbo_->release();
-        program_->release();
-        return false;
+        const std::uint64_t key = GpuReadbackRing::PointsKey(nullptr, 0, w, h, body_revision_);
+        rgba = frame_readback_.Read(xf, w, h, key, wait);
     }
-
-    if(readback_cpu)
-    {
-        if(readback_staging_.size() < (size_t)w * (size_t)h * 4u)
-        {
-            readback_staging_.resize((size_t)w * (size_t)h * 4u);
-        }
-        glf->glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glf->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, readback_staging_.data());
-        QImage raw(readback_staging_.data(), w, h, w * 4, QImage::Format_RGBA8888);
-        latest_frame_ = OpenRGB3DUi::FlipImageVertical(raw.copy());
-    }
-
-    /* Upright durable copy — overlay sampleFrame expects top-left rows (same as CPU export). */
-    const bool handoff_ok = overlay_handoff_.publishCopy(fbo_->texture(), w, h, true);
-
     fbo_->release();
     program_->release();
-    params_dirty_ = false;
-    if(!handoff_ok)
+    if(!rgba)
     {
-        last_error_ = QStringLiteral("Overlay handoff publish failed.");
+        last_error_ = QStringLiteral("Shader Field frame draw failed.");
         return false;
     }
+
+    /* OpenGL hands rows over bottom first; the overlay wants the top row first. */
+    const size_t row_bytes = (size_t)w * 4u;
+    out_rgba.resize(row_bytes * (size_t)h);
+    for(int y = 0; y < h; ++y)
+    {
+        std::memcpy(out_rgba.data() + (size_t)y * row_bytes, rgba + (size_t)(h - 1 - y) * row_bytes, row_bytes);
+    }
+    out_w = w;
+    out_h = h;
     return true;
 }
 
@@ -497,90 +444,22 @@ bool SpatialShaderEngine::sampleAtUvs(const float* uv01, int count, float* out_r
         return false;
     }
 
-    const size_t bytes = (size_t)w * (size_t)h * 4u;
-    if(readback_staging_.size() < bytes)
-    {
-        readback_staging_.resize(bytes);
-    }
-    glf->glPixelStorei(GL_PACK_ALIGNMENT, 1);
-
-    QOpenGLExtraFunctions* xf = ctx->extraFunctions();
-    bool filled = false;
-    /* Never wait: take the newest read the GPU has finished (normally last frame's), and read
-       synchronously only when there is none yet for these points (first frame, LED change). */
     const std::uint64_t key = GpuReadbackRing::PointsKey(uv01, count * 2, w, h, 1u);
-    if(xf && point_readback_.Issue(xf, w, h, key))
+    const unsigned char* rgba = point_readback_.Read(ctx->extraFunctions(), w, h, key, false);
+    if(rgba)
     {
-        if(const unsigned char* rgba = point_readback_.Latest(xf, key))
-        {
-            unpackPointReadback(rgba, w, count, out_rgb);
-            filled = true;
-        }
-    }
-
-    if(!filled)
-    {
-        glf->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, readback_staging_.data());
-        unpackPointReadback(readback_staging_.data(), w, count, out_rgb);
+        unpackPointReadback(rgba, w, count, out_rgb);
     }
 
     glf->glBindTexture(GL_TEXTURE_2D, 0);
     point_fbo_->release();
     point_program_->release();
-    params_dirty_ = false;
-    last_error_.clear();
-    return true;
-}
-
-bool SpatialShaderEngine::ensureAtlasTextureReady()
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!running_.load())
+    if(!rgba)
     {
-        running_.store(true);
-    }
-    return renderAtlas(false);
-}
-
-unsigned int SpatialShaderEngine::atlasTextureId() const
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return overlay_handoff_.textureId();
-}
-
-int SpatialShaderEngine::atlasTextureWidth() const
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return overlay_handoff_.empty() ? 0 : overlay_handoff_.width();
-}
-
-int SpatialShaderEngine::atlasTextureHeight() const
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return overlay_handoff_.empty() ? 0 : overlay_handoff_.height();
-}
-
-bool SpatialShaderEngine::exportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_w, int& out_h)
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    if(!running_.load())
-    {
-        running_.store(true);
-    }
-    if(!renderAtlas(true) || latest_frame_.isNull())
-    {
+        last_error_ = QStringLiteral("Point read-back failed.");
         return false;
     }
-    out_w = latest_frame_.width();
-    out_h = latest_frame_.height();
-    QImage rgba = latest_frame_.convertToFormat(QImage::Format_RGBA8888);
-    out_rgba.resize((size_t)out_w * (size_t)out_h * 4u);
-    for(int y = 0; y < out_h; ++y)
-    {
-        std::memcpy(out_rgba.data() + (size_t)y * (size_t)out_w * 4u,
-                    rgba.constScanLine(y),
-                    (size_t)out_w * 4u);
-    }
+    last_error_.clear();
     return true;
 }
 

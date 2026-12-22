@@ -72,7 +72,9 @@ Full detail lives in the wiki ([Coordinate Spaces](https://github.com/Wolfieeewo
 
 ### GPU only, no CPU fallbacks
 
-- The viewport, LED evaluation and the room-grid overlay run on **OpenGL 4.1 Core** on the shared `SpatialOffscreenGlPool`. Requires Qt 6.8+, built with the same Qt as the OpenRGB host (CI uses 6.8.3).
+- **The plugin is moving from OpenGL to QRhi** (Direct3D, Metal or OpenGL from one code path). Done: the 3D view, its overlay and the object preview. Still on **OpenGL 4.1 Core**: the effects and LED evaluation, in `SpatialOffscreenGlPool`'s own context, which shares nothing with the 3D view; overlay pictures reach the view as pixels, never as texture ids. Requires Qt 6.8+ with Shader Tools, built with the same Qt minor version as the OpenRGB host (CI uses 6.8).
+- In the 3D view only `ui/viewport/ViewportRenderer.*` talks to the graphics API: scene code asks it to draw meshes, lines, dots and pictures. Its shaders are in `resources/shaders/viewport/`.
+- New GPU code uses QRhi through `shared/gpu/GpuSupport`: check `QtMatches()` before touching QRhi, compile shaders with `Bake()`, and give every `QRhiWidget` the `WidgetApi()` in its constructor (all GPU widgets in one window must use the same API, or some stay blank). Keep shaders small, with `KEEP_LOOP` on big loops: Direct3D's compiler took minutes over one that did everything. No `vec3` or `mat3` in uniform blocks.
 - Volume / Audio / Media and the Action field engines evaluate the real `volumeMain` at each LED (`evaluateAtPoints` / `BakeTrueGpuVolumeSamples`). Strip colormaps (`PrepareStripColormapAssist`) bake a 1D atlas from `effects/patterns/*.kernel`.
 - **Every engine draws its own GPU overlay layer** (`TryFillGpuRoomGridOverlayLayer`) from the same data as its LEDs. Changing `GpuRoomGridOverlayLayer` needs a full rebuild; keep `abi_size` / `OverlayLayerAbiOk`.
 - **Never add a CPU formula beside a GPU path** for the same look. If GL is unavailable, fail closed (dark), don't fake it.
@@ -146,7 +148,7 @@ These keep the LEDs at full rate while a game loads the GPU; follow them in new 
 - **LED writes go through `DeviceLedSender`** (`shared/controllers/`): `Set` per LED, `Flush` per device (or `FlushRemaining`). Never call `SetColor` / `UpdateLEDs` from the effect loop or Action playback: `SetColor` waits on the device lock while the device writes. LED index lookups use `DeviceLedSender::GlobalLedIndex` / `ZoneRange` (cached zone layout).
 - **Per-frame setters on the 3D view must not invalidate GPU data** (e.g. the room grid lattice keeps the extents it was built for and rebuilds only when they differ): a re-upload every effect frame stalls while a game loads the GPU.
 - **Device rescans:** from OpenRGB's `DETECTION_STARTED` until the new list is attached, `DeviceLedSender::IsPaused()` is true and frames touch no controller (OpenRGB may free them).
-- **GPU work** runs inside `SpatialOffscreenGlPool::Session`; frames open a `FrameScope` so a frame switches contexts at most once. LED read-backs use `GpuReadbackRing`; don't add plain `glReadPixels` in a per-frame path. Reuse textures and buffers (`glTexSubImage2D`, grow-only) instead of re-creating them per frame.
+- **GPU work** runs inside `SpatialOffscreenGlPool::Session`; frames open a `FrameScope` so a frame switches contexts at most once. Read-backs (LEDs and overlay pictures) use `GpuReadbackRing`; don't add plain `glReadPixels` in a per-frame path. Reuse textures and buffers (`glTexSubImage2D`, grow-only) instead of re-creating them per frame.
 - **Only on change:** data built from the LED layout keys on `ControllerLayout3D::LayoutRevision()` (plus a device-list fingerprint, see `SceneLayoutKey`); per-frame code calls `EnsureWorldPositions`, not `UpdateWorldPositions`. Room blockers come from `RoomLightScene::SharedBlockers`.
 - **"No preview colour yet"** is `LED_PREVIEW_UNSET`, never a colour value.
 

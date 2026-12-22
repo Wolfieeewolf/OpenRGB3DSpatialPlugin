@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <QPainter>
-#include <QFont>
 #include <QFontMetrics>
-#include <QOpenGLContext>
-#include <QOpenGLExtraFunctions>
 
 #include <cmath>
 #include <algorithm>
 #include <cstring>
 
 #include "LEDViewport3D.h"
-#include "viewport/ViewportMath.h"
-#include "viewport/ViewportGLFormat.h"
+#include "gpu/GpuSupport.h"
 #include "viewport/MeshGeometry.h"
+#include "viewport/ViewportLabels.h"
+#include "viewport/ViewportMath.h"
 
 #ifdef near
 #undef near
@@ -26,124 +23,47 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-namespace
-{
 using MeshGeometry::PushPosColor;
-void ProjectPointToScreen(float x,
-                                 float y,
-                                 float z,
-                                 const float modelview[16],
-                                 const float projection[16],
-                                 const int viewport[4],
-                                 double& screen_x,
-                                 double& screen_y)
-{
-    ViewportMat4 mv;
-    ViewportMat4 proj;
-    std::memcpy(mv.m, modelview, sizeof(float) * 16);
-    std::memcpy(proj.m, projection, sizeof(float) * 16);
-    float sx = 0.0f;
-    float sy = 0.0f;
-    if(!ViewportMath::ProjectWorldToScreen(mv, proj, viewport, x, y, z, sx, sy))
-    {
-        screen_x = 0.0;
-        screen_y = 0.0;
-        return;
-    }
-    screen_x = (double)sx;
-    screen_y = (double)sy;
-}
+using Shape = ViewportRenderer::Shape;
+using Style = ViewportRenderer::Style;
 
-/* Map framebuffer top-down coords (from ProjectWorldToScreen) into Qt logical widget space. */
-void GlWindowPointToQtLogical(const QWidget* widget, const GLint vp[4], double gl_x, double gl_y, double& qt_x, double& qt_y)
-{
-    qt_x = (gl_x - (double)vp[0]) * (double)std::max(1, widget->width()) / (double)std::max(1, vp[2]);
-    qt_y = (gl_y - (double)vp[1]) * (double)std::max(1, widget->height()) / (double)std::max(1, vp[3]);
-}
-
-const char* GizmoModeLabel(GizmoMode mode)
+static const char* GizmoModeLabel(GizmoMode mode)
 {
     switch(mode)
     {
-        case GIZMO_MODE_MOVE:     return "Move";
         case GIZMO_MODE_ROTATE:   return "Rotate";
         case GIZMO_MODE_SCALE:    return "Scale";
         case GIZMO_MODE_SKEW:     return "Skew";
         case GIZMO_MODE_FREEROAM: return "Freeroam";
         default:                  return "Move";
     }
-    return "Unknown";
 }
-} // namespace
 
-
-void LEDViewport3D::paintGL()
+static void PushLine(std::vector<float>& out, float x0, float y0, float z0, float x1, float y1, float z1,
+                     float r, float g, float b)
 {
-    /* Field-engine Sessions bind their own FBOs on the shared 4.1 Core pool.
-       Rebind the widget FBO and viewport every paint so atlas work cannot leave
-       draws targeting the wrong framebuffer. */
-    if(QOpenGLContext* ctx = context())
-    {
-        if(QOpenGLExtraFunctions* xf = ctx->extraFunctions())
-        {
-            xf->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
-        }
-    }
-    const int fb_w = viewportFramebufferWidth(width());
-    const int fb_h = viewportFramebufferHeight(height());
-    glViewport(0, 0, fb_w, fb_h);
+    PushPosColor(out, x0, y0, z0, r, g, b);
+    PushPosColor(out, x1, y1, z1, r, g, b);
+}
 
-    if(!viewport_shader_programs_ok_
-       || !gl_prog_unlit_color_.IsValid()
-       || !gl_prog_unlit_point_.IsValid()
-       || !gl_prog_textured_unlit_.IsValid())
-    {
-        initViewportShaderPrograms();
-    }
-
-    /* Set every frame: QPainter text and field passes may leave other values behind. */
-    glDisable(GL_SCISSOR_TEST);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDepthMask(GL_TRUE);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    if(!viewport_paint_enabled_ || width() < 2 || height() < 2)
+void LEDViewport3D::render(QRhiCommandBuffer* commands)
+{
+    if(!GpuSupport::QtMatches())
     {
         return;
     }
-
-    paintGlScene();
-    paintViewportText2D();
-    sealOpaqueAlpha();
-}
-
-void LEDViewport3D::sealOpaqueAlpha()
-{
-    /* Blending also lowers the framebuffer's alpha. Wayland and composited X11 honour it, so
-       the desktop showed through the 3D view; force alpha back to 1. */
-    if(QOpenGLContext* ctx = context())
-    {
-        if(QOpenGLExtraFunctions* xf = ctx->extraFunctions())
-        {
-            xf->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
-        }
-    }
-    glDisable(GL_SCISSOR_TEST);
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-}
-
-void LEDViewport3D::paintGlScene()
-{
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-
     const ViewportFrame frame = BuildViewportFrame();
     syncPickMatricesFromFrame(frame);
+    renderer_.BeginFrame(ViewportMath::Multiply(frame.projection, frame.scene), renderTarget()->pixelSize());
+    if(viewport_paint_enabled_ && width() >= 2 && height() >= 2)
+    {
+        drawScene();
+    }
+    renderer_.EndFrame(commands, renderTarget());
+}
 
+void LEDViewport3D::drawScene()
+{
     DrawRoomFloor();
     DrawRoomWalls();
     DrawGrid();
@@ -312,40 +232,18 @@ void LEDViewport3D::syncGizmoScreenScale()
         object_radius = 0.0f;
     }
     gizmo.SetObjectRadius(object_radius);
-    gizmo.SetScreenScale(depth, ViewportGLFormat::kDefaultFovyDegrees);
-}
-
-/* Draws the batches drawGizmo uploaded (same order and widths as the mesh). */
-void LEDViewport3D::drawGizmoMeshPass(const GizmoDrawMesh& mesh, const ViewportMat4& model, bool has_tris)
-{
-    if(has_tris)
-    {
-        drawUnlitBatch(gizmo_tris_batch_, MeshBatch::Primitive::Triangles, 1.0f, 1.0f, &model);
-    }
-    for(size_t i = 0; i < mesh.line_batches.size() && i < gizmo_line_batches_.size(); i++)
-    {
-        const GizmoDrawMesh::LineBatch& line_batch = mesh.line_batches[i];
-        if(line_batch.interleaved.empty() || (line_batch.interleaved.size() % 6) != 0)
-        {
-            continue;
-        }
-        drawUnlitBatch(gizmo_line_batches_[i], MeshBatch::Primitive::Lines, line_batch.width, 1.0f, &model);
-    }
+    gizmo.SetScreenScale(depth, ViewportMath::kCameraFovyDegrees);
 }
 
 void LEDViewport3D::drawGizmo()
 {
-    if(!gizmo.IsActive() || !viewport_shader_programs_ok_)
+    if(!gizmo.IsActive())
     {
         return;
     }
 
     GizmoDrawMesh mesh;
     gizmo.buildDrawMesh(mesh);
-    if(mesh.triangle_interleaved.empty() && mesh.line_batches.empty())
-    {
-        return;
-    }
 
     float gx = 0.0f;
     float gy = 0.0f;
@@ -353,281 +251,96 @@ void LEDViewport3D::drawGizmo()
     gizmo.GetPosition(gx, gy, gz);
     const ViewportMat4 model = ViewportMath::Translation(gx, gy, gz);
 
-    /* Upload once; both passes below draw the same buffers. */
-    const bool has_tris = !mesh.triangle_interleaved.empty() && (mesh.triangle_interleaved.size() % 6) == 0;
-    if(has_tris)
+    renderer_.Draw(Shape::Triangles, mesh.triangle_interleaved, {Style::OnTop, 1.0f, 1.0f, &model});
+    for(const GizmoDrawMesh::LineBatch& lines : mesh.line_batches)
     {
-        gizmo_tris_batch_.Upload(MeshBatch::Layout::PosColor,
-                                 mesh.triangle_interleaved.data(),
-                                 mesh.triangle_interleaved.size() / 6);
+        renderer_.Draw(Shape::Lines, lines.interleaved, {Style::OnTop, 1.0f, lines.width, &model});
     }
-    if(gizmo_line_batches_.size() < mesh.line_batches.size())
-    {
-        gizmo_line_batches_.resize(mesh.line_batches.size());
-    }
-    for(size_t i = 0; i < mesh.line_batches.size(); i++)
-    {
-        const GizmoDrawMesh::LineBatch& line_batch = mesh.line_batches[i];
-        if(line_batch.interleaved.empty() || (line_batch.interleaved.size() % 6) != 0)
-        {
-            continue;
-        }
-        gizmo_line_batches_[i].Upload(MeshBatch::Layout::PosColor,
-                                      line_batch.interleaved.data(),
-                                      line_batch.interleaved.size() / 6);
-    }
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-    /* Pass 1: depth-tested, no depth write (under overlay). */
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    drawGizmoMeshPass(mesh, model, has_tris);
-
-    /* Pass 2: overlay without depth so handles stay visible. */
-    glDisable(GL_DEPTH_TEST);
-    drawGizmoMeshPass(mesh, model, has_tris);
-
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
 }
 
-void LEDViewport3D::paintViewportText2D()
+void LEDViewport3D::refreshLabels()
 {
-    if(width() < 2 || height() < 2)
-    {
-        return;
-    }
+    std::vector<ViewportLabels::Label> labels;
+    const QFontMetrics metrics(ViewportLabels::LabelFont());
+    const ViewportFrame frame = BuildViewportFrame();
 
-    const bool has_selection = (selected_controller_idx >= 0 && controller_transforms &&
-                                selected_controller_idx < (int)controller_transforms->size()) ||
-                               (selected_ref_point_idx >= 0 && reference_points &&
-                                selected_ref_point_idx < (int)reference_points->size()) ||
-                               (selected_display_plane_idx >= 0 && display_planes &&
-                                selected_display_plane_idx < (int)display_planes->size());
-    const bool need_rotate_readout =
-        has_selection && gizmo.GetMode() == GIZMO_MODE_ROTATE && gizmo.IsDragging();
-    const bool need_gizmo_toast = gizmo_mode_feedback_timer_.isActive() && !property("pluginToolStrip").toBool();
-    if(!show_room_guide_labels_ && !need_rotate_readout && !need_gizmo_toast)
-    {
-        return;
-    }
-
-    // Pick matrices were snapshotted in paintGlScene before any QPainter work.
-    float modelview[16];
-    float projection[16];
-    int viewport[4];
-    loadScenePickMatrices(modelview, projection, viewport);
-
-    prepareForQtPainterInPaintGl();
-
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::TextAntialiasing);
-
-    paintRoomGuideLabels(painter, modelview, projection, viewport);
-    if(need_rotate_readout)
-    {
-        paintRotateReadout(painter, modelview, projection, viewport);
-    }
-    if(need_gizmo_toast)
-    {
-        paintGizmoModeToast(painter);
-    }
-
-    painter.end();
-}
-
-
-void LEDViewport3D::prepareForQtPainterInPaintGl()
-{
-    if(!isValid())
-    {
-        return;
-    }
-
-    makeCurrent();
-
-    /* Qt 6 has no QOpenGLWidget::resetOpenGLState(); manual Core-safe reset before QPainter. */
-    glUseProgram(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    if(QOpenGLContext* ctx = context())
-    {
-        if(QOpenGLExtraFunctions* xf = ctx->extraFunctions())
-        {
-            xf->glBindVertexArray(0);
-            xf->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
-        }
-    }
-
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_PROGRAM_POINT_SIZE);
-    glDepthMask(GL_TRUE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    /* Pixel upload / readback back to GL defaults: QPainter's glyph cache uploads text with them,
-       and a leftover alignment of 1 (texture uploads earlier in the frame) shears every label. */
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-}
-
-void LEDViewport3D::paintRotateReadout(QPainter& painter,
-                                       const float modelview[16],
-                                       const float projection[16],
-                                       const int viewport[4]) const
-{
-    float gx = 0.0f;
-    float gy = 0.0f;
-    float gz = 0.0f;
-    gizmo.GetPosition(gx, gy, gz);
-    double screen_x = 0.0;
-    double screen_y = 0.0;
-    ProjectPointToScreen(gx, gy, gz, modelview, projection, viewport, screen_x, screen_y);
-    double label_x = 0.0;
-    double label_y = 0.0;
-    const GLint viewport_i[4] = {
-        (GLint)viewport[0], (GLint)viewport[1], (GLint)viewport[2], (GLint)viewport[3]
+    /* Where a room position is seen, in widget pixels. */
+    auto on_screen = [&](float x, float y, float z) -> QPointF {
+        float sx = 0.0f;
+        float sy = 0.0f;
+        ViewportMath::ProjectWorldToScreen(frame.scene, frame.projection, frame.viewport, x, y, z, sx, sy);
+        return QPointF((qreal)sx * width() / frame.viewport[2], (qreal)sy * height() / frame.viewport[3]);
     };
-    GlWindowPointToQtLogical(this, viewport_i, screen_x, screen_y, label_x, label_y);
 
-    painter.setPen(QColor(255, 255, 255));
-    painter.setFont(QFont("Arial", 10, QFont::Bold));
+    if(show_room_guide_labels_)
+    {
+        const GridExtents extents = GetRoomExtents();
+        const float max_x = extents.width_units;
+        const float max_y = extents.height_units;
+        const float max_z = extents.depth_units;
+        const float cx = max_x * 0.5f;
+        const float cy = max_y * 0.5f;
+        const float cz = max_z * 0.5f;
 
-    const char axis_char = (gizmo.GetSelectedAxis() == GIZMO_AXIS_X) ? 'X' :
-                           (gizmo.GetSelectedAxis() == GIZMO_AXIS_Y) ? 'Y' : 'Z';
-    const QString snap_text = gizmo.IsRotateSnapActive()
-                                  ? " | Snap 15 deg"
-                                  : " | Hold Shift or enable Snap rotate";
-    const QString text = QString("Rotate %1: %2 deg%3")
-                           .arg(QChar(axis_char),
-                                QString::number(gizmo.GetRotateAccumDegrees(), 'f', 1),
-                                snap_text);
-    painter.drawText(QPointF(label_x + 12.0, label_y - 12.0), text);
-}
+        /* Most useful first: one that would cover an earlier one is left out. */
+        auto add = [&](const QRectF& box, const QColor& color, const QString& text) {
+            for(const ViewportLabels::Label& other : labels)
+            {
+                if(other.box.intersects(box.adjusted(-6.0, -6.0, 6.0, 6.0)))
+                {
+                    return;
+                }
+            }
+            labels.push_back({text, box, color, false});
+        };
+        auto add_wall = [&](float x, float y, float z, const QColor& color, const QString& text) {
+            add(QRectF(metrics.boundingRect(text)).translated(on_screen(x, y, z) + QPointF(10.0, 0.0)), color, text);
+        };
 
-void LEDViewport3D::paintGizmoModeToast(QPainter& painter) const
-{
-    const QString text = QString("Gizmo: %1").arg(QString::fromLatin1(GizmoModeLabel(gizmo.GetMode())));
-    const QFont font("Arial", 10, QFont::Bold);
-    painter.setFont(font);
-    const QRect text_bounds = QFontMetrics(font).boundingRect(text);
-    const QRectF panel(12.0, 12.0, text_bounds.width() + 24.0, text_bounds.height() + 14.0);
+        const QString origin = QStringLiteral("Origin (0, 0, 0)\nFront-left floor");
+        add(QRectF(metrics.boundingRect(QRect(0, 0, 220, metrics.lineSpacing() * 3), Qt::AlignLeft | Qt::AlignTop, origin))
+                .translated(on_screen(0.0f, 0.0f, 0.0f) + QPointF(12.0, 10.0)),
+            QColor(255, 255, 255), origin);
+        add_wall(max_x, cy, cz, QColor(255, 100, 100), QStringLiteral("Right wall (X=%1)").arg((int)max_x));
+        add_wall(0.0f, cy, cz, QColor(255, 100, 100), QStringLiteral("Left wall (X=0)"));
+        add_wall(cx, cy, max_z, QColor(100, 255, 100), QStringLiteral("Back wall (Z=%1)").arg((int)max_z));
+        add_wall(cx, cy, 0.0f, QColor(100, 255, 100), QStringLiteral("Front wall (Z=0)"));
+        add_wall(cx, max_y, cz, QColor(100, 100, 255), QStringLiteral("Ceiling (Y=%1)").arg((int)max_y));
+        add_wall(cx, 0.0f, cz, QColor(100, 100, 255), QStringLiteral("Floor (Y=0)"));
+    }
 
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(20, 24, 30, 205));
-    painter.drawRoundedRect(panel, 5.0, 5.0);
-    painter.setPen(QColor(245, 245, 245));
-    painter.drawText(panel, Qt::AlignCenter, text);
+    if(gizmo.IsActive() && gizmo.IsDragging() && gizmo.GetMode() == GIZMO_MODE_ROTATE)
+    {
+        const char axis = (gizmo.GetSelectedAxis() == GIZMO_AXIS_X) ? 'X' :
+                          (gizmo.GetSelectedAxis() == GIZMO_AXIS_Y) ? 'Y' : 'Z';
+        const QString text = QStringLiteral("Rotate %1: %2 deg%3")
+                                 .arg(QString(QLatin1Char(axis)), QString::number(gizmo.GetRotateAccumDegrees(), 'f', 1),
+                                      gizmo.IsRotateSnapActive() ? QStringLiteral(" | Snap 15 deg")
+                                                                 : QStringLiteral(" | Hold Shift or enable Snap rotate"));
+        float gx = 0.0f;
+        float gy = 0.0f;
+        float gz = 0.0f;
+        gizmo.GetPosition(gx, gy, gz);
+        labels.push_back({text,
+                          QRectF(metrics.boundingRect(text)).translated(on_screen(gx, gy, gz) + QPointF(12.0, -12.0)),
+                          QColor(255, 255, 255), false});
+    }
+
+    if(gizmo_mode_feedback_timer_.isActive() && !property("pluginToolStrip").toBool())
+    {
+        const QString text = QStringLiteral("Gizmo: %1").arg(QString::fromLatin1(GizmoModeLabel(gizmo.GetMode())));
+        const QRect size = metrics.boundingRect(text);
+        labels.push_back({text, QRectF(12.0, 12.0, size.width() + 24.0, size.height() + 14.0),
+                          QColor(245, 245, 245), true});
+    }
+
+    labels_->SetLabels(std::move(labels));
 }
 
 float LEDViewport3D::ledPreviewPointSizeGl() const
 {
     float size = 220.0f / std::max(camera_distance, 4.0f);
     return std::max(4.0f, std::min(12.0f, size));
-}
-
-void LEDViewport3D::drawUnlitBatch(const MeshBatch& batch,
-                                   MeshBatch::Primitive primitive,
-                                   float line_width,
-                                   float alpha,
-                                   const ViewportMat4* model)
-{
-    if(!viewport_shader_programs_ok_ || !batch.IsValid() || !gl_prog_unlit_color_.IsValid())
-    {
-        return;
-    }
-
-    ViewportMat4 projection;
-    ViewportMat4 view;
-    std::memcpy(projection.m, pick_projection_, sizeof(float) * 16);
-    std::memcpy(view.m, pick_scene_modelview_, sizeof(float) * 16);
-    const ViewportMat4 mvp = model
-        ? ViewportMath::ModelViewProjection(projection, view, *model)
-        : ViewportMath::Multiply(projection, view);
-
-    if(primitive == MeshBatch::Primitive::Lines)
-    {
-        glLineWidth(line_width);
-    }
-
-    gl_prog_unlit_color_.Bind();
-    gl_prog_unlit_color_.SetUniformMat4("u_mvp", mvp.m);
-    gl_prog_unlit_color_.SetUniform1f("u_alpha", alpha);
-    batch.Draw(primitive);
-    gl_prog_unlit_color_.Unbind();
-
-    if(primitive == MeshBatch::Primitive::Lines)
-    {
-        glLineWidth(1.0f);
-    }
-}
-
-void LEDViewport3D::drawUnlitPoints(const MeshBatch& batch,
-                                    float point_size,
-                                    float alpha,
-                                    const ViewportMat4& model)
-{
-    if(!viewport_shader_programs_ok_ || !batch.IsValid() || !gl_prog_unlit_point_.IsValid())
-    {
-        return;
-    }
-
-    ViewportMat4 projection;
-    ViewportMat4 view;
-    std::memcpy(projection.m, pick_projection_, sizeof(float) * 16);
-    std::memcpy(view.m, pick_scene_modelview_, sizeof(float) * 16);
-    const ViewportMat4 mvp = ViewportMath::ModelViewProjection(projection, view, model);
-
-    glEnable(GL_PROGRAM_POINT_SIZE);
-    gl_prog_unlit_point_.Bind();
-    gl_prog_unlit_point_.SetUniformMat4("u_mvp", mvp.m);
-    gl_prog_unlit_point_.SetUniform1f("u_point_size", point_size);
-    gl_prog_unlit_point_.SetUniform1f("u_alpha", alpha);
-    batch.Draw(MeshBatch::Primitive::Points);
-    gl_prog_unlit_point_.Unbind();
-    glDisable(GL_PROGRAM_POINT_SIZE);
-}
-
-void LEDViewport3D::drawTexturedBatch(const MeshBatch& batch,
-                                      unsigned int texture_id,
-                                      float alpha,
-                                      const ViewportMat4* model)
-{
-    if(!viewport_shader_programs_ok_ || !batch.IsValid() || !gl_prog_textured_unlit_.IsValid() || texture_id == 0)
-    {
-        return;
-    }
-
-    ViewportMat4 projection;
-    ViewportMat4 view;
-    std::memcpy(projection.m, pick_projection_, sizeof(float) * 16);
-    std::memcpy(view.m, pick_scene_modelview_, sizeof(float) * 16);
-    const ViewportMat4 mvp = model
-        ? ViewportMath::ModelViewProjection(projection, view, *model)
-        : ViewportMath::Multiply(projection, view);
-
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture_id);
-    gl_prog_textured_unlit_.Bind();
-    gl_prog_textured_unlit_.SetUniformMat4("u_mvp", mvp.m);
-    gl_prog_textured_unlit_.SetUniform1i("u_texture", 0);
-    gl_prog_textured_unlit_.SetUniform1f("u_alpha", alpha);
-    batch.Draw(MeshBatch::Primitive::Triangles);
-    gl_prog_textured_unlit_.Unbind();
-    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
@@ -651,10 +364,9 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
                                      max_x, y, max_z,
                                      0.0f, y, max_z,
                                      fr, fg, fb);
-        floor_fill_batch_.Upload(MeshBatch::Layout::PosColor, floor.data(), floor.size() / 6);
+        renderer_.Upload(floor_fill_mesh_, Shape::Triangles, floor);
     }
 
-    cached_floor_grid_interleaved_.clear();
     /* One line per Grid spacing; never more than a few hundred each way. */
     float step = GridStepUnits();
     while(max_x / step > 400.0f || max_z / step > 400.0f)
@@ -664,22 +376,8 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
     const int count_x = (int)std::floor(max_x / step + 1e-4f);
     const int count_z = (int)std::floor(max_z / step + 1e-4f);
     const int line_count = (count_x + 1) + (count_z + 1);
-    cached_floor_grid_interleaved_.reserve((size_t)line_count * 2 * 6);
-
-    auto push_line = [&](float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b) {
-        cached_floor_grid_interleaved_.push_back(x0);
-        cached_floor_grid_interleaved_.push_back(y0);
-        cached_floor_grid_interleaved_.push_back(z0);
-        cached_floor_grid_interleaved_.push_back(r);
-        cached_floor_grid_interleaved_.push_back(g);
-        cached_floor_grid_interleaved_.push_back(b);
-        cached_floor_grid_interleaved_.push_back(x1);
-        cached_floor_grid_interleaved_.push_back(y1);
-        cached_floor_grid_interleaved_.push_back(z1);
-        cached_floor_grid_interleaved_.push_back(r);
-        cached_floor_grid_interleaved_.push_back(g);
-        cached_floor_grid_interleaved_.push_back(b);
-    };
+    std::vector<float> lines;
+    lines.reserve((size_t)line_count * 2 * 6);
 
     for(int i = 0; i <= count_x; i++)
     {
@@ -698,7 +396,7 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
             g = 0.32f;
             b = 0.30f;
         }
-        push_line(i * step, 0.0f, 0.0f, i * step, 0.0f, max_z, r, g, b);
+        PushLine(lines, i * step, 0.0f, 0.0f, i * step, 0.0f, max_z, r, g, b);
     }
 
     for(int i = 0; i <= count_z; i++)
@@ -718,53 +416,33 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
             g = 0.32f;
             b = 0.30f;
         }
-        push_line(0.0f, 0.0f, i * step, max_x, 0.0f, i * step, r, g, b);
+        PushLine(lines, 0.0f, 0.0f, i * step, max_x, 0.0f, i * step, r, g, b);
     }
 
-    if(!cached_floor_grid_interleaved_.empty())
-    {
-        floor_grid_batch_.Upload(MeshBatch::Layout::PosColor,
-                                 cached_floor_grid_interleaved_.data(),
-                                 cached_floor_grid_interleaved_.size() / 6);
-    }
-    else
-    {
-        floor_grid_batch_.Destroy();
-    }
+    renderer_.Upload(floor_grid_mesh_, Shape::Lines, lines);
 
     const float border_r = 0.28f;
     const float border_g = 0.40f;
     const float border_b = 0.38f;
-    const float border[] = {
-        0.0f, 0.0f, 0.0f, border_r, border_g, border_b,
-        max_x, 0.0f, 0.0f, border_r, border_g, border_b,
-        max_x, 0.0f, 0.0f, border_r, border_g, border_b,
-        max_x, 0.0f, max_z, border_r, border_g, border_b,
-        max_x, 0.0f, max_z, border_r, border_g, border_b,
-        0.0f, 0.0f, max_z, border_r, border_g, border_b,
-        0.0f, 0.0f, max_z, border_r, border_g, border_b,
-        0.0f, 0.0f, 0.0f, border_r, border_g, border_b,
-    };
-    floor_border_batch_.Upload(MeshBatch::Layout::PosColor, border, 8);
+    std::vector<float> border;
+    PushLine(border, 0.0f, 0.0f, 0.0f, max_x, 0.0f, 0.0f, border_r, border_g, border_b);
+    PushLine(border, max_x, 0.0f, 0.0f, max_x, 0.0f, max_z, border_r, border_g, border_b);
+    PushLine(border, max_x, 0.0f, max_z, 0.0f, 0.0f, max_z, border_r, border_g, border_b);
+    PushLine(border, 0.0f, 0.0f, max_z, 0.0f, 0.0f, 0.0f, border_r, border_g, border_b);
+    renderer_.Upload(floor_border_mesh_, Shape::Lines, border);
 }
 
 void LEDViewport3D::DrawRoomFloor()
 {
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
-
     const GridExtents extents = GetRoomExtents();
     const float max_x = extents.width_units;
     const float max_z = extents.depth_units;
-    if(cached_floor_grid_max_x != max_x || cached_floor_grid_max_z != max_z || !floor_fill_batch_.IsValid())
+    if(cached_floor_grid_max_x != max_x || cached_floor_grid_max_z != max_z || !floor_fill_mesh_.IsValid())
     {
         RebuildFloorGridCache(extents);
     }
 
-    drawUnlitBatch(floor_fill_batch_, MeshBatch::Primitive::Triangles, 1.0f, 0.14f);
-    glDepthMask(GL_TRUE);
+    renderer_.Draw(floor_fill_mesh_, {Style::SeeThrough, 0.14f});
 }
 
 void LEDViewport3D::DrawRoomWalls()
@@ -774,24 +452,18 @@ void LEDViewport3D::DrawRoomWalls()
         return;
     }
 
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
-
     const GridExtents extents = GetRoomExtents();
     const float max_x = extents.width_units;
     const float max_y = extents.height_units;
     const float max_z = extents.depth_units;
 
     if(room_boundary_cached_max_x_ != max_x || room_boundary_cached_max_y_ != max_y ||
-       room_boundary_cached_max_z_ != max_z || !room_walls_batch_.IsValid() || !room_boundary_batch_.IsValid())
+       room_boundary_cached_max_z_ != max_z || !room_walls_mesh_.IsValid() || !room_boundary_mesh_.IsValid())
     {
         RebuildRoomShellCache(extents);
     }
 
-    drawUnlitBatch(room_walls_batch_, MeshBatch::Primitive::Triangles, 1.0f, 0.14f);
-    glDepthMask(GL_TRUE);
+    renderer_.Draw(room_walls_mesh_, {Style::SeeThrough, 0.14f});
 }
 
 void LEDViewport3D::RebuildRoomShellCache(const GridExtents& extents)
@@ -835,33 +507,11 @@ void LEDViewport3D::RebuildRoomShellCache(const GridExtents& extents)
                                  max_x, max_y, max_z,
                                  0.0f, max_y, max_z,
                                  wr, wg, wb);
-    room_walls_batch_.Upload(MeshBatch::Layout::PosColor, walls.data(), walls.size() / 6);
+    renderer_.Upload(room_walls_mesh_, Shape::Triangles, walls);
 
-    const float r = 0.0f;
-    const float g = 0.8f;
-    const float b = 0.8f;
-    auto push_line = [](std::vector<float>& out, float x0, float y0, float z0, float x1, float y1, float z1,
-                        float cr, float cg, float cb) {
-        out.push_back(x0); out.push_back(y0); out.push_back(z0);
-        out.push_back(cr); out.push_back(cg); out.push_back(cb);
-        out.push_back(x1); out.push_back(y1); out.push_back(z1);
-        out.push_back(cr); out.push_back(cg); out.push_back(cb);
-    };
     std::vector<float> lines;
-    lines.reserve(12 * 2 * 6);
-    push_line(lines, 0.0f, 0.0f, 0.0f, max_x, 0.0f, 0.0f, r, g, b);
-    push_line(lines, max_x, 0.0f, 0.0f, max_x, 0.0f, max_z, r, g, b);
-    push_line(lines, max_x, 0.0f, max_z, 0.0f, 0.0f, max_z, r, g, b);
-    push_line(lines, 0.0f, 0.0f, max_z, 0.0f, 0.0f, 0.0f, r, g, b);
-    push_line(lines, 0.0f, max_y, 0.0f, max_x, max_y, 0.0f, r, g, b);
-    push_line(lines, max_x, max_y, 0.0f, max_x, max_y, max_z, r, g, b);
-    push_line(lines, max_x, max_y, max_z, 0.0f, max_y, max_z, r, g, b);
-    push_line(lines, 0.0f, max_y, max_z, 0.0f, max_y, 0.0f, r, g, b);
-    push_line(lines, 0.0f, 0.0f, 0.0f, 0.0f, max_y, 0.0f, r, g, b);
-    push_line(lines, max_x, 0.0f, 0.0f, max_x, max_y, 0.0f, r, g, b);
-    push_line(lines, max_x, 0.0f, max_z, max_x, max_y, max_z, r, g, b);
-    push_line(lines, 0.0f, 0.0f, max_z, 0.0f, max_y, max_z, r, g, b);
-    room_boundary_batch_.Upload(MeshBatch::Layout::PosColor, lines.data(), lines.size() / 6);
+    MeshGeometry::AppendAxisAlignedBoxEdges(lines, 0.0f, 0.0f, 0.0f, max_x, max_y, max_z, 0.0f, 0.8f, 0.8f);
+    renderer_.Upload(room_boundary_mesh_, Shape::Lines, lines);
 
     room_boundary_cached_max_x_ = max_x;
     room_boundary_cached_max_y_ = max_y;
@@ -870,170 +520,46 @@ void LEDViewport3D::RebuildRoomShellCache(const GridExtents& extents)
 
 void LEDViewport3D::DrawGrid()
 {
-    glDepthMask(GL_TRUE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
     const GridExtents extents = GetRoomExtents();
     const float max_x = extents.width_units;
     const float max_z = extents.depth_units;
 
-    if(cached_floor_grid_max_x != max_x || cached_floor_grid_max_z != max_z || !floor_grid_batch_.IsValid())
+    if(cached_floor_grid_max_x != max_x || cached_floor_grid_max_z != max_z || !floor_grid_mesh_.IsValid())
     {
         RebuildFloorGridCache(extents);
     }
 
-    drawUnlitBatch(floor_grid_batch_, MeshBatch::Primitive::Lines, 1.0f, 0.55f);
-    drawUnlitBatch(floor_border_batch_, MeshBatch::Primitive::Lines, 1.5f, 0.75f);
+    renderer_.Draw(floor_grid_mesh_, {Style::Solid, 0.55f});
+    renderer_.Draw(floor_border_mesh_, {Style::Solid, 0.75f});
 }
 
 void LEDViewport3D::DrawAxes()
 {
-
-    if(!axes_lines_batch_.IsValid())
-    {
-        const float lines[] = {
-            0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-            3.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-            0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-            0.0f, 3.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
-            0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 1.0f,
-        };
-        axes_lines_batch_.Upload(MeshBatch::Layout::PosColor, lines, 6);
-    }
-    if(!axes_heads_batch_.IsValid())
-    {
-        const float heads[] = {
-            3.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-            2.7f, 0.15f, 0.0f, 1.0f, 0.0f, 0.0f,
-            2.7f, -0.15f, 0.0f, 1.0f, 0.0f, 0.0f,
-            0.0f, 3.0f, 0.0f, 0.0f, 1.0f, 0.0f,
-            0.15f, 2.7f, 0.0f, 0.0f, 1.0f, 0.0f,
-            -0.15f, 2.7f, 0.0f, 0.0f, 1.0f, 0.0f,
-            0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 1.0f,
-            0.15f, 0.0f, 2.7f, 0.0f, 0.0f, 1.0f,
-            -0.15f, 0.0f, 2.7f, 0.0f, 0.0f, 1.0f,
-        };
-        axes_heads_batch_.Upload(MeshBatch::Layout::PosColor, heads, 9);
-    }
-
-    drawUnlitBatch(axes_lines_batch_, MeshBatch::Primitive::Lines, 2.0f, 0.85f);
-    drawUnlitBatch(axes_heads_batch_, MeshBatch::Primitive::Triangles, 1.0f, 0.85f);
-}
-
-void LEDViewport3D::paintRoomGuideLabels(QPainter& painter,
-                                         const float modelview[16],
-                                         const float projection[16],
-                                         const int viewport[4]) const
-{
-    if(!show_room_guide_labels_)
-    {
-        return;
-    }
-
-    QFont font("Arial", 10, QFont::Bold);
-    painter.setFont(font);
-    const QFontMetrics fm(font);
-
-    const GridExtents extents = GetRoomExtents();
-    const float max_x = extents.width_units;
-    const float max_y = extents.height_units;
-    const float max_z = extents.depth_units;
-    const float cx = max_x * 0.5f;
-    const float cy = max_y * 0.5f;
-    const float cz = max_z * 0.5f;
-
-    double screen_x = 0.0;
-    double screen_y = 0.0;
-    double label_x = 0.0;
-    double label_y = 0.0;
-    const GLint viewport_gl[4] = {
-        (GLint)viewport[0], (GLint)viewport[1], (GLint)viewport[2], (GLint)viewport[3]
+    static const std::vector<float> lines = {
+        0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+        3.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 3.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+        0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 1.0f,
     };
-
-    QVector<QRectF> placed;
-    placed.reserve(8);
-    const qreal label_pad = 6.0;
-
-    auto overlaps_placed = [&](const QRectF& candidate) {
-        const QRectF padded = candidate.adjusted(-label_pad, -label_pad, label_pad, label_pad);
-        for(const QRectF& existing : placed)
-        {
-            if(existing.intersects(padded))
-            {
-                return true;
-            }
-        }
-        return false;
+    static const std::vector<float> heads = {
+        3.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+        2.7f, 0.15f, 0.0f, 1.0f, 0.0f, 0.0f,
+        2.7f, -0.15f, 0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 3.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+        0.15f, 2.7f, 0.0f, 0.0f, 1.0f, 0.0f,
+        -0.15f, 2.7f, 0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 1.0f,
+        0.15f, 0.0f, 2.7f, 0.0f, 0.0f, 1.0f,
+        -0.15f, 0.0f, 2.7f, 0.0f, 0.0f, 1.0f,
     };
-
-    auto try_draw_label = [&](float wx,
-                              float wy,
-                              float wz,
-                              const QColor& color,
-                              const QString& text,
-                              qreal offset_x,
-                              qreal offset_y,
-                              bool multiline = false) -> bool {
-        ProjectPointToScreen(wx, wy, wz, modelview, projection, viewport, screen_x, screen_y);
-        GlWindowPointToQtLogical(this, viewport_gl, screen_x, screen_y, label_x, label_y);
-        const QPointF anchor(label_x + offset_x, label_y + offset_y);
-        QRectF bounds;
-        if(multiline)
-        {
-            const int ax = (int)std::lround(anchor.x());
-            const int ay = (int)std::lround(anchor.y());
-            const int box_h = (int)std::lround(fm.lineSpacing() * 2.6);
-            bounds = QRectF(fm.boundingRect(QRect(ax, ay, 220, box_h), Qt::AlignLeft | Qt::AlignTop, text));
-        }
-        else
-        {
-            bounds = QRectF(fm.boundingRect(text));
-            bounds.moveTopLeft(anchor);
-        }
-        if(bounds.width() < 1.0)
-        {
-            bounds.setWidth(1.0);
-        }
-        if(bounds.height() < 1.0)
-        {
-            bounds.setHeight(1.0);
-        }
-        if(overlaps_placed(bounds))
-        {
-            return false;
-        }
-        painter.setPen(color);
-        if(multiline)
-        {
-            painter.drawText(bounds, Qt::AlignLeft | Qt::AlignTop, text);
-        }
-        else
-        {
-            painter.drawText(anchor, text);
-        }
-        placed.append(bounds);
-        return true;
-    };
-
-    try_draw_label(0.0f, 0.0f, 0.0f, QColor(255, 255, 255),
-                   QStringLiteral("Origin (0, 0, 0)\nFront-left floor"), 12.0, 10.0, true);
-
-    try_draw_label(max_x, cy, cz, QColor(255, 100, 100), QString("Right wall (X=%1)").arg((int)max_x), 10.0, 0.0);
-    try_draw_label(0.0f, cy, cz, QColor(255, 100, 100), QStringLiteral("Left wall (X=0)"), 10.0, 0.0);
-    try_draw_label(cx, cy, max_z, QColor(100, 255, 100), QString("Back wall (Z=%1)").arg((int)max_z), 10.0, 0.0);
-    try_draw_label(cx, cy, 0.0f, QColor(100, 255, 100), QStringLiteral("Front wall (Z=0)"), 10.0, 0.0);
-    try_draw_label(cx, max_y, cz, QColor(100, 100, 255), QString("Ceiling (Y=%1)").arg((int)max_y), 10.0, 0.0);
-    try_draw_label(cx, 0.0f, cz, QColor(100, 100, 255), QStringLiteral("Floor (Y=0)"), 10.0, 0.0);
+    renderer_.Draw(Shape::Lines, lines, {Style::Solid, 0.85f});
+    renderer_.Draw(Shape::Triangles, heads, {Style::Solid, 0.85f});
 }
 
 void LEDViewport3D::DrawRoomViewportSelection()
 {
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
     const GridExtents extents = GetRoomExtents();
     const float max_x = extents.width_units;
     const float max_y = extents.height_units;
@@ -1042,44 +568,14 @@ void LEDViewport3D::DrawRoomViewportSelection()
     const float g = 0.78f;
     const float b = 0.28f;
 
-    auto push_line = [](std::vector<float>& out, float x0, float y0, float z0, float x1, float y1, float z1,
-                        float cr, float cg, float cb) {
-        out.push_back(x0); out.push_back(y0); out.push_back(z0);
-        out.push_back(cr); out.push_back(cg); out.push_back(cb);
-        out.push_back(x1); out.push_back(y1); out.push_back(z1);
-        out.push_back(cr); out.push_back(cg); out.push_back(cb);
-    };
-
     std::vector<float> lines;
-    lines.reserve(12 * 2 * 6);
-    push_line(lines, 0.0f, 0.0f, 0.0f, max_x, 0.0f, 0.0f, r, g, b);
-    push_line(lines, max_x, 0.0f, 0.0f, max_x, 0.0f, max_z, r, g, b);
-    push_line(lines, max_x, 0.0f, max_z, 0.0f, 0.0f, max_z, r, g, b);
-    push_line(lines, 0.0f, 0.0f, max_z, 0.0f, 0.0f, 0.0f, r, g, b);
-    push_line(lines, 0.0f, max_y, 0.0f, max_x, max_y, 0.0f, r, g, b);
-    push_line(lines, max_x, max_y, 0.0f, max_x, max_y, max_z, r, g, b);
-    push_line(lines, max_x, max_y, max_z, 0.0f, max_y, max_z, r, g, b);
-    push_line(lines, 0.0f, max_y, max_z, 0.0f, max_y, 0.0f, r, g, b);
-    push_line(lines, 0.0f, 0.0f, 0.0f, 0.0f, max_y, 0.0f, r, g, b);
-    push_line(lines, max_x, 0.0f, 0.0f, max_x, max_y, 0.0f, r, g, b);
-    push_line(lines, max_x, 0.0f, max_z, max_x, max_y, max_z, r, g, b);
-    push_line(lines, 0.0f, 0.0f, max_z, 0.0f, max_y, max_z, r, g, b);
-    room_sel_lines_batch_.Upload(MeshBatch::Layout::PosColor, lines.data(), lines.size() / 6);
+    MeshGeometry::AppendAxisAlignedBoxEdges(lines, 0.0f, 0.0f, 0.0f, max_x, max_y, max_z, r, g, b);
+    renderer_.Draw(Shape::Lines, lines, {Style::Solid, 0.88f, 2.5f});
 
-    const float fill[] = {
-        0.0f, 0.0f, 0.0f, r, g, b,
-        max_x, 0.0f, 0.0f, r, g, b,
-        max_x, 0.0f, max_z, r, g, b,
-        0.0f, 0.0f, 0.0f, r, g, b,
-        max_x, 0.0f, max_z, r, g, b,
-        0.0f, 0.0f, max_z, r, g, b,
-    };
-    room_sel_fill_batch_.Upload(MeshBatch::Layout::PosColor, fill, 6);
-
-    drawUnlitBatch(room_sel_lines_batch_, MeshBatch::Primitive::Lines, 2.5f, 0.88f);
-    drawUnlitBatch(room_sel_fill_batch_, MeshBatch::Primitive::Triangles, 1.0f, 0.10f);
-
-    glDisable(GL_BLEND);
+    std::vector<float> floor;
+    MeshGeometry::PushQuadAsTris(floor, 0.0f, 0.0f, 0.0f, max_x, 0.0f, 0.0f, max_x, 0.0f, max_z, 0.0f, 0.0f, max_z,
+                                 r, g, b);
+    renderer_.Draw(Shape::Triangles, floor, {Style::Solid, 0.10f});
 }
 
 void LEDViewport3D::DrawEffectVolume()
@@ -1207,14 +703,7 @@ void LEDViewport3D::DrawEffectVolume()
         }
     }
 
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if(!lines.empty())
-    {
-        effect_volume_lines_batch_.Upload(MeshBatch::Layout::PosColor, lines.data(), lines.size() / 6);
-        drawUnlitBatch(effect_volume_lines_batch_, MeshBatch::Primitive::Lines, 2.4f, 0.92f);
-    }
+    renderer_.Draw(Shape::Lines, lines, {Style::Solid, 0.92f, 2.4f});
 }
 
 void LEDViewport3D::DrawRoomBoundary()
@@ -1223,9 +712,6 @@ void LEDViewport3D::DrawRoomBoundary()
     {
         return;
     }
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     const GridExtents extents = GetRoomExtents();
     const float max_x = extents.width_units;
@@ -1233,11 +719,11 @@ void LEDViewport3D::DrawRoomBoundary()
     const float max_z = extents.depth_units;
 
     if(room_boundary_cached_max_x_ != max_x || room_boundary_cached_max_y_ != max_y ||
-       room_boundary_cached_max_z_ != max_z || !room_boundary_batch_.IsValid())
+       room_boundary_cached_max_z_ != max_z || !room_boundary_mesh_.IsValid())
     {
         RebuildRoomShellCache(extents);
     }
 
-    drawUnlitBatch(room_boundary_batch_, MeshBatch::Primitive::Lines, 2.0f, 1.0f);
+    renderer_.Draw(room_boundary_mesh_, {Style::Solid});
 }
 

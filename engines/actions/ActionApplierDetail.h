@@ -13,6 +13,8 @@
 
 namespace Action
 {
+
+class ActionField;
 namespace applier_detail
 {
 
@@ -93,16 +95,15 @@ using SeqAxesMap = std::unordered_map<ControllerTransform*, std::vector<float>>;
  *  handed a device the previous device's colours when their LED counts matched. */
 struct FieldBatch
 {
-    enum Kind : int { None = 0, Volume, Particle, Ribbon, Builtin };
-    Kind kind = None;
+    ActionField* field = nullptr;
     std::vector<LEDPosition3D*> leds;
     std::vector<RGBControllerInterface*> controllers;
     std::vector<float> xyz;
     std::vector<char> outside;
 };
 
-/** With `field_batch`, a GPU field clip only adds its sample points to the batch (returns 0);
- *  PaintFieldBatch then evaluates and paints them all at once. */
+/** A GPU field clip only adds its sample points to the batch (returns 0); PaintFieldBatch then
+ *  evaluates and paints them all at once. */
 int PaintTransformTargetSpatial(ControllerTransform* transform,
                                 const Track& track,
                                 const Clip* clip,
@@ -110,7 +111,7 @@ int PaintTransformTargetSpatial(ControllerTransform* transform,
                                 std::unordered_set<RGBControllerInterface*>* touched,
                                 const SampleBounds* shared_bounds,
                                 const std::vector<float>* sequence_axes,
-                                FieldBatch* field_batch = nullptr);
+                                FieldBatch& field_batch);
 
 int PaintFieldBatch(FieldBatch& batch,
                     const Clip& clip,

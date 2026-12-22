@@ -6,9 +6,9 @@ You need OpenRGB 1.0 (Windows, 64-bit).
 1. Close OpenRGB.
 
 2. Open the folder "1 - Copy into your OpenRGB folder".
-   Copy both files into the folder that has OpenRGB.exe in it
+   Copy everything in it into the folder that has OpenRGB.exe in it
    (often C:\Program Files\OpenRGB).
-   OpenRGB doesn't include these two parts of Qt, and the plugin won't load without them.
+   OpenRGB doesn't include these parts of Qt, and the plugin won't load without them.
 
 3. Start OpenRGB. Go to Settings > Plugins > Install Plugin, choose
    OpenRGB3DSpatialPlugin.dll from the folder "2 - Install in OpenRGB",
@@ -23,6 +23,6 @@ You need OpenRGB 1.0 (Windows, 64-bit).
 
 5. Open the 3D Spatial tab. The setup wizard walks you through your room.
 
-Updating: do steps 1, 3 and 4 again with the new files.
+Updating: do steps 1 to 4 again with the new files.
 Help: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started
 Problems: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues

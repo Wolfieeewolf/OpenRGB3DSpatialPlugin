@@ -54,9 +54,9 @@ Particle and ribbon Action bodies compile through the Volume field engine and al
 
 ## GPU vs CPU
 
-Volume/Audio/Media/Shader Field LED point-eval, room-grid overlay handoff, strip kernel bake, and the room viewport use **OpenGL 4.1 Core** with `#version 410 core` wrappers. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
+Volume/Audio/Media/Shader Field LED point-eval and strip kernel bake use **OpenGL 4.1 Core** with `#version 410 core` wrappers. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
 
-GPU for room fields — including audio visual fields via `SpatialVolumeFieldAssist` — runs on shared **`SpatialOffscreenGlPool`** (no second context; fail closed if GL is unavailable — no parallel CPU formula for the same look).
+GPU for room fields — including audio visual fields via `SpatialVolumeFieldAssist` — runs on **`SpatialOffscreenGlPool`** (its own context; fail closed if GL is unavailable — no parallel CPU formula for the same look).
 
 **Screen Mirror / Ambilight split (intentional — do not fake a volumeMain dual):**
 

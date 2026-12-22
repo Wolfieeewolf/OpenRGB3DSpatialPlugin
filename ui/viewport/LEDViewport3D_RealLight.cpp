@@ -11,8 +11,6 @@
 
 #include "DeviceLedSender.h"
 #include "LEDViewport3D.h"
-#include "viewport/MeshBatch.h"
-#include "viewport/ViewportMath.h"
 #include "GridSpaceUtils.h"
 #include "SpatialLighting/LightOutput.h"
 #include "SpatialLighting/RoomLight.h"
@@ -20,11 +18,22 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 static constexpr int kMaxRealLights = 768;
 /* Texels per light row: position, linear colour, then the ray map (4 depths per texel). */
 static constexpr int kTexelsPerLight = 2 + RoomLight::kRayMapSize / 4;
+
+namespace
+{
+/* std140, matches the Light block in resources/shaders/viewport/grid_light.frag. */
+struct LightGridBlock
+{
+    int   light_count;
+    float reach;
+    float exposure;
+    float floor;
+};
+}
 
 /* sRGB byte -> linear light (table: called for every lit LED every frame). */
 static const float* SrgbToLinearTable()
@@ -55,7 +64,7 @@ void LEDViewport3D::SetRealLightReachMm(float mm)
     update();
 }
 
-int LEDViewport3D::buildRealLightTexels(float /*reach_units*/)
+int LEDViewport3D::buildRealLightTexels()
 {
     real_light_texels_.clear();
     if(!controller_transforms)
@@ -118,84 +127,24 @@ int LEDViewport3D::buildRealLightTexels(float /*reach_units*/)
     return n;
 }
 
-void LEDViewport3D::drawRealLightOverlay()
+void LEDViewport3D::fillRealLightGridColors()
 {
-    if(!room_grid_overlay_batch_.IsValid())
+    LightGridBlock block = {};
+    block.light_count = buildRealLightTexels();
+    block.reach = std::max(0.05f, MMToGridUnits(real_light_reach_mm_, grid_scale_mm));
+    block.exposure = 1.4f * std::max(0.05f, room_grid_brightness) * room_exposure_;
+    block.floor = 0.02f;
+
+    if(block.light_count > 0 && (!real_lights_.IsValid() || real_light_texels_ != real_light_uploaded_))
     {
-        return;
+        renderer_.Upload(real_lights_, ViewportRenderer::PixelFormat::Rgba32F, kTexelsPerLight, block.light_count,
+                         real_light_texels_.data());
+        std::swap(real_light_uploaded_, real_light_texels_);
+        grid_colors_stale_ = true;
     }
-    const float reach = std::max(0.05f, MMToGridUnits(real_light_reach_mm_, grid_scale_mm));
-    const int lights = buildRealLightTexels(reach);
-
-    /* Same lights and colours as last redraw: the current texture already holds them.
-       Otherwise fill the next texture in turn (never the one the last redraw drew from), and
-       only allocate when the number of lights changed. */
-    static const std::vector<float> none((size_t)kTexelsPerLight * 4u, 0.0f);
-    const std::vector<float>& src = lights > 0 ? real_light_texels_ : none;
-    const int rows = std::max(1, lights);
-    const bool changed = real_light_tex_[real_light_turn_] == 0 || rows != real_light_tex_rows_[real_light_turn_]
-                         || src != real_light_uploaded_;
-    if(changed)
+    if(gridColorsOutdated(&block, sizeof(block)))
     {
-        real_light_turn_ = (real_light_turn_ + 1) % kRealLightTexTurns;
+        renderer_.FillGridColors(ViewportRenderer::GridShader::Light, grid_colors_, kGridColumns, grid_rows_, &block,
+                                 sizeof(block), {&grid_points_, &real_lights_});
     }
-    glActiveTexture(GL_TEXTURE0);
-    if(real_light_tex_[real_light_turn_] == 0)
-    {
-        GLuint id = 0;
-        glGenTextures(1, &id);
-        real_light_tex_[real_light_turn_] = id;
-        real_light_tex_rows_[real_light_turn_] = 0;
-        glBindTexture(GL_TEXTURE_2D, id);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    }
-    glBindTexture(GL_TEXTURE_2D, real_light_tex_[real_light_turn_]);
-    if(changed)
-    {
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        if(rows == real_light_tex_rows_[real_light_turn_])
-        {
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTexelsPerLight, rows, GL_RGBA, GL_FLOAT, src.data());
-        }
-        else
-        {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kTexelsPerLight, rows, 0, GL_RGBA, GL_FLOAT, src.data());
-            real_light_tex_rows_[real_light_turn_] = rows;
-        }
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        real_light_uploaded_ = src;
-    }
-
-    ViewportMat4 projection;
-    ViewportMat4 view;
-    std::memcpy(projection.m, pick_projection_, sizeof(float) * 16);
-    std::memcpy(view.m, pick_scene_modelview_, sizeof(float) * 16);
-    const ViewportMat4 mvp = ViewportMath::ModelViewProjection(projection, view, ViewportMath::Identity());
-
-    /* Additive, no depth writes: dots read as lit haze and add up where light overlaps,
-       while devices in front still hide what is behind them. */
-    glEnable(GL_PROGRAM_POINT_SIZE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
-
-    gl_prog_real_light_point_.Bind();
-    gl_prog_real_light_point_.SetUniformMat4("u_mvp", mvp.m);
-    gl_prog_real_light_point_.SetUniform1f("u_point_size", std::clamp(room_grid_point_size * 2.2f, 2.0f, 40.0f));
-    gl_prog_real_light_point_.SetUniform1i("u_lights", 0);
-    gl_prog_real_light_point_.SetUniform1i("u_light_count", lights);
-    gl_prog_real_light_point_.SetUniform1f("u_reach", reach);
-    gl_prog_real_light_point_.SetUniform1f("u_exposure", 1.4f * std::max(0.05f, room_grid_brightness) * room_exposure_);
-    gl_prog_real_light_point_.SetUniform1f("u_floor", 0.02f);
-    room_grid_overlay_batch_.Draw(MeshBatch::Primitive::Points);
-    gl_prog_real_light_point_.Unbind();
-
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_PROGRAM_POINT_SIZE);
 }

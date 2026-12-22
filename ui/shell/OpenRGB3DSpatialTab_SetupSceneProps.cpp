@@ -879,8 +879,6 @@ void OpenRGB3DSpatialTab::OpenObjectEditor(QDialog* dialog, const std::function<
     panel->inlineEditor()->open(dialog, std::move(on_accept), [this]() {
         if(viewport)
         {
-            viewport->makeCurrent();
-            viewport->doneCurrent();
             viewport->update();
         }
     });

@@ -62,6 +62,7 @@ struct ApplySpatialContext;
 #include "StackPreset3D.h"
 #include "ZoneManager3D.h"
 #include "SpatialControllerEntryKey.h"
+#include "SpatialOffscreenGlPool.h"
 #include "SpatialControllerListBacking.h"
 
 class SpatialControllerCardList;
@@ -320,6 +321,9 @@ private slots:
     void ApplyRotationComponent(int axis, double value);
 
 private:
+    /** First member, so it goes last: effects still free their GPU resources. */
+    SpatialOffscreenGlPool::Lifetime gpu_pool_;
+
     friend class SpatialControllerCardList;
     friend class SpatialControllerCardWidget;
 

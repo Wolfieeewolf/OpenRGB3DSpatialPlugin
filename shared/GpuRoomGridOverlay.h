@@ -4,9 +4,8 @@
 #include <vector>
 
 /** One FolderVolume (or similar) atlas layer sampled on the GPU for the room-grid overlay.
- *  Prefer same-frame pool_src_tex from SpatialOverlayHandoff — the viewport borrows that
- *  share-group name as atlas_tex (no blit, no ownership). Never pass a transient bake-FBO
- *  texture. atlas_rgba is only when the GL pool is cold (host not ready); pool warm → fail closed.
+ *  Effects hand over plain pixels (atlas_rgba, data_f32, pattern_*); the 3D view uploads them
+ *  into its own textures when it next draws. No GPU handles cross between the two.
  *  Atlas texels are volumeMain packed samples — finish_mode maps them to display RGB
  *  the same way FolderVolumeEffect::CalculateColorGrid does on the CPU. */
 struct GpuRoomGridOverlayLayer
@@ -20,7 +19,7 @@ struct GpuRoomGridOverlayLayer
     static constexpr int kMaxLayers = 4;
     static constexpr int kMaxPalette = 8;
 
-    /** How to interpret atlas RGB → display RGB (see ViewportShaders::VolumeAtlasPoint). */
+    /** How to interpret atlas RGB → display RGB (see resources/shaders/viewport/grid_volume.frag). */
     enum Finish : int
     {
         FinishRgb = 0,       /* atlas already display RGB */
@@ -110,18 +109,7 @@ struct GpuRoomGridOverlayLayer
     int tex_h = 0;
     int projection = 0;
 
-    /** Viewport-owned GL texture after SetGpuRoomGridOverlayLayers; 0 while staging. */
-    unsigned int atlas_tex = 0;
-    /**
-     * Same-frame durable handoff texture (SpatialOverlayHandoff). Viewport borrows as
-     * atlas_tex — cleared by SetGpuRoomGridOverlayLayers; never retain across PrepareGpuFields.
-     */
-    unsigned int pool_src_tex = 0;
-    int pool_src_w = 0;
-    int pool_src_h = 0;
-    /** Unused for handoff publishers (already upright). Kept for ABI / legacy fillers. */
-    bool pool_src_flip_y = false;
-    /** RGBA8 packed atlas (width=n, height=n*n) — CPU fallback when pool_src_tex is 0. */
+    /** RGBA8 pixels: volume atlas (width n, height n*n) or 2D frame (tex_w x tex_h). */
     std::vector<unsigned char> atlas_rgba;
     int atlas_n = 0;
     int blend_mode = 0; /* BlendMode as int */
@@ -144,19 +132,12 @@ struct GpuRoomGridOverlayLayer
     /** 0 = LUT is kernel palette (index by strip k); 1 = LUT is effect colours (index by s01), strip k = shade. */
     int pattern_color_from = 0;
     int pattern_material_rich = 1;
-    float pattern_strip[kPatternWidth] = {};   /* baked kernel strip, 0..1 — CPU fallback */
-    float pattern_lut[kPatternWidth][3] = {};  /* palette / effect ramp, RGB 0..1 — CPU fallback */
-    /**
-     * Durable kPatternWidth × 2 RGBA32F handoff (row 0 strip, row 1 palette).
-     * Viewport borrows as pattern_tex when set; else uploads from pattern_strip/lut.
-     */
-    unsigned int pattern_pool_src_tex = 0;
-    /** Viewport-owned or borrowed pattern texture after SetGpuRoomGridOverlayLayers. */
-    unsigned int pattern_tex = 0;
+    float pattern_strip[kPatternWidth] = {};   /* baked kernel strip, 0..1 */
+    float pattern_lut[kPatternWidth][3] = {};  /* palette / effect ramp, RGB 0..1 */
 
     bool sample_room = false;
     float origin[3] = {0.0f, 0.0f, 0.0f};
-    /** Row-major R; uploaded as QMatrix3x3 → GLSL R^T * delta (VolumeWorldDeltaToLocal). */
+    /** Row-major R; the shader reads it as columns: R^T * delta (VolumeWorldDeltaToLocal). */
     float rot_inv[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float half_ext[3] = {1.0f, 1.0f, 1.0f};
     float room_min[3] = {0.0f, 0.0f, 0.0f};

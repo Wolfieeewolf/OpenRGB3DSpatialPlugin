@@ -110,13 +110,16 @@ bool EnsureStackEffectInstanceForOverlay(EffectInstance3D& inst)
     return true;
 }
 
-/** Room-grid GPU overlay (dense atlas preview) — uses same prepared grids as LED eval. */
+/** Room-grid GPU overlay (dense atlas preview) — uses same prepared grids as LED eval.
+    While effects run (`still` false) a picture is only made once the view has drawn the last
+    one, so a slow or hidden 3D view costs the LEDs nothing. */
 void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
                                const GridBounds& room_bounds,
                                float effect_time,
                                const std::vector<RenderEffectSlot>& overlay_slots,
                                const std::vector<EffectSlotGridOverride>& overlay_overrides,
-                               const std::vector<const GridContext3D*>& prepared_grids)
+                               const std::vector<const GridContext3D*>& prepared_grids,
+                               bool still)
 {
     if(!viewport || !viewport->GetShowRoomGridOverlay())
     {
@@ -148,6 +151,11 @@ void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
     if(viewport->GetRoomGridOverlayMode() == LEDViewport3D::OverlayRealLight)
     {
         viewport->ClearGpuRoomGridOverlayLayers();
+        return;
+    }
+
+    if(!still && !viewport->WantsOverlayLayers())
+    {
         return;
     }
 
@@ -647,7 +655,7 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
 
     /* Own range, so a preview pass never shares a sequence number with an LED frame (the
        per-frame caches keyed on it would treat one as the other). */
-    static uint64_t s_overlay_preview_seq = 1ULL << 62;
+    static uint64_t s_overlay_preview_seq = GridContext3D::kPreviewSequence;
     const uint64_t seq = ++s_overlay_preview_seq;
     std::vector<EffectSlotGridOverride> overrides;
     BuildEffectSlotGridOverrides(overrides,
@@ -677,10 +685,10 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
         const GridContext3D& active = local ? *local : global;
         prepared[i] = &active;
         eff->PrepareGpuFields(seq, effect_time, active);
-        eff->PrepareStripColormapAssist(seq, effect_time);
+        eff->PrepareStripColormapAssist(effect_time);
     }
 
-    RefreshGpuRoomGridOverlay(viewport, room_bounds, effect_time, overlay_slots, overrides, prepared);
+    RefreshGpuRoomGridOverlay(viewport, room_bounds, effect_time, overlay_slots, overrides, prepared, true);
     viewport->update();
 }
 
@@ -1127,7 +1135,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         const GridContext3D& active_grid = local_grid ? *local_grid : global_grid;
         prepared_grids[effect_idx] = &active_grid;
         effect->PrepareGpuFields(effect_render_sequence, effect_time, active_grid);
-        effect->PrepareStripColormapAssist(effect_render_sequence, effect_time);
+        effect->PrepareStripColormapAssist(effect_time);
     }
 
     RefreshGpuRoomGridOverlay(viewport,
@@ -1135,7 +1143,8 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                               effect_time,
                               active_effects,
                               slot_grid_overrides,
-                              prepared_grids);
+                              prepared_grids,
+                              false);
 
     /* Which layers each device shows, worked out once per device instead of for every LED. */
     std::vector<std::vector<StackLayerOnDevice>> device_layers(controller_transforms.size());
@@ -1296,7 +1305,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
 
     if(viewport)
     {
-        viewport->UploadDisplayPlaneCaptureTexturesDuringEffectTick();
         viewport->UpdateColors();
     }
 }
