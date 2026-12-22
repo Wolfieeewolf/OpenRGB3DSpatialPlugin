@@ -10,6 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(AMBX ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 add_library(metamorphabet_shim SHARED
     meta_shim.cpp
+    meta_engine.cpp
     ${AMBX}/cube/ambx_cube.cpp
     ${AMBX}/player/ambx_player.cpp
     ${AMBX}/../common/gw_udp_emit.cpp

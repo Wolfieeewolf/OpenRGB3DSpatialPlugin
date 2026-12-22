@@ -1,51 +1,46 @@
-# Q: ducks waddle and quack, the ground trembles into a quake, then a quilt whose patches you
-# pull off and that fall back. top = quack, middle = quilt, bottom = feet / tremble.
+# Q: ducks quack and patter about, the ground quakes and bursts, then a quilt to sew together,
+# every patch in its own colour where you put it.
 scene Q
 on set.Q
-  bed     top=#245d00 mid=#ffde00 bottom=#245d00 level=0.13 fade=1
-  sweep   dir=up colour=#ffde00 dur=1.0 width=0.6 level=0.8
-on duck.footstep gap=0.12
-  flash   cells=step colour=#ffcf00 dur=0.25 attack=0.01 level=0.7
-on duck.quack gap=0.15
-  flash   cells=front+middle colour=#faff00|#17c0fe dur=0.3 attack=0.01
+  sweep   dir=up colour=#ffde00 dur=1.6 width=0.7 level=0.6
+on duck.footstep gap=0.1
+  flash   cells=bottom nearx=0.6 colour=obj~#faff00 dur=0.6 level=0.17+0.33v
+on duck.quack gap=0.1
+  spot    size=0.9 colour=obj~#faff00 dur=0.8 level=0.85
 on quack.big
-  flash   cells=front colour=#faff00 dur=0.5 attack=0.01
-  ripple  from=middle+n colour=#faff00 dur=0.6 level=0.6
+  ripple  from=middle+n colour=#ffde00 dur=1.4 speed=2.5 level=0.85
 on phase.Q.quakeBuildup
-  bed     top=#123000 mid=#245d00 bottom=#3a2a00 level=0.12 fade=1
-roll quake.tremble
-  flash   cells=bottom colour=#ffde00 dur=0.25 level=0.15+0.45v
-on quake.bounce gap=0.12
-  flash   cells=bottom colour=#ffde00 dur=0.2 level=0.5
+  bed     top=bg mid=bg bottom=#ffde00 level=0.15 fade=1.5
+roll hook.quake
+  flash   cells=bottom,middle colour=#ffde00 dur=0.9 attack=0.3 level=0.1+0.5v
 on quake.burst
-  flash   cells=all colour=#fff0c0 dur=0.25 attack=0.01
-  ripple  from=bottom+c colour=#ffde00 dur=0.8 speed=3 level=0.8 at=0.1
+  ripple  from=c+bottom colour=#ffde00 colour2=#ff8a00 dur=2 speed=5 attack=0.15 level=1
 on phase.Q.quilt
-  bed     top=#1e7d55 mid=#3e7f00 bottom=#245d00 level=0.13 fade=1
+  bed     colour=bg level=0.2 fade=1.5
 on quilt.intro
-  sweep   dir=up colour=#00c1ff|#ffa400|#d470ff|#ffe500|#7bff00|#ff6565 dur=0.9
-on quilt.bounce min=0.35 gap=0.08
-  flash   cells=rand colour=#00c1ff|#ffa400|#d470ff|#00ffed|#ffe500|#7bff00|#7e5eff|#ff6565|#ff8a00|#f06bff|#e1ff00|#00f0ff|#00ff9c|#ff7ba2 dur=0.3 level=0.3+0.5v
-on quilt.bounce
-on quilt.snap gap=0.1
-  flash   cells=middle colour=#00c1ff|#ffa400|#d470ff|#00ffed|#ffe500|#7bff00|#ff6565|#f06bff dur=0.35 attack=0.01
+  spin    colours=#00c1ff,#ffa400,#d470ff,#ffe500,#7bff00,#ff6565 dur=2.4 turns=0.4 ease=both blend=0.6 level=0.6
 on quilt.pickup
-  sweep   dir=up cells=middle,top colour=#ffe500|#00c1ff|#f06bff dur=0.5
+  spot    size=1 to=middle nearx=1 colour=obj~#ffe500 dur=1.4 level=0.9
+on quilt.bounce min=0.2 gap=0.06
+  spot    size=0.7 colour=obj~#00ffed dur=0.8 level=0.25+0.5v
+on quilt.snap gap=0.1
+  ripple  from=at colour=obj~#d470ff dur=1.4 speed=2.5 level=0.9
 on quilt.complete
-  cycle   colours=#00c1ff,#ffa400,#d470ff,#00ffed,#ffe500,#7bff00,#7e5eff,#ff6565 dur=2.5 loops=1 blend=0.5
+  spin    colours=#00c1ff,#ffa400,#d470ff,#00ffed,#ffe500,#7bff00,#7e5eff,#ff6565 dur=6 turns=1 ease=both blend=0.6 level=0.9
+
+feel on duck.quack gap=0.2
+  rumble  wave=amBX_hit level=0.14 dur=0.06
 feel on quack.big
   rumble  wave=amBX_boing level=0.35 dur=0.25
-# the game's own quake shake (v = how hard the letter is shaking this moment)
+  fan     level=0.25 dur=0.1 release=0.5
 feel roll hook.quake min=0.05
-  rumble  wave=amBX_quake level=0.1+0.6v dur=0.3
+  rumble  wave=amBX_quake level=0.1+0.55v dur=0.3 pan=none
 feel on quake.burst
-  rumble  wave=amBX_explosion level=0.7 dur=0.6
-  fan     level=0.6 dur=0.3 release=0.8
-feel on grab.Duck
-  rumble  wave=amBX_hit level=0.12 dur=0.06
-feel on quilt.snap gap=0.2
+  rumble  wave=amBX_explosion level=0.7 dur=0.6 pan=none
+  fan     level=0.6 dur=0.3 release=1.0 pan=none
+feel on quilt.pickup gap=0.2
+  rumble  wave=amBX_soft level=0.18 dur=0.1
+feel on quilt.snap gap=0.15
   rumble  wave=amBX_hit level=0.3 dur=0.08
-feel on quilt.pickup gap=0.3
-  rumble  wave=amBX_thud level=0.2 dur=0.08
 feel on quilt.complete
-  fan     level=0.4 dur=0.5 release=0.8
+  fan     level=0.4 dur=0.6 attack=0.4 release=1.2 pan=none

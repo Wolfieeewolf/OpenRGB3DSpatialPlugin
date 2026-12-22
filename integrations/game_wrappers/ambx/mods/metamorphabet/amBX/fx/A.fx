@@ -1,33 +1,31 @@
-# A: the letter shrugs, grows antlers, bends into an arch, ambles on two feet, birds take off.
+# A: the letter shrugs, grows antlers, bends into an arch and ambles on two feet; birds take off.
 # top = birds and antler tips, middle = the letter, bottom = feet.
 scene A
 on set.A
-  bed     top=#024000 mid=#30c229 bottom=#024000 level=0.14 fade=1
-  sweep   dir=up colour=#30c229 dur=1.0 width=0.6 level=0.8
+  sweep   dir=up colour=#30c229 dur=1.6 width=0.7 level=0.7
 on shrug
-  sweep   dir=up cells=middle,top colour=#30c229 dur=0.4 level=0.6
+  flash   cells=middle,top nearx=1.6 colour=#30c229 dur=0.9 attack=0.2 level=0.6
 on antlers.grow
-  sweep   dir=up colour=#f8fac3 dur=1.6 width=0.5 level=0.8
-on phase.A.antlers
-  bed     top=#f8fac3 mid=#30c229 bottom=#024000 level=0.12 fade=1.5
-roll antlers.up
-  flash   cells=top colour=#f8fac3 dur=0.3 level=0.25+0.5v
-roll antlers.down
-  flash   cells=top colour=#f8fac3 dur=0.3 level=0.25+0.5v
+  sweep   dir=up cells=middle,top colour=#30c229 colour2=#f8fac3 dur=2 width=0.6 level=0.8
+roll antlers.*
+  flash   cells=top,middle nearx=1.1 from=touch colour=#f8fac3 dur=0.8 level=0.3+0.45v
 on arch.transform
-  sweep   dir=lr cells=middle,top colour=#30c229 dur=1.0 width=0.6
+  ripple  from=c+top colour=#30c229 dur=1.4 speed=2 level=0.7
 on amble.footStep gap=0.15
-  flash   cells=step colour=#30c229 dur=0.35 attack=0.01
+  spot    from=step size=0.9 colour=#30c229 dur=0.8 level=0.28+0.52v
 on bird.launch gap=0.3
-  sweep   dir=up colour=#39dffc dur=0.7 width=0.5
-on bird.flap.individual gap=0.12
-  sparkle cells=top count=2 colour=#39dffc|#f8fac3 dur=0.4 level=0.8
-roll bird.flap.continuous
-  orbit   layer=top colour=#39dffc dur=0.7 turns=0.6 tail=0.5 level=0.3+0.5v
-roll bird.flap.singleChannel
-feel on grab.Antlers
-  rumble  wave=amBX_thud level=0.25 dur=0.1
+  sweep   dir=up cells=top,middle colour=#039dfc dur=1.0 width=0.6 level=0.5
+# each of the six birds, where it is
+roll hook.bird.* min=0.06
+  flash   cells=top,middle near=0.7 colour=#039dfc dur=0.8 level=0.3+0.6v
+
+feel on shrug
+  rumble  wave=amBX_soft level=0.2 dur=0.2
+feel on antlers.grow
+  rumble  wave=amBX_soft level=0.18 dur=1.2 speed=1.5
+feel roll antlers.* min=0.15
+  rumble  wave=amBX_rattle level=0.06+0.16v dur=0.2 pan=touch
 feel on amble.footStep gap=0.25
-  rumble  wave=amBX_thud level=0.3 dur=0.1
+  rumble  wave=amBX_thud level=0.1+0.2v dur=0.1 pan=step
 feel on bird.launch gap=0.6
-  fan     level=0.55 dur=0.2 release=0.5
+  fan     level=0.5 dur=0.2 release=0.6

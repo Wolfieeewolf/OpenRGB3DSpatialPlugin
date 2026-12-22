@@ -1,39 +1,39 @@
-# D: a door you knock on opens onto night turning to dawn; drag the sun across the sky; a
-# squishy daydream cloud. top = sky and sun, middle = door / cloud, bottom = hills.
+# D: a door you knock on opens onto the night; drag the sun and the sky goes through dawn and
+# morning to day; a squishy daydream cloud. The room's sky is the game's sky.
+# top = sky and sun, middle = door / cloud, bottom = hills.
 scene D
 on set.D
-  bed     top=#380045 mid=#751672 bottom=#380045 level=0.14 fade=1
-  sweep   dir=up colour=#751672 dur=1.0 width=0.6 level=0.8
+  sweep   dir=up colour=#751672 dur=1.6 width=0.7 level=0.7
 on door.intro
-  sweep   dir=up cells=middle colour=#802a73 dur=0.8
-on door.knock gap=0.15
-  flash   cells=front+middle colour=#802a73 dur=0.25 attack=0.01
-on door.open
-  sweep   dir=away colour=#f8029e dur=1.2 width=0.6
-roll night
-  bed     top=#000767 mid=#12227b bottom=#000000 level=0.13 fade=2
-roll dawn
-  bed     top=#f8029e mid=#fd6606 bottom=#037007 level=0.16 fade=2
-roll sun.move gap=0.1
-  flash   cells=top colour=#ffde00 dur=0.3 level=0.25+0.45v
+  sweep   dir=up cells=middle,bottom colour=#802a73 dur=1.2 width=0.7 level=0.7
+on door.knock gap=0.2
+  spot    from=touch size=1.1 colour=#802a73 dur=0.7 level=0.8
+on phase.D.openDoor
+  sweep   dir=away colour=#12227b dur=P width=0.9 level=0.7
+on phase.D.dawn
+  bed     top=bg mid=bg bottom=#037007 level=0.3 fade=2
+roll hook.sun
+  flash   cells=top,middle near=1.2 colour=obj~#fad102 dur=1.2 level=0.65+0.3v
 on sun.touch
-  ripple  from=top+c colour=#ffde00 dur=0.6 speed=4 level=0.9
+  ripple  from=hook.sun colour=hook.sun~#ffde00 dur=1.2 speed=2.5 level=0.7
 on phase.D.day
-  bed     top=#02b0fa mid=#fad102 bottom=#037007 level=0.15 fade=1.5
+  bed     top=bg mid=bg bottom=#037007 level=0.35 fade=1.5
 on daydream.transform
-  sweep   dir=up colour=#9f7afa dur=0.9
-roll daydream.squish
-  flash   cells=middle colour=#b896ff dur=0.3 level=0.2+0.5v
-roll daydream.move
-roll daydream.hold
-roll daydream.bg.rolling
+  sweep   dir=out cells=middle,top colour=#fcfcfc colour2=#9f7afa dur=1.6 width=0.8 level=0.7
+roll hook.cloud.* min=0.05
+  flash   cells=top,middle near=1.1 colour=#fcfcfc dur=1.0 level=0.2+0.55v
 on daydream.touch
-  ripple  from=middle+c colour=#b896ff dur=0.5 level=0.7
+  spot    size=1.2 colour=#fcfcfc dur=1.0 level=0.6
+
 feel on door.knock gap=0.2
-  rumble  wave=amBX_thud level=0.45 dur=0.1
-feel on door.open
-  fan     level=0.45 dur=0.4 release=0.8
+  rumble  wave=amBX_thud level=0.4 dur=0.1 pan=touch
+feel on phase.D.openDoor
+  fan     level=0.4 dur=0.6 attack=0.8 release=1.2 pan=none
+  rumble  wave=amBX_road level=0.12 dur=0.8 speed=0.6 pan=none
 feel on sun.touch
-  rumble  wave=amBX_hit level=0.12 dur=0.06
-feel roll daydream.squish min=0.2
-  rumble  wave=amBX_boing level=0.12+0.25v dur=0.2
+  rumble  wave=amBX_soft level=0.12 dur=0.15 pan=hook.sun
+feel roll hook.sun min=0.15
+  rumble  wave=amBX_soft level=0.04+0.14v dur=0.2
+feel roll hook.cloud.* min=0.12
+  rumble  wave=amBX_boing level=0.08+0.2v dur=0.2
+  fan     level=0.08+0.22v dur=0.2

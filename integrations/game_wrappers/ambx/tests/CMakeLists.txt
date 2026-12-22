@@ -24,6 +24,8 @@ add_executable(picture_test picture_test.cpp)
 add_test(NAME picture COMMAND picture_test)
 add_executable(haptics_test haptics_test.cpp)
 add_test(NAME haptics COMMAND haptics_test)
+add_executable(metamorphabet_test metamorphabet_test.cpp ../mods/metamorphabet/shim/meta_engine.cpp)
+add_test(NAME metamorphabet COMMAND metamorphabet_test "${CMAKE_CURRENT_SOURCE_DIR}/../mods/metamorphabet/amBX")
 add_executable(host_game host_game.cpp)
 target_link_libraries(host_game PRIVATE winmm d3d11 user32 dxguid)
 

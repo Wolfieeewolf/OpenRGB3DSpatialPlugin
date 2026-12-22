@@ -40,10 +40,13 @@ fan/rumble support; without it, lights still work).
 | amBX Illuminate | `winmm.dll` beside `Illuminate.exe` (retest) | yes | n/a |
 | Metamorphabet (our mod) | everything in its folder, see below | yes | yes |
 
-**Metamorphabet:** copy `dinput8.dll` and the `amBX` folder beside `Metamorphabet.exe`, then
+**Metamorphabet:** close the game, copy `dinput8.dll` and the `amBX` folder beside `Metamorphabet.exe`, then
 run `python patch_metamorphabet.py` there to add the light hooks to your own copy of the game.
 It needs Python 3, Java and the free [JPEXS](https://github.com/jindrapetrik/jpexs-decompiler/releases)
-Flash tool. It keeps the original file as `.orig`; `--restore` puts it back.
+Flash tool. It keeps the original file as `.orig`; `--restore` puts it back. When you update the
+mod, copy all of it and run the script again: the `dinput8.dll`, the `amBX` folder and the
+patched game belong together. The effects are plain text (`amBX\fx\<letter>.fx`) and are read
+again when you save them, even while the game runs.
 
 ### Should work
 

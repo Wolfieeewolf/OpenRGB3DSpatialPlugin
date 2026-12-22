@@ -1,38 +1,44 @@
-# N: a block of neighbours' windows that open and light up, a nose that inflates and blows,
-# a neck that stretches and creaks. top = top windows, middle = windows / nose, bottom = street.
+# N: neighbours at their windows, each where they are and in the colour they wear; a nose that
+# fills (rumble) and sneezes the air out (wind); a neck with a bow tie that creaks from side to side.
 scene N
 on set.N
-  bed     top=#201b43 mid=#4133b0 bottom=#201b43 level=0.14 fade=1
-  sweep   dir=up colour=#4133b0 dur=1.0 width=0.6 level=0.8
-on neighbor.open gap=0.1
-  flash   cells=rand colour=#ffc8b6|#dbd18a|#ebafd2|#ffe9a0 dur=0.9 attack=0.05
-on neighbor.open.top gap=0.1
-  flash   cells=top colour=#ffe9a0 dur=0.9 attack=0.05 level=0.8
-on neighbor.touch
-  flash   cells=middle colour=#ffc8b6|#dbd18a|#d6983b|#ebafd2|#bf97cd dur=0.3
+  sweep   dir=up colour=#4133b0 dur=1.6 width=0.7 level=0.7
+on neighbor.open* gap=0.05
+  spot    size=0.7 colour=obj~#ffc8b6 dur=1.6 attack=0.25 level=0.85
+on neighbor.touch gap=0.1
+  spot    size=0.8 colour=obj~#ffc8b6 dur=1.0 level=0.8
 on neighbor.release
-  ripple  from=middle+c colour=#4133b0 dur=0.4 level=0.5
+  spot    size=1.2 colour=obj~#4133b0 dur=1.0 level=0.5
 on nose.intro
-  sweep   dir=toward cells=middle colour=#ffc8b6 dur=0.7
-on nose.inflate
-  sweep   dir=out cells=middle colour=#ffc8b6 dur=0.6
+  sweep   dir=toward cells=middle colour=#ffb0c2 dur=1.2 width=0.7 level=0.8
+roll hook.inflate
+  spot    size=0.8+1.1v colour=#ffb0c2 dur=1.0 level=0.4+0.5v
+roll hook.deflate
+  spot    size=0.8+1.1v colour=#ffb0c2 dur=0.8 level=0.3+0.5v
 on nose.deflate
-  sweep   dir=away colour=#ffc8b6 dur=0.6
+  sweep   dir=away colour=#ffb0c2 dur=1.3 width=0.8 level=0.6
 on neck.intro
-  sweep   dir=up colour=#4133b0 dur=1.0
+  sweep   dir=up colour=#4133b0 dur=2 width=0.7 level=0.7
 on neck.tie.expand
-  flash   cells=middle+front colour=#e63939 dur=0.5
-roll neck.creak
-  flash   cells=middle colour=#4133b0 dur=0.3 level=0.15+0.35v
-roll neck.kids
-on neck.tie.touch
-  flash   cells=middle+front colour=#e63939 dur=0.35
+  sweep   dir=out cells=middle,front colour=#d798fe dur=1.2 width=0.7 level=0.8
+roll hook.neck min=0.05
+  spot    size=1 colour=#d798fe dur=0.9 level=0.25+0.5v
+on neck.tie.touch gap=0.2
+  spot    size=1 colour=#d798fe dur=1.0 level=0.9
+on neck.kids.scream gap=0.5
+  sparkle cells=top,middle count=6 colour=#8ca3ff|#dac400|#b5a9df dur=1.4 level=0.6
+
+feel on neighbor.open* gap=0.2
+  rumble  wave=amBX_hit level=0.12 dur=0.05
 feel on neighbor.touch
   rumble  wave=amBX_hit level=0.15 dur=0.06
-feel on nose.deflate
-  fan     level=0.5 dur=0.3 attack=0.05 release=0.5
-# the nose pushing the neck while it inflates / deflates
+feel roll hook.inflate
+  rumble  wave=amBX_soft level=0.08+0.3v speed=0.6+1.4v dur=0.2 pan=none
+feel roll hook.deflate
+  fan     level=0.2+0.55v dur=0.25 pan=none
+feel roll hook.neck min=0.2
+  rumble  wave=amBX_rattle level=0.06+0.18v dur=0.2
 feel roll hook.jolt min=0.3
-  rumble  wave=amBX_boing level=0.08+0.2v dur=0.3
-feel roll neck.creak min=0.3
-  rumble  wave=amBX_rattle level=0.08+0.18v dur=0.2
+  rumble  wave=amBX_boing level=0.08+0.2v dur=0.3 pan=none
+feel on neck.tie.touch
+  rumble  wave=amBX_boing level=0.25 dur=0.2

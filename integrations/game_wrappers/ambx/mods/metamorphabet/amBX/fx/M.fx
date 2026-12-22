@@ -1,41 +1,43 @@
-# M: the letter marches, fattens into a monster (eyes pop, mouth roars), then a mouth whose
-# teeth you pull. top = monster eyes, middle = mouth / teeth (front), bottom = marching feet.
+# M: marches on two legs, becomes a monster with eyes and a big mouth; inside are teeth to wobble
+# and a tongue. top = eyes, middle = mouth, bottom = steps.
 scene M
 on set.M
-  bed     top=#029adb mid=#02419f bottom=#082449 level=0.13 fade=1
-  sweep   dir=up colour=#02419f dur=1.0 width=0.6 level=0.8
+  sweep   dir=up colour=#02419f dur=1.6 width=0.7 level=0.7
+# the leg comes up, then lands
 roll march.leg.raising
-  flash   cells=bottom colour=#02419f dur=0.3 level=0.1+0.3v
+  flash   cells=middle,bottom colour=#02419f dur=0.6 level=0.1+0.3v
 on march.step gap=0.15
-  flash   cells=step colour=#029adb dur=0.35 attack=0.01
+  spot    from=step size=1 colour=#02419f dur=0.8 level=0.9
 on monster.transform
-  sweep   dir=up colour=#124494 dur=0.9
-on phase.M.monster
-  bed     top=#1a193d mid=#02419f bottom=#082449 level=0.13 fade=1
+  sweep   dir=up colour=#02419f colour2=#3175e3 dur=1.6 width=0.7 level=0.7
 on monster.eye.expand gap=0.2
-  flash   cells=top+front colour=#ffebba dur=0.4
-on monster.mouth.open gap=0.3
-  flash   cells=middle+front colour=#630532 dur=0.6 attack=0.05
-  ripple  from=middle+n colour=#d1fff3 dur=0.5 level=0.5
-roll monster.move
+  spot    size=0.8 cells=top,middle colour=#ffebba dur=1.0 level=0.8
+on monster.mouth.open gap=0.4
+  ripple  from=middle+n colour=#630532 dur=1.8 speed=2 attack=0.3 level=0.9
+  flash   cells=front+top,front+bottom colour=#d1fff3 dur=1.2 attack=0.2 level=0.5
 on mouth.intro
-  sweep   dir=toward colour=#1a60bd dur=0.8
+  sweep   dir=toward colour=#630532 dur=1.4 width=0.8 level=0.8
 on phase.M.mouth
-  bed     top=#1a60bd mid=#330303 bottom=#1a60bd level=0.13 fade=1
-on mouth.tooth.touch
-  flash   cells=front+middle colour=#d0ffef dur=0.3
+  bed     top=bg mid=#4b0404 bottom=bg level=0.2 fade=1.5
+on mouth.tooth.touch gap=0.15
+  spot    size=0.8 colour=#d0ffef dur=0.8 level=0.8
 roll mouth.tooth.tug
-  flash   cells=front+middle colour=#d0ffef dur=0.3 level=0.15+0.4v
-on mouth.tooth.collide gap=0.1
-  flash   cells=front colour=#d0ffef dur=0.15 attack=0.01 level=0.55
-feel on march.step gap=0.25
-  rumble  wave=amBX_thud level=0.35 dur=0.1
-feel on grab.MonsterHandler
-  rumble  wave=amBX_hit level=0.15 dur=0.06
+  spot    from=touch size=0.9 colour=#d0ffef dur=0.7 level=0.25+0.5v
+on mouth.tooth.collide gap=0.2
+  spot    from=touch size=1.1 colour=#b2d9cc dur=0.7 level=0.24+0.45v
+roll mouth.tongue.move
+  flash   cells=bottom,middle near=1.2 from=touch colour=#4b0404 dur=0.9 level=0.25+0.5v
+
+feel on march.step gap=0.2
+  rumble  wave=amBX_thud level=0.35 dur=0.1 pan=step
+feel roll monster.move min=0.2
+  rumble  wave=amBX_quake level=0.06+0.18v dur=0.2 pan=touch
 feel on monster.mouth.open gap=0.5
-  rumble  wave=amBX_quake level=0.35 dur=0.4
-  fan     level=0.35 dur=0.3 release=0.5
-feel roll mouth.tooth.tug min=0.2
-  rumble  wave=amBX_rattle level=0.1+0.25v dur=0.2
+  rumble  wave=amBX_quake level=0.35 dur=0.5 pan=none
+  fan     level=0.4 dur=0.3 attack=0.2 release=0.7 pan=none
+feel roll mouth.tooth.tug min=0.15
+  rumble  wave=amBX_rattle level=0.08+0.22v dur=0.2 pan=touch
 feel on mouth.tooth.collide gap=0.15
-  rumble  wave=amBX_hit level=0.22 dur=0.06
+  rumble  wave=amBX_hit level=0.09+0.16v dur=0.06
+feel roll mouth.tongue.move min=0.2
+  rumble  wave=amBX_soft level=0.05+0.18v dur=0.2 pan=touch

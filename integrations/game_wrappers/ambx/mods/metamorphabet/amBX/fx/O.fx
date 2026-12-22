@@ -1,39 +1,47 @@
-# O: an orange bounces, squashes and rolls; planets orbit a sun (they fall in when let go);
-# an ostrich strides into the orange. top = space, middle = planets, bottom = ground.
+# O: an orange to squash and roll, a solar system where every planet has its colour and place, an
+# ostrich. top/middle = planets, bottom = the orange and feet.
 scene O
 on set.O
-  bed     top=#5e0000 mid=#df9c07 bottom=#5e0000 level=0.14 fade=1
-  sweep   dir=up colour=#df9c07 dur=1.0 width=0.6 level=0.8
+  sweep   dir=up colour=#df9c07 dur=1.6 width=0.7 level=0.7
 on orange.emerge
-  sweep   dir=up colour=#c43b00 dur=0.8
-on orange.bounce gap=0.1
-  ripple  from=bottom+c colour=#ff7a1a dur=0.4 level=0.4+0.5v
-roll orange.squash
-  flash   cells=middle,bottom colour=#c43b00 dur=0.3 level=0.2+0.5v
-roll orange.roll
-  chase   dir=lr cells=bottom colour=#c43b00 dur=0.4 rate=1 level=0.25+0.5v
+  sweep   dir=up colour=#c43b00 dur=1.4 width=0.7 level=0.8
+roll hook.orange
+  flash   cells=middle,bottom near=1.1 colour=#c43b00 dur=0.9 level=0.45+0.4v
+on orange.bounce gap=0.2
+  flash   cells=bottom nearx=1.3 from=hook.orange colour=#df9c07 dur=0.8 level=0.25+0.5v
 on orbit.intro
-  sweep   dir=out cells=middle colour=#ffcf24 dur=1.0
+  sweep   dir=out colour=#ffcf24 dur=2 width=0.8 level=0.8
 on phase.O.orbit
-  bed     top=#05020c mid=#3a1800 bottom=#05020c level=0.12 fade=1.5
-roll orbit.motion
-  orbit   layer=middle colour=#0086d1|#c43500|#00ad20|#922fd5|#d47c06|#4086ff|#ac0e68 dur=0.7 turns=0.5 tail=0.35 level=0.3+0.5v
-roll orbit.motion.overlay
-on orbit.collapse gap=0.15
-  flash   cells=core colour=#ffcf24 dur=0.25 level=0.6
+  bed     top=black mid=#ffcf24 bottom=black level=0.12 fade=2
+roll hook.planet.*
+  spot    size=0.6 colour=obj~#ffcf24 dur=0.9 level=0.45+0.4v
+on hook.planet.grab
+  ripple  from=at colour=obj~#ffcf24 dur=1.4 speed=2.5 attack=0.2 level=0.7
+on orbit.collapse gap=0.4
+  sweep   dir=in colour=#ffcf24 dur=1.0 width=0.7 level=0.6
 on phase.O.ostrich
-  bed     top=#5e0000 mid=#a64e16 bottom=#4e0078 level=0.14 fade=1
+  bed     colour=bg level=0.2 fade=1.5
+  sweep   dir=up colour=#fe980a dur=1.4 width=0.7 level=0.7
 on ostrich.step gap=0.15
-  flash   cells=step colour=#fe980a dur=0.3 attack=0.01
+  flash   cells=bottom nearx=0.9 colour=#fe980a dur=0.7 level=0.28+0.52v
 on orange.ostrich.collision gap=0.3
-  flash   cells=middle,bottom colour=#ff7a1a dur=0.35 attack=0.01
+  spot    from=hook.orange size=1.3 colour=#c43b00 dur=0.9 level=0.32+0.59v
+
+feel roll orange.squash min=0.15
+  rumble  wave=amBX_boing level=0.1+0.25v dur=0.2 pan=touch
+feel roll orange.roll min=0.15
+  rumble  wave=amBX_road level=0.08+0.25v dur=0.2 pan=hook.orange
 feel on orange.bounce min=0.2 gap=0.2
-  rumble  wave=amBX_thud level=0.15+0.3v dur=0.08
-feel roll orange.squash min=0.2
-  rumble  wave=amBX_boing level=0.12+0.25v dur=0.2
-feel roll orange.roll min=0.2
-  rumble  wave=amBX_road level=0.08+0.2v dur=0.2
-feel on ostrich.step gap=0.25
-  rumble  wave=amBX_thud level=0.25 dur=0.08
-feel on orange.ostrich.collision gap=0.4
-  rumble  wave=amBX_hit level=0.4 dur=0.1
+  rumble  wave=amBX_thud level=0.12+0.3v dur=0.08 pan=hook.orange
+feel on phase.O.introOrbit
+  fan     level=0.35 dur=1.0 attack=1.0 release=1.2 pan=none
+feel on hook.planet.grab
+  rumble  wave=amBX_soft level=0.2 dur=0.2
+feel roll orbit.motion min=0.6
+  fan     level=0.12+0.15v dur=0.3 pan=touch
+feel on orbit.collapse gap=0.4
+  rumble  wave=amBX_thud level=0.3 dur=0.12 pan=none
+feel on ostrich.step gap=0.2
+  rumble  wave=amBX_thud level=0.09+0.16v dur=0.08
+feel on orange.ostrich.collision gap=0.3
+  rumble  wave=amBX_hit level=0.14+0.26v dur=0.1 pan=hook.orange

@@ -29,7 +29,10 @@
 - The panel shows the running game with its art and has **Live**, **Lights**, **Feel** and
   **Setup** tabs. Each game keeps its own **game map** (which of your lights show each
   channel), saved as you change it.
-- Our own amBX mod for **Metamorphabet**.
+- Our own amBX mod for **Metamorphabet**: lights, wind and rumble made for every letter, in the
+  colours of what you touch and at the place where it is. Drag the elephant and the rumble goes
+  with it; blow a ball up and the rumble grows, let go and the air rushes out. Light changes are
+  soft and can never flash more than three times in a second.
 
 ### Rooms and setup
 - **Named rooms**, shared by OpenRGB profiles. **+** next to the room picker opens a window to
