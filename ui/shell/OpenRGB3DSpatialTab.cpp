@@ -199,7 +199,11 @@ OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget 
     LoadDefaultLedSpacingFromSettings();
     LoadDevices();
 
-    QTimer::singleShot(0, this, [this]() { RunDeferredStartupTasks(); ApplyCardStyle(); });
+    QTimer::singleShot(0, this, [this]() {
+        RunDeferredStartupTasks();
+        RestorePendingSession();
+        ApplyCardStyle();
+    });
 
     effect_timer = new QTimer(this);
     /* PreciseTimer so FPS 30–120 actually ticks; CoarseTimer coalesces (~15 ms) and feels stuck. */
@@ -1915,6 +1919,83 @@ nlohmann::json OpenRGB3DSpatialTab::GetPluginSettings() const
     return PluginSettingsPaths::ReadSettings(resource_manager);
 }
 
+nlohmann::json OpenRGB3DSpatialTab::SessionState() const
+{
+    if(!pending_session_.is_null())
+    {
+        return pending_session_;
+    }
+    if(DeviceLedSender::IsPaused())
+    {
+        /* Devices are being rescanned and may be gone: only the last saved state is safe to read. */
+        return last_good_profile_payload_;
+    }
+    try
+    {
+        nlohmann::json state;
+        state["layout"]  = BuildLayoutJson();
+        state["effects"] = BuildEffectProfileJson();
+        state["room"]    = current_room_;
+        state["unsaved"] = layout_dirty;
+        state["waiting"] = cached_profile_layout_; /* names devices that are not connected right now */
+        return state;
+    }
+    catch(const std::exception& e)
+    {
+        LOG_ERROR("[OpenRGB3DSpatialPlugin] Could not keep the scene while the plugin is off: %s", e.what());
+        return last_good_profile_payload_;
+    }
+}
+
+void OpenRGB3DSpatialTab::RestorePendingSession()
+{
+    if(!pending_session_.is_object())
+    {
+        return;
+    }
+    const nlohmann::json state = std::exchange(pending_session_, nlohmann::json());
+    try
+    {
+        if(!ApplyLayoutAndEffects(state.value("room", std::string()), state.at("layout"), state.at("effects")))
+        {
+            LOG_WARNING("[OpenRGB3DSpatialPlugin] Failed to bring back the effects from before the plugin was off");
+        }
+        if(state.contains("waiting") && state["waiting"].is_object())
+        {
+            cached_profile_layout_ = state["waiting"];
+        }
+        SetLayoutDirty(state.value("unsaved", false));
+        LOG_INFO("[OpenRGB3DSpatialPlugin] Scene and effects are back as they were before the plugin was turned off");
+    }
+    catch(const std::exception& e)
+    {
+        LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to bring back the scene: %s", e.what());
+    }
+}
+
+bool OpenRGB3DSpatialTab::ApplyLayoutAndEffects(const std::string& room, const nlohmann::json& layout,
+                                                const nlohmann::json& effects)
+{
+    current_room_ = room;
+    cached_profile_layout_ = layout;
+    LoadLayoutFromJSON(layout);
+    if(!ApplyEffectProfileJson(effects))
+    {
+        return false;
+    }
+
+    last_good_profile_payload_ = {{"profile_version", 1}, {"layout", layout}, {"effects", effects}};
+    if(!room.empty())
+    {
+        last_good_profile_payload_["room"] = room;
+    }
+    emit roomsChanged();
+
+    /* After OpenRGB finishes loading: start now, or when devices attach. */
+    QTimer::singleShot(0, this, [this]() { TryResumeProfilePlayback(); });
+    return true;
+}
+
 void OpenRGB3DSpatialTab::OnProfileAboutToLoad()
 {
     resume_playback_pending_ = false;
@@ -2000,12 +2081,9 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
                 room.clear();
             }
         }
-        current_room_ = room;
+        pending_session_ = nullptr; /* the profile wins */
 
-        cached_profile_layout_ = layout;
-        LoadLayoutFromJSON(layout);
-
-        if(!ApplyEffectProfileJson(profile_data["effects"]))
+        if(!ApplyLayoutAndEffects(room, layout, profile_data["effects"]))
         {
             LOG_WARNING("[OpenRGB3DSpatialPlugin] Failed to apply effects from OpenRGB profile");
             SetLayoutDirty();
@@ -2013,16 +2091,11 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
         }
 
         ClearLayoutDirty();
-        last_good_profile_payload_ = profile_data;
         if(migrated_to_room)
         {
             /* The profile doesn't name the room yet: saving it makes the link. */
             SetLayoutDirty();
         }
-        emit roomsChanged();
-
-        /* After OpenRGB finishes loading: start now, or when devices attach. */
-        QTimer::singleShot(0, this, [this]() { TryResumeProfilePlayback(); });
     }
     catch(const std::exception& e)
     {
@@ -2032,6 +2105,7 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
 
 nlohmann::json OpenRGB3DSpatialTab::OnProfileSave()
 {
+    RestorePendingSession(); /* never save an empty scene over the user's */
     try
     {
         nlohmann::json payload;

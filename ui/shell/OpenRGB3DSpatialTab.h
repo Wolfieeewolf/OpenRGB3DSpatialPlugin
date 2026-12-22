@@ -115,6 +115,11 @@ public:
     void OnProfileLoad(const nlohmann::json& profile_data);
     nlohmann::json OnProfileSave();
 
+    /* Turning the plugin off and on: OpenRGB does not send the profile again, so the plugin hands
+       the scene, effects and unsaved changes to the next tab itself. */
+    nlohmann::json SessionState() const;
+    void RestoreSessionLater(nlohmann::json state) { pending_session_ = std::move(state); }
+
     /* Rooms: named scene layouts (room, devices, screens, points, props, zones) saved by the
        plugin and shared by OpenRGB profiles. A profile stores which room it uses plus a copy
        of the layout as a fallback. Empty current room = the profile's own copy. */
@@ -464,6 +469,8 @@ private:
     bool StartEffectPlayback(bool interactive);
     /** Resume playback saved in an OpenRGB profile once devices are in the scene. */
     void TryResumeProfilePlayback();
+    void RestorePendingSession();
+    bool ApplyLayoutAndEffects(const std::string& room, const nlohmann::json& layout, const nlohmann::json& effects);
     /** Press Play for the user when a game starts sending its lighting. */
     void PlayWhenGameStarts();
     void SetControllersToCustomMode(bool& has_valid_controller);
@@ -629,6 +636,8 @@ private:
     std::vector<std::pair<size_t, nlohmann::json>> unavailable_stack_layers_;
     /** Last payload saved or loaded without error; returned if a later save fails. */
     nlohmann::json              last_good_profile_payload_;
+    /** State from before the plugin was turned off, until startup is ready for it. */
+    nlohmann::json              pending_session_;
     float                       effect_time = 0.0f;
     QElapsedTimer               effect_elapsed;
     /** Throttle LED re-eval while the volume gizmo is dragged (full refresh on release). */

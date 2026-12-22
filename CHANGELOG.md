@@ -13,6 +13,10 @@
 - Imported models are drawn whole, however big they are, in the 3D view and in the small preview.
 - What you select in the 3D view has a thicker outline, so it is easier to spot.
 
+### Fixed
+- Turning the plugin off and on in OpenRGB's settings no longer empties your layout and effects:
+  they come back as they were, unsaved changes included.
+
 ## 0.5.0 (23 December 2026)
 
 ### Simpler downloads

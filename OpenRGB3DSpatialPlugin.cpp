@@ -15,6 +15,7 @@
 #include "DeviceLedSender.h"
 #include "gpu/GpuSupport.h"
 
+#include <QApplication>
 #include <QMetaObject>
 #include <QSizePolicy>
 #include <QThread>
@@ -25,6 +26,10 @@
 OpenRGBPluginAPIInterface* OpenRGB3DSpatialPlugin::APIPointer = nullptr;
 
 OpenRGBPluginAPIInterface* g_3dspatial_plugin_api = nullptr;
+
+/* Turning a plugin off unloads its library, so what must survive until it is turned on again is
+   kept on the application object. It is gone when OpenRGB closes. */
+static const char* const kSessionProperty = "OpenRGB3DSpatialPluginSession";
 
 template<typename Fn>
 static void RunOnUiThread(QObject* obj, Fn&& fn)
@@ -101,6 +106,13 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
 
     ui = new OpenRGB3DSpatialTab(APIPointer);
     ui->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    const QByteArray session = qApp->property(kSessionProperty).toByteArray();
+    if(!session.isEmpty())
+    {
+        ui->RestoreSessionLater(nlohmann::json::parse(session.constData(), nullptr, false));
+        qApp->setProperty(kSessionProperty, QVariant());
+    }
 }
 
 QWidget* OpenRGB3DSpatialPlugin::GetWidget()
@@ -116,6 +128,16 @@ QMenu* OpenRGB3DSpatialPlugin::GetTrayMenu()
 void OpenRGB3DSpatialPlugin::Unload()
 {
     AmbxHapticsOutput::Stop(); /* fans and rumble off */
+
+    if(ui)
+    {
+        const nlohmann::json session = ui->SessionState();
+        if(session.is_object())
+        {
+            qApp->setProperty(kSessionProperty, QByteArray::fromStdString(
+                session.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)));
+        }
+    }
 
     /* OpenRGB only takes the tab out of its window and never deletes it. Left alive, its timers and
        3D view keep running inside OpenRGB after the plugin is gone. Its destructor saves settings. */
