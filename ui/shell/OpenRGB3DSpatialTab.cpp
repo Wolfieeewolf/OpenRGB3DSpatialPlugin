@@ -11,6 +11,7 @@
 #include "EffectGlobalSettingsPanel.h"
 #include "EffectLibraryPanel.h"
 #include "ActionsPanel.h"
+#include "TriggersPanel.h"
 #include "Action.h"
 #include "ActionApplier.h"
 #include "ActionBuiltinGpu.h"
@@ -259,6 +260,13 @@ void OpenRGB3DSpatialTab::RunDeferredStartupTasks()
 
 OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
 {
+    /* Qt destroys the panels after this tab's own members, so they must let go of it now. */
+    if(ui && ui->objectCreatorTabPanel)
+    {
+        ui->objectCreatorTabPanel->triggersPanel()->releaseTab();
+        ui->objectCreatorTabPanel->actionsPanel()->releaseTab();
+    }
+
     DeviceLedSender::SetDeviceListChangedHandler({});
     Action::SetPostPaintHook({});
     if(AudioInputManager* audio = AudioInputManager::instance())

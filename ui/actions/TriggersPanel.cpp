@@ -655,6 +655,13 @@ void TriggersPanel::clearPreviewIfIdle()
     }
 }
 
+void TriggersPanel::releaseTab()
+{
+    stopAll();
+    registry_.StopAll();
+    tab_ = nullptr;
+}
+
 void TriggersPanel::stopAll()
 {
     onStop();

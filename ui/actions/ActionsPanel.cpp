@@ -319,6 +319,16 @@ void ActionsPanel::stopPreview(const QString& status)
     }
 }
 
+void ActionsPanel::releaseTab()
+{
+    stopPreview();
+    if(editor_)
+    {
+        editor_->stopPreview();
+    }
+    tab_ = nullptr;
+}
+
 ActionEditorDialog* ActionsPanel::ensureEditor()
 {
     if(!tab_ || !tab_->resource_manager)

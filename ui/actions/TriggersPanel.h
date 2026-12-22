@@ -26,6 +26,8 @@ public:
 
     void bindTab(OpenRGB3DSpatialTab* tab);
     void stopAll();
+    /** Stop, and never call the tab again: it is about to be destroyed, before its panels. */
+    void releaseTab();
 
 private slots:
     void onAdd();

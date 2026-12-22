@@ -261,6 +261,7 @@ class Test:
         red, blue, green = mostly(after, 0), mostly(after, 2), mostly(mouse_after, 1)
         self.check(red >= keys // 3 and blue >= keys // 3,
                    "the keyboard shows the game's two colours (%d red, %d blue of %d)" % (red, blue, keys))
+        print("      first row: %s" % after[:KEY_COLS])
         self.check(green == mouse, "the mouse shows the game's colour (%d of %d green)" % (green, mouse))
         self.client.wrapper(GW_END, GAME.encode().ljust(24, b"\0"))
         dark = self.wait(15, lambda: max(max(c) for c in self.client.colours(0, keys)) < 10)
