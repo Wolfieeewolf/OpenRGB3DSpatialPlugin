@@ -3,9 +3,11 @@
 #include "GameWrapperSessionMonitor.h"
 #include "Game/GameLightingBridge.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QTextStream>
+#include <algorithm>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -24,6 +26,11 @@ GameWrapperSessionMonitor::GameWrapperSessionMonitor(QObject* parent)
     timer_.setTimerType(Qt::CoarseTimer);
     connect(&timer_, &QTimer::timeout, this, &GameWrapperSessionMonitor::poll);
     loadCatalog();
+}
+
+GameWrapperSessionMonitor::~GameWrapperSessionMonitor()
+{
+    forgetGames();
 }
 
 void GameWrapperSessionMonitor::start(int interval_ms)
@@ -80,16 +87,33 @@ void GameWrapperSessionMonitor::loadCatalog()
     loadCatalogFile(QStringLiteral(":/game_wrappers/gw_session_catalog.txt"));
 }
 
-QSet<QString> GameWrapperSessionMonitor::runningGames() const
+void GameWrapperSessionMonitor::forgetGames()
 {
-    QSet<QString> found;
+#ifdef _WIN32
+    for(const Game& game : games_)
+    {
+        if(game.process)
+        {
+            CloseHandle(game.process);
+        }
+    }
+#endif
+    games_.clear();
+}
+
+/* Listing every program on the PC takes milliseconds, so it is done once per game; after that
+   the game's own process is watched, which costs nothing. */
+void GameWrapperSessionMonitor::findGames()
+{
 #ifdef _WIN32
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if(snap == INVALID_HANDLE_VALUE)
     {
-        return running_; /* can't tell: change nothing */
+        return; /* can't tell: change nothing */
     }
 
+    std::vector<Game> before;
+    before.swap(games_);
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof(pe);
     for(BOOL more = Process32FirstW(snap, &pe); more; more = Process32NextW(snap, &pe))
@@ -97,21 +121,65 @@ QSet<QString> GameWrapperSessionMonitor::runningGames() const
         const QString name = QString::fromWCharArray(pe.szExeFile).toLower();
         if(catalog_.contains(name))
         {
-            found.insert(name);
+            games_.push_back({name, OpenProcess(SYNCHRONIZE, FALSE, pe.th32ProcessID)});
         }
     }
     CloseHandle(snap);
+
+    for(const Game& old : before)
+    {
+        if(old.process)
+        {
+            CloseHandle(old.process);
+        }
+        gameEnded(old.name);
+    }
 #endif
-    return found;
+}
+
+/** Turns the lights off unless another copy of the game still runs. */
+void GameWrapperSessionMonitor::gameEnded(const QString& name)
+{
+    if(std::none_of(games_.begin(), games_.end(), [&name](const Game& game) { return game.name == name; }))
+    {
+        GameLightingBridge::ClearSnapshot(name.toUtf8().constData());
+    }
 }
 
 void GameWrapperSessionMonitor::poll()
 {
-    const QSet<QString> now = runningGames();
-    const QSet<QString> ended = running_ - now;
-    for(const QString& name : ended)
+    if(GameLightingBridge::SnapshotAgeMs() == ~0ull)
     {
-        GameLightingBridge::ClearSnapshot(name.toUtf8().constData());
+        /* No game is sending: nothing to turn off. */
+        forgetGames();
+        source_.clear();
+        next_search_ms_ = 0;
+        return;
     }
-    running_ = now;
+
+#ifdef _WIN32
+    for(std::size_t i = 0; i < games_.size();)
+    {
+        if(!games_[i].process || WaitForSingleObject(games_[i].process, 0) != WAIT_OBJECT_0)
+        {
+            ++i;
+            continue;
+        }
+        CloseHandle(games_[i].process);
+        const QString name = games_[i].name;
+        games_.erase(games_.begin() + (std::ptrdiff_t)i);
+        gameEnded(name);
+    }
+#endif
+
+    const std::string source = GameLightingBridge::GetSnapshot().source;
+    const bool unwatched = games_.empty() || std::any_of(games_.begin(), games_.end(),
+                                                         [](const Game& game) { return !game.process; });
+    const long long now = QDateTime::currentMSecsSinceEpoch();
+    if((source != source_ || unwatched) && now >= next_search_ms_)
+    {
+        source_ = source;
+        next_search_ms_ = now + 5000;
+        findGames();
+    }
 }
