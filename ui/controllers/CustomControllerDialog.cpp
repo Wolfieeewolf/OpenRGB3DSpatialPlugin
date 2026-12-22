@@ -106,7 +106,7 @@ CustomControllerDialog::~CustomControllerDialog()
 
     if(layout_grid)
     {
-        layout_grid->setParent(nullptr);
+        delete layout_grid;
         layout_grid = nullptr;
     }
 

@@ -5,6 +5,7 @@
 #include "ActionUserCurves.h"
 #include "ActionUserGradients.h"
 #include "EffectColorWheelDialog.h"
+#include "PluginUiUtils.h"
 
 #include <QAction>
 #include <QApplication>
@@ -441,7 +442,7 @@ void ActionToolBar::buildUi()
 
 void ActionToolBar::fillEffectsMenu()
 {
-    effects_menu_->clear();
+    PluginUiClearMenu(effects_menu_);
     AddHint(effects_menu_, QStringLiteral("Click, then click a row · or drag onto a row"));
     const QList<ActionCatalog::Entry> entries = ActionCatalog::LoadEntries(effect_files_dir_);
     for(const QString& section : ActionCatalog::SectionOrder(entries))
@@ -500,7 +501,7 @@ void ActionToolBar::fillColorsMenu()
 
 void ActionToolBar::fillGradientsMenu()
 {
-    gradients_menu_->clear();
+    PluginUiClearMenu(gradients_menu_);
     for(const ActionUserGradients::Entry& entry : ActionUserGradients::Visible(user_gradients_path_))
     {
         const bool customized = ActionUserGradients::IsCustomized(user_gradients_path_, entry.id);

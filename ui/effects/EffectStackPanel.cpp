@@ -158,7 +158,7 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
 
 void EffectStackPanel::rebuildPresetsMenu()
 {
-    presets_menu_->clear();
+    PluginUiClearMenu(presets_menu_);
     if(!tab_)
     {
         return;

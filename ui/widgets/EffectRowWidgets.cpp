@@ -583,7 +583,7 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
 
     while(col->count() > 0)
     {
-        col->takeAt(0);
+        delete col->takeAt(0);
     }
     col->addWidget(slider_, 1);
     col->addWidget(spin_);

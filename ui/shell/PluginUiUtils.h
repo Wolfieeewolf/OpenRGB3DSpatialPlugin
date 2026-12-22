@@ -40,6 +40,16 @@
 #include <algorithm>
 #include <string>
 
+/** Empties a menu that is filled again later. QMenu::clear() alone keeps every submenu in memory. */
+inline void PluginUiClearMenu(QMenu* menu)
+{
+    menu->clear();
+    for(QMenu* sub : menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly))
+    {
+        sub->deleteLater();   /* the refill may come from a click in this very submenu */
+    }
+}
+
 inline QColor PluginUiPaletteColor(const QWidget* w, QPalette::ColorRole role)
 {
     if(!w)
