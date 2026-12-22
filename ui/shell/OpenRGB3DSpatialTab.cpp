@@ -1086,7 +1086,7 @@ bool OpenRGB3DSpatialTab::PrepareStackForPlayback()
             instance->effect.reset(effect);
             if(instance->saved_settings && !instance->saved_settings->empty())
             {
-                effect->LoadSettings(*instance->saved_settings);
+                effect->ApplySavedSettings(*instance->saved_settings);
             }
         }
 
@@ -1749,7 +1749,7 @@ void OpenRGB3DSpatialTab::effectOriginChanged(int index)
                     if(current_effect_ui && current_effect_ui != instance->effect.get())
                     {
                         stack_settings_updating = true;
-                        current_effect_ui->LoadSettings(*instance->saved_settings);
+                        current_effect_ui->ApplySavedSettings(*instance->saved_settings);
                         current_effect_ui->SetVolumeToolsUnlocked(true);
                         stack_settings_updating = false;
                     }

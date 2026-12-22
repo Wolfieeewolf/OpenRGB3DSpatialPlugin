@@ -741,7 +741,7 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
                 if(current_effect_ui && current_effect_ui != instance->effect.get())
                 {
                     stack_settings_updating = true;
-                    current_effect_ui->LoadSettings(*instance->saved_settings);
+                    current_effect_ui->ApplySavedSettings(*instance->saved_settings);
                     current_effect_ui->SetVolumeToolsUnlocked(true);
                     stack_settings_updating = false;
                 }
@@ -859,7 +859,7 @@ void OpenRGB3DSpatialTab::viewportEffectVolumeChanged(int stack_index)
             {
                 instance->saved_settings = std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
             }
-            current_effect_ui->LoadSettings(*instance->saved_settings);
+            current_effect_ui->ApplySavedSettings(*instance->saved_settings);
             current_effect_ui->SetVolumeToolsUnlocked(true);
         }
         stack_settings_updating = false;
@@ -1027,7 +1027,7 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
 
         if(instance->saved_settings && !instance->saved_settings->empty())
         {
-            effect->LoadSettings(*instance->saved_settings);
+            effect->ApplySavedSettings(*instance->saved_settings);
         }
     }
 
@@ -1240,7 +1240,7 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
 
     if(!settings.is_null())
     {
-        ui_effect->LoadSettings(settings);
+        ui_effect->ApplySavedSettings(settings);
     }
 
     if(effectBoundsCombo())
@@ -1331,7 +1331,7 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
                 instance->saved_settings = std::make_unique<nlohmann::json>(updated);
                 if(instance->effect)
                 {
-                    instance->effect->LoadSettings(updated);
+                    instance->effect->ApplySavedSettings(updated);
                 }
                 SetLayoutDirty();
                 RefreshEffectDisplay();

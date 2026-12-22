@@ -94,17 +94,6 @@ bool SpatialEffect3D::appliesRoomOutputToController(int controller_index) const
     }
 }
 
-RGBColor SpatialEffect3D::ApplyLayerRoomAmbientShading(float /*room_x*/,
-                                                       float /*room_y*/,
-                                                       float /*room_z*/,
-                                                       RGBColor color,
-                                                       const GridContext3D& /*grid*/,
-                                                       int /*shade_slot*/) const
-{
-    /* Direct patterns sample the grid only. Housing blockers are for emitter + relay. */
-    return color;
-}
-
 SpatialRoom::SpatialRoomMode SpatialEffect3D::GetSpatialRoomMode() const
 {
     if(effect_room_output_role_ == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
@@ -451,6 +440,60 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     SaveEffectStripColormapSettings(j);
 
     return j;
+}
+
+/* Drop the values whose type differs from what the effect itself saves. */
+static void DropWrongTypes(nlohmann::json& settings, const nlohmann::json& reference)
+{
+    for(nlohmann::json::iterator it = settings.begin(); it != settings.end();)
+    {
+        const nlohmann::json::const_iterator known = reference.find(it.key());
+        if(known == reference.end())
+        {
+            ++it;
+            continue;
+        }
+        const bool same_kind = (it->is_number() && known->is_number()) || it->type() == known->type();
+        if(!same_kind)
+        {
+            it = settings.erase(it);
+            continue;
+        }
+        if(it->is_object())
+        {
+            DropWrongTypes(*it, *known);
+        }
+        ++it;
+    }
+}
+
+void SpatialEffect3D::ApplySavedSettings(const nlohmann::json& settings)
+{
+    if(!settings.is_object())
+    {
+        return;
+    }
+    try
+    {
+        LoadSettings(settings);
+        return;
+    }
+    catch(const nlohmann::json::exception& e)
+    {
+        LOG_WARNING("[OpenRGB3DSpatialPlugin] Damaged value in the saved settings of \"%s\", skipping it: %s",
+                    GetEffectInfo().effect_name, e.what());
+    }
+    try
+    {
+        nlohmann::json clean = settings;
+        DropWrongTypes(clean, SaveSettings());
+        LoadSettings(clean);
+    }
+    catch(const nlohmann::json::exception& e)
+    {
+        LOG_WARNING("[OpenRGB3DSpatialPlugin] Some saved settings of \"%s\" could not be used: %s",
+                    GetEffectInfo().effect_name, e.what());
+    }
 }
 
 void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)

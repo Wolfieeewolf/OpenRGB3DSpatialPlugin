@@ -35,12 +35,12 @@ std::unique_ptr<EffectInstance3D> EffectInstance3D::FromJson(const nlohmann::jso
 {
     std::unique_ptr<EffectInstance3D> instance = std::make_unique<EffectInstance3D>();
 
-    if(j.contains("name"))
+    if(j.contains("name") && j["name"].is_string())
     {
         instance->name = j["name"].get<std::string>();
     }
 
-    if(j.contains("zone_index"))
+    if(j.contains("zone_index") && j["zone_index"].is_number_integer())
     {
         instance->zone_index = j["zone_index"].get<int>();
     }
@@ -54,22 +54,22 @@ std::unique_ptr<EffectInstance3D> EffectInstance3D::FromJson(const nlohmann::jso
         }
     }
 
-    if(j.contains("enabled"))
+    if(j.contains("enabled") && j["enabled"].is_boolean())
     {
         instance->enabled = j["enabled"].get<bool>();
     }
 
-    if(j.contains("volume_tools_unlocked"))
+    if(j.contains("volume_tools_unlocked") && j["volume_tools_unlocked"].is_boolean())
     {
         instance->volume_tools_unlocked = j["volume_tools_unlocked"].get<bool>();
     }
 
-    if(j.contains("id"))
+    if(j.contains("id") && j["id"].is_number_integer())
     {
         instance->id = j["id"].get<int>();
     }
 
-    if(j.contains("effect_type"))
+    if(j.contains("effect_type") && j["effect_type"].is_string())
     {
         instance->effect_class_name = j["effect_type"].get<std::string>();
         if(j.contains("effect_settings"))

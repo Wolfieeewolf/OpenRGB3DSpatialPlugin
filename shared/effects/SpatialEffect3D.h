@@ -596,12 +596,6 @@ public:
     bool isRoomReceiverController(int index) const;
     bool appliesRoomOutputToController(int controller_index) const;
     const RoomSpatialLightingUi::RoomSpatialLightParams& roomRelayParams() const { return effect_room_relay_params_; }
-    RGBColor ApplyLayerRoomAmbientShading(float room_x,
-                                          float room_y,
-                                          float room_z,
-                                          RGBColor color,
-                                          const GridContext3D& grid,
-                                          int shade_slot = -1) const;
 
     /** Room evaluation family (see SpatialRoom/). */
     virtual SpatialRoom::SpatialRoomMode GetSpatialRoomMode() const;
@@ -656,6 +650,8 @@ public:
 
     virtual nlohmann::json SaveSettings() const;
     virtual void LoadSettings(const nlohmann::json& settings);
+    /** LoadSettings for saved data: a damaged value is skipped and the rest still loads, never throws. */
+    void ApplySavedSettings(const nlohmann::json& settings);
 
     void RefreshRoomOutputControllerLists();
     void ConnectStackRoomOutputPanel(class EffectRoomOutputPanel* panel,
