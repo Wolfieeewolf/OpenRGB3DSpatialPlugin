@@ -62,10 +62,17 @@ struct SceneKey
 {
     float at, left, right, fan;
 };
+/* An event that starts at a moment of the scene (a blast). */
+struct ScenePlay
+{
+    float at;
+    std::string ev;
+};
 struct Scene
 {
     std::string name;
     std::vector<SceneKey> keys;
+    std::vector<ScenePlay> plays;
 };
 
 /* Standard effects and the kit's. Never changed once published: voices point into it. */
@@ -215,6 +222,13 @@ bool ParseCue(const std::vector<std::string>& w, const Scene& scene, SceneKey* k
     return true;
 }
 
+/** "3.4 play=scene_blast" */
+bool ParsePlay(const std::vector<std::string>& w, ScenePlay* p)
+{
+    std::string key;
+    return w.size() == 2 && Number(w[0], 0.f, 36000.f, &p->at) && Pair(w[1], &key, &p->ev) && key == "play" && !p->ev.empty();
+}
+
 /** Adds the text's events and scenes to `set`; one already there is replaced. A line
  *  that makes no sense is reported and skipped, the rest still counts. */
 int Parse(const char* text, [[maybe_unused]] const char* file, FxSet& set)
@@ -274,7 +288,7 @@ int Parse(const char* text, [[maybe_unused]] const char* file, FxSet& set)
                     set.scenes.push_back(Scene{});
                     scene = &set.scenes.back();
                 }
-                *scene = Scene{w[1], {}};
+                *scene = Scene{w[1], {}, {}};
             }
         }
         else if(!defs.empty())
@@ -288,8 +302,10 @@ int Parse(const char* text, [[maybe_unused]] const char* file, FxSet& set)
         else if(scene)
         {
             SceneKey k;
-            ok = ParseCue(w, *scene, &k);
-            if(ok)
+            ScenePlay play;
+            if(ParsePlay(w, &play))
+                scene->plays.push_back(play);
+            else if((ok = ParseCue(w, *scene, &k)))
                 scene->keys.push_back(k);
         }
         else
@@ -555,6 +571,23 @@ namespace
  * when no one has renewed it for a moment (skipped, paused, over). */
 std::atomic<float> g_scene_left{0.f}, g_scene_right{0.f}, g_scene_fan{0.f};
 std::atomic<std::uint32_t> g_scene_ms{0};
+/* The scene and second of the call before. */
+std::atomic<const Scene*> g_scene_last{nullptr};
+std::atomic<float> g_scene_was{0.f};
+
+/** Starts the events whose moment came since the last call. One joined half-way, or
+ *  after a jump, does not get the blasts it missed. */
+void ScenePlays(const Scene& scene, float at)
+{
+    constexpr float kLate = 0.5f;
+    const bool same = g_scene_last.exchange(&scene) == &scene;
+    float was = g_scene_was.exchange(at);
+    if(!same || at < was)
+        was = at < kLate ? -1.f : at;
+    for(const ScenePlay& p : scene.plays)
+        if(p.at > was && p.at <= at && p.at >= at - kLate)
+            Trigger(p.ev.c_str());
+}
 } // namespace
 
 /** The scene is at `at` seconds: rumble and fan between its two nearest cues. */
@@ -564,7 +597,10 @@ void SceneAt(const char* name, float at)
     for(const Scene& s : Fx().scenes)
         if(s.name == name)
             scene = &s;
-    if(!scene || scene->keys.empty())
+    if(!scene)
+        return;
+    ScenePlays(*scene, at);
+    if(scene->keys.empty())
         return;
     const std::vector<SceneKey>& keys = scene->keys;
     SceneKey k = keys.front();

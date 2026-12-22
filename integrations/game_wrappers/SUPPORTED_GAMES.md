@@ -71,7 +71,7 @@ the standard effects.
 
 | Game | What the kit adds | Status |
 |---|---|---|
-| Medal of Honor: Airborne (Steam) | plane ride, jump, parachute, shots, hits by side, distance and height, cutscene shakes, menu and logo; a shot of its own for every gun, reloads, bolt action and the Garand's ping (not played yet) | Tested |
+| Medal of Honor: Airborne (Steam) | plane ride, jump, parachute, shots, hits by side, distance and height, cutscene shakes, explosions and planes, menu and logo; a shot of its own for every gun, reloads, bolt action and the Garand's ping (not played yet) | Tested |
 | Oblivion | hits, swings, spells, falls, sneaking, riding | not played yet |
 | Assassin's Creed | jumps, leaps of faith, sprinting, assassinations, throwing knives, eagle vision, riding | not played yet |
 

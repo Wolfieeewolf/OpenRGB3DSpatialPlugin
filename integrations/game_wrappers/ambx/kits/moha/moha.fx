@@ -15,6 +15,7 @@
 #
 #   scene <name>                    cues against the scene's own seconds
 #     <seconds> left=<0-1> right=<0-1> fan=<0-1>
+#     <seconds> play=<event>        starts that event at this moment
 
 # The EA logo video: C-47s pass low over the emblem at 8.3 and 9.4 s, a parachute sweeps
 # by at 12.3, the camera flies through it at 16.
@@ -49,6 +50,109 @@ scene menu_planes
   7.2   left=0.32 right=0.26 fan=0.45
   8.4   left=0.14 right=0.12 fan=0.20
   10.   left=0.00 right=0.00 fan=0.00
+
+# ---- Cutscenes ----------------------------------------------------------------------
+# Explosions, planes, tanks and wind that the game's own camera shakes leave out; where it
+# has a shake, that is the rumble. Nothing for other people's gunfire: that is for yours.
+event scene_grenade
+  rumble explosion 0.85 hold=150 release=650
+  fan 0.75 attack=60 hold=500 release=1200
+event scene_blast
+  rumble explosion 1 hold=250 release=900
+  fan 0.9 attack=60 hold=700 release=1500
+event scene_thud
+  rumble thud 0.6 hold=120 release=300
+event scene_knock
+  rumble thud 0.3 hold=80 release=200
+
+# Husky, the gate of the hamlet: a grenade, then you run for cover.
+scene husky_hamlet_gate
+  0.0   play=scene_grenade
+  4.8   fan=0.00
+  5.6   fan=0.40
+  7.6   fan=0.40
+  8.6   fan=0.00
+# Husky, the end: two C-47s come over the town hall at 29 s, then a parachute comes down
+# on the camera.
+scene husky_end
+  22.0  left=0.00 right=0.00 fan=0.00
+  26.0  left=0.12 right=0.10 fan=0.20
+  28.5  left=0.36 right=0.30 fan=0.60
+  29.4  left=0.46 right=0.42 fan=0.85
+  30.1  left=0.34 right=0.44 fan=0.80
+  32.0  left=0.10 right=0.14 fan=0.45
+  33.5  left=0.00 right=0.00 fan=0.40
+  34.9  left=0.00 right=0.00 fan=0.70
+  36.0  left=0.00 right=0.00 fan=0.00
+
+# Avalanche, the end: flying with the bombers, then the last bomb's fire.
+scene avalanche_end
+  0.0   fan=0.30
+  4.7   fan=0.50
+  8.8   fan=0.40
+  9.2   fan=0.00
+  13.0  play=scene_blast
+  15.4  fan=0.00
+  17.0  fan=0.35
+  21.0  fan=0.35
+  23.0  fan=0.00
+
+# Neptune: the tank breaks through the wall. Two grenades clear the casemate. At the end
+# C-47s pass on the right, on the left, far left, and right over you.
+scene neptune_tank
+  3.64  play=scene_blast
+scene neptune_casemate
+  0.53  play=scene_grenade
+  1.27  play=scene_grenade
+scene neptune_end
+  13.0  left=0.00 right=0.00 fan=0.00
+  14.4  left=0.06 right=0.28 fan=0.35
+  15.8  left=0.10 right=0.10 fan=0.25
+  17.0  left=0.28 right=0.06 fan=0.35
+  18.8  left=0.00 right=0.00 fan=0.10
+  21.0  left=0.00 right=0.00 fan=0.10
+  22.3  left=0.14 right=0.00 fan=0.20
+  24.0  left=0.06 right=0.06 fan=0.20
+  26.8  left=0.46 right=0.46 fan=0.85
+  29.2  left=0.10 right=0.10 fan=0.35
+  31.0  left=0.00 right=0.00 fan=0.00
+
+# Market Garden: the mound blows up and the Tiger climbs over it (it lands with the game's
+# own shake), later it starts up again and rolls on. At the end tanks grind together.
+scene market_tiger
+  3.40  play=scene_blast
+  4.8   left=0.00 right=0.00
+  6.5   left=0.24 right=0.24
+  9.4   left=0.38 right=0.38
+  10.1  left=0.00 right=0.00
+  29.4  left=0.00 right=0.00
+  29.8  left=0.26 right=0.26
+  31.0  left=0.14 right=0.14
+  35.2  left=0.24 right=0.24
+  37.2  left=0.44 right=0.44
+  38.6  left=0.18 right=0.18
+  40.5  left=0.00 right=0.00
+scene market_end
+  0.0   left=0.10 right=0.10
+  2.9   left=0.24 right=0.24
+  3.1   left=0.46 right=0.40
+  6.4   left=0.40 right=0.46
+  6.6   left=0.16 right=0.16
+  7.70  play=scene_thud
+  9.0   left=0.12 right=0.12
+  11.0  left=0.00 right=0.00
+
+# Varsity: a train thunders by. In the flak tower the lift starts and stops (its landing
+# has the game's own shake).
+scene factory_train
+  0.0   left=0.10 right=0.10 fan=0.10
+  1.8   left=0.36 right=0.30 fan=0.50
+  3.4   left=0.32 right=0.38 fan=0.45
+  4.9   left=0.16 right=0.20 fan=0.20
+  6.9   left=0.00 right=0.00 fan=0.00
+scene tower_lift
+  0.0   play=scene_knock
+  16.68 play=scene_knock
 
 # ---- The jump -----------------------------------------------------------------------
 # In the plane: a breeze through the open door and a faint hum; the bangs come from the

@@ -16,8 +16,8 @@
   goes with which game: `integrations/game_wrappers/SUPPORTED_GAMES.md`.
 - amBX games also send **wind and rumble** to amBX fans and the wrist rumbler.
 - **Game kits** for the amBX wrapper: Medal of Honor: Airborne feels hits by side, distance and
-  height, the jump and parachute, cutscene shakes, a shot of its own for every gun, and weapon
-  handling in the hand that does it (bolt, magazines, the Garand's ping). Kits for Oblivion and
+  height, the jump and parachute, cutscene shakes, explosions and planes, a shot of its own for
+  every gun, and weapon handling in the hand that does it (bolt, magazines, the Garand's ping). Kits for Oblivion and
   Assassin's Creed are ready to try.
 - Games with no lighting of their own can light the room from their picture, 32-bit and 64-bit
   (single-player only).

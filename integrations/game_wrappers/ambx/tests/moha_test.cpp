@@ -118,6 +118,40 @@ static void Scenes()
     Check("menu: the hovering loop is silent", Left() == 0 && fan[4] == 0 && g_scenes == 2);
 }
 
+static void Cutscenes()
+{
+    /* Husky, the hamlet gate: a grenade on the first frame, then nobody else's gunfire. */
+    Events();
+    float blast = 0, air = 0, after = 0, run = 0;
+    for(int t = 0; t < 47000; t += 20)
+    {
+        Animate(t / 1000.f, 47.0911f, 8), Step(20);
+        const float now_l = Left() < Right() ? Left() : Right();
+        if(t < 1000)
+            blast = now_l > blast ? now_l : blast, air = fan[4] > air ? fan[4] : air;
+        else if(t > 2500)
+            after = Left() > after ? Left() : after, run = fan[4] > run ? fan[4] : run;
+    }
+    Check("cutscene: the grenade blasts both sides, with wind", blast > .8f && air > .7f);
+    Check("cutscene: then only the air of running", after == 0 && run > .3f && run < .5f);
+    Wait(1000);
+    for(int t = 20000; t < 21000; t += 20)
+        Animate(t / 1000.f, 39.589f, 13), Step(20);
+    Check("cutscene: joined half-way, no blasts of before", Left() == 0 && fan[4] == 0);
+    int blasts = 0;
+    for(int t = 0, on = 0; t < 4000; t += 20)
+    {
+        Animate((t < 600 ? t : t < 1600 ? 600 : t - 1000) / 1000.f, 39.589f, 13, t < 600 || t >= 1600 ? 2 : 6), Step(20);
+        const int loud = Left() > .84f;
+        blasts += loud && !on, on = loud;
+    }
+    Check("cutscene: each grenade once, paused or not", blasts == 2);
+    Wait(3000);
+    for(int t = 0; t < 2000; t += 20)
+        Animate(t / 1000.f, 47.0911f, 9), Step(20);
+    Check("another animation of that length: nothing", Left() == 0 && fan[4] == 0);
+}
+
 static void Jump()
 {
     const auto move = [](float vx, float vz, int ms) {
@@ -407,7 +441,7 @@ int main(int argc, char** argv)
         Check("standard effects still work", Left() > .5f);
         return Done();
     }
-    Loading(kits), Scenes(), Jump(), Sprints(), Hits(), Pads(), Hands(), Guns(), Busy(), TextFormat();
+    Loading(kits), Scenes(), Cutscenes(), Jump(), Sprints(), Hits(), Pads(), Hands(), Guns(), Busy(), TextFormat();
     Health(0), Wait(100), Health(600), Wait(100), Health(0), Wait(100);
     Check("death", Events().find("player_death") != std::string::npos);
     controller[0x1E0 / 4] = 0, Step(), *(std::uint32_t*)(image + 0xDDD964) = 0x10, Step();

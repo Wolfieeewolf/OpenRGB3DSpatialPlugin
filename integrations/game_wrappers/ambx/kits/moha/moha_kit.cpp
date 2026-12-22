@@ -190,8 +190,29 @@ std::atomic<bool> g_moha_menu{false}; /* the menu scene has run: the logo is ove
 
 /* Start of the function that moves a playing Matinee animation on by one frame:
  * `mov eax,fs:[0]`, the animation in ecx. +100h flags (2 playing, 4 paused), +118h
- * position, +12Ch its data: +90h length, +9Ch number of groups. The reveal is the
- * only 10-second (10.0017) one with 13 groups (menu, and the same scene after a mission). */
+ * position, +12Ch its data: +90h length, +9Ch number of groups. Length and groups tell
+ * the scenes apart. The menu reveal also runs after a mission. The cutscenes here are the
+ * ones with moments the game's makers gave no camera shake, so nothing else says them. */
+struct MohaScene
+{
+    float length;
+    std::uint32_t groups;
+    const char* name; /* in moha.fx */
+};
+const MohaScene kScenes[] = {
+    {10.0017f, 13, "menu_planes"},
+    {47.091f, 8, "husky_hamlet_gate"},
+    {45.005f, 12, "husky_end"},
+    {51.636f, 15, "avalanche_end"},
+    {15.473f, 14, "neptune_tank"},
+    {39.589f, 13, "neptune_casemate"},
+    {43.000f, 4, "neptune_end"},
+    {44.043f, 45, "market_tiger"},
+    {58.468f, 19, "market_end"},
+    {42.520f, 44, "factory_train"},
+    {21.350f, 3, "tower_lift"},
+};
+
 void MohaAnimation(const AmbxRegs* r)
 {
     float at, length;
@@ -211,14 +232,21 @@ void MohaAnimation(const AmbxRegs* r)
     {
         return;
     }
-    if(std::fabs(length - 10.f) > 0.1f || groups != 13 || !(at >= 0.f && at <= length))
+    if(!(at >= 0.f && at <= length))
         return;
-    g_moha_menu = true;
-    static std::uint32_t s_last = 0;
-    if(Now() - s_last > 1000)
-        KIT_LOG("game.scene", "moha menu: the planes slide in");
-    s_last = Now();
-    g_host->scene("menu_planes", at); /* moha.fx */
+    for(const MohaScene& s : kScenes)
+    {
+        if(s.groups != groups || std::fabs(length - s.length) > 0.01f)
+            continue;
+        if(&s == kScenes)
+            g_moha_menu = true;
+        static std::uint32_t s_last = 0;
+        if(Now() - s_last > 1000)
+            KIT_LOG("game.scene", s.name);
+        s_last = Now();
+        g_host->scene(s.name, at);
+        return;
+    }
 }
 
 /* The logo is a video and tells us nothing, so follow the picture: the legal text
