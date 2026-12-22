@@ -5,8 +5,7 @@ name: Release
 #   OpenRGB3DSpatial_<v>_Windows_64.zip          OpenRGB3DSpatialPlugin.dll (x64, Qt 6.8.3 MSVC) + 2 DLLs
 #   OpenRGB3DSpatial_<v>_Linux_AppImage_64.zip   libOpenRGB3DSpatialPlugin.so (amd64, Qt 6.8.2, as the AppImage has) + 2 .so.6
 #   OpenRGB3DSpatial_<v>_macOS.zip               libOpenRGB3DSpatialPlugin.dylib (universal) + Qt frameworks
-# plus OpenRGB3DSpatial_<v>_Movie_Sync.zip, OpenRGB3DSpatial_<v>_Game_Wrappers_Windows.zip
-# and the Minecraft jar.
+# plus OpenRGB3DSpatial_<v>_Movie_Sync.zip and the Minecraft jar. The game wrappers have their own repo.
 on:
   push:
     tags:
@@ -343,7 +342,9 @@ jobs:
 
           Linux with OpenRGB from your distribution (not the AppImage): build the plugin with `scripts/install-linux-user.sh` instead. Flatpak OpenRGB needs a plugin built with its own Qt (`org.kde.Sdk//6.10`); there is no download for that yet.
 
-          **Status:** tested on Windows only. Please [report](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues/new/choose) what you see, with your GPU, driver and OpenRGB log.
+          **What's new:** see the [changelog](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/blob/main/CHANGELOG.md).
+
+          **Status:** alpha. Windows is in daily use. On Linux it is tested by starting OpenRGB with pretend devices, not on real lights. macOS is not tested. Please [report](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues/new/choose) what you see, with your GPU, driver and OpenRGB log.
 
           Getting started guide: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started
 

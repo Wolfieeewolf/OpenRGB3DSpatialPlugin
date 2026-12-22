@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (23 December 2026)
 
 ### Simpler downloads
 - One zip per computer, named like OpenRGB's own downloads
@@ -66,6 +66,17 @@
   shows or hides that layer.
 - No style sheets anywhere: every panel follows OpenRGB's light or dark theme.
 - The meter bars on the Minecraft and Game wrapper cards are one shared bar.
+
+### Fixes
+- Plugin turned off and on again (or after sleep): the lights come back, and picking an effect no
+  longer crashes.
+- Effects from the presets folder no longer write past the end of memory.
+- One damaged value in a saved profile is skipped; before, it could crash OpenRGB on Start.
+- Layers hidden under a Replace layer are no longer worked out, and **Game wrapper capture** uses far
+  less of the processor.
+- The Linux AppImage download is built with the AppImage's own Qt version (6.8.2).
+- Linux: each change is now started in real OpenRGB on Debian, Arch, CachyOS, Fedora, the Flatpak and
+  the 1.0 and 1.1 AppImages, with pretend devices.
 
 ## 0.4.0 (6 December 2026)
 
