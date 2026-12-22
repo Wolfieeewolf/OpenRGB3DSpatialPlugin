@@ -7,4 +7,4 @@ trap 'kill %1' EXIT
 open_tab='xdotool search --onlyvisible --name "^OpenRGB" windowactivate --sync windowmove 0 0 windowsize 1600 1000
 sleep 1; xdotool mousemove 60 45 click 1 sleep 1 key ctrl+shift+Tab'
 python3 "$(dirname "$0")/start_test.py" --out start-test --screenshot "import -window root '{}'" \
-  --show-tab "$open_tab" "$@"
+  --show-tab "$open_tab" --close 'xdotool search --onlyvisible --name "^OpenRGB" windowactivate --sync key alt+F4' "$@"

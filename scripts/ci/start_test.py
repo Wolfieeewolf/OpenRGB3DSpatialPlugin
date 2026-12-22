@@ -270,7 +270,11 @@ class Test:
 
     def quit(self):
         self.check(self.proc.poll() is None, "OpenRGB is still running")
-        os.killpg(self.proc.pid, signal.SIGTERM)
+        if self.args.close:
+            # OpenRGB's Linux SIGTERM handler calls quit() inside the signal, which can crash mid-repaint.
+            subprocess.call(self.args.close, shell=True)
+        else:
+            os.killpg(self.proc.pid, signal.SIGTERM)
         try:
             code = self.proc.wait(30)
         except subprocess.TimeoutExpired:
@@ -309,6 +313,7 @@ def main():
     parser.add_argument("--out", required=True, help="folder for the log and pictures")
     parser.add_argument("--screenshot", help="command that takes a picture; {} is the file")
     parser.add_argument("--show-tab", help="command that brings the plugin's tab to the front")
+    parser.add_argument("--close", help="command that closes OpenRGB's window, as a person would")
     parser.add_argument("--work", help="where to make the config folder")
     parser.add_argument("openrgb", nargs="+", help="-- then the command that starts OpenRGB")
     args = parser.parse_args()

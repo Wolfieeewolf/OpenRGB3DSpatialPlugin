@@ -77,14 +77,6 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" bash scripts/ci/start_test_x11.sh
           --plugin built/libOpenRGB3DSpatialPlugin.so -- openrgb
 
-      - name: TEMP crash on close
-        if: always() && matrix.name == 'Arch'
-        run: |
-          pacman -S --noconfirm gdb procps-ng
-          sed 's/start_test\.py/tmp_gdb.py/; s/--out start-test/--out start-test\/gdb/' scripts/ci/start_test_x11.sh > scripts/ci/tmp_x11.sh
-          mkdir -p start-test/gdb
-          xvfb-run -a -s "-screen 0 1600x1000x24" bash scripts/ci/tmp_x11.sh --plugin built/libOpenRGB3DSpatialPlugin.so -- openrgb || true
-
       - uses: actions/upload-artifact@v6
         if: always()
         with:
