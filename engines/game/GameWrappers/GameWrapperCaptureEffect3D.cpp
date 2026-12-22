@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameWrapperCaptureEffect3D.h"
+#include "EffectSliderPromote.h"
 #include "Game/AmbxHapticsOutput.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
@@ -189,10 +190,14 @@ void GameWrapperCaptureEffect3D::ApplyControlVisibility()
     }
 }
 
+/* 2: sharpness 0 means "no change" (it was 100). */
+static const int kSettingsVersion = 2;
+
 nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
 {
     nlohmann::json j = SpatialEffect3D::SaveSettings();
     nlohmann::json& g = j["game_wrapper_capture"];
+    g["version"] = kSettingsVersion;
     g["max_blend"] = capture_settings_.max_blend;
     g["active_game"] = capture_settings_.active_game;
     g["devices"] = DeviceMapToJson(capture_settings_.devices);
@@ -247,6 +252,12 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
         return;
     }
     const nlohmann::json& g = settings["game_wrapper_capture"];
+    if(g.value("version", 1) < 2 && effect_sharpness == 100)
+    {
+        /* Older layers were saved with 100 meaning "no change"; it is now the strongest setting. */
+        effect_sharpness = 0;
+        SyncEffectSliderValue(sharpness_slider, 0);
+    }
     capture_settings_.max_blend = g.value("max_blend", capture_settings_.max_blend);
     capture_settings_.active_game =
         GameWrapperCapture::NormalizeGameKey(g.value("active_game", capture_settings_.active_game));

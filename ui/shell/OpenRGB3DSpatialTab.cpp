@@ -107,7 +107,6 @@
 #include <cmath>
 #include "AudioInputManager.h"
 #include "Zone3D.h"
-#include "TooltipProxy.h"
 
 static constexpr const char* kContentPackCategories[] = {"Volume", "Audio", "Media", "Shader Field"};
 
@@ -208,9 +207,6 @@ OpenRGB3DSpatialTab::OpenRGB3DSpatialTab(OpenRGBPluginAPIInterface* rm, QWidget 
     ui = new Ui::OpenRGB3DSpatialTab();
     ui->setupUi(this);
 
-    QStyle* const base_style = QApplication::style();
-    setStyle(new SpatialTooltipProxy(base_style));
-
     bindUiPanels();
     BuildWizardSettingsTab();
     ApplyCardStyle();
@@ -287,13 +283,13 @@ OpenRGB3DSpatialTab::~OpenRGB3DSpatialTab()
 
     SavePluginUiSettings();
 
+    /* These outlive the tab: the next one must not find this one's lights, screens and objects. */
     DisplayPlaneManager::instance()->SetEditCallback({});
+    DisplayPlaneManager::instance()->SetDisplayPlanes({});
+    ScenePropManager::instance()->SetSceneProps({});
+    SpatialLightingSceneProvider::instance()->SetControllers(nullptr);
 
-    if(effect_timer)
-    {
-        effect_timer->stop();
-        delete effect_timer;
-    }
+    delete effect_timer;
 
     delete ui;
     ui = nullptr;
@@ -2430,10 +2426,7 @@ void OpenRGB3DSpatialTab::SyncStackRoomOutputPanel()
 void OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi()
 {
     SpatialLightingSceneProvider::instance()->InvalidateFrameOccluders();
-    if(!controller_transforms.empty())
-    {
-        SpatialLightingSceneProvider::instance()->SetControllers(&controller_transforms);
-    }
+    SpatialLightingSceneProvider::instance()->SetControllers(&controller_transforms);
     SyncDisplayPlaneManager();
     SyncScenePropManager();
     if(current_effect_ui)

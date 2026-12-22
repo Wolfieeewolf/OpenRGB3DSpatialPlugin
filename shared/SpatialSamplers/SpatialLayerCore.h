@@ -10,8 +10,8 @@
 namespace SpatialLayerCore
 {
 
-constexpr int kMaxLayerCount = 4;
-constexpr int kSectorCount = 9;
+/** Height bands: floor, middle, top. */
+constexpr int kLayerCount = 3;
 
 struct Basis
 {
@@ -37,12 +37,10 @@ struct SamplePoint
 
 struct MapperSettings
 {
-    float directional_response = 0.5f;
     float directional_sharpness = 1.6f;
     float center_size = 0.14f;
     float blend_softness = 0.10f;
     float floor_end = 0.30f;
-    float desk_end = 0.55f;
     float upper_end = 0.78f;
     float compass_azimuth_offset_rad = 0.0f;
     /** When true: one sector and one height band per sample (amBX-style), no neighbor or layer blend. */
@@ -55,20 +53,18 @@ struct CompassStratumSample
     int sector_i1 = 0;
     float sector_t = 0.0f;
     float directional_blend = 1.0f;
-    float layer_w[kMaxLayerCount]{};
-    int layer_count = 4;
+    float layer_w[kLayerCount]{};
     bool valid = false;
     bool discrete = false;
 };
 
-void ComputeVerticalStratumWeights(float y_norm, const MapperSettings& settings, int layer_count, float* out_w);
+void ComputeVerticalStratumWeights(float y_norm, const MapperSettings& settings, float (&out_w)[kLayerCount]);
 
 void MakeBasisFromEffectEulerDegrees(float yaw_deg, float pitch_deg, float roll_deg, Basis& out);
 
 bool MapPositionToCompassStrata(const Basis& basis,
                                 const SamplePoint& sample,
                                 const MapperSettings& settings,
-                                int layer_count,
                                 CompassStratumSample& out);
 
 inline void InitAudioEffectMapperSettings(MapperSettings& m, float normalized_scale_01, float scaled_detail)
@@ -76,7 +72,6 @@ inline void InitAudioEffectMapperSettings(MapperSettings& m, float normalized_sc
     const float d = std::clamp(scaled_detail, 0.05f, 1.0f);
     const float s = std::clamp(normalized_scale_01, 0.05f, 1.0f);
     m.floor_end = 0.30f;
-    m.desk_end = 0.55f;
     m.upper_end = 0.78f;
     m.blend_softness = std::clamp(0.09f + 0.06f * (1.0f - d), 0.05f, 0.22f);
     m.center_size = std::clamp(0.10f + 0.22f * s, 0.06f, 0.52f);
@@ -85,11 +80,10 @@ inline void InitAudioEffectMapperSettings(MapperSettings& m, float normalized_sc
 
 float CompassStratumHueOffsetDegrees(const Basis& basis,
                                      const SamplePoint& sample,
-                                     const MapperSettings& settings,
-                                     int layer_count = 3);
+                                     const MapperSettings& settings);
 
 float CompassStratumPalettePosition01(const CompassStratumSample& css,
-                                      const int layer_spin_sign[3],
+                                      const int layer_spin_sign[kLayerCount],
                                       float time_scroll,
                                       float plane_mix01,
                                       float plane_angle01);

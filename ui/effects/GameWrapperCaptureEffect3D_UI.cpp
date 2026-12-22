@@ -72,7 +72,6 @@ GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
     : SpatialEffect3D(parent)
 {
     effect_intensity = 100;
-    effect_sharpness = 100;
     session_monitor_ = new GameWrapperSessionMonitor(this);
     session_monitor_->start(500);
     AmbxHapticsOutput::AddUser(); /* amBX fans / rumble follow the game while this effect exists */

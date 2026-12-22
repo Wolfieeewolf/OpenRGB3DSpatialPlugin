@@ -285,7 +285,6 @@ HEADERS += \
     ui/shell/OpenRGB3DSpatialTab.h \
     ui/shell/SpatialTabLedHelpers.h \
     ui/controllers/ControllerDisplayUtils.h \
-    ui/shell/TooltipProxy.h \
     ui/viewport/LEDViewport3D.h \
     ui/viewport/ViewportOverlay.h \
     ui/viewport/LEDViewport3D_Internal.h \

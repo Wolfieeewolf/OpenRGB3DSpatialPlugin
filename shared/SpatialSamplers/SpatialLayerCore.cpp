@@ -39,47 +39,25 @@ static float RampWeight(float x, float lo, float hi, float softness)
     return Clamp01(((hi + s) - x) / (2.0f * s));
 }
 
-void ComputeLayerWeights(float y_norm, const MapperSettings& settings, int layer_count, float* out_w)
+static void ComputeLayerWeights(float y_norm, const MapperSettings& settings, float (&out_w)[kLayerCount])
 {
-    for(int i = 0; i < kMaxLayerCount; i++)
-    {
-        out_w[i] = 0.0f;
-    }
-
     const float y = Clamp01(y_norm);
     const float soft = std::clamp(settings.blend_softness, 0.02f, 0.35f);
     const float b0 = std::clamp(settings.floor_end, 0.08f, 0.55f);
 
-    if(layer_count == 3)
-    {
-        const float b1 = std::clamp(std::max(b0 + 0.08f, settings.upper_end), b0 + 0.08f, 0.92f);
-        out_w[0] = RampWeight(y, 0.0f, b0, soft);
-        out_w[1] = RampWeight(y, b0, b1, soft);
-        out_w[2] = RampWeight(y, b1, 1.0f, soft);
-    }
-    else
-    {
-        const float b1 = std::clamp(std::max(b0 + 0.06f, settings.desk_end), b0 + 0.06f, 0.88f);
-        const float b2 = std::clamp(std::max(b1 + 0.06f, settings.upper_end), b1 + 0.06f, 0.94f);
-        out_w[0] = RampWeight(y, 0.0f, b0, soft);
-        out_w[1] = RampWeight(y, b0, b1, soft);
-        out_w[2] = RampWeight(y, b1, b2, soft);
-        out_w[3] = RampWeight(y, b2, 1.0f, soft);
-    }
+    const float b1 = std::clamp(std::max(b0 + 0.08f, settings.upper_end), b0 + 0.08f, 0.92f);
+    out_w[0] = RampWeight(y, 0.0f, b0, soft);
+    out_w[1] = RampWeight(y, b0, b1, soft);
+    out_w[2] = RampWeight(y, b1, 1.0f, soft);
 
-    float sum = 0.0f;
-    for(int i = 0; i < layer_count; i++)
-    {
-        sum += out_w[i];
-    }
+    const float sum = out_w[0] + out_w[1] + out_w[2];
     if(sum <= 1e-5f)
     {
-        const int mid = std::clamp(layer_count / 2, 0, layer_count - 1);
-        out_w[mid] = 1.0f;
+        out_w[1] = 1.0f;
         return;
     }
     const float inv = 1.0f / sum;
-    for(int i = 0; i < layer_count; i++)
+    for(int i = 0; i < kLayerCount; i++)
     {
         out_w[i] *= inv;
     }
@@ -134,13 +112,9 @@ static void RotateDirectionEuler(float x,
 
 }
 
-void ComputeVerticalStratumWeights(float y_norm, const MapperSettings& settings, int layer_count, float* out_w)
+void ComputeVerticalStratumWeights(float y_norm, const MapperSettings& settings, float (&out_w)[kLayerCount])
 {
-    if(!out_w || (layer_count != 3 && layer_count != 4))
-    {
-        return;
-    }
-    detail::ComputeLayerWeights(y_norm, settings, layer_count, out_w);
+    detail::ComputeLayerWeights(y_norm, settings, out_w);
 }
 
 void MakeBasisFromEffectEulerDegrees(float yaw_deg, float pitch_deg, float roll_deg, Basis& out)
@@ -153,11 +127,10 @@ void MakeBasisFromEffectEulerDegrees(float yaw_deg, float pitch_deg, float roll_
 bool MapPositionToCompassStrata(const Basis& basis,
                                 const SamplePoint& sample,
                                 const MapperSettings& settings,
-                                int layer_count,
                                 CompassStratumSample& out)
 {
     out = CompassStratumSample{};
-    if(!basis.valid || (layer_count != 3 && layer_count != 4))
+    if(!basis.valid)
     {
         return false;
     }
@@ -197,10 +170,10 @@ bool MapPositionToCompassStrata(const Basis& basis,
         out.sector_i1 = sector;
         out.sector_t = 0.0f;
         out.directional_blend = (center_w > 0.5f) ? 0.0f : 1.0f;
-        detail::ComputeLayerWeights(sample.y_norm, settings, layer_count, out.layer_w);
+        detail::ComputeLayerWeights(sample.y_norm, settings, out.layer_w);
         int dominant = 0;
         float best_w = out.layer_w[0];
-        for(int i = 1; i < layer_count; i++)
+        for(int i = 1; i < kLayerCount; i++)
         {
             if(out.layer_w[i] > best_w)
             {
@@ -208,11 +181,10 @@ bool MapPositionToCompassStrata(const Basis& basis,
                 dominant = i;
             }
         }
-        for(int i = 0; i < layer_count; i++)
+        for(int i = 0; i < kLayerCount; i++)
         {
             out.layer_w[i] = (i == dominant) ? 1.0f : 0.0f;
         }
-        out.layer_count = layer_count;
         out.discrete = true;
         out.valid = true;
         return true;
@@ -236,14 +208,13 @@ bool MapPositionToCompassStrata(const Basis& basis,
     out.sector_t = sector_t;
     out.directional_blend = 1.0f - center_w;
 
-    detail::ComputeLayerWeights(sample.y_norm, settings, layer_count, out.layer_w);
-    out.layer_count = layer_count;
+    detail::ComputeLayerWeights(sample.y_norm, settings, out.layer_w);
     out.valid = true;
     return true;
 }
 
 float CompassStratumPalettePosition01(const CompassStratumSample& css,
-                                      const int layer_spin_sign[3],
+                                      const int layer_spin_sign[kLayerCount],
                                       float time_scroll,
                                       float plane_mix01,
                                       float plane_angle01)
@@ -270,9 +241,7 @@ float CompassStratumPalettePosition01(const CompassStratumSample& css,
         sector_mixed = css.directional_blend * sector01 + (1.0f - css.directional_blend) * 0.5f;
     }
     float spin_w = 0.0f;
-    const int lc = std::clamp(css.layer_count, 1, 4);
-    const int n = std::min(lc, 3);
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < kLayerCount; i++)
     {
         spin_w += css.layer_w[i] * (float)layer_spin_sign[i];
     }
@@ -291,12 +260,10 @@ float CompassStratumPalettePosition01(const CompassStratumSample& css,
 
 float CompassStratumHueOffsetDegrees(const Basis& basis,
                                      const SamplePoint& sample,
-                                     const MapperSettings& settings,
-                                     int layer_count)
+                                     const MapperSettings& settings)
 {
-    int lc = (layer_count == 4) ? 4 : 3;
     CompassStratumSample css{};
-    if(!MapPositionToCompassStrata(basis, sample, settings, lc, css) || !css.valid)
+    if(!MapPositionToCompassStrata(basis, sample, settings, css) || !css.valid)
     {
         return 0.0f;
     }
@@ -316,7 +283,7 @@ float CompassStratumHueOffsetDegrees(const Basis& basis,
     {
         h = css.directional_blend * ((float)css.sector_i0 * 16.0f + css.sector_t * 16.0f);
     }
-    for(int i = 0; i < lc; i++)
+    for(int i = 0; i < kLayerCount; i++)
     {
         h += css.layer_w[i] * (float)(i * 12);
     }

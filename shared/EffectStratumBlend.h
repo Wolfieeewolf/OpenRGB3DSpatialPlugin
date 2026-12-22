@@ -22,16 +22,15 @@ inline const char* BandNameUi(int i)
 inline void InitStratumBreaks(SpatialLayerCore::MapperSettings& m)
 {
     m.floor_end = 0.30f;
-    m.desk_end = 0.55f;
     m.upper_end = 0.78f;
     m.blend_softness = 0.10f;
 }
 
 inline void WeightsForYNorm(float y_norm,
                             const SpatialLayerCore::MapperSettings& m,
-                            float wOut3[3])
+                            float (&wOut3)[SpatialLayerCore::kLayerCount])
 {
-    SpatialLayerCore::ComputeVerticalStratumWeights(y_norm, m, 3, wOut3);
+    SpatialLayerCore::ComputeVerticalStratumWeights(y_norm, m, wOut3);
 }
 
 struct BandTuningPct

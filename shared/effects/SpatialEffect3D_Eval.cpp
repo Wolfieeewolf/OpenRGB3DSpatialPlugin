@@ -480,7 +480,7 @@ float SpatialEffect3D::ApplySpatialPalette01(float base_pos01,
         return base_pos01;
     case SpatialMappingMode::SubtleTint:
     {
-        const float h = SpatialLayerCore::CompassStratumHueOffsetDegrees(basis, sp, m, 3) * infl;
+        const float h = SpatialLayerCore::CompassStratumHueOffsetDegrees(basis, sp, m) * infl;
         const float drift_deg = time * GetColorCycleHz() * 360.0f * infl;
         const float h_use = h + drift_deg;
         return SpatialLayerCore::ShiftGradient01WithCompassHue(base_pos01, h_use);
@@ -493,7 +493,7 @@ float SpatialEffect3D::ApplySpatialPalette01(float base_pos01,
             sp_map = MakeCompassPaletteSamplePoint(*grid, m, sp);
         }
         SpatialLayerCore::CompassStratumSample css{};
-        if(!SpatialLayerCore::MapPositionToCompassStrata(basis, sp_map, m, 3, css) || !css.valid)
+        if(!SpatialLayerCore::MapPositionToCompassStrata(basis, sp_map, m, css) || !css.valid)
         {
             return base_pos01;
         }
@@ -527,7 +527,7 @@ float SpatialEffect3D::ApplySpatialRainbowHue(float hue_deg,
         return hue_deg;
     case SpatialMappingMode::SubtleTint:
     {
-        const float h = SpatialLayerCore::CompassStratumHueOffsetDegrees(basis, sp, m, 3) * infl;
+        const float h = SpatialLayerCore::CompassStratumHueOffsetDegrees(basis, sp, m) * infl;
         const float drift_deg = time * GetColorCycleHz() * 360.0f * infl;
         return hue_deg + h + drift_deg;
     }
@@ -539,7 +539,7 @@ float SpatialEffect3D::ApplySpatialRainbowHue(float hue_deg,
             sp_map = MakeCompassPaletteSamplePoint(*grid, m, sp);
         }
         SpatialLayerCore::CompassStratumSample css{};
-        if(!SpatialLayerCore::MapPositionToCompassStrata(basis, sp_map, m, 3, css) || !css.valid)
+        if(!SpatialLayerCore::MapPositionToCompassStrata(basis, sp_map, m, css) || !css.valid)
         {
             return hue_deg;
         }

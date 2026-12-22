@@ -50,6 +50,10 @@ void Pause();
 /* Devices are settled again and the plugin's scene points at the new ones. */
 void Resume();
 
+/* Plugin load. The library can stay in memory after an unload (always on Linux), so loading again
+   has to undo Shutdown(). */
+void Start();
+
 /* Plugin unload: stop every sender. */
 void Shutdown();
 

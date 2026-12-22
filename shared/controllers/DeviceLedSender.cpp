@@ -225,7 +225,7 @@ std::mutex g_mu; /* guards g_senders and g_paused */
 std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> g_senders;
 std::unordered_map<RGBControllerInterface*, Staged> g_staged;
 bool g_paused = false;
-bool g_shut_down = false; /* plugin unloading: never start a sender again */
+bool g_shut_down = false; /* plugin unloading: no senders until Start() */
 std::atomic<bool> g_output_paused{false}; /* readable without g_mu: IsPaused() */
 
 /* Takes the senders out under g_mu; the caller stops and joins them after releasing it, so a
@@ -410,6 +410,14 @@ void Pause()
 void Resume()
 {
     std::lock_guard<std::mutex> lock(g_mu);
+    g_paused = false;
+    g_output_paused.store(false);
+}
+
+void Start()
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_shut_down = false;
     g_paused = false;
     g_output_paused.store(false);
 }

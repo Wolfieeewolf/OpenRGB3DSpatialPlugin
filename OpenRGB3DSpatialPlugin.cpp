@@ -98,6 +98,7 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
     }
     game_lighting_bridge->Register(APIPointer);
     AmbxHapticsOutput::Start(APIPointer);
+    DeviceLedSender::Start();
 
     RegisterFolderVolumeEffects();
     RegisterPlayerEngines();
@@ -119,6 +120,12 @@ QMenu* OpenRGB3DSpatialPlugin::GetTrayMenu()
 void OpenRGB3DSpatialPlugin::Unload()
 {
     AmbxHapticsOutput::Stop(); /* fans and rumble off */
+
+    /* OpenRGB only takes the tab out of its window and never deletes it. Left alive, its timers and
+       3D view keep running inside OpenRGB after the plugin is gone. Its destructor saves settings. */
+    delete ui;
+    ui = nullptr;
+
     DeviceLedSender::Shutdown();
     GameTelemetryBridge::SetWanted(false); /* drop the game's SDK packets from here on */
 
@@ -127,13 +134,6 @@ void OpenRGB3DSpatialPlugin::Unload()
         game_lighting_bridge->Unregister(APIPointer);
         game_lighting_bridge.reset();
     }
-
-    if(ui)
-    {
-        ui->SavePluginUiSettings();
-    }
-
-    ui = nullptr;
 }
 
 void OpenRGB3DSpatialPlugin::OnProfileAboutToLoad()
