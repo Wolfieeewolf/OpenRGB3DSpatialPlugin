@@ -79,8 +79,6 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
                                      unsigned int frequency,
                                      unsigned int detail,
                                      unsigned int size,
-                                     unsigned int scale,
-                                     bool scale_inverted,
                                      unsigned int fps,
                                      QWidget* parent)
     : QWidget(parent)
@@ -93,8 +91,6 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     ui->frequencySlider->setValue((int)frequency);
     ui->detailSlider->setValue((int)detail);
     ui->sizeSlider->setValue((int)size);
-    ui->scaleSlider->setValue((int)scale);
-    ui->scaleInvertCheck->setChecked(scale_inverted);
     ui->fpsSlider->setValue((int)fps);
     ui->pathAxisCombo->addItem(QStringLiteral("X (left/right)"));
     ui->pathAxisCombo->addItem(QStringLiteral("Y (up/down)"));
@@ -113,7 +109,6 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     frequency_row_ = PromoteSliderLabelToEffectRow(ui->frequencyRow, ui->frequencySlider, ui->frequencyLabel);
     detail_row_ = PromoteSliderLabelToEffectRow(ui->detailRow, ui->detailSlider, ui->detailLabel);
     size_row_ = PromoteSliderLabelToEffectRow(ui->sizeRow, ui->sizeSlider, ui->sizeLabel);
-    scale_row_ = PromoteSliderLabelToEffectRow(ui->scaleRow, ui->scaleSlider, ui->scaleLabel);
     fps_row_ = PromoteSliderLabelToEffectRow(ui->fpsRow, ui->fpsSlider, ui->fpsLabel);
     thickness_row_ = PromoteSliderLabelToEffectRow(ui->thicknessRow, ui->thicknessSlider, ui->thicknessLabel,
                                                     QStringLiteral("%"));
@@ -122,7 +117,7 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     count_row_ = PromoteSliderLabelToEffectRow(ui->countRow, ui->countSlider, ui->countLabel);
 
     AlignCaptionLabels({ui->speedCaption, ui->brightnessCaption, ui->frequencyCaption, ui->detailCaption,
-                        ui->sizeCaption, ui->scaleCaption, ui->fpsCaption, ui->thicknessCaption,
+                        ui->sizeCaption, ui->fpsCaption, ui->thicknessCaption,
                         ui->edgeFadeCaption, ui->countCaption, ui->pathCaption, ui->planeCaption},
                        96);
     setMinimumWidth(0);
@@ -144,9 +139,6 @@ QSlider* EffectMotionPanel::detailSlider() const { return detail_row_ ? detail_r
 QLabel* EffectMotionPanel::detailLabel() const { return detail_row_ ? detail_row_->valueLabel() : nullptr; }
 QSlider* EffectMotionPanel::sizeSlider() const { return size_row_ ? size_row_->slider() : nullptr; }
 QLabel* EffectMotionPanel::sizeLabel() const { return size_row_ ? size_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::scaleSlider() const { return scale_row_ ? scale_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::scaleLabel() const { return scale_row_ ? scale_row_->valueLabel() : nullptr; }
-QCheckBox* EffectMotionPanel::scaleInvertCheck() const { return ui->scaleInvertCheck; }
 QSlider* EffectMotionPanel::fpsSlider() const { return fps_row_ ? fps_row_->slider() : nullptr; }
 QLabel* EffectMotionPanel::fpsLabel() const { return fps_row_ ? fps_row_->valueLabel() : nullptr; }
 QComboBox* EffectMotionPanel::pathAxisCombo() const { return ui->pathAxisCombo; }
@@ -209,141 +201,6 @@ QLabel* EffectOutputPanel::samplingResolutionLabel() const
 {
     return sampling_row_ ? sampling_row_->valueLabel() : nullptr;
 }
-#include "EffectGeometryPanel.h"
-
-#include "EffectSliderPromote.h"
-#include "ui_EffectGeometryPanel.h"
-
-#include <QGroupBox>
-#include <QLabel>
-#include <QPushButton>
-#include <QSlider>
-
-EffectGeometryPanel::EffectGeometryPanel(unsigned int scale_x,
-                                         unsigned int scale_y,
-                                         unsigned int scale_z,
-                                         float axis_scale_rot_yaw,
-                                         float axis_scale_rot_pitch,
-                                         float axis_scale_rot_roll,
-                                         int offset_x,
-                                         int offset_y,
-                                         int offset_z,
-                                         float rotation_yaw,
-                                         float rotation_pitch,
-                                         float rotation_roll,
-                                         QWidget* parent)
-    : QWidget(parent)
-    , ui(new Ui::EffectGeometryPanel)
-{
-    ui->setupUi(this);
-
-    ui->scaleXSlider->setValue((int)scale_x);
-    ui->scaleYSlider->setValue((int)scale_y);
-    ui->scaleZSlider->setValue((int)scale_z);
-    ui->axisScaleRotYawSlider->setValue((int)axis_scale_rot_yaw);
-    ui->axisScaleRotPitchSlider->setValue((int)axis_scale_rot_pitch);
-    ui->axisScaleRotRollSlider->setValue((int)axis_scale_rot_roll);
-    ui->offsetXSlider->setValue(offset_x);
-    ui->offsetYSlider->setValue(offset_y);
-    ui->offsetZSlider->setValue(offset_z);
-    ui->rotationYawSlider->setValue((int)rotation_yaw);
-    ui->rotationPitchSlider->setValue((int)rotation_pitch);
-    ui->rotationRollSlider->setValue((int)rotation_roll);
-
-    const QString pct = QStringLiteral("%");
-    const QString deg = QString(QChar(0x00B0));
-
-    scale_x_row_ = PromoteSliderLabelToEffectRow(ui->scaleXRow, ui->scaleXSlider, ui->scaleXLabel, pct);
-    scale_y_row_ = PromoteSliderLabelToEffectRow(ui->scaleYRow, ui->scaleYSlider, ui->scaleYLabel, pct);
-    scale_z_row_ = PromoteSliderLabelToEffectRow(ui->scaleZRow, ui->scaleZSlider, ui->scaleZLabel, pct);
-    asr_yaw_row_ = PromoteSliderLabelToEffectRow(ui->asrYawRow, ui->axisScaleRotYawSlider,
-                                                   ui->axisScaleRotYawLabel, deg);
-    asr_pitch_row_ = PromoteSliderLabelToEffectRow(ui->asrPitchRow, ui->axisScaleRotPitchSlider,
-                                                     ui->axisScaleRotPitchLabel, deg);
-    asr_roll_row_ = PromoteSliderLabelToEffectRow(ui->asrRollRow, ui->axisScaleRotRollSlider,
-                                                    ui->axisScaleRotRollLabel, deg);
-    offset_x_row_ = PromoteSliderLabelToEffectRow(ui->offsetXRow, ui->offsetXSlider, ui->offsetXLabel, pct);
-    offset_y_row_ = PromoteSliderLabelToEffectRow(ui->offsetYRow, ui->offsetYSlider, ui->offsetYLabel, pct);
-    offset_z_row_ = PromoteSliderLabelToEffectRow(ui->offsetZRow, ui->offsetZSlider, ui->offsetZLabel, pct);
-    rot_yaw_row_ = PromoteSliderLabelToEffectRow(ui->rotYawRow, ui->rotationYawSlider, ui->rotationYawLabel, deg);
-    rot_pitch_row_ = PromoteSliderLabelToEffectRow(ui->rotPitchRow, ui->rotationPitchSlider,
-                                                     ui->rotationPitchLabel, deg);
-    rot_roll_row_ = PromoteSliderLabelToEffectRow(ui->rotRollRow, ui->rotationRollSlider,
-                                                    ui->rotationRollLabel, deg);
-
-    AlignCaptionLabels({ui->scaleXCaption, ui->scaleYCaption, ui->scaleZCaption}, 72);
-    AlignCaptionLabels({ui->asrYawCaption, ui->asrPitchCaption, ui->asrRollCaption}, 72);
-    AlignCaptionLabels({ui->offsetXCaption, ui->offsetYCaption, ui->offsetZCaption}, 72);
-    AlignCaptionLabels({ui->rotYawCaption, ui->rotPitchCaption, ui->rotRollCaption}, 72);
-}
-
-EffectGeometryPanel::~EffectGeometryPanel()
-{
-    delete ui;
-}
-
-QSlider* EffectGeometryPanel::scaleXSlider() const { return scale_x_row_ ? scale_x_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::scaleXLabel() const { return scale_x_row_ ? scale_x_row_->valueLabel() : nullptr; }
-QSlider* EffectGeometryPanel::scaleYSlider() const { return scale_y_row_ ? scale_y_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::scaleYLabel() const { return scale_y_row_ ? scale_y_row_->valueLabel() : nullptr; }
-QSlider* EffectGeometryPanel::scaleZSlider() const { return scale_z_row_ ? scale_z_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::scaleZLabel() const { return scale_z_row_ ? scale_z_row_->valueLabel() : nullptr; }
-QPushButton* EffectGeometryPanel::axisScaleResetButton() const { return ui->axisScaleResetButton; }
-
-QSlider* EffectGeometryPanel::axisScaleRotYawSlider() const
-{
-    return asr_yaw_row_ ? asr_yaw_row_->slider() : nullptr;
-}
-QLabel* EffectGeometryPanel::axisScaleRotYawLabel() const
-{
-    return asr_yaw_row_ ? asr_yaw_row_->valueLabel() : nullptr;
-}
-QSlider* EffectGeometryPanel::axisScaleRotPitchSlider() const
-{
-    return asr_pitch_row_ ? asr_pitch_row_->slider() : nullptr;
-}
-QLabel* EffectGeometryPanel::axisScaleRotPitchLabel() const
-{
-    return asr_pitch_row_ ? asr_pitch_row_->valueLabel() : nullptr;
-}
-QSlider* EffectGeometryPanel::axisScaleRotRollSlider() const
-{
-    return asr_roll_row_ ? asr_roll_row_->slider() : nullptr;
-}
-QLabel* EffectGeometryPanel::axisScaleRotRollLabel() const
-{
-    return asr_roll_row_ ? asr_roll_row_->valueLabel() : nullptr;
-}
-QPushButton* EffectGeometryPanel::axisScaleRotResetButton() const { return ui->axisScaleRotResetButton; }
-
-QGroupBox* EffectGeometryPanel::positionOffsetGroup() const { return ui->positionOffsetGroup; }
-QSlider* EffectGeometryPanel::offsetXSlider() const { return offset_x_row_ ? offset_x_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::offsetXLabel() const { return offset_x_row_ ? offset_x_row_->valueLabel() : nullptr; }
-QSlider* EffectGeometryPanel::offsetYSlider() const { return offset_y_row_ ? offset_y_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::offsetYLabel() const { return offset_y_row_ ? offset_y_row_->valueLabel() : nullptr; }
-QSlider* EffectGeometryPanel::offsetZSlider() const { return offset_z_row_ ? offset_z_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::offsetZLabel() const { return offset_z_row_ ? offset_z_row_->valueLabel() : nullptr; }
-QPushButton* EffectGeometryPanel::offsetCenterResetButton() const { return ui->offsetCenterResetButton; }
-
-QSlider* EffectGeometryPanel::rotationYawSlider() const { return rot_yaw_row_ ? rot_yaw_row_->slider() : nullptr; }
-QLabel* EffectGeometryPanel::rotationYawLabel() const { return rot_yaw_row_ ? rot_yaw_row_->valueLabel() : nullptr; }
-QSlider* EffectGeometryPanel::rotationPitchSlider() const
-{
-    return rot_pitch_row_ ? rot_pitch_row_->slider() : nullptr;
-}
-QLabel* EffectGeometryPanel::rotationPitchLabel() const
-{
-    return rot_pitch_row_ ? rot_pitch_row_->valueLabel() : nullptr;
-}
-QSlider* EffectGeometryPanel::rotationRollSlider() const
-{
-    return rot_roll_row_ ? rot_roll_row_->slider() : nullptr;
-}
-QLabel* EffectGeometryPanel::rotationRollLabel() const
-{
-    return rot_roll_row_ ? rot_roll_row_->valueLabel() : nullptr;
-}
-QPushButton* EffectGeometryPanel::rotationResetButton() const { return ui->rotationResetButton; }
 #include "EffectColorPanel.h"
 
 #include "EffectSliderPromote.h"

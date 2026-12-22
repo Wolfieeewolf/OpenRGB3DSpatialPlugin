@@ -48,11 +48,9 @@ struct FolderVolumeSpec
     bool show_frequency = false;
     bool show_detail = false;
     bool show_size = false;
-    bool show_scale = false;
     bool show_fps = false;
     bool show_color = false;
     bool show_surface = false;
-    bool show_position = false;
     bool show_path = false;
     bool show_thickness = false;
     bool show_edge = false;

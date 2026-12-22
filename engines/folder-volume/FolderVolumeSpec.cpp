@@ -95,10 +95,6 @@ static FolderVolumeSpec ReadSpec(const QString& path)
                 {
                     spec.show_size = true;
                 }
-                else if(name == QStringLiteral("scale"))
-                {
-                    spec.show_scale = true;
-                }
                 else if(name == QStringLiteral("fps"))
                 {
                     spec.show_fps = true;
@@ -110,10 +106,6 @@ static FolderVolumeSpec ReadSpec(const QString& path)
                 else if(name == QStringLiteral("surface"))
                 {
                     spec.show_surface = true;
-                }
-                else if(name == QStringLiteral("position"))
-                {
-                    spec.show_position = true;
                 }
                 else if(name == QStringLiteral("axis") || name == QStringLiteral("path"))
                 {

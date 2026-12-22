@@ -210,7 +210,6 @@ void ActionTimelineWidget::rebuildVisibleRows()
     }
     layoutRows();
     updateGeometrySize();
-    emit contentHeightChanged(contentHeight());
     requestContentRepaint();
 }
 
@@ -246,7 +245,6 @@ void ActionTimelineWidget::toggleExpand(const QVector<int>& path)
     }
     n->expanded = !n->expanded;
     rebuildVisibleRows();
-    emit modelExpandedChanged();
 }
 
 void ActionTimelineWidget::setDurationMs(int duration_ms)
@@ -777,7 +775,6 @@ void ActionTimelineWidget::layoutRows()
     if(y != old_total)
     {
         updateGeometrySize();
-        emit contentHeightChanged(contentHeight());
     }
 }
 

@@ -38,7 +38,6 @@ private:
 
     Ui::GameWrapperStatusCard* ui_ = nullptr;
     PluginCard* card_ = nullptr;
-    QLabel* sdk_line_ = nullptr;
     PluginMeterBar* quality_bar_ = nullptr;
     QLabel* quality_text_ = nullptr;
     PluginMeterBar* rate_bar_ = nullptr;

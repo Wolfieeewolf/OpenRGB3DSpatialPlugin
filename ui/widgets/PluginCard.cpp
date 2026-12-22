@@ -89,15 +89,6 @@ void PluginCard::setHeaderWidget(QWidget* widget)
     }
 }
 
-void PluginCard::setSelected(bool selected)
-{
-    if(selected_ != selected)
-    {
-        selected_ = selected;
-        update();
-    }
-}
-
 void PluginCard::paintEvent(QPaintEvent* /*event*/)
 {
     QPainter painter(this);

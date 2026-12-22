@@ -28,14 +28,10 @@ GameWrapperStatusCard::GameWrapperStatusCard(QWidget* parent)
 {
     ui_->setupUi(this);
 
-    sdk_line_ = ui_->sdkLabel;
     quality_bar_ = ui_->qualityBar;
     quality_text_ = ui_->qualityText;
     rate_bar_ = ui_->rateBar;
     rate_text_ = ui_->rateText;
-
-    /* The SDK server warning lives in the panel's banner, once; not repeated here. */
-    sdk_line_->hide();
 
     /* PluginCard owns header chrome; move Designer body into card->body(). */
     card_ = new PluginCard(this);
@@ -95,7 +91,7 @@ void GameWrapperStatusCard::startSdkProbe()
 
 void GameWrapperStatusCard::setState(const QString& feed, unsigned packets_ok, unsigned packets_err)
 {
-    if(!card_ || !sdk_line_ || !quality_bar_ || !quality_text_ || !rate_bar_ || !rate_text_)
+    if(!card_ || !quality_bar_ || !quality_text_ || !rate_bar_ || !rate_text_)
         return;
 
     const bool sdk_ok = probeSdkServer();

@@ -13,40 +13,6 @@ namespace Action
 using detail::LerpColor;
 
 
-float ClipProgress(const Clip& clip, int local_ms)
-{
-    const float dur = (float)std::max(1, clip.end_ms - clip.start_ms);
-    float t = (float)(local_ms - clip.start_ms) / dur;
-    t = std::clamp(t, 0.0f, 1.0f);
-    const float speed = std::max(0.05f, clip.speed);
-    const float scaled = t * speed;
-    float result = 0.0f;
-    if(scaled <= 0.0f)
-    {
-        result = 0.0f;
-    }
-    else
-    {
-        // Keep fractional progress in [0, 1). Mapping near-zero wrap → 1.0 made wipes/chases
-        // briefly light the far end at cycle seams (including just after t=0 with float noise).
-        const float wrapped = scaled - std::floor(scaled);
-        if(t >= 1.0f && wrapped <= 1e-6f)
-        {
-            // True clip end on an integer cycle: show completed (fully wiped), not restarted.
-            result = 1.0f;
-        }
-        else
-        {
-            result = wrapped;
-        }
-    }
-    if(clip.reverse)
-    {
-        result = 1.0f - result;
-    }
-    return result;
-}
-
 float ClipSpanProgress(const Clip& clip, int local_ms)
 {
     const float dur = (float)std::max(1, clip.end_ms - clip.start_ms);

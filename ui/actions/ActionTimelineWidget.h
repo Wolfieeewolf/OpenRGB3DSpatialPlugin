@@ -85,11 +85,9 @@ public:
     double pixelsPerSecond() const { return pixels_per_second_; }
     /** Magnetic snapping to clip edges, the playhead and pack ends (hold Alt to bypass). */
     void setSnapEnabled(bool enabled) { snap_enabled_ = enabled; }
-    bool snapEnabled() const { return snap_enabled_; }
     /** Place mode: a ghost card follows the mouse; click a row to add the effect there. */
     void beginPlacement(const QString& effect_id);
     void cancelPlacement();
-    bool isPlacing() const { return !placing_effect_id_.isEmpty(); }
     /** Timing markers (stored on the pack): add, jump between, and snap to. */
     void addMarkerAt(int ms);
     /** Nearest marker before / after the time, or -1 when there is none. */
@@ -98,11 +96,7 @@ public:
     /** Widget x of a time (playhead follow, fit-to-view). */
     int xForMs(int ms) const { return timeToX(ms); }
 
-    int rowHeight() const { return row_height_; }
-    int headerHeight() const { return header_height_; }
     int gutterWidth() const { return gutter_width_; }
-    int selectedTrackIndex() const { return selected_track_; }
-    int selectedClipIndex() const { return selected_clip_; }
     int selectedRowIndex() const { return selected_row_; }
     /** Layer lane under the last press / drop / placement (for clips added there). */
     int laneHint() const { return lane_hint_; }
@@ -116,7 +110,6 @@ public:
     const QVector<Row>& rows() const { return visible_rows_; }
     /** Targets for the row node and all descendants (including collapsed). */
     QVector<Action::Target> subtreeTargetsForRow(int row) const;
-    bool hasClipboardClip() const { return clipboard_has_clip_; }
 
 public slots:
     void setSelectedClip(int track_index, int clip_index);
@@ -143,9 +136,6 @@ signals:
     void curvePresetApplied(int track_index, int clip_index, const QString& preset_id);
     void colorDropped(int row_index, int ms, unsigned int rgb);
     void gradientDropped(int row_index, int ms, const QString& preset_id);
-    void rowSelected(int row_index);
-    void contentHeightChanged(int height);
-    void modelExpandedChanged();
     /** Controllers under a scene zone were reordered (new Zone3D controller index list). */
     void sceneZoneControllersReordered(const QString& scene_zone_name, const QVector<int>& controller_indices);
     /** Preview the whole pack starting at local time (0 = beginning). */
@@ -309,8 +299,6 @@ private:
                                int* out_track = nullptr, int* out_clip = nullptr);
     /** True if track's target paints onto this timeline row. */
     bool trackCoversRow(const Action::Track& track, const Row& row) const;
-    /** Inclusive visible-row span covered by a track (for continuous clip paint). */
-    bool coveredRowSpanForTrack(int track_index, int* out_lo, int* out_hi) const;
     void copySelectedClipToClipboard();
     bool pasteClipboardClipAt(int row, int ms);
     bool duplicateSelectedClip();
@@ -333,7 +321,6 @@ private:
     void restoreExpandState(const QSet<QString>& expanded_keys);
     QVector<PaintClip> paintClipsForRow(int row) const;
     void paintClipVisual(QPainter& p, const QRect& br, const PaintClip& pb, bool selected) const;
-    void paintClipGradientBar(QPainter& p, const QRect& br, const Action::Clip& clip, int alpha) const;
     void paintClipSpatialRaster(QPainter& p, const QRect& br, const PaintClip& pb,
                                  const Action::Clip& sample) const;
     void paintClipIntensityCurve(QPainter& p, const QRect& br, const Action::Clip& clip) const;

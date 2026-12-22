@@ -210,18 +210,6 @@ bool OpenRGB3DSpatialTab::SwitchToRoom(const std::string& name)
     return true;
 }
 
-bool OpenRGB3DSpatialTab::SaveSceneAsRoom(const std::string& name)
-{
-    if(name.empty() || !WriteRoom(name, BuildLayoutJson()))
-    {
-        return false;
-    }
-    current_room_ = name;
-    SetLayoutDirty();
-    emit roomsChanged();
-    return true;
-}
-
 bool OpenRGB3DSpatialTab::StartEmptyRoom(const std::string& name)
 {
     return CopyRoom(std::string(), name, 0);

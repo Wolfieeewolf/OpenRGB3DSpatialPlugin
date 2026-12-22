@@ -43,9 +43,6 @@ public:
                    double single_step = 0.1,
                    const QString& slider_tooltip = QString());
 
-    /** Copy range/value/suffix/tooltip from an existing spin (does not take ownership). */
-    void configureFromSpin(const QDoubleSpinBox* spin, const QString& slider_tooltip = QString());
-
     /** Reparent an existing spin into this row (keeps the caller's pointer valid). */
     void adoptExistingSpin(QDoubleSpinBox* spin);
 

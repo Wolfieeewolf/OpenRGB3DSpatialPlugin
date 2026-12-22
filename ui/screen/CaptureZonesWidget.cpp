@@ -186,8 +186,6 @@ public:
         update();
     }
 
-    int SelectedZoneIndex() const { return selected_zone_index; }
-
     void ShowZoneContextMenu(const QPoint& local_pos)
     {
         if(!capture_zones)
@@ -745,20 +743,14 @@ CaptureZonesWidget::CaptureZonesWidget(
     wave_decay_row_ = PromoteSliderLabelToEffectRow(ui->waveDecayLayout, ui->waveDecaySlider,
                                                       ui->waveDecayLabel, QStringLiteral(" ms"));
 
-    const QString wave_time_tip = ui->waveTimeToEdgeSlider->toolTip();
-    ui->waveTimeLayout->removeWidget(ui->waveTimeToEdgeSlider);
-    ui->waveTimeLayout->removeWidget(ui->waveTimeToEdgeLabel);
-    ui->waveTimeToEdgeSlider->hide();
-    ui->waveTimeToEdgeSlider->deleteLater();
-    ui->waveTimeToEdgeLabel->hide();
-    ui->waveTimeToEdgeLabel->deleteLater();
     wave_time_row_ = new EffectDoubleSliderRow(ui->waveTimeRow);
     wave_time_row_->configure(0.0,
                               10.0,
                               std::clamp((double)wave_time_to_edge_sec, 0.0, 10.0),
                               /*decimals=*/1,
                               /*single_step=*/0.1,
-                              wave_time_tip);
+                              tr("Primary wave speed: seconds for the wave to reach the farthest LED from the falloff origin. "
+                                 "0 = Off (instant mirror). When set above 0, Alt. speed is cleared and hidden — the two are never combined."));
     wave_time_row_->setSuffix(QStringLiteral(" s"));
     ui->waveTimeLayout->addWidget(wave_time_row_, 1);
     AlignFormCaptions(ui->waveForm);

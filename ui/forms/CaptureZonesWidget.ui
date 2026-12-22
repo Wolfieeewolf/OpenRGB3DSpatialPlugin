@@ -55,29 +55,6 @@
          <property name="bottomMargin">
           <number>0</number>
          </property>
-         <item>
-          <widget class="QSlider" name="waveTimeToEdgeSlider">
-           <property name="maximum">
-            <number>100</number>
-           </property>
-           <property name="orientation">
-            <enum>Qt::Horizontal</enum>
-           </property>
-           <property name="toolTip">
-            <string>Primary wave speed: seconds for the wave to reach the farthest LED from the falloff origin. 0 = Off (instant mirror). When set above 0, Alt. speed is cleared and hidden — the two are never combined.</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="waveTimeToEdgeLabel">
-           <property name="minimumSize">
-            <size>
-             <width>45</width>
-             <height>0</height>
-            </size>
-           </property>
-          </widget>
-         </item>
         </layout>
        </widget>
       </item>

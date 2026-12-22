@@ -62,10 +62,7 @@ public:
     /** Full atlas bake + RGBA8 readback for room-grid overlay (top-left origin). */
     bool exportAtlasRgba8(std::vector<unsigned char>& out_rgba, int& out_w, int& out_h);
 
-    QImage latestFrame() const;
     QString lastError() const;
-    int renderWidth() const;
-    int renderHeight() const;
 
 signals:
     void compileMessage(const QString& message);

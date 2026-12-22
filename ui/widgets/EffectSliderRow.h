@@ -36,7 +36,6 @@ public:
     void setValueLabelMinimumWidth(int width);
     void setSuffix(const QString& suffix);
     void setPrefix(const QString& prefix);
-    void setShowFormattedLabel(bool show);
 
     QSlider* slider() const;
     QSpinBox* spinBox() const;

@@ -4,8 +4,6 @@
 #ifndef SPATIALROOMTYPES_H
 #define SPATIALROOMTYPES_H
 
-#include <cstdint>
-
 namespace SpatialRoom
 {
 
@@ -29,29 +27,6 @@ enum class SpatialRoomOutputRole : int
 {
     Direct = 0,
     EmitterRelay = 1,
-};
-
-enum SpatialRoomCapability : uint32_t
-{
-    CapNone = 0,
-};
-
-struct SpatialRoomCapabilities
-{
-    uint32_t flags = CapNone;
-
-    bool has(SpatialRoomCapability cap) const { return (flags & cap) != 0; }
-    void set(SpatialRoomCapability cap, bool on = true)
-    {
-        if(on)
-        {
-            flags |= cap;
-        }
-        else
-        {
-            flags &= ~cap;
-        }
-    }
 };
 
 } // namespace SpatialRoom

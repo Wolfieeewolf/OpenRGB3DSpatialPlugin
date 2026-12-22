@@ -16,6 +16,7 @@
 #include <QScreen>
 #include <QStyle>
 #include <QStyleOptionToolButton>
+#include <QStyleOptionViewItem>
 #include <QToolButton>
 #include <QWidget>
 
@@ -77,11 +78,6 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
             p.drawPath(path);
             break;
         }
-        case Icon::Pause:
-            p.setBrush(color);
-            p.drawRoundedRect(QRectF(6, 5, 4, 14), 1, 1);
-            p.drawRoundedRect(QRectF(14, 5, 4, 14), 1, 1);
-            break;
         case Icon::Stop:
             p.setBrush(color);
             p.drawRoundedRect(QRectF(6, 6, 12, 12), 2, 2);
@@ -139,52 +135,11 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
                 }
             }
             break;
-        case Icon::Save:
-        {
-            QPainterPath path;
-            path.moveTo(5, 4);
-            path.lineTo(16, 4);
-            path.lineTo(20, 8);
-            path.lineTo(20, 20);
-            path.lineTo(4, 20);
-            path.lineTo(4, 5);
-            path.closeSubpath();
-            p.drawPath(path);
-            p.drawRect(QRectF(8, 4, 7, 5));
-            p.drawRect(QRectF(7.5, 13, 9, 7));
-            break;
-        }
         case Icon::Marker:
             p.drawLine(QPointF(6, 3.5), QPointF(6, 20.5));
             p.setBrush(color);
             p.drawPolygon(QPolygonF({QPointF(6, 4), QPointF(18, 7.5), QPointF(6, 11)}));
             break;
-        case Icon::Tap:
-            /* A finger tap: dot with two ripples. */
-            p.setBrush(color);
-            p.drawEllipse(QPointF(12, 12), 2.5, 2.5);
-            p.setBrush(Qt::NoBrush);
-            p.drawArc(QRectF(6.5, 6.5, 11, 11), 30 * 16, 120 * 16);
-            p.drawArc(QRectF(3, 3, 18, 18), 30 * 16, 120 * 16);
-            p.drawArc(QRectF(6.5, 6.5, 11, 11), 210 * 16, 120 * 16);
-            p.drawArc(QRectF(3, 3, 18, 18), 210 * 16, 120 * 16);
-            break;
-        case Icon::Loop:
-        {
-            QPainterPath path;
-            path.moveTo(17, 7);
-            path.lineTo(8, 7);
-            path.cubicTo(5, 7, 4, 9.5, 4, 12);
-            p.drawPath(path);
-            QPainterPath back;
-            back.moveTo(7, 17);
-            back.lineTo(16, 17);
-            back.cubicTo(19, 17, 20, 14.5, 20, 12);
-            p.drawPath(back);
-            arrow_head(QPointF(17, 7), QPointF(14, 4), QPointF(14, 10));
-            arrow_head(QPointF(7, 17), QPointF(10, 14), QPointF(10, 20));
-            break;
-        }
         case Icon::Add:
             p.drawLine(QPointF(12, 5), QPointF(12, 19));
             p.drawLine(QPointF(5, 12), QPointF(19, 12));
@@ -206,21 +161,6 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
             p.drawLine(QPointF(13.5, 7), QPointF(17, 10.5));
             break;
         }
-        case Icon::Eye:
-        case Icon::EyeOff:
-        {
-            QPainterPath path;
-            path.moveTo(2.5, 12);
-            path.cubicTo(6, 6, 18, 6, 21.5, 12);
-            path.cubicTo(18, 18, 6, 18, 2.5, 12);
-            p.drawPath(path);
-            p.drawEllipse(QPointF(12, 12), 3.0, 3.0);
-            if(icon == Icon::EyeOff)
-            {
-                p.drawLine(QPointF(4, 4), QPointF(20, 20));
-            }
-            break;
-        }
         case Icon::Grip:
             p.setPen(Qt::NoPen);
             p.setBrush(color);
@@ -229,9 +169,6 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
                 p.drawEllipse(QPointF(9, 7 + row * 5), 1.4, 1.4);
                 p.drawEllipse(QPointF(15, 7 + row * 5), 1.4, 1.4);
             }
-            break;
-        case Icon::Menu:
-            arrow_head(QPointF(12, 15), QPointF(7, 10), QPointF(17, 10));
             break;
         case Icon::Move:
             /* Four-way arrows. */
@@ -737,6 +674,30 @@ void PaintCardFrame(QPainter& painter, const QRectF& rect, const QColor& base, b
     }
     painter.setPen(QPen(edge, width, ghost ? Qt::DashLine : Qt::SolidLine));
     painter.drawRoundedRect(r, radius, radius);
+    painter.restore();
+}
+
+void PaintListRow(QPainter& painter, const QStyleOptionViewItem& option)
+{
+    const QPalette& pal = option.palette;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    if(option.state & QStyle::State_Selected)
+    {
+        painter.fillRect(option.rect, WithAlpha(Accent(pal), IsDark(pal) ? 90 : 60));
+    }
+    else if(option.state & QStyle::State_MouseOver)
+    {
+        painter.fillRect(option.rect, WithAlpha(pal.color(QPalette::WindowText), 16));
+    }
+    painter.setPen(Line(pal, 28, 28));
+    painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
+    if(option.state & QStyle::State_HasFocus)
+    {
+        painter.setPen(QPen(Accent(pal), 1.0, Qt::DotLine));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(option.rect.adjusted(0, 0, -1, -2));
+    }
     painter.restore();
 }
 

@@ -118,6 +118,7 @@ INCLUDEPATH += \
     ui/viewport \
     ui/controllers \
     ui/screen \
+    ui/wizard \
     ui/audio \
     ui/shell \
     ui/custom-controller-grid \
@@ -188,6 +189,7 @@ HEADERS += \
     ui/widgets/PluginWrapTabBar.h \
     ui/widgets/PluginSegmented.h \
     ui/widgets/PluginStatusChip.h \
+    ui/widgets/PluginChipButton.h \
     ui/widgets/PluginMeterBar.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/AmbxHapticsOutput.h \
@@ -274,7 +276,6 @@ HEADERS += \
     ui/actions/ActionUserGradients.h \
     ui/actions/TriggersPanel.h \
     ui/effects/EffectLayerDelegate.h \
-    ui/effects/EffectLibraryPicker.h \
     ui/effects/EffectPlacementSection.h \
     ui/effects/EffectStackPanel.h \
     ui/shell/ZonesPanel.h \
@@ -297,10 +298,10 @@ HEADERS += \
     ui/controllers/CustomControllerDialog.h \
     ui/controllers/CustomControllerDialog_Internal.h \
     ui/shell/ReferencePointDialog.h \
-    ui/shell/SetupWizardDialog.h \
-    ui/shell/SetupWizardStepBar.h \
-    ui/shell/SetupWizardHowTo.h \
-    ui/shell/SetupWizardStripPath.h \
+    ui/wizard/SetupWizardDialog.h \
+    ui/wizard/SetupWizardStepBar.h \
+    ui/wizard/SetupWizardHowTo.h \
+    ui/wizard/SetupWizardStripPath.h \
     ui/screen/DisplayPlaneDialog.h \
     ui/viewport/ScenePropDialog.h \
     ui/viewport/ScenePropPreviewWidget.h \
@@ -320,7 +321,7 @@ HEADERS += \
     ui/controllers/CustomControllerDeviceWidget.h \
     ui/controllers/CustomControllerPreviewDialog.h \
     ui/shell/OpenRGBPluginsFont.h \
-    ui/shell/PluginClickableLabel.h \
+    ui/widgets/PluginClickableLabel.h \
     ui/viewport/Gizmo3D.h \
     ui/viewport/ViewportMath.h \
     ui/viewport/ViewportGLFormat.h \
@@ -343,11 +344,11 @@ HEADERS += \
     ui/widgets/StratumBandPanel.h \
     ui/widgets/EffectMotionPanel.h \
     ui/widgets/EffectOutputPanel.h \
-    ui/widgets/EffectGeometryPanel.h \
     ui/widgets/EffectSurfacesPanel.h \
     ui/widgets/EffectColorPanel.h \
     ui/widgets/EffectColorWheelDialog.h \
     ui/widgets/EffectCustomHost.h \
+    ui/widgets/EffectSliderPromote.h \
     ui/widgets/EffectSliderRow.h \
     ui/widgets/EffectDoubleSliderRow.h \
     ui/widgets/EffectLabeledComboRow.h \
@@ -366,6 +367,7 @@ HEADERS += \
     engines/shader-field/ShaderField.h \
     shared/PlayerEngines.h \
     engines/movie-sync/MovieSync.h \
+    engines/movie-sync/MovieSync_Internal.h \
     engines/movie-sync/MovieSyncCatalog.h \
     engines/movie-sync/MovieSyncListener.h \
     engines/movie-sync/MovieSyncRuntime.h \
@@ -413,6 +415,7 @@ SOURCES += \
     shared/zones/GridSpaceUtils.cpp \
     shared/zones/ZoneGrid3D.cpp \
     shared/effects/SpatialEffect3D.cpp \
+    ui/effects/SpatialEffect3D_UI.cpp \
     shared/effects/SpatialEffect3D_Eval.cpp \
     shared/effects/SpatialEffect3D_Settings.cpp \
     shared/effects/EffectVolume3D.cpp \
@@ -433,6 +436,7 @@ SOURCES += \
     ui/widgets/PluginCard.cpp \
     ui/widgets/PluginCardSection.cpp \
     ui/widgets/PluginStatusChip.cpp \
+    ui/widgets/PluginChipButton.cpp \
     ui/widgets/PluginMeterBar.cpp \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/AmbxHapticsOutput.cpp \
@@ -453,6 +457,7 @@ SOURCES += \
     shared/SpatialSamplers/SpatialLayerCore.cpp \
     shared/SpatialSamplers/RoomSampleMapping.cpp \
     engines/game/Minecraft/MinecraftGame.cpp \
+    ui/effects/MinecraftGame_UI.cpp \
     engines/game/Minecraft/MinecraftGameSettings.cpp \
     engines/game/Minecraft/MinecraftSubEffect3D.cpp \
     engines/game/Minecraft/MinecraftHealth/MinecraftHealthEffect3D.cpp \
@@ -516,7 +521,6 @@ SOURCES += \
     ui/actions/ActionUserCurves.cpp \
     ui/actions/ActionToolBar.cpp \
     ui/effects/EffectLayerDelegate.cpp \
-    ui/effects/EffectLibraryPicker.cpp \
     ui/effects/EffectPlacementSection.cpp \
     ui/effects/EffectStackPanel.cpp \
     ui/shell/ZonesPanel.cpp \
@@ -557,10 +561,10 @@ SOURCES += \
     ui/controllers/CustomControllerDialog_Transform.cpp \
     ui/controllers/CustomControllerMappingUtils.cpp \
     ui/shell/ReferencePointDialog.cpp \
-    ui/shell/SetupWizardDialog.cpp \
-    ui/shell/SetupWizardStepBar.cpp \
-    ui/shell/SetupWizardHowTo.cpp \
-    ui/shell/SetupWizardStripPath.cpp \
+    ui/wizard/SetupWizardDialog.cpp \
+    ui/wizard/SetupWizardStepBar.cpp \
+    ui/wizard/SetupWizardHowTo.cpp \
+    ui/wizard/SetupWizardStripPath.cpp \
     ui/screen/DisplayPlaneDialog.cpp \
     ui/viewport/ScenePropDialog.cpp \
     ui/viewport/ScenePropPreviewWidget.cpp \
@@ -573,7 +577,7 @@ SOURCES += \
     ui/controllers/CustomControllerWidgets.cpp \
     ui/controllers/CustomControllerPreviewDialog.cpp \
     ui/shell/OpenRGBPluginsFont.cpp \
-    ui/shell/PluginClickableLabel.cpp \
+    ui/widgets/PluginClickableLabel.cpp \
     ui/viewport/Gizmo3D.cpp \
     ui/viewport/Gizmo3D_Mesh.cpp \
     ui/viewport/ViewportMath.cpp \
@@ -601,6 +605,7 @@ SOURCES += \
     shared/PlayerEngines.cpp \
     shared/effects/EffectListManager3D.cpp \
     engines/movie-sync/MovieSync.cpp \
+    ui/effects/MovieSync_UI.cpp \
     engines/movie-sync/MovieSyncCatalog.cpp \
     engines/movie-sync/MovieSyncListener.cpp \
     engines/movie-sync/MovieSyncRuntime.cpp \
@@ -609,6 +614,7 @@ SOURCES += \
     engines/movie-sync/MovieSyncHttp.cpp \
     engines/movie-sync/MovieSyncSystemMedia.cpp \
     engines/shader-field/ShaderField.cpp \
+    ui/effects/ShaderField_UI.cpp \
     engines/shader-field/SpatialShaderEngine.cpp \
     engines/shader-field/SpatialShaderCatalog.cpp \
     engines/volume-field/SpatialVolumeFieldEngine.cpp \
@@ -626,6 +632,7 @@ SOURCES += \
     engines/reactive/ReactiveInputLinux.cpp \
     engines/reactive/SensitiveFieldWatch.cpp \
     engines/screen-mirror/ScreenMirror.cpp \
+    ui/effects/ScreenMirror_UI.cpp \
     engines/screen-mirror/ScreenMirror_Render.cpp \
     engines/screen-mirror/ScreenMirror_Settings.cpp \
     ui/widgets/ScreenMirrorMonitorPanel.cpp \
@@ -752,17 +759,14 @@ FORMS += \
     ui/forms/ObjectCreatorTabPanel.ui \
     ui/forms/ControllerListPanel.ui \
     ui/forms/MediaTextureAmbienceBlock.ui \
-    ui/forms/EffectLibraryPanel.ui \
     ui/forms/ActionsPanel.ui \
     ui/forms/TriggersPanel.ui \
-    ui/forms/EffectStackPanel.ui \
     ui/forms/ZonesPanel.ui \
     ui/forms/EffectGlobalSettingsPanel.ui \
     ui/forms/AudioInputPanel.ui \
     ui/forms/EffectMotionPanel.ui \
     ui/forms/EffectOutputPanel.ui \
     ui/forms/EffectSurfacesPanel.ui \
-    ui/forms/EffectGeometryPanel.ui \
     ui/forms/EffectColorPanel.ui \
     ui/forms/ZoneControllerPickerDialog.ui \
     ui/forms/CustomControllerDialog.ui \

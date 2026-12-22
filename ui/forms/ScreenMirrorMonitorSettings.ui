@@ -179,6 +179,16 @@
         </property>
        </widget>
       </item>
+      <item row="5" column="0">
+       <widget class="QLabel" name="smoothingCaption">
+        <property name="text">
+         <string>Smoothing:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="EffectSliderRow" name="smoothingRow" native="true"/>
+      </item>
      </layout>
     </widget>
    </item>
@@ -268,37 +278,6 @@
          <string>When on, changing Left also sets Right (and the other way around).</string>
         </property>
        </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="blendGroup">
-     <property name="title">
-      <string>Smoothing</string>
-     </property>
-     <layout class="QFormLayout" name="blendForm">
-      <property name="leftMargin">
-       <number>8</number>
-      </property>
-      <property name="topMargin">
-       <number>12</number>
-      </property>
-      <property name="rightMargin">
-       <number>8</number>
-      </property>
-      <property name="bottomMargin">
-       <number>8</number>
-      </property>
-      <item row="0" column="0">
-       <widget class="QLabel" name="smoothingCaption">
-        <property name="text">
-         <string>Smoothing:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="1">
-       <widget class="EffectSliderRow" name="smoothingRow" native="true"/>
       </item>
      </layout>
     </widget>

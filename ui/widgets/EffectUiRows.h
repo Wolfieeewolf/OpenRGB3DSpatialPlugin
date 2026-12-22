@@ -37,25 +37,22 @@ inline QVBoxLayout* PanelLayout(QWidget* panel)
 
 inline EffectCollapsibleSection* AppendCollapsibleSection(QVBoxLayout* layout,
                                                           const QString& title,
-                                                          const QString& tooltip = QString(),
-                                                          bool start_expanded = true)
+                                                          const QString& tooltip = QString())
 {
     if(!layout || title.isEmpty())
     {
         return nullptr;
     }
     EffectCollapsibleSection* section = new EffectCollapsibleSection(title, tooltip);
-    section->setExpanded(start_expanded);
     layout->addWidget(section);
     return section;
 }
 
 inline QVBoxLayout* AppendCollapsibleSectionBody(QVBoxLayout* layout,
                                                    const QString& title,
-                                                   const QString& tooltip = QString(),
-                                                   bool start_expanded = true)
+                                                   const QString& tooltip = QString())
 {
-    EffectCollapsibleSection* section = AppendCollapsibleSection(layout, title, tooltip, start_expanded);
+    EffectCollapsibleSection* section = AppendCollapsibleSection(layout, title, tooltip);
     return section ? section->bodyLayout() : nullptr;
 }
 

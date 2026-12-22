@@ -46,7 +46,6 @@ public:
     int  getSampleRate() const { return sample_rate_hz; }
 
     void setAutoLevelEnabled(bool enabled);
-    bool isAutoLevelEnabled() const { return auto_level_enabled; }
     void resetAutoLevel();
     void resetAnalyzerTuning();
 

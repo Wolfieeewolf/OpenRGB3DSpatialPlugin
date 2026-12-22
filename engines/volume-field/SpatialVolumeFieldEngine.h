@@ -110,9 +110,6 @@ public:
     /** Trilinear sample of atlas RGB (0..1). Safe if ensureReady failed (returns 0). */
     QVector3D sample01(float x, float y, float z) const;
 
-    /** Scalar convenience: red channel. */
-    float sampleScalar01(float x, float y, float z) const;
-
     bool isAvailable() const { return available_.load(); }
     QString lastError() const;
 

@@ -454,8 +454,7 @@ inline void PluginUiAddSectionBlock(QVBoxLayout* main_layout,
                                     const QString& title,
                                     const QString& tip,
                                     QWidget* body,
-                                    QWidget** out_entire_section = nullptr,
-                                    bool start_expanded = true)
+                                    QWidget** out_entire_section = nullptr)
 {
     if(!main_layout || !body)
     {
@@ -463,7 +462,6 @@ inline void PluginUiAddSectionBlock(QVBoxLayout* main_layout,
     }
 
     EffectCollapsibleSection* section = new EffectCollapsibleSection(title, tip);
-    section->setExpanded(start_expanded);
     section->setMinimumWidth(0);
     section->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
     section->bodyLayout()->addWidget(body);

@@ -153,7 +153,7 @@ PluginCardSection::PluginCardSection(const QString& title, QWidget* parent)
     updateMargins();
 }
 
-PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString& title, bool expanded)
+PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString& title)
 {
     if(!box)
     {
@@ -188,7 +188,6 @@ PluginCardSection* PluginCardSection::WrapGroupBox(QGroupBox* box, const QString
         inner->setContentsMargins(0, 0, 0, 0);
     }
     section->body()->addWidget(box);
-    section->setExpanded(expanded);
     return section;
 }
 
@@ -322,7 +321,7 @@ void PluginCardSection::TileGroupBoxes(QWidget* root)
         {
             continue;
         }
-        WrapGroupBox(box, QString(), true);
+        WrapGroupBox(box, QString());
     }
 }
 
@@ -484,10 +483,6 @@ void PluginCardSection::setChanged(bool changed)
         reset_->setVisible(changed && header_->underMouse());
         header_->update();
     }
-}
-
-void PluginCardSection::setExpanded(bool /*expanded*/)
-{
 }
 
 void PluginCardSection::setVisible(bool visible)

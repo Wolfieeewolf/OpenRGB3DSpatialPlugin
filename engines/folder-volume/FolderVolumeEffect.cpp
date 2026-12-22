@@ -131,11 +131,9 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
     info.show_frequency_control = spec_.show_frequency;
     info.show_detail_control = spec_.show_detail;
     info.show_size_control = spec_.show_size;
-    info.show_scale_control = spec_.show_scale;
     info.show_fps_control = spec_.show_fps;
     info.show_color_controls = spec_.show_color;
     info.show_surface_control = spec_.show_surface;
-    info.show_position_offset_control = spec_.show_position;
     info.show_path_axis_control = spec_.show_path;
     info.show_thickness_control = spec_.show_thickness;
     info.show_edge_fade_control = spec_.show_edge;

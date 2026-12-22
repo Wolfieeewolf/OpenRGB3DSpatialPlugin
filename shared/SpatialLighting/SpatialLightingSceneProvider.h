@@ -35,7 +35,6 @@ public:
 
     void InvalidateFrameOccluders();
     void EnsureFrameOccluders(const GridContext3D& grid, const SpatialLighting::OccluderBuildOptions& options);
-    const std::vector<SpatialLighting::OccluderQuad>& frameOccluderQuads() const { return frame_occluder_quads_; }
     const std::vector<SpatialLighting::OccluderAabb>& frameOccluderAabbs() const { return frame_occluder_aabbs_; }
     const SpatialLighting::OccluderSpatialIndex& frameOccluderSpatialIndex() const { return frame_occluder_index_; }
     const std::vector<SpatialLighting::BlockerGridOccluder>& frameBlockerGrids() const { return frame_blocker_grids_; }

@@ -369,12 +369,12 @@
  <customwidgets>
   <customwidget>
    <class>EffectLibraryPanel</class>
-   <extends>QGroupBox</extends>
+   <extends>QWidget</extends>
    <header>EffectLibraryPanel.h</header>
   </customwidget>
   <customwidget>
    <class>EffectStackPanel</class>
-   <extends>QGroupBox</extends>
+   <extends>QWidget</extends>
    <header>EffectStackPanel.h</header>
   </customwidget>
   <customwidget>

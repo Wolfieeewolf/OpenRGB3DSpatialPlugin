@@ -165,10 +165,6 @@ void SpatialEffect3D::SetRainbowMode(bool enabled)
 {
     rainbow_mode = enabled;
     color_source_ = enabled ? ColorSourceRainbow : (color_source_ == ColorSourceRainbow ? ColorSourceCustom : color_source_);
-    if(rainbow_mode_check)
-    {
-        rainbow_mode_check->setChecked(enabled);
-    }
     SyncColorSourceUi();
     SyncColorControlVisibilityForPatternMode();
 }
@@ -637,12 +633,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
         effect_axis_scale_rotation_roll = std::clamp(settings["axis_scale_rotation_roll"].get<float>(), -180.0f, 180.0f);
     }
 
-    SyncEffectSliderValue(rotation_yaw_slider, (int)effect_rotation_yaw);
-    SyncEffectSliderValue(rotation_pitch_slider, (int)effect_rotation_pitch);
-    SyncEffectSliderValue(rotation_roll_slider, (int)effect_rotation_roll);
-    SyncEffectSliderValue(axis_scale_rot_yaw_slider, (int)effect_axis_scale_rotation_yaw);
-    SyncEffectSliderValue(axis_scale_rot_pitch_slider, (int)effect_axis_scale_rotation_pitch);
-    SyncEffectSliderValue(axis_scale_rot_roll_slider, (int)effect_axis_scale_rotation_roll);
     if(settings.contains("size"))
     {
         effect_size = std::clamp(settings["size"].get<unsigned int>(), 0u, 200u);
@@ -811,20 +801,12 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         plane_combo->setCurrentIndex(effect_plane);
     }
-    SyncEffectSliderValue(offset_x_slider, effect_offset_x);
-    SyncEffectSliderValue(offset_y_slider, effect_offset_y);
-    SyncEffectSliderValue(offset_z_slider, effect_offset_z);
 
     SyncEffectSliderValue(speed_slider, (int)effect_speed);
     SyncEffectSliderValue(brightness_slider, (int)effect_brightness);
     SyncEffectSliderValue(frequency_slider, (int)effect_frequency);
     SyncEffectSliderValue(detail_slider, (int)effect_detail);
 
-    if(rainbow_mode_check)
-    {
-        QSignalBlocker blocker(rainbow_mode_check);
-        rainbow_mode_check->setChecked(rainbow_mode);
-    }
     SyncColorSourceUi();
     SyncColorControlVisibilityForPatternMode();
 
@@ -832,35 +814,10 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     SyncEffectSliderValue(sharpness_slider, (int)effect_sharpness);
     SyncEffectSliderValue(smoothing_slider, (int)effect_smoothing);
     SyncEffectSliderValue(sampling_resolution_slider, (int)effect_sampling_resolution);
-    if(edge_profile_combo)
-    {
-        QSignalBlocker blocker(edge_profile_combo);
-        edge_profile_combo->setCurrentIndex(std::clamp(effect_edge_profile, 0, 4));
-    }
-    SyncEffectSliderValue(edge_thickness_slider, (int)effect_edge_thickness);
-    if(edge_thickness_label)
-    {
-        edge_thickness_label->setText(QString::number(effect_edge_thickness) + "%");
-    }
-    SyncEffectSliderValue(glow_level_slider, (int)effect_glow_level);
-    if(glow_level_label)
-    {
-        glow_level_label->setText(QString::number(effect_glow_level) + "%");
-    }
 
     SyncEffectSliderValue(size_slider, (int)effect_size);
-    SyncEffectSliderValue(scale_slider, (int)effect_scale);
-
-    if(scale_invert_check)
-    {
-        QSignalBlocker blocker(scale_invert_check);
-        scale_invert_check->setChecked(scale_inverted);
-    }
 
     SyncEffectSliderValue(fps_slider, (int)effect_fps);
-    SyncEffectSliderValue(scale_x_slider, (int)effect_scale_x);
-    SyncEffectSliderValue(scale_y_slider, (int)effect_scale_y);
-    SyncEffectSliderValue(scale_z_slider, (int)effect_scale_z);
 
     if(GetEffectInfo().supports_height_bands)
     {

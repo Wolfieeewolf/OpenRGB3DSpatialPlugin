@@ -238,7 +238,6 @@ void ActionEditorDialog::buildUi()
                                                     500);
 
     EffectCollapsibleSection* pack_sec = new EffectCollapsibleSection(QStringLiteral("Pack"));
-    pack_sec->setExpanded(true);
     pack_sec->bodyLayout()->setSpacing(6);
     pack_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
     QFormLayout* pack_form = new QFormLayout();
@@ -275,7 +274,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(pack_sec);
 
     EffectCollapsibleSection* effect_sec = new EffectCollapsibleSection(QStringLiteral("Effect"));
-    effect_sec->setExpanded(true);
     effect_sec->bodyLayout()->setSpacing(6);
     effect_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
     QFormLayout* effect_form = new QFormLayout();
@@ -307,7 +305,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(effect_sec);
 
     media_section_ = new EffectCollapsibleSection(QStringLiteral("Media / Matrix"));
-    static_cast<EffectCollapsibleSection*>(media_section_)->setExpanded(true);
     media_path_edit_ = new QLineEdit();
     media_path_edit_->setPlaceholderText(QStringLiteral("Path to image or GIF..."));
     media_browse_button_ = new QPushButton(QStringLiteral("Browse..."));
@@ -332,7 +329,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(media_section_);
 
     EffectCollapsibleSection* color_sec = new EffectCollapsibleSection(QStringLiteral("Color"));
-    color_sec->setExpanded(true);
     color_sec->bodyLayout()->setSpacing(6);
     color_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
     color_button_ = new QPushButton(QStringLiteral("Pick..."));
@@ -400,7 +396,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(color_sec);
 
     EffectCollapsibleSection* bright_sec = new EffectCollapsibleSection(QStringLiteral("Brightness"));
-    bright_sec->setExpanded(true);
     bright_sec->bodyLayout()->setSpacing(6);
     bright_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
     intensity_spin_ = new QSpinBox();
@@ -439,7 +434,6 @@ void ActionEditorDialog::buildUi()
 
     /* Layering: how this clip stacks on the tracks above it, and the light it leaves behind. */
     EffectCollapsibleSection* layer_sec = new EffectCollapsibleSection(QStringLiteral("Layering"));
-    layer_sec->setExpanded(true);
     layer_sec->bodyLayout()->setSpacing(6);
     layer_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
     blend_combo_ = new QComboBox();
@@ -476,7 +470,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(layer_sec);
 
     direction_section_ = new EffectCollapsibleSection(QStringLiteral("Wipe & travel"));
-    static_cast<EffectCollapsibleSection*>(direction_section_)->setExpanded(true);
     static_cast<EffectCollapsibleSection*>(direction_section_)->bodyLayout()->setSpacing(6);
     static_cast<EffectCollapsibleSection*>(direction_section_)->bodyLayout()->setContentsMargins(2, 4, 2, 2);
     direction_combo_ = new QComboBox();
@@ -589,7 +582,6 @@ void ActionEditorDialog::buildUi()
     period_curve_combo_ = new QComboBox();
     period_curve_bar_ = new ActionCurveBar();
     EffectCollapsibleSection* curve_sec = new EffectCollapsibleSection(QStringLiteral("Curves"));
-    curve_sec->setExpanded(true);
     QFormLayout* curve_form = new QFormLayout();
     QWidget* curve_preset_row = new QWidget();
     QHBoxLayout* curve_preset_layout = new QHBoxLayout(curve_preset_row);
@@ -609,7 +601,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(curve_sec);
 
     speed_section_ = new EffectCollapsibleSection(QStringLiteral("Timing"));
-    static_cast<EffectCollapsibleSection*>(speed_section_)->setExpanded(true);
     speed_spin_ = new QDoubleSpinBox();
     speed_spin_->setRange(0.05, 8.0);
     speed_spin_->setDecimals(2);
@@ -640,7 +631,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(speed_section_);
 
     pulse_section_ = new EffectCollapsibleSection(QStringLiteral("Pulse / Chase"));
-    static_cast<EffectCollapsibleSection*>(pulse_section_)->setExpanded(true);
     pulse_length_spin_ = new QSpinBox();
     pulse_length_spin_->setRange(2, 100);
     pulse_length_spin_->setValue(25);
@@ -654,7 +644,6 @@ void ActionEditorDialog::buildUi()
     props_inner_layout->addWidget(pulse_section_);
 
     placement_section_ = new EffectCollapsibleSection(QStringLiteral("Placement"));
-    static_cast<EffectCollapsibleSection*>(placement_section_)->setExpanded(true);
     origin_ref_combo_ = new QComboBox();
     origin_ref_combo_->setToolTip(
         QStringLiteral("Layout reference point for the cue centre (same names as viewport refs).\n"
@@ -694,7 +683,6 @@ void ActionEditorDialog::buildUi()
     /* Motion: keyframes move the centre, grow / shrink the size and turn the axis over the
        clip, like animating a layer's position in a video editor. */
     EffectCollapsibleSection* motion_sec = new EffectCollapsibleSection(QStringLiteral("Motion"));
-    motion_sec->setExpanded(true);
     motion_section_ = motion_sec;
     motion_hint_ = new QLabel();
     motion_hint_->setWordWrap(true);
@@ -1997,7 +1985,6 @@ void ActionEditorDialog::stopPreview()
     preview_pack_ = Action::Pack();
     preview_solo_ = false;
     setPlayingUi(false);
-    emit previewStopped();
     if(status_label_)
     {
         status_label_->setText(QStringLiteral("Preview stopped"));

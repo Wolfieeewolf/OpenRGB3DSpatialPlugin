@@ -3,54 +3,46 @@
 #ifndef EFFECTSTACKPANEL_H
 #define EFFECTSTACKPANEL_H
 
-#include <QGroupBox>
+#include "PluginCard.h"
 
+class QLabel;
 class QListWidget;
 class QMenu;
 class QPushButton;
-class QToolButton;
-class EffectLayerDelegate;
-
-namespace Ui {
-class EffectStackPanel;
-}
 
 class OpenRGB3DSpatialTab;
 
-/** The effect stack (Documentation/UI-Cards.md): play / stop and a Presets menu on top, one-line
-    layer rows (drag to reorder, eye, blend badge, right-click for more), then Add layer. */
-class EffectStackPanel : public QGroupBox
+/** The Effect Layers card under the library (Documentation/UI-Cards.md): a Presets menu in the
+    header, the layer rows (drag to reorder, ON / OFF, blend button, − to remove, right-click for
+    more), then Start all and Stop all. */
+class EffectStackPanel : public PluginCard
 {
     Q_OBJECT
 
 public:
     explicit EffectStackPanel(QWidget* parent = nullptr);
-    ~EffectStackPanel() override;
 
     void bindTab(OpenRGB3DSpatialTab* tab);
 
-    QListWidget* stackList() const;
+    QListWidget* stackList() const { return list_; }
     /** Saved stack presets: the data behind the Presets menu (not shown). */
-    QListWidget* presetsList() const;
-    QPushButton* startAllButton() const;
-    QPushButton* stopAllButton() const;
-    QPushButton* addLayerButton() const { return add_layer_; }
+    QListWidget* presetsList() const { return presets_; }
+    QPushButton* startAllButton() const { return start_all_; }
+    QPushButton* stopAllButton() const { return stop_all_; }
 
-    /** Play / stop enabled state and the rows' status dots. */
-    void setRunning(bool running);
+    /** After the rows are rebuilt: the hint line follows whether there are any. */
+    void layersChanged();
 
 private:
     void rebuildPresetsMenu();
 
-    Ui::EffectStackPanel* ui = nullptr;
     OpenRGB3DSpatialTab* tab_ = nullptr;
-    EffectLayerDelegate* delegate_ = nullptr;
-    QToolButton* play_ = nullptr;
-    QToolButton* stop_ = nullptr;
-    QToolButton* presets_ = nullptr;
+    QLabel* hint_ = nullptr;
+    QListWidget* list_ = nullptr;
+    QListWidget* presets_ = nullptr;
     QMenu* presets_menu_ = nullptr;
-    QPushButton* add_layer_ = nullptr;
-    QPushButton* remove_layer_ = nullptr;
+    QPushButton* start_all_ = nullptr;
+    QPushButton* stop_all_ = nullptr;
 };
 
 #endif

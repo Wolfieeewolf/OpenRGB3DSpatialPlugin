@@ -204,53 +204,6 @@
     </layout>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="scaleRow">
-     <item>
-      <widget class="QLabel" name="scaleCaption">
-       <property name="text">
-        <string>Scale:</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QSlider" name="scaleSlider">
-       <property name="minimum">
-        <number>0</number>
-       </property>
-       <property name="maximum">
-        <number>300</number>
-       </property>
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="toolTip">
-        <string>Effect occupancy in the room (not pattern size). 100 = 100% fill from the Spatial Anchor. Size is a separate slider for ring width / zoom.</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="scaleLabel">
-       <property name="minimumSize">
-        <size>
-         <width>30</width>
-         <height>0</height>
-        </size>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QCheckBox" name="scaleInvertCheck">
-       <property name="text">
-        <string>Invert</string>
-       </property>
-       <property name="toolTip">
-        <string>Collapse effect toward the reference point instead of expanding outward.</string>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
     <layout class="QHBoxLayout" name="pathRow">
      <item>
       <widget class="QLabel" name="pathCaption">

@@ -36,7 +36,6 @@
 #include <nlohmann/json.hpp>
 #include <cstdint>
 
-class EffectGeometryPanel;
 class StratumBandPanel;
 class StripKernelColormapPanel;
 
@@ -347,7 +346,6 @@ struct EffectInfo3D
     bool                show_frequency_control = true;
     bool                show_detail_control = true;
     bool                show_size_control = true;
-    bool                show_scale_control = true;
     bool                show_fps_control = true;
     bool                show_color_controls = true;
     bool                show_surface_control = true;
@@ -356,7 +354,6 @@ struct EffectInfo3D
     bool                show_edge_fade_control = false;
     bool                show_count_control = false;
     bool                show_plane_control = false;
-    bool                show_position_offset_control = true;
     bool                supports_height_bands = false;
     bool                supports_strip_colormap = false;
     bool                show_room_output_control = true;
@@ -438,7 +435,7 @@ public:
 
     bool EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const;
 
-    virtual void CreateCommonEffectControls(QWidget* parent, bool include_start_stop = true);
+    virtual void CreateCommonEffectControls(QWidget* parent);
     void MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout);
     virtual void ApplyControlVisibility();
 
@@ -499,8 +496,6 @@ public:
     virtual void SetCustomReferencePoint(const Vector3D& point);
     virtual void SetUseCustomReference(bool use_custom);
 
-    QPushButton* GetStartButton() { return start_effect_button; }
-
     /** Moves Brightness (and Speed, when the effect uses it) out of "Motion and pattern" into a
         new widget for the top of the layer card. Hides that section if nothing else is left in it.
         Returns nullptr when the effect has no shared controls. */
@@ -509,7 +504,6 @@ public:
     /** Short state for the layer card's chip ("Mod linked", "Capturing"). level: 0 off, 1 active,
         2 warning, 3 error (PluginTheme::Status). Empty text: the card shows Running / Stopped. */
     virtual QString CardStatusText(int& level) const { level = 0; return QString(); }
-    QPushButton* GetStopButton() { return stop_effect_button; }
 
     QWidget* GetCustomSettingsHost() const { return custom_effect_settings_host; }
     void AddColorPatternWidget(QWidget* widget);
@@ -692,15 +686,12 @@ protected:
     QLabel*             count_label = nullptr;
     QSlider*            detail_slider;
     QSlider*            size_slider;
-    QSlider*            scale_slider;
-    QCheckBox*          scale_invert_check;
     QSlider*            fps_slider;
     QLabel*             speed_label;
     QLabel*             brightness_label;
     QLabel*             frequency_label;
     QLabel*             detail_label;
     QLabel*             size_label;
-    QLabel*             scale_label;
     QLabel*             fps_label;
 
     QSlider*            intensity_slider;
@@ -711,42 +702,11 @@ protected:
     QLabel*             smoothing_label;
     QSlider*            sampling_resolution_slider;
     QLabel*             sampling_resolution_label;
-    QGroupBox*          edge_shape_group;
-    QComboBox*          edge_profile_combo;
-    QSlider*            edge_thickness_slider;
-    QLabel*             edge_thickness_label;
-    QSlider*            glow_level_slider;
-    QLabel*             glow_level_label;
-
-    QSlider*            scale_x_slider;
-    QLabel*             scale_x_label;
-    QSlider*            scale_y_slider;
-    QLabel*             scale_y_label;
-    QSlider*            scale_z_slider;
-    QLabel*             scale_z_label;
-    QPushButton*        axis_scale_reset_button;
-
-    QSlider*            rotation_yaw_slider;
-    QSlider*            rotation_pitch_slider;
-    QSlider*            rotation_roll_slider;
-    QLabel*             rotation_yaw_label;
-    QLabel*             rotation_pitch_label;
-    QLabel*             rotation_roll_label;
-    QPushButton*        rotation_reset_button;
-
-    QSlider*            axis_scale_rot_yaw_slider;
-    QSlider*            axis_scale_rot_pitch_slider;
-    QSlider*            axis_scale_rot_roll_slider;
-    QLabel*             axis_scale_rot_yaw_label;
-    QLabel*             axis_scale_rot_pitch_label;
-    QLabel*             axis_scale_rot_roll_label;
-    QPushButton*        axis_scale_rot_reset_button;
 
     QWidget*            color_controls_group;
     QWidget*            color_pattern_settings_host;
     QWidget*            band_modulation_settings_host;
     StripKernelColormapPanel* shared_strip_cmap_panel = nullptr;
-    QCheckBox*          rainbow_mode_check = nullptr; /* legacy; panel uses source combo */
     QComboBox*          color_source_combo = nullptr;
     QComboBox*          color_style_combo = nullptr;
     QPushButton*        reset_look_button = nullptr;
@@ -769,9 +729,6 @@ protected:
     int                 material_rich_ = 1; /* default Rich; Flat remains one click away */
     float               color_hue_shift_deg_ = 0.0f;
     float               color_sat_mul_ = 1.0f;
-
-    QPushButton*        start_effect_button;
-    QPushButton*        stop_effect_button;
 
     unsigned int        effect_speed;
     unsigned int        effect_brightness;
@@ -829,18 +786,9 @@ protected:
     int                 effect_offset_y;
     int                 effect_offset_z;
 
-    QGroupBox*          position_offset_group;
-    QSlider*            offset_x_slider;
-    QSlider*            offset_y_slider;
-    QSlider*            offset_z_slider;
-    QLabel*             offset_x_label;
-    QLabel*             offset_y_label;
-    QLabel*             offset_z_label;
-
     QWidget*            surfaces_group;
     QWidget*            surfaces_section;
     QWidget*            output_shaping_section = nullptr;
-    QWidget*            geometry_section = nullptr;
     QWidget*            colors_patterns_section = nullptr;
     QWidget*            band_modulation_section = nullptr;
     QWidget*            effect_specific_section = nullptr;
@@ -855,7 +803,6 @@ protected:
     std::vector<int> effect_emitter_controller_indices_;
     std::vector<int> effect_receiver_controller_indices_;
 
-    QGroupBox*          path_plane_group;
     QComboBox*          path_axis_combo;
     QComboBox*          plane_combo;
 
@@ -982,14 +929,10 @@ private slots:
     void OnRemoveColorClicked();
     void OnColorButtonClicked();
     void EditColorStopAt(int index);
-    void OnRotationChanged();
-    void OnRotationResetClicked();
-    void OnAxisScaleResetClicked();
-    void OnAxisScaleRotationResetClicked();
 
 private:
     void CreateColorControls();
-    void ConnectCommonEffectControlSignals(EffectGeometryPanel* geometry_panel);
+    void ConnectCommonEffectControlSignals();
     void CreateColorButton(RGBColor color);
     void RemoveLastColorButton();
 };

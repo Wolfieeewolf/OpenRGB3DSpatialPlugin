@@ -37,8 +37,6 @@ class GameWrapperSessionMonitor;
 class GameWrapperStatusCard;
 class EffectSliderRow;
 class PluginCard;
-class PluginStatusChip;
-class QPushButton;
 class GameWrapperLightPicker;
 class QStackedWidget;
 class QTabWidget;

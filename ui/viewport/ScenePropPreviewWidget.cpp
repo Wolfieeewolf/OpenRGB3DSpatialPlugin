@@ -110,22 +110,6 @@ void ScenePropPreviewWidget::setMeshPreview(float width_mm, float height_mm, flo
     update();
 }
 
-void ScenePropPreviewWidget::clearPreview()
-{
-    mode_ = Mode::Empty;
-    mesh_path_.clear();
-    faces_cpu_.clear();
-    edges_cpu_.clear();
-    if(gl_ready_)
-    {
-        makeCurrent();
-        faces_batch_.Destroy();
-        edges_batch_.Destroy();
-        doneCurrent();
-    }
-    update();
-}
-
 void ScenePropPreviewWidget::initializeGL()
 {
     initializeOpenGLFunctions();

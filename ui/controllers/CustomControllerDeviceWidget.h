@@ -9,8 +9,6 @@
 
 class QResizeEvent;
 class QComboBox;
-class PluginClickableLabel;
-class QToolButton;
 class RGBControllerInterface;
 class CustomControllerDialog;
 

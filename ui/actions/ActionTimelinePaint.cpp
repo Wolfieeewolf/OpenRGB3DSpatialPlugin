@@ -604,61 +604,6 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
     p.drawImage(br, img);
 }
 
-void ActionTimelineWidget::paintClipGradientBar(QPainter& p, const QRect& br,
-                                                         const Action::Clip& clip, int alpha) const
-{
-    Action::Clip sample = clip;
-    Action::EnsureClipGradient(&sample);
-    QLinearGradient grad(QPointF(br.left(), br.top()), QPointF(br.right() + 1, br.top()));
-    if(sample.gradient.empty())
-    {
-        QColor c = RgbToQColor(sample.color);
-        c.setAlpha(alpha);
-        grad.setColorAt(0.0, c);
-        grad.setColorAt(1.0, c);
-    }
-    else if(sample.gradient.size() <= 2
-            && sample.gradient.front().color == sample.gradient.back().color)
-    {
-        QColor c = RgbToQColor(sample.gradient.front().color);
-        c.setAlpha(alpha);
-        grad.setColorAt(0.0, c);
-        grad.setColorAt(1.0, c);
-    }
-    else
-    {
-        for(const Action::GradientStop& s : sample.gradient)
-        {
-            QColor c = RgbToQColor(s.color);
-            c.setAlpha(alpha);
-            grad.setColorAt(std::clamp(s.pos, 0.0f, 1.0f), c);
-        }
-    }
-    p.setPen(Qt::NoPen);
-    p.setBrush(grad);
-    p.drawRect(br);
-
-    if(Action::EffectPreviewPulse(Action::ClipFileId(sample)) && br.width() > 8)
-    {
-        const float speed = std::max(0.05f, sample.speed);
-        const int period = std::max(1, (int)std::lround((float)std::max(1, sample.period_ms) / speed));
-        const int cycles = std::max(1, (sample.end_ms - sample.start_ms) / period);
-        for(int i = 0; i < cycles; ++i)
-        {
-            const float t0 = (float)i / (float)cycles;
-            const float t1 = (float)(i + 1) / (float)cycles;
-            const int x0 = br.left() + (int)std::lround(t0 * (float)br.width());
-            const int x1 = br.left() + (int)std::lround(t1 * (float)br.width());
-            const int mid = (x0 + x1) / 2;
-            QLinearGradient pulse(mid, br.top(), mid, br.bottom());
-            pulse.setColorAt(0.0, QColor(0, 0, 0, 0));
-            pulse.setColorAt(0.5, QColor(255, 255, 255, 36));
-            pulse.setColorAt(1.0, QColor(0, 0, 0, 0));
-            p.fillRect(QRect(x0, br.top(), std::max(1, x1 - x0), br.height()), pulse);
-        }
-    }
-}
-
 void ActionTimelineWidget::paintClipIntensityCurve(QPainter& p, const QRect& br,
                                                         const Action::Clip& clip) const
 {

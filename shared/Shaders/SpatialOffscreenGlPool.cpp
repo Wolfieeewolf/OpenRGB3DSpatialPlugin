@@ -259,11 +259,6 @@ QOpenGLContext* SpatialOffscreenGlPool::sharedContext()
     return g_context.get();
 }
 
-QOffscreenSurface* SpatialOffscreenGlPool::sharedSurface()
-{
-    return g_surface.get();
-}
-
 bool SpatialOffscreenGlPool::warmUp(QString* error)
 {
     std::lock_guard<std::recursive_mutex> lock(g_pool_mutex);

@@ -2,9 +2,9 @@
 
 /* "Find layout": for a device with no layout, saves what OpenRGB (and, on Windows, HID
    LampArray) knows about it plus the user's notes, to send in so a preset can be made.
-   Works on every OS; the LampArray part is Windows-only until OpenRGB passes it on
-   (Documentation/lamparray-data.md). Devices that report their own LED positions natively
-   can also build a layout straight away; virtual ones (the maker's driver's sketch) cannot. */
+   Works on every OS; the LampArray part is Windows-only until OpenRGB passes it on.
+   Devices that report their own LED positions natively can also build a layout straight
+   away; virtual ones (the maker's driver's sketch) cannot. */
 
 #include "OpenRGB3DSpatialTab.h"
 #include "PluginUiUtils.h"

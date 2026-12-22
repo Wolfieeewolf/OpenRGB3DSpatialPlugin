@@ -679,7 +679,6 @@ void SpatialControllerCardList::rebuildAvailable(OpenRGB3DSpatialTab* host)
                 {
                     selected_available_key_ = key;
                     applyAvailableSelection();
-                    emit availableSelectionChanged(key);
                 });
         connect(card, &SpatialControllerCardWidget::addRequested, host, &OpenRGB3DSpatialTab::availableCardAdd);
 
@@ -705,10 +704,6 @@ void SpatialControllerCardList::rebuildAvailable(OpenRGB3DSpatialTab* host)
     }
 
     applyAvailableSelection();
-    if(restored || !cards_.empty())
-    {
-        emit availableSelectionChanged(selected_available_key_);
-    }
 }
 
 void SpatialControllerCardList::rebuildInScene(OpenRGB3DSpatialTab* host)
@@ -782,17 +777,6 @@ void SpatialControllerCardList::refreshAvailableFromHost()
     for(SpatialControllerCardWidget* card : cards_)
     {
         if(card && card->mode() == SpatialControllerCardWidget::Mode::Available)
-        {
-            card->refreshFromHost();
-        }
-    }
-}
-
-void SpatialControllerCardList::refreshInSceneSpacingFromHost()
-{
-    for(SpatialControllerCardWidget* card : cards_)
-    {
-        if(card && card->mode() == SpatialControllerCardWidget::Mode::InScene)
         {
             card->refreshFromHost();
         }

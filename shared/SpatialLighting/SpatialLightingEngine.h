@@ -57,49 +57,6 @@ struct OccluderBuildOptions
     bool light_blockers = false;
 };
 
-struct EmissiveSource
-{
-    Vec3 position{};
-    /** Tight glow core (campfire/blob). */
-    float radius = 0.08f;
-    /** Direct light falloff distance (can be larger than glow). */
-    float light_radius = 0.35f;
-    float r = 1.0f;
-    float g = 0.45f;
-    float b = 0.12f;
-    float emissive_strength = 1.0f;
-    float light_strength = 1.2f;
-};
-
-struct ShadeSettings
-{
-    float ambient_level = 0.12f;
-    float ao_strength = 0.65f;
-    /** Omnidirectional fill (campfire lighting the room), not a spotlight at the viewer. */
-    float room_fill_strength = 0.45f;
-    float room_fill_atten = 1.0f;
-    float direct_falloff = 1.0f;
-    /** Axis probe length for AO (room grid units). */
-    float ao_probe_span = 1.0f;
-    bool use_occlusion = true;
-    /** Six-axis AO probes per LED (expensive when many blockers/controllers). */
-    bool use_ambient_occlusion = true;
-};
-
-struct RoomScene
-{
-    EmissiveSource source{};
-    /** When non-empty, ShadeLed sums all entries (emitter relay). Else uses `source`. */
-    std::vector<EmissiveSource> sources;
-    std::vector<OccluderQuad> occluders;
-    std::vector<OccluderAabb> occluder_aabbs;
-    std::vector<BlockerGridOccluder> blocker_grids;
-    RoomBlockerField room_blocker_field;
-    /** When set, AABB ray tests use this index (built from occluder_aabbs). */
-    const OccluderSpatialIndex* occluder_aabb_index = nullptr;
-    ShadeSettings shade{};
-};
-
 /** Build occluders from visible display planes (room grid units). */
 void AppendDisplayPlaneOccluders(std::vector<OccluderQuad>& out, float grid_scale_mm);
 
@@ -120,8 +77,6 @@ void BuildSpatialOccluders(std::vector<OccluderQuad>& out,
                            std::vector<OccluderAabb>& aabbs,
                            const GridContext3D& grid,
                            const OccluderBuildOptions& options);
-
-RGBColor ShadeLed(const RoomScene& scene, float led_x, float led_y, float led_z);
 
 /** Same, ignoring one controller's own body (the lit LED's housing). Thread-safe: does not
     read the global shading controller. */

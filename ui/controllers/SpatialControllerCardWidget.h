@@ -11,9 +11,6 @@ class QResizeEvent;
 class QShowEvent;
 class QComboBox;
 class QDoubleSpinBox;
-class QFrame;
-class PluginClickableLabel;
-class QToolButton;
 
 namespace Ui {
 class SpatialControllerCardWidget;
@@ -50,7 +47,6 @@ public:
     Mode                       mode() const { return mode_; }
     SpatialControllerEntryKey  key() const { return key_; }
     int                        sceneListRow() const { return scene_list_row_; }
-    int                        transformIndex() const { return transform_index_; }
 
     void spacingMm(float* x_mm, float* y_mm, float* z_mm) const;
     void setSpacingMm(float x_mm, float y_mm, float z_mm);
