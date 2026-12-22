@@ -392,7 +392,7 @@ QToolButton* ActionToolBar::addMenuButton(const QString& text, const QString& to
     button->setToolTip(tooltip);
     button->setAccessibleName(text);
     button->setPopupMode(QToolButton::InstantPopup);
-    // Styled by PluginTheme::ApplyFlatToolBar as a boxed menu button with room for the arrow.
+    // Painted by PluginTheme::ApplyFlatToolBar as a boxed menu button with room for the arrow.
     button->setProperty("pluginMenuButton", true);
     button->setToolButtonStyle(Qt::ToolButtonTextOnly);
     button->setAutoRaise(true);

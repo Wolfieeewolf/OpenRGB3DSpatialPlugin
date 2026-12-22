@@ -1,0 +1,24 @@
+# Alienware AlienFX / LightFX titles (subset; PCGW lists ~196).
+# Verify LightFX.dll / AlienFX beside the exe before shim install.
+Battlefield 3
+Company of Heroes 2
+Dying Light
+Dying Light: Bad Blood
+Frostpunk
+Guild Wars 2
+Hotline Miami
+Killing Floor 2
+Mafia III
+Metro 2033
+Metro: Last Light
+Middle-earth: Shadow of Mordor
+Mortal Kombat 11
+Payday 2
+Payday: The Heist
+Race The Sun (confirmed)
+Serious Sam 3: BFE
+Shadow Warrior
+Sid Meier's Civilization VI
+The Witcher 2: Assassins of Kings
+This War of Mine
+XCOM: Enemy Unknown

@@ -7,15 +7,19 @@
 
 #include <QAbstractButton>
 #include <QGuiApplication>
+#include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QPen>
 #include <QPixmap>
 #include <QScreen>
+#include <QStyle>
+#include <QStyleOptionToolButton>
 #include <QToolButton>
 #include <QWidget>
 
+#include <algorithm>
 #include <cmath>
 
 namespace PluginTheme
@@ -545,41 +549,144 @@ QToolButton* MakeToolButton(Icon icon, const QString& tooltip, QWidget* parent, 
     return button;
 }
 
+namespace
+{
+
+/* Paints the flat toolbar look onto each QToolButton of a bar (no style sheet): clear until
+   hovered, accent tint when checked, and a soft outlined box for menu buttons
+   ("pluginMenuButton" property) with the arrow in its own space on the right. */
+class FlatToolButtonPainter : public QObject
+{
+public:
+    explicit FlatToolButtonPainter(QObject* parent) : QObject(parent) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if(event->type() != QEvent::Paint)
+            return false;
+        QToolButton* b = qobject_cast<QToolButton*>(watched);
+        if(!b)
+            return false;
+        paint(b);
+        return true;
+    }
+
+private:
+    static QColor Alpha(QColor c, int a)
+    {
+        c.setAlpha(a);
+        return c;
+    }
+
+    static void paint(QToolButton* b)
+    {
+        const QPalette pal = b->palette();
+        const QColor text = pal.color(QPalette::Text);
+        const QColor accent = Accent(pal);
+        const bool menu = b->property("pluginMenuButton").toBool();
+        const bool enabled = b->isEnabled();
+        const bool hover = enabled && b->underMouse();
+        const bool down = enabled && b->isDown();
+        const bool checked = b->isChecked();
+
+        QColor fill = Qt::transparent;
+        QColor edge = Qt::transparent;
+        if(menu)
+        {
+            fill = Alpha(text, 12);
+            edge = Alpha(text, 55);
+            if(!enabled)
+            {
+                fill = Qt::transparent;
+                edge = Alpha(text, 25);
+            }
+            else if(down)
+            {
+                fill = Alpha(accent, 70);
+                edge = Alpha(accent, 170);
+            }
+            else if(hover)
+            {
+                fill = Alpha(text, 34);
+                edge = Alpha(accent, 170);
+            }
+        }
+        else if(checked)
+        {
+            fill = Alpha(accent, hover ? 95 : 70);
+            edge = Alpha(accent, 170);
+        }
+        else if(down)
+        {
+            fill = Alpha(text, 64);
+        }
+        else if(hover)
+        {
+            fill = Alpha(text, 34);
+        }
+        if(b->hasFocus() && enabled)
+            edge = Alpha(accent, 170);
+
+        QPainter p(b);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(b->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        const qreal radius = menu ? 5.0 : 6.0;
+        p.setPen(edge.alpha() > 0 ? QPen(edge, 1.0) : Qt::NoPen);
+        p.setBrush(fill);
+        p.drawRoundedRect(r, radius, radius);
+
+        QStyleOptionToolButton opt;
+        opt.initFrom(b);
+        opt.state &= ~(QStyle::State_MouseOver | QStyle::State_Sunken | QStyle::State_On | QStyle::State_Raised);
+        opt.text = b->text();
+        opt.icon = b->icon();
+        opt.iconSize = b->iconSize();
+        opt.toolButtonStyle = b->toolButtonStyle();
+        opt.font = b->font();
+        opt.features = QStyleOptionToolButton::None;
+        opt.rect = menu ? b->rect().adjusted(10, 2, -22, -2) : b->rect().adjusted(2, 2, -2, -2);
+        b->style()->drawControl(QStyle::CE_ToolButtonLabel, &opt, &p, b);
+        if(menu)
+        {
+            QStyleOption arrow;
+            arrow.initFrom(b);
+            arrow.state &= ~QStyle::State_MouseOver;
+            arrow.rect = QRect(b->width() - 7 - 9, (b->height() - 9) / 2, 9, 9);
+            b->style()->drawPrimitive(QStyle::PE_IndicatorArrowDown, &arrow, &p, b);
+        }
+    }
+};
+
+} // namespace
+
 void ApplyFlatToolBar(QWidget* bar)
 {
     if(!bar)
     {
         return;
     }
-    const QPalette pal = bar->palette();
-    const QColor text = pal.color(QPalette::Text);
-    const QColor accent = Accent(pal);
-    auto rgba = [](const QColor& c, int a) {
-        return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(a);
-    };
-    if(bar->objectName().isEmpty())
+    static const QString kPainterName = QStringLiteral("pluginFlatToolButtonPainter");
+    QObject* painter = bar->findChild<QObject*>(kPainterName, Qt::FindDirectChildrenOnly);
+    if(!painter)
     {
-        bar->setObjectName(QStringLiteral("pluginFlatToolBar"));
+        painter = new FlatToolButtonPainter(bar);
+        painter->setObjectName(kPainterName);
     }
-    const QString sel = QStringLiteral("QWidget#%1 QToolButton").arg(bar->objectName());
-    bar->setStyleSheet(QStringLiteral(
-        "%1 { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px; }"
-        "%1:hover { background: %2; }"
-        "%1:pressed { background: %3; }"
-        "%1:checked { background: %4; border-color: %5; }"
-        "%1:checked:hover { background: %6; }"
-        "%1:focus { border-color: %5; }")
-        .arg(sel, rgba(text, 34), rgba(text, 64), rgba(accent, 70), rgba(accent, 170), rgba(accent, 95))
-        /* Menu buttons: a soft outlined box, with the arrow in its own space on the right. */
-        + QStringLiteral(
-        "%1[pluginMenuButton=\"true\"] { background: %2; border: 1px solid %3; border-radius: 5px;"
-        " padding: 2px 22px 2px 10px; }"
-        "%1[pluginMenuButton=\"true\"]:hover { background: %4; border-color: %5; }"
-        "%1[pluginMenuButton=\"true\"]:pressed, %1[pluginMenuButton=\"true\"]:open { background: %6; border-color: %5; }"
-        "%1[pluginMenuButton=\"true\"]:disabled { background: transparent; border-color: %7; }"
-        "%1[pluginMenuButton=\"true\"]::menu-indicator { subcontrol-origin: padding;"
-        " subcontrol-position: center right; right: 7px; }")
-        .arg(sel, rgba(text, 12), rgba(text, 55), rgba(text, 34), rgba(accent, 170), rgba(accent, 70), rgba(text, 25)));
+    const QList<QToolButton*> buttons = bar->findChildren<QToolButton*>();
+    for(QToolButton* b : buttons)
+    {
+        b->setAttribute(Qt::WA_Hover, true);
+        b->removeEventFilter(painter);
+        b->installEventFilter(painter);
+        if(b->property("pluginMenuButton").toBool())
+        {
+            /* Room for the text plus the arrow space on the right. */
+            const int w = b->fontMetrics().horizontalAdvance(b->text()) + 10 + 22 + 4;
+            b->setMinimumWidth(std::max(b->minimumWidth(), w));
+        }
+        b->update();
+    }
 }
 
 QColor StatusColor(const QPalette& palette, Status status)
@@ -602,6 +709,17 @@ QColor StatusColor(const QPalette& palette, Status status)
 QColor MutedText(const QPalette& palette)
 {
     return WithAlpha(palette.color(QPalette::WindowText), IsDark(palette) ? 150 : 165);
+}
+
+void MuteLabel(QLabel* label)
+{
+    if(!label)
+    {
+        return;
+    }
+    QPalette pal = label->palette();
+    pal.setColor(QPalette::WindowText, MutedText(pal));
+    label->setPalette(pal);
 }
 
 void PaintCardFrame(QPainter& painter, const QRectF& rect, const QColor& base, bool selected, bool ghost,

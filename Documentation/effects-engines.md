@@ -198,6 +198,8 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 Target GPUs (Arc / 1050 Ti verified; typical 3060+) have headroom — prefer denser overlay atlases and point-eval over CPU field sampling.
 
+**Game wrappers** (per-vendor SDK proxies): OpenRGB SDK `:6742` pkt **12** → `GameLightingBridge` → **Game wrapper capture**. Shims live in `integrations/game_wrappers/<vendor>/` (Razer / amBX / Logitech / LightFX / iCUE working; MSI not started); shared wire in `integrations/game_wrappers/common/`. See [`GAME_WRAPPERS.md`](GAME_WRAPPERS.md).
+
 ## Quick chooser
 
 ```text
@@ -209,6 +211,7 @@ Desktop / monitor glow                → Ambilight
 Keyboard / HID waves                  → Reactive
 Film / streaming cues and looks       → Movie Sync (movie-sync/effects, movie-sync/streams)
 Minecraft world colours and vitals    → Game
+Chroma / amBX SDK proxy capture       → Game (Game Wrappers)
 Timed trigger actions                 → Triggers (triggers/effects)
 Strip chase / comet colormap          → Patterns (effects/patterns)
 ```

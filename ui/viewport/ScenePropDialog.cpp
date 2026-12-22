@@ -5,6 +5,7 @@
 
 #include "EffectSliderPromote.h"
 #include "PluginSettingsPaths.h"
+#include "PluginUiUtils.h"
 #include "ScenePropPreviewWidget.h"
 #include "viewport/MeshImport.h"
 #include "viewport/ScenePropMeshCache.h"
@@ -98,11 +99,11 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
 
     QLabel* preview_hint = new QLabel(tr("Drag to orbit · scroll to zoom"), this);
     preview_hint->setAlignment(Qt::AlignCenter);
-    preview_hint->setStyleSheet(QStringLiteral("color: palette(mid);"));
+    PluginUiApplyMutedSecondaryLabel(preview_hint);
 
     status_label_ = new QLabel(this);
     status_label_->setWordWrap(true);
-    status_label_->setStyleSheet(QStringLiteral("color: palette(mid);"));
+    PluginUiApplyMutedSecondaryLabel(status_label_);
 
     QVBoxLayout* preview_column = new QVBoxLayout();
     preview_column->setSpacing(4);
@@ -613,13 +614,11 @@ void ScenePropDialog::syncColorButton(QPushButton* button, unsigned int rgb)
     const int r = (rgb >> 16) & 0xFF;
     const int g = (rgb >> 8) & 0xFF;
     const int b = rgb & 0xFF;
-    button->setStyleSheet(
-        QStringLiteral("QPushButton { background-color: rgb(%1,%2,%3); color: %4; }")
-            .arg(r).arg(g).arg(b)
-            .arg((r * 299 + g * 587 + b * 114) > 140000 ? QStringLiteral("black") : QStringLiteral("white")));
-    button->setText(QStringLiteral("#%1%2%3")
-                        .arg(r, 2, 16, QLatin1Char('0'))
-                        .arg(g, 2, 16, QLatin1Char('0'))
-                        .arg(b, 2, 16, QLatin1Char('0'))
-                        .toUpper());
+    /* Shared swatch (same as the other colour buttons); the hex value moves to the tooltip. */
+    PluginUiSetRgbSwatchButton(button, r, g, b);
+    button->setToolTip(QStringLiteral("#%1%2%3 \u00b7 click to change")
+                           .arg(r, 2, 16, QLatin1Char('0'))
+                           .arg(g, 2, 16, QLatin1Char('0'))
+                           .arg(b, 2, 16, QLatin1Char('0'))
+                           .toUpper());
 }

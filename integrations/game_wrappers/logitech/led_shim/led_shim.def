@@ -1,0 +1,35 @@
+; LIBRARY name comes from CMake OUTPUT_NAME (LogitechLed / LogitechLed32)
+
+EXPORTS
+    LogiLedInit
+    LogiLedInitWithName
+    LogiLedGetSdkVersion
+    LogiLedGetConfigOptionNumber
+    LogiLedGetConfigOptionBool
+    LogiLedGetConfigOptionColor
+    LogiLedGetConfigOptionRect
+    LogiLedGetConfigOptionString
+    LogiLedGetConfigOptionKeyInput
+    LogiLedGetConfigOptionSelect
+    LogiLedGetConfigOptionRange
+    LogiLedSetConfigOptionLabel
+    LogiLedSetTargetDevice
+    LogiLedSaveCurrentLighting
+    LogiLedSetLighting
+    LogiLedRestoreLighting
+    LogiLedFlashLighting
+    LogiLedPulseLighting
+    LogiLedStopEffects
+    LogiLedSetLightingFromBitmap
+    LogiLedSetLightingForKeyWithScanCode
+    LogiLedSetLightingForKeyWithHidCode
+    LogiLedSetLightingForKeyWithQuartzCode
+    LogiLedSetLightingForKeyWithKeyName
+    LogiLedSaveLightingForKey
+    LogiLedRestoreLightingForKey
+    LogiLedExcludeKeysFromBitmap
+    LogiLedFlashSingleKey
+    LogiLedPulseSingleKey
+    LogiLedStopEffectsOnKey
+    LogiLedSetLightingForTargetZone
+    LogiLedShutdown

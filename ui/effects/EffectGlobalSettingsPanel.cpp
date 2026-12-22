@@ -95,6 +95,7 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
            "Target zone bounds (below) needs a real zone or a meaningful selection so the local grid can be built."));
     ui->originCombo->setToolTip(
         tr("Spatial Anchor for this layer (fixed hubs, like Room box / world origin). "
+           "Default: your User reference point (where you sit), else Room box center. "
            "Room box center: geometric centre of the room. "
            "Mapped lights center: baked centre of controllers on the layout so desk clusters "
            "get a tight focus even in a large empty room; moving devices walks through the field. "
@@ -112,7 +113,7 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->zoneCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
             &OpenRGB3DSpatialTab::effectZoneChanged);
 
-    ui->originCombo->addItem(tr("Room box center (recommended)"), QVariant(-1));
+    ui->originCombo->addItem(tr("Room box center"), QVariant(-1));
     ui->originCombo->addItem(tr("Mapped lights center"), QVariant(-4));
     ui->originCombo->addItem(tr("Target zone center"), QVariant(-2));
     ui->originCombo->addItem(tr("No anchor (world 0,0,0)"), QVariant(-3));

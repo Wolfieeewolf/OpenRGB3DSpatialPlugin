@@ -5,7 +5,7 @@
 
 class QLabel;
 class QListWidget;
-class QProgressBar;
+class PluginMeterBar;
 class QTimer;
 
 /** Top of every Minecraft effect panel: is the mod connected, the player's vitals as bars,
@@ -34,10 +34,10 @@ private:
     QString last_summary_;
     QLabel* lights_ = nullptr;
     QLabel* sdk_hint_ = nullptr; /* how to start OpenRGB's SDK server, while no mod data arrives */
-    QProgressBar* health_ = nullptr;
-    QProgressBar* hunger_ = nullptr;
-    QProgressBar* air_ = nullptr;
-    QProgressBar* durability_ = nullptr;
+    PluginMeterBar* health_ = nullptr;
+    PluginMeterBar* hunger_ = nullptr;
+    PluginMeterBar* air_ = nullptr;
+    PluginMeterBar* durability_ = nullptr;
     QLabel* health_text_ = nullptr;
     QLabel* hunger_text_ = nullptr;
     QLabel* air_text_ = nullptr;
@@ -47,16 +47,16 @@ private:
     QLabel* room_ = nullptr;
     QListWidget* log_ = nullptr;
     QWidget* meters_ = nullptr;
-    QProgressBar* game_meter_ = nullptr;
+    PluginMeterBar* game_meter_ = nullptr;
     QLabel* game_meter_text_ = nullptr;
     QWidget* pics_row_ = nullptr;
     QWidget* led_row_ = nullptr;
-    QProgressBar* pics_meter_ = nullptr;
+    PluginMeterBar* pics_meter_ = nullptr;
     QLabel* pics_meter_text_ = nullptr;
     double game_peak_ = 0.0;
-    QProgressBar* vitals_meter_ = nullptr;
-    QProgressBar* room_meter_ = nullptr;
-    QProgressBar* led_meter_ = nullptr;
+    PluginMeterBar* vitals_meter_ = nullptr;
+    PluginMeterBar* room_meter_ = nullptr;
+    PluginMeterBar* led_meter_ = nullptr;
     QLabel* vitals_meter_text_ = nullptr;
     QLabel* room_meter_text_ = nullptr;
     QLabel* led_meter_text_ = nullptr;

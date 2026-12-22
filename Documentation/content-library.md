@@ -2,7 +2,7 @@
 
 The plugin is the **engine** (C++ under `engines/` / `shared/`). Plugin data root and the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) use the **same folder names** (`effects/volume/`, …). **No looks ship in the DLL**; those paths are not source-tree folders.
 
-**Releases ship the plugin binary only** (`.dll` / `.so` / `.dylib`). Content comes from the presets repo: copy the feature folders you want into the plugin data root below, then restart OpenRGB.
+**Release zips hold the plugin only** (`.dll` / `.so` / `.dylib` plus the Qt parts OpenRGB lacks). Content comes from the presets repo: copy the feature folders you want into the plugin data root below, then restart OpenRGB.
 
 ```text
 %AppData%\OpenRGB\plugins\settings\OpenRGB3DSpatialPlugin/

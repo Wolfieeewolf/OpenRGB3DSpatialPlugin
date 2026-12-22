@@ -2,5 +2,7 @@
     <qresource prefix="/">
         <file>OpenRGBPlugins.ttf</file>
         <file alias="images/OpenRGB3DSpatialPlugin.png">../images/OpenRGB3DSpatialPlugin.png</file>
+        <file alias="game_wrappers/gw_session_catalog.txt">../integrations/game_wrappers/common/gw_session_catalog.txt</file>
+        <file alias="game_wrappers/cg_cue_maps/chernobylite.json">../integrations/game_wrappers/icue/cg_cue_maps/chernobylite.json</file>
     </qresource>
 </RCC>

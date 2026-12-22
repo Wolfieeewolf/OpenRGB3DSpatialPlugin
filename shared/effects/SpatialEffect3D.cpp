@@ -663,7 +663,7 @@ void SpatialEffect3D::AddWidgetToParent(QWidget* w, QWidget* container)
         }
         else if(container == color_pattern_settings_host && colors_patterns_section)
         {
-            colors_patterns_section->setVisible(true);
+            colors_patterns_section->setVisible(GetEffectInfo().show_color_controls);
         }
         else if(container == band_modulation_settings_host && band_modulation_section)
         {
@@ -688,7 +688,7 @@ void SpatialEffect3D::AddColorPatternWidget(QWidget* widget)
     SyncColorControlVisibilityForPatternMode();
     if(colors_patterns_section)
     {
-        colors_patterns_section->setVisible(true);
+        colors_patterns_section->setVisible(GetEffectInfo().show_color_controls);
     }
 }
 
@@ -1468,7 +1468,8 @@ void SpatialEffect3D::ApplyControlVisibility()
     }
     if(colors_patterns_section && color_pattern_settings_host && color_pattern_settings_host->layout())
     {
-        colors_patterns_section->setVisible(color_pattern_settings_host->layout()->count() > 0);
+        colors_patterns_section->setVisible(info.show_color_controls &&
+                                            color_pattern_settings_host->layout()->count() > 0);
     }
     if(band_modulation_section && band_modulation_settings_host && band_modulation_settings_host->layout())
     {

@@ -1,0 +1,56 @@
+# OpenRGB game wrappers: the games to watch, one exe name per line.
+# When one of these exits (or crashes), the plugin turns its lights off.
+# Lines starting with # are ignored. Upper / lower case does not matter.
+# Your own copy in %LOCALAPPDATA%\OpenRGB\game_wrappers\ replaces this list.
+
+# --- amBX (winmm.dll) ---
+AgeOfConan.exe
+AgeOfConanDX10.exe
+amBX Defender.exe
+ambx_play.exe
+amOEBA.exe
+AssassinsCreed_Dx10.exe
+AssassinsCreed_Dx9.exe
+biahh.exe
+Defcon.exe
+DiRT.exe
+Doom3.exe
+EndWar.exe
+FarCry.exe
+FarCry2.exe
+HAWX.exe
+HAWX_dx10.exe
+Illuminate.exe
+Legendary.exe
+Metamorphabet.exe
+MOHA.exe
+multiwinia.exe
+Oblivion.exe
+OFDR.exe
+Overlord.exe
+Overlord2.exe
+ProjectTorque.exe
+Quake4.exe
+RD3.exe
+SupremeCommander.exe
+UT2004.exe
+
+# --- Razer Chroma ---
+Cat Quest.exe
+Cat Quest II.exe
+DOOMx64.exe
+DOOMx64vk.exe
+DOOMEternalx64vk.exe
+DubWars.exe
+Obduction-Win64-Shipping.exe
+
+# --- Logitech ---
+Terraria.exe
+
+# --- Alienware LightFX ---
+Disco Dodgeball.exe
+RaceTheSun.exe
+
+# --- Corsair iCUE ---
+ChernobylGame.exe
+ChernobylGame-Win64-Shipping.exe

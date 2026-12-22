@@ -6,6 +6,7 @@
 \*---------------------------------------------------------*/
 
 #include "DeviceLedSender.h"
+#include "../../engines/game/Game/AmbxHapticsOutput.h"
 
 #include <atomic>
 #include <chrono>
@@ -65,10 +66,17 @@ void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
         case RGBCONTROLLER_UPDATE_REASON_UPDATEMODE:
             g_leds_changed.store(true, std::memory_order_relaxed);
             break;
+        case RGBCONTROLLER_UPDATE_REASON_SETDEVICESPECIFICCONFIGURATION:
+            /* amBX fan / rumble levels arrive this way up to 25 times a second; they never
+               change the zones, so don't rebuild the layout for them. */
+            if(AmbxHapticsOutput::InOwnWrite())
+            {
+                break;
+            }
+            [[fallthrough]];
         case RGBCONTROLLER_UPDATE_REASON_CONFIGUREZONE:
         case RGBCONTROLLER_UPDATE_REASON_CLEARSEGMENTS:
         case RGBCONTROLLER_UPDATE_REASON_ADDSEGMENT:
-        case RGBCONTROLLER_UPDATE_REASON_SETDEVICESPECIFICCONFIGURATION:
         case RGBCONTROLLER_UPDATE_REASON_SETDEVICESPECIFICZONECONFIGURATION:
         case RGBCONTROLLER_UPDATE_REASON_CONFIGUREDEVICE:
         case RGBCONTROLLER_UPDATE_REASON_DEVICE_CHANGED:

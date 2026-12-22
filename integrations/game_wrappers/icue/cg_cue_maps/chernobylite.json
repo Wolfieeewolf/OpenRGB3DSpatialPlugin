@@ -1,0 +1,151 @@
+{
+  "game": "Chernobylite",
+  "version": 1,
+  "comment": "OpenRGB-authored looks (not Corsair GameSdkEffects). Cue names from ChernobylGame shipping strings.",
+  "cues": {
+    "SDKL_EnvAutumn": {
+      "kind": "state",
+      "palette": [[200, 120, 40], [160, 90, 25]],
+      "animation": "breathe",
+      "duration_ms": 4500,
+      "loop": true,
+      "brightness": 0.85,
+      "zones": "all"
+    },
+    "SDKL_EnvDarkGrey": {
+      "kind": "state",
+      "palette": [[70, 90, 110], [45, 55, 70]],
+      "animation": "breathe",
+      "duration_ms": 5000,
+      "loop": true,
+      "brightness": 0.7,
+      "zones": "all"
+    },
+    "SDKL_EnvDarkBlue": {
+      "kind": "state",
+      "palette": [[30, 50, 150], [15, 25, 90]],
+      "animation": "breathe",
+      "duration_ms": 5500,
+      "loop": true,
+      "brightness": 0.75,
+      "zones": "all"
+    },
+    "SDKL_UnderwaterCyan": {
+      "kind": "state",
+      "palette": [[20, 190, 210], [10, 110, 140]],
+      "animation": "breathe",
+      "duration_ms": 3200,
+      "loop": true,
+      "brightness": 0.9,
+      "zones": "all"
+    },
+    "SDKL_Fog": {
+      "kind": "state",
+      "palette": [[150, 155, 165], [100, 105, 115]],
+      "animation": "breathe",
+      "duration_ms": 6000,
+      "loop": true,
+      "brightness": 0.65,
+      "zones": "all"
+    },
+    "SDKL_Corrosive": {
+      "kind": "state",
+      "palette": [[120, 230, 40], [70, 150, 20]],
+      "animation": "pulse",
+      "duration_ms": 2200,
+      "loop": true,
+      "brightness": 0.95,
+      "zones": "all"
+    },
+    "SDKL_Gas": {
+      "kind": "state",
+      "palette": [[190, 230, 40], [120, 160, 20]],
+      "animation": "pulse",
+      "duration_ms": 1800,
+      "loop": true,
+      "brightness": 0.9,
+      "zones": "all"
+    },
+    "SDKL_Smoke": {
+      "kind": "state",
+      "palette": [[75, 75, 80], [40, 40, 45]],
+      "animation": "breathe",
+      "duration_ms": 4000,
+      "loop": true,
+      "brightness": 0.6,
+      "zones": "all"
+    },
+    "SDKL_Alarm": {
+      "kind": "state",
+      "palette": [[255, 140, 0], [180, 40, 0]],
+      "animation": "strobe",
+      "duration_ms": 700,
+      "loop": true,
+      "brightness": 1.0,
+      "zones": "all"
+    },
+    "SDKL_PulseBarRed": {
+      "kind": "event",
+      "palette": [[255, 28, 28], [80, 0, 0]],
+      "animation": "flash",
+      "duration_ms": 900,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "bar"
+    },
+    "SDKL_PulseBarGreen": {
+      "kind": "event",
+      "palette": [[40, 255, 70], [0, 80, 20]],
+      "animation": "flash",
+      "duration_ms": 900,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "bar"
+    },
+    "SDKL_PulseStarGreen": {
+      "kind": "event",
+      "palette": [[90, 255, 120], [20, 80, 40]],
+      "animation": "sparkle",
+      "duration_ms": 1100,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "center"
+    },
+    "SDKL_AlertEdgesRed": {
+      "kind": "event",
+      "palette": [[255, 35, 35], [60, 0, 0]],
+      "animation": "flash",
+      "duration_ms": 800,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "edges"
+    },
+    "SDKL_AlertEdgesGreen": {
+      "kind": "event",
+      "palette": [[40, 255, 90], [0, 70, 25]],
+      "animation": "flash",
+      "duration_ms": 800,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "edges"
+    },
+    "SDKL_BloodSplatter": {
+      "kind": "event",
+      "palette": [[190, 0, 25], [255, 40, 40], [40, 0, 0]],
+      "animation": "flash",
+      "duration_ms": 1200,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "all"
+    },
+    "SDKL_SplashRed": {
+      "kind": "event",
+      "palette": [[255, 45, 45], [120, 0, 10]],
+      "animation": "sweep",
+      "duration_ms": 700,
+      "loop": false,
+      "brightness": 1.0,
+      "zones": "all"
+    }
+  }
+}

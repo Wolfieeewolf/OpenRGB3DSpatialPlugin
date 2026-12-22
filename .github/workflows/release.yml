@@ -1,10 +1,12 @@
 name: Release
 
-# One plugin binary per OS, plus the two Qt modules OpenRGB does not ship
-# (Network and OpenGLWidgets):
-#   Windows  OpenRGB3DSpatialPlugin.dll        (x64, Qt 6.8.3 MSVC) + 2 DLLs
-#   Linux    libOpenRGB3DSpatialPlugin.so      (amd64, Qt 6.8.3)    + 2 .so.6
-#   macOS    libOpenRGB3DSpatialPlugin.dylib   (universal, Qt 6.8.3) + frameworks zip
+# One zip per OS (packaging/READ ME FIRST - <OS>.txt explains it): the plugin plus the
+# two Qt modules OpenRGB does not ship (Network and OpenGLWidgets):
+#   OpenRGB3DSpatial_<v>_Windows_64.zip          OpenRGB3DSpatialPlugin.dll (x64, Qt 6.8.3 MSVC) + 2 DLLs
+#   OpenRGB3DSpatial_<v>_Linux_AppImage_64.zip   libOpenRGB3DSpatialPlugin.so (amd64, Qt 6.8.3) + 2 .so.6
+#   OpenRGB3DSpatial_<v>_macOS.zip               libOpenRGB3DSpatialPlugin.dylib (universal) + Qt frameworks
+# plus OpenRGB3DSpatial_<v>_Movie_Sync.zip, OpenRGB3DSpatial_<v>_Game_Wrappers_Windows.zip
+# and the Minecraft jar.
 on:
   push:
     tags:
@@ -256,9 +258,24 @@ jobs:
           path: integrations/browser-extension/dist/movie-sync-*.zip
           if-no-files-found: error
 
+  # Game wrapper DLLs (integrations/game_wrappers): users copy them beside their games.
+  build-game-wrappers:
+    name: Game wrapper DLLs
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build shims
+        shell: pwsh
+        run: ./integrations/game_wrappers/build_shims.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: game-wrappers
+          path: integrations/game_wrappers/out/game-wrappers.zip
+          if-no-files-found: error
+
   release:
     name: Publish GitHub release
-    needs: [build-windows, build-linux, macos-universal, build-minecraft, build-extension]
+    needs: [build-windows, build-linux, macos-universal, build-minecraft, build-extension, build-game-wrappers]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
     runs-on: ubuntu-latest
     steps:
@@ -268,6 +285,7 @@ jobs:
           sparse-checkout: |
             LICENSE
             THIRD-PARTY-NOTICES.md
+            packaging
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@v7
@@ -280,50 +298,71 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          mkdir assets
-          cp artifacts/windows/OpenRGB3DSpatialPlugin.dll \
-             artifacts/windows/Qt6Network.dll \
-             artifacts/windows/Qt6OpenGLWidgets.dll \
-             artifacts/linux/libOpenRGB3DSpatialPlugin.so \
-             artifacts/linux/libQt6Network.so.6 \
-             artifacts/linux/libQt6OpenGLWidgets.so.6 \
-             artifacts/macos/libOpenRGB3DSpatialPlugin.dylib \
-             artifacts/qtfw-macos/macOS-Qt-frameworks.zip \
-             artifacts/minecraft/*.jar \
-             artifacts/browser-extension/movie-sync-*.zip \
-             LICENSE THIRD-PARTY-NOTICES.md assets/
-          ls -la assets
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
             TAG="v0.0.0-ci-${GITHUB_SHA::7}"
           fi
+          V="${TAG#v}"
+          mkdir assets pkg
+          # Named like OpenRGB's own downloads: OpenRGB3DSpatial_<version>_<what>.zip, each with a
+          # READ ME FIRST.txt (packaging/). Plugin zips: "1 - ..." Qt parts OpenRGB lacks,
+          # "2 - Install in OpenRGB" the plugin.
+          pack() {  # pack <name> <readme> [step-1 folder]
+            local d="pkg/OpenRGB3DSpatial_${V}_$1"; mkdir -p "$d"
+            cp "packaging/READ ME FIRST - $2.txt" "$d/READ ME FIRST.txt"
+            cp LICENSE THIRD-PARTY-NOTICES.md "$d/"
+            if [[ $# -ge 3 ]]; then mkdir -p "$d/1 - $3" "$d/2 - Install in OpenRGB"; fi
+            echo "$d"
+          }
+          d=$(pack Windows_64 Windows "Copy into your OpenRGB folder")
+          cp artifacts/windows/Qt6Network.dll artifacts/windows/Qt6OpenGLWidgets.dll "$d/1 - Copy into your OpenRGB folder/"
+          cp artifacts/windows/OpenRGB3DSpatialPlugin.dll "$d/2 - Install in OpenRGB/"
+          d=$(pack Linux_AppImage_64 Linux "Copy into your OpenRGB plugins folder")
+          cp artifacts/linux/libQt6Network.so.6 artifacts/linux/libQt6OpenGLWidgets.so.6 "$d/1 - Copy into your OpenRGB plugins folder/"
+          cp artifacts/linux/libOpenRGB3DSpatialPlugin.so "$d/2 - Install in OpenRGB/"
+          d=$(pack macOS macOS "Copy into your OpenRGB plugins folder")
+          unzip -q artifacts/qtfw-macos/macOS-Qt-frameworks.zip -d "$d/1 - Copy into your OpenRGB plugins folder/"
+          cp artifacts/macos/libOpenRGB3DSpatialPlugin.dylib "$d/2 - Install in OpenRGB/"
+          d=$(pack Movie_Sync "Movie Sync")
+          unzip -q artifacts/browser-extension/movie-sync-chromium-*.zip -d "$d/Chrome, Edge, Brave, Opera, Vivaldi"
+          unzip -q artifacts/browser-extension/movie-sync-firefox-*.zip -d "$d/Firefox"
+          for d in pkg/*/; do
+            n="$(basename "$d")"
+            (cd pkg && zip -qry "../assets/$n.zip" "$n")   # -y keeps the macOS framework symlinks
+          done
+          # game-wrappers.zip already has its own READ ME FIRST.txt at the top.
+          cp artifacts/game-wrappers/game-wrappers.zip "assets/OpenRGB3DSpatial_${V}_Game_Wrappers_Windows.zip"
+          cp artifacts/minecraft/*.jar assets/
+          ls -la assets
           NOTES="$(cat <<'EOF'
-          Pre-built plugins for OpenRGB 1.0 (Qt 6.8.3). Download the one for your OS:
+          OpenRGB 3D Spatial for OpenRGB 1.0. Three steps:
 
-          | OS | File |
+          **1. The plugin:** download the zip for your computer, unzip it, and follow `READ ME FIRST.txt` inside (two folders, two steps).
+
+          | Computer | Download |
           | --- | --- |
-          | Windows (x64) | `OpenRGB3DSpatialPlugin.dll` **plus** `Qt6Network.dll` and `Qt6OpenGLWidgets.dll` |
-          | Linux (x86_64, OpenRGB **AppImage**) | `libOpenRGB3DSpatialPlugin.so` **plus** `libQt6Network.so.6` and `libQt6OpenGLWidgets.so.6` |
-          | macOS (Apple Silicon + Intel) | `libOpenRGB3DSpatialPlugin.dylib` **plus** `macOS-Qt-frameworks.zip` |
-          | Minecraft (Fabric) | `openrgb-minecraft-sender-*.jar` → drop in the Minecraft `mods` folder |
-          | Movie Sync for streaming | `movie-sync-chromium-*.zip` (Chrome, Edge, Brave, Opera, Vivaldi) or `movie-sync-firefox-*.zip` (Firefox 128+) |
+          | Windows (64-bit) | `OpenRGB3DSpatial_<version>_Windows_64.zip` |
+          | Linux (OpenRGB AppImage) | `OpenRGB3DSpatial_<version>_Linux_AppImage_64.zip` |
+          | macOS (Apple Silicon and Intel, experimental) | `OpenRGB3DSpatial_<version>_macOS.zip` |
 
-          1. **Windows only:** put `Qt6Network.dll` and `Qt6OpenGLWidgets.dll` in the folder that contains `OpenRGB.exe` (OpenRGB 1.0 does not ship them; without them the plugin will not load).
-          2. **Linux AppImage:** put the two `libQt6*.so.6` files in `~/.config/OpenRGB/plugins/`, next to the plugin. Using your distro's OpenRGB package instead? Do not use these files; build with `scripts/install-linux-user.sh` so the plugin matches your Qt.
-          3. **macOS:** unzip `macOS-Qt-frameworks.zip` into the same folder as the plugin (`~/.config/OpenRGB/plugins/`).
-          4. Install the plugin via OpenRGB → Settings → Plugins → Install Plugin, then restart OpenRGB.
-          5. Get the **current** looks from [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) — the plugin ships with no effects of its own, and older copies run at the wrong speed with this version.
-          6. **Minecraft Room Ambilight / Game effects:** install the Fabric jar from this release into `.minecraft/mods` (see `integrations/minecraft/README.md`). Sources stay in this plugin repo — not the presets pack.
-          7. **Movie Sync with Netflix, Prime Video, Crunchyroll and others:** unzip the browser extension for your browser and load it (see `integrations/browser-extension/README.md`; Firefox needs it signed, or Developer Edition / Nightly).
+          **2. The effects:** the plugin comes with none. Get the current [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) (**Code → Download ZIP**) and copy its folders into the plugin's settings folder (`READ ME FIRST.txt` says where). Older copies don't match this version.
+
+          **3. Extras (only if you want them):**
+
+          | For | Download | How |
+          | --- | --- | --- |
+          | Netflix, Prime Video, Crunchyroll and other streaming services | `OpenRGB3DSpatial_<version>_Movie_Sync.zip` | Browser extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox; `READ ME FIRST.txt` inside |
+          | amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows) | `OpenRGB3DSpatial_<version>_Game_Wrappers_Windows.zip` | One ready folder per game; `READ ME FIRST.txt` inside |
+          | Minecraft (Fabric) | `openrgb-minecraft-sender-*.jar` | Put the `.jar` in your Minecraft `mods` folder ([guide](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/blob/main/integrations/minecraft/README.md)) |
+
+          Linux with OpenRGB from your distribution (not the AppImage): build the plugin with `scripts/install-linux-user.sh` instead. Flatpak OpenRGB can't load plugins.
 
           **Status:** tested on Windows only. Please [report](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues/new/choose) what you see, with your GPU, driver and OpenRGB log.
-          - **Linux:** audio effects need `pactl` and `parec` (pulseaudio-utils; libpulse on Arch). On Wayland, Screen Mirror asks once which monitors to share (needs PipeWire and xdg-desktop-portal). Reactive keyboard/mouse needs your user in the `input` group.
-          - **macOS (experimental, untested):** audio effects do not work (OpenRGB does not ask macOS for audio permission); Reactive keyboard/mouse is not available yet. Screen Mirror needs Screen Recording permission. Everything else should work.
 
           Getting started guide: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started
 
-          Licence: GPL-2.0-or-later (`LICENSE`). Third-party components, including the LGPL Qt libraries above, are listed in `THIRD-PARTY-NOTICES.md`.
+          Licence: GPL-2.0-or-later (`LICENSE`). Third-party components, including the LGPL Qt libraries, are listed in `THIRD-PARTY-NOTICES.md` (also inside each zip).
           EOF
           )"
           if gh release view "$TAG" >/dev/null 2>&1; then

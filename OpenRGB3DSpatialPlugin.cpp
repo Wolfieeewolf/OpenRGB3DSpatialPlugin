@@ -5,6 +5,9 @@
 #include "FolderVolumeEffect.h"
 #include "PlayerEngines.h"
 #include "Game/GameTelemetryBridge.h"
+#include "Game/GameLightingBridge.h"
+#include "Game/AmbxHapticsOutput.h"
+#include "Game/GameWrapperSdk.h"
 #include "MovieSyncListener.h"
 #include "ResourceManagerCallback.h"
 #include "ProfileManager.h"
@@ -89,6 +92,13 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
         }
     }
 
+    if(!game_lighting_bridge)
+    {
+        game_lighting_bridge = std::make_unique<GameLightingBridge>();
+    }
+    game_lighting_bridge->Register(APIPointer);
+    AmbxHapticsOutput::Start(APIPointer);
+
     RegisterFolderVolumeEffects();
     RegisterPlayerEngines();
 
@@ -108,8 +118,15 @@ QMenu* OpenRGB3DSpatialPlugin::GetTrayMenu()
 
 void OpenRGB3DSpatialPlugin::Unload()
 {
+    AmbxHapticsOutput::Stop(); /* fans and rumble off */
     DeviceLedSender::Shutdown();
     GameTelemetryBridge::SetWanted(false); /* drop the game's SDK packets from here on */
+
+    if(game_lighting_bridge)
+    {
+        game_lighting_bridge->Unregister(APIPointer);
+        game_lighting_bridge.reset();
+    }
 
     if(ui)
     {
@@ -162,6 +179,10 @@ unsigned char* OpenRGB3DSpatialPlugin::OnSDKCommand(unsigned int pkt_id, unsigne
     {
         return MovieSync::ScriptListener::HandleSdkRequest(pkt_data, pkt_size);
     }
+    if(unsigned char* gw = GameWrapperSdk::HandleSdkCommand(pkt_id, pkt_data, pkt_size))
+    {
+        return gw;
+    }
     return GameTelemetryBridge::HandleSdkCommand(pkt_id, pkt_data, pkt_size);
 }
 
@@ -188,10 +209,16 @@ void OpenRGB3DSpatialPlugin::ResourceManagerUpdated(unsigned int update_reason)
        || update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED)
     {
         DeviceLedSender::Pause();
+        AmbxHapticsOutput::Pause();
     }
 
     const bool list_settled = update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED
                            || update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE;
+    if(list_settled)
+    {
+        AmbxHapticsOutput::Resume();
+    }
+
     if(!APIPointer || !ui)
     {
         if(list_settled)

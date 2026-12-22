@@ -1,0 +1,890 @@
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
+// Logitech LED / Lightsync proxy → GW01 DeviceGrid (21×6 BGRA bitmap; mouse, mousemat,
+// headset and speaker zones as 1×N rows; G-keys/logo on the Keypad slot).
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#include "LogitechLEDLib.h"
+#include "../../common/gw_udp_emit.h"
+#include "../../common/gw_sdk_client.h"
+#include "../../common/gw_capture_log.h"
+#include "../../common/gw_source_name.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+
+namespace
+{
+
+constexpr int kBitmapW = LOGI_LED_BITMAP_WIDTH;
+constexpr int kBitmapH = LOGI_LED_BITMAP_HEIGHT;
+constexpr int kBitmapKeys = kBitmapW * kBitmapH;
+
+std::mutex g_mu;
+bool g_init = false;
+int g_target = LOGI_DEVICETYPE_ALL;
+std::uint32_t g_kb[kBitmapKeys]{};
+std::uint32_t g_saved_kb[kBitmapKeys]{};
+/* Mouse, mousemat, headset and speakers: each keeps the zones the game paints
+ * (LogiLedSetLightingForTargetZone) and is sent as a 1×N row, one cell per zone. */
+enum Peri { kPeriMouse = 0, kPeriMousepad, kPeriHeadset, kPeriSpeaker, kPeriCount };
+constexpr int kMaxZones = 8;
+struct PeriState
+{
+    std::uint32_t zone[kPeriCount][kMaxZones]{};
+    int used[kPeriCount]{1, 1, 1, 1}; /**< zones seen (highest zone + 1) */
+
+    void Fill(std::uint32_t c)
+    {
+        for(auto& dev : zone)
+            for(std::uint32_t& z : dev)
+                z = c;
+    }
+    void Set(int dev, int z, std::uint32_t c)
+    {
+        if(z < 0 || z >= kMaxZones)
+            return;
+        zone[dev][z] = c;
+        if(z + 1 > used[dev])
+            used[dev] = z + 1;
+    }
+};
+PeriState g_peri;
+PeriState g_saved_peri;
+char g_source[GwSource::kSourceBytes] = "logi:";
+constexpr int kGKeyCount = 9;
+std::uint32_t g_gkey[kGKeyCount]{};
+std::uint32_t g_logo = 0;
+std::uint32_t g_badge = 0;
+
+void InitSourceName()
+{
+    GwSource::FromHostExe(g_source, "logi:");
+}
+
+const char* Source()
+{
+    return g_source;
+}
+
+std::uint32_t PctToColorRef(int rPct, int gPct, int bPct)
+{
+    const auto clampPct = [](int v) {
+        if(v < 0)
+            return 0;
+        if(v > 100)
+            return 100;
+        return v;
+    };
+    const int r = (clampPct(rPct) * 255 + 50) / 100;
+    const int g = (clampPct(gPct) * 255 + 50) / 100;
+    const int b = (clampPct(bPct) * 255 + 50) / 100;
+    return RGB(r, g, b);
+}
+
+void FillKeyboard(std::uint32_t color)
+{
+    for(int i = 0; i < kBitmapKeys; ++i)
+        g_kb[i] = color;
+}
+
+constexpr std::uint64_t kKeepAliveMs = 250;
+std::uint32_t g_last_kb[kBitmapKeys]{};
+PeriState g_last_peri;
+std::uint64_t g_last_emit_ms = 0;
+bool g_emit_valid = false;
+
+void EmitLocked()
+{
+    if(!g_init)
+        return;
+
+    /* Dedup identical frames; keep-alive re-send so the plugin does not idle-out. */
+    const std::uint64_t now = GetTickCount64();
+    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs &&
+       std::memcmp(g_last_kb, g_kb, sizeof(g_last_kb)) == 0 &&
+       std::memcmp(&g_last_peri, &g_peri, sizeof(g_peri)) == 0)
+        return;
+    std::memcpy(g_last_kb, g_kb, sizeof(g_last_kb));
+    g_last_peri = g_peri;
+    g_emit_valid = true;
+    g_last_emit_ms = now;
+
+    GW_CAPTURE(LogGrid("Keyboard", 0, g_kb, kBitmapH, kBitmapW));
+    GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, g_kb, kBitmapH, kBitmapW, Source());
+    static const struct { const char* name; GwUdp::DeviceId id; } kPeriOut[kPeriCount] = {
+        {"Mouse", GwUdp::DeviceId::Mouse},
+        {"Mousepad", GwUdp::DeviceId::Mousepad},
+        {"Headset", GwUdp::DeviceId::Headset},
+        {"Speakers", GwUdp::DeviceId::Speaker},
+    };
+    for(int p = 0; p < kPeriCount; ++p)
+    {
+        GW_CAPTURE(LogGrid(kPeriOut[p].name, 0, g_peri.zone[p], 1, g_peri.used[p]));
+        GwUdp::SetDeviceGridColorRef(kPeriOut[p].id, g_peri.zone[p], 1, g_peri.used[p], Source());
+    }
+
+    /* G-keys / logo / badge ride the Keypad channel (not in the 21×6 bitmap). */
+    std::uint32_t gpad[kGKeyCount + 2]{};
+    for(int i = 0; i < kGKeyCount; ++i)
+        gpad[i] = g_gkey[i];
+    gpad[kGKeyCount] = g_logo;
+    gpad[kGKeyCount + 1] = g_badge;
+    GW_CAPTURE(LogGrid("Keypad", 0, gpad, 1, kGKeyCount + 2));
+    GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keypad, gpad, 1, kGKeyCount + 2, Source());
+
+    GwUdp::FlushDevices(Source());
+}
+
+/* KeyName → 21×6 cell (Aurora BITLOC); -1 if unmapped. */
+int KeyNameToBitmapIndex(int keyName)
+{
+    struct Map
+    {
+        int key;
+        int cell;
+    };
+    static const Map kMap[] = {
+        {LogiLed::ESC, 0},          {LogiLed::F1, 1},           {LogiLed::F2, 2},
+        {LogiLed::F3, 3},           {LogiLed::F4, 4},           {LogiLed::F5, 5},
+        {LogiLed::F6, 6},           {LogiLed::F7, 7},           {LogiLed::F8, 8},
+        {LogiLed::F9, 9},           {LogiLed::F10, 10},         {LogiLed::F11, 11},
+        {LogiLed::F12, 12},         {LogiLed::PRINT_SCREEN, 13}, {LogiLed::SCROLL_LOCK, 14},
+        {LogiLed::PAUSE_BREAK, 15},
+        {LogiLed::TILDE, 21},       {LogiLed::ONE, 22},         {LogiLed::TWO, 23},
+        {LogiLed::THREE, 24},       {LogiLed::FOUR, 25},        {LogiLed::FIVE, 26},
+        {LogiLed::SIX, 27},         {LogiLed::SEVEN, 28},       {LogiLed::EIGHT, 29},
+        {LogiLed::NINE, 30},        {LogiLed::ZERO, 31},        {LogiLed::MINUS, 32},
+        {LogiLed::EQUALS, 33},      {LogiLed::BACKSPACE, 34},   {LogiLed::INSERT, 35},
+        {LogiLed::HOME, 36},        {LogiLed::PAGE_UP, 37},     {LogiLed::NUM_LOCK, 38},
+        {LogiLed::NUM_SLASH, 39},   {LogiLed::NUM_ASTERISK, 40}, {LogiLed::NUM_MINUS, 41},
+        {LogiLed::TAB, 42},         {LogiLed::Q, 43},           {LogiLed::W, 44},
+        {LogiLed::E, 45},           {LogiLed::R, 46},           {LogiLed::T, 47},
+        {LogiLed::Y, 48},           {LogiLed::U, 49},           {LogiLed::I, 50},
+        {LogiLed::O, 51},           {LogiLed::P, 52},           {LogiLed::OPEN_BRACKET, 53},
+        {LogiLed::CLOSE_BRACKET, 54}, {LogiLed::BACKSLASH, 55}, {LogiLed::KEYBOARD_DELETE, 56},
+        {LogiLed::END, 57},         {LogiLed::PAGE_DOWN, 58},   {LogiLed::NUM_SEVEN, 59},
+        {LogiLed::NUM_EIGHT, 60},   {LogiLed::NUM_NINE, 61},    {LogiLed::NUM_PLUS, 62},
+        {LogiLed::CAPS_LOCK, 63},   {LogiLed::A, 64},           {LogiLed::S, 65},
+        {LogiLed::D, 66},           {LogiLed::F, 67},           {LogiLed::G, 68},
+        {LogiLed::H, 69},           {LogiLed::J, 70},           {LogiLed::K, 71},
+        {LogiLed::L, 72},           {LogiLed::SEMICOLON, 73},   {LogiLed::APOSTROPHE, 74},
+        {LogiLed::ISO_TILDE, 75},   {LogiLed::ENTER, 76},       {LogiLed::NUM_FOUR, 80},
+        {LogiLed::NUM_FIVE, 81},    {LogiLed::NUM_SIX, 82},
+        {LogiLed::LEFT_SHIFT, 84},  {LogiLed::ISO_BACKSLASH, 85}, {LogiLed::Z, 86},
+        {LogiLed::X, 87},           {LogiLed::C, 88},           {LogiLed::V, 89},
+        {LogiLed::B, 90},           {LogiLed::N, 91},           {LogiLed::M, 92},
+        {LogiLed::COMMA, 93},       {LogiLed::PERIOD, 94},      {LogiLed::FORWARD_SLASH, 95},
+        {LogiLed::RIGHT_SHIFT, 97}, {LogiLed::ARROW_UP, 99},    {LogiLed::NUM_ONE, 101},
+        {LogiLed::NUM_TWO, 102},    {LogiLed::NUM_THREE, 103},  {LogiLed::NUM_ENTER, 104},
+        {LogiLed::LEFT_CONTROL, 105}, {LogiLed::LEFT_WINDOWS, 106}, {LogiLed::LEFT_ALT, 107},
+        {LogiLed::SPACE, 110},      {LogiLed::RIGHT_ALT, 116},  {LogiLed::RIGHT_WINDOWS, 117},
+        {LogiLed::APPLICATION_SELECT, 118}, {LogiLed::RIGHT_CONTROL, 119},
+        {LogiLed::ARROW_LEFT, 120}, {LogiLed::ARROW_DOWN, 121}, {LogiLed::ARROW_RIGHT, 122},
+        {LogiLed::NUM_ZERO, 123},   {LogiLed::NUM_PERIOD, 124},
+    };
+    for(const Map& m : kMap)
+    {
+        if(m.key == keyName)
+            return m.cell;
+    }
+    return -1;
+}
+int GKeyIndex(int keyName)
+{
+    if(keyName >= LogiLed::G_1 && keyName <= LogiLed::G_9)
+        return keyName - LogiLed::G_1;
+    return -1;
+}
+
+void SetKeyColor(int keyName, std::uint32_t color)
+{
+    if(keyName == static_cast<int>(LogiLed::G_LOGO))
+    {
+        g_logo = color;
+        return;
+    }
+    if(keyName == static_cast<int>(LogiLed::G_BADGE))
+    {
+        g_badge = color;
+        return;
+    }
+    const int gk = GKeyIndex(keyName);
+    if(gk >= 0)
+    {
+        g_gkey[gk] = color;
+        return;
+    }
+    if((g_target & LOGI_DEVICETYPE_PERKEY_RGB) == 0)
+        return;
+    const int idx = KeyNameToBitmapIndex(keyName);
+    if(idx >= 0 && idx < kBitmapKeys)
+        g_kb[idx] = color;
+}
+
+/* G213-style keyboard zones on the 21×6 bitmap (approx columns). */
+void PaintKeyboardZone(int zone, std::uint32_t color)
+{
+    auto paintCols = [&](int c0, int c1) {
+        for(int row = 0; row < kBitmapH; ++row)
+            for(int col = c0; col <= c1 && col < kBitmapW; ++col)
+                g_kb[row * kBitmapW + col] = color;
+    };
+    switch(zone)
+    {
+        case 0:
+            FillKeyboard(color);
+            break;
+        case 1:
+            paintCols(0, 6);
+            break;
+        case 2:
+            paintCols(7, 13);
+            break;
+        case 3:
+            paintCols(14, 20);
+            break;
+        case 4: /* arrows cluster */
+            for(int row = 3; row < kBitmapH; ++row)
+                for(int col = 16; col <= 18 && col < kBitmapW; ++col)
+                    g_kb[row * kBitmapW + col] = color;
+            break;
+        case 5: /* numpad */
+            paintCols(18, 20);
+            break;
+        default:
+            FillKeyboard(color);
+            break;
+    }
+}
+
+/* Flash/pulse worker (G HUB would own these). Period = 2 * interval (SDK ambiguous). */
+constexpr unsigned kFxTickMs = 25;
+
+struct LightFx
+{
+    bool active = false;
+    bool pulse = false;
+    std::uint32_t color = 0;
+    int duration = 0; /* 0 = infinite */
+    int interval = 100;
+    int target = LOGI_DEVICETYPE_ALL;
+    ULONGLONG start = 0;
+};
+
+struct KeyFx
+{
+    bool active = false;
+    bool pulse = false;
+    bool infinite = false;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+    int duration = 0;
+    int interval = 100;
+    ULONGLONG start = 0;
+};
+
+LightFx g_fx;
+KeyFx g_keyfx[kBitmapKeys];
+bool g_fx_thread = false;
+std::uint32_t g_fx_saved_kb[kBitmapKeys]{};
+PeriState g_fx_saved_peri;
+std::uint32_t g_saved_key[kBitmapKeys]{};
+bool g_excluded[kBitmapKeys]{};
+
+std::uint32_t Lerp(std::uint32_t a, std::uint32_t b, float t)
+{
+    const auto mix = [t](int x, int y) { return static_cast<int>(x + (y - x) * t + 0.5f); };
+    return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
+}
+
+/* Honour SetTargetDevice mask (Terraria alternates RGB then PERKEY each frame). */
+void ApplyColorForTarget(std::uint32_t c, int target)
+{
+    if(target & LOGI_DEVICETYPE_PERKEY_RGB)
+        FillKeyboard(c);
+    if(target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME))
+        g_peri.Fill(c);
+}
+
+bool KeyboardTargeted()
+{
+    return (g_target & LOGI_DEVICETYPE_PERKEY_RGB) != 0;
+}
+
+void RestoreFxSavedLocked()
+{
+    std::memcpy(g_kb, g_fx_saved_kb, sizeof(g_kb));
+    g_peri = g_fx_saved_peri;
+}
+
+bool TickEffectsLocked()
+{
+    const ULONGLONG now = GetTickCount64();
+    bool changed = false;
+    bool any = false;
+
+    if(g_fx.active)
+    {
+        const ULONGLONG elapsed = now - g_fx.start;
+        const int period = (g_fx.interval > 0 ? g_fx.interval : 100) * 2;
+        if(g_fx.duration > 0 && elapsed >= static_cast<ULONGLONG>(g_fx.duration))
+        {
+            g_fx.active = false;
+            RestoreFxSavedLocked();
+        }
+        else
+        {
+            const int phase = static_cast<int>(elapsed % static_cast<ULONGLONG>(period));
+            std::uint32_t c = 0;
+            if(g_fx.pulse)
+            {
+                const float t = phase < period / 2 ? phase / (period / 2.0f) : (period - phase) / (period / 2.0f);
+                c = Lerp(0, g_fx.color, t);
+            }
+            else
+            {
+                c = phase < period / 2 ? g_fx.color : 0;
+            }
+            ApplyColorForTarget(c, g_fx.target);
+            any = true;
+        }
+        changed = true;
+    }
+
+    for(int i = 0; i < kBitmapKeys; ++i)
+    {
+        KeyFx& k = g_keyfx[i];
+        if(!k.active)
+            continue;
+        const ULONGLONG elapsed = now - k.start;
+        if(!k.infinite && k.duration > 0 && elapsed >= static_cast<ULONGLONG>(k.duration))
+        {
+            k.active = false;
+            g_kb[i] = k.pulse ? k.to : g_saved_key[i];
+            changed = true;
+            continue;
+        }
+        const int step = k.pulse ? (k.duration > 0 ? k.duration : 1000) : (k.interval > 0 ? k.interval : 100);
+        const int period = step * 2;
+        const int phase = static_cast<int>(elapsed % static_cast<ULONGLONG>(period));
+        if(k.pulse)
+        {
+            const float t = k.infinite
+                                ? (phase < step ? phase / static_cast<float>(step) : (period - phase) / static_cast<float>(step))
+                                : static_cast<float>(elapsed) / static_cast<float>(k.duration);
+            g_kb[i] = Lerp(k.from, k.to, t > 1.0f ? 1.0f : t);
+        }
+        else
+        {
+            g_kb[i] = phase < step ? k.from : 0;
+        }
+        any = true;
+        changed = true;
+    }
+
+    if(changed)
+        EmitLocked();
+    return any;
+}
+
+DWORD WINAPI FxThreadProc(LPVOID)
+{
+    for(;;)
+    {
+        Sleep(kFxTickMs);
+        std::lock_guard<std::mutex> lock(g_mu);
+        if(!g_init || !TickEffectsLocked())
+        {
+            g_fx_thread = false;
+            return 0;
+        }
+    }
+}
+
+void EnsureFxThreadLocked()
+{
+    if(g_fx_thread)
+        return;
+    HANDLE h = CreateThread(nullptr, 0, FxThreadProc, nullptr, 0, nullptr);
+    if(h)
+    {
+        g_fx_thread = true;
+        CloseHandle(h);
+    }
+}
+
+void SnapshotForFxLocked()
+{
+    std::memcpy(g_fx_saved_kb, g_kb, sizeof(g_kb));
+    g_fx_saved_peri = g_peri;
+}
+
+bool StartLightFx(bool pulse, int r, int g, int b, int durationMs, int intervalMs)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init || g_fx.active)
+        return false; // SDK: false if another effect is running
+    SnapshotForFxLocked();
+    g_fx.active = true;
+    g_fx.pulse = pulse;
+    g_fx.color = PctToColorRef(r, g, b);
+    g_fx.duration = durationMs;
+    g_fx.interval = intervalMs;
+    g_fx.start = GetTickCount64();
+    g_fx.target = g_target;
+    GW_LOG(pulse ? "LogiLedPulseLighting" : "LogiLedFlashLighting", "rgb=%d,%d,%d dur=%d interval=%d", r, g, b,
+           durationMs, intervalMs);
+    TickEffectsLocked();
+    EnsureFxThreadLocked();
+    return true;
+}
+
+bool StartKeyFx(int keyName, bool pulse, std::uint32_t from, std::uint32_t to, int durationMs, int intervalMs, bool infinite)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    if(!KeyboardTargeted())
+        return true;
+    const int idx = KeyNameToBitmapIndex(keyName);
+    if(idx < 0 || idx >= kBitmapKeys)
+        return true; // key has no cell on the 21x6 lattice; SDK still reports success
+    KeyFx& k = g_keyfx[idx];
+    if(!k.active)
+        g_saved_key[idx] = g_kb[idx];
+    k.active = true;
+    k.pulse = pulse;
+    k.infinite = infinite || durationMs <= 0;
+    k.from = from;
+    k.to = to;
+    k.duration = durationMs;
+    k.interval = intervalMs;
+    k.start = GetTickCount64();
+    TickEffectsLocked();
+    EnsureFxThreadLocked();
+    return true;
+}
+
+void StopAllEffectsLocked()
+{
+    if(g_fx.active)
+    {
+        g_fx.active = false;
+        RestoreFxSavedLocked();
+    }
+    for(int i = 0; i < kBitmapKeys; ++i)
+    {
+        if(g_keyfx[i].active)
+        {
+            g_keyfx[i].active = false;
+            g_kb[i] = g_saved_key[i];
+        }
+    }
+}
+
+void InitLocked()
+{
+    InitSourceName();
+    g_init = true;
+    g_emit_valid = false;
+    g_target = LOGI_DEVICETYPE_ALL;
+    StopAllEffectsLocked();
+    std::memset(g_excluded, 0, sizeof(g_excluded));
+    FillKeyboard(0);
+    g_peri = PeriState{};
+    GW_CAPTURE(BeginSession());
+}
+
+} // namespace
+
+extern "C" {
+
+bool LogiLedInit()
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    InitLocked();
+    GW_CAPTURE(LogApi("LogiLedInit", Source()));
+    return true;
+}
+
+bool LogiLedInitWithName(const char name[])
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    InitLocked();
+    GW_LOG("LogiLedInitWithName", "name=%s src=%s", name ? name : "(null)", Source());
+    return true;
+}
+
+bool LogiLedGetSdkVersion(int* majorNum, int* minorNum, int* buildNum)
+{
+    if(majorNum)
+        *majorNum = 9;
+    if(minorNum)
+        *minorNum = 87;
+    if(buildNum)
+        *buildNum = 0;
+    return true;
+}
+
+bool LogiLedGetConfigOptionNumber(const wchar_t*, double* defaultValue)
+{
+    (void)defaultValue;
+    return true;
+}
+
+bool LogiLedGetConfigOptionBool(const wchar_t*, bool* defaultValue)
+{
+    (void)defaultValue;
+    return true;
+}
+
+bool LogiLedGetConfigOptionColor(const wchar_t*, int*, int*, int*)
+{
+    return true;
+}
+
+bool LogiLedGetConfigOptionRect(const wchar_t*, int*, int*, int*, int*)
+{
+    return true;
+}
+
+bool LogiLedGetConfigOptionString(const wchar_t*, wchar_t*, int)
+{
+    return true;
+}
+
+bool LogiLedGetConfigOptionKeyInput(const wchar_t*, wchar_t*, int)
+{
+    return true;
+}
+
+bool LogiLedGetConfigOptionSelect(const wchar_t*, wchar_t*, int*, const wchar_t*, int)
+{
+    return true;
+}
+
+bool LogiLedGetConfigOptionRange(const wchar_t*, int*, int, int)
+{
+    return true;
+}
+
+bool LogiLedSetConfigOptionLabel(const wchar_t*, wchar_t*)
+{
+    return true;
+}
+
+bool LogiLedSetTargetDevice(int targetDevice)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_target = targetDevice;
+    GW_LOG("LogiLedSetTargetDevice", "target=0x%X", targetDevice);
+    return g_init;
+}
+
+bool LogiLedSaveCurrentLighting()
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    std::memcpy(g_saved_kb, g_kb, sizeof(g_kb));
+    g_saved_peri = g_peri;
+    GW_CAPTURE(LogApi("LogiLedSaveCurrentLighting", "ok"));
+    return true;
+}
+
+bool LogiLedRestoreLighting()
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    std::memcpy(g_kb, g_saved_kb, sizeof(g_kb));
+    g_peri = g_saved_peri;
+    GW_CAPTURE(LogApi("LogiLedRestoreLighting", "ok"));
+    EmitLocked();
+    return true;
+}
+
+bool LogiLedSetLighting(int redPercentage, int greenPercentage, int bluePercentage)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    const std::uint32_t c = PctToColorRef(redPercentage, greenPercentage, bluePercentage);
+    ApplyColorForTarget(c, g_target);
+    GW_LOG("LogiLedSetLighting", "rgb=%d,%d,%d", redPercentage, greenPercentage, bluePercentage);
+    EmitLocked();
+    return true;
+}
+
+bool LogiLedFlashLighting(int redPercentage,
+                          int greenPercentage,
+                          int bluePercentage,
+                          int milliSecondsDuration,
+                          int milliSecondsInterval)
+{
+    return StartLightFx(false, redPercentage, greenPercentage, bluePercentage, milliSecondsDuration, milliSecondsInterval);
+}
+
+bool LogiLedPulseLighting(int redPercentage,
+                          int greenPercentage,
+                          int bluePercentage,
+                          int milliSecondsDuration,
+                          int milliSecondsInterval)
+{
+    return StartLightFx(true, redPercentage, greenPercentage, bluePercentage, milliSecondsDuration, milliSecondsInterval);
+}
+
+bool LogiLedStopEffects()
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    GW_CAPTURE(LogApi("LogiLedStopEffects", "ok"));
+    StopAllEffectsLocked();
+    EmitLocked();
+    return true;
+}
+
+bool LogiLedSetLightingFromBitmap(unsigned char bitmap[])
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init || !bitmap)
+        return false;
+    if(!KeyboardTargeted())
+        return true; /* RGB/MONO target: ignore per-key bitmap */
+
+    for(int i = 0; i < kBitmapKeys; ++i)
+    {
+        const unsigned char* px = bitmap + i * 4;
+        /* BGRA; alpha 0 = leave key; g_excluded from LogiLedExcludeKeysFromBitmap. */
+        if(px[3] == 0 || g_excluded[i])
+            continue;
+        g_kb[i] = RGB(px[2], px[1], px[0]);
+    }
+    GW_CAPTURE(LogApi("LogiLedSetLightingFromBitmap", "21x6"));
+    EmitLocked();
+    return true;
+}
+
+bool LogiLedSetLightingForKeyWithScanCode(int keyCode,
+                                          int redPercentage,
+                                          int greenPercentage,
+                                          int bluePercentage)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    SetKeyColor(keyCode, PctToColorRef(redPercentage, greenPercentage, bluePercentage));
+    EmitLocked();
+    return true;
+}
+
+bool LogiLedSetLightingForKeyWithHidCode(int keyCode,
+                                         int redPercentage,
+                                         int greenPercentage,
+                                         int bluePercentage)
+{
+    return LogiLedSetLightingForKeyWithScanCode(keyCode, redPercentage, greenPercentage, bluePercentage);
+}
+
+bool LogiLedSetLightingForKeyWithQuartzCode(int keyCode,
+                                            int redPercentage,
+                                            int greenPercentage,
+                                            int bluePercentage)
+{
+    return LogiLedSetLightingForKeyWithScanCode(keyCode, redPercentage, greenPercentage, bluePercentage);
+}
+
+bool LogiLedSetLightingForKeyWithKeyName(LogiLed::KeyName keyName,
+                                         int redPercentage,
+                                         int greenPercentage,
+                                         int bluePercentage)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    SetKeyColor(static_cast<int>(keyName), PctToColorRef(redPercentage, greenPercentage, bluePercentage));
+    EmitLocked();
+    return true;
+}
+
+bool LogiLedSaveLightingForKey(LogiLed::KeyName keyName)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    const int idx = KeyNameToBitmapIndex(static_cast<int>(keyName));
+    if(idx >= 0)
+        g_saved_key[idx] = g_kb[idx];
+    return true;
+}
+
+bool LogiLedRestoreLightingForKey(LogiLed::KeyName keyName)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    const int idx = KeyNameToBitmapIndex(static_cast<int>(keyName));
+    if(idx >= 0)
+    {
+        g_kb[idx] = g_saved_key[idx];
+        EmitLocked();
+    }
+    return true;
+}
+
+bool LogiLedExcludeKeysFromBitmap(LogiLed::KeyName* keyList, int listCount)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    std::memset(g_excluded, 0, sizeof(g_excluded));
+    if(keyList)
+    {
+        for(int i = 0; i < listCount; ++i)
+        {
+            const int idx = KeyNameToBitmapIndex(static_cast<int>(keyList[i]));
+            if(idx >= 0)
+                g_excluded[idx] = true;
+        }
+    }
+    return true;
+}
+
+bool LogiLedFlashSingleKey(LogiLed::KeyName keyName,
+                           int redPercentage,
+                           int greenPercentage,
+                           int bluePercentage,
+                           int msDuration,
+                           int msInterval)
+{
+    return StartKeyFx(static_cast<int>(keyName),
+                      false,
+                      PctToColorRef(redPercentage, greenPercentage, bluePercentage),
+                      0,
+                      msDuration,
+                      msInterval,
+                      msDuration <= 0);
+}
+
+bool LogiLedPulseSingleKey(LogiLed::KeyName keyName,
+                           int startRedPercentage,
+                           int startGreenPercentage,
+                           int startBluePercentage,
+                           int finishRedPercentage,
+                           int finishGreenPercentage,
+                           int finishBluePercentage,
+                           int msDuration,
+                           bool isInfinite)
+{
+    return StartKeyFx(static_cast<int>(keyName),
+                      true,
+                      PctToColorRef(startRedPercentage, startGreenPercentage, startBluePercentage),
+                      PctToColorRef(finishRedPercentage, finishGreenPercentage, finishBluePercentage),
+                      msDuration,
+                      100,
+                      isInfinite);
+}
+
+bool LogiLedStopEffectsOnKey(LogiLed::KeyName keyName)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    const int idx = KeyNameToBitmapIndex(static_cast<int>(keyName));
+    if(idx >= 0 && g_keyfx[idx].active)
+    {
+        g_keyfx[idx].active = false;
+        g_kb[idx] = g_saved_key[idx];
+        EmitLocked();
+    }
+    return true;
+}
+
+bool LogiLedSetLightingForTargetZone(LogiLed::DeviceType deviceType,
+                                     int zone,
+                                     int redPercentage,
+                                     int greenPercentage,
+                                     int bluePercentage)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    if(!g_init)
+        return false;
+    const std::uint32_t c = PctToColorRef(redPercentage, greenPercentage, bluePercentage);
+    GW_LOG("LogiLedSetLightingForTargetZone", "dev=%d zone=%d rgb=%d,%d,%d", static_cast<int>(deviceType), zone,
+           redPercentage, greenPercentage, bluePercentage);
+
+    switch(deviceType)
+    {
+    case LogiLed::Keyboard:
+        if((g_target & LOGI_DEVICETYPE_PERKEY_RGB) == 0)
+            break;
+        PaintKeyboardZone(zone, c);
+        break;
+    case LogiLed::Mouse:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
+        g_peri.Set(kPeriMouse, zone, c);
+        break;
+    case LogiLed::Mousemat:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
+        g_peri.Set(kPeriMousepad, zone, c);
+        break;
+    case LogiLed::Headset:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
+        g_peri.Set(kPeriHeadset, zone, c);
+        break;
+    case LogiLed::Speaker:
+        if((g_target & (LOGI_DEVICETYPE_RGB | LOGI_DEVICETYPE_MONOCHROME)) == 0)
+            break;
+        g_peri.Set(kPeriSpeaker, zone, c);
+        break;
+    default:
+        break;
+    }
+    EmitLocked();
+    return true;
+}
+
+void LogiLedShutdown()
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    GW_CAPTURE(LogApi("LogiLedShutdown", "ok"));
+    StopAllEffectsLocked();
+    GwUdp::PushEndSession(Source());
+    GW_CAPTURE(EndSession());
+    g_init = false;
+    g_emit_valid = false;
+}
+
+} // extern "C"
+
+#ifdef _WIN32
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
+{
+    /* Loader lock: no sockets/files/locks/joins. Session lives in Init/Shutdown. */
+    if(reason == DLL_PROCESS_ATTACH)
+    {
+        DisableThreadLibraryCalls(module);
+        HMODULE pinned = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                           reinterpret_cast<LPCWSTR>(&DllMain),
+                           &pinned);
+#ifdef GW_DEV_LOG
+        if(GetEnvironmentVariableA("OPENRGB_GW_CAPTURE", nullptr, 0) == 0)
+            SetEnvironmentVariableA("OPENRGB_GW_CAPTURE", "sampled");
+#endif
+    }
+    return TRUE;
+}
+#endif

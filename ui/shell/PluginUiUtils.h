@@ -79,6 +79,42 @@ inline void PluginUiConfigureEmbeddedScrollArea(QScrollArea* scroll)
     }
 }
 
+/** A stack is as tall as its tallest page; this makes it as tall as the page showing.
+ *  Each page's contents move into an inner widget that is hidden with its page: Qt still
+ *  measures the wrapped text of hidden pages, but not of hidden widgets inside them. */
+inline void PluginUiFitStackToPage(QStackedWidget* stack)
+{
+    if(!stack)
+    {
+        return;
+    }
+    const auto fit = [stack]()
+    {
+        for(int i = 0; i < stack->count(); ++i)
+        {
+            if(QLayoutItem* inner = stack->widget(i)->layout() ? stack->widget(i)->layout()->itemAt(0) : nullptr)
+            {
+                inner->widget()->setVisible(i == stack->currentIndex());
+            }
+        }
+    };
+    for(int i = 0; i < stack->count(); ++i)
+    {
+        QWidget* page = stack->widget(i);
+        if(!page->layout())
+        {
+            continue;
+        }
+        QWidget* inner = new QWidget();
+        inner->setLayout(page->layout());
+        QVBoxLayout* outer = new QVBoxLayout(page);
+        outer->setContentsMargins(0, 0, 0, 0);
+        outer->addWidget(inner);
+    }
+    QObject::connect(stack, &QStackedWidget::currentChanged, stack, fit);
+    fit();
+}
+
 /** Lists nested inside an outer scroll.
  *  max_h <= 0 → no height cap (list may Expand and fill leftover column space). */
 inline void PluginUiConfigureListInOuterScroll(QListWidget* list, int min_h = 120, int max_h = 280)
@@ -124,11 +160,6 @@ inline QColor PluginUiBlendColors(const QColor& base, const QColor& overlay, flo
         static_cast<int>(overlay.red() * overlay_weight + base.red() * keep),
         static_cast<int>(overlay.green() * overlay_weight + base.green() * keep),
         static_cast<int>(overlay.blue() * overlay_weight + base.blue() * keep));
-}
-
-inline QString PluginUiColorCss(const QColor& c)
-{
-    return c.name(QColor::HexRgb);
 }
 
 /** Visual Map–like controller card: raised panel fill, subtle border, raised toolbuttons. */
@@ -278,76 +309,6 @@ inline void PluginUiApplyBoldLabel(QWidget* w)
     QFont f = w->font();
     f.setBold(true);
     w->setFont(f);
-}
-
-/** Collapsible section header: Setup-tab charcoal (Button/Window), not Mid/light checked chrome. */
-inline void PluginUiApplyCollapsibleSectionHeader(QToolButton* btn)
-{
-    if(!btn)
-    {
-        return;
-    }
-
-    btn->setAutoRaise(false);
-    btn->setAutoFillBackground(false);
-    btn->setCursor(Qt::PointingHandCursor);
-
-    const QWidget* palette_source = btn->window() ? btn->window() : btn;
-    const QPalette pal            = palette_source->palette();
-    const QColor window           = pal.color(QPalette::Window);
-    const QColor base             = pal.color(QPalette::Base);
-    QColor bg                     = pal.color(QPalette::Button);
-
-    // Prefer the same dark surface family as the selected Setup tab (Button / Window).
-    if(!bg.isValid() || bg.lightness() > 140)
-    {
-        bg = window.isValid() ? window : base;
-    }
-    if(bg.lightness() > 140)
-    {
-        bg = PluginUiBlendColors(base, QColor(0, 0, 0), 0.45f);
-    }
-
-    QColor fg = pal.color(QPalette::ButtonText);
-    if(!fg.isValid() || fg == bg)
-    {
-        fg = pal.color(QPalette::WindowText);
-    }
-    if(fg.lightness() < 80 && bg.lightness() < 120)
-    {
-        fg = PluginUiBlendColors(fg, QColor(255, 255, 255), 0.85f);
-    }
-
-    QColor border = pal.color(QPalette::Dark);
-    if(!border.isValid() || border == bg)
-    {
-        border = PluginUiBlendColors(bg, QColor(255, 255, 255), 0.12f);
-    }
-    const QColor hover = PluginUiBlendColors(bg, QColor(255, 255, 255), 0.08f);
-
-    btn->setStyleSheet(QStringLiteral(
-                           "QToolButton {"
-                           "  background-color: %1;"
-                           "  color: %2;"
-                           "  border: 1px solid %3;"
-                           "  border-radius: 3px;"
-                           "  padding: 5px 8px;"
-                           "  text-align: left;"
-                           "}"
-                           "QToolButton:hover {"
-                           "  background-color: %4;"
-                           "  color: %2;"
-                           "}"
-                           "QToolButton:checked,"
-                           "QToolButton:pressed {"
-                           "  background-color: %1;"
-                           "  color: %2;"
-                           "  border: 1px solid %3;"
-                           "}")
-                           .arg(PluginUiColorCss(bg),
-                                PluginUiColorCss(fg),
-                                PluginUiColorCss(border),
-                                PluginUiColorCss(hover)));
 }
 
 inline void PluginUiApplyPrimaryButton(QPushButton* btn)

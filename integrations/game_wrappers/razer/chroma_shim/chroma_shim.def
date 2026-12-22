@@ -1,0 +1,21 @@
+; LIBRARY name comes from CMake OUTPUT_NAME (RzChromaSDK64 / RzChromaSDK)
+
+EXPORTS
+    Init
+    InitSDK
+    UnInit
+    CreateEffect
+    CreateKeyboardEffect
+    CreateMouseEffect
+    CreateHeadsetEffect
+    CreateMousepadEffect
+    CreateKeypadEffect
+    CreateChromaLinkEffect
+    DeleteEffect
+    SetEffect
+    RegisterEventNotification
+    UnregisterEventNotification
+    QueryDevice
+    IsActive
+    IsConnected
+    SetEventName
