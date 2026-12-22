@@ -20,11 +20,13 @@ import sys
 import tempfile
 import time
 
-PORT = 6799
+PORT = 6742   # the port games use
 PLUGIN = "OpenRGB 3D Spatial LED Control"
 PROFILE = "Start test"
-GAME = "ambx_play.exe"
+GAME = "DOOMx64vk.exe"   # any game with Razer lighting
 KEY_ROWS, KEY_COLS = 6, 22
+
+CLEAN_EXITS = (0, -signal.SIGTERM, 128 + signal.SIGTERM)
 
 PKT_COUNT, PKT_DATA, PKT_VERSION, PKT_NAME = 0, 1, 40, 50
 PKT_PLUGIN_LIST, PKT_PLUGIN = 200, 201
@@ -210,10 +212,13 @@ class Test:
         except (OSError, struct.error):
             return False
 
+    def command(self, config):
+        return self.args.openrgb + ["--config", config, "--gui", "--server", "--server-port", str(PORT),
+                                    "--noautoconnect", "--loglevel", "6"]
+
     def run(self):
         write_config(self.config, self.args.plugin)
-        command = self.args.openrgb + ["--config", self.config, "--gui", "--server", "--server-port", str(PORT),
-                                       "--noautoconnect", "--loglevel", "6"]
+        command = self.command(self.config)
         output = open(os.path.join(self.args.out, "openrgb-output.txt"), "wb")
         self.proc = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
 
@@ -269,7 +274,23 @@ class Test:
             code = self.proc.wait(30)
         except subprocess.TimeoutExpired:
             code = None
-        self.check(code in (0, -signal.SIGTERM, 128 + signal.SIGTERM), "OpenRGB closes cleanly (exit %s)" % code)
+        if not self.check(code in CLEAN_EXITS, "OpenRGB closes cleanly (exit %s)" % code):
+            self.quit_without_plugin()
+
+    def quit_without_plugin(self):
+        """Says whether OpenRGB on its own closes any better."""
+        config = os.path.join(self.config, "no-plugin")
+        write_config(config, [])
+        with open(os.path.join(self.args.out, "openrgb-without-plugin.txt"), "wb") as output:
+            proc = subprocess.Popen(self.command(config), stdout=output, stderr=subprocess.STDOUT,
+                                    start_new_session=True)
+            time.sleep(15)
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                print("      without the plugin: exit %s" % proc.wait(30))
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                print("      without the plugin: does not close")
 
     def finish(self):
         if self.proc and self.proc.poll() is None:

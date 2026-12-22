@@ -45,7 +45,7 @@ jobs:
             image: fedora:44
             setup: >-
               dnf install -y gcc-c++ make git cmake qt6-qtbase-devel qt6-qttools-devel mesa-libGLU-devel
-              pipewire-devel python3 xorg-x11-server-Xvfb ImageMagick xdotool openbox dejavu-sans-fonts
+              pipewire-devel zlib-devel python3 xorg-x11-server-Xvfb ImageMagick xdotool openbox dejavu-sans-fonts
               $HIDAPI_RELEASE/hidapi-hotplug-0.15.0-3.fc43.x86_64.rpm
               $OPENRGB_RELEASE/openrgb_1.1_x86_64_f44_8e16de2.rpm
           - name: Debian 13
@@ -57,7 +57,7 @@ jobs:
               $HIDAPI_RELEASE/libhidapi-hotplug-hidraw0_0.15.0-1_trixie_amd64.deb
               $HIDAPI_RELEASE/libhidapi-hotplug-libusb0_0.15.0-1_trixie_amd64.deb &&
               apt-get install -y build-essential git cmake qt6-base-dev qt6-tools-dev libgl-dev
-              libglu1-mesa-dev libpipewire-0.3-dev python3 xvfb xauth imagemagick xdotool
+              libglu1-mesa-dev libpipewire-0.3-dev zlib1g-dev python3 xvfb xauth imagemagick xdotool
               openbox fonts-dejavu-core /tmp/*.deb
     steps:
       - name: Install the build tools and OpenRGB
@@ -76,6 +76,14 @@ jobs:
         run: >-
           xvfb-run -a -s "-screen 0 1600x1000x24" bash scripts/ci/start_test_x11.sh
           --plugin built/libOpenRGB3DSpatialPlugin.so -- openrgb
+
+      - name: TEMP crash on close
+        if: always() && matrix.name == 'Arch'
+        env:
+          TAB: xdotool search --onlyvisible --name "^OpenRGB" windowactivate --sync windowmove 0 0; xdotool mousemove 60 45 click 1 sleep 1 key ctrl+shift+Tab
+        run: |
+          pacman -S --noconfirm gdb procps-ng
+          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & python3 scripts/ci/tmp_gdb.py' 2>&1 | tee start-test/gdb.txt
 
       - uses: actions/upload-artifact@v6
         if: always()
