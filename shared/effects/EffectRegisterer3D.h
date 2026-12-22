@@ -16,7 +16,7 @@
        {                                                                                   \
            EffectListManager3D::get()->RegisterEffect(                                     \
                _classname, _ui_name, _category, "", "", _constructor,                      \
-               SpatialEffectSettingsLayout::FullWithTransport);                            \
+               SpatialEffectSettingsLayout::Full);                            \
         }                                                                                  \
     } _registerer;
 
@@ -39,7 +39,7 @@
        {                                                                                      \
            EffectListManager3D::get()->RegisterEffect(                                        \
                _classname, _ui_name, "Game", _game_id, _game_label, _constructor,             \
-               SpatialEffectSettingsLayout::FullWithTransport);                               \
+               SpatialEffectSettingsLayout::Full);                               \
         }                                                                                     \
     } _registerer;
 

@@ -11,7 +11,6 @@
 #include <QRectF>
 #include <QString>
 
-class QAbstractButton;
 class QLabel;
 class QPainter;
 class QStyleOptionViewItem;
@@ -28,7 +27,6 @@ enum class Icon
     Undo,
     Redo,
     Play,
-    Pause,
     Stop,
     ToStart,
     Snap,
@@ -36,14 +34,10 @@ enum class Icon
     ZoomIn,
     ZoomOut,
     ZoomFit,
-    Save,
     Marker,
-    Tap,
-    Loop,
     Add,
     Remove,
     Grip,
-    Menu,
     /* 3D view tools */
     Move,
     Rotate,
@@ -71,7 +65,6 @@ constexpr int kTileRadius = 8;
 constexpr int kCardPadding = 10;
 constexpr int kSectionHeaderHeight = 28;
 constexpr int kLayerRowHeight = 32;
-constexpr int kCardColumnWidth = 300;
 
 enum class Status
 {

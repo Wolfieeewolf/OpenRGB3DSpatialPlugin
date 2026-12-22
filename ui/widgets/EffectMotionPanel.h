@@ -7,7 +7,6 @@
 
 class EffectSliderRow;
 class QComboBox;
-class QCheckBox;
 class QLabel;
 class QSlider;
 
@@ -23,8 +22,6 @@ public:
                       unsigned int frequency,
                       unsigned int detail,
                       unsigned int size,
-                      unsigned int scale,
-                      bool scale_inverted,
                       unsigned int fps,
                       QWidget* parent = nullptr);
     ~EffectMotionPanel() override;
@@ -39,9 +36,6 @@ public:
     QLabel* detailLabel() const;
     QSlider* sizeSlider() const;
     QLabel* sizeLabel() const;
-    QSlider* scaleSlider() const;
-    QLabel* scaleLabel() const;
-    QCheckBox* scaleInvertCheck() const;
     QSlider* fpsSlider() const;
     QLabel* fpsLabel() const;
     QComboBox* pathAxisCombo() const;
@@ -60,7 +54,6 @@ private:
     EffectSliderRow* frequency_row_ = nullptr;
     EffectSliderRow* detail_row_ = nullptr;
     EffectSliderRow* size_row_ = nullptr;
-    EffectSliderRow* scale_row_ = nullptr;
     EffectSliderRow* fps_row_ = nullptr;
     EffectSliderRow* thickness_row_ = nullptr;
     EffectSliderRow* edge_fade_row_ = nullptr;

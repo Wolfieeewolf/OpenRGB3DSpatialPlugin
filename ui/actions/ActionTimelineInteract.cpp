@@ -1678,7 +1678,6 @@ bool ActionTimelineWidget::dropAt(const QPoint& pos, const QMimeData* mime)
         lane_hint_ = laneAtY(row, pos.y());
         const int ms = xToTime(pos.x());
         selected_row_ = row;
-        emit rowSelected(row);
         emit effectAddRequested(row, ms, effect_id);
         return true;
     }
@@ -1715,7 +1714,6 @@ bool ActionTimelineWidget::dropAt(const QPoint& pos, const QMimeData* mime)
         lane_hint_ = laneAtY(drop_row, pos.y());
         const int ms = xToTime(pos.x());
         selected_row_ = drop_row;
-        emit rowSelected(drop_row);
         if(has_color)
         {
             emit colorDropped(drop_row, ms, color);
@@ -1967,7 +1965,6 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
                 selected_track_ = track;
                 selected_clip_ = clip;
             }
-            emit rowSelected(hit_row);
             emit clipSelected(selected_track_, selected_clip_);
             showClipContextMenu(hit_row, track, clip, event->globalPosition().toPoint());
         }
@@ -1978,7 +1975,6 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
         else if(y >= header_height_ && row >= 0 && row < visible_rows_.size())
         {
             selected_row_ = row;
-            emit rowSelected(row);
             const int ms = (x >= gutter_width_) ? xToTime(x) : playhead_ms_;
             if(x >= gutter_width_)
             {
@@ -2051,7 +2047,6 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
     {
         const Row& r = visible_rows_[row];
         selected_row_ = row;
-        emit rowSelected(row);
         if(eyeRect(row).contains(x, y))
         {
             openDeviceView(row);
@@ -2089,7 +2084,6 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
     if(hitTestClip(x, y, &hit_row, &track, &clip, &hit))
     {
         selected_row_ = hit_row;
-        emit rowSelected(hit_row);
 
         const bool ctrl = (event->modifiers() & Qt::ControlModifier) != 0;
         if(ctrl && hit == ClipHit::Body)
@@ -2169,7 +2163,6 @@ void ActionTimelineWidget::mousePressEvent(QMouseEvent* event)
 
     // Empty timeline click: start a marquee selection box.
     selected_row_ = row;
-    emit rowSelected(row);
     if(!(event->modifiers() & Qt::ControlModifier))
     {
         clearClipSelection();

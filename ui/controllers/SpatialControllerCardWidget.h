@@ -11,9 +11,6 @@ class QResizeEvent;
 class QShowEvent;
 class QComboBox;
 class QDoubleSpinBox;
-class QFrame;
-class PluginClickableLabel;
-class QToolButton;
 
 namespace Ui {
 class SpatialControllerCardWidget;

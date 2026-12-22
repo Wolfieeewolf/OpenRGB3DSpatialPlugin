@@ -136,8 +136,6 @@ signals:
     void curvePresetApplied(int track_index, int clip_index, const QString& preset_id);
     void colorDropped(int row_index, int ms, unsigned int rgb);
     void gradientDropped(int row_index, int ms, const QString& preset_id);
-    void rowSelected(int row_index);
-    void contentHeightChanged(int height);
     /** Controllers under a scene zone were reordered (new Zone3D controller index list). */
     void sceneZoneControllersReordered(const QString& scene_zone_name, const QVector<int>& controller_indices);
     /** Preview the whole pack starting at local time (0 = beginning). */

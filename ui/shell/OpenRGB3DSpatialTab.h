@@ -35,11 +35,11 @@
 #include "filesystem.h"
 
 class PluginCard;
+class PluginChipButton;
 class EffectPlacementSection;
 class QTabBar;
 class QHideEvent;
 class QShowEvent;
-class QStackedWidget;
 struct LampArrayLayout;
 
 namespace Action
@@ -267,7 +267,6 @@ private slots:
     void gridSnapToggled(bool enabled);
     void rotateSnapToggled(bool enabled);
     void roomGuideLabelsToggled(bool enabled);
-    void effectChanged(int index);
     void effectOriginChanged(int index);
     void effectBoundsChanged(int index);
     void effectVolumeShapeChanged(int index);
@@ -288,15 +287,12 @@ private slots:
     void stopAllEffectsClicked();
     void UpdateStartStopAllButtons();
     void removeEffectFromStackClicked();
-    void effectStackItemDoubleClicked(QListWidgetItem* item);
     void effectStackToggleClicked(int row);
     void effectStackBlendClicked(int row, const QPoint& global_pos);
     void effectStackContextMenu(const QPoint& pos);
     void effectStackRowsMoved(int from, int to);
     void effectStackSelectionChanged(int index);
     void viewportEffectVolumeChanged(int stack_index);
-    void stackEffectTypeChanged(int index);
-    void stackEffectZoneChanged(int index);
 
     void saveStackPresetClicked();
     void loadStackPresetClicked();
@@ -326,8 +322,6 @@ private slots:
 private:
     friend class SpatialControllerCardList;
     friend class SpatialControllerCardWidget;
-    static const int kEffectRoleClassName = Qt::UserRole;
-    static const int kEffectRoleInstanceId = Qt::UserRole + 1;
 
     void bindUiPanels();
     void RunDeferredStartupTasks();
@@ -413,7 +407,6 @@ private:
     QString ZoneTargetLabel(int value) const;
     void RefreshHiddenControllerStates();
     int ResolveZoneTargetSelection(const QComboBox* combo) const;
-    void UpdateEffectCombo();
     bool IsItemInScene(RGBControllerInterface* controller, int granularity, int item_idx) const;
     int GetUnassignedZoneCount(RGBControllerInterface* controller) const;
     int GetUnassignedLEDCount(RGBControllerInterface* controller) const;
@@ -435,13 +428,20 @@ private:
     void ClearCustomEffectUI();
     void RegenerateLEDPositions(ControllerTransform* transform);
 
-    void UpdateEffectStackRowSelectorVisibility();
 
     void UpdateEffectStackList();
     QString BlendModeName(BlendMode mode) const;
     QString BlendModeHelp(BlendMode mode) const;
     /** Header of the selected layer's card: icon, name, source, blend and status chip. */
     void RefreshLayerCard();
+    /** The card's Start / Stop: Start also turns the layer on if it is off. */
+    void LayerPlayClicked();
+    /** False when the layer whose settings are open is turned off. */
+    bool OpenLayerIsOn() const;
+    /** The selected layer's box in the 3D view: shown while the layer is on and has one. */
+    void SyncLayerBoxInView();
+    /** Before a refresh, when a layer was turned off or removed. */
+    void ClearLayersInView();
     /** Rebuilds the card's tabs from the tiles the effect shows (PluginCardSection::tab()),
         plus Placement, and shows the chosen tab's tiles. */
     void RefreshLayerTabs();
@@ -453,7 +453,6 @@ private:
     void PlacementFillRoom();
     void PlacementFitToZone();
     void PlacementPlaceBox();
-    void UpdateStackEffectZoneCombo();
     void LoadStackEffectControls(EffectInstance3D* instance);
     void DisplayEffectInstanceDetails(EffectInstance3D* instance);
     bool PrepareStackForPlayback();
@@ -527,8 +526,6 @@ private:
     QPushButton* stopAllEffectsButton() const;
     QGroupBox*   effectConfigGroup() const;
     EffectGlobalSettingsPanel* effectGlobalSettingsPanel() const;
-    QLabel*      effectStackRowLabel() const;
-    QComboBox*   effectCombo() const;
     QLabel*      effectZoneLabel() const;
     QComboBox*   effectZoneCombo() const;
     QLabel*      originLabel() const;
@@ -537,8 +534,6 @@ private:
     QComboBox*   effectBoundsCombo() const;
     QLabel*      effectVolumeShapeLabel() const;
     QComboBox*   effectVolumeShapeCombo() const;
-    QComboBox*   stackEffectTypeCombo() const;
-    QComboBox*   stackEffectZoneCombo() const;
 
     QCheckBox*   gridSnapCheckbox() const;
     QCheckBox*   rotateSnapCheckbox() const;
@@ -617,8 +612,6 @@ private:
     SpatialAvailableControllerBacking available_controllers_;
     SpatialSceneControllerBacking     scene_controllers_;
 
-    QPushButton*                start_effect_button = nullptr;
-    QPushButton*                stop_effect_button = nullptr;
     SpatialEffect3D*            current_effect_ui = nullptr;
     class EffectRoomOutputPanel* stack_room_output_panel_ = nullptr;
     QTimer*                     effect_timer = nullptr;
@@ -672,6 +665,7 @@ private:
 
     int                         last_stack_selection_index = -1;
     PluginCard*                 layer_card_ = nullptr;
+    PluginChipButton*           layer_play_ = nullptr;
     EffectPlacementSection*     placement_ = nullptr;
     QPointer<QWidget>           layer_quick_controls_;
     QTabBar*                    layer_tabs_ = nullptr;

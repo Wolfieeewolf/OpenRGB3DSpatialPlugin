@@ -674,7 +674,7 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
         overlay_slots.push_back(slot);
     }
     /* Match RenderEffectStack: solo UI effect (no stack rows) still previews. */
-    if(overlay_slots.empty() && current_effect_ui)
+    if(overlay_slots.empty() && current_effect_ui && OpenLayerIsOn())
     {
         RenderEffectSlot slot{};
         slot.effect = current_effect_ui;
@@ -875,7 +875,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         active_effects.push_back(slot);
     }
 
-    if(active_effects.empty() && current_effect_ui && effect_running)
+    if(active_effects.empty() && current_effect_ui && effect_running && OpenLayerIsOn())
     {
         RenderEffectSlot slot;
         slot.effect = current_effect_ui;

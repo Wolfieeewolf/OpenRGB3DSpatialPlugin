@@ -21,7 +21,7 @@ struct EffectRegistration3D
     std::string game_id;
     std::string game_label;
     std::function<SpatialEffect3D*()> constructor;
-    SpatialEffectSettingsLayout settings_layout = SpatialEffectSettingsLayout::FullWithTransport;
+    SpatialEffectSettingsLayout settings_layout = SpatialEffectSettingsLayout::Full;
 };
 
 class EffectListManager3D
@@ -36,7 +36,7 @@ public:
                         const std::string& game_label,
                         std::function<SpatialEffect3D*()> constructor,
                         SpatialEffectSettingsLayout settings_layout =
-                            SpatialEffectSettingsLayout::FullWithTransport);
+                            SpatialEffectSettingsLayout::Full);
 
     SpatialEffect3D* CreateEffect(const std::string& class_name);
 

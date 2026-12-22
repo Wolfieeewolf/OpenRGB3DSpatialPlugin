@@ -210,7 +210,6 @@ void ActionTimelineWidget::rebuildVisibleRows()
     }
     layoutRows();
     updateGeometrySize();
-    emit contentHeightChanged(contentHeight());
     requestContentRepaint();
 }
 
@@ -776,7 +775,6 @@ void ActionTimelineWidget::layoutRows()
     if(y != old_total)
     {
         updateGeometrySize();
-        emit contentHeightChanged(contentHeight());
     }
 }
 

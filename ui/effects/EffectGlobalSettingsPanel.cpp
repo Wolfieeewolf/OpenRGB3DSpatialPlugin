@@ -2,7 +2,6 @@
 
 #include "EffectGlobalSettingsPanel.h"
 #include "OpenRGB3DSpatialTab.h"
-#include "EffectListManager3D.h"
 #include "SpatialEffect3D.h"
 #include "ui_EffectGlobalSettingsPanel.h"
 
@@ -35,7 +34,6 @@ EffectGlobalSettingsPanel::~EffectGlobalSettingsPanel()
 void EffectGlobalSettingsPanel::alignSettingsLabelColumn()
 {
     QLabel* labels[] = {
-        ui->effectRowLabel,
         ui->zoneLabel,
         ui->originLabel,
         ui->boundsLabel,
@@ -88,8 +86,6 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         return;
     }
 
-    ui->effectCombo->setToolTip(
-        tr("Select an effect layer from the stack to edit its controls."));
     ui->zoneCombo->setToolTip(
         tr("Target selection for the selected layer. "
            "Target zone bounds (below) needs a real zone or a meaningful selection so the local grid can be built."));
@@ -105,9 +101,6 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         tr("Global: sample using the normal room (or world) grid. "
            "Target zone: sample positions mapped across the zone (or target) bounding box so motion and detail read on "
            "that volume (zone box co-moves with those controllers)."));
-
-    connect(ui->effectCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
-            &OpenRGB3DSpatialTab::effectChanged);
 
     tab->PopulateZoneTargetCombo(ui->zoneCombo, -1);
     connect(ui->zoneCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
@@ -145,27 +138,8 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->volumeShapeCombo->addItem(tr("Tetrahedron"), QVariant((int)SpatialEffect3D::VOLUME_SHAPE_TETRA));
     connect(ui->volumeShapeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
             &OpenRGB3DSpatialTab::effectVolumeShapeChanged);
-
-    ui->stackEffectTypeCombo->clear();
-    ui->stackEffectTypeCombo->addItem(tr("None"), QString());
-    const std::vector<EffectRegistration3D> effect_list = EffectListManager3D::get()->GetAllEffects();
-    for(const EffectRegistration3D& reg : effect_list)
-    {
-        ui->stackEffectTypeCombo->addItem(QString::fromStdString(reg.ui_name),
-                                          QString::fromStdString(reg.class_name));
-    }
-    connect(ui->stackEffectTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
-            &OpenRGB3DSpatialTab::stackEffectTypeChanged);
-
-    connect(ui->stackEffectZoneCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
-            &OpenRGB3DSpatialTab::stackEffectZoneChanged);
-
-    tab->UpdateEffectCombo();
-    tab->UpdateStackEffectZoneCombo();
 }
 
-QLabel* EffectGlobalSettingsPanel::effectRowLabel() const { return ui->effectRowLabel; }
-QComboBox* EffectGlobalSettingsPanel::effectCombo() const { return ui->effectCombo; }
 QLabel* EffectGlobalSettingsPanel::zoneLabel() const { return ui->zoneLabel; }
 QComboBox* EffectGlobalSettingsPanel::zoneCombo() const { return ui->zoneCombo; }
 QLabel* EffectGlobalSettingsPanel::originLabelWidget() const { return ui->originLabel; }
@@ -174,7 +148,5 @@ QLabel* EffectGlobalSettingsPanel::boundsLabel() const { return ui->boundsLabel;
 QComboBox* EffectGlobalSettingsPanel::boundsCombo() const { return ui->boundsCombo; }
 QLabel* EffectGlobalSettingsPanel::volumeShapeLabel() const { return ui->volumeShapeLabel; }
 QComboBox* EffectGlobalSettingsPanel::volumeShapeCombo() const { return ui->volumeShapeCombo; }
-QComboBox* EffectGlobalSettingsPanel::stackEffectTypeCombo() const { return ui->stackEffectTypeCombo; }
-QComboBox* EffectGlobalSettingsPanel::stackEffectZoneCombo() const { return ui->stackEffectZoneCombo; }
 QLabel* EffectGlobalSettingsPanel::roomOutputSectionLabel() const { return ui->roomOutputSectionLabel; }
 QWidget* EffectGlobalSettingsPanel::roomOutputHost() const { return ui->roomOutputHost; }

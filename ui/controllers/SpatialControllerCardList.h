@@ -32,7 +32,6 @@ public:
     void setSelectedAvailableKey(const SpatialControllerEntryKey& key);
 
 signals:
-    void availableSelectionChanged(const SpatialControllerEntryKey& key);
     void sceneSelectionChanged(int scene_list_row);
 
 private:

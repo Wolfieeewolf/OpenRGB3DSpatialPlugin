@@ -17,6 +17,11 @@ constexpr std::uint32_t ChDurability = 1u << 3;
 constexpr std::uint32_t ChDamage = 1u << 4;
 constexpr std::uint32_t ChRoomAmbilight = 1u << 7;
 
+inline bool HasChannel(std::uint32_t mask, std::uint32_t bit)
+{
+    return (mask & bit) != 0u;
+}
+
 struct Settings
 {
     float damage_flash_decay_s = 0.35f;

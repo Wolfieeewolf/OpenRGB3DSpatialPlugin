@@ -91,7 +91,8 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
                     tab->effectStackSelectionChanged(row);
                 }
             });
-    connect(list_, &QListWidget::itemDoubleClicked, tab, &OpenRGB3DSpatialTab::effectStackItemDoubleClicked);
+    connect(list_, &QListWidget::itemDoubleClicked, tab,
+            [this, tab](QListWidgetItem* item) { tab->effectStackToggleClicked(list_->row(item)); });
     connect(rows, &EffectLayerDelegate::toggleClicked, tab, &OpenRGB3DSpatialTab::effectStackToggleClicked);
     connect(rows, &EffectLayerDelegate::blendClicked, tab, &OpenRGB3DSpatialTab::effectStackBlendClicked);
     connect(list_, &QWidget::customContextMenuRequested, tab, &OpenRGB3DSpatialTab::effectStackContextMenu);
@@ -126,7 +127,6 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(remove_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::removeEffectFromStackClicked);
     connect(presets_menu_, &QMenu::aboutToShow, this, &EffectStackPanel::rebuildPresetsMenu);
 
-    tab->UpdateStackEffectZoneCombo();
 }
 
 void EffectStackPanel::layersChanged()

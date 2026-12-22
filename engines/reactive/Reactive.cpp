@@ -745,7 +745,6 @@ EffectInfo3D Reactive::GetEffectInfo() const
     info.show_brightness_control = true;
     info.show_frequency_control = true;
     info.show_size_control = true;
-    info.show_scale_control = true;
     info.show_color_controls = true;
     info.supports_height_bands = true;
     info.supports_strip_colormap = true;

@@ -52,14 +52,15 @@ rest of the plugin gets the same look through shared helpers:
 | Inline editor | `ui/widgets/PluginInlineEditor.h` | A tile that shows one edit form under a list instead of a pop-up. Opening another form cancels the open one. |
 | Controller card | `ui/controllers/SpatialControllerCardWidget` (frame from `PluginUiApplyControllerCardChrome`) | One device in the Setup lists: rounded card painted from the palette (accent edge when selected, no style sheet), bold name, a muted line under it ("Custom controller", "2 zones · 40 LEDs free"), and flat icon buttons: + add, − remove, pencil edit. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
+| Chip button | `ui/widgets/PluginChipButton` | A button in the same pill shape, for beside a status chip (Start / Stop on the effect's card). |
 | Library row | `EffectLibraryRowDelegate` in `ui/effects/EffectLibraryPanel` | One line per effect: category icon, name and a + that adds it. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One row per stack layer: drag handle, ON / OFF button, the effect's name with its zone under it, and a button showing the blend mode. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
 
 ## Sizes
 
-Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `kLayerRowHeight`,
-`kCardColumnWidth`) so every tab is equally compact.
+Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `kLayerRowHeight`)
+so every tab is equally compact.
 
 | | Size |
 |---|---|

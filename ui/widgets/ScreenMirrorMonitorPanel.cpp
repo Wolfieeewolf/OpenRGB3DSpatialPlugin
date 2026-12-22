@@ -123,7 +123,6 @@ ScreenMirrorMonitorPanel::ScreenMirrorMonitorPanel(QWidget* parent)
     AlignFormCaptions(ui->reachForm);
     AlignFormCaptions(ui->brightnessForm);
     AlignFormCaptions(ui->blackBarsForm);
-    AlignFormCaptions(ui->blendForm);
     AlignFormCaptions(ui->previewForm);
 }
 
@@ -437,9 +436,6 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->whiteRolloffRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->vibranceRow, extras_form);
     MoveFormRowTo(qobject_cast<QFormLayout*>(ui->brightnessGroup->layout()), ui->ledTrimHost, extras_form);
-    /* Smoothing joins the display's brightness: one "Picture" section instead of two one-row boxes. */
-    MoveFormRowTo(ui->blendForm, ui->smoothingRow, ui->brightnessForm);
-    ui->blendGroup->hide();
     ui->brightnessCaption->setText(QStringLiteral("Display brightness:"));
 
     /* Every box becomes a folding card section, in the order people reach for them. */

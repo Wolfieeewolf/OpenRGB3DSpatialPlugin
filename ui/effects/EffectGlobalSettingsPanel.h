@@ -24,8 +24,6 @@ public:
 
     void bindTab(OpenRGB3DSpatialTab* tab);
 
-    QLabel*   effectRowLabel() const;
-    QComboBox* effectCombo() const;
     QLabel*   zoneLabel() const;
     QComboBox* zoneCombo() const;
     QLabel*   originLabelWidget() const;
@@ -34,8 +32,6 @@ public:
     QComboBox* boundsCombo() const;
     QLabel*   volumeShapeLabel() const;
     QComboBox* volumeShapeCombo() const;
-    QComboBox* stackEffectTypeCombo() const;
-    QComboBox* stackEffectZoneCombo() const;
     QLabel*    roomOutputSectionLabel() const;
     QWidget*   roomOutputHost() const;
 

@@ -227,7 +227,6 @@ void OpenRGB3DSpatialTab::UpdateZonesList()
     }
 
     UpdateEffectZoneCombo();
-    UpdateStackEffectZoneCombo();
 
     if(selected_row >= 0 && selected_row < list->count())
     {

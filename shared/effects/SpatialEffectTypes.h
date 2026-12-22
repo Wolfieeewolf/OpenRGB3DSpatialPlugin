@@ -29,9 +29,8 @@ enum SpatialEffectType
 /** How the effect settings panel is assembled in the stack UI. */
 enum class SpatialEffectSettingsLayout : uint8_t
 {
-    FullWithTransport = 0,
-    CommonNoTransport = 1,
-    CustomOnly = 2,
+    Full = 0,
+    CustomOnly = 1,
 };
 
 enum ReferencePointType
@@ -49,19 +48,6 @@ enum ReferencePointType
     REF_POINT_CUSTOM        = 10
 };
 
-class VirtualReferencePoint3D;
-
-struct UserPosition3D
-{
-    float x;
-    float y;
-    float z;
-    bool visible;
-
-    UserPosition3D() : x(0.0f), y(0.0f), z(0.0f), visible(true) {}
-    UserPosition3D(float x_, float y_, float z_) : x(x_), y(y_), z(z_), visible(true) {}
-};
-
 enum ReferenceMode
 {
     REF_MODE_ROOM_CENTER    = 0,
@@ -70,15 +56,6 @@ enum ReferenceMode
     REF_MODE_TARGET_ZONE_CENTER = 3,
     REF_MODE_WORLD_ORIGIN   = 4,
     REF_MODE_LED_CENTROID   = 5
-};
-
-enum EffectAxis
-{
-    AXIS_X      = 0,
-    AXIS_Y      = 1,
-    AXIS_Z      = 2,
-    AXIS_RADIAL = 3,
-    AXIS_CUSTOM = 4
 };
 
 enum class SpatialMappingMode : int
@@ -97,17 +74,6 @@ enum SurfaceMask
     SURF_WALL_ZM = 16,
     SURF_WALL_ZP = 32,
     SURF_ALL     = 63
-};
-
-struct MultiPointConfig
-{
-    std::vector<int>    reference_point_ids;
-    int                 primary_point_id;
-    int                 secondary_point_id;
-    bool                use_all_points;
-    float               point_influence;
-
-    MultiPointConfig() : primary_point_id(-1), secondary_point_id(-1), use_all_points(false), point_influence(1.0f) {}
 };
 
 #endif
