@@ -57,6 +57,10 @@
   reports about itself.
 
 ### Interface
+- **Effect Library and Effect Layers** are two cards on the left again. Press + on an effect to add
+  it. Each layer shows ON / OFF, its zone and its blend mode in words, and the blend menu says what
+  each mode does. New layers start with Add, so they no longer hide the ones above them.
+- Moving a layer no longer changes its zone. Alt+Up / Alt+Down moves it, Space turns it on or off.
 - No style sheets anywhere: every panel follows OpenRGB's light or dark theme.
 - The meter bars on the Minecraft and Game wrapper cards are one shared bar.
 

@@ -16,6 +16,7 @@
 #include <QScreen>
 #include <QStyle>
 #include <QStyleOptionToolButton>
+#include <QStyleOptionViewItem>
 #include <QToolButton>
 #include <QWidget>
 
@@ -204,21 +205,6 @@ static void DrawIcon(QPainter& p, Icon icon, const QColor& color)
             path.closeSubpath();
             p.drawPath(path);
             p.drawLine(QPointF(13.5, 7), QPointF(17, 10.5));
-            break;
-        }
-        case Icon::Eye:
-        case Icon::EyeOff:
-        {
-            QPainterPath path;
-            path.moveTo(2.5, 12);
-            path.cubicTo(6, 6, 18, 6, 21.5, 12);
-            path.cubicTo(18, 18, 6, 18, 2.5, 12);
-            p.drawPath(path);
-            p.drawEllipse(QPointF(12, 12), 3.0, 3.0);
-            if(icon == Icon::EyeOff)
-            {
-                p.drawLine(QPointF(4, 4), QPointF(20, 20));
-            }
             break;
         }
         case Icon::Grip:
@@ -737,6 +723,30 @@ void PaintCardFrame(QPainter& painter, const QRectF& rect, const QColor& base, b
     }
     painter.setPen(QPen(edge, width, ghost ? Qt::DashLine : Qt::SolidLine));
     painter.drawRoundedRect(r, radius, radius);
+    painter.restore();
+}
+
+void PaintListRow(QPainter& painter, const QStyleOptionViewItem& option)
+{
+    const QPalette& pal = option.palette;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    if(option.state & QStyle::State_Selected)
+    {
+        painter.fillRect(option.rect, WithAlpha(Accent(pal), IsDark(pal) ? 90 : 60));
+    }
+    else if(option.state & QStyle::State_MouseOver)
+    {
+        painter.fillRect(option.rect, WithAlpha(pal.color(QPalette::WindowText), 16));
+    }
+    painter.setPen(Line(pal, 28, 28));
+    painter.drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
+    if(option.state & QStyle::State_HasFocus)
+    {
+        painter.setPen(QPen(Accent(pal), 1.0, Qt::DotLine));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(option.rect.adjusted(0, 0, -1, -2));
+    }
     painter.restore();
 }
 

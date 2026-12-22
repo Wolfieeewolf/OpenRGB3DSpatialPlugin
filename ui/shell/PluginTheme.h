@@ -14,6 +14,7 @@
 class QAbstractButton;
 class QLabel;
 class QPainter;
+class QStyleOptionViewItem;
 class QToolButton;
 class QWidget;
 
@@ -41,8 +42,6 @@ enum class Icon
     Loop,
     Add,
     Remove,
-    Eye,
-    EyeOff,
     Grip,
     Menu,
     /* 3D view tools */
@@ -55,7 +54,7 @@ enum class Icon
     Home,
     Keyboard,
     Edit,
-    /* Effect types (layer rows, library tiles) */
+    /* Effect types (library rows, the layer card) */
     Volume,
     Audio,
     Shader,
@@ -72,7 +71,6 @@ constexpr int kTileRadius = 8;
 constexpr int kCardPadding = 10;
 constexpr int kSectionHeaderHeight = 28;
 constexpr int kLayerRowHeight = 32;
-constexpr int kLayerColumnWidth = 240;
 constexpr int kCardColumnWidth = 300;
 
 enum class Status
@@ -123,6 +121,10 @@ void ApplyFlatToolBar(QWidget* bar);
 /** Rounded card outline: dark edge normally, accent edge when selected, dashed for ghosts. */
 void PaintCardFrame(QPainter& painter, const QRectF& rect, const QColor& base, bool selected,
                     bool ghost, const QPalette& palette, qreal radius = 5.0);
+
+/** Background of a one-line list row (library, layers): accent tint when selected, a light wash
+    under the mouse, a hairline under it, and a dotted outline for keyboard focus. */
+void PaintListRow(QPainter& painter, const QStyleOptionViewItem& option);
 
 /** Thin vertical guide line, used for snap feedback and markers. */
 void PaintGuideLine(QPainter& painter, qreal x, qreal top, qreal bottom, const QColor& color);

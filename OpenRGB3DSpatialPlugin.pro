@@ -274,7 +274,6 @@ HEADERS += \
     ui/actions/ActionUserGradients.h \
     ui/actions/TriggersPanel.h \
     ui/effects/EffectLayerDelegate.h \
-    ui/effects/EffectLibraryPicker.h \
     ui/effects/EffectPlacementSection.h \
     ui/effects/EffectStackPanel.h \
     ui/shell/ZonesPanel.h \
@@ -517,7 +516,6 @@ SOURCES += \
     ui/actions/ActionUserCurves.cpp \
     ui/actions/ActionToolBar.cpp \
     ui/effects/EffectLayerDelegate.cpp \
-    ui/effects/EffectLibraryPicker.cpp \
     ui/effects/EffectPlacementSection.cpp \
     ui/effects/EffectStackPanel.cpp \
     ui/shell/ZonesPanel.cpp \
@@ -753,10 +751,8 @@ FORMS += \
     ui/forms/ObjectCreatorTabPanel.ui \
     ui/forms/ControllerListPanel.ui \
     ui/forms/MediaTextureAmbienceBlock.ui \
-    ui/forms/EffectLibraryPanel.ui \
     ui/forms/ActionsPanel.ui \
     ui/forms/TriggersPanel.ui \
-    ui/forms/EffectStackPanel.ui \
     ui/forms/ZonesPanel.ui \
     ui/forms/EffectGlobalSettingsPanel.ui \
     ui/forms/AudioInputPanel.ui \

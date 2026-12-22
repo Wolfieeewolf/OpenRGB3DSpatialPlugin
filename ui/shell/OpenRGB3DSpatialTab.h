@@ -34,7 +34,6 @@
 #include <nlohmann/json.hpp>
 #include "filesystem.h"
 
-class EffectLibraryPicker;
 class PluginCard;
 class EffectPlacementSection;
 class QTabBar;
@@ -279,11 +278,10 @@ private slots:
     void effectLibraryCategoryChanged(int index);
     void effectLibraryGameChanged(int index);
     void effectLibrarySearchChanged(const QString& text);
-    void effectLibraryAddClicked();
-    void effectLibraryItemDoubleClicked(QListWidgetItem* item);
-    void effectLibrarySelectionChanged(int row);
-    void effectLibraryUnlockVolumeOnAddToggled(bool checked);
-    void SyncEffectLibraryUnlockVolumePreference();
+    void effectLibraryAddItem(QListWidgetItem* item);
+    /** New layers start as a box in the room instead of filling it. */
+    bool effectLibraryAddsBox() const;
+    void setEffectLibraryAddsBox(bool checked);
     void stackLayerVolumeToolsUnlockedToggled(int stack_index, bool unlocked);
 
     void startAllEffectsClicked();
@@ -291,11 +289,10 @@ private slots:
     void UpdateStartStopAllButtons();
     void removeEffectFromStackClicked();
     void effectStackItemDoubleClicked(QListWidgetItem* item);
-    void effectStackEyeClicked(int row);
+    void effectStackToggleClicked(int row);
     void effectStackBlendClicked(int row, const QPoint& global_pos);
     void effectStackContextMenu(const QPoint& pos);
     void effectStackRowsMoved(int from, int to);
-    void showEffectLibraryPicker(QWidget* anchor);
     void effectStackSelectionChanged(int index);
     void viewportEffectVolumeChanged(int stack_index);
     void stackEffectTypeChanged(int index);
@@ -442,7 +439,7 @@ private:
 
     void UpdateEffectStackList();
     QString BlendModeName(BlendMode mode) const;
-    QString BlendModeToolTip(BlendMode mode) const;
+    QString BlendModeHelp(BlendMode mode) const;
     /** Header of the selected layer's card: icon, name, source, blend and status chip. */
     void RefreshLayerCard();
     /** Rebuilds the card's tabs from the tiles the effect shows (PluginCardSection::tab()),
@@ -524,8 +521,6 @@ private:
     QComboBox*   effectLibraryGameCombo() const;
     QLineEdit*   effectLibrarySearch() const;
     QListWidget* effectLibraryList() const;
-    QCheckBox*   effectLibraryUnlockVolumeOnAddCheck() const;
-    QPushButton* effectLibraryAddButton() const;
     QListWidget* effectStackList() const;
     QListWidget* stackPresetsList() const;
     QPushButton* startAllEffectsButton() const;
@@ -676,7 +671,6 @@ private:
     bool     origin_explicit_ = false;
 
     int                         last_stack_selection_index = -1;
-    EffectLibraryPicker*        library_picker_ = nullptr;
     PluginCard*                 layer_card_ = nullptr;
     EffectPlacementSection*     placement_ = nullptr;
     QPointer<QWidget>           layer_quick_controls_;

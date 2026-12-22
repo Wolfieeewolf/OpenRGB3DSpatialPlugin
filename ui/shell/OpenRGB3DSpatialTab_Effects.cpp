@@ -227,18 +227,17 @@ QString OpenRGB3DSpatialTab::BlendModeName(BlendMode mode) const
     return QString();
 }
 
-QString OpenRGB3DSpatialTab::BlendModeToolTip(BlendMode mode) const
+QString OpenRGB3DSpatialTab::BlendModeHelp(BlendMode mode) const
 {
     switch(mode)
     {
-        case BlendMode::NO_BLEND: return tr("Uses only this layer's color at this step (ignores the composite below it). "
-                                            "Earlier layers have no effect after a No Blend layer; order matters.");
-        case BlendMode::REPLACE:  return tr("Replaces the composite below with this layer's colors (this layer wins).");
-        case BlendMode::ADD:      return tr("Adds colors together (brightens)");
-        case BlendMode::MULTIPLY: return tr("Multiplies colors (darkens)");
-        case BlendMode::SCREEN:   return tr("Screen blend (brightens without overexposure)");
-        case BlendMode::MAX:      return tr("Takes the brightest channel from previous effects");
-        case BlendMode::MIN:      return tr("Takes the darkest channel from previous effects");
+        case BlendMode::NO_BLEND: return tr("covers the layers above it");
+        case BlendMode::REPLACE:  return tr("same as No Blend");
+        case BlendMode::ADD:      return tr("adds its light to the layers above it");
+        case BlendMode::MULTIPLY: return tr("tints and darkens the layers above it");
+        case BlendMode::SCREEN:   return tr("adds its light softly, without going too bright");
+        case BlendMode::MAX:      return tr("the brighter of the two shows");
+        case BlendMode::MIN:      return tr("the darker of the two shows");
     }
     return QString();
 }
@@ -423,7 +422,7 @@ void OpenRGB3DSpatialTab::RefreshLayerCard()
     layer_card_->show();
 }
 
-void OpenRGB3DSpatialTab::effectStackEyeClicked(int row)
+void OpenRGB3DSpatialTab::effectStackToggleClicked(int row)
 {
     if(!effectStackList() || row < 0 || row >= (int)effect_stack.size())
     {
@@ -447,14 +446,12 @@ void OpenRGB3DSpatialTab::effectStackBlendClicked(int row, const QPoint& global_
         return;
     }
     QMenu menu(effectStackList());
-    menu.setToolTipsVisible(true);
     const BlendMode current = effect_stack[(size_t)row]->blend_mode;
     for(BlendMode mode : {BlendMode::NO_BLEND, BlendMode::REPLACE, BlendMode::ADD, BlendMode::MULTIPLY,
                           BlendMode::SCREEN, BlendMode::MAX, BlendMode::MIN})
     {
-        QAction* act = menu.addAction(BlendModeName(mode));
+        QAction* act = menu.addAction(tr("%1 – %2").arg(BlendModeName(mode), BlendModeHelp(mode)));
         act->setData((int)mode);
-        act->setToolTip(BlendModeToolTip(mode));
         act->setCheckable(true);
         act->setChecked(mode == current);
     }
@@ -517,12 +514,17 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
         }
     }
     menu.addSeparator();
+    QAction* move_up = menu.addAction(tr("Move up"));
+    move_up->setEnabled(row > 0);
+    QAction* move_down = menu.addAction(tr("Move down"));
+    move_down->setEnabled(row + 1 < (int)effect_stack.size());
+    menu.addSeparator();
     QAction* remove = menu.addAction(tr("Remove layer"));
     const QPoint global_pos = list->viewport()->mapToGlobal(pos);
     QAction* chosen = menu.exec(global_pos);
     if(chosen == toggle)
     {
-        effectStackEyeClicked(row);
+        effectStackToggleClicked(row);
     }
     else if(chosen == blend)
     {
@@ -534,6 +536,10 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
         UpdateEffectStackList();
         QSignalBlocker blocker(list);
         list->setCurrentRow(row);
+    }
+    else if(chosen == move_up || chosen == move_down)
+    {
+        effectStackRowsMoved(row, chosen == move_up ? row - 1 : row + 1);
     }
     else if(chosen == remove)
     {
@@ -562,16 +568,6 @@ void OpenRGB3DSpatialTab::effectStackRowsMoved(int from, int to)
     std::unique_ptr<EffectInstance3D> moved = std::move(effect_stack[(size_t)from]);
     effect_stack.erase(effect_stack.begin() + from);
     effect_stack.insert(effect_stack.begin() + to, std::move(moved));
-
-    /* Dropped inside another zone's card (that zone above and below it): the layer joins that zone. */
-    if(to > 0 && to + 1 < (int)effect_stack.size())
-    {
-        const int above = effect_stack[(size_t)to - 1]->zone_index;
-        if(above == effect_stack[(size_t)to + 1]->zone_index && above != effect_stack[(size_t)to]->zone_index)
-        {
-            effect_stack[(size_t)to]->zone_index = above;
-        }
-    }
 
     /* Rebuild after the view has finished its own move. */
     QTimer::singleShot(0, this, [this, to]()
@@ -989,29 +985,18 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     for(unsigned int i = 0; i < effect_stack.size(); i++)
     {
         EffectInstance3D* instance = effect_stack[i].get();
-        /* The zone is the card heading, so the row shows just the effect. */
         const QString display_name = QString::fromStdString(instance->GetEffectTypeName());
-        const bool group_first = i == 0 || effect_stack[i - 1]->zone_index != instance->zone_index;
-        const bool group_last = i + 1 == effect_stack.size() || effect_stack[i + 1]->zone_index != instance->zone_index;
         const QString blend_name = BlendModeName(instance->blend_mode);
-        const QString category = QString::fromStdString(
-            EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name).category);
 
         QListWidgetItem* item = new QListWidgetItem(display_name);
         item->setData(EffectLayerDelegate::RoleEnabled, instance->enabled);
         item->setData(EffectLayerDelegate::RoleBlend, blend_name);
-        item->setData(EffectLayerDelegate::RoleCategory, category);
-        item->setData(EffectLayerDelegate::RoleRunning, effect_running);
-        item->setData(EffectLayerDelegate::RoleGroup, ZoneTargetLabel(instance->zone_index));
-        item->setData(EffectLayerDelegate::RoleGroupFirst, group_first);
-        item->setData(EffectLayerDelegate::RoleGroupLast, group_last);
-        item->setToolTip(tr("%1\n%2 · blend: %3 · %4\n"
-                            "Drag to reorder, or into another zone's card to move it there. "
-                            "Click the eye to turn it on or off; right-click for more.")
-                             .arg(display_name + QStringLiteral(" · ") + ZoneTargetLabel(instance->zone_index),
-                                  instance->enabled ? tr("On") : tr("Off"),
-                                  blend_name,
-                                  instance->volume_tools_unlocked ? tr("placed in the room") : tr("fills the room")));
+        item->setData(EffectLayerDelegate::RoleZone, ZoneTargetLabel(instance->zone_index));
+        item->setToolTip(tr("%1 · %2\n%3: %4\n"
+                            "Drag, or Alt+Up / Alt+Down, to reorder. Space turns it on or off. "
+                            "Right-click for more.")
+                             .arg(display_name, ZoneTargetLabel(instance->zone_index), blend_name,
+                                  BlendModeHelp(instance->blend_mode)));
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
         effectStackList()->addItem(item);
     }
@@ -1022,6 +1007,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     }
 
     effectStackList()->blockSignals(restore_signals);
+    ui->effectStackPanel->layersChanged();
 
     UpdateEffectCombo();
     RefreshLayerCard();
@@ -1835,10 +1821,6 @@ void OpenRGB3DSpatialTab::UpdateStartStopAllButtons()
     if(stopAllEffectsButton())
     {
         stopAllEffectsButton()->setEnabled(effect_running);
-    }
-    if(ui && ui->effectStackPanel)
-    {
-        ui->effectStackPanel->setRunning(effect_running);
     }
 }
 

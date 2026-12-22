@@ -52,17 +52,18 @@ rest of the plugin gets the same look through shared helpers:
 | Inline editor | `ui/widgets/PluginInlineEditor.h` | A tile that shows one edit form under a list instead of a pop-up. Opening another form cancels the open one. |
 | Controller card | `ui/controllers/SpatialControllerCardWidget` (frame from `PluginUiApplyControllerCardChrome`) | One device in the Setup lists: rounded card painted from the palette (accent edge when selected, no style sheet), bold name, a muted line under it ("Custom controller", "2 zones · 40 LEDs free"), and flat icon buttons: + add, − remove, pencil edit. |
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
-| Layer row | `ui/effects/EffectLayerDelegate` | One line per stack layer: drag handle, icon, name, status dot, blend badge, eye toggle. Status text goes in the tooltip. Layers in a row that target the same zone share a small card headed with the zone's name ("All controllers", the zone, or the controller). |
+| Library row | `EffectLibraryRowDelegate` in `ui/effects/EffectLibraryPanel` | One line per effect: category icon, name and a + that adds it. |
+| Layer row | `ui/effects/EffectLayerDelegate` | One row per stack layer: drag handle, ON / OFF button, the effect's name with its zone under it, and a button showing the blend mode. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
 
 ## Sizes
 
 Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `kLayerRowHeight`,
-`kLayerColumnWidth`, `kCardColumnWidth`) so every tab is equally compact.
+`kCardColumnWidth`) so every tab is equally compact.
 
 | | Size |
 |---|---|
-| Layer column | about 240 px (drag wider if you like) |
+| Left column | about 320 px (drag wider if you like) |
 | Card column | about 300 px |
 | Layer row | 32 px |
 | Tile header | 28 px |
@@ -78,12 +79,15 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
 
 ## Effects tab layout
 
-- **Left: the layer stack.** Play, stop, the stack's name and a Presets menu sit on top. Below are
-  the layer rows, then "Add layer" (+) and "Remove layer" (−, same as Delete). "Add layer" opens the effect library as a searchable picker (category
-  filter, game filter, tiles). Drag rows to reorder; right-click a row for on/off, blend, gizmo lock
-  and remove. Layers are grouped in zone cards in stack order (the stack order still decides which
-  layer wins where zones overlap); a zone used again further down gets its own card there. Drop a
-  layer inside another zone's card to move it to that zone, or use Zone in its right-click menu.
+- **Left, top: the Effect Library card.** Search, category and (for games) game filter, then the
+  effects. The row's +, a double-click, Enter or the right-click menu adds the effect as a new layer.
+  New layers start with the Add blend. The right-click menu also has "New layers light a box in the
+  room".
+- **Left, bottom: the Effect Layers card.** A Presets menu in the header, the layer rows, then
+  **Start all**, **Stop all** and **Remove**. A layer goes over the ones above it. Drag, Alt+Up /
+  Alt+Down or the right-click menu reorders; moving a layer never changes its zone. ON / OFF, a
+  double-click or Space switches a layer; Delete removes it. Right-click for blend, zone, box or
+  whole room, move and remove.
 - **Middle: the 3D grid.**
 - **Right: the selected layer's card.** The header shows the effect (plus the zone when it isn't all
   of them), where it comes from (category or game) and a status chip, then the quick sliders
@@ -91,7 +95,7 @@ Fixed in `PluginTheme` (`kCardRadius`, `kCardPadding`, `kSectionHeaderHeight`, `
   are no folding sections. Every effect gets **Look** (its own settings and Motion), **Colour**
   (Colours, Output) and **Room** (Surfaces, Height bands) when it uses them, then **Placement**.
   Engines add their own tabs: Screen Mirror **Screen**, Minecraft **Game**, Movie Sync **Looks** and
-  **Setup**. The blend is set from the layer row's badge. An engine can report its own state for the chip
+  **Setup**. The blend is set from the layer row's blend button. An engine can report its own state for the chip
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
 - **Zone and Anchor** sit under the quick sliders, always in view: which LEDs the layer uses and

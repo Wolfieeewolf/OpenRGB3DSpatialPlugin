@@ -26,7 +26,7 @@ public:
     void setSubtitle(const QString& subtitle);
     /** Empty text hides the chip. */
     void setStatus(const QString& text, PluginTheme::Status status);
-    /** A widget at the right end of the header (e.g. an eye toggle). The card takes ownership. */
+    /** A widget at the right end of the header (e.g. a menu button). The card takes ownership. */
     void setHeaderWidget(QWidget* widget);
 
     /** Quick controls and sections go here, in order. */

@@ -31,7 +31,6 @@
 #include "PluginCard.h"
 #include "EffectPlacementSection.h"
 #include <QCursor>
-#include "EffectLibraryPicker.h"
 #include <QGuiApplication>
 #include <QScreen>
 #include <QCheckBox>
@@ -873,19 +872,6 @@ void OpenRGB3DSpatialTab::bindUiPanels()
 
     ui->effectLibraryPanel->bindTab(this);
     ui->effectStackPanel->bindTab(this);
-    /* The library is a popup opened from "Add layer", not a panel in the Run column. */
-    if(ui->runContentLayout)
-    {
-        ui->runContentLayout->removeWidget(ui->effectLibraryPanel);
-    }
-    ui->effectLibraryPanel->hide();
-    library_picker_ = new EffectLibraryPicker(ui->effectLibraryPanel->categoryCombo(),
-                                              ui->effectLibraryPanel->searchEdit(),
-                                              ui->effectLibraryPanel->gameCombo(),
-                                              ui->effectLibraryPanel->libraryList(),
-                                              this);
-    connect(library_picker_, &EffectLibraryPicker::addRequested, this,
-            &OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked);
     connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, this, &OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi);
     DisplayPlaneManager::instance()->SetEditCallback([this]() {
         SetLayoutDirty();
@@ -1008,7 +994,7 @@ void OpenRGB3DSpatialTab::PopulateEffectLibraryCategories()
 
     bool restore_signals = effectCategoryCombo()->blockSignals(true);
     effectCategoryCombo()->clear();
-    effectCategoryCombo()->addItem(tr("Select Category"), QVariant());
+    effectCategoryCombo()->addItem(tr("All effects"), QVariant());
 
     std::map<std::string, std::vector<EffectRegistration3D>> categorized = EffectListManager3D::get()->GetCategorizedEffects();
     EnsureContentPackCategories(categorized);
@@ -1022,10 +1008,6 @@ void OpenRGB3DSpatialTab::PopulateEffectLibraryCategories()
     effectCategoryCombo()->setCurrentIndex(0);
     UpdateEffectLibraryGameFilterVisibility();
     PopulateEffectLibrary();
-    if(library_picker_)
-    {
-        library_picker_->rebuildChips();
-    }
 }
 
 void OpenRGB3DSpatialTab::UpdateEffectLibraryGameFilterVisibility()
@@ -1040,10 +1022,6 @@ void OpenRGB3DSpatialTab::UpdateEffectLibraryGameFilterVisibility()
 
     if(ui && ui->effectLibraryPanel)
     {
-        if(QLabel* label = ui->effectLibraryPanel->gameLabel())
-        {
-            label->setVisible(show_game_filter);
-        }
         if(QComboBox* combo = ui->effectLibraryPanel->gameCombo())
         {
             combo->setVisible(show_game_filter);
@@ -1232,7 +1210,6 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
     if(shown_categories.empty())
     {
         effectLibraryList()->blockSignals(restore_signals);
-        effectLibrarySelectionChanged(-1);
         return;
     }
     const bool content_pack_category = !selected_category.isEmpty() && IsContentPackCategory(selected_category);
@@ -1322,7 +1299,7 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         }
         else
         {
-            item->setToolTip(QStringLiteral("Category: %1").arg(r.category));
+            item->setToolTip(tr("%1 effect. Press +, double-click or Enter to add it as a layer.").arg(r.category));
         }
         item->setData(Qt::UserRole, r.class_name);
         item->setData(Qt::UserRole + 1, r.category);
@@ -1402,7 +1379,6 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
 
     effectLibraryList()->blockSignals(restore_signals);
     effectLibraryList()->setCurrentRow(-1);
-    effectLibrarySelectionChanged(-1);
 }
 
 void OpenRGB3DSpatialTab::effectLibrarySearchChanged(const QString&)
@@ -1498,57 +1474,7 @@ void OpenRGB3DSpatialTab::effectLibraryGameChanged(int)
     PopulateEffectLibrary();
 }
 
-void OpenRGB3DSpatialTab::effectLibrarySelectionChanged(int row)
-{
-    /* Browsing the library must not rebuild the stack effect panel — that
-       fights in-progress volume/gizmo edits. Only gate the Add affordance. */
-    if(effectLibraryAddButton())
-    {
-        bool can_add = false;
-        if(row >= 0 && effectLibraryList())
-        {
-            if(QListWidgetItem* item = effectLibraryList()->item(row))
-            {
-                can_add = !item->data(Qt::UserRole).toString().isEmpty();
-            }
-        }
-        effectLibraryAddButton()->setEnabled(can_add);
-    }
-
-    UpdateEffectStackRowSelectorVisibility();
-}
-
-void OpenRGB3DSpatialTab::effectLibraryAddClicked()
-{
-    if(!effectLibraryList())
-    {
-        return;
-    }
-
-    int current_row = effectLibraryList()->currentRow();
-    if(current_row < 0)
-    {
-        return;
-    }
-    QListWidgetItem* item = effectLibraryList()->item(current_row);
-    if(!item)
-    {
-        return;
-    }
-
-    QString class_name;
-    QString ui_name;
-    ResolveEffectLibraryItem(item, class_name, ui_name);
-    if(class_name.isEmpty())
-    {
-        return;
-    }
-    const bool unlock = effectLibraryUnlockVolumeOnAddCheck()
-        && effectLibraryUnlockVolumeOnAddCheck()->isChecked();
-    AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::NO_BLEND, nullptr, true, unlock);
-}
-
-void OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked(QListWidgetItem* item)
+void OpenRGB3DSpatialTab::effectLibraryAddItem(QListWidgetItem* item)
 {
     if(!item)
     {
@@ -1561,48 +1487,29 @@ void OpenRGB3DSpatialTab::effectLibraryItemDoubleClicked(QListWidgetItem* item)
     {
         return;
     }
-    const bool unlock = effectLibraryUnlockVolumeOnAddCheck()
-        && effectLibraryUnlockVolumeOnAddCheck()->isChecked();
-    if(library_picker_)
-    {
-        library_picker_->hide();
-    }
-    AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::NO_BLEND, nullptr, true, unlock);
+    /* Add, so a new layer shows together with the ones above it instead of hiding them. */
+    AddEffectInstanceToStack(class_name, ui_name, -1, BlendMode::ADD, nullptr, true, effectLibraryAddsBox());
 }
 
-void OpenRGB3DSpatialTab::showEffectLibraryPicker(QWidget* anchor)
+bool OpenRGB3DSpatialTab::effectLibraryAddsBox() const
 {
-    if(library_picker_)
-    {
-        library_picker_->showAt(anchor);
-    }
-}
-
-void OpenRGB3DSpatialTab::SyncEffectLibraryUnlockVolumePreference()
-{
-    if(!effectLibraryUnlockVolumeOnAddCheck())
-    {
-        return;
-    }
-    bool prefer_unlock = false;
     try
     {
         const nlohmann::json settings = GetPluginSettings();
         if(settings.contains("effect_library_unlock_volume_on_add")
            && settings["effect_library_unlock_volume_on_add"].is_boolean())
         {
-            prefer_unlock = settings["effect_library_unlock_volume_on_add"].get<bool>();
+            return settings["effect_library_unlock_volume_on_add"].get<bool>();
         }
     }
     catch(const std::exception& ex)
     {
         LOG_WARNING("[3DSpatial] Could not read the 'unlock volume on add' setting: %s", ex.what());
     }
-    QSignalBlocker blocker(effectLibraryUnlockVolumeOnAddCheck());
-    effectLibraryUnlockVolumeOnAddCheck()->setChecked(prefer_unlock);
+    return false;
 }
 
-void OpenRGB3DSpatialTab::effectLibraryUnlockVolumeOnAddToggled(bool checked)
+void OpenRGB3DSpatialTab::setEffectLibraryAddsBox(bool checked)
 {
     try
     {
@@ -2993,16 +2900,6 @@ QLineEdit* OpenRGB3DSpatialTab::effectLibrarySearch() const
 QListWidget* OpenRGB3DSpatialTab::effectLibraryList() const
 {
     return ui && ui->effectLibraryPanel ? ui->effectLibraryPanel->libraryList() : nullptr;
-}
-
-QCheckBox* OpenRGB3DSpatialTab::effectLibraryUnlockVolumeOnAddCheck() const
-{
-    return ui && ui->effectLibraryPanel ? ui->effectLibraryPanel->unlockVolumeOnAddCheck() : nullptr;
-}
-
-QPushButton* OpenRGB3DSpatialTab::effectLibraryAddButton() const
-{
-    return ui && ui->effectLibraryPanel ? ui->effectLibraryPanel->addToStackButton() : nullptr;
 }
 
 QListWidget* OpenRGB3DSpatialTab::effectStackList() const
