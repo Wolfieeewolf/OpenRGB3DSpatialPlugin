@@ -1,5 +1,9 @@
-# Builds the game wrapper DLLs users copy beside their games, and stages them in
-# out/dist/<system>/<x86|x64>/ (plus out/game-wrappers.zip). Used by GitHub Actions and locally.
+# Builds the game wrapper DLLs users copy beside their games and packs out/game-wrappers.zip:
+#   READ ME FIRST.txt
+#   Tested games/<game>/      exactly the files that game needs
+#   Other games/<system>/     the files for games not tested yet
+#   Tools/                    ambx_play.exe
+# Used by GitHub Actions and locally.
 # Needs CMake and Visual Studio (C++ desktop). Run from anywhere:
 #   pwsh integrations/game_wrappers/build_shims.ps1
 param(
@@ -15,9 +19,8 @@ $builds = @(
     @{ Src = 'logitech/led_shim';               Sys = 'logitech'; Arch = @('x64', 'Win32'); Ship = @('*.dll') }
     @{ Src = 'lightfx/lightfx_shim';            Sys = 'lightfx';  Arch = @('x64', 'Win32'); Ship = @('*.dll') }
     @{ Src = 'icue/cg_shim';                    Sys = 'icue';     Arch = @('x64');          Ship = @('*.dll') }
-    @{ Src = 'ambx/ambx_com';                   Sys = 'ambx';     Arch = @('Win32');        Ship = @('winmm.dll', 'amBX_InterfacesCOM.dll') }
-    @{ Src = 'ambx/ambx_shim';                  Sys = 'ambx';     Arch = @('Win32');        Ship = @('ambxrt.dll', 'ambx_play.exe', 'ambx_device_client.exe') }
-    @{ Src = 'ambx/ambx_link';                  Sys = 'ambx';     Arch = @('Win32');        Ship = @('amBXLink.dll') }
+    @{ Src = 'ambx/ambx_com';                   Sys = 'ambx';     Arch = @('Win32');        Ship = @('winmm.dll') }
+    @{ Src = 'ambx/player';                     Sys = 'ambx';     Arch = @('Win32');        Ship = @('ambx_play.exe') }
     @{ Src = 'ambx/mods/metamorphabet/shim';    Sys = 'ambx/metamorphabet'; Arch = @('Win32'); Ship = @('dinput8.dll') }
 )
 
@@ -47,19 +50,69 @@ foreach ($b in $builds) {
     }
 }
 
-# Metamorphabet mod data (fx files the shim plays) and patch tool.
-$meta = Join-Path $root 'ambx/mods/metamorphabet'
-Copy-Item (Join-Path $meta 'amBX') (Join-Path $dist 'ambx/metamorphabet/amBX') -Recurse
-Copy-Item (Join-Path $meta 'patch_metamorphabet.py') (Join-Path $dist 'ambx/metamorphabet/')
+$bin = $dist   # built files: $bin/<system>/<x86|x64>/
+$pkg = Join-Path $OutDir 'pkg'
+if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
 
-# Data files and docs.
-Copy-Item (Join-Path $root 'icue/cg_cue_maps') (Join-Path $dist 'icue/cg_cue_maps') -Recurse
-Copy-Item (Join-Path $root 'gamesense/gamestate_integration_openrgb.cfg') (New-Item -ItemType Directory -Force (Join-Path $dist 'gamesense'))
-Copy-Item (Join-Path $root 'SUPPORTED_GAMES.md') $dist
-Copy-Item (Join-Path $root '../../LICENSE') $dist
-Copy-Item (Join-Path $root '../../THIRD-PARTY-NOTICES.md') $dist
+function Add-Files([string]$Folder, [string[]]$Files) {
+    $d = New-Item -ItemType Directory -Force (Join-Path $pkg $Folder)
+    foreach ($f in $Files) {
+        $from, $as = $f -split '=>'
+        $src = Join-Path $bin $from.Trim()
+        if (-not (Test-Path $src)) { throw "missing $from for $Folder" }
+        $name = if ($as) { $as.Trim() } else { Split-Path $src -Leaf }
+        Copy-Item $src (Join-Path $d $name) -Recurse
+    }
+}
+
+# Tested games: one folder each, holding exactly what goes into that game's folder.
+# Keep in step with SUPPORTED_GAMES.md and packaging/READ ME FIRST - Game wrappers.txt.
+$tested = [ordered]@{
+    "Brothers in Arms Hell's Highway"      = @('ambx/x86/winmm.dll')
+    'TOCA Race Driver 3'                   = @('ambx/x86/winmm.dll')
+    'Far Cry 2'                            = @('ambx/x86/winmm.dll')
+    'Overlord (patch 1.4)'                 = @('ambx/x86/winmm.dll')
+    'Supreme Commander (patch 1.1.3280)'   = @('ambx/x86/winmm.dll')
+    'DEFCON (amBX build)'                  = @('ambx/x86/winmm.dll')
+    'Operation Flashpoint Dragon Rising'   = @('ambx/x86/winmm.dll')
+    'amBX Defender'                        = @('ambx/x86/winmm.dll')
+    'amOEBA'                               = @('ambx/x86/winmm.dll')
+    'amBX Illuminate'                      = @('ambx/x86/winmm.dll')
+    'Metamorphabet (our amBX mod)'         = @('ambx/metamorphabet/x86/dinput8.dll')
+    'DOOM (2016)'                          = @('razer/x64/RzChromaSDK64.dll')
+    'DubWars'                              = @('razer/x64/RzChromaSDK64.dll')
+    'Cat Quest'                            = @('razer/x86/RzChromaSDK.dll')
+    'Cat Quest II'                         = @('razer/x86/RzChromaSDK.dll')
+    'Terraria'                             = @('logitech/x86/LogitechLed.dll', 'logitech/x86/LogitechLed.dll => LogitechLedEnginesWrapper.dll')
+    'Race the Sun'                         = @('lightfx/x86/LightFX.dll')
+    'Chernobylite'                         = @('icue/x64/CgSDK.x64_2017.dll')
+}
+foreach ($g in $tested.Keys) { Add-Files "Tested games/$g" $tested[$g] }
+
+# Metamorphabet also needs its effects and the patch tool.
+$meta = Join-Path $root 'ambx/mods/metamorphabet'
+$metaOut = Join-Path $pkg 'Tested games/Metamorphabet (our amBX mod)'
+Copy-Item (Join-Path $meta 'amBX') (Join-Path $metaOut 'amBX') -Recurse
+Copy-Item (Join-Path $meta 'patch_metamorphabet.py') $metaOut
+
+# Games not tested yet: by system, 32-bit and 64-bit.
+Add-Files 'Other games/amBX (32-bit games)' @('ambx/x86/winmm.dll')
+Add-Files 'Other games/Razer Chroma (64-bit games)' @('razer/x64/RzChromaSDK64.dll', 'razer/x64/RzChromatic64.dll')
+Add-Files 'Other games/Razer Chroma (32-bit games)' @('razer/x86/RzChromaSDK.dll', 'razer/x86/RzChromatic.dll')
+Add-Files 'Other games/Logitech (64-bit games)' @('logitech/x64/LogitechLed.dll', 'logitech/x64/LogitechLed.dll => LogitechLedEnginesWrapper.dll')
+Add-Files 'Other games/Logitech (32-bit games)' @('logitech/x86/LogitechLed.dll', 'logitech/x86/LogitechLed.dll => LogitechLedEnginesWrapper.dll')
+Add-Files 'Other games/Alienware LightFX (64-bit games)' @('lightfx/x64/LightFX.dll')
+Add-Files 'Other games/Alienware LightFX (32-bit games)' @('lightfx/x86/LightFX.dll')
+Add-Files 'Other games/Corsair iCUE (64-bit games)' @('icue/x64/CgSDK.x64_2015.dll', 'icue/x64/CgSDK.x64_2017.dll')
+
+# Tools and docs.
+Add-Files 'Tools' @('ambx/x86/ambx_play.exe')
+Copy-Item (Join-Path $root '../../packaging/READ ME FIRST - Game wrappers.txt') (Join-Path $pkg 'READ ME FIRST.txt')
+Copy-Item (Join-Path $root 'SUPPORTED_GAMES.md') $pkg
+Copy-Item (Join-Path $root '../../LICENSE') $pkg
+Copy-Item (Join-Path $root '../../THIRD-PARTY-NOTICES.md') $pkg
 
 $zip = Join-Path $OutDir 'game-wrappers.zip'
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $zip
+Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip
 Write-Host "Done: $zip"

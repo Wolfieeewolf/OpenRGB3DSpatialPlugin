@@ -21,6 +21,12 @@ enum Id : std::uint8_t
     Road = 5,
     Soft = 6,
     Hard = 7,
+    Quake = 8,
+    Engine = 9,
+    Crash = 10,
+    Boing = 11,
+    Rattle = 12,
+    Thunder = 13,
     Other = 255,
 };
 
@@ -63,6 +69,18 @@ inline Id FromName(const char* name)
         return Soft;
     if(is("hard"))
         return Hard;
+    if(is("quake"))
+        return Quake;
+    if(is("engine"))
+        return Engine;
+    if(is("crash"))
+        return Crash;
+    if(is("boing"))
+        return Boing;
+    if(is("rattle"))
+        return Rattle;
+    if(is("thunder"))
+        return Thunder;
     return Other;
 }
 
@@ -77,6 +95,12 @@ inline const char* ToName(Id id)
         case Road: return "amBX_road";
         case Soft: return "amBX_soft";
         case Hard: return "amBX_hard";
+        case Quake: return "amBX_quake";
+        case Engine: return "amBX_engine";
+        case Crash: return "amBX_crash";
+        case Boing: return "amBX_boing";
+        case Rattle: return "amBX_rattle";
+        case Thunder: return "amBX_thunder";
         case Other: return "amBX_other";
         case None:
         default: return "";

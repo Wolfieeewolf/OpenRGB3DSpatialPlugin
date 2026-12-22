@@ -26,12 +26,6 @@ namespace
 constexpr auto kPeriod = std::chrono::milliseconds(40);
 constexpr double kStaleSec = 2.5;
 
-/* Compass cells NW0 N1 NE2 / W3 C4 E5 / SW6 S7 SE8. West column drives the left fan and motor,
-   east column the right; the centre column (N, C, S) drives both. */
-constexpr int kLeft[3]   = {0, 3, 6};
-constexpr int kRight[3]  = {2, 5, 8};
-constexpr int kCentre[3] = {1, 4, 7};
-
 struct Levels
 {
     int fan_left = 0;
@@ -67,6 +61,9 @@ int                       g_users = 0;
 Levels                    g_sent;        /* last levels the controller has */
 bool                      g_sent_valid = false;
 std::atomic<bool>         g_has_kit{false}; /* for the UI, without waiting on g_mutex */
+/* Fans either side of the screen, rumblers left and right. */
+std::atomic<int>          g_spot[kOutputCount] = {{0}, {2}, {3}, {5}};
+std::atomic<int>          g_strength[kOutputCount] = {{100}, {100}, {100}, {100}};
 thread_local bool         t_in_write = false;
 
 double NowSec()
@@ -103,39 +100,64 @@ float WaveShape(Motor& m, std::uint8_t wave, float speed, double now)
             return 0.75f + 0.25f * (float)std::sin(age * rate * 2.0 * 3.14159265 * 6.0);
         case AmbxWave::Soft:
             return 0.6f;
+        case AmbxWave::Quake:
+        {
+            /* uneven ground roll: two slow swells that never line up */
+            const double t = age * rate * 2.0 * 3.14159265;
+            return 0.7f + 0.2f * (float)std::sin(t * 1.7) + 0.1f * (float)std::sin(t * 4.3);
+        }
+        case AmbxWave::Engine:
+            /* steady throb; the motors update every 40 ms, so stay under 12 Hz */
+            return 0.7f + 0.3f * (float)std::sin(age * rate * 2.0 * 3.14159265 * 4.0);
+        case AmbxWave::Crash:
+            /* one big impact that dies away slower than a knock */
+            return std::max(0.2f, 1.f - (float)(age * 0.8 * rate));
+        case AmbxWave::Boing:
+        {
+            /* a spring: bounces that get weaker */
+            const double t = age * rate;
+            const double fade = std::max(0.0, 1.0 - t * 0.7);
+            return std::max(0.15f, (float)(fade * (0.6 + 0.4 * std::cos(t * 2.0 * 3.14159265 * 4.0))));
+        }
+        case AmbxWave::Rattle:
+            /* loose parts shaking: on, off, on, off */
+            return std::sin(age * rate * 2.0 * 3.14159265 * 4.5) >= 0.0 ? 1.f : 0.35f;
+        case AmbxWave::Thunder:
+        {
+            /* a low growl builds, one crack, then it rolls away */
+            const double t = age * rate;
+            if(t < 0.4)
+                return 0.3f + 0.4f * (float)(t / 0.4);
+            const double roll = 0.75 + 0.25 * std::sin((t - 0.4) * 2.0 * 3.14159265 * 1.9);
+            return std::max(0.2f, (float)((1.0 - (t - 0.4) * 0.45) * roll));
+        }
         default:
             return 1.f;
     }
 }
 
-float SideMax(const std::array<float, 9>& v, const int (&side)[3])
+float Strength(Output output)
 {
-    float m = 0.f;
-    for(int i = 0; i < 3; ++i)
-    {
-        m = std::max(m, v[(std::size_t)side[i]]);
-        m = std::max(m, v[(std::size_t)kCentre[i]]);
-    }
-    return m;
+    return g_strength[output].load() / 100.f;
 }
 
-/* Strongest cell on one side (with the centre column): its rumble level, wave and speed. */
-void SideRumble(const GameLightingBridge::LightingSnapshot& s, const int (&side)[3],
-                float& level, std::uint8_t& wave, float& speed)
+int FanLevel(const GameLightingBridge::LightingSnapshot& s, Output fan)
 {
-    level = 0.f;
-    wave = AmbxWave::None;
-    speed = 1.f;
-    for(int k = 0; k < 6; ++k)
+    const int cell = StrongestCell(s.ambx_fan, g_spot[fan].load(), kFanReach);
+    return cell < 0 ? 0 : ToByte(s.ambx_fan[(std::size_t)cell] * Strength(fan));
+}
+
+int RumbleLevel(const GameLightingBridge::LightingSnapshot& s, Output rumbler, Motor& motor, double now)
+{
+    const int cell = StrongestCell(s.ambx_rumble, g_spot[rumbler].load(), kRumbleReach);
+    if(cell < 0)
     {
-        const std::size_t i = (std::size_t)(k < 3 ? side[k] : kCentre[k - 3]);
-        if(s.ambx_rumble[i] > level)
-        {
-            level = s.ambx_rumble[i];
-            wave = s.has_ambx_waveforms ? s.ambx_rumble_wave[i] : (std::uint8_t)AmbxWave::None;
-            speed = s.ambx_rumble_speed[i];
-        }
+        motor.on = false;
+        return 0;
     }
+    const std::size_t i = (std::size_t)cell;
+    const std::uint8_t wave = s.has_ambx_waveforms ? s.ambx_rumble_wave[i] : (std::uint8_t)AmbxWave::None;
+    return ToByte(s.ambx_rumble[i] * WaveShape(motor, wave, s.ambx_rumble_speed[i], now) * Strength(rumbler));
 }
 
 RGBControllerInterface* FindKit(OpenRGBPluginAPIInterface* api)
@@ -217,21 +239,10 @@ void Run()
         Levels l;
         if(g_users > 0 && snap.has_ambx_aux && !stale)
         {
-            l.fan_left = ToByte(SideMax(snap.ambx_fan, kLeft));
-            l.fan_right = ToByte(SideMax(snap.ambx_fan, kRight));
-
-            float level, speed;
-            std::uint8_t wave;
-            SideRumble(snap, kLeft, level, wave, speed);
-            if(level > 0.f)
-                l.rumble_left = ToByte(level * WaveShape(left_motor, wave, speed, now));
-            else
-                left_motor.on = false;
-            SideRumble(snap, kRight, level, wave, speed);
-            if(level > 0.f)
-                l.rumble_right = ToByte(level * WaveShape(right_motor, wave, speed, now));
-            else
-                right_motor.on = false;
+            l.fan_left = FanLevel(snap, LeftFan);
+            l.fan_right = FanLevel(snap, RightFan);
+            l.rumble_left = RumbleLevel(snap, LeftRumbler, left_motor, now);
+            l.rumble_right = RumbleLevel(snap, RightRumbler, right_motor, now);
         }
         else
         {
@@ -301,6 +312,21 @@ void RemoveUser()
 bool HasKit()
 {
     return g_has_kit;
+}
+
+void SetPlace(int output, Place place)
+{
+    if(output < 0 || output >= kOutputCount)
+        return;
+    g_spot[output] = std::clamp(place.spot, kSpotOff, kSpotAnywhere);
+    g_strength[output] = std::clamp(place.strength, 0, 100);
+}
+
+Place GetPlace(int output)
+{
+    if(output < 0 || output >= kOutputCount)
+        return Place{};
+    return Place{g_spot[output].load(), g_strength[output].load()};
 }
 
 bool InOwnWrite()

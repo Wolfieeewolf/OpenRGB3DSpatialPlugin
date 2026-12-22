@@ -70,6 +70,39 @@ void AppendText(std::string& dst, const char* p, std::size_t n)
     }
 }
 
+bool IsKnownTag(const std::string& tag)
+{
+    static const char* const kTags[] = {"ambx", "pml", "version", "experience", "media", "device", "fragment", "object",
+                                        "asset", "effect", "event", "state", "name", "type", "value", "parameter",
+                                        "shareable", "level", "exclusive", "importance", "location", "height",
+                                        "start_time", "end_time", "duration", "repeat", "count", "gap", "at_gap",
+                                        "until", "when", "at_end", "retract", "random", "quality"};
+    for(const char* k : kTags)
+        if(tag == k)
+            return true;
+    return false;
+}
+
+/** Letters to add, drop or change to turn `a` into `b`. */
+std::size_t EditDistance(const std::string& a, const std::string& b)
+{
+    std::vector<std::size_t> row(b.size() + 1);
+    for(std::size_t j = 0; j <= b.size(); ++j)
+        row[j] = j;
+    for(std::size_t i = 1; i <= a.size(); ++i)
+    {
+        std::size_t diag = row[0];
+        row[0] = i;
+        for(std::size_t j = 1; j <= b.size(); ++j)
+        {
+            const std::size_t up = row[j];
+            row[j] = std::min({up + 1, row[j - 1] + 1, diag + (a[i - 1] == b[j - 1] ? 0u : 1u)});
+            diag = up;
+        }
+    }
+    return row[b.size()];
+}
+
 Node ParseTree(const char* s, std::size_t len)
 {
     Node root;
@@ -120,15 +153,38 @@ Node ParseTree(const char* s, std::size_t len)
         if(closing)
         {
             /* Pop to the matching open tag; ignore a stray closer. */
+            bool matched = false;
             for(std::size_t k = stack.size(); k-- > 1;)
             {
                 if(stack[k]->tag == name)
                 {
                     stack.resize(k);
+                    matched = true;
                     break;
                 }
             }
+            /* A misspelled closer still closes the innermost tag, or it swallows
+             * the rest of the object (Overlord's wind: <start_time>..</starttime>). */
+            if(!matched && stack.size() > 1 && name.size() >= 5 && !IsKnownTag(name)
+               && EditDistance(name, stack.back()->tag) <= 2)
+                stack.pop_back();
             continue;
+        }
+        /* An <experience> or <media> never sits directly inside another one: a new one
+         * means the last was left open (H.A.W.X.'s start-up <retract> list). */
+        if(name == "experience" || name == "media")
+        {
+            for(std::size_t k = stack.size(); k-- > 1;)
+            {
+                const std::string& open = stack[k]->tag;
+                if(open == "experience" || open == "media")
+                {
+                    stack.resize(k);
+                    break;
+                }
+                if(open == "retract" || open == "ambx")
+                    break;
+            }
         }
         stack.back()->text.push_back(' ');
         stack.back()->kids.push_back(Node{name, {}, {}});
@@ -150,6 +206,16 @@ std::string ChildText(const Node& n, const char* tag)
 {
     const Node* c = Child(n, tag);
     return c ? Trim(c->text) : std::string();
+}
+
+/** Text of every <tag> child, joined: Jericho's intro lists one <location> per place. */
+std::string ChildTextAll(const Node& n, const char* tag)
+{
+    std::string all;
+    for(const Node& k : n.kids)
+        if(k.tag == tag)
+            all += Trim(k.text) + " ";
+    return Trim(all);
 }
 
 /** Name is either a <name> child or the element's own leading text. */
@@ -216,6 +282,34 @@ bool ParseTime(const std::string& raw, double* out)
         pos = colon + 1;
     }
     *out = total;
+    return true;
+}
+
+/** As ParseTime, also "random A B" (anywhere between) and "normal_random A B" (mostly
+ *  near the middle). The pick depends only on `seed`, so replaying the same markup
+ *  into a new player gives the same times (see Player::CarryStateFrom). */
+bool ParseTimeOrRandom(const std::string& raw, std::uint64_t seed, double* out)
+{
+    const std::vector<std::string> w = Words(Lower(raw));
+    const bool bell = !w.empty() && w[0] == "normal_random";
+    if(w.empty() || (!bell && w[0] != "random"))
+        return ParseTime(raw, out);
+    double a = 0.0;
+    double b = 0.0;
+    if(w.size() < 2 || !ParseTime(w[1], &a) || !std::isfinite(a))
+        return false;
+    if(w.size() < 3 || !ParseTime(w[2], &b) || !std::isfinite(b))
+        b = a;
+    const int rolls = bell ? 3 : 1;
+    double u = 0.0;
+    for(int i = 0; i < rolls; ++i)
+    {
+        std::uint64_t x = (seed += 0x9E3779B97F4A7C15ull); /* splitmix64 */
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+        u += (double)((x ^ (x >> 31)) >> 11) / 9007199254740992.0;
+    }
+    *out = a + (b - a) * (u / rolls);
     return true;
 }
 
@@ -289,14 +383,15 @@ std::uint8_t ParseHeights(const std::string& text, bool* any)
     return mask;
 }
 
-/** Heights of a <location> (nested <height>, Philips' form) or a sibling <height>. */
+/** Heights of the <location>s (nested <height>, Philips' form) or a sibling <height>. */
 std::uint8_t ParseHeightsOf(const Node& n, bool* any)
 {
     *any = false;
     std::string text;
-    if(const Node* loc = Child(n, "location"))
-        if(const Node* h = Child(*loc, "height"))
-            text = h->text;
+    for(const Node& loc : n.kids)
+        if(loc.tag == "location")
+            if(const Node* h = Child(loc, "height"))
+                text += h->text + " ";
     if(text.empty())
         if(const Node* h = Child(n, "height"))
             text = h->text;
@@ -305,16 +400,25 @@ std::uint8_t ParseHeightsOf(const Node& n, bool* any)
 
 std::atomic<std::uint8_t> g_default_layers{kAllLayers};
 
+/* Lowest first: background, low, normal, high, urgent (the amBX engine's order). */
+constexpr int kLevelBackground = 0;
+constexpr int kLevelLow = 1;
+constexpr int kLevelNormal = 2;
+constexpr int kLevelHigh = 3;
+constexpr int kLevelUrgent = 4;
+
 int LevelRank(const std::string& raw)
 {
     const std::string s = Lower(Trim(raw));
-    if(s == "low" || s == "background")
-        return 0;
+    if(s == "background")
+        return kLevelBackground;
+    if(s == "low")
+        return kLevelLow;
     if(s == "high")
-        return 2;
+        return kLevelHigh;
     if(s == "urgent" || s == "critical")
-        return 3;
-    return 1; /* normal / missing */
+        return kLevelUrgent;
+    return kLevelNormal; /* normal / missing */
 }
 
 int ImportanceRank(const std::string& raw)
@@ -351,7 +455,9 @@ struct StateDef
         Light,
         Fan,
         RumbleKind,
-        Fade
+        Fade,
+        RumbleSoftIn, /* rumble rises over `fade` seconds */
+        RumbleSoftOut /* rumble falls over the last `fade` seconds */
     } kind = Light;
     Rgb rgb;
     float fan = 0.f;
@@ -374,10 +480,26 @@ struct RetractCmd
     std::vector<RetractTarget> media;
 };
 
+/* A <when> condition in postfix order: "not scope and before T" -> scope Not T And. */
+struct CondOp
+{
+    enum Kind
+    {
+        After,
+        Before,
+        Event,
+        Not,
+        And,
+        Or,
+        Xor
+    } kind = Event;
+    double time = 0.0;
+    std::string event; /* lower case */
+};
+
 struct When
 {
-    double after = -kForever;
-    double before = kForever;
+    std::vector<CondOp> cond; /* empty = always */
     std::uint16_t loc = 0;
     std::uint8_t spread = kSpreadEverywhere;
     bool has_loc = false;
@@ -414,6 +536,15 @@ struct Object
     }
 };
 
+/* A named condition other scripts can ask about: Doom 3 sends "scope" while the
+ * player looks through one, and its guns then skip their muzzle light. */
+struct NamedEvent
+{
+    std::string name; /* lower case */
+    double start = 0.0; /* absolute scene time */
+    double end = kForever;
+};
+
 /* Level and exclusive belong to the fragments sent with them: HH keeps every
  * fragment in one experience ("BiAHH"), each sent with its own level, and
  * Philips keeps them apart (a menu click sent as urgent does not lift the
@@ -421,9 +552,11 @@ struct Object
 struct Fragment
 {
     std::string name; /* lower case */
-    int level = 1;
+    int level = kLevelNormal;
     bool exclusive = false;
     std::vector<Object> objects;
+    std::vector<NamedEvent> events;
+    std::vector<RetractCmd> at_end; /* run once every object has finished */
 };
 
 struct Experience
@@ -513,7 +646,7 @@ void MergeFrame(Frame& base, const Frame& top)
 
 int DirectLightRank()
 {
-    return Rank(1, 3);
+    return Rank(kLevelNormal, 3);
 }
 
 bool LooksLikeMarkup(const void* data, std::size_t len)
@@ -524,6 +657,10 @@ bool LooksLikeMarkup(const void* data, std::size_t len)
         i = 3;
     while(i < len && std::isspace(p[i]))
         ++i;
+    /* One Jericho stop script has lost its first '<' ("ambx> <version>..."). */
+    if(i + 5 <= len && p[i + 4] == '>' && std::tolower(p[i]) == 'a' && std::tolower(p[i + 1]) == 'm'
+       && std::tolower(p[i + 2]) == 'b' && std::tolower(p[i + 3]) == 'x')
+        return true;
     if(i + 5 > len || p[i] != '<')
         return false;
     char tag[5];
@@ -701,10 +838,17 @@ struct Player::Impl
                 const std::string value = ChildText(item, "value");
                 if(item.tag == "effect")
                 {
-                    /* Only amBX_fade is used in the wild: <parameter> is the fade time. */
-                    if(Lower(value) != "ambx_fade")
+                    /* <parameter> is the time. amBX_loop needs nothing: a rumble
+                     * already runs for as long as its object. */
+                    const std::string effect = Lower(value);
+                    if(effect == "ambx_fade")
+                        def.kind = StateDef::Fade;
+                    else if(effect == "ambx_soft_in")
+                        def.kind = StateDef::RumbleSoftIn;
+                    else if(effect == "ambx_soft_out")
+                        def.kind = StateDef::RumbleSoftOut;
+                    else
                         continue;
-                    def.kind = StateDef::Fade;
                     if(!ParseTime(ChildText(item, "parameter"), &def.fade) || !std::isfinite(def.fade))
                         def.fade = 0.0;
                 }
@@ -760,19 +904,111 @@ struct Player::Impl
                     out.push_back(Lower(w));
     }
 
+    /** NOT binds tightest, then AND, then OR / XOR. Two terms with nothing between
+     *  them count as AND. THEN ends the condition. */
+    static std::vector<CondOp> ParseCondition(const std::vector<std::string>& words)
+    {
+        std::vector<CondOp> out;
+        std::vector<CondOp::Kind> ops;
+        const auto power = [](CondOp::Kind k) { return k == CondOp::Not ? 3 : k == CondOp::And ? 2 : 1; };
+        const auto push_op = [&](CondOp::Kind k) {
+            while(!ops.empty() && k != CondOp::Not && power(ops.back()) >= power(k))
+            {
+                out.push_back(CondOp{ops.back(), 0.0, {}});
+                ops.pop_back();
+            }
+            ops.push_back(k);
+        };
+        bool have_term = false;
+        const auto push_term = [&](CondOp term) {
+            out.push_back(std::move(term));
+            have_term = true;
+        };
+        for(std::size_t i = 0; i < words.size() && words[i] != "then"; ++i)
+        {
+            const std::string& w = words[i];
+            if(w == "and" || w == "or" || w == "xor")
+            {
+                if(have_term)
+                    push_op(w == "and" ? CondOp::And : w == "or" ? CondOp::Or : CondOp::Xor);
+                have_term = false;
+                continue;
+            }
+            double time = 0.0;
+            const bool timed = w == "after" || w == "before";
+            if(timed && (i + 1 >= words.size() || !ParseTime(words[i + 1], &time)))
+                continue;
+            if(!timed && (w == "when" || w == "in" || w == "now" || ParseTime(w, &time)))
+                continue;
+            if(have_term)
+            {
+                push_op(CondOp::And);
+                have_term = false;
+            }
+            if(w == "not")
+                push_op(CondOp::Not);
+            else if(timed)
+            {
+                push_term(CondOp{w == "after" ? CondOp::After : CondOp::Before, time, {}});
+                ++i;
+            }
+            else
+                push_term(CondOp{CondOp::Event, 0.0, w});
+        }
+        while(!ops.empty())
+        {
+            out.push_back(CondOp{ops.back(), 0.0, {}});
+            ops.pop_back();
+        }
+        return out;
+    }
+
+    bool EventActive(const std::string& name, double now) const
+    {
+        for(const Experience& e : experiences)
+            for(const Fragment& f : e.fragments)
+                for(const NamedEvent& ev : f.events)
+                    if(ev.name == name && now >= ev.start && now < ev.end)
+                        return true;
+        return false;
+    }
+
+    /** `local` = seconds into the current play, `now` = scene time (events). */
+    bool Holds(const When& w, double local, double now) const
+    {
+        std::vector<char> st;
+        const auto pop = [&st]() {
+            const bool v = st.empty() || st.back() != 0; /* a missing term counts as true */
+            if(!st.empty())
+                st.pop_back();
+            return v;
+        };
+        for(const CondOp& c : w.cond)
+        {
+            bool v = true;
+            switch(c.kind)
+            {
+            case CondOp::After: v = local >= c.time; break;
+            case CondOp::Before: v = local < c.time; break;
+            case CondOp::Event: v = EventActive(c.event, now); break;
+            case CondOp::Not: v = !pop(); break;
+            default:
+            {
+                const bool b = pop();
+                const bool a = pop();
+                v = c.kind == CondOp::And ? (a && b) : c.kind == CondOp::Or ? (a || b) : (a != b);
+            }
+            }
+            st.push_back(v ? 1 : 0);
+        }
+        return pop();
+    }
+
     static When ParseWhen(const Node& n)
     {
         When w;
-        const std::vector<std::string> words = Words(Lower(n.text));
-        for(std::size_t i = 0; i + 1 < words.size(); ++i)
-        {
-            double t = 0.0;
-            if(words[i] == "after" && ParseTime(words[i + 1], &t))
-                w.after = t;
-            else if(words[i] == "before" && ParseTime(words[i + 1], &t))
-                w.before = t;
-        }
-        w.loc = ParseLocations(ChildText(n, "location"), &w.has_loc, &w.spread);
+        w.cond = ParseCondition(Words(Lower(n.text)));
+        w.loc = ParseLocations(ChildTextAll(n, "location"), &w.has_loc, &w.spread);
         w.layers = ParseHeightsOf(n, &w.has_height);
         CollectStates(n, w.states);
         return w;
@@ -785,7 +1021,7 @@ struct Player::Impl
         o.seq = next_seq++;
         o.msg = msg_no;
         CollectStates(n, o.states);
-        o.loc = ParseLocations(ChildText(n, "location"), &o.has_loc, &o.spread);
+        o.loc = ParseLocations(ChildTextAll(n, "location"), &o.has_loc, &o.spread);
         if(!o.has_loc)
         {
             o.loc = kAllCells;
@@ -795,13 +1031,14 @@ struct Player::Impl
         o.importance = ImportanceRank(ChildText(n, "importance"));
 
         double start = 0.0;
-        ParseTime(ChildText(n, "start_time"), &start);
+        const std::uint64_t seed = o.seq * 4;
+        ParseTimeOrRandom(ChildText(n, "start_time"), seed, &start);
         if(!std::isfinite(start))
             start = 0.0;
         double end = kForever;
         double dur = kForever;
-        const bool has_end = ParseTime(ChildText(n, "end_time"), &end);
-        const bool has_dur = ParseTime(ChildText(n, "duration"), &dur);
+        const bool has_end = ParseTimeOrRandom(ChildText(n, "end_time"), seed + 1, &end);
+        const bool has_dur = ParseTimeOrRandom(ChildText(n, "duration"), seed + 2, &dur);
         o.start = now + start;
         if(has_dur)
             o.length = dur;
@@ -821,7 +1058,7 @@ struct Player::Impl
                 o.plays = c <= 0 ? kForever : (double)c;
                 double gap = 0.0;
                 const Node* g = count ? Child(*count, "gap") : Child(k, "gap");
-                if(g && ParseTime(g->text, &gap) && std::isfinite(gap))
+                if(g && ParseTimeOrRandom(g->text, seed + 3, &gap) && std::isfinite(gap))
                     o.gap = gap;
             }
             else if(k.tag == "at_end")
@@ -840,6 +1077,23 @@ struct Player::Impl
         ++res.objects;
     }
 
+    static void ParseEvent(const Node& n, double now, Fragment& frag)
+    {
+        NamedEvent ev;
+        ev.name = Lower(NameOf(n));
+        if(ev.name.empty())
+            return;
+        double t = 0.0;
+        ev.start = now;
+        if(ParseTime(ChildText(n, "start_time"), &t) && std::isfinite(t))
+            ev.start = now + t;
+        if(ParseTime(ChildText(n, "duration"), &t))
+            ev.end = ev.start + t;
+        else if(ParseTime(ChildText(n, "end_time"), &t))
+            ev.end = now + t;
+        frag.events.push_back(std::move(ev));
+    }
+
     void DefineExperience(const Node& n, double now, SubmitResult& res)
     {
         const std::string name = Lower(NameOf(n));
@@ -851,7 +1105,7 @@ struct Player::Impl
             e->name = name;
         }
         res.experiences.push_back(name);
-        int level = 1;
+        int level = kLevelNormal;
         bool exclusive = false;
         if(const Node* lv = Child(n, "level"))
             level = LevelRank(lv->text);
@@ -866,8 +1120,18 @@ struct Player::Impl
             frag.level = level;
             frag.exclusive = exclusive;
             for(const Node& on : fn.kids)
+            {
                 if(on.tag == "object")
                     ParseObject(on, now, frag, res);
+                else if(on.tag == "event")
+                    ParseEvent(on, now, frag);
+                else if(on.tag == "at_end")
+                {
+                    for(const Node& r : on.kids)
+                        if(r.tag == "retract")
+                            frag.at_end.push_back(ParseRetract(r));
+                }
+            }
             auto& frags = e->fragments;
             frags.erase(std::remove_if(frags.begin(), frags.end(), [&](const Fragment& f) { return f.name == frag.name; }),
                         frags.end());
@@ -879,7 +1143,8 @@ struct Player::Impl
     {
         for(const Node& k : parent.kids)
         {
-            if(k.tag == "ambx")
+            /* Jericho's "stop the fan" wraps its <retract> in a bare <fragment>. */
+            if(k.tag == "ambx" || k.tag == "fragment")
                 ProcessCommands(k, now, res);
             else if(k.tag == "retract")
             {
@@ -899,13 +1164,21 @@ struct Player::Impl
         std::vector<RetractCmd> pending;
         for(Experience& e : experiences)
             for(Fragment& f : e.fragments)
+            {
+                bool all_done = !f.objects.empty();
                 for(Object& o : f.objects)
+                {
                     if(!o.finished && now >= o.EndTime())
                     {
                         o.finished = true;
                         for(const RetractCmd& c : o.at_end)
                             pending.push_back(c);
                     }
+                    all_done = all_done && o.finished;
+                }
+                if(all_done)
+                    pending.insert(pending.end(), f.at_end.begin(), f.at_end.end());
+            }
         for(const RetractCmd& c : pending)
             ApplyRetract(c);
         for(Experience& e : experiences)
@@ -924,6 +1197,9 @@ struct Player::Impl
         const StateDef* fan = nullptr;
         const StateDef* rumble = nullptr;
         double fade = 0.0;
+        double soft_in = 0.0;
+        double soft_out = 0.0;
+        float rumble_gain = 1.f;
         std::uint32_t state_whens = 0; /* holding <when>s that set states */
     };
 
@@ -940,6 +1216,8 @@ struct Player::Impl
             case StateDef::Fan: r.fan = d; break;
             case StateDef::RumbleKind: r.rumble = d; break;
             case StateDef::Fade: r.fade = QuickFade(d->fade); break;
+            case StateDef::RumbleSoftIn: r.soft_in = d->fade; break;
+            case StateDef::RumbleSoftOut: r.soft_out = d->fade; break;
             }
         }
     }
@@ -975,7 +1253,7 @@ struct Player::Impl
         for(const When& w : o.whens)
         {
             ++wi;
-            if(local < w.after || local >= w.before)
+            if(!Holds(w, local, now))
                 continue;
             if(!w.states.empty())
                 r.state_whens |= 1u << (wi % 32);
@@ -1001,6 +1279,10 @@ struct Player::Impl
         }
         if(!when_loc)
             r.loc = 0;
+        if(r.soft_in > 0.0)
+            r.rumble_gain *= (float)std::clamp(local / r.soft_in, 0.0, 1.0);
+        if(r.soft_out > 0.0 && std::isfinite(o.length))
+            r.rumble_gain *= (float)std::clamp((o.length - local) / r.soft_out, 0.0, 1.0);
         r.active = r.loc != 0 && (r.light || r.fan || r.rumble);
         return r;
     }
@@ -1078,6 +1360,9 @@ void Player::Render(double now, double fade_now, Frame& out)
                     muted_levels |= 1u << below;
                     break;
                 }
+    /* Background must not show through where low has been silenced. */
+    if(muted_levels & (1u << kLevelLow))
+        muted_levels |= 1u << kLevelBackground;
 
     /* A location is touched when an object comes onto it or leaves it (start,
      * end, or a <when> moving it on or off). A <when> change that keeps the
@@ -1265,6 +1550,7 @@ void Player::Render(double now, double fade_now, Frame& out)
         if(rumble[c].r)
         {
             out.rumble[c] = rumble[c].r->rumble->rumble;
+            out.rumble[c].intensity *= rumble[c].r->rumble_gain;
             out.rumble_set[c] = true;
         }
     }

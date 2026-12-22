@@ -362,6 +362,54 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
     feel_kit_hint_->setWordWrap(true);
     SetMuted(feel_kit_hint_);
     outputs->body()->addWidget(feel_kit_hint_);
+    for(int i = 0; i < AmbxHapticsOutput::kOutputCount; ++i)
+    {
+        const QString name = QString::fromLatin1(AmbxHapticsOutput::kOutputName[i]);
+        const bool fan = i == AmbxHapticsOutput::LeftFan || i == AmbxHapticsOutput::RightFan;
+        QWidget* row = new QWidget(outputs);
+        QVBoxLayout* row_l = new QVBoxLayout(row);
+        row_l->setContentsMargins(0, 4, 0, 0);
+        row_l->setSpacing(2);
+        QHBoxLayout* line = new QHBoxLayout();
+        line->setSpacing(8);
+        QLabel* caption = new QLabel(name, row);
+        QComboBox* spot = new QComboBox(row);
+        for(const ZoneOpt& z : kZones)
+            if(z.cell >= 0)
+                spot->addItem(QString::fromLatin1(z.label), z.cell);
+        spot->addItem(QStringLiteral("Anywhere"), AmbxHapticsOutput::kSpotAnywhere);
+        spot->addItem(QStringLiteral("Off"), AmbxHapticsOutput::kSpotOff);
+        spot->setToolTip(fan ? QStringLiteral("Where this fan stands around you (N is the screen). It blows for wind "
+                                              "from that side. Anywhere: for all wind.")
+                             : QStringLiteral("Which side of you this rumbler is on (N is the screen). It shakes for "
+                                              "what happens in that half of the room. Anywhere: for everything."));
+        spot->setAccessibleName(QStringLiteral("Place of the %1").arg(name.toLower()));
+        caption->setBuddy(spot);
+        line->addWidget(caption);
+        line->addWidget(spot, 1);
+        row_l->addLayout(line);
+        EffectSliderRow* strength = new EffectSliderRow(row);
+        strength->setCaptionText(QStringLiteral("Strength"));
+        strength->setSuffix(QStringLiteral(" %"));
+        strength->configure(0, 100, AmbxHapticsOutput::GetPlace(i).strength,
+                            EffectSpinOverSliderTip(QStringLiteral("100 % plays exactly what the game asks for")));
+        row_l->addWidget(strength);
+        outputs->body()->addWidget(row);
+        feel_outputs_.push_back({spot, strength});
+
+        auto apply = [this, i, spot, strength]() {
+            AmbxHapticsOutput::Place p;
+            p.spot = spot->currentData().toInt();
+            p.strength = strength->spinBox() ? strength->spinBox()->value() : 100;
+            AmbxHapticsOutput::SetPlace(i, p);
+            strength->setEnabled(p.spot != AmbxHapticsOutput::kSpotOff);
+            emit ParametersChanged();
+        };
+        connect(spot, QOverload<int>::of(&QComboBox::currentIndexChanged), this, apply);
+        if(QSpinBox* spin = strength->spinBox())
+            connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), this, apply);
+    }
+    ShowFeelPlaces();
     host_l->addWidget(outputs);
     feel_kit_card_ = outputs;
 
@@ -369,6 +417,25 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
     RefreshFeelTab(none, false);
 }
 
+
+/** Put the outputs' saved places and strengths in the rows, without applying them again. */
+void GameWrapperCaptureEffect3D::ShowFeelPlaces()
+{
+    for(std::size_t i = 0; i < feel_outputs_.size(); ++i)
+    {
+        const AmbxHapticsOutput::Place p = AmbxHapticsOutput::GetPlace((int)i);
+        const FeelOutputRow& row = feel_outputs_[i];
+        const QSignalBlocker block_spot(row.spot);
+        row.spot->setCurrentIndex(row.spot->findData(p.spot));
+        if(QSpinBox* spin = row.strength->spinBox())
+        {
+            const QSignalBlocker block_spin(spin);
+            spin->setValue(p.strength);
+        }
+        row.strength->syncSliderValue(p.strength);
+        row.strength->setEnabled(p.spot != AmbxHapticsOutput::kSpotOff);
+    }
+}
 
 void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live)
 {

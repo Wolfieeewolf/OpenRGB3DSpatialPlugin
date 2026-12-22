@@ -572,6 +572,12 @@ inline const char* AmbxWaveformLabel(std::uint8_t wave)
         case 5: return "road rumble";
         case 6: return "soft rumble";
         case 7: return "hard rumble";
+        case 8: return "quake";
+        case 9: return "engine";
+        case 10: return "crash";
+        case 11: return "boing";
+        case 12: return "rattle";
+        case 13: return "thunder";
         default: return "";
     }
 }

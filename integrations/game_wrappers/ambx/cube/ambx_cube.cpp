@@ -299,6 +299,8 @@ static void TraceFrame(const AmbxPlayer::Frame& frame)
     std::fflush(s_f);
 }
 
+void (*g_grid_under)(std::uint32_t* grid27, const AmbxPlayer::Frame& frame) = nullptr;
+
 void EmitPlayerFrame(const AmbxPlayer::Frame& frame)
 {
     TraceFrame(frame);
@@ -319,6 +321,8 @@ void EmitPlayerFrame(const AmbxPlayer::Frame& frame)
     (void)s_layers_set;
 #endif
     FrameToGrid(frame, grid, kHeightEvery);
+    if(g_grid_under)
+        g_grid_under(grid, frame); /* game-frame base light under unlit cells */
     /* Stage grid without flush — EmitFrameAux / FlushDevices packs grid+aux in
      * one SDK blob (async worker keeps only the latest pending push). */
     EmitGrid(grid, false);

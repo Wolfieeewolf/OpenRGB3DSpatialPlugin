@@ -35,6 +35,7 @@ class AmbxSideMeter;
 class GameWrapperBanner;
 class GameWrapperSessionMonitor;
 class GameWrapperStatusCard;
+class EffectSliderRow;
 class PluginCard;
 class PluginStatusChip;
 class QPushButton;
@@ -93,6 +94,7 @@ private:
     void BuildChannelRows(QWidget* channels_host, QVBoxLayout* body);
     void MountAmbxLane(QWidget* host);
     void MountFeelTab(QWidget* host);
+    void ShowFeelPlaces();
     void RefreshFeelTab(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live);
     void MountSetupTab(QWidget* host);
     void MountSemanticWashLane(QWidget* host);
@@ -151,6 +153,12 @@ private:
     AmbxSideMeter* feel_rumble_ = nullptr;
     PluginCard* feel_kit_card_ = nullptr;
     QLabel* feel_kit_hint_ = nullptr;
+    struct FeelOutputRow
+    {
+        QComboBox* spot = nullptr;
+        EffectSliderRow* strength = nullptr;
+    };
+    std::vector<FeelOutputRow> feel_outputs_; /* one per AmbxHapticsOutput::Output */
     PluginCard* wash_live_card_ = nullptr;
     QLabel* wash_status_ = nullptr;
     ChromaGridPreview* wash_swatch_ = nullptr;

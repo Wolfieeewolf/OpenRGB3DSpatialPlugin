@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameWrapperCaptureEffect3D.h"
+#include "Game/AmbxHapticsOutput.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "GpuRoomGridOverlay.h"
@@ -194,6 +195,11 @@ nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
     g["max_blend"] = capture_settings_.max_blend;
     g["active_game"] = capture_settings_.active_game;
     g["devices"] = DeviceMapToJson(capture_settings_.devices);
+    for(int i = 0; i < AmbxHapticsOutput::kOutputCount; ++i)
+    {
+        const AmbxHapticsOutput::Place p = AmbxHapticsOutput::GetPlace(i);
+        g["feel_outputs"][AmbxHapticsOutput::kOutputKey[i]] = {{"spot", p.spot}, {"strength", p.strength}};
+    }
 
     nlohmann::json profiles = nlohmann::json::object();
     for(const std::pair<const std::string, GameWrapperCapture::DeviceMapArray>& kv : capture_settings_.game_profiles)
@@ -243,6 +249,24 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
     capture_settings_.active_game =
         GameWrapperCapture::NormalizeGameKey(g.value("active_game", capture_settings_.active_game));
 
+    if(g.contains("feel_outputs") && g["feel_outputs"].is_object())
+    {
+        const nlohmann::json& outputs = g["feel_outputs"];
+        for(int i = 0; i < AmbxHapticsOutput::kOutputCount; ++i)
+        {
+            const char* key = AmbxHapticsOutput::kOutputKey[i];
+            if(!outputs.contains(key) || !outputs[key].is_object())
+                continue;
+            const nlohmann::json& o = outputs[key];
+            AmbxHapticsOutput::Place p = AmbxHapticsOutput::GetPlace(i);
+            if(o.contains("spot") && o["spot"].is_number_integer())
+                p.spot = o["spot"].get<int>();
+            if(o.contains("strength") && o["strength"].is_number_integer())
+                p.strength = o["strength"].get<int>();
+            AmbxHapticsOutput::SetPlace(i, p);
+        }
+        ShowFeelPlaces();
+    }
     if(g.contains("devices"))
     {
         DeviceMapFromJson(g["devices"], capture_settings_.devices);

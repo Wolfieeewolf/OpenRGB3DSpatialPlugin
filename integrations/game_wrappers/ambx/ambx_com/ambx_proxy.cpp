@@ -15,6 +15,7 @@
 #include <psapi.h>
 
 #include "../../common/gw_capture_log.h"
+#include "ambx_framehook.h"
 
 #include <atomic>
 #include <cstdint>
@@ -91,6 +92,8 @@ void LogServed(const char* how, HRESULT hr, void* ret_addr)
     std::snprintf(d, sizeof(d), "amBX served in-process via %s from %s hr=%08lX", how, mod, (unsigned long)hr);
     GwCapture::BeginSession();
     GwCapture::LogApi("proxy.cocreate", d);
+    if(SUCCEEDED(hr))
+        AmbxFrameHook::NoteAmbxOpened();
 }
 
 /* ------------------------------------------------------------ COM hooks */
@@ -243,6 +246,17 @@ void* HookByAddress(ULONG_PTR fn)
  * no import name list (OriginalFirstThunk = 0): there the slots already hold
  * live addresses, so match those against the real COM functions instead of
  * reading them as names. Any RVA outside the image is ignored. */
+/* Modules under the Windows folder keep their own imports: the game's drawing
+ * calls come from the game's own modules (or a proxy such as DXVK beside it). */
+bool IsWindowsModule(HMODULE m)
+{
+    char full[MAX_PATH]{}, win[MAX_PATH]{};
+    const UINT wn = GetSystemWindowsDirectoryA(win, MAX_PATH);
+    if(!wn || wn >= MAX_PATH || !GetModuleFileNameA(m, full, MAX_PATH))
+        return true;
+    return _strnicmp(full, win, wn) == 0 && (full[wn] == '\\' || full[wn] == '/');
+}
+
 bool PatchModuleUnsafe(HMODULE module)
 {
     auto* base = reinterpret_cast<std::uint8_t*>(module);
@@ -258,12 +272,43 @@ bool PatchModuleUnsafe(HMODULE module)
     if(!in_image(dir.VirtualAddress) || !dir.Size)
         return false;
     bool any = false;
+    const bool frame_hooks = AmbxFrameHook::Enabled() && !IsWindowsModule(module);
     for(auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp)
     {
         if(!in_image(imp->Name) || !in_image(imp->FirstThunk))
             continue;
-        if(!IsComImportName(reinterpret_cast<const char*>(base + imp->Name)))
+        const char* dll = reinterpret_cast<const char*>(base + imp->Name);
+        if(!IsComImportName(dll))
+        {
+            if(!frame_hooks)
+                continue;
+            /* Drawing / loader imports for the game-frame base light. */
+            auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->FirstThunk);
+            const bool have_names = in_image(imp->OriginalFirstThunk);
+            auto* orig = have_names ? reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->OriginalFirstThunk) : nullptr;
+            for(; thunk->u1.Function; ++thunk)
+            {
+                const char* fn = nullptr;
+                if(have_names)
+                {
+                    const ULONG_PTR ad = orig->u1.AddressOfData;
+                    if(!ad)
+                        break;
+                    if(!IMAGE_SNAP_BY_ORDINAL(orig->u1.Ordinal) && in_image(ad))
+                        fn = reinterpret_cast<const char*>(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + ad)->Name);
+                    ++orig;
+                    /* By number: XInput is usually linked so; ForImport goes by address. */
+                    if(!fn && _strnicmp(dll, "xinput", 6) != 0)
+                        continue;
+                }
+                if(void* hook = AmbxFrameHook::ForImport(dll, fn, thunk->u1.Function))
+                {
+                    SetThunk(&thunk->u1.Function, hook);
+                    any = true;
+                }
+            }
             continue;
+        }
         auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->FirstThunk);
         const bool have_names = in_image(imp->OriginalFirstThunk);
         auto* orig = have_names ? reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->OriginalFirstThunk) : nullptr;
@@ -372,6 +417,7 @@ extern "C" void* __stdcall WinmmResolve(int idx)
 void AmbxProxyAttach(HMODULE self)
 {
     g_self = self;
+    AmbxFrameHook::Attach(self);
     char exe[MAX_PATH]{};
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
     const char* base = std::strrchr(exe, '\\');

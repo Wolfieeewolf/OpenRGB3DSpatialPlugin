@@ -4,9 +4,8 @@
  * amBX markup player — plays pre-authored amBX experience files (the XML-like
  * "<ambx>" language games send to the amBX engine) without any Philips software.
  *
- * Portable C++17: no Windows, no Qt. Used by the ambxrt shim (IamBX_Event /
- * IamBX_Movie) and by the command-line test player; a future replacement of the
- * amBX COM server can feed it the same text.
+ * Portable C++17: no Windows, no Qt. Used by the winmm.dll amBX wrapper
+ * (ambx_com) and by the command-line test player (ambx_play).
  *
  * Model (inferred from shipped game files — the SDK never documented it):
  *   <media>      a library: <asset> (light RGB 0-100 / fan 0-100 / rumble
