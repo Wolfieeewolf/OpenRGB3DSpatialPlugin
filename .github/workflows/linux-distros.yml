@@ -79,11 +79,11 @@ jobs:
 
       - name: TEMP crash on close
         if: always() && matrix.name == 'Arch'
-        env:
-          TAB: xdotool search --onlyvisible --name "^OpenRGB" windowactivate --sync windowmove 0 0; xdotool mousemove 60 45 click 1 sleep 1 key ctrl+shift+Tab
         run: |
           pacman -S --noconfirm gdb procps-ng
-          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & python3 scripts/ci/tmp_gdb.py' 2>&1 | tee start-test/gdb.txt
+          sed 's/start_test\.py/tmp_gdb.py/; s/--out start-test/--out start-test\/gdb/' scripts/ci/start_test_x11.sh > scripts/ci/tmp_x11.sh
+          mkdir -p start-test/gdb
+          xvfb-run -a -s "-screen 0 1600x1000x24" bash scripts/ci/tmp_x11.sh --plugin built/libOpenRGB3DSpatialPlugin.so -- openrgb || true
 
       - uses: actions/upload-artifact@v6
         if: always()
