@@ -86,25 +86,6 @@
         </property>
        </widget>
       </item>
-      <item>
-       <widget class="QToolButton" name="destButton">
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-          <horstretch>1</horstretch>
-          <verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <property name="popupMode">
-         <enum>QToolButton::InstantPopup</enum>
-        </property>
-        <property name="toolButtonStyle">
-         <enum>Qt::ToolButtonTextOnly</enum>
-        </property>
-        <property name="text">
-         <string>Choose lights</string>
-        </property>
-       </widget>
-      </item>
      </layout>
     </widget>
    </item>

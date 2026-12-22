@@ -129,9 +129,9 @@ void Reactive::SetupCustomUI(QWidget* parent)
     ReactiveInputManager* input = ReactiveInputManager::instance();
     EffectCheckRow* allow_row = EffectUiRows::AppendCheckRow(
         layout,
-        QStringLiteral("Allow reading keys and buttons (all Reactive effects)"),
+        QStringLiteral("Allow reading keys and buttons"),
         input->isInputAllowed(),
-        QStringLiteral("Off: the plugin never reads your keyboard, mouse or gamepad, and Reactive effects make no waves."));
+        QStringLiteral("For all Reactive effects. Off: the plugin never reads your keyboard, mouse or gamepad, and Reactive effects make no waves."));
     if(allow_row && allow_row->checkBox())
     {
         QCheckBox* box = allow_row->checkBox();

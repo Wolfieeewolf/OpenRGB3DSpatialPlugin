@@ -469,10 +469,10 @@ QWidget* CreateSettingsWidget(QWidget* parent,
     }
     if(ch(channels, ChHealth))
     {
-        AddCheckRow(vitals_layout, panel, "Per-heart strip (each heart uses LEDs along layout axis)", s.health_per_heart_strip,
+        AddCheckRow(vitals_layout, panel, "One heart per stretch of strip", s.health_per_heart_strip,
                     [&s](bool v) { s.health_per_heart_strip = v; });
 
-        AddCheckRow(vitals_layout, panel, "Index strip mode (works on any controller; uses LED order)", s.health_per_heart_indexed,
+        AddCheckRow(vitals_layout, panel, "Use LED order (any controller)", s.health_per_heart_indexed,
                     [&s](bool v) { s.health_per_heart_indexed = v; });
 
         AddSpinRow(vitals_layout,

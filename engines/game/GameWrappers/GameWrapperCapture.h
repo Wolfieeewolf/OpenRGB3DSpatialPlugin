@@ -107,7 +107,7 @@ struct LightPick
         {
             return;
         }
-        const auto it = std::find(controllers.begin(), controllers.end(), key);
+        const std::vector<std::string>::iterator it = std::find(controllers.begin(), controllers.end(), key);
         if(on)
         {
             if(it == controllers.end())
@@ -137,7 +137,7 @@ struct LightPick
         std::vector<TargetDevice> out;
         for(int i = static_cast<int>(TargetDevice::WholeRoom); i <= static_cast<int>(TargetDevice::Right); ++i)
         {
-            const auto t = static_cast<TargetDevice>(i);
+            const TargetDevice t = static_cast<TargetDevice>(i);
             if(HasTarget(t))
             {
                 out.push_back(t);
@@ -186,14 +186,15 @@ struct DeviceMapping : LightPick
 
 using DeviceMapArray = std::array<DeviceMapping, GameLightingFormat::kDeviceCount>;
 
-/** Per-device amBX pin: Auto by position, or lock to a compass cell. */
+/** Per-device pin for amBX and LightFX: Auto by position, or locked to a place. */
 struct AmbxPin
 {
     int zone = -1;        /**< -1 Auto, else 0..8 (NW N NE W C E SW S SE) */
+    int lightfx = -1;     /**< the same for LightFX: -1 Auto, else its SDK's position bit 0..26 */
     bool enabled = true;
     int brightness = 100; /**< 0..100 */
 
-    bool IsDefault() const { return zone < 0 && enabled && brightness >= 100; }
+    bool IsDefault() const { return zone < 0 && lightfx < 0 && enabled && brightness >= 100; }
 };
 
 struct Settings
@@ -204,7 +205,7 @@ struct Settings
     std::map<std::string, DeviceMapArray> game_profiles;
     /**
      * Per-game preferred lighting system when multiple shims can feed.
-     * Key: PreferredGameKey(source). Value: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi.
+     * Key: PreferredGameKey(source). Value: auto|chroma|ambx|logitech|lightfx|icue|msi.
      */
     std::map<std::string, std::string> preferred_system;
     /** Keyed by AmbxPinKey(controller). Only non-default pins are kept. */
@@ -248,7 +249,7 @@ std::string PreferredGameKey(const std::string& source);
 
 const char* VendorSystemLabel(const std::string& source);
 
-/** Wire / picker id: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi. */
+/** Wire / picker id: auto|chroma|ambx|logitech|lightfx|icue|msi. */
 std::string NormalizePreferredSystemId(const std::string& id);
 /** Publish settings.preferred_system into GameLightingBridge arbitration. */
 void PublishPreferredSystems(const Settings& settings);
@@ -260,16 +261,18 @@ enum class FeedMode : int
     Ambx = 1,
     Logitech = 2,
     Razer = 3,
-    LightFx = 4,   /**< Alienware wash → shared Wash/Cue/Event destination map */
-    Icue = 5,      /**< CgSDK cues → same map */
-    GameSense = 6, /**< CS2 GSI events → same map */
+    LightFx = 4,   /**< Alienware LightFX: the 27 positions of its SDK, front to rear */
+    Icue = 5,      /**< CgSDK cues → shared Wash/Cue/Event destination map */
     Msi = 7,       /**< MSI Ambient Link → wash map (shim TBD) */
 };
 
 FeedMode DetectFeedMode(const std::string& source);
 bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample);
 
-/** LightFX / iCUE / GameSense / MSI — one UI + Keyboard-slot destination map (not amBX cube). */
+/** amBX / LightFX: the game lights places in the room (3 heights x 3 x 3), not devices. */
+bool IsCubeMode(FeedMode mode);
+
+/** iCUE / MSI — one UI + Keyboard-slot destination map (not amBX cube). */
 bool IsSemanticWashMode(FeedMode mode);
 
 /** True when this system's games send their own lighting for this device channel.
@@ -289,7 +292,6 @@ struct SemanticWashCopy
     const char* swatch_tip;
     const char* waiting;             /**< Idle status line */
     const char* waiting_tip;
-    const char* mode_hint;           /**< Status card strip */
     const char* template_whole_room; /**< e.g. "Wash → whole room" */
     const char* enable_a11y;
     const char* enable_tip;

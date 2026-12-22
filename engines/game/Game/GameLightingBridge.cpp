@@ -9,9 +9,7 @@
 #include <cstring>
 #include <string>
 
-namespace
-{
-std::atomic<std::uint64_t> g_lighting_data_revision{0};
+static std::atomic<std::uint64_t> g_lighting_data_revision{0};
 
 static unsigned long long NowMs()
 {
@@ -78,8 +76,6 @@ static std::string VendorSystemId(const std::string& source)
         return "lightfx";
     if(s.compare(0, 3, "cg:") == 0)
         return "icue";
-    if(s.compare(0, 3, "gs:") == 0)
-        return "gamesense";
     if(s.compare(0, 4, "msi:") == 0)
         return "msi";
     return "chroma";
@@ -94,7 +90,7 @@ static std::string PreferredForKey(const std::map<std::string, std::string>& pre
         return "auto";
     const std::string id = LowerCopy(it->second);
     if(id == "auto" || id == "chroma" || id == "ambx" || id == "logitech" || id == "lightfx"
-       || id == "icue" || id == "gamesense" || id == "msi")
+       || id == "icue" || id == "msi")
         return id;
     return "auto";
 }
@@ -117,7 +113,6 @@ static bool EndedSourceMatches(const std::string& ended_by, const std::string& s
     const std::string& longer = a.size() <= b.size() ? b : a;
     return shorter.size() >= 8 && longer.compare(0, shorter.size(), shorter) == 0;
 }
-} // namespace
 
 std::mutex GameLightingBridge::stats_mutex;
 GameLightingBridge::Stats GameLightingBridge::stats;
@@ -277,7 +272,8 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
         cue.game = nz(cue_hdr.game, sizeof(cue_hdr.game));
         cue.winner = nz(cue_hdr.winner, sizeof(cue_hdr.winner));
         cue.actives.reserve(cue_hdr.active_count);
-        const auto* entries = reinterpret_cast<const GameLightingFormat::SemanticCueActiveEntry*>(
+        const GameLightingFormat::SemanticCueActiveEntry* entries =
+            reinterpret_cast<const GameLightingFormat::SemanticCueActiveEntry*>(
             data + GameLightingFormat::kSemanticCueHeaderSize);
         for(std::uint8_t i = 0; i < cue_hdr.active_count; ++i)
         {
@@ -339,7 +335,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
             return false;
         }
         drop_previous_owner();
-        const auto* rgb = reinterpret_cast<const std::uint8_t*>(data + GameLightingFormat::kDeviceGridHeaderSize);
+        const std::uint8_t* rgb = reinterpret_cast<const std::uint8_t*>(data + GameLightingFormat::kDeviceGridHeaderSize);
         for(int i = 0; i < 9; ++i)
         {
             snapshot.ambx_fan[(size_t)i] = rgb[i * 3 + 0] / 255.f;
@@ -352,7 +348,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
         const std::size_t with_waves = need + 9u;
         if(size >= with_waves)
         {
-            const auto* waves = rgb + 9 * 3;
+            const std::uint8_t* waves = rgb + 9 * 3;
             for(int i = 0; i < 9; ++i)
                 snapshot.ambx_rumble_wave[(size_t)i] = waves[i];
             snapshot.has_ambx_waveforms = true;

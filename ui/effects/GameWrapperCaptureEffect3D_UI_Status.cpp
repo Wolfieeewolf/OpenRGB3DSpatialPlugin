@@ -21,8 +21,6 @@
 
 using GameWrapperCaptureUi::AnalyzeChannel;
 using GameWrapperCaptureUi::ChannelLook;
-using GameWrapperCaptureUi::ColourWords;
-using GameWrapperCaptureUi::DescribeHue;
 using GameWrapperCaptureUi::TargetsSummary;
 
 void GameWrapperCaptureEffect3D::RefreshStatusLabel()
@@ -130,7 +128,7 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
 
     const bool ambx_live = feed_mode == GameWrapperCapture::FeedMode::Ambx;
     const bool semantic_live = GameWrapperCapture::IsSemanticWashMode(feed_mode);
-    const bool cube_live = ambx_live;
+    const bool cube_live = GameWrapperCapture::IsCubeMode(feed_mode);
     RebuildAmbxPinRows();
 
     {
@@ -178,6 +176,15 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             else
                 ambx_compass_[band]->setFromCube(empty, band);
         }
+        for(int depth = 0; depth < 3; ++depth)
+        {
+            if(!lightfx_view_[depth])
+                continue;
+            if(feed_mode == GameWrapperCapture::FeedMode::LightFx)
+                lightfx_view_[depth]->setFromSample(GameWrapperCaptureUi::LightFxFace(kb_sample, depth));
+            else
+                lightfx_view_[depth]->clear();
+        }
     }
     if(wash_swatch_)
     {
@@ -189,7 +196,7 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
 
     const bool cube_has_grid =
         cube_live && kb_sample.active && kb_sample.has_grid && kb_sample.grid_rgb.size() >= 27u * 3u;
-    const bool semantic_has_colour = semantic_live && kb_sample.active;
+    const bool semantic_has_colour = (semantic_live || cube_live) && kb_sample.active;
     if(cube_has_grid)
     {
         const std::size_t nbytes = 27u * 3u;
@@ -258,7 +265,7 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
 
     const GameWrapperCapture::SemanticWashCopy& wash_copy =
         GameWrapperCapture::SemanticWashCopyFor(
-            semantic_live ? feed_mode : GameWrapperCapture::FeedMode::LightFx);
+            semantic_live ? feed_mode : GameWrapperCapture::FeedMode::Msi);
     if(wash_live_card_)
     {
         wash_live_card_->setStatus(semantic_live ? QStringLiteral("Live") : QStringLiteral("Idle"),
@@ -311,7 +318,7 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         }
     }
 
-    if(ambx_live)
+    if(cube_live)
         return;
 
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
@@ -326,7 +333,7 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         const GameWrapperCapture::DeviceMapping& map = capture_settings_.devices[i];
         const GameLightingBridge::DeviceSample& sample =
             semantic_live ? kb_sample : snap.devices[i];
-        ChannelLook look = AnalyzeChannel(sample);
+        const ChannelLook look = AnalyzeChannel(sample);
 
         if(ch.row)
         {
@@ -336,16 +343,6 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             ch.row->setStatus(sample.active ? QStringLiteral("Live") : QStringLiteral("Idle"),
                              sample.active ? PluginTheme::Status::Active : PluginTheme::Status::Off);
         }
-        const int cells = sample.has_grid ? (int)sample.grid_rows * (int)sample.grid_cols : 0;
-        if(sample.active && sample.has_grid && cells >= 20)
-        {
-            if(look.variance > 0.16f)
-                ch.anim_latch = true;
-            else if(look.variance < 0.08f)
-                ch.anim_latch = false;
-            look.label = ColourWords(DescribeHue(look.mean_r, look.mean_g, look.mean_b), ch.anim_latch);
-        }
-
         const QString name =
             (semantic_live && id == GameLightingFormat::DeviceId::Keyboard)
                 ? QString::fromUtf8(wash_copy.channel_title)
@@ -366,4 +363,3 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
             ch.matrix->setFromSample(sample);
     }
 }
-

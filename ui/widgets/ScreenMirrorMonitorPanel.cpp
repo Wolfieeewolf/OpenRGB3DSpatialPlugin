@@ -454,15 +454,15 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         {zones_widget->getZonesGroup(), QStringLiteral("Capture zones"), screen_tab},
         {ui->previewGroup,    QStringLiteral("Preview & calibration"), screen_tab},
     };
-    for(const auto& [box, title, tab] : order)
+    for(const Tile& tile : order)
     {
-        if(!box)
+        if(!tile.box)
         {
             continue;
         }
-        root->removeWidget(box);
-        root->addWidget(box);
-        PluginCardSection::WrapGroupBox(box, title, false)->setTab(tab);
+        root->removeWidget(tile.box);
+        root->addWidget(tile.box);
+        PluginCardSection::WrapGroupBox(tile.box, tile.title, false)->setTab(tile.tab);
     }
     root->removeWidget(ui->captureZonesHost);
     ui->captureZonesHost->hide();

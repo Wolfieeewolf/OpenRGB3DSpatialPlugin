@@ -193,7 +193,6 @@ HEADERS += \
     engines/game/Game/AmbxHapticsOutput.h \
     engines/game/Game/GameLightingBridge.h \
     engines/game/Game/GameLightingFormat.h \
-    engines/game/Game/Cs2GsiListener.h \
     engines/game/Game/GameWrapperSdk.h \
     engines/game/Game/GameWrapperSdkProtocol.h \
     engines/game/Game/RoomSampleFrameProtocol.h \
@@ -439,7 +438,6 @@ SOURCES += \
     engines/game/Game/GameTelemetryBridge.cpp \
     engines/game/Game/AmbxHapticsOutput.cpp \
     engines/game/Game/GameLightingBridge.cpp \
-    engines/game/Game/Cs2GsiListener.cpp \
     engines/game/Game/GameWrapperSdk.cpp \
     engines/game/Game/RoomSampleFrameDecoder.cpp \
     engines/game/Game/RoomSampleConfigPublisher.cpp \
@@ -679,7 +677,7 @@ macx {
 
 equals(ASSIMP_AUTO_BUILD, 1) {
     !exists($$PWD/dependencies/assimp/CMakeLists.txt) {
-        error("Assimp submodule missing — run: git submodule update --init dependencies/assimp")
+        error("Assimp submodule missing â€” run: git submodule update --init dependencies/assimp")
     }
     win32 {
         ASSIMP_LIB_FILE = $$ASSIMP_LIBDIR/assimp.lib
@@ -713,7 +711,7 @@ equals(ASSIMP_AUTO_BUILD, 1) {
         }
     }
     !exists($$ASSIMP_LIB_FILE) {
-        error("Assimp auto-build failed — expected $$ASSIMP_LIB_FILE")
+        error("Assimp auto-build failed â€” expected $$ASSIMP_LIB_FILE")
     }
 }
 

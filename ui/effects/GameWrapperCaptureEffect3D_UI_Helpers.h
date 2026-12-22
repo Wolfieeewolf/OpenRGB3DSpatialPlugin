@@ -35,11 +35,6 @@ struct ChannelLook
 {
     QString label;
     QColor swatch;
-    int lit = 0;
-    float mean_r = 0;
-    float mean_g = 0;
-    float mean_b = 0;
-    float variance = 0;
 };
 
 inline QString SpatialShortName(GameWrapperCapture::TargetDevice target)
@@ -81,6 +76,23 @@ inline QStringList LightNames(const QStringList& labels)
     return out;
 }
 
+/** One depth of the LightFX positions (0 front, 1 middle, 2 rear) as a 3 x 3 picture:
+ *  upper row first, left column first. */
+inline GameLightingBridge::DeviceSample LightFxFace(const GameLightingBridge::DeviceSample& cube, int depth)
+{
+    if(!cube.active || !GameWrapperCapture::IsAmbxCubeGrid(cube))
+        return cube; /* an older LightFX.dll: one colour */
+    GameLightingBridge::DeviceSample face;
+    face.active = face.has_grid = true;
+    face.grid_rows = face.grid_cols = 3;
+    for(std::size_t row = 0; row < 3; ++row)
+    {
+        const std::size_t from = (row * 3u + (std::size_t)(2 - depth)) * 9u;
+        std::copy_n(cube.grid_rgb.begin() + (std::ptrdiff_t)from, 9, face.grid_rgb.begin() + (std::ptrdiff_t)(row * 9u));
+    }
+    return face;
+}
+
 inline QString PickSummary(const GameWrapperCapture::LightPick& pick)
 {
     QStringList parts;
@@ -111,14 +123,19 @@ inline QString TargetsSummary(const GameWrapperCapture::DeviceMapping& map)
     return PickSummary(map);
 }
 
+/** How strong a colour is, 0 (grey) to 1. */
+inline float Saturation(float r, float g, float b)
+{
+    const float mx = std::max({r, g, b});
+    return mx > 1e-4f ? (mx - std::min({r, g, b})) / mx : 0.0f;
+}
+
 inline QString DescribeHue(float r, float g, float b)
 {
     const float mx = std::max({r, g, b});
     if(mx < 0.04f)
         return QStringLiteral("black");
-    const float mn = std::min({r, g, b});
-    const float sat = (mx > 1e-4f) ? ((mx - mn) / mx) : 0.0f;
-    if(sat < 0.18f)
+    if(Saturation(r, g, b) < 0.18f)
     {
         if(mx > 0.85f)
             return QStringLiteral("white");
@@ -145,15 +162,6 @@ inline QString DescribeHue(float r, float g, float b)
     return QStringLiteral("blue");
 }
 
-/** "Red", or "Red, moving" when the colours shift across the device. */
-inline QString ColourWords(const QString& hue, bool moving)
-{
-    QString h = hue;
-    if(!h.isEmpty())
-        h[0] = h[0].toUpper();
-    return moving ? QStringLiteral("%1, moving").arg(h) : h;
-}
-
 inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample)
 {
     ChannelLook look;
@@ -164,7 +172,7 @@ inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample
         return look;
     }
 
-    double ar = 0, ag = 0, ab = 0;
+    double ar = 0, ag = 0, ab = 0, strength = 0;
     int lit = 0;
     const int rows = sample.has_grid ? (int)sample.grid_rows : 1;
     const int cols = sample.has_grid ? (int)sample.grid_cols : 1;
@@ -176,6 +184,7 @@ inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample
         ar += r;
         ag += g;
         ab += b;
+        strength += Saturation(r, g, b);
         ++lit;
     };
 
@@ -193,7 +202,6 @@ inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample
         accumulate(sample.r, sample.g, sample.b);
     }
 
-    look.lit = lit;
     if(lit <= 0)
     {
         look.label = QStringLiteral("Off");
@@ -201,32 +209,19 @@ inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample
         return look;
     }
 
-    look.mean_r = (float)(ar / lit);
-    look.mean_g = (float)(ag / lit);
-    look.mean_b = (float)(ab / lit);
-    look.swatch = QColor((int)std::lround(look.mean_r * 255.0f),
-                         (int)std::lround(look.mean_g * 255.0f),
-                         (int)std::lround(look.mean_b * 255.0f));
+    const float r = (float)(ar / lit);
+    const float g = (float)(ag / lit);
+    const float b = (float)(ab / lit);
+    look.swatch = QColor((int)std::lround(r * 255.0f), (int)std::lround(g * 255.0f), (int)std::lround(b * 255.0f));
 
-    if(sample.has_grid && lit > 1)
+    /* Strong colours that average out to something much greyer are different colours. */
+    if(Saturation(r, g, b) < 0.6 * strength / lit)
     {
-        double vr = 0, vg = 0, vb = 0;
-        for(int i = 0; i < cells; ++i)
-        {
-            const float r = sample.grid_rgb[(size_t)i * 3u + 0] / 255.0f;
-            const float g = sample.grid_rgb[(size_t)i * 3u + 1] / 255.0f;
-            const float b = sample.grid_rgb[(size_t)i * 3u + 2] / 255.0f;
-            if(r + g + b < 0.02f)
-                continue;
-            vr += (r - look.mean_r) * (r - look.mean_r);
-            vg += (g - look.mean_g) * (g - look.mean_g);
-            vb += (b - look.mean_b) * (b - look.mean_b);
-        }
-        look.variance = (float)std::sqrt((vr + vg + vb) / (double)lit);
+        look.label = QStringLiteral("Several colours");
+        return look;
     }
-
-    look.label = ColourWords(DescribeHue(look.mean_r, look.mean_g, look.mean_b),
-                             sample.has_grid && cells >= 20 && look.variance > 0.12f);
+    look.label = DescribeHue(r, g, b);
+    look.label[0] = look.label[0].toUpper();
     return look;
 }
 

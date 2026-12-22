@@ -2,6 +2,7 @@
 
 #include "GameWrapperCaptureEffect3D.h"
 #include "GameWrapperLightPicker.h"
+#include "GameArtLookup.h"
 #include "Game/AmbxHapticsOutput.h"
 #include "GameWrapperCaptureEffect3D_UI_Helpers.h"
 #include "GameWrapperCaptureWidgets.h"
@@ -12,6 +13,7 @@
 #include "PluginStatusChip.h"
 #include "PluginTabBar.h"
 #include "PluginTheme.h"
+#include "PluginUiUtils.h"
 #include "ControllerDisplayUtils.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "ui_GameWrapperCapturePanel.h"
@@ -45,16 +47,26 @@ using GameWrapperCaptureUi::SpatialDestInfo;
 
 namespace
 {
+
 /* Tab and page order in ui/forms/GameWrapperCapturePanel.ui */
 enum Tab { kTabLive = 0, kTabLights = 1, kTabFeel = 2, kTabSetup = 3 };
 enum LivePage { kLiveIdle = 0, kLiveAmbx = 1, kLiveMap = 2 };
 enum LightsPage { kLightsAmbx = 0, kLightsMap = 1 };
 
-QVBoxLayout* HostLayout(QWidget* host)
+} // namespace
+
+/** A saved game as shown to the user: "Metro.exe (iCUE)" for "cg:Metro.exe". */
+static QString GameLabel(const std::string& key)
+{
+    const QString exe = GameArtLookup::ExeFromSource(QString::fromStdString(key));
+    return QStringLiteral("%1 (%2)").arg(exe.isEmpty() ? QString::fromStdString(key) : exe,
+                                        QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(key)));
+}
+
+static QVBoxLayout* HostLayout(QWidget* host)
 {
     return host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
 }
-} // namespace
 
 GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
     : SpatialEffect3D(parent)
@@ -73,13 +85,11 @@ GameWrapperCaptureEffect3D::~GameWrapperCaptureEffect3D()
     AmbxHapticsOutput::RemoveUser();
 }
 
-
 QString GameWrapperCaptureEffect3D::CardStatusText(int& level) const
 {
     level = card_level_;
     return card_text_;
 }
-
 
 void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
 {
@@ -94,6 +104,9 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     PluginTabWidgetAccess::Adopt(tabs_);
     live_stack_ = panel_ui_->liveStack;
     lights_stack_ = panel_ui_->lightsStack;
+    PluginUiFitStackToPage(live_stack_);
+    PluginUiFitStackToPage(lights_stack_);
+    PluginUiFitStackToPage(tabs_->findChild<QStackedWidget*>(QStringLiteral("qt_tabwidget_stackedwidget")));
     status_card_ = panel_ui_->statusCard;
     /* Signal quality belongs with what the game is doing: under the Live view. */
     if(status_card_ && panel_ui_->livePageLayout)
@@ -102,19 +115,14 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
         panel_ui_->livePageLayout->insertWidget(1, status_card_);
         panel_ui_->livePageLayout->addStretch(1);
     }
-    if(QLabel* idle = panel_ui_->liveIdleLabel)
-    {
-        QPalette pal = idle->palette();
-        pal.setColor(QPalette::WindowText, PluginTheme::MutedText(pal));
-        idle->setPalette(pal);
-    }
+    PluginTheme::MuteLabel(panel_ui_->liveIdleLabel);
 
-    /* Live: amBX radars, or the wash + channel cards */
+    /* Live: amBX radars, LightFX positions, or the wash + channel cards */
     MountAmbxLane(panel_ui_->ambxLiveHost);
     MountSemanticWashLane(panel_ui_->washLiveHost);
     BuildChannelRows(panel_ui_->channelsHost, panel_ui_->channelsLayout);
 
-    /* Lights: one row per placed light for amBX games */
+    /* Lights: one row per placed light for amBX and LightFX games */
     ambx_lights_card_ = new PluginCard(panel_ui_->ambxLightsHost);
     ambx_lights_card_->setTitle(QStringLiteral("Lights"));
     ambx_lights_card_->setSubtitle(QStringLiteral("Auto follows each light's place in the room"));
@@ -188,7 +196,10 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     });
 
     QMenu* profile_ctx = new QMenu(profile_card);
-    profile_ctx->addAction(QStringLiteral("Copy map from the picked game"), map_ui_->copyButton, &QPushButton::click);
+    QAction* copy_action =
+        profile_ctx->addAction(QStringLiteral("Copy map from the picked game"), map_ui_->copyButton, &QPushButton::click);
+    connect(profile_ctx, &QMenu::aboutToShow, copy_action,
+            [this, copy_action]() { copy_action->setEnabled(map_ui_->copyButton->isEnabled()); });
     profile_ctx->addAction(QStringLiteral("Reset this game's map"), map_ui_->resetButton, &QPushButton::click);
     profile_ctx->addAction(QStringLiteral("Starting points…"), template_btn_, [this]() {
         if(template_btn_ && template_btn_->isVisible() && template_menu_)
@@ -200,6 +211,8 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
                          profile_ctx->popup(profile_card->mapToGlobal(p));
                      });
 
+    connect(profile_games_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            &GameWrapperCaptureEffect3D::RefreshCopyButton);
     RefreshProfileGamesCombo();
 
     {
@@ -230,7 +243,6 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     AddWidgetToParent(root, parent);
 }
 
-
 void GameWrapperCaptureEffect3D::RefreshDestButtonFor(std::uint8_t channel)
 {
     if(channel >= GameLightingFormat::kDeviceCount)
@@ -242,7 +254,6 @@ void GameWrapperCaptureEffect3D::RefreshDestButtonFor(std::uint8_t channel)
         row.row->setSubtitle(TargetsSummary(capture_settings_.devices[channel]));
 }
 
-
 GameWrapperCapture::LightPick& GameWrapperCaptureEffect3D::PickFor(std::uint8_t channel, int slot)
 {
     GameWrapperCapture::DeviceMapping& m = capture_settings_.devices[channel];
@@ -250,7 +261,6 @@ GameWrapperCapture::LightPick& GameWrapperCaptureEffect3D::PickFor(std::uint8_t 
         return m.link_slots[static_cast<std::size_t>(slot)];
     return m;
 }
-
 
 /* Dropdown ids: "c:<controller key>" for a placed light, "t:<n>" for a part of the room. */
 static QStringList PickIds(const GameWrapperCapture::LightPick& pick)
@@ -262,7 +272,6 @@ static QStringList PickIds(const GameWrapperCapture::LightPick& pick)
         ids << QStringLiteral("t:%1").arg(static_cast<int>(t));
     return ids;
 }
-
 
 void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, std::uint8_t channel, int slot)
 {
@@ -289,7 +298,6 @@ void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, s
         emit ParametersChanged();
     });
 }
-
 
 void GameWrapperCaptureEffect3D::RebuildDestMenu(std::uint8_t channel)
 {
@@ -345,7 +353,6 @@ void GameWrapperCaptureEffect3D::RebuildDestMenu(std::uint8_t channel)
     RefreshDestButtonFor(channel);
 }
 
-
 void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
 {
     if(active_game_label_)
@@ -353,7 +360,7 @@ void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
         active_game_label_->setText(capture_settings_.active_game.empty()
                                         ? QStringLiteral("No game playing")
                                         : QStringLiteral("Map for %1")
-                                              .arg(QString::fromStdString(capture_settings_.active_game)));
+                                              .arg(GameLabel(capture_settings_.active_game)));
     }
     if(!profile_games_combo_)
     {
@@ -364,7 +371,7 @@ void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
     profile_games_combo_->clear();
     for(const std::pair<const std::string, GameWrapperCapture::DeviceMapArray>& kv : capture_settings_.game_profiles)
     {
-        profile_games_combo_->addItem(QString::fromStdString(kv.first), QString::fromStdString(kv.first));
+        profile_games_combo_->addItem(GameLabel(kv.first), QString::fromStdString(kv.first));
     }
     int idx = profile_games_combo_->findData(previous);
     if(idx < 0 && !capture_settings_.active_game.empty())
@@ -375,7 +382,18 @@ void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
     {
         profile_games_combo_->setCurrentIndex(idx);
     }
+    RefreshCopyButton();
     RefreshPreferredSystemCombo();
+}
+
+/** Copy needs a saved game picked that is not the one playing. */
+void GameWrapperCaptureEffect3D::RefreshCopyButton()
+{
+    if(!map_ui_ || !profile_games_combo_)
+        return;
+    const QString key = profile_games_combo_->currentData().toString();
+    profile_games_combo_->setEnabled(profile_games_combo_->count() > 0);
+    map_ui_->copyButton->setEnabled(!key.isEmpty() && key.toStdString() != capture_settings_.active_game);
 }
 
 void GameWrapperCaptureEffect3D::MountPreferredSystemTile(QWidget* host)
@@ -467,7 +485,6 @@ void GameWrapperCaptureEffect3D::RefreshPreferredSystemCombo()
     }
 }
 
-
 void GameWrapperCaptureEffect3D::RefreshMapRowWidgets()
 {
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
@@ -488,11 +505,16 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
     last_feed_mode_ = mode;
 
     const bool hub = mode == GameWrapperCapture::FeedMode::Hub;
-    const bool ambx = mode == GameWrapperCapture::FeedMode::Ambx;
+    const bool cube = GameWrapperCapture::IsCubeMode(mode);
     const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
 
     if(live_stack_)
-        live_stack_->setCurrentIndex(hub ? kLiveIdle : ambx ? kLiveAmbx : kLiveMap);
+        live_stack_->setCurrentIndex(hub ? kLiveIdle : cube ? kLiveAmbx : kLiveMap);
+    const bool lightfx = mode == GameWrapperCapture::FeedMode::LightFx;
+    if(ambx_live_card_)
+        ambx_live_card_->setVisible(!lightfx);
+    if(lightfx_live_card_)
+        lightfx_live_card_->setVisible(lightfx);
     if(panel_ui_ && panel_ui_->washLiveHost)
         panel_ui_->washLiveHost->setVisible(semantic);
     /* A game starting brings Live forward; a game ending leaves the tab alone. */
@@ -511,7 +533,7 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
     lights_mode_ = mode;
 
     const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
-    const bool mapped = mode != GameWrapperCapture::FeedMode::Ambx;
+    const bool mapped = !GameWrapperCapture::IsCubeMode(mode);
 
     if(setup_picker_)
     {
@@ -524,17 +546,18 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
         lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
     if(template_btn_)
         template_btn_->setVisible(mapped);
+    RebuildAmbxPinRows(); /* amBX and LightFX name their places differently */
 
     const size_t kb_ch = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
     const GameWrapperCapture::SemanticWashCopy& wash_copy =
-        GameWrapperCapture::SemanticWashCopyFor(semantic ? mode : GameWrapperCapture::FeedMode::LightFx);
+        GameWrapperCapture::SemanticWashCopyFor(semantic ? mode : GameWrapperCapture::FeedMode::Msi);
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
         ChannelRow& ch = channel_rows_[i];
         if(!ch.row)
             continue;
         /* Only the devices this system's games send their own lighting for. */
-        const auto channel = static_cast<GameLightingFormat::DeviceId>(i);
+        const GameLightingFormat::DeviceId channel = static_cast<GameLightingFormat::DeviceId>(i);
         ch.row->setVisible(GameWrapperCapture::ChannelSentBy(mode, channel));
         if(!semantic && i != kb_ch)
             ch.row->setTitle(QString::fromUtf8(GameWrapperCapture::ChannelTitleFor(mode, channel)));
@@ -583,7 +606,7 @@ void GameWrapperCaptureEffect3D::MountSetupPicker(QVBoxLayout* lights_layout)
         {"Logitech", FeedMode::Logitech}, {"Alienware LightFX", FeedMode::LightFx},
         {"Corsair iCUE", FeedMode::Icue},
     };
-    for(const auto& s : systems)
+    for(const std::pair<const char*, FeedMode>& s : systems)
         setup_picker_->addItem(QString::fromUtf8(s.first), (int)s.second);
     l->addWidget(setup_picker_, 1);
     lights_layout->insertWidget(0, row);
@@ -604,7 +627,6 @@ void GameWrapperCaptureEffect3D::PlaceChannelCards(int tab_index)
     /* Live: under the wash card. Lights: above the profile card. */
     want->insertWidget(tab_index == kTabLights ? 0 : 1, cards);
 }
-
 
 void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
 {

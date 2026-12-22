@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// amBX parts of the Game wrapper panel: Live radars, the Lights table, the Feel tab.
+// amBX and LightFX parts of the Game wrapper panel: Live radars / positions, the Lights table, the Feel tab.
 
 #include "GameWrapperCaptureEffect3D.h"
 #include "Game/AmbxHapticsOutput.h"
@@ -29,11 +29,8 @@
 #include <string>
 #include <vector>
 
-namespace
-{
-
 /** Signature of the placed controller list; rows rebuild only when it changes. */
-QString AmbxPinListSignature()
+static QString AmbxPinListSignature()
 {
     QString sig;
     SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
@@ -50,30 +47,31 @@ QString AmbxPinListSignature()
     return sig;
 }
 
+namespace
+{
+
 struct ZoneOpt
 {
     const char* label;
     int cell;
 };
+
+} // namespace
+
 const ZoneOpt kZones[] = {
     {"Auto", -1}, {"N", 1}, {"NE", 2}, {"E", 5}, {"SE", 8}, {"S", 7},
     {"SW", 6}, {"W", 3}, {"NW", 0}, {"Centre", 4}};
 
-QString ZoneLabel(int cell)
-{
-    for(const ZoneOpt& z : kZones)
-    {
-        if(z.cell == cell)
-            return QString::fromLatin1(z.label);
-    }
-    return QStringLiteral("Auto");
-}
+/* LightFX positions, in the order of the SDK's bits: depth * 9 + height * 3 + side. */
+const char* const kLightFxDepth[3] = {"Front", "Middle", "Rear"};
+const char* const kLightFxHeight[3] = {"lower", "middle", "upper"};
+const char* const kLightFxSide[3] = {"left", "center", "right"};
 
-void SetMuted(QLabel* label)
+static QString LightFxPositionName(int bit)
 {
-    QPalette pal = label->palette();
-    pal.setColor(QPalette::WindowText, PluginTheme::MutedText(pal));
-    label->setPalette(pal);
+    return QStringLiteral("%1 %2 %3").arg(QString::fromLatin1(kLightFxDepth[bit / 9]),
+                                          QString::fromLatin1(kLightFxHeight[bit % 9 / 3]),
+                                          QString::fromLatin1(kLightFxSide[bit % 3]));
 }
 
 /* Compass cells NW0 N1 NE2 / W3 C4 E5 / SW6 S7 SE8: the west column is left, the east column
@@ -82,7 +80,7 @@ constexpr int kLeft[3] = {0, 3, 6};
 constexpr int kRight[3] = {2, 5, 8};
 constexpr int kCentre[3] = {1, 4, 7};
 
-float SideMax(const std::array<float, 9>& v, const int (&side)[3])
+static float SideMax(const std::array<float, 9>& v, const int (&side)[3])
 {
     float m = 0.f;
     for(int i = 0; i < 3; ++i)
@@ -90,14 +88,20 @@ float SideMax(const std::array<float, 9>& v, const int (&side)[3])
     return m;
 }
 
-} // namespace
-
-
 void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
 {
     if(!ambx_pins_layout_)
         return;
-    const QString sig = AmbxPinListSignature();
+    const QString room = AmbxPinListSignature();
+    if(room != room_lights_sig_)
+    {
+        /* A light was added or removed: the channel dropdowns list them too. */
+        room_lights_sig_ = room;
+        for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+            RebuildDestMenu(i);
+    }
+    const bool lightfx = lights_mode_ == GameWrapperCapture::FeedMode::LightFx;
+    const QString sig = (lightfx ? QStringLiteral("lightfx\n") : QString()) + room;
     if(sig == ambx_pins_sig_ && ambx_pins_layout_->count() > 0)
         return;
     ambx_pins_sig_ = sig;
@@ -115,7 +119,7 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
     {
         QLabel* empty = new QLabel(QStringLiteral("No lights placed in the room yet."), ambx_pins_host_);
         empty->setWordWrap(true);
-        SetMuted(empty);
+        PluginTheme::MuteLabel(empty);
         ambx_pins_layout_->addWidget(empty);
         if(ambx_lights_card_)
             ambx_lights_card_->setStatus(QString(), PluginTheme::Status::Off);
@@ -149,16 +153,14 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         row_l->setSpacing(2);
         QHBoxLayout* line = new QHBoxLayout();
         line->setSpacing(8);
-        QCheckBox* use = new QCheckBox(row);
-        use->setText(use->fontMetrics().elidedText(name, Qt::ElideRight, 220));
+        QCheckBox* use = new ElidedCheckBox(name, row);
         use->setChecked(pin.enabled);
-        use->setToolTip(QStringLiteral("%1\nLight it in amBX games.").arg(name));
-        use->setAccessibleName(QStringLiteral("Use %1 in amBX games").arg(name));
-        use->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        use->setToolTip(QStringLiteral("%1\nLight it in amBX and LightFX games.").arg(name));
+        use->setAccessibleName(QStringLiteral("Use %1 in amBX and LightFX games").arg(name));
         QLabel* zone_text = new QLabel(row);
         QLabel* bright_text = new QLabel(row);
-        SetMuted(zone_text);
-        SetMuted(bright_text);
+        PluginTheme::MuteLabel(zone_text);
+        PluginTheme::MuteLabel(bright_text);
         bright_text->setMinimumWidth(bright_text->fontMetrics().horizontalAdvance(QStringLiteral("100%")));
         bright_text->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         QToolButton* expand = new QToolButton(row);
@@ -180,11 +182,23 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         QHBoxLayout* zone_line = new QHBoxLayout();
         QLabel* zone_caption = new QLabel(QStringLiteral("Place"), detail);
         QComboBox* zone = new QComboBox(detail);
-        for(const ZoneOpt& z : kZones)
-            zone->addItem(QString::fromLatin1(z.label), z.cell);
-        zone->setCurrentIndex(std::max(0, zone->findData(pin.zone)));
-        zone->setToolTip(QStringLiteral("Auto follows the light's place in the room; a compass point pins it there."));
-        zone->setAccessibleName(QStringLiteral("amBX place for %1").arg(name));
+        if(lightfx)
+        {
+            zone->addItem(QStringLiteral("Auto"), -1);
+            for(int bit = 0; bit < 27; ++bit)
+                zone->addItem(LightFxPositionName(bit), bit);
+        }
+        else
+        {
+            for(const ZoneOpt& z : kZones)
+                zone->addItem(QString::fromLatin1(z.label), z.cell);
+        }
+        zone->setCurrentIndex(std::max(0, zone->findData(lightfx ? pin.lightfx : pin.zone)));
+        zone->setToolTip(lightfx
+                             ? QStringLiteral("Auto follows the light's place in the room; a LightFX position pins it there. "
+                                              "Front is the side nearest you.")
+                             : QStringLiteral("Auto follows the light's place in the room; a compass point pins it there."));
+        zone->setAccessibleName(QStringLiteral("Place for %1").arg(name));
         zone_caption->setBuddy(zone);
         zone_line->addWidget(zone_caption);
         zone_line->addWidget(zone, 1);
@@ -193,7 +207,7 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         bright->setCaptionText(QStringLiteral("Brightness"));
         bright->setSuffix(QStringLiteral(" %"));
         bright->configure(0, 100, pin.brightness,
-                          EffectSpinOverSliderTip(QStringLiteral("Brightness of this light in amBX games")));
+                          EffectSpinOverSliderTip(QStringLiteral("Brightness of this light in amBX and LightFX games")));
         detail_l->addWidget(bright);
         QPushButton* reset = new QPushButton(QStringLiteral("Back to auto"), detail);
         reset->setToolTip(QStringLiteral("On, Auto place, full brightness"));
@@ -212,10 +226,14 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         };
         show_state();
 
-        auto apply = [this, key, use, zone, bright, show_state]() {
+        auto apply = [this, key, lightfx, use, zone, bright, show_state]() {
             GameWrapperCapture::AmbxPin p;
+            const std::map<std::string, GameWrapperCapture::AmbxPin>::const_iterator old =
+                capture_settings_.ambx_pins.find(key);
+            if(old != capture_settings_.ambx_pins.end())
+                p = old->second; /* keep the other system's place */
             p.enabled = use->isChecked();
-            p.zone = zone->currentData().toInt();
+            (lightfx ? p.lightfx : p.zone) = zone->currentData().toInt();
             p.brightness = bright->spinBox() ? bright->spinBox()->value() : 100;
             show_state();
             if(p.IsDefault())
@@ -249,24 +267,27 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         });
 
         row->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(row, &QWidget::customContextMenuRequested, row, [row, use, zone, reset](const QPoint& pos) {
-            QMenu menu(row);
-            QAction* toggle = menu.addAction(use->isChecked() ? QStringLiteral("Turn off for amBX")
-                                                              : QStringLiteral("Turn on for amBX"));
+        QObject::connect(row, &QWidget::customContextMenuRequested, row, [row, lightfx, use, zone, reset](const QPoint& pos) {
+            /* Not on the stack: the row may be rebuilt while the menu is open. */
+            QMenu* menu = new QMenu(row);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            QAction* toggle = menu->addAction(use->isChecked() ? QStringLiteral("Turn this light off")
+                                                               : QStringLiteral("Turn this light on"));
             QObject::connect(toggle, &QAction::triggered, use, [use]() { use->toggle(); });
-            menu.addSeparator();
+            menu->addSeparator();
+            QMenu* places = lightfx ? menu->addMenu(QStringLiteral("Place")) : menu;
             for(int i = 0; i < zone->count(); ++i)
             {
                 const int idx = i;
-                QAction* za = menu.addAction(zone->itemText(idx));
+                QAction* za = places->addAction(zone->itemText(idx));
                 za->setEnabled(use->isChecked());
                 QObject::connect(za, &QAction::triggered, zone, [zone, idx]() { zone->setCurrentIndex(idx); });
             }
-            menu.addSeparator();
-            QAction* back = menu.addAction(QStringLiteral("Back to auto"));
+            menu->addSeparator();
+            QAction* back = menu->addAction(QStringLiteral("Back to auto"));
             back->setEnabled(reset->isEnabled());
             QObject::connect(back, &QAction::triggered, reset, &QPushButton::click);
-            menu.exec(row->mapToGlobal(pos));
+            menu->popup(row->mapToGlobal(pos));
         });
 
         ambx_pins_layout_->addWidget(row);
@@ -278,7 +299,6 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
                                      PluginTheme::Status::Off);
     }
 }
-
 
 void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
 {
@@ -318,8 +338,40 @@ void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
     card->body()->addWidget(outputs);
 
     host_l->addWidget(card);
-}
+    ambx_live_card_ = card;
 
+    /* LightFX: the SDK's own layout, one 3 x 3 face per depth, as you look at them. */
+    lightfx_live_card_ = new PluginCard(host);
+    lightfx_live_card_->setTitle(QStringLiteral("LightFX positions"));
+    lightfx_live_card_->setSubtitle(QStringLiteral("What the game sets, by the LightFX SDK's own names"));
+    lightfx_live_card_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    QWidget* faces = new QWidget(lightfx_live_card_);
+    QHBoxLayout* faces_l = new QHBoxLayout(faces);
+    faces_l->setContentsMargins(0, 0, 0, 0);
+    faces_l->setSpacing(8);
+    static const char* kFaceTip[3] = {"the part of the room nearest you", "halfway to the wall ahead",
+                                      "the wall ahead of you"};
+    for(int depth = 0; depth < 3; ++depth)
+    {
+        const QString face = QString::fromLatin1(kLightFxDepth[depth]);
+        QVBoxLayout* col = new QVBoxLayout();
+        col->setSpacing(2);
+        lightfx_view_[depth] = new ChromaGridPreview(faces);
+        lightfx_view_[depth]->setMaximumHeight(90);
+        lightfx_view_[depth]->setFixedHeight(90);
+        lightfx_view_[depth]->setToolTip(QStringLiteral("%1: %2.\nRows: upper, middle, lower. Columns: left, center, right.")
+                                             .arg(face, QString::fromLatin1(kFaceTip[depth])));
+        QLabel* caption = new QLabel(face, faces);
+        caption->setAlignment(Qt::AlignHCenter);
+        PluginTheme::MuteLabel(caption);
+        col->addWidget(lightfx_view_[depth]);
+        col->addWidget(caption);
+        faces_l->addLayout(col, 1);
+    }
+    lightfx_live_card_->body()->addWidget(faces);
+    lightfx_live_card_->hide();
+    host_l->addWidget(lightfx_live_card_);
+}
 
 void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
 {
@@ -329,7 +381,7 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
 
     feel_none_ = new QLabel(QString(), host);
     feel_none_->setWordWrap(true);
-    SetMuted(feel_none_);
+    PluginTheme::MuteLabel(feel_none_);
     host_l->addWidget(feel_none_);
 
     feel_amb_ = new QWidget(host);
@@ -360,7 +412,7 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
     outputs->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     feel_kit_hint_ = new QLabel(outputs);
     feel_kit_hint_->setWordWrap(true);
-    SetMuted(feel_kit_hint_);
+    PluginTheme::MuteLabel(feel_kit_hint_);
     outputs->body()->addWidget(feel_kit_hint_);
     for(int i = 0; i < AmbxHapticsOutput::kOutputCount; ++i)
     {
@@ -373,6 +425,7 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
         QHBoxLayout* line = new QHBoxLayout();
         line->setSpacing(8);
         QLabel* caption = new QLabel(name, row);
+        caption->setMinimumWidth(caption->fontMetrics().horizontalAdvance(QStringLiteral("Right rumbler"))); /* line up */
         QComboBox* spot = new QComboBox(row);
         for(const ZoneOpt& z : kZones)
             if(z.cell >= 0)
@@ -416,7 +469,6 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
     GameLightingBridge::LightingSnapshot none;
     RefreshFeelTab(none, false);
 }
-
 
 /** Put the outputs' saved places and strengths in the rows, without applying them again. */
 void GameWrapperCaptureEffect3D::ShowFeelPlaces()

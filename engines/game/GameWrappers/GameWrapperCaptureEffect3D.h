@@ -87,7 +87,6 @@ private:
         GameWrapperLightPicker* picker = nullptr;
         std::array<GameWrapperLightPicker*, GameWrapperCapture::kChromaLinkSlots> link_pickers{};
         QString last_line;
-        bool anim_latch = false;
     };
 
     void RefreshStatusLabel();
@@ -114,6 +113,7 @@ private:
     void ConnectPicker(GameWrapperLightPicker* picker, std::uint8_t channel, int slot);
     void RefreshDestButtonFor(std::uint8_t channel);
     void RefreshProfileGamesCombo();
+    void RefreshCopyButton();
     void RefreshPreferredSystemCombo();
     void ApplyPreferredSystemId(const QString& system_id);
     void MountPreferredSystemTile(QWidget* host);
@@ -133,6 +133,7 @@ private:
     QWidget* ambx_pins_host_ = nullptr;
     QVBoxLayout* ambx_pins_layout_ = nullptr;
     QString ambx_pins_sig_;
+    QString room_lights_sig_; /**< the placed lights the dropdowns were filled from */
     GameWrapperStatusCard* status_card_ = nullptr;
     QLabel* active_game_label_ = nullptr;
     QComboBox* profile_games_combo_ = nullptr;
@@ -145,6 +146,10 @@ private:
     AmbxCompassPreview* ambx_compass_[3] = {};
     AmbxFanMeter* ambx_fan_meter_ = nullptr;
     AmbxRumbleMeter* ambx_rumble_meter_ = nullptr;
+    /** Live card of each system that lights places: amBX by compass, LightFX by its SDK's positions. */
+    PluginCard* ambx_live_card_ = nullptr;
+    PluginCard* lightfx_live_card_ = nullptr;
+    ChromaGridPreview* lightfx_view_[3] = {}; /* front, middle, rear */
     PluginCard* ambx_lights_card_ = nullptr;
     /* Feel tab */
     QWidget* feel_amb_ = nullptr;

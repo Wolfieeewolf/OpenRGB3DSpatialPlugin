@@ -79,6 +79,42 @@ inline void PluginUiConfigureEmbeddedScrollArea(QScrollArea* scroll)
     }
 }
 
+/** A stack is as tall as its tallest page; this makes it as tall as the page showing.
+ *  Each page's contents move into an inner widget that is hidden with its page: Qt still
+ *  measures the wrapped text of hidden pages, but not of hidden widgets inside them. */
+inline void PluginUiFitStackToPage(QStackedWidget* stack)
+{
+    if(!stack)
+    {
+        return;
+    }
+    const auto fit = [stack]()
+    {
+        for(int i = 0; i < stack->count(); ++i)
+        {
+            if(QLayoutItem* inner = stack->widget(i)->layout() ? stack->widget(i)->layout()->itemAt(0) : nullptr)
+            {
+                inner->widget()->setVisible(i == stack->currentIndex());
+            }
+        }
+    };
+    for(int i = 0; i < stack->count(); ++i)
+    {
+        QWidget* page = stack->widget(i);
+        if(!page->layout())
+        {
+            continue;
+        }
+        QWidget* inner = new QWidget();
+        inner->setLayout(page->layout());
+        QVBoxLayout* outer = new QVBoxLayout(page);
+        outer->setContentsMargins(0, 0, 0, 0);
+        outer->addWidget(inner);
+    }
+    QObject::connect(stack, &QStackedWidget::currentChanged, stack, fit);
+    fit();
+}
+
 /** Lists nested inside an outer scroll.
  *  max_h <= 0 → no height cap (list may Expand and fill leftover column space). */
 inline void PluginUiConfigureListInOuterScroll(QListWidget* list, int min_h = 120, int max_h = 280)
@@ -124,11 +160,6 @@ inline QColor PluginUiBlendColors(const QColor& base, const QColor& overlay, flo
         static_cast<int>(overlay.red() * overlay_weight + base.red() * keep),
         static_cast<int>(overlay.green() * overlay_weight + base.green() * keep),
         static_cast<int>(overlay.blue() * overlay_weight + base.blue() * keep));
-}
-
-inline QString PluginUiColorCss(const QColor& c)
-{
-    return c.name(QColor::HexRgb);
 }
 
 /** Visual Map–like controller card: raised panel fill, subtle border, raised toolbuttons. */

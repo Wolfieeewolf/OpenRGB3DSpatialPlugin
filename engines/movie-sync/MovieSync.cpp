@@ -1507,7 +1507,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     allow_strobe_check_->setChecked(allow_photosensitive_);
     connect(allow_strobe_check_, &QCheckBox::toggled, this, &MovieSyncEffect::onAllowStrobeToggled);
     set_layout->addWidget(allow_strobe_check_);
-    auto_safety_check_ = new QCheckBox(tr("Block them for titles the service marks photosensitive"), set_body);
+    auto_safety_check_ = new QCheckBox(tr("Block them for titles marked photosensitive"), set_body);
     auto_safety_check_->setToolTip(tr("Prime Video marks some titles Photosensitive, and advisories can mention flashing "
                                       "lights. With this on, photosensitive looks are blocked while such a title plays, "
                                       "even if they are allowed above. Off: the title is only noted in the log."));

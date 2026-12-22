@@ -2,15 +2,11 @@
 #pragma once
 
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
-#include <vector>
 
-/**
- * In-plugin stand-in for gw_session_watch's EndSession path:
- * poll catalogued game exes; when the active one exits → ClearSnapshot.
- * Does not spawn soft helpers (session_watch / install-time soft still optional for that).
- */
+/** Clears the room when a wrapped game exits, crashed or not (names: gw_session_catalog.txt). */
 class GameWrapperSessionMonitor : public QObject
 {
     Q_OBJECT
@@ -18,47 +14,18 @@ class GameWrapperSessionMonitor : public QObject
 public:
     explicit GameWrapperSessionMonitor(QObject* parent = nullptr);
 
-    void start(int interval_ms = 500);
+    void start(int interval_ms);
     void stop();
-    bool isRunning() const;
 
 private slots:
     void poll();
 
 private:
-    enum class Vendor
-    {
-        None = 0,
-        Chroma,
-        Ambx,
-        Logitech,
-        Lightfx,
-        Icue,
-        Msi,
-    };
-
-    struct CatalogEntry
-    {
-        QString exe_lower;
-        Vendor vendor = Vendor::None;
-    };
-
-    struct ActiveSession
-    {
-        QString exe_lower;
-        Vendor vendor = Vendor::None;
-        bool valid() const { return vendor != Vendor::None && !exe_lower.isEmpty(); }
-    };
-
     void loadCatalog();
     bool loadCatalogFile(const QString& path);
-    bool loadCatalogResource();
-    static Vendor parseVendor(const QString& s);
-    ActiveSession pickSession() const;
-    void endSession(const ActiveSession& was);
-    static void killAmbxSoftCapture();
+    QSet<QString> runningGames() const;
 
     QTimer timer_;
-    std::vector<CatalogEntry> catalog_;
-    ActiveSession active_;
+    QSet<QString> catalog_; /**< exe names, lower case */
+    QSet<QString> running_;
 };

@@ -31,7 +31,7 @@ public:
         std::array<std::uint8_t, GameLightingFormat::kMaxGridCells * 3u> grid_rgb{};
     };
 
-    /** Named CgSDK / GameSense-style cue (FrameType::SemanticCue). */
+    /** Named CgSDK cue (FrameType::SemanticCue). */
     struct SemanticCueSample
     {
         bool present = false;
@@ -99,7 +99,7 @@ public:
 
     /**
      * Per-game preferred lighting system (from Game wrapper capture settings).
-     * Keys: bare game id (no vendor prefix). Values: auto|chroma|ambx|logitech|lightfx|icue|gamesense|msi.
+     * Keys: bare game id (no vendor prefix). Values: auto|chroma|ambx|logitech|lightfx|icue|msi.
      */
     static void SetPreferredSystems(const std::map<std::string, std::string>& by_game_key);
 

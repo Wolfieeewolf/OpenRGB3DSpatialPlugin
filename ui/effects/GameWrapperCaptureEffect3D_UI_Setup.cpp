@@ -27,9 +27,7 @@ void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
                                             "Corsair iCUE games."),
                              games);
     how->setWordWrap(true);
-    QPalette pal = how->palette();
-    pal.setColor(QPalette::WindowText, PluginTheme::MutedText(pal));
-    how->setPalette(pal);
+    PluginTheme::MuteLabel(how);
     games->body()->addWidget(how);
     host_l->addWidget(games);
 

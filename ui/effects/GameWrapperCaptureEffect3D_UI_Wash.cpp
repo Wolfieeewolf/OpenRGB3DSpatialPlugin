@@ -78,8 +78,7 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
             ml->setContentsMargins(0, 0, 0, 0);
             ml->addWidget(ch.matrix);
         }
-        /* Light dropdowns replace the old menu button: one row per light, + adds another. */
-        form.destButton->hide();
+        /* Light dropdowns: one row per light, + adds another. */
         QBoxLayout* body_l = qobject_cast<QBoxLayout*>(form.bodyContent->layout());
         if(id == GameLightingFormat::DeviceId::ChromaLink)
         {
@@ -98,6 +97,7 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
                                          : QStringLiteral("Adds movement on lights with more zones"));
                 GameWrapperLightPicker* picker = new GameWrapperLightPicker(links);
                 picker->setAccessibleName(QStringLiteral("Lights for Chroma Link colour %1").arg(k + 1));
+                label->setMinimumHeight(picker->sizeHint().height()); /* level with the first dropdown */
                 grid->addWidget(label, static_cast<int>(k), 0, Qt::AlignTop);
                 grid->addWidget(picker, static_cast<int>(k), 1);
                 ch.link_pickers[k] = picker;
@@ -146,7 +146,6 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
     }
 }
 
-
 void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
 {
     if(!host || wash_live_card_)
@@ -166,7 +165,7 @@ void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
     wash_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     wash_live_card_->body()->addWidget(wash_status_);
 
-    ApplySemanticWashCopy(GameWrapperCapture::FeedMode::LightFx);
+    ApplySemanticWashCopy(GameWrapperCapture::FeedMode::Msi);
 
     QVBoxLayout* host_l = qobject_cast<QVBoxLayout*>(host->layout());
     if(!host_l)
@@ -181,7 +180,7 @@ void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
 void GameWrapperCaptureEffect3D::ApplySemanticWashCopy(GameWrapperCapture::FeedMode mode)
 {
     const GameWrapperCapture::FeedMode key =
-        GameWrapperCapture::IsSemanticWashMode(mode) ? mode : GameWrapperCapture::FeedMode::LightFx;
+        GameWrapperCapture::IsSemanticWashMode(mode) ? mode : GameWrapperCapture::FeedMode::Msi;
     const GameWrapperCapture::SemanticWashCopy& copy = GameWrapperCapture::SemanticWashCopyFor(key);
     if(wash_live_card_)
     {

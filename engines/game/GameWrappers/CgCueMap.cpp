@@ -63,13 +63,15 @@ struct GameMap
     std::map<std::string, CueDef> cues;
 };
 
+} // namespace
+
 constexpr qint64 kMaxCueMapBytes = 256 * 1024;
 
-std::mutex g_mu;
-std::map<std::string, GameMap> g_maps;
-std::map<std::string, bool> g_tried;
+static std::mutex g_mu;
+static std::map<std::string, GameMap> g_maps;
+static std::map<std::string, bool> g_tried;
 
-Anim ParseAnim(const std::string& s)
+static Anim ParseAnim(const std::string& s)
 {
     if(s == "breathe")
         return Anim::Breathe;
@@ -86,7 +88,7 @@ Anim ParseAnim(const std::string& s)
     return Anim::Solid;
 }
 
-Zone ParseZone(const std::string& s)
+static Zone ParseZone(const std::string& s)
 {
     if(s == "edges")
         return Zone::Edges;
@@ -97,7 +99,7 @@ Zone ParseZone(const std::string& s)
     return Zone::All;
 }
 
-Rgb8 ParseRgb(const nlohmann::json& arr)
+static Rgb8 ParseRgb(const nlohmann::json& arr)
 {
     Rgb8 c;
     if(!arr.is_array() || arr.size() < 3)
@@ -108,7 +110,7 @@ Rgb8 ParseRgb(const nlohmann::json& arr)
     return c;
 }
 
-bool ParseGameJson(const nlohmann::json& root, GameMap& out)
+static bool ParseGameJson(const nlohmann::json& root, GameMap& out)
 {
     if(!root.is_object())
         return false;
@@ -149,7 +151,7 @@ bool ParseGameJson(const nlohmann::json& root, GameMap& out)
     return !out.cues.empty();
 }
 
-bool LoadJsonText(const QByteArray& bytes, GameMap& out)
+static bool LoadJsonText(const QByteArray& bytes, GameMap& out)
 {
     const nlohmann::json root = nlohmann::json::parse(bytes.constData(),
                                                       bytes.constData() + bytes.size(),
@@ -160,7 +162,7 @@ bool LoadJsonText(const QByteArray& bytes, GameMap& out)
     return ParseGameJson(root, out);
 }
 
-bool LoadFile(const QString& path, GameMap& out)
+static bool LoadFile(const QString& path, GameMap& out)
 {
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly))
@@ -173,7 +175,7 @@ bool LoadFile(const QString& path, GameMap& out)
     return LoadJsonText(bytes, out);
 }
 
-QStringList CandidatePaths(const std::string& key)
+static QStringList CandidatePaths(const std::string& key)
 {
     QStringList paths;
     const QString file = QString::fromStdString(key) + QStringLiteral(".json");
@@ -214,7 +216,7 @@ const GameMap* EnsureMap(const std::string& key)
     return nullptr;
 }
 
-void LerpRgb(const Rgb8& a, const Rgb8& b, float t, float& r, float& g, float& b_out)
+static void LerpRgb(const Rgb8& a, const Rgb8& b, float t, float& r, float& g, float& b_out)
 {
     t = std::clamp(t, 0.f, 1.f);
     r = (a.r + (b.r - a.r) * t) / 255.f;
@@ -222,7 +224,7 @@ void LerpRgb(const Rgb8& a, const Rgb8& b, float t, float& r, float& g, float& b
     b_out = (a.b + (b.b - a.b) * t) / 255.f;
 }
 
-void PaletteAt(const CueDef& def, float t01, float& r, float& g, float& b)
+static void PaletteAt(const CueDef& def, float t01, float& r, float& g, float& b)
 {
     if(def.palette.empty())
     {
@@ -242,7 +244,7 @@ void PaletteAt(const CueDef& def, float t01, float& r, float& g, float& b)
     LerpRgb(def.palette[(size_t)i0], def.palette[(size_t)i1], scaled - (float)i0, r, g, b);
 }
 
-float Phase01(const CueDef& def, float age_sec, float time_sec)
+static float Phase01(const CueDef& def, float age_sec, float time_sec)
 {
     const float dur = std::max(0.05f, def.duration_ms / 1000.f);
     if(def.loop)
@@ -253,7 +255,7 @@ float Phase01(const CueDef& def, float age_sec, float time_sec)
     return std::clamp(age_sec / dur, 0.f, 1.f);
 }
 
-float AnimEnvelope(Anim anim, float phase, float age_sec, float duration_ms)
+static float AnimEnvelope(Anim anim, float phase, float age_sec, float duration_ms)
 {
     switch(anim)
     {
@@ -284,7 +286,7 @@ float AnimEnvelope(Anim anim, float phase, float age_sec, float duration_ms)
     return 1.f;
 }
 
-float ZoneWeight(Zone z, float x01, float y01, float z01, Anim anim, float phase)
+static float ZoneWeight(Zone z, float x01, float y01, float z01, Anim anim, float phase)
 {
     const float cx = x01 - 0.5f;
     const float cy = y01 - 0.5f;
@@ -319,7 +321,7 @@ float ZoneWeight(Zone z, float x01, float y01, float z01, Anim anim, float phase
     return 1.f;
 }
 
-void HashPalette(const std::string& name, std::uint8_t priority, float& r, float& g, float& b)
+static void HashPalette(const std::string& name, std::uint8_t priority, float& r, float& g, float& b)
 {
     unsigned h = 2166136261u;
     for(unsigned char c : name)
@@ -333,7 +335,7 @@ void HashPalette(const std::string& name, std::uint8_t priority, float& r, float
     b *= bri;
 }
 
-float SparkleMod(float x01, float y01, float z01, float time_sec)
+static float SparkleMod(float x01, float y01, float z01, float time_sec)
 {
     const unsigned hx = (unsigned)std::lround(x01 * 97.f) * 374761393u;
     const unsigned hy = (unsigned)std::lround(y01 * 97.f) * 668265263u;
@@ -343,7 +345,7 @@ float SparkleMod(float x01, float y01, float z01, float time_sec)
     return 0.35f + ((h >> 9) & 0xFF) / 255.f * 0.65f;
 }
 
-std::string NormalizeGameKey(const std::string& game_or_path)
+static std::string NormalizeGameKey(const std::string& game_or_path)
 {
     std::string s = game_or_path;
     const std::size_t slash = s.find_last_of("/\\");
@@ -363,8 +365,6 @@ std::string NormalizeGameKey(const std::string& game_or_path)
         return "chernobylite";
     return out;
 }
-
-} // namespace
 
 bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
               float age_sec,

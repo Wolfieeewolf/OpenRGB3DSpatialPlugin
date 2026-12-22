@@ -40,7 +40,6 @@ private:
     void AddRow(const QString& id);
     void FillCombo(QComboBox* combo, const QString& id) const;
     void RemoveRow(QWidget* row);
-    QString LabelFor(const QString& id) const;
 
     QVBoxLayout* rows_layout_ = nullptr;
     QToolButton* add_btn_ = nullptr;

@@ -19,12 +19,12 @@
 namespace AmbxHapticsOutput
 {
 
+/* 25 updates a second: each update is three USB packets with 2 ms gaps in the controller. */
+constexpr std::chrono::milliseconds kPeriod{40};
+constexpr double kStaleSec = 2.5;
+
 namespace
 {
-
-/* 25 updates a second: each update is three USB packets with 2 ms gaps in the controller. */
-constexpr auto kPeriod = std::chrono::milliseconds(40);
-constexpr double kStaleSec = 2.5;
 
 struct Levels
 {
@@ -49,36 +49,38 @@ struct Motor
     bool on = false;
 };
 
-std::mutex                g_mutex;       /* guards everything below */
-std::condition_variable   g_wake;
-std::thread               g_thread;
-bool                      g_quit = false;
-OpenRGBPluginAPIInterface* g_api = nullptr;
-RGBControllerInterface*   g_kit = nullptr; /* the amBX controller, if found */
-bool                      g_paused = false;
-bool                      g_need_scan = true;
-int                       g_users = 0;
-Levels                    g_sent;        /* last levels the controller has */
-bool                      g_sent_valid = false;
-std::atomic<bool>         g_has_kit{false}; /* for the UI, without waiting on g_mutex */
-/* Fans either side of the screen, rumblers left and right. */
-std::atomic<int>          g_spot[kOutputCount] = {{0}, {2}, {3}, {5}};
-std::atomic<int>          g_strength[kOutputCount] = {{100}, {100}, {100}, {100}};
-thread_local bool         t_in_write = false;
+} // namespace
 
-double NowSec()
+static std::mutex                g_mutex;       /* guards everything below */
+static std::condition_variable   g_wake;
+static std::thread               g_thread;
+static bool                      g_quit = false;
+static OpenRGBPluginAPIInterface* g_api = nullptr;
+static RGBControllerInterface*   g_kit = nullptr; /* the amBX controller, if found */
+static bool                      g_paused = false;
+static bool                      g_need_scan = true;
+static int                       g_users = 0;
+static Levels                    g_sent;        /* last levels the controller has */
+static bool                      g_sent_valid = false;
+static std::atomic<bool>         g_has_kit{false}; /* for the UI, without waiting on g_mutex */
+/* Fans either side of the screen, rumblers left and right. */
+static std::atomic<int>          g_spot[kOutputCount] = {{0}, {2}, {3}, {5}};
+static std::atomic<int>          g_strength[kOutputCount] = {{100}, {100}, {100}, {100}};
+static thread_local bool         t_in_write = false;
+
+static double NowSec()
 {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-int ToByte(float v)
+static int ToByte(float v)
 {
     return (int)std::lround(std::clamp(v, 0.f, 1.f) * 255.f);
 }
 
 /* The kit has plain motors; amBX waveforms are shaped here. speed 0..1 scales the rate. */
-float WaveShape(Motor& m, std::uint8_t wave, float speed, double now)
+static float WaveShape(Motor& m, std::uint8_t wave, float speed, double now)
 {
     if(!m.on || wave != m.wave)
     {
@@ -136,18 +138,18 @@ float WaveShape(Motor& m, std::uint8_t wave, float speed, double now)
     }
 }
 
-float Strength(Output output)
+static float Strength(Output output)
 {
     return g_strength[output].load() / 100.f;
 }
 
-int FanLevel(const GameLightingBridge::LightingSnapshot& s, Output fan)
+static int FanLevel(const GameLightingBridge::LightingSnapshot& s, Output fan)
 {
     const int cell = StrongestCell(s.ambx_fan, g_spot[fan].load(), kFanReach);
     return cell < 0 ? 0 : ToByte(s.ambx_fan[(std::size_t)cell] * Strength(fan));
 }
 
-int RumbleLevel(const GameLightingBridge::LightingSnapshot& s, Output rumbler, Motor& motor, double now)
+static int RumbleLevel(const GameLightingBridge::LightingSnapshot& s, Output rumbler, Motor& motor, double now)
 {
     const int cell = StrongestCell(s.ambx_rumble, g_spot[rumbler].load(), kRumbleReach);
     if(cell < 0)
@@ -160,7 +162,7 @@ int RumbleLevel(const GameLightingBridge::LightingSnapshot& s, Output rumbler, M
     return ToByte(s.ambx_rumble[i] * WaveShape(motor, wave, s.ambx_rumble_speed[i], now) * Strength(rumbler));
 }
 
-RGBControllerInterface* FindKit(OpenRGBPluginAPIInterface* api)
+static RGBControllerInterface* FindKit(OpenRGBPluginAPIInterface* api)
 {
     if(!api)
         return nullptr;
@@ -183,7 +185,7 @@ RGBControllerInterface* FindKit(OpenRGBPluginAPIInterface* api)
 }
 
 /* Caller holds g_mutex. */
-void SendLocked(const Levels& l)
+static void SendLocked(const Levels& l)
 {
     if(!g_kit)
         return;
@@ -199,7 +201,7 @@ void SendLocked(const Levels& l)
     g_sent_valid = true;
 }
 
-void Run()
+static void Run()
 {
     Motor left_motor, right_motor;
     std::uint64_t rev = ~0ull;
@@ -264,8 +266,6 @@ void Run()
     g_kit = nullptr;
     g_has_kit = false;
 }
-
-} // namespace
 
 void Start(OpenRGBPluginAPIInterface* api)
 {

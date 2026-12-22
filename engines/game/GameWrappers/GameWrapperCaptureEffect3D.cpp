@@ -147,9 +147,8 @@ EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
     EffectInfo3D info{};
     info.effect_name = "Game wrapper capture";
     info.effect_description =
-        "Chroma / amBX / Lightsync / LightFX / iCUE / CS2 GSI → OpenRGB. Feed picks UI + "
-        "pipeline (maps for Logi/Razer/wash; radar for amBX). Clears room when a "
-        "catalogued game exe exits.";
+        "Shows the lighting of amBX, Razer Chroma, Logitech, Alienware LightFX and Corsair iCUE games "
+        "on your own lights. Copy our file into the game's folder first.";
     info.category = "Game";
     info.effect_type = SPATIAL_EFFECT_FOLDER_VOLUME;
     info.is_reversible = false;
@@ -230,6 +229,7 @@ nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
         if(kv.second.IsDefault())
             continue;
         pins[kv.first] = {{"zone", kv.second.zone},
+                          {"lightfx", kv.second.lightfx},
                           {"enabled", kv.second.enabled},
                           {"brightness", kv.second.brightness}};
     }
@@ -285,6 +285,8 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
             GameWrapperCapture::AmbxPin pin;
             const int zone = it.value().value("zone", -1);
             pin.zone = (zone >= 0 && zone < 9) ? zone : -1;
+            const int lightfx = it.value().value("lightfx", -1);
+            pin.lightfx = (lightfx >= 0 && lightfx < 27) ? lightfx : -1;
             pin.enabled = it.value().value("enabled", true);
             pin.brightness = std::clamp(it.value().value("brightness", 100), 0, 100);
             if(!pin.IsDefault())

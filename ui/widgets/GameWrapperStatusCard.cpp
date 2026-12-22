@@ -15,17 +15,12 @@
 #include <chrono>
 #include <cmath>
 
-namespace
-{
-
-unsigned long long SteadyMs()
+static unsigned long long SteadyMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
-
-} // namespace
 
 GameWrapperStatusCard::GameWrapperStatusCard(QWidget* parent)
     : QWidget(parent)

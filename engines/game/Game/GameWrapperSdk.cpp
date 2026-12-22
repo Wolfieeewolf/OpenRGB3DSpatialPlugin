@@ -10,13 +10,10 @@
 
 namespace GameWrapperSdk
 {
-namespace
-{
-
-void AppendDeviceGrid(std::vector<unsigned char>& out,
-                      const GameLightingBridge::LightingSnapshot& snap,
-                      GameLightingFormat::DeviceId id,
-                      const GameLightingBridge::DeviceSample& dev)
+static void AppendDeviceGrid(std::vector<unsigned char>& out,
+                             const GameLightingBridge::LightingSnapshot& snap,
+                             GameLightingFormat::DeviceId id,
+                             const GameLightingBridge::DeviceSample& dev)
 {
     if(!dev.has_grid || dev.grid_rows == 0 || dev.grid_cols == 0)
         return;
@@ -47,7 +44,7 @@ void AppendDeviceGrid(std::vector<unsigned char>& out,
     std::memcpy(out.data() + off + sizeof(hdr), dev.grid_rgb.data(), rgb_n);
 }
 
-void AppendAmbxAux(std::vector<unsigned char>& out, const GameLightingBridge::LightingSnapshot& snap)
+static void AppendAmbxAux(std::vector<unsigned char>& out, const GameLightingBridge::LightingSnapshot& snap)
 {
     if(!snap.has_ambx_aux)
         return;
@@ -95,12 +92,12 @@ void AppendAmbxAux(std::vector<unsigned char>& out, const GameLightingBridge::Li
         std::memcpy(out.data() + off + sizeof(hdr) + 27, snap.ambx_rumble_wave.data(), 9);
 }
 
-void AppendSemanticCue(std::vector<unsigned char>& out, const GameLightingBridge::LightingSnapshot& snap)
+static void AppendSemanticCue(std::vector<unsigned char>& out, const GameLightingBridge::LightingSnapshot& snap)
 {
     if(!snap.semantic_cue.present)
         return;
 
-    const auto& cue = snap.semantic_cue;
+    const GameLightingBridge::SemanticCueSample& cue = snap.semantic_cue;
     const std::uint8_t count =
         cue.actives.size() > GameLightingFormat::kMaxSemanticCueActives
             ? GameLightingFormat::kMaxSemanticCueActives
@@ -139,11 +136,12 @@ void AppendSemanticCue(std::vector<unsigned char>& out, const GameLightingBridge
     const std::size_t off = out.size();
     out.resize(off + sizeof(hdr) + body);
     std::memcpy(out.data() + off, &hdr, sizeof(hdr));
-    auto* entries = reinterpret_cast<GameLightingFormat::SemanticCueActiveEntry*>(out.data() + off + sizeof(hdr));
+    GameLightingFormat::SemanticCueActiveEntry* entries =
+        reinterpret_cast<GameLightingFormat::SemanticCueActiveEntry*>(out.data() + off + sizeof(hdr));
     std::memset(entries, 0, body);
     for(std::uint8_t i = 0; i < count; ++i)
     {
-        const auto& a = cue.actives[(std::size_t)i];
+        const GameLightingBridge::SemanticCueSample::Active& a = cue.actives[(std::size_t)i];
         if(!a.name.empty())
         {
             const std::size_t n = a.name.size() < sizeof(entries[i].name) ? a.name.size() : sizeof(entries[i].name) - 1;
@@ -155,7 +153,7 @@ void AppendSemanticCue(std::vector<unsigned char>& out, const GameLightingBridge
 }
 
 /** Exact byte length of one GW01 datagram at `p`, or 0 if truncated / unknown. */
-std::size_t Gw01FrameByteSize(const unsigned char* p, std::size_t avail)
+static std::size_t Gw01FrameByteSize(const unsigned char* p, std::size_t avail)
 {
     if(!p || avail < GameLightingFormat::kDeviceGridHeaderSize)
         return 0;
@@ -164,7 +162,7 @@ std::size_t Gw01FrameByteSize(const unsigned char* p, std::size_t avail)
 
     GameLightingFormat::DeviceGridHeader hdr{};
     std::memcpy(&hdr, p, sizeof(hdr));
-    const auto ft = static_cast<GameLightingFormat::FrameType>(hdr.frame_type);
+    const GameLightingFormat::FrameType ft = static_cast<GameLightingFormat::FrameType>(hdr.frame_type);
 
     if(ft == GameLightingFormat::FrameType::AmbxAux)
     {
@@ -213,7 +211,7 @@ std::size_t Gw01FrameByteSize(const unsigned char* p, std::size_t avail)
     return (avail >= need) ? need : 0;
 }
 
-unsigned char* HandlePushFrame(const unsigned char* data, unsigned int* size)
+static unsigned char* HandlePushFrame(const unsigned char* data, unsigned int* size)
 {
     GameWrapperSdkProtocol::GwPushFrameReply reply{};
     reply.status = GameWrapperSdkProtocol::kSdkGwPushOk;
@@ -222,7 +220,7 @@ unsigned char* HandlePushFrame(const unsigned char* data, unsigned int* size)
     if(!data || !size || *size == 0)
     {
         reply.status = GameWrapperSdkProtocol::kSdkGwPushBadMagic;
-        auto* out = new unsigned char[sizeof(reply)];
+        unsigned char* out = new unsigned char[sizeof(reply)];
         std::memcpy(out, &reply, sizeof(reply));
         if(size)
             *size = (unsigned int)sizeof(reply);
@@ -262,20 +260,20 @@ unsigned char* HandlePushFrame(const unsigned char* data, unsigned int* size)
     else if(saw_bad)
         reply.status = GameWrapperSdkProtocol::kSdkGwPushParseError;
 
-    auto* out = new unsigned char[sizeof(reply)];
+    unsigned char* out = new unsigned char[sizeof(reply)];
     std::memcpy(out, &reply, sizeof(reply));
     *size = (unsigned int)sizeof(reply);
     return out;
 }
 
-unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
+static unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
 {
     std::uint32_t known = 0;
     if(data && size && *size >= sizeof(known))
         std::memcpy(&known, data, sizeof(known));
 
     const std::uint64_t rev = GameLightingBridge::DataRevision();
-    const auto snap = GameLightingBridge::GetSnapshot();
+    const GameLightingBridge::LightingSnapshot snap = GameLightingBridge::GetSnapshot();
     const unsigned long long age = GameLightingBridge::SnapshotAgeMs();
 
     GameWrapperSdkProtocol::GwGetFrameReplyHeader hdr{};
@@ -293,7 +291,7 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
     {
         hdr.status = GameWrapperSdkProtocol::kSdkGwEmpty;
         hdr.frame_count = 0;
-        auto* reply = new unsigned char[sizeof(hdr)];
+        unsigned char* reply = new unsigned char[sizeof(hdr)];
         std::memcpy(reply, &hdr, sizeof(hdr));
         if(size)
             *size = (unsigned int)sizeof(hdr);
@@ -304,7 +302,7 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
     {
         hdr.status = GameWrapperSdkProtocol::kSdkGwUnchanged;
         hdr.frame_count = 0;
-        auto* reply = new unsigned char[sizeof(hdr)];
+        unsigned char* reply = new unsigned char[sizeof(hdr)];
         std::memcpy(reply, &hdr, sizeof(hdr));
         if(size)
             *size = (unsigned int)sizeof(hdr);
@@ -316,8 +314,8 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
     std::uint32_t count = 0;
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
-        const auto id = static_cast<GameLightingFormat::DeviceId>(i);
-        const auto& dev = snap.devices[(std::size_t)i];
+        const GameLightingFormat::DeviceId id = static_cast<GameLightingFormat::DeviceId>(i);
+        const GameLightingBridge::DeviceSample& dev = snap.devices[(std::size_t)i];
         if(!dev.active && !dev.has_grid)
             continue;
         const std::size_t before = frames.size();
@@ -342,7 +340,7 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
     {
         hdr.status = GameWrapperSdkProtocol::kSdkGwEmpty;
         hdr.frame_count = 0;
-        auto* reply = new unsigned char[sizeof(hdr)];
+        unsigned char* reply = new unsigned char[sizeof(hdr)];
         std::memcpy(reply, &hdr, sizeof(hdr));
         if(size)
             *size = (unsigned int)sizeof(hdr);
@@ -352,7 +350,7 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
     hdr.status = GameWrapperSdkProtocol::kSdkGwFrame;
     hdr.frame_count = count;
     const std::size_t total = sizeof(hdr) + frames.size();
-    auto* reply = new unsigned char[total];
+    unsigned char* reply = new unsigned char[total];
     std::memcpy(reply, &hdr, sizeof(hdr));
     if(!frames.empty())
         std::memcpy(reply + sizeof(hdr), frames.data(), frames.size());
@@ -360,8 +358,6 @@ unsigned char* HandleGetFrame(const unsigned char* data, unsigned int* size)
         *size = (unsigned int)total;
     return reply;
 }
-
-} // namespace
 
 unsigned char* HandleEndSession(const unsigned char* data, unsigned int* size)
 {
@@ -377,7 +373,7 @@ unsigned char* HandleEndSession(const unsigned char* data, unsigned int* size)
 
     GameWrapperSdkProtocol::GwEndSessionReply reply{};
     reply.status = 0;
-    auto* out = new unsigned char[sizeof(reply)];
+    unsigned char* out = new unsigned char[sizeof(reply)];
     std::memcpy(out, &reply, sizeof(reply));
     if(size)
         *size = (unsigned int)sizeof(reply);

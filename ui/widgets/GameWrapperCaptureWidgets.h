@@ -8,6 +8,7 @@
 #include "GameWrapperCapture.h"
 #include "PluginTheme.h"
 
+#include <QCheckBox>
 #include <QColor>
 #include <QFontMetrics>
 #include <QFrame>
@@ -22,6 +23,8 @@
 #include <QResizeEvent>
 #include <QSizePolicy>
 #include <QStringList>
+#include <QStyle>
+#include <QStyleOptionButton>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -202,7 +205,7 @@ public:
     explicit GameWrapperBanner(QWidget* parent = nullptr) : QFrame(parent)
     {
         setFrameShape(QFrame::StyledPanel);
-        auto* col = new QVBoxLayout(this);
+        QVBoxLayout* col = new QVBoxLayout(this);
         col->setContentsMargins(8, 8, 8, 8);
         col->setSpacing(6);
         art_ = new QLabel(this);
@@ -212,16 +215,16 @@ public:
         art_->hide();
         col->addWidget(art_);
 
-        auto* row = new QHBoxLayout();
+        QHBoxLayout* row = new QHBoxLayout();
         row->setSpacing(10);
         thumb_ = new QLabel(this);
         thumb_->setFixedSize(kThumb, kThumb);
         thumb_->setAlignment(Qt::AlignCenter);
         thumb_->hide(); /* shown once a game with art or an icon is found */
         row->addWidget(thumb_, 0, Qt::AlignTop);
-        auto* info = new QVBoxLayout();
+        QVBoxLayout* info = new QVBoxLayout();
         info->setSpacing(2);
-        auto* top = new QHBoxLayout();
+        QHBoxLayout* top = new QHBoxLayout();
         top->setSpacing(8);
         system_ = new QLabel(this);
         system_->setAutoFillBackground(true);
@@ -247,11 +250,7 @@ public:
         info->addWidget(title_);
         detail_ = new QLabel(this);
         detail_->setWordWrap(true);
-        {
-            QPalette pal = detail_->palette();
-            pal.setColor(QPalette::WindowText, PluginTheme::MutedText(pal));
-            detail_->setPalette(pal);
-        }
+        PluginTheme::MuteLabel(detail_);
         info->addWidget(detail_);
         row->addLayout(info, 1);
         col->addLayout(row);
@@ -796,6 +795,36 @@ private:
     QTimer timer_;
 };
 
+/** A checkbox whose text shortens with "…" when there is no room for all of it. */
+class ElidedCheckBox : public QCheckBox
+{
+public:
+    explicit ElidedCheckBox(const QString& text, QWidget* parent = nullptr)
+        : QCheckBox(parent)
+        , full_(text)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setText(full_);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        return QSize(60, QCheckBox::minimumSizeHint().height());
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QCheckBox::resizeEvent(event);
+        QStyleOptionButton opt;
+        initStyleOption(&opt);
+        const int room = style()->subElementRect(QStyle::SE_CheckBoxContents, &opt, this).width();
+        setText(fontMetrics().elidedText(full_, Qt::ElideRight, room));
+    }
+
+private:
+    QString full_;
+};
 
 /** Left and right output of a two-sided device (kit fans, wrist rumbler): two bars and a caption. */
 class AmbxSideMeter : public QWidget
@@ -806,7 +835,6 @@ public:
         , name_(name)
     {
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        setFixedHeight(54);
     }
 
     void clear()
@@ -829,7 +857,8 @@ public:
 
     QSize sizeHint() const override
     {
-        return QSize(160, 54);
+        /* Three lines of text: the name, left, right. */
+        return QSize(160, 3 * fontMetrics().height() + 14);
     }
 
 protected:

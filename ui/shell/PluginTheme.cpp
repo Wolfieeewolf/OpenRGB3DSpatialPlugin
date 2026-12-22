@@ -7,6 +7,7 @@
 
 #include <QAbstractButton>
 #include <QGuiApplication>
+#include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
@@ -708,6 +709,17 @@ QColor StatusColor(const QPalette& palette, Status status)
 QColor MutedText(const QPalette& palette)
 {
     return WithAlpha(palette.color(QPalette::WindowText), IsDark(palette) ? 150 : 165);
+}
+
+void MuteLabel(QLabel* label)
+{
+    if(!label)
+    {
+        return;
+    }
+    QPalette pal = label->palette();
+    pal.setColor(QPalette::WindowText, MutedText(pal));
+    label->setPalette(pal);
 }
 
 void PaintCardFrame(QPainter& painter, const QRectF& rect, const QColor& base, bool selected, bool ghost,

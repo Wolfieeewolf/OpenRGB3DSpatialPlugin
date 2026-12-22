@@ -69,7 +69,9 @@ struct LocalUvCache
     Vector3D local_max{};
 };
 
-void ControllerLocalUv01(const ControllerTransform* ctrl,
+} // namespace
+
+static void ControllerLocalUv01(const ControllerTransform* ctrl,
                                 const RGBControllerInterface* only_device,
                                 float world_x,
                                 float world_y,
@@ -137,8 +139,6 @@ void ControllerLocalUv01(const ControllerTransform* ctrl,
         out_v = std::clamp((local.y - local_min.y) / sy, 0.0f, 1.0f);
     }
 }
-
-} // namespace
 
 static void ReadGridCell(const GameLightingBridge::DeviceSample& sample,
                          int row,
@@ -310,6 +310,62 @@ static void SampleChromaGridRoomMood(const GameLightingBridge::DeviceSample& sam
     out_b = sample.b;
 }
 
+/** LightFX: the SDK divides the room into left / center / right, lower / middle / upper and
+ *  front (nearest you) / middle / rear. A light shows the box it is in, blended at the edges.
+ *  position = the SDK's position bit (depth * 9 + height * 3 + side), or -1 for where it is. */
+static void SampleLightFx(const GameLightingBridge::DeviceSample& sample,
+                          float x01,
+                          float y01,
+                          float z01,
+                          int position,
+                          float& out_r,
+                          float& out_g,
+                          float& out_b)
+{
+    if(!IsAmbxCubeGrid(sample)) /* an older LightFX.dll sends one colour */
+    {
+        out_r = sample.r;
+        out_g = sample.g;
+        out_b = sample.b;
+        return;
+    }
+    float w[3][3] = {}; /* side, height, depth */
+    if(position >= 0 && position < 27)
+    {
+        w[0][position % 3] = w[1][position % 9 / 3] = w[2][position / 9] = 1.f;
+    }
+    else
+    {
+        auto smooth = [](float e0, float e1, float x) {
+            const float t = std::clamp((x - e0) / (e1 - e0), 0.f, 1.f);
+            return t * t * (3.f - 2.f * t);
+        };
+        const float at[3] = {x01, y01, 1.f - z01}; /* z grows from the wall ahead towards you */
+        for(int axis = 0; axis < 3; ++axis)
+        {
+            w[axis][0] = 1.f - smooth(0.25f, 0.42f, at[axis]);
+            w[axis][2] = smooth(0.58f, 0.75f, at[axis]);
+            w[axis][1] = 1.f - w[axis][0] - w[axis][2];
+        }
+    }
+    out_r = out_g = out_b = 0.f;
+    for(int i = 0; i < 27; ++i)
+    {
+        const int side = i % 3, height = i % 9 / 3, depth = i / 9;
+        const float k = w[0][side] * w[1][height] * w[2][depth];
+        if(k <= 0.f)
+            continue;
+        float r, g, b;
+        ReadGridCell(sample, (2 - height) * 3 + (2 - depth), side, r, g, b);
+        out_r += r * k;
+        out_g += g * k;
+        out_b += b * k;
+    }
+    out_r = std::clamp(out_r, 0.f, 1.f);
+    out_g = std::clamp(out_g, 0.f, 1.f);
+    out_b = std::clamp(out_b, 0.f, 1.f);
+}
+
 /** UV sample for Logitech/Razer channel grids. amBX cubes use SampleAmbxRadar only. */
 static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
                               float u01,
@@ -386,11 +442,6 @@ static bool IsIcueSource(const std::string& source)
     return SourceStartsWithCi(source, "cg:", 3);
 }
 
-static bool IsGameSenseSource(const std::string& source)
-{
-    return SourceStartsWithCi(source, "gs:", 3);
-}
-
 static bool IsMsiSource(const std::string& source)
 {
     return SourceStartsWithCi(source, "msi:", 4);
@@ -409,10 +460,6 @@ const char* VendorSystemLabel(const std::string& source)
     if(IsLogitechSource(source))
     {
         return "Logitech Lightsync";
-    }
-    if(IsGameSenseSource(source))
-    {
-        return "GameSense";
     }
     if(IsLightFxSource(source))
     {
@@ -461,7 +508,7 @@ std::string PreferredGameKey(const std::string& source)
 static bool IsKnownPreferredSystemId(const std::string& id)
 {
     return id == "auto" || id == "chroma" || id == "ambx" || id == "logitech" || id == "lightfx" ||
-           id == "icue" || id == "gamesense" || id == "msi";
+           id == "icue" || id == "msi";
 }
 
 std::string NormalizePreferredSystemId(const std::string& id)
@@ -510,10 +557,6 @@ FeedMode DetectFeedMode(const std::string& source)
     {
         return FeedMode::Logitech;
     }
-    if(IsGameSenseSource(source))
-    {
-        return FeedMode::GameSense;
-    }
     if(IsLightFxSource(source))
     {
         return FeedMode::LightFx;
@@ -531,8 +574,12 @@ FeedMode DetectFeedMode(const std::string& source)
 
 bool IsSemanticWashMode(FeedMode mode)
 {
-    return mode == FeedMode::LightFx || mode == FeedMode::Icue || mode == FeedMode::GameSense ||
-           mode == FeedMode::Msi;
+    return mode == FeedMode::Icue || mode == FeedMode::Msi;
+}
+
+bool IsCubeMode(FeedMode mode)
+{
+    return mode == FeedMode::Ambx || mode == FeedMode::LightFx;
 }
 
 bool ChannelSentBy(FeedMode mode, GameLightingFormat::DeviceId channel)
@@ -547,6 +594,7 @@ bool ChannelSentBy(FeedMode mode, GameLightingFormat::DeviceId channel)
         case FeedMode::Logitech:
             return channel != Id::ChromaLink;
         case FeedMode::Ambx:
+        case FeedMode::LightFx:
             return channel == Id::Keyboard;
         default:
             return true;
@@ -565,40 +613,15 @@ const char* ChannelTitleFor(FeedMode mode, GameLightingFormat::DeviceId channel)
 const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
 {
     /* Shown to the user: plain words, no SDK names. */
-    static const SemanticWashCopy kLightFx{
-        "Colour",
-        "The one colour the game asks for",
-        "What the game shows right now",
-        "Nothing yet",
-        "The game's colour shows here while it plays.",
-        "",
-        "Game colour on every light",
-        "Show the game's colour",
-        "Show the colour the game sends. Choose which lights show it below.",
-        "Choose lights",
-    };
     static const SemanticWashCopy kIcue{
         "Game moment",
         "What is happening in the game, as a colour",
         "The look for what is happening right now",
         "Nothing yet",
         "What is happening in the game shows here while it plays.",
-        "",
         "Game moments on every light",
         "Show the game's moments",
         "Show a look for what is happening in the game. Choose which lights show it below.",
-        "Choose lights",
-    };
-    static const SemanticWashCopy kGameSense{
-        "Game moment",
-        "What is happening in the game, as a colour",
-        "The colour for what is happening right now",
-        "Nothing yet",
-        "What is happening in the game shows here while it plays.",
-        "",
-        "Game moments on every light",
-        "Show the game's moments",
-        "Show a colour for what is happening in the game. Choose which lights show it below.",
         "Choose lights",
     };
     static const SemanticWashCopy kMsi{
@@ -607,25 +630,16 @@ const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode)
         "What the game shows right now",
         "Nothing yet",
         "The game's colour shows here while it plays.",
-        "",
         "Game colour on every light",
         "Show the game's colour",
         "Show the colour the game sends. Choose which lights show it below.",
         "Choose lights",
     };
-    if(mode == FeedMode::GameSense)
-    {
-        return kGameSense;
-    }
     if(mode == FeedMode::Icue)
     {
         return kIcue;
     }
-    if(mode == FeedMode::Msi)
-    {
-        return kMsi;
-    }
-    return kLightFx;
+    return kMsi;
 }
 
 std::string AmbxPinKey(const ControllerTransform* ctrl)
@@ -965,7 +979,7 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                      float time_sec)
 {
     const FeedMode mode = DetectFeedMode(snap.source);
-    const bool ambx_mode = mode == FeedMode::Ambx;
+    const bool cube_mode = IsCubeMode(mode);
     const bool semantic_map_mode = IsSemanticWashMode(mode);
     const bool icue_cue = mode == FeedMode::Icue && snap.semantic_cue.present;
 
@@ -1057,12 +1071,12 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
         return MakeRgb(kb.r, kb.g, kb.b);
     }
 
-    if(ambx_mode)
+    if(cube_mode)
     {
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
         {
             const GameLightingBridge::DeviceSample& sample = snap.devices[i];
-            if(!sample.active || !IsAmbxCubeGrid(sample))
+            if(!sample.active || (mode == FeedMode::Ambx && !IsAmbxCubeGrid(sample)))
             {
                 continue;
             }
@@ -1081,8 +1095,16 @@ RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
                 continue;
             }
             float r, g, b;
-            SampleAmbxRadar(sample, grid_x, grid_y, grid_z, origin_x, origin_z, grid, r, g, b,
-                            pin ? pin->zone : -1);
+            if(mode == FeedMode::LightFx)
+            {
+                SampleLightFx(sample, x01, NormalizeGridAxis01(grid_y, grid.min_y, grid.max_y), z01,
+                              pin ? pin->lightfx : -1, r, g, b);
+            }
+            else
+            {
+                SampleAmbxRadar(sample, grid_x, grid_y, grid_z, origin_x, origin_z, grid, r, g, b,
+                                pin ? pin->zone : -1);
+            }
             if(pin && pin->brightness < 100)
             {
                 const float k = std::clamp(pin->brightness, 0, 100) / 100.f;

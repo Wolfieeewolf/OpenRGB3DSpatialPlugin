@@ -10,25 +10,21 @@
 
 GameWrapperLightPicker::GameWrapperLightPicker(QWidget* parent) : QWidget(parent)
 {
-    QVBoxLayout* outer = new QVBoxLayout(this);
+    QHBoxLayout* outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(4);
 
     rows_layout_ = new QVBoxLayout();
     rows_layout_->setContentsMargins(0, 0, 0, 0);
     rows_layout_->setSpacing(4);
-    outer->addLayout(rows_layout_);
+    outer->addLayout(rows_layout_, 1);
 
     add_btn_ = new QToolButton(this);
     add_btn_->setText(QStringLiteral("+"));
     add_btn_->setAutoRaise(true);
     add_btn_->setToolTip(QStringLiteral("Add another light"));
     add_btn_->setAccessibleName(QStringLiteral("Add another light"));
-    QHBoxLayout* add_row = new QHBoxLayout();
-    add_row->setContentsMargins(0, 0, 0, 0);
-    add_row->addStretch(1);
-    add_row->addWidget(add_btn_);
-    outer->addLayout(add_row);
+    outer->addWidget(add_btn_, 0, Qt::AlignBottom); /* beside the last row */
 
     connect(add_btn_, &QToolButton::clicked, this, [this]() {
         /* Start the new row on the first light not picked yet. */
@@ -47,17 +43,6 @@ GameWrapperLightPicker::GameWrapperLightPicker(QWidget* parent) : QWidget(parent
     });
 
     AddRow(QString());
-}
-
-QString GameWrapperLightPicker::LabelFor(const QString& id) const
-{
-    for(const GameWrapperLightOption& o : lights_)
-        if(o.id == id)
-            return o.label;
-    for(const GameWrapperLightOption& o : room_)
-        if(o.id == id)
-            return o.label;
-    return QString();
 }
 
 void GameWrapperLightPicker::FillCombo(QComboBox* combo, const QString& id) const

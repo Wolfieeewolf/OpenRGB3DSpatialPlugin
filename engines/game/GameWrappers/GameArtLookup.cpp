@@ -27,17 +27,15 @@
 
 namespace GameArtLookup
 {
-namespace
-{
 /** GW01 source is 24 bytes: "amBX:" leaves 18 characters of exe name. */
 constexpr int kTruncatedExeLen = 18;
 
-QString NormPath(const QString& p)
+static QString NormPath(const QString& p)
 {
     return QDir::cleanPath(QDir::fromNativeSeparators(p)).toLower();
 }
 
-QString ReadText(const QString& path, qint64 max_bytes = 1 << 20)
+static QString ReadText(const QString& path, qint64 max_bytes = 1 << 20)
 {
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly))
@@ -47,7 +45,7 @@ QString ReadText(const QString& path, qint64 max_bytes = 1 << 20)
 
 /** Full path of a running process by exe basename (prefix match when the
  *  wrapper had to cut the name to fit the wire). */
-QString FindRunningExe(const QString& basename)
+static QString FindRunningExe(const QString& basename)
 {
 #ifdef _WIN32
     const QString want = basename.toLower();
@@ -80,7 +78,7 @@ QString FindRunningExe(const QString& basename)
 #endif
 }
 
-QString VersionString(const QString& exe, const wchar_t* key)
+static QString VersionString(const QString& exe, const wchar_t* key)
 {
 #ifdef _WIN32
     const std::wstring path = QDir::toNativeSeparators(exe).toStdWString();
@@ -111,7 +109,7 @@ QString VersionString(const QString& exe, const wchar_t* key)
 }
 
 /** Folder name, skipping generic build folders (Binaries\Win64 → the game folder). */
-QString FolderName(const QString& exe)
+static QString FolderName(const QString& exe)
 {
     static const QStringList generic = {"bin", "binaries", "win32", "win64", "x64", "x86", "game", "content"};
     QDir d = QFileInfo(exe).dir();
@@ -123,7 +121,7 @@ QString FolderName(const QString& exe)
 
 /* ---- Steam ---------------------------------------------------------------- */
 
-QString SteamRoot()
+static QString SteamRoot()
 {
 #ifdef _WIN32
     QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam"), QSettings::NativeFormat);
@@ -133,7 +131,7 @@ QString SteamRoot()
 #endif
 }
 
-QString FirstImage(const QString& dir, const QStringList& stems)
+static QString FirstImage(const QString& dir, const QStringList& stems)
 {
     for(const QString& stem : stems)
     {
@@ -154,7 +152,7 @@ QString FirstImage(const QString& dir, const QStringList& stems)
     return {};
 }
 
-bool TrySteam(GameInfo& g)
+static bool TrySteam(GameInfo& g)
 {
     const QString lower = g.exe_path.toLower();
     const int at = lower.indexOf(QStringLiteral("/steamapps/common/"));
@@ -171,9 +169,9 @@ bool TrySteam(GameInfo& g)
     {
         const QString text = ReadText(it.next(), 64 * 1024);
         QString id, nm, dir;
-        for(auto m = kv.globalMatch(text); m.hasNext();)
+        for(QRegularExpressionMatchIterator m = kv.globalMatch(text); m.hasNext();)
         {
-            const auto mm = m.next();
+            const QRegularExpressionMatch mm = m.next();
             const QString k = mm.captured(1).toLower();
             if(k == QLatin1String("appid") && id.isEmpty())
                 id = mm.captured(2);
@@ -203,7 +201,7 @@ bool TrySteam(GameInfo& g)
 
 /* ---- Game Pass (MicrosoftGame.Config next to the game) -------------------- */
 
-QString FindUp(const QString& exe, const std::function<bool(const QString&)>& match, int levels)
+static QString FindUp(const QString& exe, const std::function<bool(const QString&)>& match, int levels)
 {
     QDir d = QFileInfo(exe).dir();
     for(int i = 0; i <= levels; ++i)
@@ -217,7 +215,7 @@ QString FindUp(const QString& exe, const std::function<bool(const QString&)>& ma
     return {};
 }
 
-bool TryGamePass(GameInfo& g)
+static bool TryGamePass(GameInfo& g)
 {
     const QString cfg = FindUp(g.exe_path, [](const QString& f) { return f == QLatin1String("microsoftgame.config"); }, 4);
     if(cfg.isEmpty())
@@ -252,7 +250,7 @@ bool TryGamePass(GameInfo& g)
 
 /* ---- GOG (goggame-<id>.info / .ico in the game folder). Untested here. ----- */
 
-bool TryGog(GameInfo& g)
+static bool TryGog(GameInfo& g)
 {
     const QString info = FindUp(
         g.exe_path, [](const QString& f) { return f.startsWith(QLatin1String("goggame-")) && f.endsWith(QLatin1String(".info")); }, 3);
@@ -273,7 +271,7 @@ bool TryGog(GameInfo& g)
 
 /* ---- Epic (launcher manifests: name only, no local art). Untested here. ---- */
 
-bool TryEpic(GameInfo& g)
+static bool TryEpic(GameInfo& g)
 {
     const QString pd = qEnvironmentVariable("ProgramData", QStringLiteral("C:/ProgramData"));
     const QString dir = QDir::fromNativeSeparators(pd) + QStringLiteral("/Epic/EpicGamesLauncher/Data/Manifests");
@@ -295,7 +293,6 @@ bool TryEpic(GameInfo& g)
     }
     return false;
 }
-} // namespace
 
 QString ExeFromSource(const QString& source)
 {
@@ -306,7 +303,9 @@ QString ExeFromSource(const QString& source)
         const QString prefix = s.left(colon);
         if(prefix.compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0 ||
            prefix.compare(QLatin1String("logi"), Qt::CaseInsensitive) == 0 ||
-           prefix.compare(QLatin1String("lfx"), Qt::CaseInsensitive) == 0)
+           prefix.compare(QLatin1String("lfx"), Qt::CaseInsensitive) == 0 ||
+           prefix.compare(QLatin1String("cg"), Qt::CaseInsensitive) == 0 ||
+           prefix.compare(QLatin1String("msi"), Qt::CaseInsensitive) == 0)
         {
             s = s.mid(colon + 1);
         }
@@ -346,7 +345,7 @@ const GameInfo& Lookup(const QString& exe_basename)
     static QHash<QString, GameInfo> cache;
     static QHash<QString, qint64> tried_ms;
     const QString key = exe_basename.toLower();
-    auto it = cache.find(key);
+    QHash<QString, GameInfo>::iterator it = cache.find(key);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     /* Found: keep it. Not found yet: retry at most every 3 s (process scan). */
     if(it != cache.end() && (!it->exe_path.isEmpty() || now - tried_ms.value(key) < 3000))
