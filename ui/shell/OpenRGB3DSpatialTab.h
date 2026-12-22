@@ -140,8 +140,6 @@ public:
     bool LayoutDirty() const { return layout_dirty; }
     /** Loads a saved room into the scene and links the current profile to it. */
     bool SwitchToRoom(const std::string& name);
-    /** Saves the current scene as a new room and links the current profile to it. */
-    bool SaveSceneAsRoom(const std::string& name);
     /** Creates an empty room (default 3 x 3 m room, same grid, nothing placed) and switches to it. */
     bool StartEmptyRoom(const std::string& name);
     /** What CopyRoom takes from the source room; anything left out starts empty. */

@@ -85,8 +85,6 @@ public:
         }
     }
 
-    bool isEditing() const { return dialog_ != nullptr; }
-
 private:
     /** A form built for a wide window (e.g. a preview beside the settings) goes one under the
         other, so it fits the panel. Only rows of columns flip: a row holding two or more

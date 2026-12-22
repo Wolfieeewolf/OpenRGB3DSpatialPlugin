@@ -23,7 +23,6 @@ public:
                                bool clamp_non_negative);
 
     void setCurrentMm(double mm);
-    double currentMm() const { return current_mm_; }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

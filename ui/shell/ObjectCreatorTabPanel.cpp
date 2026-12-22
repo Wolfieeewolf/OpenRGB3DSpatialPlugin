@@ -380,16 +380,6 @@ void ObjectCreatorTabPanel::showZoneSection()
     setObjectTypeIndex(ObjectTypeZone);
 }
 
-void ObjectCreatorTabPanel::showActionsSection()
-{
-    setObjectTypeIndex(ObjectTypeActions);
-}
-
-void ObjectCreatorTabPanel::showTriggersSection()
-{
-    setObjectTypeIndex(ObjectTypeTriggers);
-}
-
 void ObjectCreatorTabPanel::onReferencePointListRowChanged(int list_row)
 {
     if(!host_tab_)

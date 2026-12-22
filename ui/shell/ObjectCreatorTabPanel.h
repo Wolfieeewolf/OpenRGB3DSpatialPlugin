@@ -37,8 +37,6 @@ public:
     void showDisplayPlaneSection();
     void showScenePropSection();
     void showZoneSection();
-    void showActionsSection();
-    void showTriggersSection();
 
     /** The edit tile under the lists: reference point, display plane and scene prop forms open here. */
     PluginInlineEditor* inlineEditor() const { return inline_editor_; }

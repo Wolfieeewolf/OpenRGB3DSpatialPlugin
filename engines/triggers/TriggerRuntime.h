@@ -21,8 +21,6 @@ public:
 
     void SetEffectsDir(const filesystem::path& dir) { effects_dir_ = dir; }
     void SetDocument(Document doc) { doc_ = std::move(doc); }
-    const Document& document() const { return doc_; }
-    Document* mutableDocument() { return &doc_; }
 
     void SetApplyCallbacks(PrepareFn prepare, ApplyFn apply)
     {

@@ -39,9 +39,6 @@ public:
     QPushButton* addColorButton() const;
     QPushButton* removeColorButton() const;
 
-    /** Legacy: Rainbow checkbox removed — returns nullptr. Prefer sourceCombo(). */
-    class QCheckBox* rainbowModeCheck() const { return nullptr; }
-
 private:
     void initCombos(int color_source, int material_rich);
 

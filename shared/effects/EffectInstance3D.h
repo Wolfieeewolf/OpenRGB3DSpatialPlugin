@@ -76,14 +76,6 @@ struct EffectInstance3D
         return GetEffectTypeName() + " - " + zone_name + " - " + BlendModeToString(blend_mode);
     }
 
-    /** Short name for the layer row and card: the effect, plus the zone when it isn't all of them
-        (the blend has its own badge). */
-    std::string GetLayerName() const
-    {
-        return zone_index == -1 ? GetEffectTypeName()
-                                : GetEffectTypeName() + " (zone " + std::to_string(zone_index) + ")";
-    }
-
     std::string GetEffectTypeName() const
     {
         std::string effect_type;

@@ -103,8 +103,6 @@ public:
         }
     }
 
-    bool userRoleIsValid(int row) const { return hasUserRole(row); }
-
 private:
     std::vector<SpatialControllerListRow> entries_;
     int                                   current_row_ = -1;

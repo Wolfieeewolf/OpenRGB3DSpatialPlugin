@@ -45,7 +45,6 @@ public:
 signals:
     void packSaved(const QString& path);
     void previewStarted();
-    void previewStopped();
 
 public slots:
     void stopPreview();

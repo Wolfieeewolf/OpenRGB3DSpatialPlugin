@@ -1212,8 +1212,3 @@ QVector3D SpatialVolumeFieldEngine::sample01(float x, float y, float z) const
     const QVector3D c1 = c01 * (1.0f - ty) + c11 * ty;
     return c0 * (1.0f - tz) + c1 * tz;
 }
-
-float SpatialVolumeFieldEngine::sampleScalar01(float x, float y, float z) const
-{
-    return sample01(x, y, z).x();
-}

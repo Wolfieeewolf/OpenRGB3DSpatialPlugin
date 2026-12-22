@@ -584,26 +584,8 @@ bool SpatialShaderEngine::exportAtlasRgba8(std::vector<unsigned char>& out_rgba,
     return true;
 }
 
-QImage SpatialShaderEngine::latestFrame() const
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return latest_frame_;
-}
-
 QString SpatialShaderEngine::lastError() const
 {
     std::lock_guard<std::mutex> lock(mutex_);
     return last_error_;
-}
-
-int SpatialShaderEngine::renderWidth() const
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return render_width_;
-}
-
-int SpatialShaderEngine::renderHeight() const
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return render_height_;
 }

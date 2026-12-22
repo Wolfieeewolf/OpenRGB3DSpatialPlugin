@@ -203,36 +203,6 @@ bool ActionTimelineWidget::trackCoversRow(const Action::Track& track, const Row&
     return false;
 }
 
-bool ActionTimelineWidget::coveredRowSpanForTrack(int track_index, int* out_lo, int* out_hi) const
-{
-    if(!pack_ || track_index < 0 || track_index >= (int)pack_->tracks.size() || !out_lo || !out_hi)
-    {
-        return false;
-    }
-    const Action::Track& track = pack_->tracks[(size_t)track_index];
-    int lo = -1;
-    int hi = -1;
-    for(int row = 0; row < visible_rows_.size(); ++row)
-    {
-        if(!trackCoversRow(track, visible_rows_[row]))
-        {
-            continue;
-        }
-        if(lo < 0)
-        {
-            lo = row;
-        }
-        hi = row;
-    }
-    if(lo < 0)
-    {
-        return false;
-    }
-    *out_lo = lo;
-    *out_hi = hi;
-    return true;
-}
-
 bool ActionTimelineWidget::expandClipAcrossRows(int src_track, int src_clip, int row_a, int row_b,
                                                     int* out_track, int* out_clip)
 {

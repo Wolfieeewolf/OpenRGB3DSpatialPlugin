@@ -746,7 +746,6 @@ protected:
     QWidget*            color_pattern_settings_host;
     QWidget*            band_modulation_settings_host;
     StripKernelColormapPanel* shared_strip_cmap_panel = nullptr;
-    QCheckBox*          rainbow_mode_check = nullptr; /* legacy; panel uses source combo */
     QComboBox*          color_source_combo = nullptr;
     QComboBox*          color_style_combo = nullptr;
     QPushButton*        reset_look_button = nullptr;

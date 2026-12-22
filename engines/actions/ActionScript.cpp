@@ -72,7 +72,6 @@ struct Program
     int swatch_b = 190;
     bool world = false;
     bool color_ends = false;
-    bool preview_pulse = false;
     bool axis_angle = false;
     /** GPU volume body id (`shader:` / `field:` header) — empty = no volume field. */
     std::string field_shader;
@@ -1838,10 +1837,6 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
             {
                 prog.color_ends = (val == "ends");
             }
-            else if(key == "preview")
-            {
-                prog.preview_pulse = (val == "pulse");
-            }
             else if(key == "axis")
             {
                 prog.axis_angle = (val == "angle");
@@ -2119,13 +2114,6 @@ bool ColorEnds(const std::string& id)
     return prog && prog->color_ends;
 }
 
-bool PreviewPulse(const std::string& id)
-{
-    std::lock_guard<std::mutex> lock(g_mu);
-    const Program* prog = FindProgram(id);
-    return prog && prog->preview_pulse;
-}
-
 bool AxisAngle(const std::string& id)
 {
     std::lock_guard<std::mutex> lock(g_mu);
@@ -2342,11 +2330,6 @@ bool ActionScriptUsesWorld(const std::string& id)
 bool EffectColorEnds(const std::string& id)
 {
     return script::ColorEnds(id);
-}
-
-bool EffectPreviewPulse(const std::string& id)
-{
-    return script::PreviewPulse(id);
 }
 
 bool EffectAxisAngle(const std::string& id)

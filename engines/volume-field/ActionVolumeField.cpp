@@ -210,7 +210,7 @@ bool PrepareForClip(const Clip& clip, int local_ms, std::uint64_t render_sequenc
         g_loaded_shader_id = shader_id;
     }
 
-    // Span progress: one-shots must not mid-clip wrap when speed > 1 (ClipProgress does).
+    // Span progress: one-shots must not mid-clip wrap when speed > 1.
     const float progress = ClipSpanProgress(clip, local_ms);
     const float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
     const float size = std::clamp(clip.pulse_length, 0.02f, 1.0f);

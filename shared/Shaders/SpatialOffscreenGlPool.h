@@ -32,7 +32,6 @@ public:
     static bool hostContextReady();
 
     static QOpenGLContext* sharedContext();
-    static QOffscreenSurface* sharedSurface();
 
     /** Create the shared 4.1 Core context if needed (does not leave it current). */
     static bool warmUp(QString* error = nullptr);

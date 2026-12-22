@@ -788,17 +788,6 @@ void SpatialControllerCardList::refreshAvailableFromHost()
     }
 }
 
-void SpatialControllerCardList::refreshInSceneSpacingFromHost()
-{
-    for(SpatialControllerCardWidget* card : cards_)
-    {
-        if(card && card->mode() == SpatialControllerCardWidget::Mode::InScene)
-        {
-            card->refreshFromHost();
-        }
-    }
-}
-
 void SpatialControllerCardList::setSelectedSceneRow(int scene_list_row, bool scroll_into_view)
 {
     selected_scene_row_ = scene_list_row;

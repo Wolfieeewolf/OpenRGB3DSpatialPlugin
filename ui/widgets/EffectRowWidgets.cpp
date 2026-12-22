@@ -82,11 +82,6 @@ void EffectSliderRow::setPrefix(const QString& prefix)
     ui->valueSpin->setPrefix(prefix);
 }
 
-void EffectSliderRow::setShowFormattedLabel(bool show)
-{
-    ui->valueLabel->setVisible(show);
-}
-
 QSlider* EffectSliderRow::slider() const
 {
     return ui->valueSlider;
@@ -477,28 +472,6 @@ void EffectDoubleSliderRow::configure(double min,
     applySliderChrome(slider_tooltip);
 }
 
-void EffectDoubleSliderRow::configureFromSpin(const QDoubleSpinBox* spin, const QString& slider_tooltip)
-{
-    if(!spin)
-    {
-        return;
-    }
-    configure(spin->minimum(),
-              spin->maximum(),
-              spin->value(),
-              spin->decimals(),
-              spin->singleStep(),
-              slider_tooltip.isEmpty() ? spin->toolTip() : slider_tooltip);
-    if(!spin->suffix().isEmpty())
-    {
-        setSuffix(spin->suffix());
-    }
-    if(!spin->prefix().isEmpty())
-    {
-        setPrefix(spin->prefix());
-    }
-}
-
 void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
 {
     if(!spin || !ui || spin == spin_)
@@ -872,5 +845,4 @@ EffectCollapsibleSection::EffectCollapsibleSection(const QString& title,
     : PluginCardSection(title, parent)
 {
     setHeaderToolTip(tooltip);
-    setExpanded(true);
 }

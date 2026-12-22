@@ -20,7 +20,7 @@ public:
 
     /** Puts an existing titled group box (from a .ui form) inside a section with that title,
         in the same place in its layout; the box becomes flat and untitled. */
-    static PluginCardSection* WrapGroupBox(QGroupBox* box, const QString& title, bool expanded);
+    static PluginCardSection* WrapGroupBox(QGroupBox* box, const QString& title);
     /** Every titled, non-checkable group box under root becomes a tile (WrapGroupBox). Safe to
         run again: wrapped boxes have no title left. Set property "pluginNoTile" to keep a box. */
     static void TileGroupBoxes(QWidget* root);
@@ -47,9 +47,6 @@ public:
     void setSummary(const QString& summary);
     /** Shows the changed dot and the Reset button. */
     void setChanged(bool changed);
-    /** Kept for older callers: tiles are always open. */
-    void setExpanded(bool expanded);
-    bool isExpanded() const { return true; }
 
     /** The card tab this tile shows on (empty = the card's first tab). */
     void setTab(const QString& tab) { tab_ = tab; }
@@ -64,7 +61,6 @@ public:
     void setVisible(bool visible) override;
 
 signals:
-    void expandedChanged(bool expanded);
     void resetRequested();
 
 protected:

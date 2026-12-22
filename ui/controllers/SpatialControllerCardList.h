@@ -28,11 +28,8 @@ public:
     void rebuildInScene(OpenRGB3DSpatialTab* host);
 
     void refreshAvailableFromHost();
-    void refreshInSceneSpacingFromHost();
     void setSelectedSceneRow(int scene_list_row, bool scroll_into_view = true);
     void setSelectedAvailableKey(const SpatialControllerEntryKey& key);
-
-    SpatialControllerEntryKey selectedAvailableKey() const { return selected_available_key_; }
 
 signals:
     void availableSelectionChanged(const SpatialControllerEntryKey& key);

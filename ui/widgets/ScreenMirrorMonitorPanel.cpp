@@ -462,7 +462,7 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         }
         root->removeWidget(tile.box);
         root->addWidget(tile.box);
-        PluginCardSection::WrapGroupBox(tile.box, tile.title, false)->setTab(tile.tab);
+        PluginCardSection::WrapGroupBox(tile.box, tile.title)->setTab(tile.tab);
     }
     root->removeWidget(ui->captureZonesHost);
     ui->captureZonesHost->hide();

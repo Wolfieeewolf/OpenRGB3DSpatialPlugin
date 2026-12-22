@@ -118,7 +118,6 @@ SpatialEffect3D::SpatialEffect3D(QWidget* parent) : QWidget(parent)
     color_controls_group = nullptr;
     color_pattern_settings_host = nullptr;
     band_modulation_settings_host = nullptr;
-    rainbow_mode_check = nullptr;
     color_source_combo = nullptr;
     color_style_combo = nullptr;
     reset_look_button = nullptr;
@@ -263,8 +262,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Settings"),
                    QStringLiteral("Parameters unique to this effect (styles, shapes, audio options)."),
                    custom_effect_settings_host,
-                   &effect_specific_section,
-                   false);
+                   &effect_specific_section);
 
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Motion"),
                    QStringLiteral("How fast and how large the pattern moves."),
@@ -275,8 +273,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Colours"),
                    QStringLiteral("Base colors (Rainbow/Stops) plus optional pattern-kernel color modifiers."),
                    color_controls_group,
-                   &colors_patterns_section,
-                   false);
+                   &colors_patterns_section);
     PluginCardSection::SetTabFor(colors_patterns_section, QStringLiteral("Colour"));
 
     EffectCollapsibleSection* advanced = new EffectCollapsibleSection(
@@ -294,8 +291,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                                            "All checked = no surface filter. "
                                            "To run the effect on part of the room (strips, desk, one wall), set zone and bounds on this layer in the Effect Stack."),
                             surfaces_group,
-                            &surfaces_section,
-                            false);
+                            &surfaces_section);
     PluginCardSection::SetTabFor(surfaces_section, QStringLiteral("Room"));
 
     EffectOutputPanel* output_shaping_group = new EffectOutputPanel(effect_intensity,
@@ -317,8 +313,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
     PluginUiAddSectionBlock(advanced_body, QStringLiteral("Output"),
                    QStringLiteral("Final contrast and level before colors; pair with Brightness at the top of the card."),
                    output_shaping_group,
-                   &output_shaping_section,
-                   false);
+                   &output_shaping_section);
     PluginCardSection::SetTabFor(output_shaping_section, QStringLiteral("Colour"));
 
     EffectGeometryPanel* geometry_group = new EffectGeometryPanel(effect_scale_x,
@@ -378,16 +373,14 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent, bool include_s
                        "Overall coverage uses the Scale slider under Motion and pattern. "
                        "Choose zone and global/target bounds for this layer in the Effect Stack."),
                    geometry_group,
-                   &geometry_section,
-                   false);
+                   &geometry_section);
 
     band_modulation_settings_host = new EffectCustomHost();
     PluginUiAddSectionBlock(advanced_body, QStringLiteral("Height bands"),
                    QStringLiteral("Floor / mid / ceiling: blend pattern speed, tightness, and phase, plus optional per-band "
                                   "room scroll, phase drift, or roll so calm effects still move across the room."),
                    band_modulation_settings_host,
-                   &band_modulation_section,
-                   false);
+                   &band_modulation_section);
     PluginCardSection::SetTabFor(band_modulation_section, QStringLiteral("Room"));
 
     ConnectCommonEffectControlSignals(geometry_group);
@@ -977,7 +970,6 @@ void SpatialEffect3D::CreateColorControls()
     color_panel->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(color_panel, &QWidget::customContextMenuRequested, this, &SpatialEffect3D::ShowColorsContextMenu);
 
-    rainbow_mode_check = nullptr;
     color_source_combo = color_panel->sourceCombo();
     color_style_combo = color_panel->styleCombo();
     reset_look_button = color_panel->resetLookButton();

@@ -186,8 +186,6 @@ public:
         update();
     }
 
-    int SelectedZoneIndex() const { return selected_zone_index; }
-
     void ShowZoneContextMenu(const QPoint& local_pos)
     {
         if(!capture_zones)

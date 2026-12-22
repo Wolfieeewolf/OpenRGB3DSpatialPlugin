@@ -69,7 +69,6 @@ bool UsesRibbons(const std::string& id);
 /** Ribbon mode string (`arc` / `helix` / `sweep` / `cables`); empty if unused. */
 std::string RibbonsMode(const std::string& id);
 bool ColorEnds(const std::string& id);
-bool PreviewPulse(const std::string& id);
 bool AxisAngle(const std::string& id);
 bool Run(const std::string& id, LedView* led);
 
@@ -104,7 +103,6 @@ void SetActionScriptDirectory(const filesystem::path& dir);
 void ReloadActionScripts();
 bool ActionScriptUsesWorld(const std::string& id);
 bool EffectColorEnds(const std::string& id);
-bool EffectPreviewPulse(const std::string& id);
 bool EffectAxisAngle(const std::string& id);
 std::string ClipFileId(const Clip& clip);
 

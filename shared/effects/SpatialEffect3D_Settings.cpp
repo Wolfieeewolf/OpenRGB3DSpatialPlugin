@@ -165,10 +165,6 @@ void SpatialEffect3D::SetRainbowMode(bool enabled)
 {
     rainbow_mode = enabled;
     color_source_ = enabled ? ColorSourceRainbow : (color_source_ == ColorSourceRainbow ? ColorSourceCustom : color_source_);
-    if(rainbow_mode_check)
-    {
-        rainbow_mode_check->setChecked(enabled);
-    }
     SyncColorSourceUi();
     SyncColorControlVisibilityForPatternMode();
 }
@@ -820,11 +816,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     SyncEffectSliderValue(frequency_slider, (int)effect_frequency);
     SyncEffectSliderValue(detail_slider, (int)effect_detail);
 
-    if(rainbow_mode_check)
-    {
-        QSignalBlocker blocker(rainbow_mode_check);
-        rainbow_mode_check->setChecked(rainbow_mode);
-    }
     SyncColorSourceUi();
     SyncColorControlVisibilityForPatternMode();
 

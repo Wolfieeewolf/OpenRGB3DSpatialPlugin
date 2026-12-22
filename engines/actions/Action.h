@@ -301,7 +301,6 @@ const char* MatchBuiltinIntensityCurve(const std::vector<CurvePoint>& curve);
 void ApplyBuiltinPeriodCurve(Clip* clip, const char* preset_id);
 const char* MatchBuiltinPeriodCurve(const std::vector<CurvePoint>& curve);
 bool ApplyGradientPresetId(Clip* clip, const char* preset_id, RGBColor accent = ToRGBColor(255, 80, 40));
-float ClipProgress(const Clip& clip, int local_ms);
 /** Linear 0..1 over the clip span (no speed-based wrap). For one-shot GPU timelines. */
 float ClipSpanProgress(const Clip& clip, int local_ms);
 /**

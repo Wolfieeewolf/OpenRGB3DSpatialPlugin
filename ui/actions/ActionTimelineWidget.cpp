@@ -246,7 +246,6 @@ void ActionTimelineWidget::toggleExpand(const QVector<int>& path)
     }
     n->expanded = !n->expanded;
     rebuildVisibleRows();
-    emit modelExpandedChanged();
 }
 
 void ActionTimelineWidget::setDurationMs(int duration_ms)

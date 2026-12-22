@@ -28,7 +28,6 @@ public:
                         unsigned int solid_rgb, unsigned int glass_rgb,
                         ScenePropFaceKind body_kind,
                         const QString& mesh_absolute_path);
-    void clearPreview();
 
 protected:
     void initializeGL() override;

@@ -1407,7 +1407,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     PluginUiApplyMutedSecondaryLabel(status_label_);
     now_layout->addWidget(status_label_);
     PluginUiAddSectionBlock(layout, tr("Now playing"), tr("What's playing, where the cues come from, and the timeline."),
-                            now_body, nullptr, true);
+                            now_body);
 
     /* ---- Activity log ---- */
     QWidget* log_body = new QWidget();
@@ -1490,8 +1490,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     row->addStretch(1);
     looks_layout->addLayout(row);
     PluginUiAddSectionBlock(layout, tr("Looks library"),
-                            tr("Every look a cue can name. Double-click or Preview to see one."), looks_body,
-                            nullptr, false);
+                            tr("Every look a cue can name. Double-click or Preview to see one."), looks_body);
     PluginCardSection::SetTabFor(looks_body, tr("Looks"));
 
     /* ---- Settings ---- */
@@ -1563,7 +1562,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     help_label_->setTextFormat(Qt::RichText);
     PluginUiApplyMutedSecondaryLabel(help_label_);
     set_layout->addWidget(help_label_);
-    PluginUiAddSectionBlock(layout, tr("Settings and help"), QString(), set_body, nullptr, false);
+    PluginUiAddSectionBlock(layout, tr("Settings and help"), QString(), set_body);
     PluginCardSection::SetTabFor(set_body, tr("Setup"));
 
     AddWidgetToParent(panel, parent);

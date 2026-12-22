@@ -4,10 +4,6 @@
 
 # Build directories
 build/
-build_mesh/
-build_apiv5/
-_gpu_build_check/
-_recovery/
 debug/
 release/
 dist/
@@ -21,9 +17,6 @@ dependencies/assimp-build/
 dependencies/assimp-build-*/
 dependencies/assimp-install/
 dependencies/assimp-install-*/
-dependencies/cmake-win64.zip
-cmake-win64.zip
-
 
 # aqtinstall (local Qt install / CI)
 aqtinstall.log
@@ -76,8 +69,6 @@ desktop.ini
 .qtcreator/
 CMakeCache.txt
 CMakeFiles/
-.cursor/
-.cursorignore
 **/.qtc_clangd/
 *.swp
 *.swo
@@ -88,27 +79,8 @@ integrations/**/.gradle/
 integrations/**/build/
 integrations/**/run/
 
-# Local game-wrapper / tools CMake outs
-tools/**/build/
-tools/**/build32/
-integrations/**/build32/
-integrations/**/out/
-integrations/**/out-dev/
-tools/**/_stage_*/
-tools/**/_ref/
+# Browser extension zips
 integrations/browser-extension/dist/
 
-# Moved to OpenRGB3DSpatialGameWrappers; local leftovers only
-integrations/game_wrappers/
-
-# Local one-off helpers and logs
-/_scratch/
-
-# Local agent coordination notes (Claude Code / Cursor)
-Documentation/AGENT_HANDOFF.md
-
-# Dev-only files (tests, probes, research and plan docs): any folder named dev/ stays local.
+# Research, notes, probes and test tools stay local: any folder named dev/
 dev/
-# Local AI agent instructions (Claude Code / Cursor)
-CLAUDE.md
-AGENTS.md
