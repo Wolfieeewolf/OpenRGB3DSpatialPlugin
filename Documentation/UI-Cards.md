@@ -54,7 +54,7 @@ rest of the plugin gets the same look through shared helpers:
 | Status chip | `ui/widgets/PluginStatusChip` | Short state text ("Mod linked", "Listening") in a tinted pill. |
 | Chip button | `ui/widgets/PluginChipButton` | A button in the same pill shape, for beside a status chip (Start / Stop on the effect's card). |
 | Library row | `EffectLibraryRowDelegate` in `ui/effects/EffectLibraryPanel` | One line per effect: category icon, name and a + that adds it. |
-| Layer row | `ui/effects/EffectLayerDelegate` | One row per stack layer: drag handle, ON / OFF button, the effect's name with its zone under it, and a button showing the blend mode. |
+| Layer row | `ui/effects/EffectLayerDelegate` | One row per stack layer: drag handle, ON / OFF button, the effect's name with its zone under it, a button showing the blend mode, and a − that removes the layer. |
 | Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
 
 ## Sizes

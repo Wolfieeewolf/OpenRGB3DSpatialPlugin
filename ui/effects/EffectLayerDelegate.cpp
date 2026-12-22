@@ -14,6 +14,7 @@ static constexpr int kGap = 6;
 static constexpr int kGripPx = 16;
 static constexpr int kButtonHeight = 20;
 static constexpr int kArrowPx = 8;
+static constexpr int kRemovePx = 14;
 
 namespace
 {
@@ -23,6 +24,7 @@ struct Parts
     QRect toggle;
     QRect text;
     QRect blend;
+    QRect remove;
 };
 }
 
@@ -49,7 +51,8 @@ static Parts LayoutRow(const QRect& row, const QFontMetrics& small_fm, const QSt
     const int toggle_w = small_fm.horizontalAdvance(EffectLayerDelegate::tr("OFF")) + 12;
     parts.toggle = QRect(parts.grip.right() + 3, top, toggle_w, kButtonHeight);
     const int blend_w = small_fm.horizontalAdvance(blend) + kArrowPx + 16;
-    parts.blend = QRect(row.right() - 5 - blend_w, top, blend_w, kButtonHeight);
+    parts.remove = QRect(row.right() - 3 - kButtonHeight, top, kButtonHeight, kButtonHeight);
+    parts.blend = QRect(parts.remove.left() - 3 - blend_w, top, blend_w, kButtonHeight);
     const int text_left = parts.toggle.right() + kGap + 3;
     parts.text = QRect(text_left, row.top(), std::max(0, parts.blend.left() - kGap - text_left), row.height());
     return parts;
@@ -95,6 +98,10 @@ void EffectLayerDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     QStyle* style = option.widget ? option.widget->style() : QApplication::style();
     style->drawPrimitive(QStyle::PE_IndicatorArrowDown, &arrow, painter, option.widget);
 
+    const QRect minus(parts.remove.center().x() - kRemovePx / 2 + 1, parts.remove.center().y() - kRemovePx / 2 + 1,
+                      kRemovePx, kRemovePx);
+    PluginTheme::MakeIcon(PluginTheme::Icon::Remove, pal, kRemovePx).paint(painter, minus);
+
     const QFontMetrics fm(option.font);
     const int block = fm.height() + small_fm.height();
     const int top = parts.text.top() + (parts.text.height() - block) / 2;
@@ -118,7 +125,7 @@ QSize EffectLayerDelegate::sizeHint(const QStyleOptionViewItem& /*option*/, cons
 bool EffectLayerDelegate::editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
                                       const QModelIndex& index)
 {
-    if(event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick)
+    if(event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick)
     {
         QMouseEvent* mouse = static_cast<QMouseEvent*>(event);
         if(mouse->button() == Qt::LeftButton)
@@ -128,6 +135,24 @@ bool EffectLayerDelegate::editorEvent(QEvent* event, QAbstractItemModel* model, 
             const QPoint pos = mouse->position().toPoint();
             /* A quick second click on a button is just another click, not the row's double-click. */
             const bool released = event->type() == QEvent::MouseButtonRelease;
+            if(parts.remove.contains(pos))
+            {
+                /* The next layer slides under the mouse: a double click must not remove that one too. */
+                if(released && remove_pressed_)
+                {
+                    since_remove_.start();
+                    emit removeClicked(index.row());
+                }
+                remove_pressed_ = event->type() == QEvent::MouseButtonPress
+                                  && (!since_remove_.isValid() || since_remove_.elapsed() > QApplication::doubleClickInterval());
+                return true;
+            }
+            remove_pressed_ = false;
+            if(event->type() == QEvent::MouseButtonPress)
+            {
+                /* Pressing the other buttons selects the row as usual. */
+                return QStyledItemDelegate::editorEvent(event, model, option, index);
+            }
             if(parts.toggle.contains(pos))
             {
                 if(released)

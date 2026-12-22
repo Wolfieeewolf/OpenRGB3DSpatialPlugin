@@ -924,7 +924,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
         item->setData(EffectLayerDelegate::RoleZone, ZoneTargetLabel(instance->zone_index));
         item->setToolTip(tr("%1 · %2\n%3: %4\n"
                             "ON / OFF (or Space) shows or hides this layer. Start and Stop play the effects. "
-                            "Drag, or Alt+Up / Alt+Down, to reorder. "
+                            "− (or Delete) removes it. Drag, or Alt+Up / Alt+Down, to reorder. "
                             "Right-click for more.")
                              .arg(display_name, ZoneTargetLabel(instance->zone_index), blend_name,
                                   BlendModeHelp(instance->blend_mode)));

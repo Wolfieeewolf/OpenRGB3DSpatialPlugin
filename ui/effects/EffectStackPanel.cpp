@@ -48,12 +48,9 @@ EffectStackPanel::EffectStackPanel(QWidget* parent)
     start_all_->setToolTip(tr("Play every layer that is ON"));
     stop_all_ = new QPushButton(tr("Stop all"), this);
     stop_all_->setToolTip(tr("Stop playing the layers"));
-    remove_ = new QPushButton(tr("Remove"), this);
-    remove_->setToolTip(tr("Remove the selected layer (Delete)"));
-    remove_->setAccessibleName(tr("Remove layer"));
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->setSpacing(6);
-    for(QPushButton* button : {start_all_, stop_all_, remove_})
+    for(QPushButton* button : {start_all_, stop_all_})
     {
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         buttons->addWidget(button, 1);
@@ -95,6 +92,14 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
             [this, tab](QListWidgetItem* item) { tab->effectStackToggleClicked(list_->row(item)); });
     connect(rows, &EffectLayerDelegate::toggleClicked, tab, &OpenRGB3DSpatialTab::effectStackToggleClicked);
     connect(rows, &EffectLayerDelegate::blendClicked, tab, &OpenRGB3DSpatialTab::effectStackBlendClicked);
+    /* Queued: the row goes away, so let the list finish with the click first. */
+    connect(rows, &EffectLayerDelegate::removeClicked, tab,
+            [this, tab](int row)
+            {
+                list_->setCurrentRow(row);
+                tab->removeEffectFromStackClicked();
+            },
+            Qt::QueuedConnection);
     connect(list_, &QWidget::customContextMenuRequested, tab, &OpenRGB3DSpatialTab::effectStackContextMenu);
     /* Drag to reorder: the list has moved its row; the tab moves the layer to match. */
     connect(list_->model(), &QAbstractItemModel::rowsMoved, tab,
@@ -124,15 +129,12 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
 
     connect(start_all_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::startAllEffectsClicked);
     connect(stop_all_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::stopAllEffectsClicked);
-    connect(remove_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::removeEffectFromStackClicked);
     connect(presets_menu_, &QMenu::aboutToShow, this, &EffectStackPanel::rebuildPresetsMenu);
-
 }
 
 void EffectStackPanel::layersChanged()
 {
     const bool empty = list_->count() == 0;
-    remove_->setEnabled(!empty);
     hint_->setText(empty ? tr("No layers yet. Press + on an effect above to add one.")
                          : tr("Each layer goes over the ones above it. Drag to reorder."));
 }

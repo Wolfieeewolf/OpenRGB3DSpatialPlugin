@@ -58,7 +58,7 @@
 
 ### Interface
 - **Effect Library and Effect Layers** are two cards on the left again. Press + on an effect to add
-  it. Each layer shows ON / OFF, its zone and its blend mode in words, and the blend menu says what
+  it and − on a layer to remove it. Each layer shows ON / OFF, its zone and its blend mode in words, and the blend menu says what
   each mode does. New layers start with Add, so they no longer hide the ones above them.
 - Moving a layer no longer changes its zone. Alt+Up / Alt+Down moves it, Space turns it on or off.
 - A layer you turn OFF leaves the 3D view and the lights at once.

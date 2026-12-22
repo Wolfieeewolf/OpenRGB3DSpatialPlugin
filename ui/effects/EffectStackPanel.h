@@ -13,8 +13,8 @@ class QPushButton;
 class OpenRGB3DSpatialTab;
 
 /** The Effect Layers card under the library (Documentation/UI-Cards.md): a Presets menu in the
-    header, the layer rows (drag to reorder, ON / OFF, blend button, right-click for more), then
-    Start all, Stop all and Remove. */
+    header, the layer rows (drag to reorder, ON / OFF, blend button, − to remove, right-click for
+    more), then Start all and Stop all. */
 class EffectStackPanel : public PluginCard
 {
     Q_OBJECT
@@ -30,7 +30,7 @@ public:
     QPushButton* startAllButton() const { return start_all_; }
     QPushButton* stopAllButton() const { return stop_all_; }
 
-    /** After the rows are rebuilt: the hint line and Remove follow whether there are any. */
+    /** After the rows are rebuilt: the hint line follows whether there are any. */
     void layersChanged();
 
 private:
@@ -43,7 +43,6 @@ private:
     QMenu* presets_menu_ = nullptr;
     QPushButton* start_all_ = nullptr;
     QPushButton* stop_all_ = nullptr;
-    QPushButton* remove_ = nullptr;
 };
 
 #endif
