@@ -88,7 +88,7 @@
            <string>Reset</string>
           </property>
           <property name="toolTip">
-           <string>Start this game's map again: keyboard, mouse and headset go to your matching lights; Chroma Link stays off.</string>
+           <string>Forget your picks for this game: every device goes back to your matching lights; Chroma Link stays off.</string>
           </property>
           <property name="accessibleName">
            <string>Reset this game's map</string>

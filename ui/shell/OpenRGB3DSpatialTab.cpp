@@ -619,6 +619,9 @@ void OpenRGB3DSpatialTab::InitLedViewport()
         }
     });
     device_colours_timer->start();
+    QTimer* game_start_timer = new QTimer(this);
+    connect(game_start_timer, &QTimer::timeout, this, &OpenRGB3DSpatialTab::PlayWhenGameStarts);
+    game_start_timer->start(250);
     connect(viewport, &LEDViewport3D::ControllerRotationChanged, this, &OpenRGB3DSpatialTab::controllerRotationChanged);
     connect(viewport, &LEDViewport3D::ControllerDeleteRequested, this, &OpenRGB3DSpatialTab::removeControllerFromViewport);
     connect(viewport, &LEDViewport3D::ReferencePointSelected, this, [this](int index) {

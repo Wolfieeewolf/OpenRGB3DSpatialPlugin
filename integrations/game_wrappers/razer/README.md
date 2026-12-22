@@ -49,8 +49,8 @@ Hardware effects (WAVE / SPECTRUM / …) are painted as a best-effort colour so 
 
 - Six fixed Chroma classes (Keyboard / Mouse / Mousepad / Headset / Keypad / ChromaLink)
 - Each channel's **Choose lights** menu takes any number of placed lights and room parts
-- The **game map** switches with the live exe and saves as you change it; copy, reset and
+- The **game map** switches with the live exe; save your OpenRGB profile to keep it. Copy, reset and
   **Starting points** are on its menu
-- New games: keyboard, mouse and headset go to your lights of that type; Chroma Link starts off
+- New games: each device goes to your lights of that type (none = off); Chroma Link starts off
 
 See [`Documentation/GAME_WRAPPERS.md`](../../../Documentation/GAME_WRAPPERS.md).

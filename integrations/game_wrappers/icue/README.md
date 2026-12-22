@@ -41,7 +41,7 @@ Chernobylite ships `CgSDK.x64_2017.dll` under the Unreal plugin tree (not next t
 
 Rename the game's DLL to `CgSDK_orig.x64_2017.dll` (to restore later) and copy our `CgSDK.x64_2017.dll` into that folder.
 
-OpenRGB SDK server (:6742) + Game wrapper capture effect required. Choose lights for **Game moment** (or **Starting points → Game moments on every light**) or lights stay dark.
+OpenRGB SDK server (:6742) + Game wrapper capture effect required. **Game moment** starts on your placed keyboards, mice, mats, headsets, keypads and speakers; add other lights yourself (or **Starting points → Game moments on every light**).
 
 ## Test titles
 

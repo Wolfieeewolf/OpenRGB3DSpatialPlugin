@@ -120,6 +120,7 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
 
         QObject::connect(ch.enable, &QCheckBox::toggled, channels_host, [this, &s, &m, i](bool on) {
             m.enabled = on;
+            m.chosen = true;
             if(!s.active_game.empty())
                 s.game_profiles[s.active_game] = s.devices;
             RefreshDestButtonFor(i);
@@ -130,6 +131,7 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
         map_ctx->addAction(QStringLiteral("Turn on or off"), ch.enable, &QCheckBox::click);
         map_ctx->addAction(QStringLiteral("No lights"), this, [this, i]() {
             capture_settings_.devices[i].ClearDestinations();
+            capture_settings_.devices[i].chosen = true;
             if(!capture_settings_.active_game.empty())
                 capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
             RebuildDestMenu(i);

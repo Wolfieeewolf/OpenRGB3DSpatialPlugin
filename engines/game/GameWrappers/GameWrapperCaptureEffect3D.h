@@ -174,6 +174,7 @@ private:
     GameWrapperCapture::FeedMode lights_mode_ = GameWrapperCapture::FeedMode::Ambx;
     QComboBox* setup_picker_ = nullptr;
     bool feed_mode_ready_ = false;
+    unsigned int map_changes_shown_ = 0; /**< Settings::map_changes the light lists show */
     /** Lighting systems (FeedMode) each game has spoken this session, by PreferredGameKey. */
     std::map<std::string, std::set<int>> systems_seen_;
     /** Layer card chip (CardStatusText). */

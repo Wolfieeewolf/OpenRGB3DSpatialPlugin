@@ -80,7 +80,7 @@ static nlohmann::json DeviceMapToJson(const GameWrapperCapture::DeviceMapArray& 
     nlohmann::json arr = nlohmann::json::array();
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
-        nlohmann::json d = {{"enabled", devices[i].enabled}};
+        nlohmann::json d = {{"enabled", devices[i].enabled}, {"chosen", devices[i].chosen}};
         PickToJson(devices[i], d);
         if(devices[i].HasAnyLinkSlot())
         {
@@ -135,6 +135,8 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
             }
             devices[i].LightPick::ClearDestinations();
         }
+        /* Older saves have no "chosen": lights in the map were picked, an empty one never was. */
+        devices[i].chosen = d.value("chosen", devices[i].HasAnyDestination());
     }
 }
 
@@ -363,7 +365,10 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
     struct Cache
     {
         std::uint64_t rev = ~0ull;
-        GameLightingBridge::LightingSnapshot snap;
+        GameLightingBridge::LightingSnapshot sent; /* as the game sent it */
+        GameLightingBridge::LightingSnapshot snap; /* faded, for the lights */
+        bool fading = false;
+        long long faded_ms = 0;
         const void* synced_for = nullptr;
         std::uint64_t synced_rev = ~0ull;
         long long synced_ms = 0;
@@ -371,22 +376,30 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
     static thread_local Cache cache;
 
     const std::uint64_t rev = GameLightingBridge::DataRevision();
-    if(rev != cache.rev)
+    const long long now_ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch())
+                                 .count();
+    constexpr long long kFadeStepMs = 5;
+    const bool new_frame = rev != cache.rev;
+    if(new_frame)
     {
-        cache.snap = GameLightingBridge::GetSnapshot();
+        cache.sent = GameLightingBridge::GetSnapshot();
         cache.rev = rev;
+    }
+    if(new_frame || (cache.fading && now_ms - cache.faded_ms >= kFadeStepMs))
+    {
+        cache.snap = cache.sent;
+        cache.fading = GameLightingBridge::BlendFrames(cache.snap, (unsigned long long)now_ms);
+        cache.faded_ms = now_ms;
     }
     out_has_content = cache.snap.has_devices || cache.snap.has_ambx_aux ||
                       cache.snap.semantic_cue.present;
     if(!out_has_content)
         return cache.snap;
 
-    const long long now_ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now().time_since_epoch())
-                                 .count();
     if(cache.synced_for != &settings || cache.synced_rev != cache.rev || now_ms - cache.synced_ms >= 100)
     {
-        GameWrapperCapture::SyncActiveGameProfile(settings, cache.snap.source, &cache.snap);
+        GameWrapperCapture::SyncActiveGameProfile(settings, cache.sent.source);
         cache.synced_for = &settings;
         cache.synced_rev = cache.rev;
         cache.synced_ms = now_ms;

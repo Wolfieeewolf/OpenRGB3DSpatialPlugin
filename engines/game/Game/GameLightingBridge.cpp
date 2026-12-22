@@ -23,6 +23,12 @@ static unsigned long long NowMs()
  *  the UI stayed on the previous vendor. Dual-feed flicker only needs a brief sticky window. */
 constexpr unsigned long long kSourceHandoverMs = 200;
 
+/** Frames closer together than this belong to one picture (NONE, then the new effect). */
+constexpr unsigned long long kSamePictureMs = 15;
+/** Longer gaps are pauses, not the game's frame rate: fade the next picture in quickly. */
+constexpr unsigned long long kSlowestFrameMs = 400;
+constexpr unsigned int kAfterPauseBlendMs = 100;
+
 /** Group wire sources by vendor: every amBX variant is one owner, others are their own. */
 static std::string LowerCopy(const std::string& s)
 {
@@ -112,6 +118,46 @@ static bool EndedSourceMatches(const std::string& ended_by, const std::string& s
     const std::string& shorter = a.size() <= b.size() ? a : b;
     const std::string& longer = a.size() <= b.size() ? b : a;
     return shorter.size() >= 8 && longer.compare(0, shorter.size(), shorter) == 0;
+}
+
+/** Average of the lit cells. */
+static void UpdateAverage(GameLightingBridge::DeviceSample& sample)
+{
+    const std::size_t cells = (std::size_t)sample.grid_rows * (std::size_t)sample.grid_cols;
+    double ar = 0.0, ag = 0.0, ab = 0.0;
+    int an = 0;
+    for(std::size_t i = 0; i < cells; ++i)
+    {
+        const std::uint8_t r = sample.grid_rgb[i * 3u + 0];
+        const std::uint8_t g = sample.grid_rgb[i * 3u + 1];
+        const std::uint8_t b = sample.grid_rgb[i * 3u + 2];
+        if(r == 0 && g == 0 && b == 0)
+            continue;
+        ar += r;
+        ag += g;
+        ab += b;
+        ++an;
+    }
+    const double scale = an > 0 ? 1.0 / (255.0 * (double)an) : 0.0;
+    sample.r = (float)(ar * scale);
+    sample.g = (float)(ag * scale);
+    sample.b = (float)(ab * scale);
+}
+
+static bool BlendDevice(GameLightingBridge::DeviceSample& sample, unsigned long long now_ms)
+{
+    const unsigned long long age = now_ms > sample.received_ms ? now_ms - sample.received_ms : 0;
+    if(!sample.has_grid || age >= sample.blend_ms)
+        return false;
+    const int part = (int)(age * 256u / sample.blend_ms);
+    const std::size_t bytes = (std::size_t)sample.grid_rows * (std::size_t)sample.grid_cols * 3u;
+    for(std::size_t i = 0; i < bytes; ++i)
+    {
+        const int from = sample.from_rgb[i];
+        sample.grid_rgb[i] = (std::uint8_t)(from + ((int)sample.grid_rgb[i] - from) * part / 256);
+    }
+    UpdateAverage(sample);
+    return true;
 }
 
 std::mutex GameLightingBridge::stats_mutex;
@@ -388,6 +434,30 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
 
     drop_previous_owner();
     DeviceSample& out = snapshot.devices[hdr.device_id];
+    /* amBX games send many small steps and time their own fades. */
+    const bool blend = out.has_grid && VendorSystemId(out_source) != "ambx";
+    const unsigned long long now = NowMs();
+    if(blend)
+    {
+        BlendDevice(out, now);
+        for(std::size_t row = 0; row < hdr.rows; ++row)
+        {
+            for(std::size_t col = 0; col < hdr.cols; ++col)
+            {
+                const std::size_t old_cell = row * out.grid_rows / hdr.rows * out.grid_cols +
+                                             col * out.grid_cols / hdr.cols;
+                std::memcpy(&out.from_rgb[(row * hdr.cols + col) * 3u], &out.grid_rgb[old_cell * 3u], 3u);
+            }
+        }
+        const unsigned long long gap = now - out.received_ms;
+        if(gap >= kSamePictureMs)
+            out.blend_ms = gap > kSlowestFrameMs ? kAfterPauseBlendMs : (unsigned int)gap;
+    }
+    else
+    {
+        out.blend_ms = 0;
+    }
+    out.received_ms = now;
     out.active = (hdr.flags & GameLightingFormat::kDeviceGridFlagActive) != 0;
     out.has_grid = out.active;
     out.grid_rows = hdr.rows;
@@ -395,30 +465,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
     out.grid_rgb.fill(0);
     std::memcpy(out.grid_rgb.data(), data + GameLightingFormat::kDeviceGridHeaderSize, cells * 3u);
 
-    double ar = 0.0, ag = 0.0, ab = 0.0;
-    int an = 0;
-    for(std::size_t i = 0; i < cells; ++i)
-    {
-        const std::uint8_t r = out.grid_rgb[i * 3u + 0];
-        const std::uint8_t g = out.grid_rgb[i * 3u + 1];
-        const std::uint8_t b = out.grid_rgb[i * 3u + 2];
-        if(r == 0 && g == 0 && b == 0)
-            continue;
-        ar += r;
-        ag += g;
-        ab += b;
-        ++an;
-    }
-    if(an > 0)
-    {
-        out.r = (float)(ar / (255.0 * (double)an));
-        out.g = (float)(ag / (255.0 * (double)an));
-        out.b = (float)(ab / (255.0 * (double)an));
-    }
-    else
-    {
-        out.r = out.g = out.b = 0.0f;
-    }
+    UpdateAverage(out);
 
     snapshot.has_frame = true;
     snapshot.has_devices = true;
@@ -443,6 +490,16 @@ GameLightingBridge::LightingSnapshot GameLightingBridge::GetSnapshot()
      * between SetEffect calls; blanking here made the room go black while the
      * UI still looked "live". Game exit clears via ClearSnapshot (pkt 13). */
     return snapshot;
+}
+
+bool GameLightingBridge::BlendFrames(LightingSnapshot& snap, unsigned long long now_ms)
+{
+    bool running = false;
+    for(DeviceSample& sample : snap.devices)
+    {
+        running |= BlendDevice(sample, now_ms);
+    }
+    return running;
 }
 
 std::uint64_t GameLightingBridge::DataRevision()

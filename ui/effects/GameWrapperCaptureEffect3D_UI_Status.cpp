@@ -74,14 +74,20 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     const std::string profile_source = mode_source;
     if(!profile_source.empty())
     {
-        const GameLightingBridge::LightingSnapshot* seed =
-            (session_active && profile_source == snap.source) ? &snap : nullptr;
-        GameWrapperCapture::SyncActiveGameProfile(capture_settings_, profile_source, seed);
+        GameWrapperCapture::SyncActiveGameProfile(capture_settings_, profile_source);
         if(capture_settings_.active_game != prev_game)
         {
             RefreshProfileGamesCombo();
-            RefreshMapRowWidgets();
         }
+    }
+    else
+    {
+        GameWrapperCapture::FillDefaultLights(capture_settings_);
+    }
+    if(map_changes_shown_ != capture_settings_.map_changes)
+    {
+        map_changes_shown_ = capture_settings_.map_changes;
+        RefreshMapRowWidgets();
     }
 
     /* Remember which systems this game has spoken, for the "Game with two systems" tile. */

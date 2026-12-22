@@ -154,6 +154,8 @@ inline constexpr std::size_t kChromaLinkSlots = 5;
 struct DeviceMapping : LightPick
 {
     bool enabled = true;
+    /** The user set this channel. Until then it follows the matching lights in the room. */
+    bool chosen = false;
     /** Chroma Link channel only: lights per link colour (the channel's own pick is unused). */
     std::array<LightPick, kChromaLinkSlots> link_slots{};
 
@@ -201,6 +203,7 @@ struct Settings
 {
     bool max_blend = true; /**< overlapping destinations keep the brighter colour */
     DeviceMapArray devices{};
+    unsigned int map_changes = 0; /**< goes up when the map changes without the user (new game, new device) */
     std::string active_game; /**< shim source basename */
     std::map<std::string, DeviceMapArray> game_profiles;
     /**
@@ -210,21 +213,6 @@ struct Settings
     std::map<std::string, std::string> preferred_system;
     /** Keyed by AmbxPinKey(controller). Only non-default pins are kept. */
     std::map<std::string, AmbxPin> ambx_pins;
-
-    Settings()
-    {
-        ApplyIdentityMap(devices);
-    }
-
-    /** Enable all channels; clear destinations (BindIdentityControllers fills keys from the scene). */
-    static void ApplyIdentityMap(DeviceMapArray& out)
-    {
-        for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
-        {
-            out[i] = DeviceMapping{};
-            out[i].enabled = true;
-        }
-    }
 };
 
 /** Controller pin key (name@location[#zone:led]). Empty for nullptr. */
@@ -232,15 +220,13 @@ std::string AmbxPinKey(const ControllerTransform* ctrl);
 
 bool SpatialTargetApplies(TargetDevice target, float x01, float y01);
 
-/** OpenRGB type matches a GW01 channel for identity binding. */
-bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel);
-
 /**
- * Default map: enable Keyboard / Mouse / Headset and bind placed controllers of
- * matching OpenRGB type. Mousepad / Keypad / ChromaLink stay off with no destinations
- * (ChromaLink is 5 virtual LEDs for 3rd-party strips — user opts in and assigns).
+ * Lights for every channel the user has not set: keyboards show the keyboard channel, mice the
+ * mouse channel and so on; games with one colour for everything get all of these devices. A
+ * channel with no such device in the room is off. Chroma Link has no device of its own: off.
+ * Call it often: devices can turn up after the game has started.
  */
-void BindIdentityControllers(DeviceMapArray& out);
+void FillDefaultLights(Settings& settings);
 
 std::string NormalizeGameKey(const std::string& source);
 
@@ -299,11 +285,10 @@ struct SemanticWashCopy
 };
 const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode);
 
-void SyncActiveGameProfile(Settings& settings,
-                           const std::string& live_source,
-                           const GameLightingBridge::LightingSnapshot* snap_for_new = nullptr);
+/** Switch to this game's map and fill in its default lights. */
+void SyncActiveGameProfile(Settings& settings, const std::string& live_source);
 
-/** Reset map to identity (bind placed controllers by type). */
+/** Forget the user's picks: every channel back to its matching lights. */
 void ApplyPresetDefault(Settings& s);
 /** Keyboard channel → whole room; other channels off / cleared. */
 void ApplyPresetKeyboardWholeRoom(Settings& s);

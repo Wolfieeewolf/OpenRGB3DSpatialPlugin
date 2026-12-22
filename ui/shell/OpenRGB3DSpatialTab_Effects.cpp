@@ -39,6 +39,7 @@
 #include <QLineEdit>
 #include <QPointer>
 #include <QElapsedTimer>
+#include "Game/GameLightingBridge.h"
 #include "Game/GameTelemetryBridge.h"
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -1643,6 +1644,27 @@ void OpenRGB3DSpatialTab::TryResumeProfilePlayback()
     }
     /* Devices may still be detecting: stay pending until they attach. */
     StartEffectPlayback(false);
+}
+
+void OpenRGB3DSpatialTab::PlayWhenGameStarts()
+{
+    bool wanted = GameLightingBridge::SnapshotAgeMs() != ~0ull;
+    if(wanted)
+    {
+        wanted = std::any_of(effect_stack.begin(), effect_stack.end(),
+                             [](const std::unique_ptr<EffectInstance3D>& layer)
+                             { return layer && layer->enabled && layer->effect_class_name == "GameWrapperCapture"; });
+    }
+    if(!wanted)
+    {
+        game_played_ = false;
+        return;
+    }
+    /* Once per game: Stop during the game stays stopped. */
+    if(!game_played_ && !DeviceLedSender::IsPaused())
+    {
+        game_played_ = effect_running || StartEffectPlayback(false);
+    }
 }
 
 bool OpenRGB3DSpatialTab::StartEffectPlayback(bool interactive)

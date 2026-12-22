@@ -466,6 +466,8 @@ private:
     bool StartEffectPlayback(bool interactive);
     /** Resume playback saved in an OpenRGB profile once devices are in the scene. */
     void TryResumeProfilePlayback();
+    /** Press Play for the user when a game starts sending its lighting. */
+    void PlayWhenGameStarts();
     void SetControllersToCustomMode(bool& has_valid_controller);
 
     void LoadStackPresets();
@@ -631,6 +633,7 @@ private:
     bool                        effect_running = false;
     /** Loaded profile was playing when saved; cleared on start, Stop or the next load. */
     bool                        resume_playback_pending_ = false;
+    bool                        game_played_ = false; /* Play was handled for the running game */
     /** Stack layers whose effect is not installed: kept verbatim (saved position + JSON)
         so saving a profile does not delete them. */
     std::vector<std::pair<size_t, nlohmann::json>> unavailable_stack_layers_;

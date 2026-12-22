@@ -69,11 +69,14 @@ two keyboards or several strips. Dropdowns list your placed lights and parts of 
 room, desk, floor, ceiling, left, right). Chroma Link is five colours (link 1 is the base
 colour), and each gets its own dropdowns.
 
-- New games start with keyboard, mouse and headset going to your lights of that type.
+- New games start with your own devices: keyboards, mice, mouse mats, headsets, keypads and speakers
+  each show their own channel, by the type OpenRGB gives them (a custom controller made of mixed
+  parts goes by its category). A channel you have no device for is off. iCUE games send one colour,
+  so it goes to all of these. Whatever you set yourself stays; **Reset** brings the defaults back.
 - **Chroma Link** (extra Razer lights such as strips and cases) starts off.
 - **Brighter colour wins where channels overlap** decides what a light shows when two
   channels reach it.
-- The map is kept for each game and saves as you change it. **Starting points** gives
+- The map is kept for each game. **Save your OpenRGB profile** to keep changes after a restart. **Starting points** gives
   ready-made maps; you can also copy another game's map or reset this one.
 
 ### Games with a kit, and games with no lighting
@@ -107,7 +110,8 @@ the Setup tab. Otherwise the system that is already sending keeps the room.
 - **SDK server off:** the banner says so. Turn it on in OpenRGB's SDK Server tab.
 - **Nothing on Live:** check the file is beside the game's `.exe`, and the right one for a
   32-bit (`x86`) or 64-bit (`x64`) game.
-- **Live shows colours but your lights stay dark:** choose lights for the channel (Lights tab).
+- **Live shows colours but your lights stay dark:** choose lights for the channel (Lights tab);
+  only placed keyboards, mice, mats, headsets, keypads and speakers are chosen for you.
 
 ---
 

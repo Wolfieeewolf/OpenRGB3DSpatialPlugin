@@ -215,20 +215,6 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
             &GameWrapperCaptureEffect3D::RefreshCopyButton);
     RefreshProfileGamesCombo();
 
-    {
-        bool any_dest = false;
-        for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
-        {
-            if(capture_settings_.devices[i].HasAnyDestination())
-            {
-                any_dest = true;
-                break;
-            }
-        }
-        if(!any_dest)
-            GameWrapperCapture::BindIdentityControllers(capture_settings_.devices);
-    }
-
     status_timer_ = new QTimer(root);
     status_timer_->setInterval(100);
     connect(status_timer_, &QTimer::timeout, this, &GameWrapperCaptureEffect3D::RefreshStatusLabel);
@@ -280,6 +266,8 @@ void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, s
         return;
     }
     QObject::connect(picker, &GameWrapperLightPicker::SelectionChanged, this, [this, picker, channel, slot]() {
+        GameWrapperCapture::DeviceMapping& mapping = capture_settings_.devices[channel];
+        const bool was_empty = !mapping.HasAnyDestination();
         GameWrapperCapture::LightPick& pick = PickFor(channel, slot);
         pick.ClearDestinations();
         for(const QString& id : picker->Selection())
@@ -290,6 +278,14 @@ void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, s
                 pick.SetTarget(static_cast<GameWrapperCapture::TargetDevice>(id.mid(2).toInt()), true);
         }
         pick.targets &= GameWrapperCapture::kSpatialDestinationBits;
+        mapping.chosen = true;
+        /* The first light picked turns the channel on. */
+        if(was_empty && mapping.HasAnyDestination())
+        {
+            mapping.enabled = true;
+            QSignalBlocker block(channel_rows_[channel].enable);
+            channel_rows_[channel].enable->setChecked(true);
+        }
         if(!capture_settings_.active_game.empty())
         {
             capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;

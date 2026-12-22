@@ -23,6 +23,11 @@
   (single-player only).
 - **LightFX** games light all 27 positions of the LightFX SDK (front to rear, left to right, low to
   high), with their fades and pulses. The panel shows them by the SDK's own names.
+- With a **Game wrapper capture** layer the lights start by themselves when a game starts sending;
+  Stop keeps them off until the next game.
+- New games start on your **matching devices**: keyboard on keyboards, mouse on mice, and so on for
+  mats, headsets, keypads and speakers. No match, no light. Reset brings these back.
+- Games that send only a few pictures a second (DOOM sends five) fade from one to the next.
 - The game wrapper files write no log and have no debug switches in them.
 - One `winmm.dll` covers every amBX game; the game's own files are never replaced.
 - Linux (Steam Proton / Wine): should work, untested. See `Documentation/GAME_WRAPPERS.md`.

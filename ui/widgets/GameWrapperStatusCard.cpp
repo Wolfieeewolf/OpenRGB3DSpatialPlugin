@@ -62,7 +62,9 @@ GameWrapperStatusCard::~GameWrapperStatusCard()
 bool GameWrapperStatusCard::probeSdkServer()
 {
     const unsigned long long now = SteadyMs();
-    if(sdk_probe_ms_ == 0 || now - sdk_probe_ms_ >= 2000)
+    /* OpenRGB logs every check as a failed client: ask rarely once the server is known to be on. */
+    const unsigned long long every_ms = (sdk_known_ && sdk_server_up_) ? 30000 : 2000;
+    if(sdk_probe_ms_ == 0 || now - sdk_probe_ms_ >= every_ms)
     {
         sdk_probe_ms_ = now;
         startSdkProbe();

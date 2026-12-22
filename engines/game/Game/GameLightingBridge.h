@@ -29,6 +29,10 @@ public:
         std::uint8_t grid_cols = 0;
         /** Row-major RGB888, size grid_rows*grid_cols*3 (capped at kMaxGridCells). */
         std::array<std::uint8_t, GameLightingFormat::kMaxGridCells * 3u> grid_rgb{};
+        /** What the lights showed when this frame came, in this frame's rows and columns. */
+        std::array<std::uint8_t, GameLightingFormat::kMaxGridCells * 3u> from_rgb{};
+        unsigned long long received_ms = 0;
+        unsigned int blend_ms = 0; /**< fade from from_rgb to grid_rgb over this long; 0 = at once */
     };
 
     /** Named CgSDK cue (FrameType::SemanticCue). */
@@ -83,6 +87,9 @@ public:
     void Unregister(OpenRGBPluginAPIInterface* api);
 
     static LightingSnapshot GetSnapshot();
+    /** Some games send only a few pictures a second (DOOM: 5): fade between them.
+     *  Turns the snapshot into what to show at now_ms (steady clock); false = no fade is running. */
+    static bool BlendFrames(LightingSnapshot& snap, unsigned long long now_ms);
     static void GetStats(unsigned int& packets_total,
                          unsigned int& packets_valid,
                          unsigned int& packets_error,

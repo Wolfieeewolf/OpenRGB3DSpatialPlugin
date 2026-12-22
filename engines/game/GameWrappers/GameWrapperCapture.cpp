@@ -3,6 +3,7 @@
 #include "GameWrapperCapture.h"
 #include "CgCueMap.h"
 #include "ControllerLayout3D.h"
+#include "DeviceLedSender.h"
 #include "Geometry3DUtils.h"
 #include "LEDPosition3D.h"
 #include "VirtualController3D.h"
@@ -685,7 +686,7 @@ bool SpatialTargetApplies(TargetDevice target, float x01, float y01)
     }
 }
 
-bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel)
+static bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId channel)
 {
     switch(channel)
     {
@@ -699,11 +700,6 @@ bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId cha
             return type == DEVICE_TYPE_HEADSET || type == DEVICE_TYPE_HEADSET_STAND;
         case GameLightingFormat::DeviceId::Keypad:
             return type == DEVICE_TYPE_KEYPAD;
-        case GameLightingFormat::DeviceId::ChromaLink:
-            /* Razer Chroma Link = 5 virtual LEDs for 3rd-party strips/cases/lights — not "any
-             * non-keyboard" and not whole-room spatial. */
-            return type == DEVICE_TYPE_LEDSTRIP || type == DEVICE_TYPE_CASE ||
-                   type == DEVICE_TYPE_LIGHT || type == DEVICE_TYPE_ACCESSORY;
         case GameLightingFormat::DeviceId::Speaker:
             return type == DEVICE_TYPE_SPEAKER;
         default:
@@ -711,70 +707,129 @@ bool DeviceTypeMatchesChannel(device_type type, GameLightingFormat::DeviceId cha
     }
 }
 
-static bool IsDefaultIdentityChannel(GameLightingFormat::DeviceId channel)
-{
-    switch(channel)
-    {
-        case GameLightingFormat::DeviceId::Keyboard:
-        case GameLightingFormat::DeviceId::Mouse:
-        case GameLightingFormat::DeviceId::Headset:
-            return true;
-        default:
-            return false;
-    }
-}
-
-static device_type ControllerOpenRgbType(const ControllerTransform* ctrl)
-{
-    if(!ctrl || !ctrl->controller)
-    {
-        return DEVICE_TYPE_UNKNOWN;
-    }
-    return ctrl->controller->GetDeviceType();
-}
-
-void BindIdentityControllers(DeviceMapArray& out)
+static bool HasOwnChannel(device_type type)
 {
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
-        out[i].ClearDestinations();
-        out[i].enabled =
-            IsDefaultIdentityChannel(static_cast<GameLightingFormat::DeviceId>(i));
+        if(DeviceTypeMatchesChannel(type, static_cast<GameLightingFormat::DeviceId>(i)))
+        {
+            return true;
+        }
     }
+    return false;
+}
 
-    SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
+/** The type OpenRGB gives the devices a custom controller is made of. When they differ, or are
+ *  parts such as LED strips, the category saved with it decides. That is only second because it
+ *  is coarser: keypads are filed under keyboards, mouse mats under mice. */
+static device_type CustomControllerType(const VirtualController3D& custom)
+{
+    device_type type = DEVICE_TYPE_UNKNOWN;
+    const RGBControllerInterface* last = nullptr;
+    for(const GridLEDMapping& mapping : custom.GetMappings())
+    {
+        if(!mapping.controller || mapping.controller == last)
+        {
+            continue;
+        }
+        const device_type next = mapping.controller->GetDeviceType();
+        if(last && next != type)
+        {
+            type = DEVICE_TYPE_UNKNOWN;
+            break;
+        }
+        last = mapping.controller;
+        type = next;
+    }
+    if(HasOwnChannel(type))
+    {
+        return type;
+    }
+    const std::string category = VirtualController3D::PresetCategoryFolder(custom.GetCategory());
+    if(category == "keyboards")
+    {
+        return DEVICE_TYPE_KEYBOARD;
+    }
+    if(category == "mice")
+    {
+        return DEVICE_TYPE_MOUSE;
+    }
+    if(category == "headsets")
+    {
+        return DEVICE_TYPE_HEADSET;
+    }
+    if(category == "speakers")
+    {
+        return DEVICE_TYPE_SPEAKER;
+    }
+    return type;
+}
+
+static device_type PlacedLightType(const ControllerTransform& light)
+{
+    if(light.virtual_controller)
+    {
+        return CustomControllerType(*light.virtual_controller);
+    }
+    return light.controller ? light.controller->GetDeviceType() : DEVICE_TYPE_UNKNOWN;
+}
+
+static void SaveActiveGameMap(Settings& s)
+{
+    if(!s.active_game.empty())
+    {
+        s.game_profiles[s.active_game] = s.devices;
+    }
+}
+
+void FillDefaultLights(Settings& settings)
+{
     const std::vector<std::unique_ptr<ControllerTransform>>* list =
-        provider ? provider->controllers() : nullptr;
-    if(!list)
+        SpatialLightingSceneProvider::instance()->controllers();
+    if(!list || DeviceLedSender::IsPaused()) /* paused: OpenRGB may be freeing the devices */
     {
         return;
     }
 
-    for(std::size_t ti = 0; ti < list->size(); ++ti)
+    std::array<std::vector<std::string>, GameLightingFormat::kDeviceCount> matches;
+    const bool one_colour = IsSemanticWashMode(DetectFeedMode(settings.active_game));
+    for(const std::unique_ptr<ControllerTransform>& light : *list)
     {
-        const ControllerTransform* ctrl = (*list)[ti].get();
-        const std::string key = AmbxPinKey(ctrl);
-        if(key.empty())
+        if(!light || light->hidden_by_virtual)
         {
             continue;
         }
-        const device_type type = ControllerOpenRgbType(ctrl);
+        const device_type type = PlacedLightType(*light);
         for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
         {
-            const GameLightingFormat::DeviceId channel = static_cast<GameLightingFormat::DeviceId>(i);
-            if(!IsDefaultIdentityChannel(channel))
+            if(DeviceTypeMatchesChannel(type, static_cast<GameLightingFormat::DeviceId>(i)))
             {
-                continue;
-            }
-            if(DeviceTypeMatchesChannel(type, channel))
-            {
-                out[i].SetController(key, true);
+                const std::size_t slot = one_colour ? static_cast<std::size_t>(GameLightingFormat::DeviceId::Keyboard) : i;
+                matches[slot].push_back(AmbxPinKey(light.get()));
             }
         }
     }
-}
 
-static void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::LightingSnapshot& snap);
+    bool changed = false;
+    for(std::size_t i = 0; i < matches.size(); ++i)
+    {
+        DeviceMapping& mapping = settings.devices[i];
+        const bool on = !matches[i].empty();
+        if(mapping.chosen || (mapping.enabled == on && mapping.controllers == matches[i]))
+        {
+            continue;
+        }
+        mapping.ClearDestinations();
+        mapping.controllers = std::move(matches[i]);
+        mapping.enabled = on;
+        changed = true;
+    }
+    if(changed)
+    {
+        ++settings.map_changes;
+        SaveActiveGameMap(settings);
+    }
+}
 
 std::string NormalizeGameKey(const std::string& source)
 {
@@ -795,9 +850,7 @@ std::string NormalizeGameKey(const std::string& source)
     return s;
 }
 
-void SyncActiveGameProfile(Settings& settings,
-                           const std::string& live_source,
-                           const GameLightingBridge::LightingSnapshot* snap_for_new)
+void SyncActiveGameProfile(Settings& settings, const std::string& live_source)
 {
     const std::string key = NormalizeGameKey(live_source);
     if(key.empty())
@@ -805,166 +858,52 @@ void SyncActiveGameProfile(Settings& settings,
         return;
     }
 
-    if(settings.active_game == key)
+    if(settings.active_game != key)
     {
-        settings.game_profiles[key] = settings.devices;
-        return;
+        SaveActiveGameMap(settings);
+        settings.active_game = key;
+        ++settings.map_changes;
+        const std::map<std::string, DeviceMapArray>::iterator it = settings.game_profiles.find(key);
+        settings.devices = it != settings.game_profiles.end() ? it->second : DeviceMapArray{};
     }
-    if(!settings.active_game.empty())
-    {
-        settings.game_profiles[settings.active_game] = settings.devices;
-    }
-    settings.active_game = key;
-    const std::map<std::string, DeviceMapArray>::iterator it = settings.game_profiles.find(key);
-    if(it != settings.game_profiles.end())
-    {
-        settings.devices = it->second;
-    }
-    else
-    {
-        if(snap_for_new)
-        {
-            ApplySeenChannelsDefault(settings.devices, *snap_for_new);
-        }
-        else
-        {
-            BindIdentityControllers(settings.devices);
-        }
-        settings.game_profiles[key] = settings.devices;
-    }
-}
-
-static void ApplySeenChannelsDefault(DeviceMapArray& out, const GameLightingBridge::LightingSnapshot& snap)
-{
-    /* ChromaLink stays off until the user enables it (never whole-room fan-out). */
-    BindIdentityControllers(out);
-    if(!snap.has_devices)
-        return;
-
-    bool any_seen = false;
-    SpatialLightingSceneProvider* provider = SpatialLightingSceneProvider::instance();
-    const std::vector<std::unique_ptr<ControllerTransform>>* list =
-        provider ? provider->controllers() : nullptr;
-
-    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
-    {
-        const GameLightingFormat::DeviceId channel = static_cast<GameLightingFormat::DeviceId>(i);
-        const bool seen = snap.devices[i].active;
-        any_seen = any_seen || seen;
-
-        if(channel == GameLightingFormat::DeviceId::ChromaLink)
-        {
-            out[i].enabled = false;
-            out[i].ClearDestinations();
-            continue;
-        }
-
-        if(IsDefaultIdentityChannel(channel))
-        {
-            /* Keep identity enable + binds; if the game never uses this slot, leave it on
-             * so a quiet headset still mirrors when the title later paints it. */
-            continue;
-        }
-
-        if(!seen)
-        {
-            out[i].enabled = false;
-            out[i].ClearDestinations();
-            continue;
-        }
-
-        out[i].enabled = true;
-        out[i].ClearDestinations();
-        if(!list)
-        {
-            continue;
-        }
-        for(std::size_t ti = 0; ti < list->size(); ++ti)
-        {
-            const ControllerTransform* ctrl = (*list)[ti].get();
-            const std::string key = AmbxPinKey(ctrl);
-            if(key.empty())
-            {
-                continue;
-            }
-            if(DeviceTypeMatchesChannel(ControllerOpenRgbType(ctrl), channel))
-            {
-                out[i].SetController(key, true);
-            }
-        }
-    }
-    if(!any_seen)
-        BindIdentityControllers(out);
+    FillDefaultLights(settings);
+    SaveActiveGameMap(settings);
 }
 
 void ApplyPresetDefault(Settings& s)
 {
-    const std::map<std::string, DeviceMapArray> profiles = s.game_profiles;
-    const std::string active = s.active_game;
-    const std::map<std::string, AmbxPin> pins = s.ambx_pins;
-    const bool blend = s.max_blend;
-    s = Settings{};
-    s.game_profiles = profiles;
-    s.active_game = active;
-    s.ambx_pins = pins;
-    s.max_blend = blend;
-    BindIdentityControllers(s.devices);
-    if(!s.active_game.empty())
-    {
-        s.game_profiles[s.active_game] = s.devices;
-    }
+    s.devices = DeviceMapArray{};
+    FillDefaultLights(s);
+    SaveActiveGameMap(s);
 }
 
 void ApplyPresetKeyboardWholeRoom(Settings& s)
 {
-    const std::map<std::string, DeviceMapArray> profiles = s.game_profiles;
-    const std::string active = s.active_game;
-    const std::map<std::string, AmbxPin> pins = s.ambx_pins;
-    const bool blend = s.max_blend;
-    s = Settings{};
-    s.game_profiles = profiles;
-    s.active_game = active;
-    s.ambx_pins = pins;
-    s.max_blend = blend;
-    for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
+    s.devices = DeviceMapArray{};
+    for(DeviceMapping& mapping : s.devices)
     {
-        s.devices[i].enabled = false;
-        s.devices[i].ClearDestinations();
+        mapping.chosen = true;
+        mapping.enabled = false;
     }
     DeviceMapping& kb = s.devices[static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard)];
     kb.enabled = true;
     kb.SetTarget(TargetDevice::WholeRoom, true);
-    if(!s.active_game.empty())
-    {
-        s.game_profiles[s.active_game] = s.devices;
-    }
+    SaveActiveGameMap(s);
 }
 
 void ApplyPresetAllWholeRoom(Settings& s)
 {
-    const std::map<std::string, DeviceMapArray> profiles = s.game_profiles;
-    const std::string active = s.active_game;
-    const std::map<std::string, AmbxPin> pins = s.ambx_pins;
-    const bool blend = s.max_blend;
-    s = Settings{};
-    s.game_profiles = profiles;
-    s.active_game = active;
-    s.ambx_pins = pins;
-    s.max_blend = blend;
+    s.devices = DeviceMapArray{};
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
-        s.devices[i].enabled = true;
-        s.devices[i].ClearDestinations();
+        s.devices[i].chosen = true;
         /* Chroma Link plays per link colour: its base colour (link 1) fills the room. */
         LightPick& pick = i == static_cast<std::uint8_t>(GameLightingFormat::DeviceId::ChromaLink)
                               ? s.devices[i].link_slots[0]
                               : s.devices[i];
         pick.SetTarget(TargetDevice::WholeRoom, true);
     }
-    if(!s.active_game.empty())
-    {
-        s.game_profiles[s.active_game] = s.devices;
-    }
+    SaveActiveGameMap(s);
 }
 
 RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
