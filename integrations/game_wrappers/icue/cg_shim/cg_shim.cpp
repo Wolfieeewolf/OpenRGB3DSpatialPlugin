@@ -86,6 +86,7 @@ void SetErr(CorsairError e)
     g_last_error = e;
 }
 
+#ifdef GW_DEV_LOG
 /** Log every CgSDK entry (names + optional key). Safe for nulls. */
 void LogCall(const char* api, const char* a = nullptr, const char* b = nullptr)
 {
@@ -96,8 +97,11 @@ void LogCall(const char* api, const char* a = nullptr, const char* b = nullptr)
         std::snprintf(detail, sizeof(detail), "%s", a[0] ? a : "(empty)");
     else
         std::snprintf(detail, sizeof(detail), "-");
-    GwCapture::LogApi(api, detail);
+    GW_CAPTURE(LogApi(api, detail));
 }
+#else
+#define LogCall(...) ((void)0)
+#endif
 
 bool NeedHandshake()
 {
@@ -149,7 +153,7 @@ void TryLoadOrig()
     t_ShowProgress = reinterpret_cast<FnBoolStr>(GetProcAddress(g_orig, "CgSdkShowProgressBar"));
     t_HideProgress = reinterpret_cast<FnBoolStr>(GetProcAddress(g_orig, "CgSdkHideProgressBar"));
     t_SetProgress = reinterpret_cast<FnBoolStrFloat>(GetProcAddress(g_orig, "CgSdkSetProgressBarValue"));
-    GwCapture::LogApi("cgsdk.tee", "orig DLL loaded");
+    GW_CAPTURE(LogApi("cgsdk.tee", "orig DLL loaded"));
 }
 
 void ExpireEvents(std::uint64_t now)
@@ -357,6 +361,7 @@ void EmitWinnerLocked(bool force)
                            actives.empty() ? nullptr : actives.data(),
                            active_n);
 
+#ifdef GW_DEV_LOG
     char detail[512];
     int n = std::snprintf(detail, sizeof(detail), "game=%s winner=%s kind=%u prio=%u color=%06lX states=%zu[",
                           g_game[0] ? g_game : "(none)", win.empty() ? "(none)" : win.c_str(),
@@ -382,7 +387,8 @@ void EmitWinnerLocked(bool force)
     }
     if(n > 0 && (size_t)n < sizeof(detail) - 2)
         std::snprintf(detail + n, sizeof(detail) - (size_t)n, "]");
-    GwCapture::LogApi("cgsdk.winner", detail);
+    GW_CAPTURE(LogApi("cgsdk.winner", detail));
+#endif
 }
 
 void LoadPrioritiesLocked(const char* game)
@@ -408,10 +414,7 @@ void LoadPrioritiesLocked(const char* game)
     {
         SetErr(CE_MissingPrioritiesFile);
         SeedBuiltinPriorities(game);
-        char miss[128];
-        std::snprintf(miss, sizeof(miss), "priorities.cfg missing — seeded %zu builtins for %s",
-                      g_priority.size(), game);
-        GwCapture::LogApi("cgsdk.priorities", miss);
+        GW_LOG("cgsdk.priorities", "priorities.cfg missing — seeded %zu builtins for %s", g_priority.size(), game);
         return;
     }
     char line[256];
@@ -436,9 +439,7 @@ void LoadPrioritiesLocked(const char* game)
             g_priority[name] = prio;
     }
     fclose(f);
-    char detail[96];
-    std::snprintf(detail, sizeof(detail), "loaded %zu priorities for %s", g_priority.size(), game);
-    GwCapture::LogApi("cgsdk.priorities", detail);
+    GW_LOG("cgsdk.priorities", "loaded %zu priorities for %s", g_priority.size(), game);
 }
 
 } // namespace
@@ -448,13 +449,13 @@ BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
     if(reason == DLL_PROCESS_ATTACH)
     {
         InitSourceName();
-        GwCapture::BeginSession();
-        GwCapture::LogApi("cgsdk.attach", Source());
+        GW_CAPTURE(BeginSession());
+        GW_CAPTURE(LogApi("cgsdk.attach", Source()));
         TryLoadOrig();
     }
     else if(reason == DLL_PROCESS_DETACH)
     {
-        GwCapture::LogApi("cgsdk.detach", Source());
+        GW_CAPTURE(LogApi("cgsdk.detach", Source()));
         GwUdp::PushEndSession(Source());
         if(g_orig)
         {

@@ -18,9 +18,10 @@
  * Each read is a small, throttled GPU copy (a few frames late, never a stall on
  * the frame being drawn), averaged into the 9 compass spots on three heights (sky up
  * high, ground down low, see ambx_framezones.h) and sent as the layer under the
- * game's own amBX lights: any cell the game lights wins. It runs only for games that look for Philips' FXGen (made to have this
- * light under their own); games with their own lighting are followed exactly.
- * OPENRGB_AMBX_FXGEN=1 forces it on, =0 turns all of it off.
+ * game's own amBX lights: any cell the game lights wins. It runs for games that look
+ * for Philips' FXGen (made to have this light under their own) and for games with no
+ * amBX at all; games with their own lighting are followed exactly.
+ * OPENRGB_AMBX_FXGEN=1 forces it on, =0 turns all of it off (dev copies only).
  *
  * Native Vulkan and Direct3D 12 are not read (no amBX game uses them).
  */
@@ -40,6 +41,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace AmbxCube
@@ -64,13 +66,11 @@ std::atomic<bool> g_ambx_opened{false}; /* the game opened amBX */
 std::atomic<ULONGLONG> g_first_present{0};
 constexpr ULONGLONG kAutoOnMs = 10000;
 
-void Activate(const char* why)
+void Activate([[maybe_unused]] const char* why)
 {
     if(g_active.exchange(true))
         return;
-    char d[160];
-    std::snprintf(d, sizeof(d), "game-frame base light on: %s", why);
-    GwCapture::LogApi("fxgen.on", d);
+    GW_LOG("fxgen.on", "game-frame base light on (%s)", why);
 }
 
 /* Called at each frame the game shows: the base light is wanted now? */
@@ -90,7 +90,7 @@ bool Live()
     if(now - first < kAutoOnMs)
         return false;
     g_auto_on = true;
-    GwCapture::BeginSession();
+    GW_CAPTURE(BeginSession());
     Activate("game showed frames for 10 s without opening amBX");
     return true;
 }
@@ -205,20 +205,22 @@ DWORD WINAPI BaseThread(void*)
         {
             if(fx || sent_fx)
             {
+#ifdef GW_DEV_LOG
                 static DWORD s_aux_log = 0;
                 if(now - s_aux_log >= 250 || !fx)
                 {
                     s_aux_log = now;
-                    float fmax = 0.f, rmax = 0.f;
+                    float fmax = 0.f, rleft = 0.f, rright = 0.f; /* the middle counts for both */
                     for(int c = 0; c < 9; ++c)
                     {
                         fmax = fan[c] > fmax ? fan[c] : fmax;
-                        rmax = rumble[c] > rmax ? rumble[c] : rmax;
+                        rleft = c % 3 != 2 && rumble[c] > rleft ? rumble[c] : rleft;
+                        rright = c % 3 != 0 && rumble[c] > rright ? rumble[c] : rright;
                     }
-                    char d[64];
-                    std::snprintf(d, sizeof(d), "fan %.2f rumble %.2f", fmax, rmax);
-                    GwCapture::LogApiAlways("fx.aux", d);
+                    GW_LOG_ALWAYS("fx.aux", "fan %.2f rumble %.2f left %.2f right %.2f", fmax,
+                                  rleft > rright ? rleft : rright, rleft, rright);
                 }
+#endif
                 AmbxCube::EmitGrid(grid, false);
                 GwUdp::EmitAmbxAux(fan, rumble, speed, nullptr, wave); /* flushes grid + aux */
             }
@@ -230,25 +232,29 @@ DWORD WINAPI BaseThread(void*)
     }
 }
 
-void StartBase(const char* api)
+void StartBase([[maybe_unused]] const char* api)
 {
+#ifdef GW_DEV_LOG
     if(!g_logged_first.exchange(true))
     {
-        char d[96];
-        std::snprintf(d, sizeof(d), "first game frame read (%s)", api);
-        GwCapture::LogApi("fxgen.frame", d);
+        GW_LOG("fxgen.frame", "first game frame read (%s)", api);
     }
+#endif
     if(g_thread_started.exchange(true))
         return;
     if(HANDLE h = CreateThread(nullptr, 0, &BaseThread, nullptr, 0, nullptr))
         CloseHandle(h);
 }
 
+#ifdef GW_DEV_LOG
 void LogOnce(std::atomic<bool>& flag, const char* what)
 {
     if(!flag.exchange(true))
-        GwCapture::LogApi("fxgen.hook", what);
+        GW_CAPTURE(LogApi("fxgen.hook", what));
 }
+#else
+#define LogOnce(...) ((void)0)
+#endif
 
 /* ========================================================== v-table slots */
 
@@ -997,15 +1003,18 @@ DxState* DxFind(IDXGISwapChain* sc, bool make)
     for(auto& s : g_dx)
         if(s.sc == sc)
             return &s;
-    if(make)
-        for(auto& s : g_dx)
-            if(!s.sc)
-            {
-                s = DxState{};
-                s.sc = sc;
-                return &s;
-            }
-    return nullptr;
+    if(!make)
+        return nullptr;
+    /* A free place, else the one unused for longest: a swap chain that is gone. */
+    const DWORD now = GetTickCount();
+    DxState* use = &g_dx[0];
+    for(auto& s : g_dx)
+        if(use->sc && (!s.sc || now - s.last > now - use->last))
+            use = &s;
+    use->Free();
+    *use = DxState{};
+    use->sc = sc;
+    return use;
 }
 
 void ChooseLevel(DxState* s)
@@ -1368,6 +1377,7 @@ using FnWglGetCurrentContext = HGLRC(WINAPI*)();
 struct Gl
 {
     bool loaded = false;
+    bool ok = false; /* every function found */
     FnGlGetIntegerv GetIntegerv = nullptr;
     FnGlPixelStorei PixelStorei = nullptr;
     FnGlReadBuffer ReadBuffer = nullptr;
@@ -1394,7 +1404,7 @@ SRWLOCK g_gl_lock = SRWLOCK_INIT;
 bool GlLoad()
 {
     if(g_gl.loaded)
-        return g_gl.GetIntegerv && g_gl.ReadPixels;
+        return g_gl.ok;
     g_gl.loaded = true;
     HMODULE gl = GetModuleHandleW(L"opengl32.dll");
     if(!gl)
@@ -1406,8 +1416,9 @@ bool GlLoad()
     g_gl.GetString = (FnGlGetString)GetProcAddress(gl, "glGetString");
     g_gl.WglGetProcAddress = (FnWglGetProcAddress)GetProcAddress(gl, "wglGetProcAddress");
     g_gl.WglGetCurrentContext = (FnWglGetCurrentContext)GetProcAddress(gl, "wglGetCurrentContext");
-    return g_gl.GetIntegerv && g_gl.ReadPixels && g_gl.PixelStorei && g_gl.ReadBuffer && g_gl.GetString
-           && g_gl.WglGetCurrentContext;
+    g_gl.ok = g_gl.GetIntegerv && g_gl.ReadPixels && g_gl.PixelStorei && g_gl.ReadBuffer && g_gl.GetString
+              && g_gl.WglGetCurrentContext;
+    return g_gl.ok;
 }
 
 bool HasExt(const char* all, const char* name)
@@ -1797,9 +1808,7 @@ HMODULE WINAPI Hook_GetModuleHandleA(LPCSTR name)
         b = b ? b + 1 : name;
         if(IsFxGenName(b))
         {
-            char why[96];
-            std::snprintf(why, sizeof(why), "game looked for FXGen (%s)", b);
-            Activate(why);
+            Activate(b);
             return g_self; /* found: the base light here is that FXGen */
         }
     }
@@ -1894,6 +1903,14 @@ void* Claim(int i, void* cur)
 FARPROC WINAPI Hook_GetProcAddress(HMODULE m, LPCSTR name)
 {
     FARPROC p = GetProcAddress(m, name);
+    /* By number: how games that find XInput at run time often ask for it. */
+    if(p && g_enabled && (reinterpret_cast<ULONG_PTR>(name) >> 16) == 0)
+    {
+        if(p == GetProcAddress(m, g_hooks[HXInputSetState].name)
+           && (Claim(HXInputSetState, (void*)p) || g_orig[HXInputSetState].load() == (void*)p))
+            return (FARPROC)g_hooks[HXInputSetState].hook;
+        return p;
+    }
     if(p && g_enabled && (reinterpret_cast<ULONG_PTR>(name) >> 16) != 0)
         for(int i = 0; i < HCount; ++i)
             if(g_hooks[i].family != FamKernel && std::strcmp(g_hooks[i].name, name) == 0)
@@ -1948,7 +1965,7 @@ void Attach(HMODULE self)
 {
     g_self = self;
     char v[8]{};
-    const DWORD n = GetEnvironmentVariableA("OPENRGB_AMBX_FXGEN", v, sizeof(v));
+    const DWORD n = GW_DEV_ENV("OPENRGB_AMBX_FXGEN", v, sizeof(v));
     g_enabled = !(n > 0 && n < sizeof(v) && v[0] == '0');
     if(n > 0 && n < sizeof(v) && v[0] == '1')
         g_active = true; /* forced on for this game */
@@ -1971,7 +1988,7 @@ void NoteAmbxOpened()
     if(g_auto_on.exchange(false))
     {
         g_active = false;
-        GwCapture::LogApi("fxgen.off", "game opened amBX: following its own lighting");
+        GW_CAPTURE(LogApi("fxgen.off", "game opened amBX: following its own lighting"));
     }
 }
 

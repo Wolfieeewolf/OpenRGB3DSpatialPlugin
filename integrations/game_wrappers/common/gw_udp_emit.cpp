@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace
@@ -26,6 +27,9 @@ constexpr std::uint8_t kGridFlagActive = 1u;
 constexpr std::uint8_t kSemanticCueFlagHasWash = 1u;
 constexpr std::uint8_t kMaxSemanticCueActives = 16;
 constexpr unsigned long long kFlushIntervalMs = 15;
+/* GwSdk slots: devices use their own id */
+constexpr int kSlotAmbxAux = 0x100;
+constexpr int kSlotSemanticCue = 0x101;
 
 #pragma pack(push, 1)
 struct DeviceGridHeader
@@ -109,18 +113,16 @@ static void ColorRefToRgb8(std::uint32_t color, std::uint8_t& r, std::uint8_t& g
     b = (std::uint8_t)((color >> 16) & 0xFF);
 }
 
-static bool AppendDeviceGridPacket(std::vector<char>& out, unsigned idx, const DeviceGridState& st)
+static void AppendDeviceGridPacket(std::vector<GwSdk::Frame>& out, unsigned idx, const DeviceGridState& st)
 {
     if(!st.active || st.rows == 0 || st.cols == 0)
-        return true;
+        return;
 
     const unsigned cells = (unsigned)st.rows * (unsigned)st.cols;
-    if(cells == 0 || cells > kMaxCells)
-        return false;
-
-    const std::size_t off = out.size();
-    out.resize(off + sizeof(DeviceGridHeader) + cells * 3u);
-    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(out.data() + off);
+    GwSdk::Frame frame;
+    frame.slot = (int)idx;
+    frame.bytes.resize(sizeof(DeviceGridHeader) + cells * 3u);
+    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(frame.bytes.data());
     std::memset(hdr, 0, sizeof(*hdr));
     std::memcpy(hdr->magic, kMagic, 4);
     hdr->sequence = ++g_sequence;
@@ -131,25 +133,16 @@ static bool AppendDeviceGridPacket(std::vector<char>& out, unsigned idx, const D
     hdr->rows = st.rows;
     hdr->cols = st.cols;
     hdr->flags = kGridFlagActive;
-    std::memcpy(out.data() + off + sizeof(DeviceGridHeader), st.rgb, cells * 3u);
-    return true;
+    std::memcpy(frame.bytes.data() + sizeof(DeviceGridHeader), st.rgb, cells * 3u);
+    out.push_back(std::move(frame));
 }
 
-/** Queue GW01 blob on the SDK worker (never blocks the game thread). */
-static bool EmitBlob(const char* blob, int size)
+static void AppendAmbxAuxPacket(std::vector<GwSdk::Frame>& out)
 {
-    if(!blob || size <= 0)
-        return true;
-    return GwSdk::PushFramesAsync(blob, (std::size_t)size);
-}
-
-static bool AppendAmbxAuxPacket(std::vector<char>& out)
-{
-    if(!g_aux_dirty)
-        return true;
-    const std::size_t off = out.size();
-    out.resize(off + sizeof(DeviceGridHeader) + 9u * 3u + 9u);
-    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(out.data() + off);
+    GwSdk::Frame frame;
+    frame.slot = kSlotAmbxAux;
+    frame.bytes.resize(sizeof(DeviceGridHeader) + 9u * 3u + 9u);
+    DeviceGridHeader* hdr = reinterpret_cast<DeviceGridHeader*>(frame.bytes.data());
     std::memset(hdr, 0, sizeof(*hdr));
     std::memcpy(hdr->magic, kMagic, 4);
     hdr->sequence = ++g_sequence;
@@ -160,9 +153,9 @@ static bool AppendAmbxAuxPacket(std::vector<char>& out)
     hdr->rows = 1;
     hdr->cols = 9;
     hdr->flags = kGridFlagActive;
-    std::memcpy(out.data() + off + sizeof(DeviceGridHeader), g_aux_rgb, 9u * 3u);
-    std::memcpy(out.data() + off + sizeof(DeviceGridHeader) + 9u * 3u, g_aux_waves, 9u);
-    return true;
+    std::memcpy(frame.bytes.data() + sizeof(DeviceGridHeader), g_aux_rgb, 9u * 3u);
+    std::memcpy(frame.bytes.data() + sizeof(DeviceGridHeader) + 9u * 3u, g_aux_waves, 9u);
+    out.push_back(std::move(frame));
 }
 
 static void FlushDevicesUnlocked()
@@ -170,43 +163,22 @@ static void FlushDevicesUnlocked()
     if(!g_dirty && !g_aux_dirty)
         return;
 
-    std::vector<char> blob;
-    blob.reserve(2048);
-    bool build_ok = true;
+    std::vector<GwSdk::Frame> frames;
     for(unsigned i = 0; i < kDeviceCount; ++i)
     {
         /* Re-send active grids whenever aux flushes so a lone aux push cannot
          * starve the plugin of DeviceGrid (RenderColor needs has_devices). */
-        if(!g_grids[i].dirty && !(g_aux_dirty && g_grids[i].active))
-            continue;
-        if(!AppendDeviceGridPacket(blob, i, g_grids[i]))
-        {
-            build_ok = false;
-            continue;
-        }
+        if(g_grids[i].dirty || (g_aux_dirty && g_grids[i].active))
+            AppendDeviceGridPacket(frames, i, g_grids[i]);
+        g_grids[i].dirty = false;
     }
-    if(!AppendAmbxAuxPacket(blob))
-        build_ok = false;
+    if(g_aux_dirty)
+        AppendAmbxAuxPacket(frames);
 
-    if(blob.empty())
-    {
-        if(build_ok)
-        {
-            g_last_flush_ms = NowMs();
-            g_dirty = false;
-            g_aux_dirty = false;
-        }
-        return;
-    }
-
-    if(EmitBlob(blob.data(), (int)blob.size()))
-    {
-        for(unsigned i = 0; i < kDeviceCount; ++i)
-            g_grids[i].dirty = false;
-        g_last_flush_ms = NowMs();
-        g_dirty = false;
-        g_aux_dirty = false;
-    }
+    GwSdk::PushFramesAsync(std::move(frames));
+    g_last_flush_ms = NowMs();
+    g_dirty = false;
+    g_aux_dirty = false;
 }
 
 static void MaybeAutoFlushUnlocked()
@@ -260,7 +232,7 @@ static void StoreGridUnlocked(unsigned idx,
     st.dirty = true;
     g_dirty = true;
     /* No auto-flush here — callers FlushDevices / EmitAmbxAux so grid+aux
-     * can share one SDK blob (PushFramesAsync keeps only the latest pending). */
+     * go out in one SDK packet. */
 }
 
 } // namespace
@@ -323,7 +295,7 @@ void EmitAmbxAux(const float* fan9,
         g_aux_waves[i] = wave9 ? wave9[i] : 0;
     }
     g_aux_dirty = true;
-    /* Always flush with any cached grids — do not EmitBlob(aux) alone. */
+    /* Always flush with any cached grids, never aux alone. */
     FlushDevicesUnlocked();
 }
 
@@ -348,7 +320,8 @@ void EmitSemanticCue(const char* source,
                      const SemanticCueActive* actives,
                      std::uint8_t active_count)
 {
-    std::vector<char> blob;
+    GwSdk::Frame frame;
+    frame.slot = kSlotSemanticCue;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         if(source)
@@ -359,9 +332,9 @@ void EmitSemanticCue(const char* source,
 
         const std::uint8_t count =
             active_count > kMaxSemanticCueActives ? kMaxSemanticCueActives : active_count;
-        blob.resize(sizeof(SemanticCueHeader) + (std::size_t)count * sizeof(SemanticCueActiveEntry));
-        SemanticCueHeader* hdr = reinterpret_cast<SemanticCueHeader*>(blob.data());
-        std::memset(hdr, 0, blob.size());
+        frame.bytes.resize(sizeof(SemanticCueHeader) + (std::size_t)count * sizeof(SemanticCueActiveEntry));
+        SemanticCueHeader* hdr = reinterpret_cast<SemanticCueHeader*>(frame.bytes.data());
+        std::memset(hdr, 0, frame.bytes.size());
         std::memcpy(hdr->magic, kMagic, 4);
         hdr->sequence = ++g_sequence;
         hdr->timestamp_ms = NowMs();
@@ -383,7 +356,8 @@ void EmitSemanticCue(const char* source,
             hdr->wash_g = g;
             hdr->wash_b = b;
         }
-        auto* entries = reinterpret_cast<SemanticCueActiveEntry*>(blob.data() + sizeof(SemanticCueHeader));
+        SemanticCueActiveEntry* entries =
+            reinterpret_cast<SemanticCueActiveEntry*>(frame.bytes.data() + sizeof(SemanticCueHeader));
         for(std::uint8_t i = 0; i < count; ++i)
         {
             if(!actives)
@@ -395,7 +369,9 @@ void EmitSemanticCue(const char* source,
             entries[i].priority = a.priority;
         }
     }
-    EmitBlob(blob.data(), (int)blob.size());
+    std::vector<GwSdk::Frame> frames;
+    frames.push_back(std::move(frame));
+    GwSdk::PushFramesAsync(std::move(frames));
 }
 
 void ClearDevices()

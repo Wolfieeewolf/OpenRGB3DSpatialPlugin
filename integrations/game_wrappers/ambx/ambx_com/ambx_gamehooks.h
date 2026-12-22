@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Per-game event hooks (ambx_gamehooks.cpp): our own take on Philips' Gaming FXGen
-// per-game add-ons (Fx0NN.dll) for games that had no amBX code of their own.
+// What the frame hooks (ambx_framehook.cpp) tell and ask about the running game: finds a
+// game kit beside the wrapper (ambx_gamehooks.cpp) and plays how things feel (ambx_feel.h).
 #ifndef OPENRGB_AMBX_GAMEHOOKS_H
 #define OPENRGB_AMBX_GAMEHOOKS_H
 
@@ -8,9 +8,8 @@
 
 namespace AmbxGameHooks
 {
-/** From the game's Present / swap (outer call only, game's render thread):
- *  installs the hooks for a known game build on the first call, then turns
- *  the values they saved into named events. Cheap when the game is unknown. */
+/** From the game's Present / swap (outer call only, the game's render thread): looks for
+ *  a kit on the first call, then lets it report what happened. */
 void OnFrame();
 
 /** The game set a controller's rumble motors (XInputSetState, 0..65535; left = the

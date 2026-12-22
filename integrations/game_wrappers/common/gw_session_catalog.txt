@@ -1,44 +1,56 @@
-# OpenRGB game-wrapper session catalog
-# exe_name<TAB>vendor<TAB>helpers
-# vendor: chroma | ambx | logitech | lightfx | icue | msi
-# helpers: none | soft_desktop | soft_meter | com
-# Comments (#) and blank lines ignored. Match is case-insensitive on the exe basename.
-#
-# DLL shims stay pre-installed beside games. Catalog drives:
-#   - In-plugin GameWrapperSessionMonitor → ClearSnapshot on exe exit
+# OpenRGB game wrappers: the games to watch, one exe name per line.
+# When one of these exits (or crashes), the plugin turns its lights off.
+# Lines starting with # are ignored. Upper / lower case does not matter.
+# Your own copy in %LOCALAPPDATA%\OpenRGB\game_wrappers\ replaces this list.
 
-# --- amBX ---
-amOEBA.exe	ambx	com
-amBX_Defender.exe	ambx	com
-amBX Defender.exe	ambx	com
-amBX_Demo-Operation_Flashpoint_DR_720p.exe	ambx	com
-illuminate.exe	ambx	com
-wmplayer.exe	ambx	soft_meter
-TestTool.exe	ambx	none
-ambx_play.exe	ambx	none
-biahh.exe	ambx	com
-Overlord.exe	ambx	com
-RD3.exe	ambx	com
-FarCry2.exe	ambx	com
-Defcon.exe	ambx	com
-SupremeCommander.exe	ambx	com
-ProjectTorque.exe	ambx	com
-FarCry.exe	ambx	com
+# --- amBX (winmm.dll) ---
+AgeOfConan.exe
+AgeOfConanDX10.exe
+amBX Defender.exe
+ambx_play.exe
+amOEBA.exe
+AssassinsCreed_Dx10.exe
+AssassinsCreed_Dx9.exe
+biahh.exe
+Defcon.exe
+DiRT.exe
+Doom3.exe
+EndWar.exe
+FarCry.exe
+FarCry2.exe
+HAWX.exe
+HAWX_dx10.exe
+Illuminate.exe
+Legendary.exe
+Metamorphabet.exe
+MOHA.exe
+multiwinia.exe
+Oblivion.exe
+OFDR.exe
+Overlord.exe
+Overlord2.exe
+ProjectTorque.exe
+Quake4.exe
+RD3.exe
+SupremeCommander.exe
+UT2004.exe
 
-# --- Chroma (shimmed titles we care about; extend as you install) ---
-Obduction-Win64-Shipping.exe	chroma	none
-Cat_Quest_II.exe	chroma	none
-Cat Quest II.exe	chroma	none
-DubWars.exe	chroma	none
-DOOMx64.exe	chroma	none
-DOOMEternalx64vk.exe	chroma	none
+# --- Razer Chroma ---
+Cat Quest.exe
+Cat Quest II.exe
+DOOMx64.exe
+DOOMx64vk.exe
+DOOMEternalx64vk.exe
+DubWars.exe
+Obduction-Win64-Shipping.exe
 
-# --- Logitech LED SDK (logitech shim) ---
-Terraria.exe	logitech	none
+# --- Logitech ---
+Terraria.exe
 
-# --- LightFX (lightfx shim) ---
-RaceTheSun.exe	lightfx	none
+# --- Alienware LightFX ---
+Disco Dodgeball.exe
+RaceTheSun.exe
 
-# --- iCUE / CgSDK ---
-ChernobylGame-Win64-Shipping.exe	icue	none
-ChernobylGame.exe	icue	none
+# --- Corsair iCUE ---
+ChernobylGame.exe
+ChernobylGame-Win64-Shipping.exe

@@ -1,4 +1,3 @@
-﻿
 # Alienware AlienFX / LightFX titles (subset; PCGW lists ~196).
 # Verify LightFX.dll / AlienFX beside the exe before shim install.
 Battlefield 3

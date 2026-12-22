@@ -27,7 +27,6 @@
 /* The COM server entry point of the amBX code (renamed in this build). */
 extern "C" HRESULT STDAPICALLTYPE AmbxCom_DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv);
 
-
 /* winmm_stubs.cpp */
 extern "C" void* g_winmm_tab[];
 extern "C" const char* const g_winmm_names[];
@@ -57,6 +56,7 @@ HMODULE RealWinmm()
 
 /* --------------------------------------------------------------- logging */
 
+#ifdef GW_DEV_LOG
 /* Notes gathered where file writes are not allowed (DllMain / loader callbacks),
  * written on the first call that may log. */
 char g_attach_note[192] = "not attached";
@@ -67,10 +67,8 @@ void LogAttachOnce()
 {
     if(g_attach_logged.exchange(true))
         return;
-    GwCapture::BeginSession();
-    char d[256];
-    std::snprintf(d, sizeof(d), "%s; modules patched=%ld", g_attach_note, g_patched_modules.load());
-    GwCapture::LogApi("proxy.attach", d);
+    GW_CAPTURE(BeginSession());
+    GW_LOG("proxy.attach", "%s; modules patched=%ld", g_attach_note, g_patched_modules.load());
 }
 
 void LogServed(const char* how, HRESULT hr, void* ret_addr)
@@ -90,8 +88,17 @@ void LogServed(const char* how, HRESULT hr, void* ret_addr)
     }
     char d[MAX_PATH + 96];
     std::snprintf(d, sizeof(d), "amBX served in-process via %s from %s hr=%08lX", how, mod, (unsigned long)hr);
-    GwCapture::BeginSession();
-    GwCapture::LogApi("proxy.cocreate", d);
+    GW_CAPTURE(BeginSession());
+    GW_CAPTURE(LogApi("proxy.cocreate", d));
+}
+#endif
+
+/** Our amBX objects were handed out: the game has amBX of its own. */
+void Served([[maybe_unused]] const char* how, HRESULT hr, [[maybe_unused]] void* ret_addr)
+{
+#ifdef GW_DEV_LOG
+    LogServed(how, hr, ret_addr);
+#endif
     if(SUCCEEDED(hr))
         AmbxFrameHook::NoteAmbxOpened();
 }
@@ -105,6 +112,8 @@ using FnCoGetClassObject = HRESULT(WINAPI*)(REFCLSID, DWORD, LPVOID, REFIID, LPV
 FnCoCreateInstance g_real_cci = nullptr;
 FnCoCreateInstanceEx g_real_ccie = nullptr;
 FnCoGetClassObject g_real_cgco = nullptr;
+
+void ResolveCom();
 
 HRESULT CreateOurs(IUnknown* outer, REFIID riid, void** ppv)
 {
@@ -123,9 +132,10 @@ HRESULT WINAPI Hook_CoCreateInstance(REFCLSID clsid, LPUNKNOWN outer, DWORD ctx,
     if(ppv && IsEqualCLSID(clsid, kClsidCamBXCOM))
     {
         const HRESULT hr = CreateOurs(outer, riid, ppv);
-        LogServed("CoCreateInstance", hr, _ReturnAddress());
+        Served("CoCreateInstance", hr, _ReturnAddress());
         return hr;
     }
+    ResolveCom();
     return g_real_cci ? g_real_cci(clsid, outer, ctx, riid, ppv) : REGDB_E_CLASSNOTREG;
 }
 
@@ -148,9 +158,10 @@ HRESULT WINAPI Hook_CoCreateInstanceEx(REFCLSID clsid, IUnknown* outer, DWORD ct
         if(unk)
             unk->Release();
         hr = FAILED(hr) ? hr : got == count ? S_OK : got ? CO_S_NOTALLINTERFACES : E_NOINTERFACE;
-        LogServed("CoCreateInstanceEx", hr, _ReturnAddress());
+        Served("CoCreateInstanceEx", hr, _ReturnAddress());
         return hr;
     }
+    ResolveCom();
     return g_real_ccie ? g_real_ccie(clsid, outer, ctx, server, count, results) : REGDB_E_CLASSNOTREG;
 }
 
@@ -159,9 +170,10 @@ HRESULT WINAPI Hook_CoGetClassObject(REFCLSID clsid, DWORD ctx, LPVOID server, R
     if(ppv && IsEqualCLSID(clsid, kClsidCamBXCOM))
     {
         const HRESULT hr = AmbxCom_DllGetClassObject(clsid, riid, ppv);
-        LogServed("CoGetClassObject", hr, _ReturnAddress());
+        Served("CoGetClassObject", hr, _ReturnAddress());
         return hr;
     }
+    ResolveCom();
     return g_real_cgco ? g_real_cgco(clsid, ctx, server, riid, ppv) : REGDB_E_CLASSNOTREG;
 }
 
@@ -195,8 +207,6 @@ void SetThunk(ULONG_PTR* slot, void* value)
     }
 }
 
-/** Point this module's COM imports at our hooks. Plain memory work only, so it is
- *  safe under the loader lock (DllMain, load notifications). */
 /* The real COM entry points, as an import table holds them once bound
  * (ole32 forwards to combase, so both modules' addresses are listed). */
 struct RealCom
@@ -223,6 +233,21 @@ void FillRealComAddrs()
                 }
 }
 
+/** Find Windows' own COM functions once ole32 is in the game: at the start for every
+ *  amBX title, later (or never) for others. Memory work only, no LoadLibrary. */
+void ResolveCom()
+{
+    if(g_real_cci && g_real_ccie && g_real_cgco)
+        return;
+    HMODULE ole = GetModuleHandleW(L"ole32.dll");
+    if(!ole)
+        return;
+    g_real_cci = reinterpret_cast<FnCoCreateInstance>(GetProcAddress(ole, "CoCreateInstance"));
+    g_real_ccie = reinterpret_cast<FnCoCreateInstanceEx>(GetProcAddress(ole, "CoCreateInstanceEx"));
+    g_real_cgco = reinterpret_cast<FnCoGetClassObject>(GetProcAddress(ole, "CoGetClassObject"));
+    FillRealComAddrs();
+}
+
 void* HookByName(const char* fn)
 {
     if(std::strcmp(fn, "CoCreateInstance") == 0)
@@ -242,10 +267,6 @@ void* HookByAddress(ULONG_PTR fn)
     return nullptr;
 }
 
-/* Returns true when it patched something. Old or packed executables may have
- * no import name list (OriginalFirstThunk = 0): there the slots already hold
- * live addresses, so match those against the real COM functions instead of
- * reading them as names. Any RVA outside the image is ignored. */
 /* Modules under the Windows folder keep their own imports: the game's drawing
  * calls come from the game's own modules (or a proxy such as DXVK beside it). */
 bool IsWindowsModule(HMODULE m)
@@ -257,6 +278,11 @@ bool IsWindowsModule(HMODULE m)
     return _strnicmp(full, win, wn) == 0 && (full[wn] == '\\' || full[wn] == '/');
 }
 
+/** Point this module's COM (and drawing) imports at our hooks; true when it changed
+ *  something. Plain memory work only, so it is safe under the loader lock (DllMain,
+ *  load notifications). Old or packed executables may have no import name list
+ *  (OriginalFirstThunk = 0): there the slots already hold live addresses, so match
+ *  those against the real functions instead. Any RVA outside the image is ignored. */
 bool PatchModuleUnsafe(HMODULE module)
 {
     auto* base = reinterpret_cast<std::uint8_t*>(module);
@@ -350,8 +376,10 @@ void PatchModule(HMODULE module)
     {
         any = false; /* unreadable import table: leave this module alone */
     }
+#ifdef GW_DEV_LOG
     if(any)
         ++g_patched_modules;
+#endif
 }
 
 void PatchLoadedModules()
@@ -380,8 +408,10 @@ using FnLdrRegister = LONG(NTAPI*)(ULONG flags, LdrNotifyFn fn, PVOID ctx, PVOID
 VOID CALLBACK OnDllNotify(ULONG reason, const LdrLoadedData* data, PVOID)
 {
     constexpr ULONG kLoaded = 1;
-    if(reason == kLoaded && data && data->dll_base)
-        PatchModule(static_cast<HMODULE>(data->dll_base));
+    if(reason != kLoaded || !data || !data->dll_base)
+        return;
+    ResolveCom();
+    PatchModule(static_cast<HMODULE>(data->dll_base));
 }
 
 bool WatchDllLoads()
@@ -427,22 +457,11 @@ void AmbxProxyAttach(HMODULE self)
     if(_stricmp(base, "biahh.exe") == 0 && !std::getenv("OPENRGB_AMBX_BIAHH"))
         _putenv_s("OPENRGB_AMBX_BIAHH", exe);
 
-    /* ole32 is a static import of every amBX title, so it is loaded by now. */
-    if(HMODULE ole = GetModuleHandleW(L"ole32.dll"))
-    {
-        g_real_cci = reinterpret_cast<FnCoCreateInstance>(GetProcAddress(ole, "CoCreateInstance"));
-        g_real_ccie = reinterpret_cast<FnCoCreateInstanceEx>(GetProcAddress(ole, "CoCreateInstanceEx"));
-        g_real_cgco = reinterpret_cast<FnCoGetClassObject>(GetProcAddress(ole, "CoGetClassObject"));
-    }
-    if(!g_real_cci || !g_real_cgco)
-    {
-        std::snprintf(g_attach_note, sizeof(g_attach_note),
-                      "winmm proxy in %s: ole32 not loaded, amBX falls back to the registry", base);
-        return;
-    }
-    FillRealComAddrs();
+    ResolveCom();
     PatchLoadedModules();
-    const bool watching = WatchDllLoads();
-    std::snprintf(g_attach_note, sizeof(g_attach_note), "winmm proxy in %s: COM hooked, watching later DLLs=%s",
-                  base, watching ? "yes" : "no");
+    [[maybe_unused]] const bool watching = WatchDllLoads();
+#ifdef GW_DEV_LOG
+    std::snprintf(g_attach_note, sizeof(g_attach_note), "winmm proxy in %s (%d-bit): COM %s, watching later DLLs=%s",
+                  base, (int)sizeof(void*) * 8, g_real_cci ? "hooked" : "not loaded yet", watching ? "yes" : "no");
+#endif
 }

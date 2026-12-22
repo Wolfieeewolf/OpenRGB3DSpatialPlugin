@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// LightFX 2.0 proxy → GW01 Keyboard DeviceGrid (27-zone cube → 1×1 wash colour).
-// amBX 9×3 compass mapping is amBX-only; LightFX uses the shared destination-map wash.
+// LightFX 2.0 proxy: the 27 light positions → the same 9×3 room grid as amBX.
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -15,6 +14,7 @@
 #include "../../common/gw_source_name.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -23,25 +23,58 @@
 namespace
 {
 
+/* LightFX places lights in a 3×3×3 cube, light i = depth*9 + height*3 + side:
+ * depth 0 nearest the user .. 2 farthest, height 0 low .. 2 high, side 0 left .. 2 right. */
 constexpr unsigned kZones = 27;
-constexpr int kGridRows = 1; /* Flat wash — not amBX 9×3 */
-constexpr int kGridCols = 1;
-constexpr int kGridCells = kGridRows * kGridCols;
+constexpr unsigned kPlane = 9;
+constexpr int kGridRows = 9; /* as amBX: top / middle / bottom, each north / centre / south */
+constexpr int kGridCols = 3; /* west / centre / east */
+
+/** What a game asked of one light. */
+struct Zone
+{
+    LFX_COLOR primary{};
+    LFX_COLOR secondary{};
+    unsigned action = LFX_ACTION_COLOR;
+    unsigned timing = 200;
+    bool sent = false;         /* asked for since the last Update */
+    bool set = false;          /* the game gave it a colour since the last Reset */
+    std::uint64_t since = 0;   /* when the action began */
+    std::uint64_t last_ms = 0; /* when the game last asked for it */
+};
 
 std::mutex g_mu;
 bool g_init = false;
-LFX_COLOR g_zone[kZones]{};
-LFX_COLOR g_action_primary[kZones]{};
-LFX_COLOR g_action_secondary[kZones]{};
-unsigned int g_action_type[kZones]{}; /* 0 none, MORPH, PULSE, COLOR */
-int g_timing = 200; /* SDK peers default ~200 ms */
-unsigned int g_touched = 0;
-constexpr unsigned int kFrontPlaneMask = 0x1FFu;
+Zone g_staged[kZones]; /* what the game has set */
+Zone g_live[kZones];   /* what its last Update made visible */
+int g_timing = 200;    /* tempo of the next actions; SDK peers default to 200 ms */
+unsigned g_picked = 0; /* lights the game has set apart from the rest */
+unsigned char g_from[kZones]{}; /* whose colour each light shows: see FollowNearest */
+bool g_animating = false;
+std::uint64_t g_reset_ms = 0; /* a Reset still waiting for its Update */
+unsigned g_session = 0;       /* ends the light thread of an earlier session */
 constexpr std::uint64_t kKeepAliveMs = 250;
-std::uint32_t g_last_wash = 0;
+constexpr std::uint64_t kResetWaitMs = 100;
+std::uint32_t g_last_grid[kZones]{};
 std::uint64_t g_last_emit_ms = 0;
 bool g_emit_valid = false;
 char g_source[GwSource::kSourceBytes] = "lfx:";
+
+#ifdef GW_DEV_LOG
+#define GW_NOTE(...) __VA_ARGS__
+
+struct Detail
+{
+    char text[128];
+    template <typename... Args> explicit Detail(const char* fmt, Args... args)
+    {
+        std::snprintf(text, sizeof(text), fmt, args...);
+    }
+    operator const char*() const
+    {
+        return text;
+    }
+};
 
 /* Research log: first use of each light / mask, never sampled, plus per-light totals at release. */
 unsigned int g_seen_lights = 0;
@@ -55,7 +88,7 @@ void NoteFrame()
 {
     bool mixed = false;
     for(unsigned i = 1; i < kZones && !mixed; ++i)
-        mixed = std::memcmp(&g_zone[i], &g_zone[0], sizeof(LFX_COLOR)) != 0;
+        mixed = std::memcmp(&g_staged[i].primary, &g_staged[0].primary, sizeof(LFX_COLOR)) != 0;
     if(!mixed)
     {
         ++g_frames_same;
@@ -66,9 +99,9 @@ void NoteFrame()
         char line[480];
         int n = std::snprintf(line, sizeof(line), "mixed frame:");
         for(unsigned i = 0; i < kZones && n > 0 && n < (int)sizeof(line) - 20; ++i)
-            n += std::snprintf(line + n, sizeof(line) - n, " %u=%u,%u,%u", i, g_zone[i].red, g_zone[i].green,
-                               g_zone[i].blue);
-        GwCapture::LogApiAlways("LFX_MixedFrame", line);
+            n += std::snprintf(line + n, sizeof(line) - n, " %u=%u,%u,%u", i, g_staged[i].primary.red,
+                               g_staged[i].primary.green, g_staged[i].primary.blue);
+        GW_CAPTURE(LogApiAlways("LFX_MixedFrame", line));
     }
 }
 
@@ -80,9 +113,7 @@ void NoteLight(const char* api, unsigned lightIndex, const char* detail)
     if(g_seen_lights & (1u << lightIndex))
         return;
     g_seen_lights |= 1u << lightIndex;
-    char line[128];
-    std::snprintf(line, sizeof(line), "%s first light=%u %s", api, lightIndex, detail ? detail : "");
-    GwCapture::LogApiAlways("LFX_NewLight", line);
+    GW_LOG_ALWAYS("LFX_NewLight", "%s first light=%u %s", api, lightIndex, detail ? detail : "");
 }
 
 void NoteMask(const char* api, unsigned int mask, const char* detail)
@@ -92,9 +123,7 @@ void NoteMask(const char* api, unsigned int mask, const char* detail)
             return;
     if(g_seen_mask_count < 64)
         g_seen_masks[g_seen_mask_count++] = mask;
-    char line[128];
-    std::snprintf(line, sizeof(line), "%s first %s", api, detail ? detail : "");
-    GwCapture::LogApiAlways("LFX_NewMask", line);
+    GW_LOG_ALWAYS("LFX_NewMask", "%s first %s", api, detail ? detail : "");
 }
 
 void LogLightTotals()
@@ -105,8 +134,11 @@ void LogLightTotals()
     for(unsigned i = 0; i < kZones && n > 0 && n < (int)sizeof(line) - 16; ++i)
         if(g_light_calls[i])
             n += std::snprintf(line + n, sizeof(line) - n, " L%u=%lu", i, g_light_calls[i]);
-    GwCapture::LogApiAlways("LFX_LightTotals", line);
+    GW_CAPTURE(LogApiAlways("LFX_LightTotals", line));
 }
+#else
+#define GW_NOTE(...) ((void)0)
+#endif
 
 void InitSourceName()
 {
@@ -160,112 +192,157 @@ LFX_COLOR LerpColor(const LFX_COLOR& a, const LFX_COLOR& b, float t)
     return out;
 }
 
-void ClearZones()
+void ClearStaged()
 {
-    std::memset(g_zone, 0, sizeof(g_zone));
-    std::memset(g_action_primary, 0, sizeof(g_action_primary));
-    std::memset(g_action_secondary, 0, sizeof(g_action_secondary));
-    std::memset(g_action_type, 0, sizeof(g_action_type));
-    g_touched = 0;
+    for(Zone& z : g_staged)
+        z = Zone{};
 }
 
-void PaintMask(unsigned int locationMask, const LFX_COLOR& color)
+/** Every position shows its own colour, as the SDK says. But games light the few places an
+ *  Alienware PC has (World of Tanks its speakers, keyboard and logo; others only the near
+ *  side), and a room has lights elsewhere. So a position the game never set, not even with
+ *  LFX_ALL, shows the nearest one it does set: sooner across the depth of the room than at
+ *  another height, and never one from the opposite side. */
+void FollowNearest()
 {
-    for(unsigned i = 0; i < kZones; ++i)
+    for(int i = 0; i < (int)kZones; ++i)
     {
-        if(locationMask & (1u << i))
-        {
-            g_zone[i] = color;
-            g_action_type[i] = 0;
-        }
-    }
-    g_touched |= locationMask;
-}
-
-void SetActionMask(unsigned int locationMask,
-                   unsigned int actionType,
-                   const LFX_COLOR& primary,
-                   const LFX_COLOR& secondary)
-{
-    for(unsigned i = 0; i < kZones; ++i)
-    {
-        if((locationMask & (1u << i)) == 0)
+        g_from[i] = (unsigned char)i;
+        if(g_live[i].set || (g_picked & (1u << i)) != 0)
             continue;
-        g_action_type[i] = actionType;
-        g_action_primary[i] = primary;
-        g_action_secondary[i] = secondary;
-        if(actionType == LFX_ACTION_COLOR || actionType == 0)
+        int best = 1000;
+        for(int j = 0; j < (int)kZones; ++j)
         {
-            g_zone[i] = primary;
-            g_action_type[i] = 0;
+            const int depth = i / 9 - j / 9, height = i % 9 / 3 - j % 9 / 3, side = i % 3 - j % 3;
+            if((g_picked & (1u << j)) == 0 || side == 2 || side == -2)
+                continue;
+            const int far_off = depth * depth + 6 * height * height + 7 * side * side;
+            if(far_off < best)
+            {
+                best = far_off;
+                g_from[i] = (unsigned char)j;
+            }
         }
     }
-    g_touched |= locationMask;
 }
 
-void TickActionsLocked(std::uint64_t now_ms)
+void Stage(unsigned int mask, unsigned int action, const LFX_COLOR& primary, const LFX_COLOR& secondary)
 {
-    const int period = std::max(1, g_timing);
     for(unsigned i = 0; i < kZones; ++i)
     {
-        const unsigned t = g_action_type[i];
-        if(t != LFX_ACTION_MORPH && t != LFX_ACTION_PULSE)
+        if((mask & (1u << i)) == 0)
             continue;
-        const unsigned phase = static_cast<unsigned>((now_ms / static_cast<std::uint64_t>(period)) % 2ull);
-        const float frac = static_cast<float>((now_ms % static_cast<std::uint64_t>(period))) /
-                           static_cast<float>(period);
-        if(t == LFX_ACTION_MORPH)
-        {
-            /* Oscillate primary↔secondary over timing (ambient morph). */
-            g_zone[i] = (phase == 0)
-                            ? LerpColor(g_action_primary[i], g_action_secondary[i], frac)
-                            : LerpColor(g_action_secondary[i], g_action_primary[i], frac);
-        }
-        else
-        {
-            /* Pulse: primary↔secondary each timing period. */
-            g_zone[i] = (phase == 0)
-                            ? LerpColor(g_action_primary[i], g_action_secondary[i], frac)
-                            : LerpColor(g_action_secondary[i], g_action_primary[i], frac);
-        }
+        Zone& z = g_staged[i];
+        z.primary = primary;
+        z.secondary = secondary;
+        z.action = action;
+        z.timing = static_cast<unsigned>(g_timing);
+        z.sent = z.set = true;
     }
+    if(mask != LFX_ALL)
+        g_picked |= mask;
 }
 
-/* Collapse the 27-zone cube to one wash colour (destination map — not amBX radar). */
-std::uint32_t ZonesToWashColor()
+/** Update: what was set becomes visible. An action asked for again and again (every
+ *  frame) runs on; asked for anew after a pause it starts over. */
+void Commit(std::uint64_t now)
 {
-    /* Front-only masks (e.g. Race The Sun 0x1FF) mean whole device — use front plane only. */
-    const bool front_only = (g_touched & kFrontPlaneMask) != 0 && (g_touched & ~kFrontPlaneMask) == 0;
-    unsigned max_r = 0, max_g = 0, max_b = 0;
-    const unsigned n = front_only ? 9u : kZones;
-    for(unsigned i = 0; i < n; ++i)
+    g_animating = false;
+    for(unsigned i = 0; i < kZones; ++i)
     {
-        const std::uint32_t ref = ColorToRef(g_zone[i]);
-        max_r = (std::max)(max_r, (unsigned)GetRValue(ref));
-        max_g = (std::max)(max_g, (unsigned)GetGValue(ref));
-        max_b = (std::max)(max_b, (unsigned)GetBValue(ref));
+        Zone& set = g_staged[i];
+        Zone& live = g_live[i];
+        const bool same = set.action == live.action && set.timing == live.timing
+                          && std::memcmp(&set.primary, &live.primary, sizeof(LFX_COLOR)) == 0
+                          && std::memcmp(&set.secondary, &live.secondary, sizeof(LFX_COLOR)) == 0;
+        if(!same || (set.sent && now - live.last_ms > 250))
+        {
+            live = set;
+            live.since = now;
+        }
+        if(set.sent)
+            live.last_ms = now;
+        live.set = set.set;
+        set.sent = false;
+        g_animating = g_animating || live.action == LFX_ACTION_MORPH || live.action == LFX_ACTION_PULSE;
     }
-    return RGB((int)max_r, (int)max_g, (int)max_b);
+    FollowNearest();
+}
+
+/** A morph goes over to the second colour once and stays; a pulse goes there and back
+ *  for as long as it is set. */
+LFX_COLOR ColorAt(const Zone& z, std::uint64_t now)
+{
+    if(z.action != LFX_ACTION_MORPH && z.action != LFX_ACTION_PULSE)
+        return z.primary;
+    const float t = static_cast<float>(now - z.since) / static_cast<float>(std::max(1u, z.timing));
+    if(z.action == LFX_ACTION_MORPH)
+        return LerpColor(z.primary, z.secondary, t);
+    const float phase = std::fmod(t, 2.f);
+    return LerpColor(z.primary, z.secondary, phase < 1.f ? phase : 2.f - phase);
 }
 
 void EmitLocked()
 {
-    TickActionsLocked(GetTickCount64());
-
-    const std::uint32_t wash = ZonesToWashColor();
     const std::uint64_t now = GetTickCount64();
-    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs && wash == g_last_wash)
+    std::uint32_t grid[kZones];
+    for(unsigned i = 0; i < kZones; ++i)
+    {
+        const unsigned depth = i / kPlane, height = (i % kPlane) / 3, side = i % 3;
+        grid[(2 - height) * 9 + (2 - depth) * 3 + side] = ColorToRef(ColorAt(g_live[g_from[i]], now));
+    }
+    if(g_emit_valid && (now - g_last_emit_ms) < kKeepAliveMs && std::memcmp(grid, g_last_grid, sizeof(grid)) == 0)
         return;
-    g_last_wash = wash;
+    std::memcpy(g_last_grid, grid, sizeof(grid));
     g_emit_valid = true;
     g_last_emit_ms = now;
 
-    std::uint32_t grid[kGridCells] = {wash};
-    GwCapture::LogGrid("Keyboard", 0, grid, kGridRows, kGridCols);
-    GwUdp::SetDeviceGridColorRef(
-        GwUdp::DeviceId::Keyboard, grid, kGridRows, kGridCols, Source());
+    GW_CAPTURE(LogGrid("LightFX", 0, grid, kGridRows, kGridCols));
+    GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, grid, kGridRows, kGridCols, Source());
     GwUdp::FlushDevices(Source());
 }
+
+/* Runs fades and pulses between the game's Updates, and turns the lights off after a
+ * Reset without one (Race The Sun does that when you die). Many games Reset, paint and
+ * Update every frame, so a Reset alone must not flash black. */
+DWORD WINAPI LightThread(void* arg)
+{
+    const unsigned session = static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(arg));
+    for(;;)
+    {
+        Sleep(30);
+        std::lock_guard<std::mutex> lock(g_mu);
+        if(!g_init || session != g_session)
+            return 0;
+        const std::uint64_t now = GetTickCount64();
+        if(g_reset_ms != 0 && now - g_reset_ms > kResetWaitMs)
+        {
+            g_reset_ms = 0;
+            for(Zone& z : g_live)
+                z = Zone{};
+            g_animating = false;
+            g_emit_valid = false;
+            EmitLocked();
+        }
+        else if(g_animating)
+            EmitLocked();
+    }
+}
+
+/* Some games choose colours by a light's name (Hacknet: "keyboard", "middle", "status"),
+ * so the near side is named as on an Alienware laptop. Every name is different: games
+ * also use them as keys. */
+constexpr const char* kLightNames[kZones] = {
+    "Left Speaker",      "Touchpad",            "Right Speaker",
+    "Keyboard Left",     "Keyboard Middle",     "Keyboard Right",
+    "Status LEDs Left",  "Status LEDs",         "Status LEDs Right",
+    "Centre Lower Left", "Centre Lower",        "Centre Lower Right",
+    "Centre Left",       "Centre",              "Centre Right",
+    "Centre Upper Left", "Centre Upper",        "Centre Upper Right",
+    "Rear Lower Left",   "Alienware Logo",      "Rear Lower Right",
+    "Rear Left",         "Rear",                "Rear Right",
+    "Rear Upper Left",   "Rear Upper",          "Rear Upper Right",
+};
 
 LFX_POSITION IndexToPosition(unsigned lightIndex)
 {
@@ -308,22 +385,30 @@ LFX_RESULT STDCALL LFX_Initialize()
     InitSourceName();
     g_init = true;
     g_emit_valid = false;
-    ClearZones();
-    GwCapture::BeginSession();
-    GwCapture::LogApi("LFX_Initialize", Source());
+    ClearStaged();
+    for(Zone& z : g_live)
+        z = Zone{};
+    g_animating = false;
+    g_picked = 0;
+    FollowNearest();
+    g_reset_ms = 0;
+    GW_CAPTURE(BeginSession());
+    GW_CAPTURE(LogApi("LFX_Initialize", Source()));
+    if(HANDLE h = CreateThread(nullptr, 0, &LightThread, reinterpret_cast<void*>(static_cast<std::uintptr_t>(++g_session)), 0, nullptr))
+        CloseHandle(h);
     return LFX_SUCCESS;
 }
 
 LFX_RESULT STDCALL LFX_Release()
 {
     std::lock_guard<std::mutex> lock(g_mu);
-    GwCapture::LogApi("LFX_Release", "ok");
-    LogLightTotals();
+    GW_CAPTURE(LogApi("LFX_Release", "ok"));
+    GW_NOTE(LogLightTotals());
     GwUdp::PushEndSession(Source());
-    GwCapture::EndSession();
+    GW_CAPTURE(EndSession());
     g_init = false;
     g_emit_valid = false;
-    ClearZones();
+    ClearStaged();
     return LFX_SUCCESS;
 }
 
@@ -332,12 +417,9 @@ LFX_RESULT STDCALL LFX_Reset()
     std::lock_guard<std::mutex> lock(g_mu);
     if(!g_init)
         return LFX_ERROR_NOINIT;
-    ClearZones();
-    /* Games (e.g. Race the Sun death) call Reset without a following Update — push a
-     * black wash so the bridge / UI do not keep the last colour. */
-    g_emit_valid = false;
-    EmitLocked();
-    GwCapture::LogApi("LFX_Reset", "ok");
+    ClearStaged();
+    g_reset_ms = GetTickCount64(); /* dark if no Update follows: LightThread */
+    GW_CAPTURE(LogApi("LFX_Reset", "ok"));
     return LFX_SUCCESS;
 }
 
@@ -346,8 +428,10 @@ LFX_RESULT STDCALL LFX_Update()
     std::lock_guard<std::mutex> lock(g_mu);
     if(!g_init)
         return LFX_ERROR_NOINIT;
-    GwCapture::LogApi("LFX_Update", "ok");
-    NoteFrame();
+    GW_CAPTURE(LogApi("LFX_Update", "ok"));
+    GW_NOTE(NoteFrame());
+    g_reset_ms = 0;
+    Commit(GetTickCount64());
     EmitLocked();
     return LFX_SUCCESS;
 }
@@ -365,7 +449,7 @@ LFX_RESULT STDCALL LFX_GetNumDevices(unsigned int* const numDevices)
     if(!g_init)
         return LFX_ERROR_NOINIT;
     *numDevices = 1;
-    GwCapture::LogApiAlways("LFX_GetNumDevices", "1");
+    GW_CAPTURE(LogApiAlways("LFX_GetNumDevices", "1"));
     return LFX_SUCCESS;
 }
 
@@ -397,7 +481,7 @@ LFX_RESULT STDCALL LFX_GetNumLights(const unsigned int deviceIndex, unsigned int
     if(deviceIndex != 0)
         return LFX_ERROR_NODEVS;
     *numLights = kZones;
-    GwCapture::LogApiAlways("LFX_GetNumLights", "27");
+    GW_CAPTURE(LogApiAlways("LFX_GetNumLights", "27"));
     return LFX_SUCCESS;
 }
 
@@ -413,9 +497,8 @@ LFX_RESULT STDCALL LFX_GetLightDescription(const unsigned int deviceIndex,
         return LFX_ERROR_NODEVS;
     if(lightIndex >= kZones)
         return LFX_ERROR_NOLIGHTS;
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "Zone %u", lightIndex);
-    return CopyDesc(description, descriptionSize, buf);
+    GW_LOG_ALWAYS("LFX_GetLightDescription", "%s", kLightNames[lightIndex]);
+    return CopyDesc(description, descriptionSize, kLightNames[lightIndex]);
 }
 
 LFX_RESULT STDCALL LFX_GetLightLocation(const unsigned int deviceIndex,
@@ -426,9 +509,7 @@ LFX_RESULT STDCALL LFX_GetLightLocation(const unsigned int deviceIndex,
     if(!ValidLight(deviceIndex, lightIndex) || !location)
         return g_init ? (deviceIndex != 0 ? LFX_ERROR_NODEVS : LFX_ERROR_NOLIGHTS) : LFX_ERROR_NOINIT;
     *location = IndexToPosition(lightIndex);
-    char loc[64];
-    std::snprintf(loc, sizeof(loc), "light=%u x=%u y=%u z=%u", lightIndex, location->x, location->y, location->z);
-    GwCapture::LogApiAlways("LFX_GetLightLocation", loc);
+    GW_LOG_ALWAYS("LFX_GetLightLocation", "light=%u x=%u y=%u z=%u", lightIndex, location->x, location->y, location->z);
     return LFX_SUCCESS;
 }
 
@@ -439,7 +520,7 @@ LFX_RESULT STDCALL LFX_GetLightColor(const unsigned int deviceIndex,
     std::lock_guard<std::mutex> lock(g_mu);
     if(!ValidLight(deviceIndex, lightIndex) || !color)
         return g_init ? (deviceIndex != 0 ? LFX_ERROR_NODEVS : LFX_ERROR_NOLIGHTS) : LFX_ERROR_NOINIT;
-    *color = g_zone[lightIndex];
+    *color = g_staged[lightIndex].primary;
     return LFX_SUCCESS;
 }
 
@@ -450,14 +531,9 @@ LFX_RESULT STDCALL LFX_SetLightColor(const unsigned int deviceIndex,
     std::lock_guard<std::mutex> lock(g_mu);
     if(!ValidLight(deviceIndex, lightIndex) || !color)
         return g_init ? LFX_FAILURE : LFX_ERROR_NOINIT;
-    g_zone[lightIndex] = *color;
-    g_action_type[lightIndex] = 0;
-    g_touched |= 1u << lightIndex;
-    char detail[80];
-    std::snprintf(detail, sizeof(detail), "dev=%u light=%u rgb=%u,%u,%u a=%u", deviceIndex, lightIndex,
-                  color->red, color->green, color->blue, color->brightness);
-    GwCapture::LogApi("LFX_SetLightColor", detail);
-    NoteLight("LFX_SetLightColor", lightIndex, detail);
+    Stage(1u << lightIndex, LFX_ACTION_COLOR, *color, LFX_COLOR{});
+    GW_LOG("LFX_SetLightColor", "dev=%u light=%u rgb=%u,%u,%u a=%u", deviceIndex, lightIndex, color->red, color->green, color->blue, color->brightness);
+    GW_NOTE(NoteLight("LFX_SetLightColor", lightIndex, Detail("dev=%u light=%u rgb=%u,%u,%u a=%u", deviceIndex, lightIndex, color->red, color->green, color->blue, color->brightness)));
     return LFX_SUCCESS;
 }
 
@@ -468,11 +544,9 @@ LFX_RESULT STDCALL LFX_Light(const unsigned int locationMask, const unsigned int
         return LFX_ERROR_NOINIT;
     if((locationMask & LFX_ALL) == 0)
         return LFX_ERROR_NOLIGHTS;
-    PaintMask(locationMask & LFX_ALL, PackedToColor(packedColor));
-    char detail[80];
-    std::snprintf(detail, sizeof(detail), "mask=0x%08X color=0x%08X", locationMask, packedColor);
-    GwCapture::LogApi("LFX_Light", detail);
-    NoteMask("LFX_Light", locationMask & LFX_ALL, detail);
+    Stage(locationMask & LFX_ALL, LFX_ACTION_COLOR, PackedToColor(packedColor), LFX_COLOR{});
+    GW_LOG("LFX_Light", "mask=0x%08X color=0x%08X", locationMask, packedColor);
+    GW_NOTE(NoteMask("LFX_Light", locationMask & LFX_ALL, Detail("mask=0x%08X color=0x%08X", locationMask, packedColor)));
     return LFX_SUCCESS;
 }
 
@@ -485,12 +559,9 @@ LFX_RESULT STDCALL LFX_SetLightActionColor(const unsigned int deviceIndex,
     if(!ValidLight(deviceIndex, lightIndex) || !color)
         return g_init ? LFX_FAILURE : LFX_ERROR_NOINIT;
     LFX_COLOR black{};
-    SetActionMask(1u << lightIndex, actionType, *color, black);
-    char detail[80];
-    std::snprintf(detail, sizeof(detail), "dev=%u light=%u action=%u rgb=%u,%u,%u", deviceIndex, lightIndex,
-                  actionType, color->red, color->green, color->blue);
-    GwCapture::LogApi("LFX_SetLightActionColor", detail);
-    NoteLight("LFX_SetLightActionColor", lightIndex, detail);
+    Stage(1u << lightIndex, actionType, *color, black);
+    GW_LOG("LFX_SetLightActionColor", "dev=%u light=%u action=%u rgb=%u,%u,%u", deviceIndex, lightIndex, actionType, color->red, color->green, color->blue);
+    GW_NOTE(NoteLight("LFX_SetLightActionColor", lightIndex, Detail("dev=%u light=%u action=%u rgb=%u,%u,%u", deviceIndex, lightIndex, actionType, color->red, color->green, color->blue)));
     return LFX_SUCCESS;
 }
 
@@ -506,11 +577,9 @@ LFX_RESULT STDCALL LFX_SetLightActionColorEx(const unsigned int deviceIndex,
     LFX_COLOR sec{};
     if(secondary)
         sec = *secondary;
-    SetActionMask(1u << lightIndex, actionType, *primary, sec);
-    char detail[80];
-    std::snprintf(detail, sizeof(detail), "dev=%u light=%u action=%u", deviceIndex, lightIndex, actionType);
-    GwCapture::LogApi("LFX_SetLightActionColorEx", detail);
-    NoteLight("LFX_SetLightActionColorEx", lightIndex, detail);
+    Stage(1u << lightIndex, actionType, *primary, sec);
+    GW_LOG("LFX_SetLightActionColorEx", "dev=%u light=%u action=%u", deviceIndex, lightIndex, actionType);
+    GW_NOTE(NoteLight("LFX_SetLightActionColorEx", lightIndex, Detail("dev=%u light=%u action=%u", deviceIndex, lightIndex, actionType)));
     return LFX_SUCCESS;
 }
 
@@ -524,11 +593,9 @@ LFX_RESULT STDCALL LFX_ActionColor(const unsigned int locationMask,
     if((locationMask & LFX_ALL) == 0)
         return LFX_ERROR_NOLIGHTS;
     LFX_COLOR black{};
-    SetActionMask(locationMask & LFX_ALL, actionType, PackedToColor(packedColor), black);
-    char detail[80];
-    std::snprintf(detail, sizeof(detail), "mask=0x%08X action=%u color=0x%08X", locationMask, actionType, packedColor);
-    GwCapture::LogApi("LFX_ActionColor", detail);
-    NoteMask("LFX_ActionColor", locationMask & LFX_ALL, detail);
+    Stage(locationMask & LFX_ALL, actionType, PackedToColor(packedColor), black);
+    GW_LOG("LFX_ActionColor", "mask=0x%08X action=%u color=0x%08X", locationMask, actionType, packedColor);
+    GW_NOTE(NoteMask("LFX_ActionColor", locationMask & LFX_ALL, Detail("mask=0x%08X action=%u color=0x%08X", locationMask, actionType, packedColor)));
     return LFX_SUCCESS;
 }
 
@@ -542,20 +609,9 @@ LFX_RESULT STDCALL LFX_ActionColorEx(const unsigned int locationMask,
         return LFX_ERROR_NOINIT;
     if((locationMask & LFX_ALL) == 0)
         return LFX_ERROR_NOLIGHTS;
-    SetActionMask(locationMask & LFX_ALL,
-                  actionType,
-                  PackedToColor(packedPrimary),
-                  PackedToColor(packedSecondary));
-    char detail[96];
-    std::snprintf(detail,
-                  sizeof(detail),
-                  "mask=0x%08X action=%u p=0x%08X s=0x%08X",
-                  locationMask,
-                  actionType,
-                  packedPrimary,
-                  packedSecondary);
-    GwCapture::LogApi("LFX_ActionColorEx", detail);
-    NoteMask("LFX_ActionColorEx", locationMask & LFX_ALL, detail);
+    Stage(locationMask & LFX_ALL, actionType, PackedToColor(packedPrimary), PackedToColor(packedSecondary));
+    GW_LOG("LFX_ActionColorEx", "mask=0x%08X action=%u p=0x%08X s=0x%08X", locationMask, actionType, packedPrimary, packedSecondary);
+    GW_NOTE(NoteMask("LFX_ActionColorEx", locationMask & LFX_ALL, Detail("mask=0x%08X action=%u p=0x%08X s=0x%08X", locationMask, actionType, packedPrimary, packedSecondary)));
     return LFX_SUCCESS;
 }
 
@@ -584,8 +640,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                            reinterpret_cast<LPCWSTR>(&DllMain),
                            &pinned);
+#ifdef GW_DEV_LOG
         if(GetEnvironmentVariableA("OPENRGB_GW_CAPTURE", nullptr, 0) == 0)
             SetEnvironmentVariableA("OPENRGB_GW_CAPTURE", "sampled");
+#endif
     }
     return TRUE;
 }

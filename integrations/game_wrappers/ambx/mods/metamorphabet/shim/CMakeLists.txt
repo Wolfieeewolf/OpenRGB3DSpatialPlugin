@@ -4,6 +4,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(metamorphabet_ambx_shim CXX)
 set(CMAKE_CXX_STANDARD 17)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../../../common/dev_log.cmake)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(AMBX ${CMAKE_CURRENT_SOURCE_DIR}/../../..)

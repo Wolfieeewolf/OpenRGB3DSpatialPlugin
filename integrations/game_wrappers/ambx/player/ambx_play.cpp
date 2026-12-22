@@ -201,7 +201,7 @@ int main(int argc, char** argv)
 
 #ifdef AMBX_PLAY_UDP
     if(udp)
-        GwCapture::BeginSession();
+        GW_CAPTURE(BeginSession());
 #endif
     AmbxPlayer::Player player;
     AmbxPlayer::Frame frame;
@@ -264,7 +264,7 @@ int main(int argc, char** argv)
     {
         GwUdp::ClearDevices();
         GwSdk::EndSession("ambx_play");
-        GwCapture::EndSession();
+        GW_CAPTURE(EndSession());
     }
 #endif
     std::printf("done: %d changes, %.1fs lit, %zu objects left\n", changes, lit_frames * step, player.ActiveObjectCount());

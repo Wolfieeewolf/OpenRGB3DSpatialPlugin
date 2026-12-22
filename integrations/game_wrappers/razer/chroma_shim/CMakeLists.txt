@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(openrgb_chroma_shim LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../common/dev_log.cmake)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static CRT: games run this DLL without a matching VC++ redistributable installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")

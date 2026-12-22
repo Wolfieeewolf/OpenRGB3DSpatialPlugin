@@ -6,18 +6,10 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#ifdef AMBX_PROXY_DLL
-/* winmm.dll build: ambx_proxy.cpp catches the game's amBX request and calls
- * these renamed COM entry points. */
-#define DllCanUnloadNow AmbxCom_DllCanUnloadNow
+/* ambx_proxy.cpp catches the game's amBX request and calls this for our own object. */
 #define DllGetClassObject AmbxCom_DllGetClassObject
-#define DllRegisterServer AmbxCom_DllRegisterServer
-#define DllUnregisterServer AmbxCom_DllUnregisterServer
-#endif
 #include <windows.h>
-#ifdef AMBX_PROXY_DLL
 void AmbxProxyAttach(HMODULE mod);
-#endif
 #include <objbase.h>
 #include <oleauto.h>
 
@@ -61,7 +53,6 @@ static const IID IID_IamBXCOM = {
 
 constexpr std::uint32_t kStatusOk = 0x3E8;
 constexpr std::uint32_t kActualVersion = 0x0101020A;
-constexpr std::uint32_t kVersionRequest = 0x01010100;
 
 static HMODULE g_module = nullptr;
 static std::atomic<long> g_locks{0};
@@ -131,12 +122,8 @@ static bool AllowExtHooks()
     return !HostIsBiahh() && !HostIsRd3();
 }
 
-static void Log(const char* api, const char* detail)
-{
-    /* Lazy session — never open files / take locks from DllMain. */
-    GwCapture::BeginSession();
-    GwCapture::LogApi(api, detail ? detail : "");
-}
+/* Dev copy only. Starts the log on first use: never open files / take locks from DllMain. */
+#define LOG(...) (GW_CAPTURE(BeginSession()), GW_LOG(__VA_ARGS__))
 
 static void EnsureRenderThread()
 {
@@ -145,11 +132,11 @@ static void EnsureRenderThread()
     static std::once_flag s_fast;
     std::call_once(s_fast, [] {
         char env[8]{};
-        const bool on = GetEnvironmentVariableA("OPENRGB_AMBX_FAST", env, sizeof(env)) > 0
+        const bool on = GW_DEV_ENV("OPENRGB_AMBX_FAST", env, sizeof(env)) > 0
                         && (env[0] == '1' || env[0] == 'y' || env[0] == 'Y');
         if(on)
             AmbxPlayer::SetQuickFades(0.5, 0.06);
-        Log("player.quick_fades", on ? "below=0.5 cap=0.06" : "off");
+        LOG("player.quick_fades", "%s", on ? "below=0.5 cap=0.06" : "off");
     });
     g_session.Start();
 }
@@ -162,18 +149,12 @@ static void StopRenderThread()
 static bool TryHookFspextFunctionTwo();
 static void EnsureExtHookPoller();
 static void StopExtHookPoller();
-static void SelfTestDefenderMarkup();
+static void ForceZrtReadyFlag();
 static void StopAmoebaGoalMouseHook();
-static std::atomic<bool> g_probe_done{false};
+static std::atomic<bool> g_ready_done{false};
 static bool InstallJmpHook(void* target, void* detour, void* trampoline, unsigned steal);
 static void TryHookBinkOpen();
 static void TryHookHostCreateFile();
-static void TryHookHostTrace();
-static void TryRd3BinkName(const char* path);
-static void TryHhAmbxPath(const char* path);
-static void HhScheduleInGameBackground();
-static void HhPlayNamedFile(const std::string& key_raw, const char* subdir, const char* log_ok,
-                            const char* log_miss, int rate_ms);
 static void TrySubmitMarkup(const void* p, std::size_t hint_size);
 
 /* Engine connection of the Send being handled (-1 = none), so the session can
@@ -220,7 +201,7 @@ static void TrySubmitAmbxPath(const void* p)
     FILE* f = nullptr;
     if(fopen_s(&f, file.c_str(), "rb") != 0 || !f)
     {
-        Log("EngineClient.path_miss", file.c_str());
+        LOG("EngineClient.path_miss", "%s", file.c_str());
         return;
     }
     std::fseek(f, 0, SEEK_END);
@@ -238,29 +219,13 @@ static void TrySubmitAmbxPath(const void* p)
         return;
     }
     std::fclose(f);
-    Log("EngineClient.path", file.c_str());
+    LOG("EngineClient.path", "%s", file.c_str());
     TrySubmitMarkup(raw.data(), raw.size());
 }
 
-/** Brothers in Arms HH: Ambience\Events + Cinematics catalogs + Preload bootstrap.
- * Native surface (biahh.exe UAmBXManager): InitAmBX, PlayEvent/PlayMovie,
- * FireWeapon, SetOverall*, NotifyScene*, etc. → CamBXCOM after CoCreate. */
-static std::mutex g_hh_mu;
-static std::unordered_set<std::string> g_hh_events;
-static std::unordered_set<std::string> g_hh_cinematics; /* basename lower, no ext */
-static std::string g_hh_ambience;
+/* Brothers in Arms: Hell's Highway sends every effect through our engine. All we add is
+ * its preload file: the states its scripts refer to. */
 static std::atomic<bool> g_hh_bootstrapped{false};
-/** Exclusive forever cinematics stick until Clear — same class of bug as RD3 menu.ambx. */
-static std::atomic<bool> g_hh_cinematic_sticky{false};
-/** Set on the first EngineClient Send: the game drives amBX itself from then on. */
-static std::atomic<bool> g_engine_live{false};
-
-static std::string HhLower(std::string s)
-{
-    for(char& c : s)
-        c = (char)std::tolower((unsigned char)c);
-    return s;
-}
 
 static bool HhResolveAmbienceDir(std::string& out)
 {
@@ -287,63 +252,6 @@ static bool HhResolveAmbienceDir(std::string& out)
     return true;
 }
 
-static void HhLoadEventsCatalogLocked()
-{
-    g_hh_events.clear();
-    if(g_hh_ambience.empty())
-        return;
-    std::ifstream in(g_hh_ambience + "\\Events.ini");
-    if(!in)
-    {
-        Log("hh.events", "Events.ini missing");
-        return;
-    }
-    std::string line;
-    while(std::getline(in, line))
-    {
-        while(!line.empty() && (line.back() == '\r' || line.back() == ' '))
-            line.pop_back();
-        if(line.empty() || line[0] == ';' || line[0] == '#')
-            continue;
-        g_hh_events.insert(HhLower(line));
-    }
-    char d[64];
-    std::snprintf(d, sizeof(d), "catalog=%u", (unsigned)g_hh_events.size());
-    Log("hh.events", d);
-}
-
-static void HhLoadCinematicsCatalogLocked()
-{
-    g_hh_cinematics.clear();
-    if(g_hh_ambience.empty())
-        return;
-    const std::string dir = g_hh_ambience + "\\Cinematics\\*";
-    WIN32_FIND_DATAA fd{};
-    HANDLE h = FindFirstFileA(dir.c_str(), &fd);
-    if(h == INVALID_HANDLE_VALUE)
-    {
-        Log("hh.cinematics", "dir missing");
-        return;
-    }
-    do
-    {
-        if(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            continue;
-        std::string name = fd.cFileName;
-        const std::size_t dot = name.find_last_of('.');
-        if(dot == std::string::npos)
-            continue;
-        std::string ext = HhLower(name.substr(dot));
-        if(ext != ".ambx")
-            continue;
-        g_hh_cinematics.insert(HhLower(name.substr(0, dot)));
-    } while(FindNextFileA(h, &fd));
-    FindClose(h);
-    char d[64];
-    std::snprintf(d, sizeof(d), "catalog=%u", (unsigned)g_hh_cinematics.size());
-    Log("hh.cinematics", d);
-}
-
 static bool HhReadFile(const std::string& path, std::string& raw)
 {
     raw.clear();
@@ -364,336 +272,6 @@ static bool HhReadFile(const std::string& path, std::string& raw)
     return ok;
 }
 
-/** Pull a short ASCII event/movie name from char*, wchar*, or UE3 FString*. */
-static bool HhExtractName(const void* p, std::string& out, std::size_t min_len, std::size_t max_len)
-{
-    out.clear();
-    if(!p || IsBadReadPtr(p, 4))
-        return false;
-    auto accept = [&](const char* s, std::size_t n) -> bool {
-        if(n < min_len || n > max_len || IsBadReadPtr(s, n + 1))
-            return false;
-        for(std::size_t i = 0; i < n; ++i)
-        {
-            const unsigned char c = (unsigned char)s[i];
-            if(c < 0x20 || c >= 0x7f)
-                return false;
-            if(s[i] == '\\' || s[i] == '/' || s[i] == ':' || s[i] == '<' || s[i] == '>')
-                return false;
-        }
-        out.assign(s, n);
-        return true;
-    };
-
-    const auto* c = (const char*)p;
-    if((unsigned char)c[0] >= 0x20 && (unsigned char)c[0] < 0x7f && c[1] != 0)
-    {
-        const std::size_t n = strnlen(c, 96);
-        if(accept(c, n))
-            return true;
-    }
-
-    const auto* w = (const wchar_t*)p;
-    if(!IsBadReadPtr(w, sizeof(wchar_t) * 2) && w[0] >= 0x20 && w[0] < 0x7f && w[1] != 0)
-    {
-        const std::size_t n = wcsnlen(w, 96);
-        if(n >= min_len && n <= max_len && !IsBadReadPtr(w, (n + 1) * sizeof(wchar_t)))
-        {
-            char mb[96]{};
-            if(WideCharToMultiByte(CP_ACP, 0, w, (int)n, mb, (int)sizeof(mb) - 1, nullptr, nullptr) > 0
-               && accept(mb, std::strlen(mb)))
-                return true;
-        }
-    }
-
-    /* UE3 FString: { TCHAR* Data; INT ArrayNum; INT ArrayMax; } */
-    if(!IsBadReadPtr(p, 12))
-    {
-        const auto* fs = (const std::uint32_t*)p;
-        const auto data = (const wchar_t*)(std::uintptr_t)fs[0];
-        const int num = (int)fs[1];
-        if(data && num >= (int)min_len && num <= (int)max_len + 1
-           && !IsBadReadPtr(data, (std::size_t)num * sizeof(wchar_t)))
-        {
-            /* ArrayNum often includes trailing NUL. */
-            int n = num;
-            if(n > 0 && data[n - 1] == 0)
-                --n;
-            if(n >= (int)min_len && n <= (int)max_len)
-            {
-                char mb[96]{};
-                if(WideCharToMultiByte(CP_ACP, 0, data, n, mb, (int)sizeof(mb) - 1, nullptr, nullptr) > 0
-                   && accept(mb, std::strlen(mb)))
-                    return true;
-            }
-        }
-    }
-    return false;
-}
-
-/** After loading.ambx, drop sticky wash and play InGameBackground (Events catalog). */
-static void HhScheduleInGameBackground()
-{
-    static std::atomic<bool> s_armed{false};
-    if(s_armed.exchange(true))
-        return;
-    try
-    {
-        std::thread([] {
-            std::this_thread::sleep_for(std::chrono::seconds(3));
-            if(!HostIsBiahh() || g_hh_ambience.empty())
-            {
-                s_armed.store(false);
-                return;
-            }
-            /* With a live engine HH plays and retracts its own menu overlay;
-             * replaying menusbg here stuck it on through gameplay. */
-            if(g_engine_live.load())
-            {
-                Log("hh.ingame", "skip menusbg (engine live)");
-                s_armed.store(false);
-                return;
-            }
-            /* No InGameBackground.ambx — menusbg is the in-mission wash in Events\. */
-            Log("hh.ingame", "menusbg (post-loading)");
-            HhPlayNamedFile("menusbg", "Events", "hh.play", "hh.play_miss", 500);
-            /* Allow another arm next loading screen. */
-            s_armed.store(false);
-        }).detach();
-    }
-    catch(...)
-    {
-        s_armed.store(false);
-        Log("hh.ingame", "schedule failed");
-    }
-}
-
-/** With a live engine HH sends its own events, loading and cutscene markup; the
- *  side channel only adds the boot logos it never sends (they end on their own:
- *  8.4 s / 6.7 s). Returns true to play. */
-static bool HhLiveSideChannel(const std::string& key, const char* subdir)
-{
-    const bool is_cine = subdir[0] == 'C' || subdir[0] == 'c';
-    if(is_cine && (key == "ubisoft_logo" || key == "gearbox_logo" || key == "ambx_logo"))
-        return true;
-    Log("hh.side_skip", key.c_str());
-    return false;
-}
-
-/** The side channel (HH's own .ambx files played from file opens / name hooks)
- *  dates from before our engine reached the game. On Philips' route HH sends
- *  everything itself, boot logos included, so it is off unless
- *  OPENRGB_AMBX_HH_SIDE=1. */
-static bool HhSideChannelOn()
-{
-    static const bool on = [] {
-        char env[8]{};
-        return GetEnvironmentVariableA("OPENRGB_AMBX_HH_SIDE", env, sizeof(env)) > 0
-               && (env[0] == '1' || env[0] == 'y' || env[0] == 'Y');
-    }();
-    return on;
-}
-
-static void HhPlayNamedFile(const std::string& key_raw, const char* subdir, const char* log_ok,
-                            const char* log_miss, int rate_ms)
-{
-    if(g_hh_ambience.empty() || key_raw.empty())
-        return;
-    if(!HhSideChannelOn())
-    {
-        Log("hh.side_off", key_raw.c_str());
-        return;
-    }
-    const std::string key = HhLower(key_raw);
-    if(g_engine_live.load() && !HhLiveSideChannel(key, subdir))
-        return;
-    static std::mutex s_rate_mu;
-    static std::string s_last_key;
-    static std::chrono::steady_clock::time_point s_last_tp{};
-    {
-        std::lock_guard<std::mutex> lock(s_rate_mu);
-        const auto now = std::chrono::steady_clock::now();
-        if(key == s_last_key && now - s_last_tp < std::chrono::milliseconds(rate_ms))
-            return;
-        /* Cinematics skip the global gap: the boot burst of event opens used to
-         * eat the Ubisoft logo ~30 ms later. */
-        const bool cine = subdir[0] == 'C' || subdir[0] == 'c';
-        if(!cine && now - s_last_tp < std::chrono::milliseconds(150))
-            return;
-        s_last_key = key;
-        s_last_tp = now;
-    }
-    const char* exts[] = {".ambx", ".amBX", ".AMBX"};
-    std::string raw;
-    std::string used;
-    for(const char* ext : exts)
-    {
-        std::string path = g_hh_ambience + "\\" + subdir + "\\" + key_raw + ext;
-        if(HhReadFile(path, raw))
-        {
-            used = std::move(path);
-            break;
-        }
-        path = g_hh_ambience + "\\" + subdir + "\\" + key + ext;
-        if(HhReadFile(path, raw))
-        {
-            used = std::move(path);
-            break;
-        }
-    }
-    if(used.empty())
-    {
-        Log(log_miss, key.c_str());
-        return;
-    }
-    Log(log_ok, used.c_str());
-    EnsureRenderThread();
-    /* Cinematics (and leaving one for Events) must Clear sticky exclusive packs or
-     * boot logos / FoS_Intro wash through menus and later cutscenes. */
-    const bool is_cine = (subdir[0] == 'C' || subdir[0] == 'c');
-    if(g_engine_live.load())
-    {
-        /* Live engine: never Clear — it wiped HH's own RT_E lights and the
-         * realtime colour stream went black. */
-        TrySubmitMarkup(raw.data(), raw.size());
-        return;
-    }
-    if(is_cine || g_hh_cinematic_sticky.load())
-    {
-        g_session.Clear();
-        g_hh_cinematic_sticky.store(false);
-        Log("hh.clear", is_cine ? key.c_str() : "leave_cine");
-    }
-    TrySubmitMarkup(raw.data(), raw.size());
-    if(is_cine)
-    {
-        g_hh_cinematic_sticky.store(true);
-        /* Boot logos keep their look; everything else (loading / FoS_Intro / midtro)
-         * is exclusive forever — schedule menusbg so we don't stick on wash when
-         * native PlayEvent never opens Events\*.ambx. */
-        if(key != "ubisoft_logo" && key != "gearbox_logo" && key != "ambx_logo")
-            HhScheduleInGameBackground();
-    }
-}
-
-static void TryPlayHhEventName(const void* p)
-{
-    /* On by default for BiAHH (catalog + len>=6 + rate limit). Opt out:
-     * OPENRGB_AMBX_HH_PLAY=0. Was off because short names strobed GW01. */
-    static int s_play_env = -1;
-    if(s_play_env < 0)
-    {
-        char env[8]{};
-        if(GetEnvironmentVariableA("OPENRGB_AMBX_HH_PLAY", env, sizeof(env)) > 0
-           && (env[0] == '0' || env[0] == 'n' || env[0] == 'N'))
-            s_play_env = 0;
-        else
-            s_play_env = 1;
-    }
-    if(!s_play_env || !HostIsBiahh())
-        return;
-    if(g_hh_ambience.empty())
-        return;
-    std::string name;
-    /* Require length >= 6 so hit/bump/scope/vault never match noise. */
-    if(!HhExtractName(p, name, 6, 80))
-        return;
-    const std::string key = HhLower(name);
-    {
-        std::lock_guard<std::mutex> lock(g_hh_mu);
-        if(g_hh_events.find(key) == g_hh_events.end())
-            return;
-    }
-    HhPlayNamedFile(name, "Events", "hh.play", "hh.play_miss", 1500);
-}
-
-/** PlayMovie / PreloadMovie — Cinematics\<name>.ambx (always on for biahh). */
-static void TryPlayHhMovieName(const void* p)
-{
-    if(!HostIsBiahh())
-        return;
-    if(g_hh_ambience.empty())
-        return;
-    std::string name;
-    /* Movie names are longer (HH_Intro, Gearbox_logo); avoid 1–3 char noise. */
-    if(!HhExtractName(p, name, 4, 80))
-        return;
-    const std::string key = HhLower(name);
-    {
-        std::lock_guard<std::mutex> lock(g_hh_mu);
-        if(g_hh_cinematics.find(key) == g_hh_cinematics.end())
-            return;
-    }
-    HhPlayNamedFile(name, "Cinematics", "hh.movie", "hh.movie_miss", 2500);
-}
-
-/** CreateFile path → Events/Cinematics basename (UE3 may open the .ambx itself).
- *  Accepts \\ or /, folder marks, or bare basename.ambx when catalog knows it. */
-static void TryHhAmbxPath(const char* path)
-{
-    if(!HostIsBiahh() || !path || g_hh_ambience.empty())
-        return;
-    const std::size_t n = strnlen(path, MAX_PATH);
-    if(n < 6 || n >= MAX_PATH)
-        return;
-    std::string low = HhLower(std::string(path, n));
-    for(char& c : low)
-        if(c == '/')
-            c = '\\';
-
-    std::string base = low;
-    const std::size_t slash = base.find_last_of('\\');
-    if(slash != std::string::npos)
-        base = base.substr(slash + 1);
-    const std::size_t dot = base.find_last_of('.');
-    if(dot == std::string::npos)
-        return;
-    const std::string ext = base.substr(dot);
-    /* Game may open .retr/.time beside the script — treat as play of the .ambx. */
-    if(ext != ".ambx" && ext != ".retr" && ext != ".time")
-        return;
-    base.resize(dot);
-    if(base.size() < 3)
-        return;
-
-    const bool in_events = low.find("\\events\\") != std::string::npos;
-    const bool in_cine = low.find("\\cinematics\\") != std::string::npos;
-    bool as_event = in_events;
-    bool as_cine = in_cine;
-    if(!as_event && !as_cine)
-    {
-        std::lock_guard<std::mutex> lock(g_hh_mu);
-        as_cine = g_hh_cinematics.find(base) != g_hh_cinematics.end();
-        as_event = !as_cine && g_hh_events.find(base) != g_hh_events.end();
-    }
-    if(!as_event && !as_cine)
-    {
-        /* Still interesting — midtro/combat opens we failed to classify. */
-        if(low.find("ambience") != std::string::npos || low.find(".ambx") != std::string::npos)
-            Log("hh.cf_probe", path);
-        return;
-    }
-    if(as_event && base.size() < 4 && !in_events)
-        return; /* bare short names are too noisy unless under Events\ */
-    {
-        std::lock_guard<std::mutex> lock(g_hh_mu);
-        if(as_event && g_hh_events.find(base) == g_hh_events.end())
-            return;
-        if(as_cine && g_hh_cinematics.find(base) == g_hh_cinematics.end())
-            return;
-    }
-    if(as_cine)
-        HhPlayNamedFile(base, "Cinematics", "hh.movie", "hh.movie_miss", 2500);
-    else if(g_engine_live.load())
-    {
-        /* With a live engine HH reads every event file once at boot (trace:
-         * 327 opens, none in play) — an open is a preload, not a play. */
-        Log("hh.open_preload", base.c_str());
-    }
-    else
-        HhPlayNamedFile(base, "Events", "hh.play", "hh.play_miss", 1500);
-}
-
 static void TryHhBootstrap(const char* app_name)
 {
     if(!HostIsBiahh())
@@ -703,44 +281,23 @@ static void TryHhBootstrap(const char* app_name)
     std::string ambience;
     if(!HhResolveAmbienceDir(ambience))
     {
-        Log("hh.bootstrap", "Ambience dir not found");
+        LOG("hh.bootstrap", "Ambience dir not found");
         g_hh_bootstrapped = false;
         return;
     }
-    unsigned n_events = 0;
-    unsigned n_cine = 0;
-    {
-        std::lock_guard<std::mutex> lock(g_hh_mu);
-        g_hh_ambience = ambience;
-        HhLoadEventsCatalogLocked();
-        HhLoadCinematicsCatalogLocked();
-        n_events = (unsigned)g_hh_events.size();
-        n_cine = (unsigned)g_hh_cinematics.size();
-    }
-    char d[192];
-    std::snprintf(d,
-                  sizeof(d),
-                  "app=%s ambience=%s events=%u cinematics=%u",
-                  app_name ? app_name : "-",
-                  ambience.c_str(),
-                  n_events,
-                  n_cine);
-    Log("hh.bootstrap", d);
+    LOG("hh.bootstrap", "app=%s ambience=%s", app_name ? app_name : "-", ambience.c_str());
 
     std::string raw;
     const std::string preload = ambience + "\\Preload\\PreloadMedia.amBX";
     if(HhReadFile(preload, raw))
     {
-        Log("hh.preload", preload.c_str());
+        LOG("hh.preload", "%s", preload.c_str());
         EnsureRenderThread();
         TrySubmitMarkup(raw.data(), raw.size());
     }
     else
-        Log("hh.preload", "PreloadMedia.amBX missing");
+        LOG("hh.preload", "PreloadMedia.amBX missing");
 
-    /* Catch Events/Cinematics opens + Bink logos + wide/FString PlayEvent names. */
-    TryHookHostCreateFile();
-    TryHookBinkOpen();
 }
 
 /** Race Driver 3 — ambience.jpk catalog (scripts.ini names → .ambx blobs). */
@@ -789,7 +346,7 @@ static void Rd3DropStickyMenu(const char* why)
     d += " retract:";
     for(const std::string& e : exps)
         d += " " + e;
-    Log("rd3.clear_menu", d.c_str());
+    LOG("rd3.clear_menu", "%s", d.c_str());
 }
 
 static bool Rd3ResolveJpakPath(std::string& out)
@@ -862,10 +419,10 @@ static void TryPlayRd3ScriptName(const void* p, bool as_movie = false)
         std::string matched;
         if(!AmbxJpak::FindAmbx(entries, file, key_raw.c_str(), markup, &matched) || markup.empty())
         {
-            Log("rd3.play_miss", key.c_str());
+            LOG("rd3.play_miss", "%s", key.c_str());
             return;
         }
-        Log("rd3.play", matched.c_str());
+        LOG("rd3.play", "%s", matched.c_str());
         EnsureRenderThread();
         /* Exclusive forever menu.ambx blocks every later experience + live setCol. */
         if(base != "menu")
@@ -875,7 +432,7 @@ static void TryPlayRd3ScriptName(const void* p, bool as_movie = false)
             {
                 /* A video's script: own clock, kept in step by Engine slots 5/6. */
                 g_session.PlayMovie(markup.data(), markup.size());
-                Log("rd3.movie", matched.c_str());
+                LOG("rd3.movie", "%s", matched.c_str());
             }
             else
                 TrySubmitMarkup(markup.data(), markup.size());
@@ -913,7 +470,7 @@ static void TryRd3Bootstrap(const char* app_name)
     std::string path;
     if(!Rd3ResolveJpakPath(path))
     {
-        Log("rd3.bootstrap", "ambience.jpk not found");
+        LOG("rd3.bootstrap", "ambience.jpk not found");
         g_rd3_bootstrapped = false;
         return;
     }
@@ -922,9 +479,7 @@ static void TryRd3Bootstrap(const char* app_name)
     std::string err;
     if(!AmbxJpak::LoadFile(path.c_str(), file, entries, &err))
     {
-        char d[160];
-        std::snprintf(d, sizeof(d), "parse fail path=%s err=%s", path.c_str(), err.empty() ? "-" : err.c_str());
-        Log("rd3.bootstrap", d);
+        LOG("rd3.bootstrap", "parse fail path=%s err=%s", path.c_str(), err.empty() ? "-" : err.c_str());
         g_rd3_bootstrapped = false;
         return;
     }
@@ -948,21 +503,14 @@ static void TryRd3Bootstrap(const char* app_name)
             ++n_ambx;
         }
     }
-    char d[192];
-    std::snprintf(d,
-                  sizeof(d),
-                  "app=%s jpak=%s entries=%u ambx=%u",
-                  app_name ? app_name : "-",
-                  path.c_str(),
-                  (unsigned)g_rd3_entries.size(),
-                  n_ambx);
-    Log("rd3.bootstrap", d);
+    LOG("rd3.bootstrap", "app=%s jpak=%s entries=%u ambx=%u", app_name ? app_name : "-", path.c_str(),
+        (unsigned)g_rd3_entries.size(), n_ambx);
 
     /* Menu ambience = safe smoke (same role as HH PreloadMedia).
      * Opt out with OPENRGB_AMBX_RD3_PRELOAD=0 — exclusive forever menu otherwise
      * sticks through races until seq/Bink/setCol clears it. */
     char preload_env[8]{};
-    const DWORD penv = GetEnvironmentVariableA("OPENRGB_AMBX_RD3_PRELOAD", preload_env, sizeof(preload_env));
+    const DWORD penv = GW_DEV_ENV("OPENRGB_AMBX_RD3_PRELOAD", preload_env, sizeof(preload_env));
     const bool want_preload = !(penv > 0 && (preload_env[0] == '0'));
     if(want_preload)
     {
@@ -970,15 +518,15 @@ static void TryRd3Bootstrap(const char* app_name)
         std::string matched;
         if(AmbxJpak::FindAmbx(g_rd3_entries, g_rd3_jpak, "menu", markup, &matched) && !markup.empty())
         {
-            Log("rd3.preload", matched.c_str());
+            LOG("rd3.preload", "%s", matched.c_str());
             EnsureRenderThread();
             Rd3SubmitMenu(markup);
         }
         else
-            Log("rd3.preload", "menu.ambx missing");
+            LOG("rd3.preload", "menu.ambx missing");
     }
     else
-        Log("rd3.preload", "skipped (OPENRGB_AMBX_RD3_PRELOAD=0)");
+        LOG("rd3.preload", "skipped (OPENRGB_AMBX_RD3_PRELOAD=0)");
 
     TryHookBinkOpen();
     TryHookHostCreateFile();
@@ -1006,7 +554,7 @@ static void TryBinkName(const char* path)
     else
     {
         if(HostIsRd3())
-            Log("rd3.bink_skip", base);
+            LOG("rd3.bink_skip", "%s", base);
         return;
     }
     /* Locale: intr_toca_e → intr_toca (RD3 only) */
@@ -1020,25 +568,9 @@ static void TryBinkName(const char* path)
         return;
     if(HostIsRd3())
     {
-        Log("rd3.bink", key.c_str());
+        LOG("rd3.bink", "%s", key.c_str());
         g_session.StopMovie(); /* a new video: the last one's movie is over */
         TryPlayRd3ScriptName(key.c_str(), true);
-    }
-    if(HostIsBiahh())
-    {
-        bool known = false;
-        {
-            std::lock_guard<std::mutex> lock(g_hh_mu);
-            known = g_hh_cinematics.find(key) != g_hh_cinematics.end();
-        }
-        if(known)
-        {
-            /* Movies\Gearbox_logo.bik → Cinematics\gearbox_logo.ambx */
-            Log("hh.bink", key.c_str());
-            HhPlayNamedFile(key, "Cinematics", "hh.movie", "hh.movie_miss", 2500);
-        }
-        else
-            Log("hh.bink_skip", key.c_str());
     }
 }
 
@@ -1052,87 +584,20 @@ static void TryBinkNameW(const wchar_t* path)
     TryBinkName(mb);
 }
 
-static void TryRd3BinkName(const char* path)
-{
-    TryBinkName(path);
-}
-
-static void TryRd3BinkNameW(const wchar_t* path)
-{
-    TryBinkNameW(path);
-}
-
 using FnBinkOpen = void*(__stdcall*)(const char* name, unsigned flags);
 static FnBinkOpen g_bink_open_tramp = nullptr;
 static unsigned char g_bink_tramp_bytes[32]{};
 static std::atomic<bool> g_bink_hooked{false};
 
 using FnCreateFileW = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
-using FnCreateFileA = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
-using FnReadFile = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
-static FnReadFile g_read_file = nullptr;
-
-/* Trace (HH, OPENRGB_GW_CAPTURE=full): every distinct path opened, and reads
- * on handles under Ambience\. Diagnostic for "who plays combat events". */
-static std::mutex g_trace_mu;
-static std::unordered_set<std::string> g_trace_paths;
-static std::vector<std::pair<HANDLE, std::string>> g_trace_handles;
-
-static void TraceOpen(const char* path, HANDLE h)
-{
-    if(!path || !HostIsBiahh())
-        return;
-    std::string low = AmbxJpak::Lower(path);
-    const bool amb = low.find("ambience") != std::string::npos || low.find(".ambx") != std::string::npos
-                     || low.find(".retr") != std::string::npos;
-    std::lock_guard<std::mutex> lk(g_trace_mu);
-    if(amb && h != INVALID_HANDLE_VALUE)
-    {
-        g_trace_handles.erase(std::remove_if(g_trace_handles.begin(), g_trace_handles.end(),
-                                             [&](const auto& e) { return e.first == h; }),
-                              g_trace_handles.end());
-        g_trace_handles.emplace_back(h, path);
-        if(g_trace_handles.size() > 256)
-            g_trace_handles.erase(g_trace_handles.begin());
-    }
-    if(amb || (g_trace_paths.size() < 3000 && g_trace_paths.insert(low).second))
-    {
-        char d[MAX_PATH + 32];
-        std::snprintf(d, sizeof(d), "%s%s", h == INVALID_HANDLE_VALUE ? "FAIL " : "", path);
-        Log(amb ? "trace.open_ambx" : "trace.open", d);
-    }
-}
-
-static BOOL WINAPI Hook_ReadFile(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPED ov)
-{
-    const BOOL ok = g_read_file ? g_read_file(h, buf, want, got, ov) : FALSE;
-    std::string path;
-    {
-        std::lock_guard<std::mutex> lk(g_trace_mu);
-        for(const auto& e : g_trace_handles)
-            if(e.first == h)
-                path = e.second;
-    }
-    if(!path.empty())
-    {
-        char d[MAX_PATH + 64];
-        std::snprintf(d, sizeof(d), "want=%lu got=%lu ok=%d %s", (unsigned long)want,
-                      (unsigned long)(got ? *got : 0), ok ? 1 : 0, path.c_str());
-        Log("trace.read_ambx", d);
-    }
-    return ok;
-}
 static FnCreateFileW g_create_file_w = nullptr;
-static FnCreateFileA g_create_file_a = nullptr;
 static std::atomic<bool> g_create_file_hooked{false};
-static std::atomic<bool> g_create_file_a_hooked{false};
 
 static void* __stdcall Hook_BinkOpen(const char* name, unsigned flags)
 {
     /* BINKFILEHANDLE: the first argument is an open Win32 file handle, not a
      * path (RD3 opens its movies this way). Reading it as a string crashed RD3. */
     constexpr unsigned kBinkFileHandle = 0x00800000u;
-    const char* tag = HostIsBiahh() ? "hh.bink_enter" : "rd3.bink_enter";
     char path[MAX_PATH]{};
     const char* movie = nullptr;
     if(flags & kBinkFileHandle)
@@ -1147,9 +612,7 @@ static void* __stdcall Hook_BinkOpen(const char* name, unsigned flags)
         if(len < MAX_PATH && !IsBadReadPtr(name, len + 1))
             movie = name;
     }
-    char d[MAX_PATH + 48];
-    std::snprintf(d, sizeof(d), "%s flags=%08X", movie ? movie : "(no name)", flags);
-    Log(tag, d);
+    LOG("rd3.bink_enter", "%s flags=%08X", movie ? movie : "(no name)", flags);
     if(movie)
         TryBinkName(movie);
     return g_bink_open_tramp ? g_bink_open_tramp(name, flags) : nullptr;
@@ -1212,276 +675,13 @@ static HANDLE WINAPI Hook_CreateFileW(LPCWSTR name,
                                       HANDLE template_file)
 {
     if(name)
-    {
         TryBinkNameW(name);
-        char mb[MAX_PATH]{};
-        if(WideCharToMultiByte(CP_ACP, 0, name, -1, mb, MAX_PATH, nullptr, nullptr) > 0)
-            TryHhAmbxPath(mb);
-    }
-    const HANDLE h = g_create_file_w ? g_create_file_w(name, access, share, sa, disp, flags, template_file)
-                                     : INVALID_HANDLE_VALUE;
-    if(name)
-    {
-        char mb[MAX_PATH]{};
-        if(WideCharToMultiByte(CP_ACP, 0, name, -1, mb, MAX_PATH, nullptr, nullptr) > 0)
-            TraceOpen(mb, h);
-    }
-    return h;
-}
-
-static HANDLE WINAPI Hook_CreateFileA(LPCSTR name,
-                                      DWORD access,
-                                      DWORD share,
-                                      LPSECURITY_ATTRIBUTES sa,
-                                      DWORD disp,
-                                      DWORD flags,
-                                      HANDLE template_file)
-{
-    if(name)
-    {
-        TryBinkName(name);
-        TryHhAmbxPath(name);
-    }
-    const HANDLE h = g_create_file_a ? g_create_file_a(name, access, share, sa, disp, flags, template_file)
-                                     : INVALID_HANDLE_VALUE;
-    TraceOpen(name, h);
-    return h;
-}
-
-
-/* ---- trace: registry / named objects / windows / process scans (HH) ----
- * Finds the game's "is amBX present" check, which never reaches our COM. */
-static std::string TraceW(LPCWSTR w)
-{
-    if(!w)
-        return "-";
-    if(IS_INTRESOURCE(w))
-        return "#int";
-    char mb[512]{};
-    WideCharToMultiByte(CP_ACP, 0, w, -1, mb, sizeof(mb) - 1, nullptr, nullptr);
-    return mb;
-}
-static std::string TraceA(LPCSTR a)
-{
-    if(!a)
-        return "-";
-    if(IS_INTRESOURCE(a))
-        return "#int";
-    return std::string(a, strnlen(a, 500));
-}
-static const char* TraceRoot(HKEY k)
-{
-    if(k == HKEY_LOCAL_MACHINE) return "HKLM";
-    if(k == HKEY_CURRENT_USER) return "HKCU";
-    if(k == HKEY_CLASSES_ROOT) return "HKCR";
-    if(k == HKEY_USERS) return "HKU";
-    return nullptr;
-}
-static std::mutex g_trace_key_mu;
-static std::vector<std::pair<HKEY, std::string>> g_trace_keys;
-static std::string TraceKeyName(HKEY k)
-{
-    if(const char* r = TraceRoot(k))
-        return r;
-    std::lock_guard<std::mutex> lk(g_trace_key_mu);
-    for(const auto& e : g_trace_keys)
-        if(e.first == k)
-            return e.second;
-    char b[24];
-    std::snprintf(b, sizeof(b), "key%p", (void*)k);
-    return b;
-}
-static void TraceKeyRemember(HKEY k, const std::string& name)
-{
-    std::lock_guard<std::mutex> lk(g_trace_key_mu);
-    g_trace_keys.emplace_back(k, name);
-    if(g_trace_keys.size() > 512)
-        g_trace_keys.erase(g_trace_keys.begin());
-}
-static void TraceLog(const char* api, const std::string& d)
-{
-    static std::atomic<unsigned> n{0};
-    if(++n > 20000)
-        return;
-    Log(api, d.c_str());
-}
-
-using FnRegOpenKeyExW = LSTATUS(WINAPI*)(HKEY, LPCWSTR, DWORD, REGSAM, PHKEY);
-using FnRegOpenKeyExA = LSTATUS(WINAPI*)(HKEY, LPCSTR, DWORD, REGSAM, PHKEY);
-using FnRegQueryValueExW = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
-using FnRegQueryValueExA = LSTATUS(WINAPI*)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
-using FnOpenMutexW = HANDLE(WINAPI*)(DWORD, BOOL, LPCWSTR);
-using FnOpenMutexA = HANDLE(WINAPI*)(DWORD, BOOL, LPCSTR);
-using FnCreateMutexW = HANDLE(WINAPI*)(LPSECURITY_ATTRIBUTES, BOOL, LPCWSTR);
-using FnCreateMutexA = HANDLE(WINAPI*)(LPSECURITY_ATTRIBUTES, BOOL, LPCSTR);
-using FnOpenEventW = HANDLE(WINAPI*)(DWORD, BOOL, LPCWSTR);
-using FnOpenEventA = HANDLE(WINAPI*)(DWORD, BOOL, LPCSTR);
-using FnFindWindowW = HWND(WINAPI*)(LPCWSTR, LPCWSTR);
-using FnFindWindowA = HWND(WINAPI*)(LPCSTR, LPCSTR);
-using FnSnapshot = HANDLE(WINAPI*)(DWORD, DWORD);
-using FnLoadLibraryW = HMODULE(WINAPI*)(LPCWSTR);
-using FnLoadLibraryA = HMODULE(WINAPI*)(LPCSTR);
-using FnLoadLibraryExW = HMODULE(WINAPI*)(LPCWSTR, HANDLE, DWORD);
-using FnLoadLibraryExA = HMODULE(WINAPI*)(LPCSTR, HANDLE, DWORD);
-static FnRegOpenKeyExW t_RegOpenKeyExW;
-static FnRegOpenKeyExA t_RegOpenKeyExA;
-static FnRegQueryValueExW t_RegQueryValueExW;
-static FnRegQueryValueExA t_RegQueryValueExA;
-static FnOpenMutexW t_OpenMutexW;
-static FnOpenMutexA t_OpenMutexA;
-static FnCreateMutexW t_CreateMutexW;
-static FnCreateMutexA t_CreateMutexA;
-static FnOpenEventW t_OpenEventW;
-static FnOpenEventA t_OpenEventA;
-static FnFindWindowW t_FindWindowW;
-static FnFindWindowA t_FindWindowA;
-static FnSnapshot t_Snapshot;
-static FnLoadLibraryW t_LoadLibraryW;
-static FnLoadLibraryA t_LoadLibraryA;
-static FnLoadLibraryExW t_LoadLibraryExW;
-static FnLoadLibraryExA t_LoadLibraryExA;
-
-static std::string TraceValue(DWORD type, const BYTE* data, DWORD n, LSTATUS st)
-{
-    if(st != ERROR_SUCCESS || !data)
-        return "";
-    char b[200]{};
-    if(type == REG_DWORD && n >= 4)
-        std::snprintf(b, sizeof(b), " dword=%lu", *(const DWORD*)data);
-    else if((type == REG_SZ || type == REG_EXPAND_SZ) && n)
-    {
-        std::string v = TraceW((LPCWSTR)data);
-        std::snprintf(b, sizeof(b), " sz=%.150s", v.c_str());
-    }
-    else
-        std::snprintf(b, sizeof(b), " type=%lu n=%lu", type, n);
-    return b;
-}
-static std::string TraceValueA(DWORD type, const BYTE* data, DWORD n, LSTATUS st)
-{
-    if(st != ERROR_SUCCESS || !data)
-        return "";
-    char b[200]{};
-    if(type == REG_DWORD && n >= 4)
-        std::snprintf(b, sizeof(b), " dword=%lu", *(const DWORD*)data);
-    else if((type == REG_SZ || type == REG_EXPAND_SZ) && n)
-        std::snprintf(b, sizeof(b), " sz=%.150s", std::string((const char*)data, strnlen((const char*)data, n)).c_str());
-    else
-        std::snprintf(b, sizeof(b), " type=%lu n=%lu", type, n);
-    return b;
-}
-
-static LSTATUS WINAPI H_RegOpenKeyExW(HKEY k, LPCWSTR sub, DWORD o, REGSAM sam, PHKEY out)
-{
-    const LSTATUS st = t_RegOpenKeyExW(k, sub, o, sam, out);
-    const std::string name = TraceKeyName(k) + "\\" + TraceW(sub);
-    if(st == ERROR_SUCCESS && out)
-        TraceKeyRemember(*out, name);
-    TraceLog("trace.reg_open", name + " st=" + std::to_string(st));
-    return st;
-}
-static LSTATUS WINAPI H_RegOpenKeyExA(HKEY k, LPCSTR sub, DWORD o, REGSAM sam, PHKEY out)
-{
-    const LSTATUS st = t_RegOpenKeyExA(k, sub, o, sam, out);
-    const std::string name = TraceKeyName(k) + "\\" + TraceA(sub);
-    if(st == ERROR_SUCCESS && out)
-        TraceKeyRemember(*out, name);
-    TraceLog("trace.reg_open", name + " st=" + std::to_string(st));
-    return st;
-}
-static LSTATUS WINAPI H_RegQueryValueExW(HKEY k, LPCWSTR v, LPDWORD r, LPDWORD type, LPBYTE data, LPDWORD n)
-{
-    DWORD t = 0;
-    const LSTATUS st = t_RegQueryValueExW(k, v, r, type ? type : &t, data, n);
-    TraceLog("trace.reg_query", TraceKeyName(k) + " [" + TraceW(v) + "] st=" + std::to_string(st)
-                                    + TraceValue(type ? *type : t, data, n ? *n : 0, st));
-    return st;
-}
-static LSTATUS WINAPI H_RegQueryValueExA(HKEY k, LPCSTR v, LPDWORD r, LPDWORD type, LPBYTE data, LPDWORD n)
-{
-    DWORD t = 0;
-    const LSTATUS st = t_RegQueryValueExA(k, v, r, type ? type : &t, data, n);
-    TraceLog("trace.reg_query", TraceKeyName(k) + " [" + TraceA(v) + "] st=" + std::to_string(st)
-                                    + TraceValueA(type ? *type : t, data, n ? *n : 0, st));
-    return st;
-}
-#define TRACE_NAMED(api, fn, T, call, namefn)                                                          \
-    {                                                                                                  \
-        const auto r = call;                                                                           \
-        const DWORD e = GetLastError();                                                                \
-        TraceLog(api, std::string(namefn) + (r ? " ok" : " FAIL") + " err=" + std::to_string(e));     \
-        SetLastError(e);                                                                               \
-        return r;                                                                                      \
-    }
-static HANDLE WINAPI H_OpenMutexW(DWORD a, BOOL i, LPCWSTR n) TRACE_NAMED("trace.open_mutex", 0, 0, t_OpenMutexW(a, i, n), TraceW(n))
-static HANDLE WINAPI H_OpenMutexA(DWORD a, BOOL i, LPCSTR n) TRACE_NAMED("trace.open_mutex", 0, 0, t_OpenMutexA(a, i, n), TraceA(n))
-static HANDLE WINAPI H_CreateMutexW(LPSECURITY_ATTRIBUTES s, BOOL o, LPCWSTR n) TRACE_NAMED("trace.create_mutex", 0, 0, t_CreateMutexW(s, o, n), TraceW(n))
-static HANDLE WINAPI H_CreateMutexA(LPSECURITY_ATTRIBUTES s, BOOL o, LPCSTR n) TRACE_NAMED("trace.create_mutex", 0, 0, t_CreateMutexA(s, o, n), TraceA(n))
-static HANDLE WINAPI H_OpenEventW(DWORD a, BOOL i, LPCWSTR n) TRACE_NAMED("trace.open_event", 0, 0, t_OpenEventW(a, i, n), TraceW(n))
-static HANDLE WINAPI H_OpenEventA(DWORD a, BOOL i, LPCSTR n) TRACE_NAMED("trace.open_event", 0, 0, t_OpenEventA(a, i, n), TraceA(n))
-static HWND WINAPI H_FindWindowW(LPCWSTR c, LPCWSTR w) TRACE_NAMED("trace.find_window", 0, 0, t_FindWindowW(c, w), TraceW(c) + " / " + TraceW(w))
-static HWND WINAPI H_FindWindowA(LPCSTR c, LPCSTR w) TRACE_NAMED("trace.find_window", 0, 0, t_FindWindowA(c, w), TraceA(c) + " / " + TraceA(w))
-static HMODULE WINAPI H_LoadLibraryW(LPCWSTR n) TRACE_NAMED("trace.load_library", 0, 0, t_LoadLibraryW(n), TraceW(n))
-static HMODULE WINAPI H_LoadLibraryA(LPCSTR n) TRACE_NAMED("trace.load_library", 0, 0, t_LoadLibraryA(n), TraceA(n))
-static HMODULE WINAPI H_LoadLibraryExW(LPCWSTR n, HANDLE h, DWORD f) TRACE_NAMED("trace.load_library", 0, 0, t_LoadLibraryExW(n, h, f), TraceW(n))
-static HMODULE WINAPI H_LoadLibraryExA(LPCSTR n, HANDLE h, DWORD f) TRACE_NAMED("trace.load_library", 0, 0, t_LoadLibraryExA(n, h, f), TraceA(n))
-static HANDLE WINAPI H_Snapshot(DWORD f, DWORD pid)
-{
-    const HANDLE h = t_Snapshot(f, pid);
-    TraceLog("trace.process_scan", "flags=" + std::to_string(f) + " pid=" + std::to_string(pid));
-    return h;
-}
-#undef TRACE_NAMED
-
-template <typename Fn>
-static void TraceHookOne(HMODULE host, const char* dll, const char* func, Fn& real, void* detour)
-{
-    if(real)
-        return;
-    /* Real function first so a call racing the patch still works. */
-    HMODULE m = GetModuleHandleA(dll);
-    if(!m)
-        m = LoadLibraryA(dll);
-    real = m ? (Fn)GetProcAddress(m, func) : nullptr;
-    if(!real)
-        return;
-    void* prev = PatchHostIat(host, dll, func, detour);
-    if(!prev)
-    {
-        /* Not imported directly by the exe (dynamic lookup, or a different DLL). */
-        prev = PatchHostIat(host, "api-ms-win", func, detour);
-    }
-    Log("trace.hook", (std::string(func) + (prev ? " ok" : " not-imported")).c_str());
-}
-
-static void TryHookHostTrace()
-{
-    static std::atomic<bool> done{false};
-    if(!HostIsBiahh() || done.exchange(true))
-        return;
-    HMODULE host = GetModuleHandleW(nullptr);
-    TraceHookOne(host, "advapi32", "RegOpenKeyExW", t_RegOpenKeyExW, (void*)&H_RegOpenKeyExW);
-    TraceHookOne(host, "advapi32", "RegOpenKeyExA", t_RegOpenKeyExA, (void*)&H_RegOpenKeyExA);
-    TraceHookOne(host, "advapi32", "RegQueryValueExW", t_RegQueryValueExW, (void*)&H_RegQueryValueExW);
-    TraceHookOne(host, "advapi32", "RegQueryValueExA", t_RegQueryValueExA, (void*)&H_RegQueryValueExA);
-    TraceHookOne(host, "kernel32", "OpenMutexW", t_OpenMutexW, (void*)&H_OpenMutexW);
-    TraceHookOne(host, "kernel32", "OpenMutexA", t_OpenMutexA, (void*)&H_OpenMutexA);
-    TraceHookOne(host, "kernel32", "CreateMutexW", t_CreateMutexW, (void*)&H_CreateMutexW);
-    TraceHookOne(host, "kernel32", "CreateMutexA", t_CreateMutexA, (void*)&H_CreateMutexA);
-    TraceHookOne(host, "kernel32", "OpenEventW", t_OpenEventW, (void*)&H_OpenEventW);
-    TraceHookOne(host, "kernel32", "OpenEventA", t_OpenEventA, (void*)&H_OpenEventA);
-    TraceHookOne(host, "user32", "FindWindowW", t_FindWindowW, (void*)&H_FindWindowW);
-    TraceHookOne(host, "user32", "FindWindowA", t_FindWindowA, (void*)&H_FindWindowA);
-    TraceHookOne(host, "kernel32", "CreateToolhelp32Snapshot", t_Snapshot, (void*)&H_Snapshot);
-    TraceHookOne(host, "kernel32", "LoadLibraryW", t_LoadLibraryW, (void*)&H_LoadLibraryW);
-    TraceHookOne(host, "kernel32", "LoadLibraryA", t_LoadLibraryA, (void*)&H_LoadLibraryA);
-    TraceHookOne(host, "kernel32", "LoadLibraryExW", t_LoadLibraryExW, (void*)&H_LoadLibraryExW);
-    TraceHookOne(host, "kernel32", "LoadLibraryExA", t_LoadLibraryExA, (void*)&H_LoadLibraryExA);
+    return g_create_file_w ? g_create_file_w(name, access, share, sa, disp, flags, template_file) : INVALID_HANDLE_VALUE;
 }
 
 static void TryHookHostCreateFile()
 {
-    if(!HostIsRd3() && !HostIsBiahh())
+    if(!HostIsRd3())
         return;
     HMODULE host = GetModuleHandleW(nullptr);
     if(!g_create_file_hooked.load())
@@ -1490,46 +690,19 @@ static void TryHookHostCreateFile()
         if(!prev)
             prev = PatchHostIat(host, "api-ms-win-core-file", "CreateFileW", (void*)&Hook_CreateFileW);
         if(!prev)
-            Log("gw.createfile_hook", "IAT CreateFileW missing");
+            LOG("gw.createfile_hook", "IAT CreateFileW missing");
         else
         {
             g_create_file_w = (FnCreateFileW)prev;
             g_create_file_hooked.store(true);
-            Log("gw.createfile_hook", HostIsBiahh() ? "CreateFileW IAT (HH)" : "CreateFileW IAT (RD3)");
+            LOG("gw.createfile_hook", "CreateFileW IAT (RD3)");
         }
-    }
-    /* HH also imports CreateFileA — midtro/Events may open ANSI paths only. */
-    if(HostIsBiahh() && !g_create_file_a_hooked.load())
-    {
-        void* prev_a = PatchHostIat(host, "kernel32", "CreateFileA", (void*)&Hook_CreateFileA);
-        if(!prev_a)
-            Log("gw.createfile_a_hook", "IAT CreateFileA missing");
-        else
-        {
-            g_create_file_a = (FnCreateFileA)prev_a;
-            g_create_file_a_hooked.store(true);
-            Log("gw.createfile_a_hook", "CreateFileA IAT (HH)");
-        }
-    }
-    TryHookHostTrace();
-    if(HostIsBiahh() && !g_read_file)
-    {
-        /* Real ReadFile first, so a read racing the patch still works. */
-        g_read_file = (FnReadFile)GetProcAddress(GetModuleHandleA("kernel32.dll"), "ReadFile");
-        void* prev_r = PatchHostIat(host, "kernel32", "ReadFile", (void*)&Hook_ReadFile);
-        if(prev_r)
-        {
-            g_read_file = (FnReadFile)prev_r;
-            Log("gw.readfile_hook", "ReadFile IAT (HH)");
-        }
-        else
-            Log("gw.readfile_hook", "IAT ReadFile missing");
     }
 }
 
 static void TryHookBinkOpen()
 {
-    if(!HostIsRd3() && !HostIsBiahh())
+    if(!HostIsRd3())
         return;
     if(g_bink_hooked.load())
         return;
@@ -1538,7 +711,7 @@ static void TryHookBinkOpen()
         bink = LoadLibraryA("binkw32.dll");
     if(!bink)
     {
-        Log("rd3.bink_hook", "binkw32.dll not loaded");
+        LOG("rd3.bink_hook", "binkw32.dll not loaded");
         return;
     }
     void* p = (void*)GetProcAddress(bink, "_BinkOpen@8");
@@ -1546,7 +719,7 @@ static void TryHookBinkOpen()
         p = (void*)GetProcAddress(bink, "BinkOpen");
     if(!p)
     {
-        Log("rd3.bink_hook", "BinkOpen export missing");
+        LOG("rd3.bink_hook", "BinkOpen export missing");
         return;
     }
     /* Prefer IAT patch on the host so early GetProcAddress caches still hit us. */
@@ -1558,17 +731,17 @@ static void TryHookBinkOpen()
     {
         g_bink_open_tramp = (FnBinkOpen)iat_prev;
         g_bink_hooked.store(true);
-        Log("rd3.bink_hook", "BinkOpen IAT patched");
+        LOG("rd3.bink_hook", "BinkOpen IAT patched");
         return;
     }
     if(!InstallJmpHook(p, (void*)&Hook_BinkOpen, g_bink_tramp_bytes, 6))
     {
-        Log("rd3.bink_hook", "InstallJmpHook failed");
+        LOG("rd3.bink_hook", "InstallJmpHook failed");
         return;
     }
     g_bink_open_tramp = (FnBinkOpen)(void*)g_bink_tramp_bytes;
     g_bink_hooked.store(true);
-    Log("rd3.bink_hook", "BinkOpen export JMP hooked");
+    LOG("rd3.bink_hook", "BinkOpen export JMP hooked");
 }
 
 static void TrySubmitMarkup(const void* p, std::size_t hint_size)
@@ -1616,7 +789,7 @@ static void TrySubmitMarkup(const void* p, std::size_t hint_size)
             return;
         submit_ptr = decoded.data();
         submit_n = decoded.size();
-        Log("EngineClient.viewer_xor", "amBX key ok");
+        LOG("EngineClient.viewer_xor", "amBX key ok");
     }
     else if(!AmbxPlayer::LooksLikeMarkup(bytes, n))
     {
@@ -1626,33 +799,18 @@ static void TrySubmitMarkup(const void* p, std::size_t hint_size)
         std::string err;
         if(!AmbxHh::TryDecodeToMarkup(bytes, n, decoded, &err) || decoded.empty())
         {
-            char miss[96];
-            std::snprintf(miss,
-                          sizeof(miss),
-                          "skip n=%u head=%02X%02X%02X%02X scrambled=%d err=%s",
-                          (unsigned)n,
-                          bytes[0],
-                          bytes[1],
-                          bytes[2],
-                          bytes[3],
-                          AmbxHh::LooksScrambled(bytes, n) ? 1 : 0,
-                          err.empty() ? "-" : err.c_str());
-            Log("EngineClient.undecoded", miss);
+            LOG("EngineClient.undecoded", "skip n=%u head=%02X%02X%02X%02X scrambled=%d err=%s", (unsigned)n,
+                bytes[0], bytes[1], bytes[2], bytes[3], AmbxHh::LooksScrambled(bytes, n) ? 1 : 0,
+                err.empty() ? "-" : err.c_str());
             return;
         }
         submit_ptr = decoded.data();
         submit_n = decoded.size();
-        Log("EngineClient.hh_decode", err.empty() ? "ok" : err.c_str());
+        LOG("EngineClient.hh_decode", "%s", err.empty() ? "ok" : err.c_str());
     }
     const AmbxPlayer::SubmitResult r = g_session.Submit(submit_ptr, submit_n, t_send_conn);
-    char detail[192];
-    std::snprintf(detail,
-                  sizeof(detail),
-                  "markup ok=%d objs=%d exp=%s",
-                  r.ok ? 1 : 0,
-                  r.objects,
-                  r.experiences.empty() ? "-" : r.experiences.front().c_str());
-    Log("EngineClient.markup", detail);
+    LOG("EngineClient.markup", "markup ok=%d objs=%d exp=%s", r.ok ? 1 : 0, r.objects,
+        r.experiences.empty() ? "-" : r.experiences.front().c_str());
 }
 
 /** OneShot demos: load CONTENT/CHAPTER1.AMBX from the host EXE, XOR-decode, submit. */
@@ -1668,7 +826,7 @@ static void TryLoadViewerChapter1()
     HRSRC hrs = FindResourceA(host, "CHAPTER1.AMBX", "CONTENT");
     if(!hrs)
     {
-        Log("viewer.chapter1", "no CONTENT/CHAPTER1.AMBX resource");
+        LOG("viewer.chapter1", "no CONTENT/CHAPTER1.AMBX resource");
         g_viewer_chapter_loaded = false;
         return;
     }
@@ -1677,27 +835,20 @@ static void TryLoadViewerChapter1()
     const void* data = hg ? LockResource(hg) : nullptr;
     if(!data || sz < 16)
     {
-        Log("viewer.chapter1", "resource empty");
+        LOG("viewer.chapter1", "resource empty");
         g_viewer_chapter_loaded = false;
         return;
     }
     std::string decoded;
     if(!AmbxXor::DecodeToMarkup(data, (std::size_t)sz, decoded))
     {
-        Log("viewer.chapter1", "XOR decode failed");
+        LOG("viewer.chapter1", "XOR decode failed");
         g_viewer_chapter_loaded = false;
         return;
     }
     const AmbxPlayer::SubmitResult r = g_session.Submit(decoded.data(), decoded.size());
-    char d[160];
-    std::snprintf(d,
-                  sizeof(d),
-                  "n=%lu ok=%d objs=%d exp=%s",
-                  (unsigned long)sz,
-                  r.ok ? 1 : 0,
-                  r.objects,
-                  r.experiences.empty() ? "-" : r.experiences.front().c_str());
-    Log("viewer.chapter1", d);
+    LOG("viewer.chapter1", "n=%lu ok=%d objs=%d exp=%s", (unsigned long)sz, r.ok ? 1 : 0, r.objects,
+        r.experiences.empty() ? "-" : r.experiences.front().c_str());
     EnsureRenderThread();
 }
 
@@ -1772,317 +923,15 @@ static FlatIface* NewEngineConnection()
 }
 static FlatIface g_app_table{};
 static FlatIface g_core_table{};
-static FlatIface g_device_table{}; /* legacy shared face — prefer per-device FlatLight */
 /* App[1] / Engine[1] hold a pointer to a small sub-interface object (Philips
  * ctor 0x10026b70, 4 methods) — data, not a function. */
 static FlatIface g_app_sub_table{};
 static FlatIface g_engine_sub_table{};
 static bool g_tables_ready = false;
 
-/** Loc bitmask 0..511 (EVERYWHERE..C); height bitmask 0..15. */
-static bool LooksLikeLocHeight(std::uintptr_t loc, std::uintptr_t height)
-{
-    return loc <= 0x1FFu && height <= 0x1Fu;
-}
-
-static float FlatArgFloat(void* p)
-{
-    float f = 0.f;
-    std::memcpy(&f, &p, sizeof(float));
-    return f;
-}
-
-enum class FlatDevKind : std::uint8_t
-{
-    Light = 1,
-    Fan = 2,
-    Rumble = 3
-};
-
-/** Per-location light/fan/rumble — flat fn table at [0] (CamBXCOM style). */
-struct FlatDevice
-{
-    FlatFn fn[32];
-    FlatDevKind kind = FlatDevKind::Light;
-    std::uint32_t loc = 0;
-    std::uint32_t height = 0;
-    float r = 0.f, g = 0.f, b = 0.f;
-    float intensity = 0.f;
-    int enabled = 0; /* amBX_state::ENABLED */
-};
-
-static std::uint32_t __cdecl Flat_LightRelease(void* self, void*, void*, void*, void*, void*, void*)
-{
-    delete static_cast<FlatDevice*>(self);
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_LightSetCol(void* self, void* a1, void* a2, void* a3, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(!d || d->kind != FlatDevKind::Light)
-        return kStatusOk;
-    d->r = FlatArgFloat(a1);
-    d->g = FlatArgFloat(a2);
-    d->b = FlatArgFloat(a3);
-    /* Sticky exclusive menu blocks live overlay — drop it on first GameAmbience paint. */
-    if(HostIsRd3())
-        Rd3DropStickyMenu("setCol");
-    EnsureRenderThread();
-    g_session.LiveSetLightMask(d->loc, d->r, d->g, d->b, d->height);
-    char detail[96];
-    std::snprintf(detail,
-                  sizeof(detail),
-                  "loc=0x%X rgb=%.2f,%.2f,%.2f",
-                  d->loc,
-                  d->r,
-                  d->g,
-                  d->b);
-    Log("Light.setCol", detail);
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_LightGetCol(void* self, void* a1, void* a2, void* a3, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(!d || d->kind != FlatDevKind::Light)
-        return kStatusOk;
-    if(a1 && !IsBadWritePtr(a1, sizeof(float)))
-        *(float*)a1 = d->r;
-    if(a2 && !IsBadWritePtr(a2, sizeof(float)))
-        *(float*)a2 = d->g;
-    if(a3 && !IsBadWritePtr(a3, sizeof(float)))
-        *(float*)a3 = d->b;
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_DevGetLocation(void* self, void* a1, void*, void*, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(d && a1 && !IsBadWritePtr(a1, sizeof(std::uint32_t)))
-        *(std::uint32_t*)a1 = d->loc ? d->loc : 1u;
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_DevGetEnabled(void* self, void* a1, void*, void*, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(a1 && !IsBadWritePtr(a1, sizeof(std::uint32_t)))
-        *(std::uint32_t*)a1 = d ? (std::uint32_t)d->enabled : 0u;
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_DevSetEnabled(void* self, void* a1, void*, void*, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(d)
-        d->enabled = ((std::uintptr_t)a1) ? 0 : 1; /* bool → ENABLED/DISABLED */
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_FanSetIntensity(void* self, void* a1, void*, void*, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(!d || d->kind != FlatDevKind::Fan)
-        return kStatusOk;
-    d->intensity = FlatArgFloat(a1);
-    if(HostIsRd3())
-        Rd3DropStickyMenu("setFan");
-    EnsureRenderThread();
-    /* Fan loc → nearest compass name via mask paint on aux only; use N as stand-in name path. */
-    int cells[9];
-    int n = 0;
-    AmbxCube::LocationToCompassCells(d->loc, cells, &n);
-    static const char* kNames[9] = {"NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"};
-    for(int i = 0; i < n; ++i)
-        g_session.LiveSetFan(kNames[cells[i]], d->intensity);
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_RumbleSet(void* self, void* a1, void* a2, void* a3, void*, void*, void*)
-{
-    auto* d = static_cast<FlatDevice*>(self);
-    if(!d || d->kind != FlatDevKind::Rumble)
-        return kStatusOk;
-    const char* wave = nullptr;
-    if(a1 && !IsBadReadPtr(a1, 4))
-        wave = (const char*)a1;
-    const float speed = FlatArgFloat(a2);
-    const float intensity = FlatArgFloat(a3);
-    d->intensity = intensity;
-    if(HostIsRd3())
-        Rd3DropStickyMenu("setRumble");
-    EnsureRenderThread();
-    int cells[9];
-    int n = 0;
-    AmbxCube::LocationToCompassCells(d->loc, cells, &n);
-    static const char* kNames[9] = {"NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"};
-    for(int i = 0; i < n; ++i)
-        g_session.LiveSetRumble(kNames[cells[i]], wave, speed, intensity);
-    return kStatusOk;
-}
-
-static void InitFlatDeviceFns(FlatDevice* d)
-{
-    for(int i = 0; i < 32; ++i)
-        d->fn[i] = &Flat_DevGetEnabled;
-    d->fn[0] = &Flat_LightRelease;
-    if(d->kind == FlatDevKind::Light)
-    {
-        d->fn[1] = &Flat_LightSetCol;
-        d->fn[2] = &Flat_LightGetCol;
-        d->fn[5] = &Flat_DevGetLocation;
-        d->fn[6] = &Flat_DevSetEnabled;
-        d->fn[7] = &Flat_DevGetEnabled;
-    }
-    else if(d->kind == FlatDevKind::Fan)
-    {
-        d->fn[1] = &Flat_FanSetIntensity;
-        d->fn[3] = &Flat_DevGetLocation;
-        d->fn[4] = &Flat_DevGetEnabled;
-        d->fn[5] = &Flat_DevSetEnabled;
-    }
-    else
-    {
-        d->fn[1] = &Flat_RumbleSet;
-        d->fn[3] = &Flat_DevGetLocation;
-        d->fn[4] = &Flat_DevGetEnabled;
-        d->fn[5] = &Flat_DevSetEnabled;
-    }
-}
-
-static FlatDevice* AllocFlatDevice(FlatDevKind kind, std::uint32_t loc, std::uint32_t height)
-{
-    auto* d = new (std::nothrow) FlatDevice{};
-    if(!d)
-        return nullptr;
-    d->kind = kind;
-    d->loc = loc;
-    d->height = height;
-    d->enabled = 0;
-    InitFlatDeviceFns(d);
-    return d;
-}
-
-/**
- * Spoof createLight/Fan/Rumble so RD3/HH Options + GameAmbience see a virtual room.
- * Returns per-location devices with real setCol (not a shared stub table).
- */
-static FlatDevice* TryAllocDeviceFromArgs(void* a1, void* a2, void* a3, void* a4, FlatDevKind kind,
-                                          void** out_slot)
-{
-    *out_slot = nullptr;
-    const auto u1 = (std::uintptr_t)a1;
-    const auto u2 = (std::uintptr_t)a2;
-    const auto u3 = (std::uintptr_t)a3;
-    if(LooksLikeLocHeight(u1, u2) && a3 && !IsBadWritePtr(a3, sizeof(void*)))
-    {
-        *out_slot = a3;
-        return AllocFlatDevice(kind, (std::uint32_t)u1, (std::uint32_t)u2);
-    }
-    if(a1 && !IsBadWritePtr(a1, sizeof(void*)) && LooksLikeLocHeight(u2, u3))
-    {
-        *out_slot = a1;
-        return AllocFlatDevice(kind, (std::uint32_t)u2, (std::uint32_t)u3);
-    }
-    if(LooksLikeLocHeight(u1, u3) && a4 && !IsBadWritePtr(a4, sizeof(void*)))
-    {
-        *out_slot = a4;
-        return AllocFlatDevice(kind, (std::uint32_t)u1, (std::uint32_t)u3);
-    }
-    return nullptr;
-}
-
-template <int DevSlot>
-static std::uint32_t __cdecl Flat_CreateDeviceSlot(void* /*self*/,
-                                                   void* a1,
-                                                   void* a2,
-                                                   void* a3,
-                                                   void* a4,
-                                                   void*,
-                                                   void*)
-{
-    FlatDevKind kind = FlatDevKind::Light;
-    if(DevSlot == 2)
-        kind = FlatDevKind::Fan;
-    else if(DevSlot == 3)
-        kind = FlatDevKind::Rumble;
-    void* out_slot = nullptr;
-    FlatDevice* dev = TryAllocDeviceFromArgs(a1, a2, a3, a4, kind, &out_slot);
-    if(dev && out_slot)
-    {
-        *(void**)out_slot = dev;
-        char d[96];
-        std::snprintf(d,
-                      sizeof(d),
-                      "kind=%u loc=0x%X height=0x%X",
-                      (unsigned)kind,
-                      dev->loc,
-                      dev->height);
-        Log("rd3.spoof", d);
-        return kStatusOk;
-    }
-    return kStatusOk;
-}
-
-/** Device getEnabled / getLocation — ENABLED is 0 in amBX_state. */
-static std::uint32_t __cdecl Flat_DeviceQuery(void* self,
-                                              void* a1,
-                                              void* a2,
-                                              void* /*a3*/,
-                                              void* /*a4*/,
-                                              void*,
-                                              void*)
-{
-    /* Per-device objects use typed fns; this remains for the legacy shared table. */
-    if(self && self != &g_device_table)
-    {
-        auto* d = static_cast<FlatDevice*>(self);
-        if(a1 && !IsBadWritePtr(a1, sizeof(std::uint32_t)) && !a2)
-        {
-            *(std::uint32_t*)a1 = (std::uint32_t)d->enabled;
-            return kStatusOk;
-        }
-        if(a1 && !IsBadWritePtr(a1, sizeof(std::uint32_t)))
-            *(std::uint32_t*)a1 = d->loc ? d->loc : 1u;
-        return kStatusOk;
-    }
-    if(a1 && !IsBadWritePtr(a1, sizeof(std::uint32_t)) && !a2)
-    {
-        *(std::uint32_t*)a1 = 0; /* amBX_state::ENABLED */
-        return kStatusOk;
-    }
-    if(a1 && !IsBadWritePtr(a1, sizeof(std::uint32_t)))
-    {
-        auto* v = (std::uint32_t*)a1;
-        if(*v == 0 || *v > 0x1FFu)
-            *v = 1;
-    }
-    if(a2 && !IsBadWritePtr(a2, sizeof(std::uint32_t)))
-    {
-        auto* h = (std::uint32_t*)a2;
-        if(*h == 0 || *h > 0x1Fu)
-            *h = 1;
-    }
-    return kStatusOk;
-}
-
 template <int Slot>
 static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6)
 {
-    const char* tag = "flat";
-    if(IsEngineSelf(self))
-        tag = "Engine";
-    else if(self == &g_app_table)
-        tag = "App";
-    else if(self == &g_core_table)
-        tag = "Core";
-    else if(self == &g_device_table)
-        tag = "Device";
-    else if(self == &g_app_sub_table)
-        tag = "AppSub";
-    else if(self == &g_engine_sub_table)
-        tag = "EngineSub";
     /* OneShotMediaPlayer may pass script bytes + length (a2); CHAPTER1.AMBX has
      * embedded NULs so strnlen-based probing alone misses it. */
     auto hint_from = [](void* maybe) -> std::size_t {
@@ -2091,6 +940,18 @@ static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* 
             return (std::size_t)v;
         return 0;
     };
+#ifdef GW_DEV_LOG
+    const char* tag = "flat";
+    if(IsEngineSelf(self))
+        tag = "Engine";
+    else if(self == &g_app_table)
+        tag = "App";
+    else if(self == &g_core_table)
+        tag = "Core";
+    else if(self == &g_app_sub_table)
+        tag = "AppSub";
+    else if(self == &g_engine_sub_table)
+        tag = "EngineSub";
     auto peek = [](void* p, char* out, std::size_t out_n) {
         out[0] = 0;
         if(!p || IsBadReadPtr(p, 8) || out_n < 8)
@@ -2126,31 +987,21 @@ static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* 
     {
         static std::atomic<unsigned> s_calls[8];
         const int ti = IsEngineSelf(self) ? 1 : self == &g_app_table ? 2 : self == &g_core_table ? 3
-                       : self == &g_device_table ? 4 : self == &g_app_sub_table ? 5
+                       : self == &g_app_sub_table ? 5
                        : self == &g_engine_sub_table ? 6 : 0;
         const unsigned c = ++s_calls[ti];
         if(c <= 20)
-            Log("local.call", d);
+            LOG("local.call", "%s", d);
         else if(c % 2000 == 0)
         {
-            char rep[320];
-            std::snprintf(rep, sizeof(rep), "%s (x%u)", d, c);
-            Log("local.call", rep);
+            LOG("local.call", "%s (x%u)", d, c);
         }
     }
-    /* Device iface queries go through Flat_DeviceQuery / FlatDevice setCol. */
+#endif
     TrySubmitAmbxPath(a1);
     TrySubmitAmbxPath(a2);
     TrySubmitAmbxPath(a3);
     TrySubmitAmbxPath(a4);
-    TryPlayHhEventName(a1);
-    TryPlayHhEventName(a2);
-    TryPlayHhEventName(a3);
-    TryPlayHhEventName(a4);
-    TryPlayHhMovieName(a1);
-    TryPlayHhMovieName(a2);
-    TryPlayHhMovieName(a3);
-    TryPlayHhMovieName(a4);
     TryPlayRd3ScriptName(a1);
     TryPlayRd3ScriptName(a2);
     TryPlayRd3ScriptName(a3);
@@ -2165,19 +1016,16 @@ static std::uint32_t __cdecl Flat_NopSlot(void* self, void* a1, void* a2, void* 
 /* Engine [5] = movie seek, [6] = movie time (Philips ambxrt.dll IamBX_Movie::seek:
  * it reads [6], and calls [5] only when the video is more than 200 ms away).
  *   [5](self, ms_lo, ms_hi, timeout)   [6](self, int64_t* ms_out, timeout) */
-static std::uint32_t __cdecl Flat_EngineMovieSeek(void* self, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6)
+static std::uint32_t __cdecl Flat_EngineMovieSeek(void* self, void* a1, void* a2, void*, void*, void*, void*)
 {
-    (void)a3; (void)a4; (void)a5; (void)a6;
     const int conn = EngineConnOf(self);
     const std::int64_t ms = (std::int64_t)(((std::uint64_t)(std::uintptr_t)a2 << 32) | (std::uint32_t)(std::uintptr_t)a1);
-    const std::int64_t was = g_session.MovieTimeMs(conn);
+    [[maybe_unused]] const std::int64_t was = g_session.MovieTimeMs(conn);
     static std::atomic<unsigned> s_calls{0};
     const unsigned n = ++s_calls;
     if(n <= 10 || n % 500 == 0)
     {
-        char d[96];
-        std::snprintf(d, sizeof(d), "asked %lld ms, movie at %lld (call %u)", (long long)ms, (long long)was, n);
-        Log("movie.seek_call", d);
+        LOG("movie.seek_call", "asked %lld ms, movie at %lld (call %u)", (long long)ms, (long long)was, n);
     }
     if(g_session.SeekMovie(ms, 0, conn))
     {
@@ -2185,9 +1033,7 @@ static std::uint32_t __cdecl Flat_EngineMovieSeek(void* self, void* a1, void* a2
         const unsigned c = ++s_moves;
         if(c <= 20 || c % 200 == 0)
         {
-            char d[96];
-            std::snprintf(d, sizeof(d), "%lld ms (was %lld) x%u", (long long)ms, (long long)was, c);
-            Log("movie.seek", d);
+            LOG("movie.seek", "%lld ms (was %lld) x%u", (long long)ms, (long long)was, c);
         }
     }
     return kStatusOk;
@@ -2206,9 +1052,7 @@ static std::uint32_t __cdecl Flat_EngineMovieTime(void* self, void* a1, void* a2
     const unsigned c = ++s_calls;
     if(c <= 10 || c % 500 == 0)
     {
-        char d[96];
-        std::snprintf(d, sizeof(d), "answered %lld ms (call %u)", (long long)t, c);
-        Log("movie.time", d);
+        LOG("movie.time", "answered %lld ms (call %u)", (long long)t, c);
     }
     return kStatusOk;
 }
@@ -2219,16 +1063,14 @@ static std::uint32_t __cdecl Flat_EngineMovieTime(void* self, void* a1, void* a2
 static std::uint32_t __cdecl Flat_CoreVersionText(void*, void*, void*, void*, void*, void*, void*)
 {
     static const char kVersion[] = "1.1.0 (OpenRGB)";
-    Log("local.CoreVersion", kVersion);
+    LOG("local.CoreVersion", "%s", kVersion);
     return (std::uint32_t)(std::uintptr_t)kVersion;
 }
 
 static std::uint32_t __cdecl Flat_CoreErrorText(void*, void* code, void*, void*, void*, void*, void*)
 {
     static const char kText[] = "amBX error";
-    char d[48];
-    std::snprintf(d, sizeof(d), "code=%u", (unsigned)(std::uintptr_t)code);
-    Log("local.CoreErrorText", d);
+    LOG("local.CoreErrorText", "code=%u", (unsigned)(std::uintptr_t)code);
     return (std::uint32_t)(std::uintptr_t)kText;
 }
 
@@ -2237,14 +1079,14 @@ static std::uint32_t __cdecl Flat_CoreErrorText(void*, void* code, void*, void*,
 static std::uint32_t __cdecl Flat_EngineMovieHold(void* self, void*, void*, void*, void*, void*, void*)
 {
     g_session.HoldMovie(true, EngineConnOf(self));
-    Log("movie.hold", "-");
+    LOG("movie.hold", "-");
     return kStatusOk;
 }
 
 static std::uint32_t __cdecl Flat_EngineMovieRelease(void* self, void*, void*, void*, void*, void*, void*)
 {
     g_session.HoldMovie(false, EngineConnOf(self));
-    Log("movie.release", "-");
+    LOG("movie.release", "-");
     return kStatusOk;
 }
 
@@ -2253,21 +1095,15 @@ static std::uint32_t __cdecl Flat_EngineMovieRelease(void* self, void*, void*, v
 static std::uint32_t __cdecl Flat_EngineMovieFreeze(void* self, void*, void*, void*, void*, void*, void*)
 {
     g_session.FreezeMovie(true, EngineConnOf(self));
-    Log("movie.freeze", "-");
+    LOG("movie.freeze", "-");
     return kStatusOk;
 }
 
 static std::uint32_t __cdecl Flat_EngineMovieUnfreeze(void* self, void*, void*, void*, void*, void*, void*)
 {
     g_session.FreezeMovie(false, EngineConnOf(self));
-    Log("movie.unfreeze", "-");
+    LOG("movie.unfreeze", "-");
     return kStatusOk;
-}
-
-/* Keep un-slotted name for any leftover refs. */
-static std::uint32_t __cdecl Flat_Nop(void* self, void* a1, void* a2, void* a3, void* a4, void* a5, void* a6)
-{
-    return Flat_NopSlot<0>(self, a1, a2, a3, a4, a5, a6);
 }
 
 /* Philips ApplicationClient1::ConnectEngine(self, p1, p2, p3, out, timeout_ms).
@@ -2276,9 +1112,7 @@ static std::uint32_t __cdecl Flat_Nop(void* self, void* a1, void* a2, void* a3, 
 static std::uint32_t __cdecl Flat_ConnectEngine(void*, void* p1, void* p2, void* p3, void* out, void* timeout,
                                                 void*)
 {
-    char d[128];
-    std::snprintf(d, sizeof(d), "p1=%p p2=%p p3=%p out=%p timeout=%p", p1, p2, p3, out, timeout);
-    Log("local.ConnectEngine", d);
+    LOG("local.ConnectEngine", "p1=%p p2=%p p3=%p out=%p timeout=%p", p1, p2, p3, out, timeout);
     if(out && !IsBadWritePtr(out, sizeof(void*)))
         *(void**)out = NewEngineConnection();
     else if(p1 && (std::uintptr_t)p1 > 0xFFFFu && !IsBadWritePtr(p1, sizeof(void*)))
@@ -2295,73 +1129,13 @@ static std::uint32_t __cdecl Flat_ConnectEngine(void*, void* p1, void* p2, void*
     return kStatusOk;
 }
 
-/** HH diagnostic: copy the in-memory UAmBXManager native code region to
- *  %TEMP%\openrgb_ambx_hhcode_<pid>.bin so amBXIsAvailable can be read. Reads only;
- *  nothing in the game or on disk is changed. File stays local (never commit). */
-static void DumpHhAmbxCode()
-{
-    static std::atomic<bool> done{false};
-    if(!HostIsBiahh() || done.exchange(true))
-        return;
-    auto* base = (const std::uint8_t*)GetModuleHandleW(nullptr);
-    if(!base)
-        return;
-    /* Steam build: table entry {name*, fn} at VA 0x1a4b3b8 names amBXIsAvailable
-     * (fn 0x703860, image base 0x400000). Check it before trusting the range. */
-    const std::uintptr_t img = 0x400000;
-    const auto* entry = (const std::uint32_t*)(base + (0x1a4b3b8 - img));
-    if(IsBadReadPtr(entry, 8))
-    {
-        Log("hh.codedump", "table unreadable");
-        return;
-    }
-    const std::uint32_t fn_va = entry[1];
-    const std::uint32_t name_va = entry[0];
-    const auto* name = (const wchar_t*)(base + (name_va - img));
-    if(name_va < img || IsBadReadPtr(name, 64) || wcsncmp(name, L"intUAmBXManagerexecamBXIsAvailable", 34) != 0)
-    {
-        Log("hh.codedump", "table mismatch (different build)");
-        return;
-    }
-    const std::uintptr_t lo = 0x700000, hi = 0x730000;
-    const std::uint8_t* src = base + (lo - img);
-    if(IsBadReadPtr(src, hi - lo))
-    {
-        Log("hh.codedump", "range unreadable");
-        return;
-    }
-    char tmp[MAX_PATH]{};
-    GetTempPathA(MAX_PATH, tmp);
-    char path[MAX_PATH * 2];
-    std::snprintf(path, sizeof(path), "%sopenrgb_ambx_hhcode_%lu.bin", tmp, GetCurrentProcessId());
-    FILE* f = _fsopen(path, "wb", _SH_DENYNO);
-    if(!f)
-        return;
-    std::fwrite(src, 1, hi - lo, f);
-    std::fclose(f);
-    char d[MAX_PATH * 2 + 64];
-    std::snprintf(d, sizeof(d), "va=%#x..%#x isAvailable=%#x base=%p -> %s", (unsigned)lo, (unsigned)hi,
-                  (unsigned)fn_va, (const void*)base, path);
-    Log("hh.codedump", d);
-}
-
 static std::atomic<bool> g_torn_down{false};
 
 static std::uint32_t __cdecl Flat_RegisterApp(void* self, void* outBuf, void* appName, void* appVer, void* a4,
                                               void* a5, void* a6)
 {
-    char d[256];
-    std::snprintf(d,
-                  sizeof(d),
-                  "name=%s ver=%s self=%p out=%p a4=%p a5=%p a6=%p",
-                  appName ? (const char*)appName : "-",
-                  appVer ? (const char*)appVer : "-",
-                  self,
-                  outBuf,
-                  a4,
-                  a5,
-                  a6);
-    Log("local.RegisterApp", d);
+    LOG("local.RegisterApp", "name=%s ver=%s self=%p out=%p a4=%p a5=%p a6=%p", appName ? (const char*)appName : "-",
+        appVer ? (const char*)appVer : "-", self, outBuf, a4, a5, a6);
     /* A game that released amBX and registers again starts from black, not
      * from what was left in the scene. */
     if(g_torn_down.exchange(false))
@@ -2370,7 +1144,6 @@ static std::uint32_t __cdecl Flat_RegisterApp(void* self, void* outBuf, void* ap
         *(void**)outBuf = &g_app_table;
     EnsureRenderThread();
     TryHhBootstrap(appName ? (const char*)appName : nullptr);
-    DumpHhAmbxCode();
     TryRd3Bootstrap(appName ? (const char*)appName : nullptr);
     TryLoadViewerChapter1();
     if(AllowExtHooks())
@@ -2381,164 +1154,13 @@ static std::uint32_t __cdecl Flat_RegisterApp(void* self, void* outBuf, void* ap
     return kStatusOk;
 }
 
-/** IamBX Event/Movie object — createEvent/Movie(data,size,out) then Play(). */
-struct FlatScript
-{
-    FlatFn fn[32];
-    std::string data;
-    bool is_movie = false;
-};
-
-static std::uint32_t __cdecl Flat_ScriptRelease(void* self, void*, void*, void*, void*, void*, void*)
-{
-    delete static_cast<FlatScript*>(self);
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_ScriptPlay(void* self, void*, void*, void*, void*, void*, void*)
-{
-    auto* s = static_cast<FlatScript*>(self);
-    if(!s || s->data.empty())
-        return kStatusOk;
-    Log(s->is_movie ? "hh.movie_play" : "hh.event_play",
-        s->is_movie ? "Movie.Play" : "Event.Play");
-    if(g_hh_cinematic_sticky.load())
-    {
-        g_session.Clear();
-        g_hh_cinematic_sticky.store(false);
-        Log("hh.clear", "script_play");
-    }
-    EnsureRenderThread();
-    TrySubmitMarkup(s->data.data(), s->data.size());
-    return kStatusOk;
-}
-
-static std::uint32_t __cdecl Flat_ScriptStop(void* /*self*/, void*, void*, void*, void*, void*, void*)
-{
-    return kStatusOk;
-}
-
-static FlatScript* AllocFlatScript(bool movie, const void* data, int size)
-{
-    auto* s = new (std::nothrow) FlatScript{};
-    if(!s)
-        return nullptr;
-    s->is_movie = movie;
-    for(int i = 0; i < 32; ++i)
-        s->fn[i] = &Flat_ScriptStop;
-    /* Event: Play, Stop, Release — Movie: similar (+ seek unused). */
-    s->fn[0] = &Flat_ScriptPlay;
-    s->fn[1] = &Flat_ScriptStop;
-    s->fn[2] = &Flat_ScriptRelease;
-    if(movie)
-    {
-        /* Movie vtbl: release is often first in some SDKs; keep Play at [0] too via stop no-op.
-         * ambx_shim Movie: seek/suspend… — HH only needs Play-equivalent submit on create. */
-        s->fn[0] = &Flat_ScriptRelease;
-        s->fn[1] = &Flat_ScriptPlay; /* play / unsuspend path */
-        s->fn[2] = &Flat_ScriptStop;
-    }
-    if(data && size > 0 && !IsBadReadPtr(data, (std::size_t)size))
-        s->data.assign((const char*)data, (std::size_t)size);
-    return s;
-}
-
-/** createMovie(data,size,out) / createEvent(data,size,out) — IamBX byte scripts. */
-template <bool IsMovie>
-static std::uint32_t __cdecl Flat_CreateScript(void* /*self*/,
-                                               void* a1,
-                                               void* a2,
-                                               void* a3,
-                                               void* a4,
-                                               void*,
-                                               void*)
-{
-    const void* data = nullptr;
-    int size = 0;
-    void** out = nullptr;
-    auto as_size = [](void* p) -> int {
-        const auto v = (std::uintptr_t)p;
-        if(v >= 8 && v <= 512u * 1024u)
-            return (int)v;
-        return 0;
-    };
-    /* Common: (data, size, out**) */
-    if(a1 && as_size(a2) > 0 && a3 && !IsBadWritePtr(a3, sizeof(void*)))
-    {
-        data = a1;
-        size = as_size(a2);
-        out = (void**)a3;
-    }
-    else if(a2 && as_size(a3) > 0 && a1 && !IsBadWritePtr(a1, sizeof(void*)))
-    {
-        out = (void**)a1;
-        data = a2;
-        size = as_size(a3);
-    }
-    else if(a1 && as_size(a2) > 0 && a4 && !IsBadWritePtr(a4, sizeof(void*)))
-    {
-        data = a1;
-        size = as_size(a2);
-        out = (void**)a4;
-    }
-    char d[96];
-    std::snprintf(d,
-                  sizeof(d),
-                  "%s size=%d data=%p out=%p",
-                  IsMovie ? "movie" : "event",
-                  size,
-                  data,
-                  (void*)out);
-    Log(IsMovie ? "hh.createMovie" : "hh.createEvent", d);
-
-    /* Also sniff name-style args (legacy). */
-    TryPlayHhEventName(a1);
-    TryPlayHhEventName(a2);
-    TryPlayHhMovieName(a1);
-    TryPlayHhMovieName(a2);
-
-    if(!out)
-        return kStatusOk;
-    FlatScript* script = AllocFlatScript(IsMovie, data, size);
-    *out = script;
-    if(!script)
-        return kStatusOk;
-    /* createEvent: HH often Play()s immediately after; also submit now so we
-     * light even if Play vtbl index differs. Movies stay suspended until Play. */
-    if(!IsMovie && !script->data.empty())
-    {
-        if(g_hh_cinematic_sticky.load())
-        {
-            g_session.Clear();
-            g_hh_cinematic_sticky.store(false);
-            Log("hh.clear", "createEvent");
-        }
-        EnsureRenderThread();
-        TrySubmitMarkup(script->data.data(), script->data.size());
-        Log("hh.event_play", "createEvent auto");
-    }
-    else if(IsMovie && !script->data.empty())
-    {
-        /* Side-channel parity with CreateFile movie path. */
-        if(g_hh_cinematic_sticky.load())
-        {
-            g_session.Clear();
-            g_hh_cinematic_sticky.store(false);
-        }
-        EnsureRenderThread();
-        TrySubmitMarkup(script->data.data(), script->data.size());
-        g_hh_cinematic_sticky.store(true);
-        Log("hh.movie_play", "createMovie auto");
-    }
-    return kStatusOk;
-}
-
 /**
  * EngineClient1 slot 2 — Send(self, data, len, p3, p4, p5, timeout_ms).
  * Every amBX effect a CamBXCOM client makes (lights, fans, rumble, events,
  * movies, retracts) arrives here as markup: ambxrt builds IamBX on top of this
  * one call. Philips returns OK at once for len 0 and 2002 for NULL data.
  */
+#ifdef GW_DEV_LOG
 static std::atomic<unsigned> g_engine_sends{0};
 
 /** Every Send, in order, to %TEMP%\openrgb_ambx_sends_<exe>_<pid>.txt: full body the
@@ -2578,7 +1200,7 @@ static void DumpEngineSend(unsigned count, const void* data, std::size_t n, void
         /* Shared so the dump can be read while the game runs. */
         f = _fsopen(path, "wb", _SH_DENYNO);
         if(f)
-            Log("engine.dump", path);
+            LOG("engine.dump", "%s", path);
     }
     if(!f)
         return;
@@ -2613,6 +1235,7 @@ static void DumpEngineSend(unsigned count, const void* data, std::size_t n, void
     std::fflush(f);
     written += n;
 }
+#endif
 
 static std::uint32_t __cdecl Flat_EngineSend(void* self, void* data, void* len, void* p3, void* p4, void* p5,
                                              void* timeout)
@@ -2620,12 +1243,11 @@ static std::uint32_t __cdecl Flat_EngineSend(void* self, void* data, void* len, 
     const std::size_t n = (std::size_t)(std::uintptr_t)len;
     if(n == 0 || !data)
     {
-        char d[128];
-        std::snprintf(d, sizeof(d), "data=%p len=%u p3=%p p4=%p p5=%p t=%u", data, (unsigned)n, p3, p4, p5,
-                      (unsigned)(std::uintptr_t)timeout);
-        Log("engine.send_empty", d);
+        LOG("engine.send_empty", "data=%p len=%u p3=%p p4=%p p5=%p t=%u", data, (unsigned)n, p3, p4, p5,
+            (unsigned)(std::uintptr_t)timeout);
         return n == 0 ? kStatusOk : 0x7D2;
     }
+#ifdef GW_DEV_LOG
     const unsigned count = ++g_engine_sends;
     /* Full detail for the first sends, then a sample — HH may stream colour. */
     {
@@ -2638,32 +1260,24 @@ static std::uint32_t __cdecl Flat_EngineSend(void* self, void* data, void* len, 
                 head[k] = (c[k] >= 0x20 && c[k] < 0x7f) ? (char)c[k] : '.';
             head[k] = 0;
         }
-        char d[192];
-        std::snprintf(d,
-                      sizeof(d),
-                      "#%u len=%u p3=%p p4=%p p5=%p t=%u head=%s",
-                      count,
-                      (unsigned)n,
-                      p3,
-                      p4,
-                      p5,
-                      (unsigned)(std::uintptr_t)timeout,
-                      head);
-        Log("engine.send", d);
+        LOG("engine.send", "#%u len=%u p3=%p p4=%p p5=%p t=%u head=%s", count, (unsigned)n, p3, p4, p5,
+            (unsigned)(std::uintptr_t)timeout, head);
     }
+#endif
     if(n > 4u * 1024u * 1024u || IsBadReadPtr(data, n))
         return 0x7D2;
     /* No hh.clear here: HH sends retracts while Bink cinematics play, and a
      * clear on every send killed the cutscene lighting. */
-    g_engine_live.store(true);
+#ifdef GW_DEV_LOG
     DumpEngineSend(count, data, n, p3, timeout);
+#endif
     EnsureRenderThread();
     /* Flag 1 = a movie load (Philips ambxrt IamBX_Movie: seek 0, then Send with 1).
      * It runs on the movie clock, which the game moves with [5] seek / [10][11] freeze. */
     if((std::uintptr_t)p5 == 1 && AmbxPlayer::LooksLikeMarkup(data, n))
     {
         g_session.PlayMovie((const char*)data, n, true, EngineConnOf(self));
-        Log("movie.load", "flag 1: script runs on the movie clock");
+        LOG("movie.load", "flag 1: script runs on the movie clock");
         return kStatusOk;
     }
     t_send_conn = EngineConnOf(self);
@@ -2678,16 +1292,14 @@ static std::uint32_t __cdecl Flat_EngineRelease(void* self, void*, void*, void*,
 {
     const int conn = EngineConnOf(self);
     g_session.ReleaseMovieConn(conn);
-    char d[32];
-    std::snprintf(d, sizeof(d), "conn %d", conn);
-    Log("engine.release", d);
+    LOG("engine.release", "conn %d", conn);
     return kStatusOk;
 }
 
 /** EngineClient1 slot 12 (self) — Philips returns 2006 for a live engine. */
 static std::uint32_t __cdecl Flat_EngineSlot12(void*, void*, void*, void*, void*, void*, void*)
 {
-    Log("local.call", "Engine slot[12]");
+    LOG("local.call", "Engine slot[12]");
     return 0x7D6;
 }
 
@@ -2717,8 +1329,6 @@ static void EnsureFlatTables()
         g_core_table.fn[i] = nop;
         g_app_sub_table.fn[i] = nop;
         g_engine_sub_table.fn[i] = nop;
-        /* Light/Fan/Rumble: release + getEnabled/getLocation-style queries */
-        g_device_table.fn[i] = &Flat_DeviceQuery;
     }
     g_engine_table.fn[0] = &Flat_EngineRelease;
     g_engine_table.fn[1] = reinterpret_cast<FlatFn>(&g_engine_sub_table);
@@ -2730,7 +1340,6 @@ static void EnsureFlatTables()
     g_engine_table.fn[10] = &Flat_EngineMovieFreeze;
     g_engine_table.fn[11] = &Flat_EngineMovieUnfreeze;
     g_engine_table.fn[12] = &Flat_EngineSlot12;
-    g_device_table.fn[0] = &Flat_NopSlot<0>; /* release */
     /* ApplicationClient1: [0] Release, [1] DATA sub-interface, [2] ConnectEngine */
     g_app_table.fn[1] = reinterpret_cast<FlatFn>(&g_app_sub_table);
     g_app_table.fn[2] = &Flat_ConnectEngine;
@@ -2749,7 +1358,7 @@ static void* MakeCore()
 
 static void LocalTeardown()
 {
-    Log("local.Teardown", "");
+    LOG("local.Teardown", "");
     g_torn_down = true;
     StopAmoebaGoalMouseHook();
     StopExtHookPoller();
@@ -2860,15 +1469,13 @@ static void SetAmoebaGoal(const char* loc7, const char* via)
     }
     g_goal_user = true;
     PersistAmoebaGoal(loc7);
-    char d[64];
-    std::snprintf(d, sizeof(d), "%s via %s", loc7, via ? via : "-");
-    Log("amoeba.goal", d);
+    LOG("amoeba.goal", "%s via %s", loc7, via ? via : "-");
 }
 
 static void PollAmoebaGoalFileEnv()
 {
     char env[32]{};
-    if(GetEnvironmentVariableA("OPENRGB_AMBX_GOAL", env, sizeof(env)) > 0)
+    if(GW_DEV_ENV("OPENRGB_AMBX_GOAL", env, sizeof(env)) > 0)
     {
         for(char* p = env; *p; ++p)
             *p = (char)std::tolower((unsigned char)*p);
@@ -2938,7 +1545,7 @@ static void ApplyAmoebaGoalOverride(char* markup)
             if(!GoalLocEq(loc, want))
             {
                 std::memcpy(loc, want, 7);
-                Log("amoeba.goal", "rewrote baked location");
+                LOG("amoeba.goal", "rewrote baked location");
             }
         }
         return;
@@ -3021,11 +1628,11 @@ static void EnsureAmoebaGoalMouseHook()
         g_mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, AmoebaGoalMouseProc, g_module, 0);
         if(!g_mouse_hook)
         {
-            Log("amoeba.goal", "mouse hook failed");
+            LOG("amoeba.goal", "mouse hook failed");
             g_mouse_tid = 0;
             return;
         }
-        Log("amoeba.goal", "mouse hook on");
+        LOG("amoeba.goal", "mouse hook on");
         MSG msg;
         while(!g_mouse_stop.load())
         {
@@ -3077,7 +1684,7 @@ static int __cdecl Hook_Ext_FunctionTwo(char* markup)
         /* N/S/E/W options = goal-colour wall. Disable with OPENRGB_AMBX_GOAL_HOOK=0
          * if LL hook hangs Zinc teardown on a given box. */
         char goal_hook[8]{};
-        const DWORD gh = GetEnvironmentVariableA("OPENRGB_AMBX_GOAL_HOOK", goal_hook, sizeof(goal_hook));
+        const DWORD gh = GW_DEV_ENV("OPENRGB_AMBX_GOAL_HOOK", goal_hook, sizeof(goal_hook));
         /* amOEBA only: Defender shares this Zinc FunctionTwo path. */
         if(HostIsAmoeba())
         {
@@ -3086,9 +1693,7 @@ static int __cdecl Hook_Ext_FunctionTwo(char* markup)
             ApplyAmoebaGoalOverride(markup);
         }
         const std::size_t n = strnlen(markup, 512u * 1024u);
-        char d[96];
-        std::snprintf(d, sizeof(d), "n=%u head=%.40s", (unsigned)n, markup);
-        Log("ext.FunctionTwo", d);
+        LOG("ext.FunctionTwo", "n=%u head=%.40s", (unsigned)n, markup);
         TrySubmitMarkup(markup, n);
         EnsureRenderThread();
     }
@@ -3101,21 +1706,19 @@ static int __cdecl Hook_Ext_FunctionTwo(char* markup)
 
 static int __cdecl Hook_Ext_FunctionOne()
 {
-    Log("ext.FunctionOne", "enter");
+    LOG("ext.FunctionOne", "enter");
     int rc = g_ext_one_tramp ? g_ext_one_tramp() : 0;
     /* ZrtamBXLink FunctionOne returns 1 when the ready-flag is already set
      * (extension auto-init often runs once before Flash Setup). Defender's
      * ActionScript only enters readyToamBX when Setup == 0. */
     if(rc != 0)
     {
-        char d[64];
-        std::snprintf(d, sizeof(d), "leave rc=%d -> 0 (Flash Setup)", rc);
-        Log("ext.FunctionOne", d);
+        LOG("ext.FunctionOne", "leave rc=%d -> 0 (Flash Setup)", rc);
         rc = 0;
     }
     else
     {
-        Log("ext.FunctionOne", "leave rc=0");
+        LOG("ext.FunctionOne", "leave rc=0");
     }
     return rc;
 }
@@ -3185,42 +1788,28 @@ static int CallExtNineStock(char* loc, char* wave, float speed, float intensity)
 
 static int __cdecl Hook_Ext_FunctionSix(char* loc, float r, float g, float b)
 {
-    char d[96];
-    std::snprintf(d, sizeof(d), "%s r=%.2f g=%.2f b=%.2f", loc ? loc : "-", r, g, b);
-    Log("ext.SetLight", d);
+    LOG("ext.SetLight", "%s r=%.2f g=%.2f b=%.2f", loc ? loc : "-", r, g, b);
     LiveSetLight(loc, r, g, b);
     return CallExtSixStock(loc, r, g, b);
 }
 
 static int __cdecl Hook_Ext_FunctionSeven(char* loc, float intensity)
 {
-    char d[64];
-    std::snprintf(d, sizeof(d), "%s i=%.2f", loc ? loc : "-", intensity);
-    Log("ext.SetFan", d);
+    LOG("ext.SetFan", "%s i=%.2f", loc ? loc : "-", intensity);
     LiveSetFan(loc, intensity);
     return CallExtSevenStock(loc, intensity);
 }
 
 static int __cdecl Hook_Ext_FunctionEight(char* loc, float seconds)
 {
-    char d[64];
-    std::snprintf(d, sizeof(d), "%s t=%.2f", loc ? loc : "-", seconds);
-    Log("ext.SetFade", d);
+    LOG("ext.SetFade", "%s t=%.2f", loc ? loc : "-", seconds);
     LiveSetFade(loc, seconds);
     return CallExtEightStock(loc, seconds);
 }
 
 static int __cdecl Hook_Ext_FunctionNine(char* loc, char* wave, float speed, float intensity)
 {
-    char d[96];
-    std::snprintf(d,
-                  sizeof(d),
-                  "%s wave=%s sp=%.2f i=%.2f",
-                  loc ? loc : "-",
-                  wave ? wave : "-",
-                  speed,
-                  intensity);
-    Log("ext.SetRumble", d);
+    LOG("ext.SetRumble", "%s wave=%s sp=%.2f i=%.2f", loc ? loc : "-", wave ? wave : "-", speed, intensity);
     LiveSetRumble(loc, wave, speed, intensity);
     return CallExtNineStock(loc, wave, speed, intensity);
 }
@@ -3250,9 +1839,7 @@ static bool InstallJmpHook(void* target, void* detour, void* trampoline, unsigne
     const bool ok_seh8 = (steal == 8 && src[0] == 0x6A && src[1] == 0xFF && src[2] == 0xFF && src[3] == 0x35);
     if(!ok_cmp7 && !ok_sub6 && !ok_push6 && !ok_sub_esp6 && !ok_mov_ret6 && !ok_frame5 && !ok_seh8)
     {
-        char d[64];
-        std::snprintf(d, sizeof(d), "bad prologue %02X %02X %02X steal=%u", src[0], src[1], src[2], steal);
-        Log("ext.hook", d);
+        LOG("ext.hook", "bad prologue %02X %02X %02X steal=%u", src[0], src[1], src[2], steal);
         return false;
     }
 
@@ -3278,9 +1865,6 @@ static bool InstallJmpHook(void* target, void* detour, void* trampoline, unsigne
 static void* FindExport(HMODULE mod, const char* plain, const char* mangled)
 {
     if(!mod)
-        return nullptr;
-    /* Skip our beside-exe shim. */
-    if(GetProcAddress(mod, "AmbxLink_GetVersion"))
         return nullptr;
     if(plain)
     {
@@ -3309,10 +1893,6 @@ static bool TryHookLiveApis(HMODULE mod, const wchar_t* mod_name)
         unsigned steal;
         const char* tag;
     };
-    void* six = nullptr;
-    void* seven = nullptr;
-    void* eight = nullptr;
-    void* nine = nullptr;
     Item items[] = {
         {"SetLight",
          "?FunctionSix@@YAHPADMMM@Z",
@@ -3356,23 +1936,9 @@ static bool TryHookLiveApis(HMODULE mod, const wchar_t* mod_name)
         if(!InstallJmpHook(p, it.detour, it.tramp_bytes, it.steal))
             continue;
         *it.tramp_fn = it.tramp_bytes;
-        char d[160];
-        std::snprintf(d, sizeof(d), "%s ok module=%ls addr=%p", it.tag, mod_name, p);
-        Log("ext.hook", d);
+        LOG("ext.hook", "%s ok module=%ls addr=%p", it.tag, mod_name, p);
         ++ok;
-        if(it.detour == (void*)&Hook_Ext_FunctionSix)
-            six = p;
-        else if(it.detour == (void*)&Hook_Ext_FunctionSeven)
-            seven = p;
-        else if(it.detour == (void*)&Hook_Ext_FunctionEight)
-            eight = p;
-        else
-            nine = p;
     }
-    (void)six;
-    (void)seven;
-    (void)eight;
-    (void)nine;
     if(ok > 0)
         g_ext_live_hooked = true;
     return g_ext_live_hooked.load();
@@ -3429,10 +1995,7 @@ static bool TryHookFspextFunctionFour(HMODULE mod, const wchar_t* mod_name)
         steal = 5;
     if(steal == 0)
     {
-        char d[80];
-        std::snprintf(d, sizeof(d), "FunctionFour prologue %02X %02X %02X %02X %02X", src[0], src[1],
-                      src[2], src[3], src[4]);
-        Log("ext.hook", d);
+        LOG("ext.hook", "FunctionFour prologue %02X %02X %02X %02X %02X", src[0], src[1], src[2], src[3], src[4]);
         return false;
     }
     if(!InstallJmpHook(p, (void*)&Hook_Ext_FunctionFour, g_ext_four_tramp_bytes, steal))
@@ -3443,10 +2006,7 @@ static bool TryHookFspextFunctionFour(HMODULE mod, const wchar_t* mod_name)
         g_ext_four_mod_str = kExtFourSafe;
     g_ext_four_tramp = (FnExtFour)(void*)g_ext_four_tramp_bytes;
     g_ext_four_hooked = true;
-    char d[160];
-    std::snprintf(d, sizeof(d), "FunctionFour ok module=%ls addr=%p safe=%p", mod_name, p,
-                  (const void*)g_ext_four_mod_str);
-    Log("ext.hook", d);
+    LOG("ext.hook", "FunctionFour ok module=%ls addr=%p safe=%p", mod_name, p, (const void*)g_ext_four_mod_str);
     return true;
 }
 
@@ -3478,11 +2038,9 @@ static bool TryHookFspextFunctionTwo()
                 {
                     g_ext_two_tramp = (FnExtTwo)(void*)g_ext_two_tramp_bytes;
                     g_ext_two_hooked = true;
-                    char d[160];
-                    std::snprintf(d, sizeof(d), "FunctionTwo ok module=%ls addr=%p", me.szModule, p);
-                    Log("ext.hook", d);
-                    if(!g_probe_done.exchange(true))
-                        SelfTestDefenderMarkup();
+                    LOG("ext.hook", "FunctionTwo ok module=%ls addr=%p", me.szModule, p);
+                    if(!g_ready_done.exchange(true))
+                        ForceZrtReadyFlag();
                 }
             }
             if(need_one && !g_ext_one_hooked.load())
@@ -3498,9 +2056,7 @@ static bool TryHookFspextFunctionTwo()
                     {
                         g_ext_one_tramp = (FnExtOne)(void*)g_ext_one_tramp_bytes;
                         g_ext_one_hooked = true;
-                        char d[160];
-                        std::snprintf(d, sizeof(d), "FunctionOne ok module=%ls addr=%p", me.szModule, p);
-                        Log("ext.hook", d);
+                        LOG("ext.hook", "FunctionOne ok module=%ls addr=%p", me.szModule, p);
                     }
                 }
             }
@@ -3513,7 +2069,7 @@ static bool TryHookFspextFunctionTwo()
     }
     CloseHandle(snap);
     if(!g_ext_two_hooked.load())
-        Log("ext.hook", "no FunctionTwo module yet");
+        LOG("ext.hook", "no FunctionTwo module yet");
     return g_ext_two_hooked.load();
 }
 
@@ -3533,61 +2089,32 @@ static void ForceZrtReadyFlag()
     if(!addr || IsBadWritePtr((void*)(std::uintptr_t)addr, 1))
         return;
     *(volatile unsigned char*)(std::uintptr_t)addr = 1;
-    char d[48];
-    std::snprintf(d, sizeof(d), "ready-flag set @%08X", addr);
-    Log("ext.hook", d);
-}
-
-static void SelfTestDefenderMarkup()
-{
-    ForceZrtReadyFlag();
-    char probe_env[8]{};
-    if(GetEnvironmentVariableA("OPENRGB_AMBX_PROBE", probe_env, sizeof(probe_env)) == 0
-       || (probe_env[0] != '1' && probe_env[0] != 'y' && probe_env[0] != 'Y'))
-        return;
-    static const char kProbe[] =
-        "<amBX><version>1.0.0</version><media><name>OpenRGB_Probe</name><fragment>"
-        "<name>f</name><asset><name>a</name><state>a</state><type>amBX_rgb_light</type>"
-        "<value>255 40 0</value><shareable>yes</shareable></asset></fragment></media>"
-        "<experience><name>OpenRGB_Probe</name><fragment><object><name>o</name>"
-        "<start_time>+00:00:00.00</start_time><end_time>+00:00:02.00</end_time>"
-        "<importance>medium</importance><state>a</state><location>everywhere</location>"
-        "</object></fragment><level>normal</level><exclusive>no</exclusive></experience></amBX>";
-    Log("ext.probe", "submit Defender probe markup");
-    TrySubmitMarkup(kProbe, sizeof(kProbe) - 1);
-    EnsureRenderThread();
-    if(g_ext_two_tramp)
-    {
-        const int rc = g_ext_two_tramp((char*)kProbe);
-        char d[32];
-        std::snprintf(d, sizeof(d), "FunctionTwo rc=%d", rc);
-        Log("ext.probe", d);
-    }
+    LOG("ext.hook", "ready-flag set @%08X", addr);
 }
 
 static void ExtHookPollMain()
 {
-    Log("ext.poll", "start");
+    LOG("ext.poll", "start");
     for(int i = 0; i < 120 && !g_ext_hook_poll_stop.load(); ++i)
     {
         TryHookFspextFunctionTwo();
-        if(g_ext_two_hooked.load() && !g_probe_done.load())
+        if(g_ext_two_hooked.load() && !g_ready_done.load())
         {
-            SelfTestDefenderMarkup();
-            g_probe_done = true;
+            ForceZrtReadyFlag();
+            g_ready_done = true;
         }
-        if(g_ext_two_hooked.load() && g_probe_done.load())
+        if(g_ext_two_hooked.load() && g_ready_done.load())
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
-    Log("ext.poll", g_probe_done.load() ? "done probed" : "done no-probe");
+    LOG("ext.poll", "%s", g_ready_done.load() ? "done" : "gave up");
 }
 
 static void EnsureExtHookPoller()
 {
     if(g_ext_hook_poll.joinable())
         return;
-    Log("ext.poll", "spawn");
+    LOG("ext.poll", "spawn");
     g_ext_hook_poll_stop = false;
     try
     {
@@ -3595,7 +2122,7 @@ static void EnsureExtHookPoller()
     }
     catch(...)
     {
-        Log("ext.poll", "thread spawn failed");
+        LOG("ext.poll", "thread spawn failed");
     }
 }
 
@@ -3700,14 +2227,7 @@ struct EntryOut
 static HRESULT STDMETHODCALLTYPE Com_EntryPoint(CamBXCOM* self, ULONG uVersion, ULONG* puActual,
                                                 void* pvIn, void* pvOut)
 {
-    char d[128];
-    std::snprintf(d,
-                  sizeof(d),
-                  "ver=0x%08lX in=%p out=%p mode=local",
-                  (unsigned long)uVersion,
-                  pvIn,
-                  pvOut);
-    Log("amBX_EntryPoint", d);
+    LOG("amBX_EntryPoint", "ver=0x%08lX in=%p out=%p mode=local", (unsigned long)uVersion, pvIn, pvOut);
 
     if(puActual)
         *puActual = kActualVersion;
@@ -3822,30 +2342,7 @@ static HRESULT STDMETHODCALLTYPE Fac_LockServer(Factory*, BOOL lock)
 
 static FactoryVtbl g_fac_vtbl = {Fac_QI, Fac_AddRef, Fac_Release, Fac_CreateInstance, Fac_LockServer};
 
-static HRESULT RegisterClsid(bool uninstall)
-{
-    const wchar_t* sub = L"Software\\Classes\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}\\InprocServer32";
-    if(uninstall)
-    {
-        /* Prefer WOW6432Node path on 64-bit OS when writing from 32-bit DLL — redirected. */
-        RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"Software\\Classes\\CLSID\\{8C779023-BD0E-43A0-A876-C4A54E0A7D5C}");
-        return S_OK;
-    }
-    wchar_t path[MAX_PATH]{};
-    if(!GetModuleFileNameW(g_module, path, MAX_PATH))
-        return E_FAIL;
-    HKEY key = nullptr;
-    LONG err = RegCreateKeyExW(HKEY_LOCAL_MACHINE, sub, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr);
-    if(err != ERROR_SUCCESS)
-        return HRESULT_FROM_WIN32(err);
-    RegSetValueExW(key, nullptr, 0, REG_SZ, (const BYTE*)path, (DWORD)((wcslen(path) + 1) * sizeof(wchar_t)));
-    const wchar_t* model = L"Apartment";
-    RegSetValueExW(key, L"ThreadingModel", 0, REG_SZ, (const BYTE*)model,
-                   (DWORD)((wcslen(model) + 1) * sizeof(wchar_t)));
-    RegCloseKey(key);
-    return S_OK;
-}
-
+#ifdef GW_DEV_LOG
 /* Crash catcher: one minidump to %TEMP% when a fault lands in this DLL or the
  * CRT it uses (games like RD3 refuse to run under a debugger). Behaviour is
  * unchanged — the exception carries on to the game's own handlers. */
@@ -3908,6 +2405,7 @@ static void InstallCrashDump()
             AddVectoredExceptionHandler(1, &CrashDumpVeh);
     });
 }
+#endif
 
 } // namespace
 
@@ -3917,9 +2415,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
     {
         g_module = mod;
         DisableThreadLibraryCalls(mod);
-#ifdef AMBX_PROXY_DLL
         AmbxProxyAttach(mod);
-#endif
     }
     else if(reason == DLL_PROCESS_DETACH)
     {
@@ -3927,23 +2423,18 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
         StopExtHookPoller();
         StopRenderThread();
         GwUdp::PushEndSession("ambx_com");
-        GwCapture::EndSession();
+        GW_CAPTURE(EndSession());
     }
     return TRUE;
-}
-
-extern "C" HRESULT STDAPICALLTYPE DllCanUnloadNow()
-{
-    return g_locks.load() == 0 ? S_OK : S_FALSE;
 }
 
 extern "C" HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv)
 {
     if(clsid != CLSID_CamBXCOM)
         return CLASS_E_CLASSNOTAVAILABLE;
-    /* Earliest safe point (not DllMain) to start the HH trace hooks. */
-    InstallCrashDump();
-    TryHookHostTrace();
+#ifdef GW_DEV_LOG
+    InstallCrashDump(); /* earliest safe point (not DllMain) */
+#endif
     auto* f = new (std::nothrow) Factory{};
     if(!f)
         return E_OUTOFMEMORY;
@@ -3952,14 +2443,4 @@ extern "C" HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID clsid, REFIID riid,
     HRESULT hr = Fac_QI(f, riid, ppv);
     Fac_Release(f);
     return hr;
-}
-
-extern "C" HRESULT STDAPICALLTYPE DllRegisterServer()
-{
-    return RegisterClsid(false);
-}
-
-extern "C" HRESULT STDAPICALLTYPE DllUnregisterServer()
-{
-    return RegisterClsid(true);
 }

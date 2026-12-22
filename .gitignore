@@ -93,6 +93,7 @@ tools/**/build/
 tools/**/build32/
 integrations/**/build32/
 integrations/**/out/
+integrations/**/out-dev/
 integrations/game_wrappers/**/*.auto.fx
 integrations/game_wrappers/**/events.log
 tools/**/_stage_*/

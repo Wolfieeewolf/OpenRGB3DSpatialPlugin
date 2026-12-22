@@ -52,6 +52,7 @@
 namespace
 {
 
+#ifdef GW_DEV_LOG
 /* Log: amBX\meta_ambx.log in the mod folder (the game has no console). */
 FILE* g_out = nullptr;
 void Say(const char* fmt, ...)
@@ -64,6 +65,9 @@ void Say(const char* fmt, ...)
     va_end(ap);
     std::fflush(g_out);
 }
+#else
+#define Say(...) ((void)0)
+#endif
 
 struct Rgb
 {
@@ -1204,17 +1208,21 @@ void FireRolling(const std::string& ev, float v)
     Fire(ev, v, true);
 }
 
+#ifdef GW_DEV_LOG
 FILE* g_log = nullptr;
+#endif
 
 void OnLine(const std::string& line)
 {
     if(line.empty() || (line.size() < 3 && line[0] != 'T'))
         return;
+#ifdef GW_DEV_LOG
     if(g_log)
     {
         std::fprintf(g_log, "%.3f %s\n", Now(), line.c_str());
         std::fflush(g_log);
     }
+#endif
     std::lock_guard<std::mutex> lock(g_mx);
     if(line[0] == 'T') /* a press anywhere */
     {
@@ -1779,9 +1787,11 @@ DWORD WINAPI ShimMain(LPVOID)
     const std::string mod = ModDir();
     const std::string game = ExeDir();
     int port = 37771;
+#ifdef GW_DEV_LOG
     g_out = std::fopen((mod + "\\meta_ambx.log").c_str(), "w");
     if(GetFileAttributesA((mod + "\\events.on").c_str()) != INVALID_FILE_ATTRIBUTES)
         g_log = std::fopen((mod + "\\events.log").c_str(), "w"); /* every event, for writing fx */
+#endif
 
     LoadPalettes(game + "\\_assets\\xml\\palettes.xml");
     g_fx_path = mod + "\\metamorphabet.fx";

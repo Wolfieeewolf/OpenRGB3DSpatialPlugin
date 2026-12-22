@@ -117,7 +117,7 @@ void EmitLocked()
     g_emit_valid = true;
     g_last_emit_ms = now;
 
-    GwCapture::LogGrid("Keyboard", 0, g_kb, kBitmapH, kBitmapW);
+    GW_CAPTURE(LogGrid("Keyboard", 0, g_kb, kBitmapH, kBitmapW));
     GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, g_kb, kBitmapH, kBitmapW, Source());
     static const struct { const char* name; GwUdp::DeviceId id; } kPeriOut[kPeriCount] = {
         {"Mouse", GwUdp::DeviceId::Mouse},
@@ -127,7 +127,7 @@ void EmitLocked()
     };
     for(int p = 0; p < kPeriCount; ++p)
     {
-        GwCapture::LogGrid(kPeriOut[p].name, 0, g_peri.zone[p], 1, g_peri.used[p]);
+        GW_CAPTURE(LogGrid(kPeriOut[p].name, 0, g_peri.zone[p], 1, g_peri.used[p]));
         GwUdp::SetDeviceGridColorRef(kPeriOut[p].id, g_peri.zone[p], 1, g_peri.used[p], Source());
     }
 
@@ -137,7 +137,7 @@ void EmitLocked()
         gpad[i] = g_gkey[i];
     gpad[kGKeyCount] = g_logo;
     gpad[kGKeyCount + 1] = g_badge;
-    GwCapture::LogGrid("Keypad", 0, gpad, 1, kGKeyCount + 2);
+    GW_CAPTURE(LogGrid("Keypad", 0, gpad, 1, kGKeyCount + 2));
     GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keypad, gpad, 1, kGKeyCount + 2, Source());
 
     GwUdp::FlushDevices(Source());
@@ -440,9 +440,8 @@ bool StartLightFx(bool pulse, int r, int g, int b, int durationMs, int intervalM
     g_fx.interval = intervalMs;
     g_fx.start = GetTickCount64();
     g_fx.target = g_target;
-    char detail[128];
-    std::snprintf(detail, sizeof(detail), "rgb=%d,%d,%d dur=%d interval=%d", r, g, b, durationMs, intervalMs);
-    GwCapture::LogApi(pulse ? "LogiLedPulseLighting" : "LogiLedFlashLighting", detail);
+    GW_LOG(pulse ? "LogiLedPulseLighting" : "LogiLedFlashLighting", "rgb=%d,%d,%d dur=%d interval=%d", r, g, b,
+           durationMs, intervalMs);
     TickEffectsLocked();
     EnsureFxThreadLocked();
     return true;
@@ -501,7 +500,7 @@ void InitLocked()
     std::memset(g_excluded, 0, sizeof(g_excluded));
     FillKeyboard(0);
     g_peri = PeriState{};
-    GwCapture::BeginSession();
+    GW_CAPTURE(BeginSession());
 }
 
 } // namespace
@@ -512,7 +511,7 @@ bool LogiLedInit()
 {
     std::lock_guard<std::mutex> lock(g_mu);
     InitLocked();
-    GwCapture::LogApi("LogiLedInit", Source());
+    GW_CAPTURE(LogApi("LogiLedInit", Source()));
     return true;
 }
 
@@ -520,9 +519,7 @@ bool LogiLedInitWithName(const char name[])
 {
     std::lock_guard<std::mutex> lock(g_mu);
     InitLocked();
-    char detail[160];
-    std::snprintf(detail, sizeof(detail), "name=%s src=%s", name ? name : "(null)", Source());
-    GwCapture::LogApi("LogiLedInitWithName", detail);
+    GW_LOG("LogiLedInitWithName", "name=%s src=%s", name ? name : "(null)", Source());
     return true;
 }
 
@@ -588,9 +585,7 @@ bool LogiLedSetTargetDevice(int targetDevice)
 {
     std::lock_guard<std::mutex> lock(g_mu);
     g_target = targetDevice;
-    char detail[64];
-    std::snprintf(detail, sizeof(detail), "target=0x%X", targetDevice);
-    GwCapture::LogApi("LogiLedSetTargetDevice", detail);
+    GW_LOG("LogiLedSetTargetDevice", "target=0x%X", targetDevice);
     return g_init;
 }
 
@@ -601,7 +596,7 @@ bool LogiLedSaveCurrentLighting()
         return false;
     std::memcpy(g_saved_kb, g_kb, sizeof(g_kb));
     g_saved_peri = g_peri;
-    GwCapture::LogApi("LogiLedSaveCurrentLighting", "ok");
+    GW_CAPTURE(LogApi("LogiLedSaveCurrentLighting", "ok"));
     return true;
 }
 
@@ -612,7 +607,7 @@ bool LogiLedRestoreLighting()
         return false;
     std::memcpy(g_kb, g_saved_kb, sizeof(g_kb));
     g_peri = g_saved_peri;
-    GwCapture::LogApi("LogiLedRestoreLighting", "ok");
+    GW_CAPTURE(LogApi("LogiLedRestoreLighting", "ok"));
     EmitLocked();
     return true;
 }
@@ -624,9 +619,7 @@ bool LogiLedSetLighting(int redPercentage, int greenPercentage, int bluePercenta
         return false;
     const std::uint32_t c = PctToColorRef(redPercentage, greenPercentage, bluePercentage);
     ApplyColorForTarget(c, g_target);
-    char detail[96];
-    std::snprintf(detail, sizeof(detail), "rgb=%d,%d,%d", redPercentage, greenPercentage, bluePercentage);
-    GwCapture::LogApi("LogiLedSetLighting", detail);
+    GW_LOG("LogiLedSetLighting", "rgb=%d,%d,%d", redPercentage, greenPercentage, bluePercentage);
     EmitLocked();
     return true;
 }
@@ -654,7 +647,7 @@ bool LogiLedStopEffects()
     std::lock_guard<std::mutex> lock(g_mu);
     if(!g_init)
         return false;
-    GwCapture::LogApi("LogiLedStopEffects", "ok");
+    GW_CAPTURE(LogApi("LogiLedStopEffects", "ok"));
     StopAllEffectsLocked();
     EmitLocked();
     return true;
@@ -676,7 +669,7 @@ bool LogiLedSetLightingFromBitmap(unsigned char bitmap[])
             continue;
         g_kb[i] = RGB(px[2], px[1], px[0]);
     }
-    GwCapture::LogApi("LogiLedSetLightingFromBitmap", "21x6");
+    GW_CAPTURE(LogApi("LogiLedSetLightingFromBitmap", "21x6"));
     EmitLocked();
     return true;
 }
@@ -826,16 +819,8 @@ bool LogiLedSetLightingForTargetZone(LogiLed::DeviceType deviceType,
     if(!g_init)
         return false;
     const std::uint32_t c = PctToColorRef(redPercentage, greenPercentage, bluePercentage);
-    char detail[96];
-    std::snprintf(detail,
-                  sizeof(detail),
-                  "dev=%d zone=%d rgb=%d,%d,%d",
-                  static_cast<int>(deviceType),
-                  zone,
-                  redPercentage,
-                  greenPercentage,
-                  bluePercentage);
-    GwCapture::LogApi("LogiLedSetLightingForTargetZone", detail);
+    GW_LOG("LogiLedSetLightingForTargetZone", "dev=%d zone=%d rgb=%d,%d,%d", static_cast<int>(deviceType), zone,
+           redPercentage, greenPercentage, bluePercentage);
 
     switch(deviceType)
     {
@@ -874,10 +859,10 @@ bool LogiLedSetLightingForTargetZone(LogiLed::DeviceType deviceType,
 void LogiLedShutdown()
 {
     std::lock_guard<std::mutex> lock(g_mu);
-    GwCapture::LogApi("LogiLedShutdown", "ok");
+    GW_CAPTURE(LogApi("LogiLedShutdown", "ok"));
     StopAllEffectsLocked();
     GwUdp::PushEndSession(Source());
-    GwCapture::EndSession();
+    GW_CAPTURE(EndSession());
     g_init = false;
     g_emit_valid = false;
 }
@@ -895,8 +880,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                            reinterpret_cast<LPCWSTR>(&DllMain),
                            &pinned);
+#ifdef GW_DEV_LOG
         if(GetEnvironmentVariableA("OPENRGB_GW_CAPTURE", nullptr, 0) == 0)
             SetEnvironmentVariableA("OPENRGB_GW_CAPTURE", "sampled");
+#endif
     }
     return TRUE;
 }

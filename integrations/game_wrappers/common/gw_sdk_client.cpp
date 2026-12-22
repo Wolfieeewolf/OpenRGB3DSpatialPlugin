@@ -17,9 +17,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -46,7 +48,11 @@ constexpr unsigned kNetPluginList = 200;
 constexpr unsigned kNetPluginSpecific = 201;
 constexpr std::uint32_t kSdkGwPushFrame = 12;
 constexpr std::uint32_t kSdkGwEndSession = 13;
+#ifdef GW_TEST_SDK_PORT
+constexpr unsigned kDefaultPort = GW_TEST_SDK_PORT;
+#else
 constexpr unsigned kDefaultPort = 6742;
+#endif
 constexpr unsigned long long kRetryCooldownMs = 2000;
 constexpr int kConnectTimeoutMs = 80;
 constexpr int kIoTimeoutMs = 200;
@@ -68,8 +74,14 @@ std::atomic<bool> g_live{false};
 
 std::mutex g_async_mu;
 std::condition_variable g_async_cv;
-std::vector<unsigned char> g_async_pending;
-bool g_async_ready = false;
+/* The newest frame of every slot, kept after sending so a restarted OpenRGB gets them all. */
+struct SlotFrame
+{
+    std::vector<unsigned char> bytes;
+    bool waiting = false;
+};
+std::map<int, SlotFrame> g_async_slots;
+bool g_async_ready = false; /* some slot is waiting */
 bool g_async_end_session = false;
 char g_async_end_source[24]{};
 std::once_flag g_async_once;
@@ -277,9 +289,8 @@ static int FindPluginIndex(Sock s)
 {
     if(!SendPacket(s, 0, kNetPluginList, nullptr, 0))
         return -1;
-    unsigned dev = 0, pkt = 0;
     std::vector<unsigned char> body;
-    if(!RecvPacket(s, dev, pkt, body) || pkt != kNetPluginList || body.size() < 6)
+    if(!RecvExpected(s, kNetPluginList, body) || body.size() < 6)
         return -1;
 
     unsigned data_size = 0;
@@ -512,8 +523,24 @@ bool PushFrames(const void* data, std::size_t size)
     return false;
 }
 
+static bool EndSessionNow(const char* source)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    const unsigned long long now = NowMs();
+    if(now < g_fail_until_ms)
+        return false;
+
+    if(EndSessionUnlocked(source))
+        return true;
+
+    CloseSockUnlocked();
+    g_fail_until_ms = now + kRetryCooldownMs;
+    return false;
+}
+
 static void AsyncWorkerMain()
 {
+    std::chrono::steady_clock::time_point retry_at{};
     for(;;)
     {
         std::vector<unsigned char> job;
@@ -521,7 +548,13 @@ static void AsyncWorkerMain()
         char end_src[24]{};
         {
             std::unique_lock<std::mutex> lock(g_async_mu);
-            g_async_cv.wait(lock, [] { return g_async_ready || g_async_end_session; });
+            while(!g_async_end_session && !(g_async_ready && std::chrono::steady_clock::now() >= retry_at))
+            {
+                if(g_async_ready)
+                    g_async_cv.wait_until(lock, retry_at);
+                else
+                    g_async_cv.wait(lock);
+            }
             end_session = g_async_end_session;
             if(end_session)
             {
@@ -529,15 +562,23 @@ static void AsyncWorkerMain()
                 g_async_end_session = false;
                 std::memset(g_async_end_source, 0, sizeof(g_async_end_source));
             }
-            job.swap(g_async_pending);
+            for(std::pair<const int, SlotFrame>& slot : g_async_slots)
+            {
+                if(!slot.second.waiting)
+                    continue;
+                job.insert(job.end(), slot.second.bytes.begin(), slot.second.bytes.end());
+                slot.second.waiting = false;
+            }
             g_async_ready = false;
         }
+        bool sent = true;
         try
         {
-            if(!job.empty())
-                PushFrames(job.data(), job.size());
+            /* EndSessionAsync dropped what waited, so these frames are newer than it. */
             if(end_session)
-                EndSession(end_src[0] ? end_src : nullptr);
+                EndSessionNow(end_src[0] ? end_src : nullptr);
+            if(!job.empty())
+                sent = PushFrames(job.data(), job.size());
         }
         catch(...)
         {
@@ -545,14 +586,26 @@ static void AsyncWorkerMain()
             std::lock_guard<std::mutex> lock(g_mu);
             CloseSockUnlocked();
             g_fail_until_ms = NowMs() + kRetryCooldownMs;
+            sent = false;
+        }
+        if(!sent)
+        {
+            /* OpenRGB is closed or was restarted: send every slot again when it is back. */
+            std::lock_guard<std::mutex> lock(g_async_mu);
+            retry_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRetryCooldownMs);
+            for(std::pair<const int, SlotFrame>& slot : g_async_slots)
+            {
+                slot.second.waiting = true;
+                g_async_ready = true;
+            }
         }
     }
 }
 
-bool PushFramesAsync(const void* data, std::size_t size)
+void PushFramesAsync(std::vector<Frame>&& frames)
 {
-    if(!data || size == 0 || size > 0x100000u)
-        return false;
+    if(frames.empty())
+        return;
 
     std::call_once(g_async_once, [] {
 #ifdef _WIN32
@@ -574,27 +627,25 @@ bool PushFramesAsync(const void* data, std::size_t size)
 
     {
         std::lock_guard<std::mutex> lock(g_async_mu);
-        g_async_pending.assign(static_cast<const unsigned char*>(data),
-                               static_cast<const unsigned char*>(data) + size);
+        for(Frame& frame : frames)
+        {
+            SlotFrame& slot = g_async_slots[frame.slot];
+            slot.bytes = std::move(frame.bytes);
+            slot.waiting = true;
+        }
         g_async_ready = true;
     }
     g_async_cv.notify_one();
-    return true;
 }
 
 bool EndSession(const char* source)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
-    const unsigned long long now = NowMs();
-    if(now < g_fail_until_ms)
-        return false;
-
-    if(EndSessionUnlocked(source))
-        return true;
-
-    CloseSockUnlocked();
-    g_fail_until_ms = now + kRetryCooldownMs;
-    return false;
+    {
+        std::lock_guard<std::mutex> lock(g_async_mu);
+        g_async_slots.clear();
+        g_async_ready = false;
+    }
+    return EndSessionNow(source);
 }
 
 bool EndSessionAsync(const char* source)
@@ -610,8 +661,8 @@ bool EndSessionAsync(const char* source)
         std::memset(g_async_end_source, 0, sizeof(g_async_end_source));
         if(source && source[0])
             std::strncpy(g_async_end_source, source, sizeof(g_async_end_source) - 1);
-        /* Drop pending grids — end must win over a late flush. */
-        g_async_pending.clear();
+        /* These frames belong to the session that ends. */
+        g_async_slots.clear();
         g_async_ready = false;
     }
     g_async_cv.notify_one();
@@ -627,7 +678,7 @@ void Disconnect()
 {
     {
         std::lock_guard<std::mutex> lock(g_async_mu);
-        g_async_pending.clear();
+        g_async_slots.clear();
         g_async_ready = false;
         g_async_end_session = false;
         std::memset(g_async_end_source, 0, sizeof(g_async_end_source));

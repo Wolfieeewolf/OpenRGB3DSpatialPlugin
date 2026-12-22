@@ -23,10 +23,12 @@ without it (the hook retries every 3 s, quietly).
 Only our hook code lives here; the game's own code is read from the user's copy at run time
 and never stored.
 
-Usage:
-  python patch_metamorphabet.py --ffdec <ffdec-cli.jar> [--game <Metamorphabet folder>]
+Needs Python 3, Java and JPEXS (free). Usage, from the game's folder with the mod's files in it:
+  python patch_metamorphabet.py
+         [--ffdec <ffdec-cli.jar>] where JPEXS is, if it is not found by itself
+         [--game <Metamorphabet folder>] when this script is somewhere else
          [--copy-to <folder>]   patch a copy of the game instead of the install
-         [--shim <dinput8.dll>] the built shim (default: shim/build32/bin/Release/dinput8.dll)
+         [--shim <dinput8.dll>] the built shim (default: beside this script, else build_shims.ps1's)
          [--mod-only]           only copy the shim and amBX\ fx folder (SWF already patched)
          [--restore]            put the original _content.swf back and take the mod out
 """
@@ -38,7 +40,6 @@ import subprocess
 import sys
 import tempfile
 
-DEFAULT_GAME = r"D:\Steam\steamapps\common\Metamorphabet"
 PORT = 37771
 MARK = "/* amBX hook */"
 
@@ -326,20 +327,36 @@ CLASSES = [  # class, path under scripts/, patch function
 
 
 def run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit(cmd[0] + " not found: install Java first (JPEXS needs it)")
     if r.returncode != 0:
         print(r.stdout[-2000:], r.stderr[-2000:])
         raise SystemExit("failed: " + " ".join(cmd[:4]))
     return r.stdout
 
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))
 SHIM_MARK = b"metamorphabet_ambx"  # our dinput8.dll carries this; never touch any other
 
 
+def first_file(paths):
+    return next((p for p in paths if p and os.path.isfile(p)), None)
+
+
+def find_ffdec():
+    """ffdec-cli.jar beside this script, in an "ffdec" folder there, or where its installer puts it."""
+    programs = [os.environ.get(v) for v in ("ProgramFiles(x86)", "ProgramFiles")]
+    return first_file([os.path.join(HERE, "ffdec-cli.jar"), os.path.join(HERE, "ffdec", "ffdec-cli.jar")]
+                      + [os.path.join(p, "FFDec", "ffdec-cli.jar") for p in programs if p])
+
+
 def install_mod(game, shim):
+    if os.path.isfile(os.path.join(game, "dinput8.dll")) and os.path.normcase(os.path.realpath(game)) == os.path.normcase(HERE):
+        return  # run from the game's folder: the mod's files are already there
     if not os.path.exists(shim):
-        raise SystemExit("no shim at " + shim + " (build shim/ first: cmake -A Win32)")
+        raise SystemExit("no shim at " + shim + " (run build_shims.ps1 first)")
     dst = os.path.join(game, "dinput8.dll")
     if os.path.exists(dst) and SHIM_MARK not in open(dst, "rb").read():
         raise SystemExit(dst + " is not ours; not replacing it")
@@ -368,15 +385,19 @@ def remove_mod(game):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--game", default=DEFAULT_GAME)
-    ap.add_argument("--ffdec", help="path to ffdec-cli.jar (JPEXS)")
+    ap.add_argument("--game", default=HERE, help="the Metamorphabet folder (default: where this script is)")
+    ap.add_argument("--ffdec", default=find_ffdec(), help="path to ffdec-cli.jar (JPEXS)")
     ap.add_argument("--copy-to", help="copy the game here and patch the copy")
     ap.add_argument("--restore", action="store_true")
-    ap.add_argument("--shim", default=os.path.join(HERE, "shim", "build32", "bin", "Release", "dinput8.dll"))
+    ap.add_argument("--shim", default=first_file([
+        os.path.join(HERE, "dinput8.dll"),
+        os.path.join(HERE, "..", "..", "..", "out", "dist", "ambx", "metamorphabet", "x86", "dinput8.dll")]) or "dinput8.dll")
     ap.add_argument("--mod-only", action="store_true")
     a = ap.parse_args()
 
     game = a.game
+    if not os.path.exists(os.path.join(game, "_content.swf")):
+        raise SystemExit("no _content.swf in " + game + ": put this script in the Metamorphabet folder, or pass --game")
     if a.copy_to:
         if not os.path.exists(os.path.join(a.copy_to, "Metamorphabet.exe")):
             print("copying game to", a.copy_to)
@@ -396,7 +417,8 @@ def main():
         install_mod(game, a.shim)
         return 0
     if not a.ffdec or not os.path.exists(a.ffdec):
-        raise SystemExit("pass --ffdec <ffdec-cli.jar> (JPEXS)")
+        raise SystemExit("JPEXS not found: get it from https://github.com/jindrapetrik/jpexs-decompiler/releases, "
+                         "or pass --ffdec <path to ffdec-cli.jar>")
     if not os.path.exists(orig):
         shutil.copy2(swf, orig)  # keep the original once
     with tempfile.TemporaryDirectory() as tmp:

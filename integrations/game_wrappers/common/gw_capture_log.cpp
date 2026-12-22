@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// The dev copy's log. Empty in the copy users get.
+#ifdef GW_DEV_LOG
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -428,6 +430,16 @@ void LogApiAlways(const char* api, const char* detail)
               detail ? detail : "");
 }
 
+void Logf(bool always, const char* api, const char* fmt, ...)
+{
+    char d[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(d, sizeof(d), fmt, ap);
+    va_end(ap);
+    always ? LogApiAlways(api, d) : LogApi(api, d);
+}
+
 void LogUnhandled(const char* api, int effect, const char* detail)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -596,3 +608,5 @@ const char* SessionPath()
 }
 
 } // namespace GwCapture
+
+#endif // GW_DEV_LOG

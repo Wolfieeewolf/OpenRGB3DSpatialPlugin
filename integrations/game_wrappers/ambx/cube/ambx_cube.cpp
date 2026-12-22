@@ -157,7 +157,7 @@ static std::uint8_t LayerBitsFromHeight(std::uint32_t height_mask)
 void EmitGrid(const std::uint32_t* grid27, bool flush)
 {
     GwUdp::SetDeviceGridColorRef(GwUdp::DeviceId::Keyboard, grid27, kGridRows, kGridCols, WireSource());
-    GwCapture::LogGrid("amBX", 0, grid27, kGridRows, kGridCols);
+    GW_CAPTURE(LogGrid("amBX", 0, grid27, kGridRows, kGridCols));
     if(flush)
         GwUdp::FlushDevices(WireSource());
 }
@@ -196,6 +196,7 @@ void EmitFrameAux(const AmbxPlayer::Frame& frame)
         return;
     s_sent_any = any;
     GwUdp::EmitAmbxAux(fan, rumble, speed, WireSource(), waves);
+#ifdef GW_DEV_LOG
     /* All 9 cells (NW N NE / W C E / SW S SE) for fan, rumble and rumble speed. */
     char detail[480];
     int k = std::snprintf(detail, sizeof(detail), "fan=[");
@@ -209,14 +210,15 @@ void EmitFrameAux(const AmbxPlayer::Frame& frame)
         k += std::snprintf(detail + k, sizeof(detail) - k, "%s%.2f", i ? (i % 3 ? " " : "/") : "", speed[i]);
     if(k < (int)sizeof(detail))
         std::snprintf(detail + k, sizeof(detail) - k, "] wave=%s", wave_name && wave_name[0] ? wave_name : "-");
-    GwCapture::LogApi("amBX.aux", detail);
+    GW_CAPTURE(LogApi("amBX.aux", detail));
+#endif
 }
 
 static std::uint32_t MarkupHeightMask()
 {
 #ifdef _WIN32
     char buf[32]{};
-    const DWORD n = GetEnvironmentVariableA("OPENRGB_AMBX_MARKUP_HEIGHT", buf, sizeof(buf));
+    const DWORD n = GW_DEV_ENV("OPENRGB_AMBX_MARKUP_HEIGHT", buf, sizeof(buf));
     if(n > 0 && n < sizeof(buf))
     {
         for(DWORD i = 0; i < n; ++i)
@@ -236,6 +238,7 @@ static std::uint32_t MarkupHeightMask()
     return kHeightEvery;
 }
 
+#ifdef GW_DEV_LOG
 /* OPENRGB_AMBX_TRACE=<file>: one line per changed output frame, for comparing
  * our player with Philips' engine (tools ambx_replay + ambx_compare.py):
  *   <UTC FILETIME> L <27 x r,g,b 0..1, "-" unset> F <9 fans> R <9 waveform:intensity> */
@@ -298,11 +301,13 @@ static void TraceFrame(const AmbxPlayer::Frame& frame)
     std::fprintf(s_f, "%llu %s\n", t, line.c_str());
     std::fflush(s_f);
 }
+#endif
 
 void (*g_grid_under)(std::uint32_t* grid27, const AmbxPlayer::Frame& frame) = nullptr;
 
 void EmitPlayerFrame(const AmbxPlayer::Frame& frame)
 {
+#ifdef GW_DEV_LOG
     TraceFrame(frame);
     /* OPENRGB_AMBX_TRACE_ONLY=1: trace, send nothing (ambx_replay --follow runs
      * beside Philips' engine, which drives the devices). */
@@ -312,6 +317,7 @@ void EmitPlayerFrame(const AmbxPlayer::Frame& frame)
     }();
     if(s_trace_only)
         return;
+#endif
     std::uint32_t grid[kGridCells];
 #ifndef AMBX_CUBE_NO_PLAYER /* the capture-only hook DLLs build without the player */
     static const bool s_layers_set = [] {
