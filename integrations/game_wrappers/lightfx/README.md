@@ -1,8 +1,12 @@
 # Alienware LightFX / AlienFX game wrapper
 
-Games keep calling Dell’s LightFX 2.0 API (`LightFX.dll`); our shim presents a virtual 27-zone cube and sends a **1×1 Keyboard wash** to the plugin over OpenRGB SDK `:6742` pkt 12 (destination map — **not** amBX 9×3). `LFX_Release` / process exit sends pkt **13**.
+Games keep calling Dell’s LightFX 2.0 API (`LightFX.dll`); our `LightFX.dll` keeps all **27 positions** of the SDK
+apart and sends them to the plugin over OpenRGB SDK `:6742` pkt 12. `LFX_Release` / process exit sends pkt **13**.
 
-This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>`. The game sends one colour; in the plugin it shows as **Colour** on the Live tab. Choose lights for it, or use **Starting points → Game colour on every light**.
+This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>`. The Live tab shows the positions by the SDK's
+own names: **front / middle / rear**, **upper / middle / lower**, **left / center / right**. Your lights follow them by
+where they stand in the room; on the Lights tab a light can be pinned to one position. Lights only: LightFX has no
+wind or rumble.
 
 Prior art: Aurora `Aurora-LightFXWrapper`, T-Troll alienfx-tools LightFX headers.
 
@@ -28,22 +32,33 @@ Output: **`LightFX.dll`**.
 
 Copy `LightFX.dll` (matching the game's bitness) beside the exe; keep any `LightFX.dll` the game ships so you can restore it. See [`../SUPPORTED_GAMES.md`](../SUPPORTED_GAMES.md).
 
-## Zone model
+## Position model
 
-LightFX location masks are a **3×3×3** room cube inside the shim. On `LFX_Update` we **max-blend** lit zones into one wash colour (front-only masks use the front plane). The plugin paints that colour onto Wash destinations — amBX seat radar is never used.
+Position bit `i` = depth * 9 + height * 3 + side. Depth 0 is **front, the side nearest you**; 2 is rear, the wall ahead.
+Height 0 is lower. Side 0 is left.
 
 | API | Behaviour |
 |-----|-----------|
-| `LFX_Light` / `LFX_ActionColor*` | Stage colours into matching zone bits |
-| `LFX_SetLightColor` | Stage one of 27 virtual lights |
-| `LFX_Update` | Emit GW01 Keyboard **1×1** wash |
-| Morph / pulse actions | Paint primary colour only (no timed animation yet) |
+| `LFX_Light` / `LFX_ActionColor*` | Set every position in the mask |
+| `LFX_SetLightColor` / `LFX_SetLightActionColor*` | Set one of 27 lights: light number = position bit |
+| `LFX_Update` | Show what was set |
+| `LFX_Reset` | Clears what was set; the lights go dark only if no `LFX_Update` follows |
+| Morph | Goes to the second colour over `LFX_SetTiming` ms and stays there |
+| Pulse | Goes there and back for as long as it is set |
 
-Path: shim → `gw_udp_emit` → async SDK pkt 12 → `GameLightingBridge` → Game wrapper capture (Wash destination map).
+A position the game never sets, not even with `LFX_ALL`, shows the nearest one it does set, never one from the opposite
+side. Many games only light the few places an Alienware PC has, and the rest of the room would stay dark.
 
-## Capture log
+Light names are those of an Alienware laptop where one exists ("Keyboard Middle", "Alienware Logo", "Status LEDs"),
+because some games pick colours by name.
 
-`%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` — env `OPENRGB_GW_CAPTURE` same as Chroma.
+On the wire: Keyboard grid of 9 rows x 3 columns, row = (2 - height) * 3 + (2 - depth), column = side.
+
+## Log
+
+The DLL users get writes no log and has no debug switches in it. For work on the wrapper, build the
+dev copy (`build_shims.ps1 -Dev`, into `out-dev/`): it logs, see [`../common/README.md`](../common/README.md).
+Never give a dev copy to users.
 
 ## Games
 

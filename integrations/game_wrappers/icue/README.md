@@ -24,7 +24,7 @@ Wire: shim emits **SemanticCue type 4** (`cg:<exe>`) with winner / kind / priori
 
 Chernobylite Unreal glue (`CorsairHook_*`) maps to the same **16 `SDKL_*`** cues — no second lighting middleware (no Chroma/Logi/LightFX in that install). Map: [`cg_cue_maps/chernobylite.json`](cg_cue_maps/chernobylite.json).
 
-Capture log (`%TEMP%\openrgb_gw_capture_*.log`) records every CgSDK call plus `cgsdk.winner` with active name lists. `GetLastError` is not logged (hot path).
+In a dev copy (`build_shims.ps1 -Dev`) the log records every CgSDK call plus `cgsdk.winner` with active name lists. `GetLastError` is not logged (hot path).
 
 ## Build
 

@@ -23,11 +23,14 @@ Install for one game
 
 Where the game's .exe is, for games where it isn't the main folder:
 - Brothers in Arms Hell's Highway: the "Binaries" folder.
+- Medal of Honor Airborne: UnrealEngine3\Binaries (winmm.dll and the ambx_kit folder).
 - Chernobylite: replace CgSDK.x64_2017.dll in BOTH
       ChernobylGame\Binaries\Win64\
       ChernobylGame\Plugins\CgSDK\Binaries\CgSDKLibrary\Win64\
 - Metamorphabet: after copying, run "python patch_metamorphabet.py" in the game's folder
-  (needs Python 3). It keeps the original file as .orig.
+  (needs Python 3, Java and the free JPEXS Flash tool:
+  https://github.com/jindrapetrik/jpexs-decompiler/releases).
+  It keeps the original file as .orig.
 - Steam: right-click the game > Manage > Browse local files.
 
 Your game isn't listed?
@@ -37,6 +40,18 @@ are 32-bit. Copy the files for that system into the game's folder. If the game s
 file with the same name, it is the right system (keep a copy of the game's file).
 If nothing lights, try the other bit (32/64). Tell us what worked:
 https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues
+
+Some games have their own kit (the ambx_kit folder): it adds that game's hits, jumps,
+reloads and so on. Keep the folder beside winmm.dll. The .fx file in it is plain text:
+change a number, save, restart the game.
+
+Games with no lighting at all
+-----------------------------
+"No lighting of its own" (32-bit or 64-bit) lights your room from the game's picture (sky
+up high, ground down low) and passes the game's controller rumble on to your rumblers.
+SINGLE-PLAYER ONLY: never put it in an online game or one with anti-cheat. It loads into
+the game, and anti-cheat may ban you for that.
+The 64-bit file reads DirectX 9, 10, 11 and OpenGL games, not DirectX 12 or Vulkan.
 
 Linux (Steam Proton or Wine) - untested
 ---------------------------------------
@@ -55,7 +70,7 @@ Nothing lights?
 ---------------
 - The panel says the SDK server is off: turn it on in OpenRGB's SDK Server tab.
 - The Live tab shows colours but your lights stay dark: choose lights on the Lights tab.
-- Send us the log: %TEMP%\openrgb_gw_capture_latest.log
+- Still nothing: tell us the game, where you got it, and which file you copied.
 
 Tools\ambx_play.exe plays an amBX script file to the plugin, for testing your lights
 without a game. SUPPORTED_GAMES.md has the full list and notes.

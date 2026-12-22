@@ -15,6 +15,15 @@
   the game's folder and add **Game wrapper capture**. No vendor software is needed. Which file
   goes with which game: `integrations/game_wrappers/SUPPORTED_GAMES.md`.
 - amBX games also send **wind and rumble** to amBX fans and the wrist rumbler.
+- **Game kits** for the amBX wrapper: Medal of Honor: Airborne feels hits by side, distance and
+  height, the jump and parachute, cutscene shakes, a shot of its own for every gun, and weapon
+  handling in the hand that does it (bolt, magazines, the Garand's ping). Kits for Oblivion and
+  Assassin's Creed are ready to try.
+- Games with no lighting of their own can light the room from their picture, 32-bit and 64-bit
+  (single-player only).
+- **LightFX** games light all 27 positions of the LightFX SDK (front to rear, left to right, low to
+  high), with their fades and pulses. The panel shows them by the SDK's own names.
+- The game wrapper files write no log and have no debug switches in them.
 - One `winmm.dll` covers every amBX game; the game's own files are never replaced.
 - Linux (Steam Proton / Wine): should work, untested. See `Documentation/GAME_WRAPPERS.md`.
 - The panel shows the running game with its art and has **Live**, **Lights**, **Feel** and

@@ -17,7 +17,6 @@ Users don't build anything: they download the `Game_Wrappers_Windows` zip from a
 | [`logitech/`](logitech/) | Logitech LED / Lightsync | Working (Terraria) |
 | [`lightfx/`](lightfx/) | Alienware LightFX (`LightFX.dll`) | Working (Race The Sun) |
 | [`icue/`](icue/) | Corsair iCUE game SDK (`CgSDK*.dll`) | Working (Chernobylite) |
-| [`gamesense/`](gamesense/) | Counter-Strike 2 game state | On hold: moves to the Game integrations area |
 
 Keep each vendor's code inside its own folder; only `common/` and the plugin's capture effect
 are shared. Research, test and install-helper files go in the git-ignored `dev/` folder.

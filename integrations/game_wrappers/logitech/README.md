@@ -39,9 +39,11 @@ GW01 `source` field is `logi:<GameExe.exe>` (24 bytes) so the banner, art lookup
 
 Flash/pulse do **not** animate yet — they paint a solid colour so the channel stays visible (same approach as Chroma hardware effects).
 
-## Capture log
+## Log
 
-Same as Chroma: `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` via `OPENRGB_GW_CAPTURE`.
+The DLL users get writes no log and has no debug switches in it. For work on the wrapper, build the
+dev copy (`build_shims.ps1 -Dev`, into `out-dev/`): it logs, see [`../common/README.md`](../common/README.md).
+Never give a dev copy to users.
 
 ## Conflict note
 
@@ -58,6 +60,6 @@ Do not run stock G HUB LED SDK control for the same title while the shim is inst
 ## Notes
 
 - Games with anti-cheat may reject a replaced DLL; test with single-player titles.
-- Both shims run with a static CRT, log in `sampled` mode by default (`OPENRGB_GW_CAPTURE=full` for everything) and skip identical frames.
+- Both shims run with a static CRT and skip identical frames.
 - To go back to stock, put the game's original DLLs back.
 

@@ -23,20 +23,13 @@ Shared wire helpers are linked from [`../common/`](../common/) (`gw_udp_emit`, `
 
 Copy `RzChromaSDK64.dll` (x64) or `RzChromaSDK.dll` (x86) beside the game's exe (the name games `LoadLibrary`), and remove any leftover `RazerChromaSDK*` there. Some games also need `Enable=1` under `HKLM\SOFTWARE\WOW6432Node\Razer Chroma SDK`. See [`../SUPPORTED_GAMES.md`](../SUPPORTED_GAMES.md).
 
-Verified on `D:\Steam`: **DOOM** (x64), **DubWars** (x64), **Cat Quest II** (x86), **Cat Quest** (x86).
+Tested games: **DOOM** (x64), **DubWars** (x64), **Cat Quest II** (x86), **Cat Quest** (x86).
 
-## Capture log
+## Log
 
-While a shimmed game runs, the DLL writes a session log:
-
-- `%TEMP%\openrgb_gw_capture_<GameExe>_<pid>.log`
-- Pointer: `%TEMP%\openrgb_gw_capture_latest.log`
-
-Env `OPENRGB_GW_CAPTURE`:
-
-- unset / `full` — **default: complete dump** (every grid cell as `grid_raw`, every Create/Set/Delete/Query, param hex, session counters)
-- `sampled` — ~10 Hz per device + averages only (if logs get huge)
-- `0` — off
+The DLL users get writes no log and has no debug switches in it. For work on the wrapper, build the
+dev copy (`build_shims.ps1 -Dev`, into `out-dev/`): it logs, see [`../common/README.md`](../common/README.md).
+Never give a dev copy to users.
 
 `UnInit` and process detach both flush the session summary (CQ2-style UnInit-without-exit is covered).
 
@@ -50,7 +43,7 @@ Chroma create/set (not game-specific):
 - `Create*(…, &id)` → allocate/reuse id, **store + apply** (titles that never `SetEffect` still light up)
 - `SetEffect(id)` → re-apply stored frame (animation). UDP is coalesced ~60 Hz so storms do not drop on localhost.
 
-Hardware effects (WAVE / SPECTRUM / …) are logged with param hex dumps and painted as a best-effort colour so the channel stays visible. CUSTOM grids are the real animation path for most games.
+Hardware effects (WAVE / SPECTRUM / …) are painted as a best-effort colour so the channel stays visible. CUSTOM grids are the real animation path for most games.
 
 **Profiles + multi-destination remap** live in the shared plugin effect UI (not in this folder):
 

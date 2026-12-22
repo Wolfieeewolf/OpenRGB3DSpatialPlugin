@@ -55,17 +55,19 @@ apply to amBX games.
 
 ### Other games: the game map
 
-Razer and Logitech games send colours made for each device; LightFX and iCUE games send one
-colour or "game moment" for the whole game. Only the devices that system's games light get a card:
+Razer and Logitech games send colours made for each device; iCUE games send one
+"game moment" for the whole game. Only the devices that system's games light get a card:
 
 - Razer: keyboard, mouse, mousepad, headset, keypad, Chroma Link.
 - Logitech: keyboard, mouse, mousepad, headset, G-keys and logo, speakers.
-- LightFX, iCUE: one card.
+- iCUE: one card.
 
-Each card has a light dropdown; **+** adds another, so one channel can go to two keyboards or
-several strips. Dropdowns list your placed lights and parts of the room (whole room, desk,
-floor, ceiling, left, right). Chroma Link is five colours (link 1 is the base colour), and
-each gets its own dropdowns.
+LightFX games light 27 positions in the room instead, see below.
+
+For the others, each card has a light dropdown; **+** adds another, so one channel can go to
+two keyboards or several strips. Dropdowns list your placed lights and parts of the room (whole
+room, desk, floor, ceiling, left, right). Chroma Link is five colours (link 1 is the base
+colour), and each gets its own dropdowns.
 
 - New games start with keyboard, mouse and headset going to your lights of that type.
 - **Chroma Link** (extra Razer lights such as strips and cases) starts off.
@@ -73,6 +75,27 @@ each gets its own dropdowns.
   channels reach it.
 - The map is kept for each game and saves as you change it. **Starting points** gives
   ready-made maps; you can also copy another game's map or reset this one.
+
+### Games with a kit, and games with no lighting
+
+Some games never had lighting, or had very little. The amBX `winmm.dll` helps there too: it
+lights the room from the game's picture and passes on the game's controller rumble. A **kit**
+(an `ambx_kit` folder beside `winmm.dll`) goes further for one game: it knows when you are hit
+and from where, when you jump, land or reload. In Medal of Honor: Airborne every gun
+kicks in its own way, mostly in the right rumbler (the trigger hand), and a magazine change is
+felt in the left.
+
+The `.fx` file in the kit is plain text, with its format explained at the top. Change it, save,
+and start the game again. A dev copy of the wrapper lists mistakes in its log as `kit.fx`.
+
+Use these in **single-player games only**, never in online games or ones with anti-cheat.
+
+### Alienware LightFX: positions
+
+LightFX games light places, not devices. The Live tab shows them the way the LightFX SDK names
+them: three pictures (front, middle, rear), each with upper / middle / lower rows and left /
+center / right columns. **Front** is the side nearest you, **rear** the wall ahead. Lights follow
+by where they stand; on the Lights tab you can pin one to a position, dim it or turn it off.
 
 ### Two systems in one game
 
@@ -85,8 +108,6 @@ the Setup tab. Otherwise the system that is already sending keeps the room.
 - **Nothing on Live:** check the file is beside the game's `.exe`, and the right one for a
   32-bit (`x86`) or 64-bit (`x64`) game.
 - **Live shows colours but your lights stay dark:** choose lights for the channel (Lights tab).
-- **Log:** while a wrapped game runs, it writes `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log`
-  (the newest is also `openrgb_gw_capture_latest.log`). Attach it to bug reports.
 
 ---
 
@@ -96,6 +117,7 @@ Code: one folder per vendor under `integrations/game_wrappers/<vendor>/`, so cha
 vendor can't break another. Only `common/` (wire format, SDK client, capture log) and the
 plugin's capture effect are shared. Build all wrappers with
 `pwsh integrations/game_wrappers/build_shims.ps1` → `out/game-wrappers.zip` (CI does the same).
+`-Dev` builds the dev copy that logs, into `out-dev/`; never give that one to users.
 
 ### Path
 
@@ -126,13 +148,14 @@ Defined in `engines/game/Game/GameLightingFormat.h`; keep `common/gw_udp_emit.*`
 
 | `frame_type` | Size | Meaning |
 |---|---|---|
-| `2` DeviceGrid | 45 B + `rows*cols*3` | One device's grid, RGB888 row-major (amBX: 3×3×3 cube as 9×3) |
-| `3` AmbxAux | 45 B + 27 B | amBX wind and rumble: 9 × (fan, rumble, speed) |
+| `2` DeviceGrid | 45 B + `rows*cols*3` | One device's grid, RGB888 row-major (amBX and LightFX: 3×3×3 positions as 9×3) |
+| `3` AmbxAux | 45 B + 27 B + 9 B | amBX wind and rumble: 9 × (fan, rumble, speed), then 9 rumble waveform ids |
 | `4` SemanticCue | 129 B + `active_count×44` | iCUE: the named game moment that wins, the active set, an optional colour |
 
 Device slots: Keyboard 0, Mouse 1, Mousepad 2 (OpenRGB `DEVICE_TYPE_MOUSEMAT`), Headset 3,
-Keypad 4, ChromaLink 5, Speaker 6 (Logitech speaker zones). `source` is 24 bytes: `amBX:<exe>`, bare exe (Razer), `logi:<exe>`, `lfx:<exe>`,
-`cg:<exe>`; long exe names are cut, and saved maps use the cut name.
+Keypad 4, ChromaLink 5, Speaker 6 (Logitech speaker zones). `source` is 24 bytes:
+`amBX:<exe>`, bare exe (Razer), `logi:<exe>`, `lfx:<exe>`, `cg:<exe>`; long exe names are cut,
+and saved maps use the cut name.
 
 iCUE games name what is happening (Chernobylite has 16 moments). How each looks comes from a
 per-game map in `integrations/game_wrappers/icue/cg_cue_maps/`; a user copy in
@@ -144,15 +167,26 @@ Looked up on this PC only, in order: Steam (`appmanifest_*.acf` → `appcache/li
 Game Pass (`MicrosoftGame.Config`), GOG (`goggame-<id>.ico`), Epic (manifests; no art), then
 the exe's own name and icon. Nothing is downloaded or copied.
 
+### Writing a kit
+
+[`ambx/kits/`](../integrations/game_wrappers/ambx/kits/) holds one folder per game: a small DLL
+that finds the game's values and says what happened, and a `.fx` file that says how it feels.
+`ambx_kit_api.h` is the whole interface. Anything useful to every game belongs in the wrapper
+(`ambx_com/ambx_feel.*`, `ambx_standard_fx.h`), not in a kit. Kits check the exact game build
+and stay out if it differs. Hooks are 32-bit only so far.
+
+Tests that need no game: `ambx/tests/` (how to run them is in its `CMakeLists.txt`).
+
 ### Finding more Razer games
 
 Look in the game folder for `Corale.Colore.dll` (Unity + Colore), `CChromaEditorLibrary.dll` /
 `UnityNativeChromaSDK*`, or a shipped `RzChromaSDK*.dll`. Those load a local Chroma DLL, so our
 wrapper works. Games that light only through Synapse's cloud can't be wrapped.
 
-### Capture log
+### Log
 
-`OPENRGB_GW_CAPTURE` = `full` (default while wrappers are being finished) / `sampled` / `0`.
+Only the dev copy logs or reads debug variables; the shipped files have no log code in them. See
+[`common/README.md`](../integrations/game_wrappers/common/README.md).
 
 ### Not yet
 

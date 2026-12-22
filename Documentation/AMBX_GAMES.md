@@ -30,7 +30,7 @@ Status key:
 | Clive Barker's Jericho | 2007 | Unknown | Setup in the mods folder |
 | DEFCON | 2006 | Tested | Lights (the game sends lights only); amBX build in the `1.62` folder, `winmm.dll` |
 | Multiwinia | 2008 | Unknown | Lights, air and rumble announced |
-| HAWX | 2009 | Unknown | |
+| HAWX | 2009 | Tested | Lights, fans, rumble; `winmm.dll` |
 | Mass Effect | 2008 | Unknown | |
 | Legendary | 2008 | Unknown | |
 | Turning Point: Fall of Liberty | 2008 | Unknown | |
@@ -65,7 +65,7 @@ screen colour and media players, which the 32-bit wrapper doesn't cover.
 | Fx003 | Need for Speed (`nfs.exe`) | nitro, speedometer |
 | Fx004 | Stranglehold (`Retail-Stranglehold.exe`) | ammo, low health, tequila time, hit |
 | Fx005 | Lost Planet (`LostPlanetDX9/DX10.exe`) | shoot, backgrounds |
-| Fx006 | Medal of Honor: Airborne (`moha.exe`) | |
+| Fx006 | Medal of Honor: Airborne (`moha.exe`) | hit, shoot, sprint, parachute. We have our own kit for this game |
 | Fx008 | Crysis (`Crysis.exe`) | hit, shoot, nanosuit, vehicle shoot |
 | Fx009 | Call of Duty 4 single player (`iw3sp.exe`) | shoot, sprint, hit |
 | Fx025 | Guitar Hero III (`GH3.exe`) | note presses, audio colour |

@@ -67,7 +67,7 @@ without a cue file. Netflix's "Next episode" countdown jumps on after a few seco
 **Watch credits** to keep the credits look going.
 
 Titles the service marks photosensitive (Prime Video's badge, advisories that mention
-flashing lights) are noted in the activity log; **Block them for titles the service marks
+flashing lights) are noted in the activity log; **Block them for titles marked
 photosensitive** (Settings, off by default) also blocks photosensitive looks while such a
 title plays.
 

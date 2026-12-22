@@ -148,7 +148,7 @@ the plugin returns one. Plugin packet ids (`kSdk*` in
 
 While no game effect is in the stack the plugin drops packets 1 and 2 and answers 3 with "off".
 
-Packets **11–12** are the game-wrapper path (Chroma / amBX shims, `ambx_play`, soft capture). Emitters push **12** into `GameLightingBridge::IngestFrame`; no UDP path. USB Philips amBX / MadCatz Cyborg stay thin hardware drivers — Spatial remaps onto them; they are not a second software bus.
+Packets **11–12** are the game-wrapper path (Chroma / amBX shims, `ambx_play`). Emitters push **12** into `GameLightingBridge::IngestFrame`; no UDP path. USB Philips amBX / MadCatz Cyborg stay thin hardware drivers — Spatial remaps onto them; they are not a second software bus.
 
 Packet 10 carries the same requests and answers as the HTTP Script API (§1), without the
 web-page checks (only local SDK clients reach it). It is answered while a Movie Sync effect
