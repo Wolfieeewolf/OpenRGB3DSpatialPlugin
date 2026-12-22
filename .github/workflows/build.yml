@@ -69,9 +69,11 @@ jobs:
           chmod +x scripts/ci/*.sh
           sudo bash scripts/ci/install-linux-deps.sh 6
 
+      # Must be the AppImage's own Qt, to the last digit: Qt stops the program when the Qt
+      # libraries we add (Network, OpenGLWidgets) are another version.
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.8.2'
           arch: linux_gcc_64
           cache: true
           modules: ''
@@ -93,17 +95,22 @@ jobs:
       # The official AppImage, with the same extra Qt libraries the release ships.
       - name: Start OpenRGB with it
         run: |
-          sudo apt-get install -y -qq xvfb imagemagick xdotool libxcb-cursor0 libfuse2t64
+          sudo apt-get install -y -qq xvfb imagemagick xdotool openbox libxcb-cursor0 libfuse2t64
           for lib in Network OpenGLWidgets; do
             cp -L "$QT_ROOT_DIR/lib/libQt6${lib}.so.6" .
             patchelf --set-rpath '$ORIGIN' "libQt6${lib}.so.6"
           done
-          curl -fsSLo OpenRGB.AppImage "$OPENRGB_RELEASE/OpenRGB_1.1_x86_64_8e16de2.AppImage"
-          chmod +x OpenRGB.AppImage
-          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH xvfb-run -a -s "-screen 0 1600x1000x24" \
-            python3 scripts/ci/start_test.py --plugin libOpenRGB3DSpatialPlugin.so \
-            --plugin libQt6Network.so.6 --plugin libQt6OpenGLWidgets.so.6 --out start-test \
-            --screenshot "import -window root '{}'" -- ./OpenRGB.AppImage
+          failed=0
+          for file in release_1.0/OpenRGB_1.0_x86_64_81bbe18 release_1.1/OpenRGB_1.1_x86_64_8e16de2; do
+            echo "== $file"
+            curl -fsSLo OpenRGB.AppImage "${OPENRGB_RELEASE%/*}/$file.AppImage"
+            chmod +x OpenRGB.AppImage
+            env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH xvfb-run -a -s "-screen 0 1600x1000x24" \
+              bash scripts/ci/start_test_x11.sh --plugin libOpenRGB3DSpatialPlugin.so \
+              --plugin libQt6Network.so.6 --plugin libQt6OpenGLWidgets.so.6 \
+              --out "start-test/${file%/*}" -- ./OpenRGB.AppImage || failed=1
+          done
+          exit $failed
 
       - uses: actions/upload-artifact@v6
         if: always()
@@ -151,6 +158,7 @@ jobs:
         run: |
           curl -fsSLo openrgb.zip "$OPENRGB_RELEASE/OpenRGB_1.1_MacOS_ARM64_8e16de2.zip"
           mkdir app && ditto -xk openrgb.zip app
+          find app -path "*QtCore.framework*" -name Info.plist -exec plutil -extract CFBundleVersion raw {} \;
           for fw in QtNetwork QtOpenGLWidgets; do
             cp -R "$QT_ROOT_DIR/lib/${fw}.framework" .
             codesign --force --sign - "${fw}.framework/Versions/A"

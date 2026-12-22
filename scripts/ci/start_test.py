@@ -41,8 +41,9 @@ def strip_zone(count):
     return {"name": "Strip", "type": "linear", "leds_min": count, "leds_max": count, "leds_count": count}
 
 
+# OpenRGB reads a custom device's matrix_width as its rows and matrix_height as its columns.
 KEYS = {"name": "Keys", "type": "matrix", "leds_min": KEY_ROWS * KEY_COLS, "leds_max": KEY_ROWS * KEY_COLS,
-        "leds_count": KEY_ROWS * KEY_COLS, "matrix_height": KEY_ROWS, "matrix_width": KEY_COLS,
+        "leds_count": KEY_ROWS * KEY_COLS, "matrix_height": KEY_COLS, "matrix_width": KEY_ROWS,
         "matrix_map": [[r * KEY_COLS + c for c in range(KEY_COLS)] for r in range(KEY_ROWS)]}
 DEVICES = [device("Test Keyboard", "keyboard", KEYS), device("Test Mouse", "mouse", strip_zone(5)),
            device("Test Strip", "led_strip", strip_zone(30))]
@@ -229,6 +230,10 @@ class Test:
             return
         time.sleep(5)
         self.shot("1-started")
+        if self.args.show_tab:
+            subprocess.call(self.args.show_tab, shell=True)
+            time.sleep(3)
+            self.shot("2-plugin-tab")
         self.play_game()
         self.quit()
 
@@ -244,7 +249,7 @@ class Test:
             accepted += self.client.wrapper(GW_PUSH, frames)[1] == 0
             time.sleep(1 / 30)
             if n == 120:
-                self.shot("2-game")
+                self.shot("3-game")
         self.check(accepted == 150, "the plugin takes a wrapper's frames (%d of 150)" % accepted)
         self.check(self.client.wrapper(GW_GET, struct.pack("<I", 0))[1] == 2, "the plugin hands the last frame back")
         after, mouse_after = self.client.colours(0, keys), self.client.colours(1, mouse)
@@ -255,7 +260,7 @@ class Test:
         self.client.wrapper(GW_END, GAME.encode().ljust(24, b"\0"))
         dark = self.wait(15, lambda: max(max(c) for c in self.client.colours(0, keys)) < 10)
         self.check(dark, "the lights go out when the game ends")
-        self.shot("3-ended")
+        self.shot("4-ended")
 
     def quit(self):
         self.check(self.proc.poll() is None, "OpenRGB is still running")
@@ -281,6 +286,7 @@ def main():
     parser.add_argument("--plugin", action="append", required=True, help="the plugin, or a library it needs")
     parser.add_argument("--out", required=True, help="folder for the log and pictures")
     parser.add_argument("--screenshot", help="command that takes a picture; {} is the file")
+    parser.add_argument("--show-tab", help="command that brings the plugin's tab to the front")
     parser.add_argument("--work", help="where to make the config folder")
     parser.add_argument("openrgb", nargs="+", help="-- then the command that starts OpenRGB")
     args = parser.parse_args()

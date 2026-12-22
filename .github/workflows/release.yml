@@ -87,9 +87,11 @@ jobs:
           chmod +x scripts/ci/*.sh
           sudo bash scripts/ci/install-linux-deps.sh 6
 
+      # Must be the AppImage's own Qt, to the last digit: Qt stops the program when the Qt
+      # libraries we add (Network, OpenGLWidgets) are another version.
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.8.2'
           arch: linux_gcc_64
           cache: true
           modules: ''

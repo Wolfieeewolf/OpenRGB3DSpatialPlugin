@@ -35,17 +35,17 @@ jobs:
             image: archlinux:latest
             setup: >-
               pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-tools mesa glu libpipewire
-              openrgb python xorg-server-xvfb imagemagick xdotool
+              openrgb python xorg-server-xvfb imagemagick xdotool openbox ttf-dejavu
           - name: CachyOS
             image: cachyos/cachyos:latest
             setup: >-
               pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-tools mesa glu libpipewire
-              openrgb python xorg-server-xvfb imagemagick xdotool
+              openrgb python xorg-server-xvfb imagemagick xdotool openbox ttf-dejavu
           - name: Fedora 44
             image: fedora:44
             setup: >-
               dnf install -y gcc-c++ make git cmake qt6-qtbase-devel qt6-qttools-devel mesa-libGLU-devel
-              pipewire-devel python3 xorg-x11-server-Xvfb ImageMagick xdotool
+              pipewire-devel python3 xorg-x11-server-Xvfb ImageMagick xdotool openbox dejavu-sans-fonts
               $HIDAPI_RELEASE/hidapi-hotplug-0.15.0-3.fc43.x86_64.rpm
               $OPENRGB_RELEASE/openrgb_1.1_x86_64_f44_8e16de2.rpm
           - name: Debian 13
@@ -57,7 +57,8 @@ jobs:
               $HIDAPI_RELEASE/libhidapi-hotplug-hidraw0_0.15.0-1_trixie_amd64.deb
               $HIDAPI_RELEASE/libhidapi-hotplug-libusb0_0.15.0-1_trixie_amd64.deb &&
               apt-get install -y build-essential git cmake qt6-base-dev qt6-tools-dev libgl-dev
-              libglu1-mesa-dev libpipewire-0.3-dev python3 xvfb xauth imagemagick xdotool /tmp/*.deb
+              libglu1-mesa-dev libpipewire-0.3-dev python3 xvfb xauth imagemagick xdotool
+              openbox fonts-dejavu-core /tmp/*.deb
     steps:
       - name: Install the build tools and OpenRGB
         run: ${{ matrix.setup }}
@@ -73,9 +74,8 @@ jobs:
 
       - name: Start OpenRGB with it
         run: >-
-          xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/ci/start_test.py
-          --plugin built/libOpenRGB3DSpatialPlugin.so --out start-test
-          --screenshot "import -window root '{}'" -- openrgb
+          xvfb-run -a -s "-screen 0 1600x1000x24" bash scripts/ci/start_test_x11.sh
+          --plugin built/libOpenRGB3DSpatialPlugin.so -- openrgb
 
       - uses: actions/upload-artifact@v6
         if: always()
@@ -94,7 +94,7 @@ jobs:
       - name: Install OpenRGB's Flatpak and the kit it was built with
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq flatpak xvfb imagemagick xdotool
+          sudo apt-get install -y -qq flatpak xvfb imagemagick xdotool openbox
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           curl -fsSLo openrgb.flatpak "$OPENRGB_RELEASE/openrgb_1.1_x86_64_8e16de2.flatpak"
           flatpak install --user --noninteractive openrgb.flatpak
@@ -108,9 +108,8 @@ jobs:
       - name: Start OpenRGB with it
         run: |
           mkdir work
-          dbus-run-session xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/ci/start_test.py \
-            --plugin built/libOpenRGB3DSpatialPlugin.so --out start-test --work "$PWD/work" \
-            --screenshot "import -window root '{}'" \
+          dbus-run-session xvfb-run -a -s "-screen 0 1600x1000x24" bash scripts/ci/start_test_x11.sh \
+            --plugin built/libOpenRGB3DSpatialPlugin.so --work "$PWD/work" \
             -- flatpak run --user --filesystem="$PWD/work" org.openrgb.OpenRGB
 
       - uses: actions/upload-artifact@v6
