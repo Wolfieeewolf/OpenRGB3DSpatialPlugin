@@ -6,14 +6,15 @@
 - One zip per computer, named like OpenRGB's own downloads
   (`OpenRGB3DSpatial_<version>_Windows_64.zip`, `..._Linux_AppImage_64.zip`, `..._macOS.zip`).
   Each has a `READ ME FIRST.txt` and two numbered folders: what to copy, and what to install.
-- Movie Sync and the game wrappers come as their own zips with a `READ ME FIRST.txt`. The game
-  wrappers zip has one ready folder per tested game.
+- Movie Sync comes as its own zip with a `READ ME FIRST.txt`. The game wrappers have a repo and
+  downloads of their own, with one ready folder per tested game:
+  [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers).
 
 ### Game wrappers (new)
 - Games that drive lighting through **amBX, Razer Chroma, Logitech, Alienware LightFX or
-  Corsair iCUE** now light your whole room: copy one small file from the Game_Wrappers zip into
+  Corsair iCUE** now light your whole room: copy one small file from the game wrappers zip into
   the game's folder and add **Game wrapper capture**. No vendor software is needed. Which file
-  goes with which game: `integrations/game_wrappers/SUPPORTED_GAMES.md`.
+  goes with which game: [supported games](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/blob/main/SUPPORTED_GAMES.md).
 - amBX games also send **wind and rumble** to amBX fans and the wrist rumbler.
 - **Game kits** for the amBX wrapper: Medal of Honor: Airborne feels hits by side, distance and
   height, the jump and parachute, cutscene shakes, explosions and planes, a shot of its own for

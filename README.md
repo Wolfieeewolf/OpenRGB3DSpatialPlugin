@@ -56,7 +56,7 @@ Get everything from the [latest release](https://github.com/Wolfieeewolf/OpenRGB
 
    Restart OpenRGB. An empty Effect Library means this step is missing.
 
-3. **Extras, only if you want them:** the Minecraft mod (`.jar`), the `Movie_Sync` zip (browser extension for streaming services), and the `Game_Wrappers_Windows` zip for amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows; one ready folder per game, see its `READ ME FIRST.txt`).
+3. **Extras, only if you want them:** the Minecraft mod (`.jar`), and the `Movie_Sync` zip (browser extension for streaming services). For amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows), get the files from [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/releases): they go in the game's folder.
 
 ### Linux notes
 

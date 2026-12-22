@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Compact rumble waveform ids for AmbxAux (wire + snapshot).
+// Compact rumble waveform ids for AmbxAux (wire + snapshot). The game wrappers repo has the same
+// ids (ambx/cube/ambx_waveform.h): add at the end, in both.
 
 #ifndef OPENRGB_AMBX_WAVEFORM_H
 #define OPENRGB_AMBX_WAVEFORM_H

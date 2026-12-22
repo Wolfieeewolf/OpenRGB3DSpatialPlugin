@@ -258,24 +258,9 @@ jobs:
           path: integrations/browser-extension/dist/movie-sync-*.zip
           if-no-files-found: error
 
-  # Game wrapper DLLs (integrations/game_wrappers): users copy them beside their games.
-  build-game-wrappers:
-    name: Game wrapper DLLs
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build shims
-        shell: pwsh
-        run: ./integrations/game_wrappers/build_shims.ps1
-      - uses: actions/upload-artifact@v6
-        with:
-          name: game-wrappers
-          path: integrations/game_wrappers/out/game-wrappers.zip
-          if-no-files-found: error
-
   release:
     name: Publish GitHub release
-    needs: [build-windows, build-linux, macos-universal, build-minecraft, build-extension, build-game-wrappers]
+    needs: [build-windows, build-linux, macos-universal, build-minecraft, build-extension]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
     runs-on: ubuntu-latest
     steps:
@@ -331,8 +316,6 @@ jobs:
             n="$(basename "$d")"
             (cd pkg && zip -qry "../assets/$n.zip" "$n")   # -y keeps the macOS framework symlinks
           done
-          # game-wrappers.zip already has its own READ ME FIRST.txt at the top.
-          cp artifacts/game-wrappers/game-wrappers.zip "assets/OpenRGB3DSpatial_${V}_Game_Wrappers_Windows.zip"
           cp artifacts/minecraft/*.jar assets/
           ls -la assets
           NOTES="$(cat <<'EOF'
@@ -353,7 +336,7 @@ jobs:
           | For | Download | How |
           | --- | --- | --- |
           | Netflix, Prime Video, Crunchyroll and other streaming services | `OpenRGB3DSpatial_<version>_Movie_Sync.zip` | Browser extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox; `READ ME FIRST.txt` inside |
-          | amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows) | `OpenRGB3DSpatial_<version>_Game_Wrappers_Windows.zip` | One ready folder per game; `READ ME FIRST.txt` inside |
+          | amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows) | [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/releases) (its own downloads) | One ready folder per game; `READ ME FIRST.txt` inside |
           | Minecraft (Fabric) | `openrgb-minecraft-sender-*.jar` | Put the `.jar` in your Minecraft `mods` folder ([guide](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/blob/main/integrations/minecraft/README.md)) |
 
           Linux with OpenRGB from your distribution (not the AppImage): build the plugin with `scripts/install-linux-user.sh` instead. Flatpak OpenRGB can't load plugins.

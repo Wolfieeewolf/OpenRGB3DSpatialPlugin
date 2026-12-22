@@ -14,11 +14,11 @@ integrations**, a separate area (the Minecraft mod is one; Counter-Strike 2 will
 
 ## Set up
 
-1. Download `OpenRGB3DSpatial_<version>_Game_Wrappers_Windows.zip` from the release and unzip it.
+1. Download the zip from the [game wrappers repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/releases) and unzip it.
    `READ ME FIRST.txt` inside has these steps too.
 2. Open `Tested games`, find your game, and copy everything in its folder into the game's
    folder (the one with the game's `.exe`). Not listed? Use `Other games` (see
-   [`SUPPORTED_GAMES.md`](../integrations/game_wrappers/SUPPORTED_GAMES.md)). Keep a copy of
+   [`SUPPORTED_GAMES.md`](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/blob/main/SUPPORTED_GAMES.md)). Keep a copy of
    any file you replace, so you can put the game back to stock.
 3. In OpenRGB, turn on the **SDK Server** (SDK Server tab). Wrappers reach the plugin through it.
 4. In the plugin, add **Game → Game Wrappers → Game wrapper capture** to the effect stack.
@@ -117,11 +117,10 @@ the Setup tab. Otherwise the system that is already sending keeps the room.
 
 ## For developers
 
-Code: one folder per vendor under `integrations/game_wrappers/<vendor>/`, so changing one
-vendor can't break another. Only `common/` (wire format, SDK client, capture log) and the
-plugin's capture effect are shared. Build all wrappers with
-`pwsh integrations/game_wrappers/build_shims.ps1` → `out/game-wrappers.zip` (CI does the same).
-`-Dev` builds the dev copy that logs, into `out-dev/`; never give that one to users.
+The wrappers are in [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers): how to build them, write a kit and add a
+game is in its [`docs/DEVELOPING.md`](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/blob/main/docs/DEVELOPING.md). This repo holds the receiving side:
+`engines/game/Game/` (messages, wind and rumble), `engines/game/GameWrappers/` (the capture effect)
+and `ui/effects/GameWrapperCapture*` (its panel).
 
 ### Path
 
@@ -136,7 +135,7 @@ Tools → packet 11 → read back the same snapshot
   never call `UpdateLEDs`: that skips the room mapping and can't carry amBX wind and rumble.
 - Nothing slow in `DllMain`; the game thread never waits on the network.
 - **Session end:** while the effect is loaded, `GameWrapperSessionMonitor` watches the exes
-  in [`common/gw_session_catalog.txt`](../integrations/game_wrappers/common/gw_session_catalog.txt)
+  in [`gw_session_catalog.txt`](../resources/game_wrappers/gw_session_catalog.txt)
   (also built into the plugin) and clears the room when the game exits. Pauses keep the last
   frame until then.
 - **One owner at a time:** the source that is sending keeps the room; another takes over
@@ -148,7 +147,8 @@ Tools → packet 11 → read back the same snapshot
 
 ### Wire format (GW01)
 
-Defined in `engines/game/Game/GameLightingFormat.h`; keep `common/gw_udp_emit.*` in step.
+Defined in `engines/game/Game/GameLightingFormat.h`. How to change it without breaking wrappers people
+already use: [`docs/PROTOCOL.md`](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/blob/main/docs/PROTOCOL.md).
 
 | `frame_type` | Size | Meaning |
 |---|---|---|
@@ -162,7 +162,7 @@ Keypad 4, ChromaLink 5, Speaker 6 (Logitech speaker zones). `source` is 24 bytes
 and saved maps use the cut name.
 
 iCUE games name what is happening (Chernobylite has 16 moments). How each looks comes from a
-per-game map in `integrations/game_wrappers/icue/cg_cue_maps/`; a user copy in
+per-game map in `resources/game_wrappers/cg_cue_maps/`; a user copy in
 `%LOCALAPPDATA%\OpenRGB\cg_cue_maps\<game>.json` wins. Unknown moments use the game's colour.
 
 ### Game art
@@ -170,27 +170,6 @@ per-game map in `integrations/game_wrappers/icue/cg_cue_maps/`; a user copy in
 Looked up on this PC only, in order: Steam (`appmanifest_*.acf` → `appcache/librarycache`),
 Game Pass (`MicrosoftGame.Config`), GOG (`goggame-<id>.ico`), Epic (manifests; no art), then
 the exe's own name and icon. Nothing is downloaded or copied.
-
-### Writing a kit
-
-[`ambx/kits/`](../integrations/game_wrappers/ambx/kits/) holds one folder per game: a small DLL
-that finds the game's values and says what happened, and a `.fx` file that says how it feels.
-`ambx_kit_api.h` is the whole interface. Anything useful to every game belongs in the wrapper
-(`ambx_com/ambx_feel.*`, `ambx_standard_fx.h`), not in a kit. Kits check the exact game build
-and stay out if it differs. Hooks are 32-bit only so far.
-
-Tests that need no game: `ambx/tests/` (how to run them is in its `CMakeLists.txt`).
-
-### Finding more Razer games
-
-Look in the game folder for `Corale.Colore.dll` (Unity + Colore), `CChromaEditorLibrary.dll` /
-`UnityNativeChromaSDK*`, or a shipped `RzChromaSDK*.dll`. Those load a local Chroma DLL, so our
-wrapper works. Games that light only through Synapse's cloud can't be wrapped.
-
-### Log
-
-Only the dev copy logs or reads debug variables; the shipped files have no log code in them. See
-[`common/README.md`](../integrations/game_wrappers/common/README.md).
 
 ### Not yet
 

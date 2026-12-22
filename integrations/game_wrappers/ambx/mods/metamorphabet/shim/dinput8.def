@@ -1,9 +1,0 @@
-; dinput8.dll pass-through: every export goes on to Windows' own dinput8.dll
-LIBRARY dinput8
-EXPORTS
-    DirectInput8Create=Proxy_DirectInput8Create @1
-    DllCanUnloadNow=Proxy_DllCanUnloadNow @2 PRIVATE
-    DllGetClassObject=Proxy_DllGetClassObject @3 PRIVATE
-    DllRegisterServer=Proxy_DllRegisterServer @4 PRIVATE
-    DllUnregisterServer=Proxy_DllUnregisterServer @5 PRIVATE
-    GetdfDIJoystick=Proxy_GetdfDIJoystick @6

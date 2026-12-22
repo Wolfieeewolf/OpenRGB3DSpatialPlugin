@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Game-wrapper GW01 frames → GameLightingBridge (OpenRGB SDK pkt 12).
-// Keep integrations/game_wrappers/common/gw_udp_emit.* (shared by every vendor shim) in sync with this layout.
+// Sent by the OpenRGB3DSpatialGameWrappers repo; its docs/PROTOCOL.md says how to change this safely.
 
 #ifndef GAMELIGHTINGFORMAT_H
 #define GAMELIGHTINGFORMAT_H

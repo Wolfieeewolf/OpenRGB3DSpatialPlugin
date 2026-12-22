@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Which wind and rumble reaches a fan or rumbler, by where it stands.
-#include "../../../../engines/game/Game/AmbxHapticsOutput.h"
+// c++ -std=c++17 engines/game/tests/haptics_test.cpp -o haptics_test && ./haptics_test
+#include "../Game/AmbxHapticsOutput.h"
 #include "check.h"
 
 #include <array>

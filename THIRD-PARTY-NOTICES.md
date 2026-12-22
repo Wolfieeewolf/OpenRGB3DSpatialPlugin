@@ -30,17 +30,7 @@ The Fabric mod in [`integrations/minecraft/`](integrations/minecraft/) is part o
 
 ## Game wrappers
 
-The game wrapper DLLs in [`integrations/game_wrappers/`](integrations/game_wrappers/) are part of this project and licensed GPL-2.0-or-later. They stand in for vendor SDK DLLs (Philips amBX, Razer Chroma, Logitech LED, Dell Alienware LightFX, Corsair CgSDK), so their exported function names, structures and constants match those SDKs. No vendor SDK files, DLLs, game files or Philips data are included or distributed. Vendor and game names are trademarks of their owners; this project is not affiliated with or endorsed by them.
-
-| Project | Licence | Use |
-| --- | --- | --- |
-| [Aurora-Wrappers](https://github.com/Aurora-RGB/Aurora-Wrappers) (Copyright (c) 2016 Anton Pupkov) | MIT | Cross-check for the LightFX and Logitech API declarations (`LFXDecl.h`, `LFX2.h`, `LogitechLEDLib.h`) and the Logitech 21x6 bitmap layout; reference for Razer and LightFX behaviour |
-| [lightfx-extender](https://github.com/Archomeda/lightfx-extender) | GPL-2.0 | Reference for LightFX calling convention (ideas only) |
-| [alienfx-tools](https://github.com/T-Troll/alienfx-tools) | MIT | Reference for LightFX headers (ideas only) |
-| [RETC](https://github.com/MartB/RETC) | GPL-3.0 | Reference for Razer SDK return codes (ideas only; no code copied) |
-| Vendor SDK documentation (Razer Chroma SDK, Logitech LED Illumination SDK, Corsair CgSDK, Dell LightFX 2.0) | Public documentation | API behaviour and constants |
-
-Aurora-Wrappers licence (MIT): Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+The game wrapper DLLs are in a repo of their own, with their own [notices](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/blob/main/THIRD-PARTY-NOTICES.md).
 
 ## Ideas and adapted work
 

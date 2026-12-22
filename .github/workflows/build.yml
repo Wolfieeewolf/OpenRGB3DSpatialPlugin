@@ -122,20 +122,13 @@ jobs:
           path: libOpenRGB3DSpatialPlugin.dylib
           if-no-files-found: error
 
-  # Game wrapper DLLs (integrations/game_wrappers): users copy them beside their games.
-  build-game-wrappers:
-    name: Game wrapper DLLs
-    runs-on: windows-2022
+  # The game wrapper DLLs build in their own repo: OpenRGB3DSpatialGameWrappers.
+  haptics-test:
+    name: Fan and rumble test
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - name: Build shims
-        shell: pwsh
-        run: ./integrations/game_wrappers/build_shims.ps1
-      - uses: actions/upload-artifact@v6
-        with:
-          name: game-wrappers
-          path: integrations/game_wrappers/out/game-wrappers.zip
-          if-no-files-found: error
+      - run: c++ -std=c++17 engines/game/tests/haptics_test.cpp -o haptics_test && ./haptics_test
 
   presets-smoke:
     name: Presets content smoke

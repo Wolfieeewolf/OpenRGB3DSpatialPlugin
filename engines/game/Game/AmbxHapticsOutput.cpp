@@ -2,7 +2,7 @@
 
 #include "AmbxHapticsOutput.h"
 #include "GameLightingBridge.h"
-#include "../../../integrations/game_wrappers/ambx/cube/ambx_waveform.h"
+#include "AmbxWaveform.h"
 
 #include "OpenRGBPluginInterface.h"
 #include "RGBController/RGBControllerInterface.h"

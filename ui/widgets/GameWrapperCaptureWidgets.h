@@ -559,7 +559,7 @@ private:
 };
 
 /** amBX AmbxAux waveform id → short label (0 = none). */
-/** Plain name of an amBX rumble waveform (ambx_waveform.h ids); empty when the game named none. */
+/** Plain name of an amBX rumble waveform (AmbxWaveform.h ids); empty when the game named none. */
 inline const char* AmbxWaveformLabel(std::uint8_t wave)
 {
     switch(wave)
