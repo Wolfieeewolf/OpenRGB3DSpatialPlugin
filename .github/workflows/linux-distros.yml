@@ -1,0 +1,115 @@
+name: Linux distributions
+
+# Builds the plugin the way Linux users do (scripts/install-linux-user.sh, against the system's Qt),
+# then starts that system's own OpenRGB with it: scripts/ci/start_test.py. Weekly as well, since
+# Arch and the others move without us.
+on:
+  push:
+    branches: [main, 'test/**']
+    paths-ignore: ['**.md']
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distros-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENRGB_RELEASE: https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1
+
+jobs:
+  distro:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arch
+            image: archlinux:latest
+            setup: >-
+              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-tools mesa glu libpipewire
+              openrgb python xorg-server-xvfb imagemagick xdotool
+          - name: CachyOS
+            image: cachyos/cachyos:latest
+            setup: >-
+              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-tools mesa glu libpipewire
+              openrgb python xorg-server-xvfb imagemagick xdotool
+          - name: Fedora 44
+            image: fedora:44
+            setup: >-
+              dnf install -y gcc-c++ make git cmake qt6-qtbase-devel qt6-qttools-devel mesa-libGLU-devel
+              pipewire-devel python3 xorg-x11-server-Xvfb ImageMagick xdotool
+              $OPENRGB_RELEASE/openrgb_1.1_x86_64_f44_8e16de2.rpm
+          - name: Debian 13
+            image: debian:trixie
+            setup: >-
+              apt-get update && apt-get install -y curl ca-certificates &&
+              curl -fsSLo /tmp/openrgb.deb $OPENRGB_RELEASE/openrgb_1.1_amd64_trixie_8e16de2.deb &&
+              apt-get install -y build-essential git cmake qt6-base-dev qt6-tools-dev libgl-dev
+              libglu1-mesa-dev libpipewire-0.3-dev python3 xvfb xauth imagemagick xdotool /tmp/openrgb.deb
+    steps:
+      - name: Install the build tools and OpenRGB
+        run: ${{ matrix.setup }}
+
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Build as a user would
+        run: |
+          git config --global --add safe.directory '*'
+          OPENRGB_PLUGIN_DIR="$PWD/built" bash scripts/install-linux-user.sh
+
+      - name: Start OpenRGB with it
+        run: >-
+          xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/ci/start_test.py
+          --plugin built/libOpenRGB3DSpatialPlugin.so --out start-test
+          --screenshot "import -window root '{}'" -- openrgb
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: start-test-${{ matrix.name }}
+          path: start-test
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install OpenRGB's Flatpak and the kit it was built with
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak xvfb imagemagick xdotool
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          curl -fsSLo openrgb.flatpak "$OPENRGB_RELEASE/openrgb_1.1_x86_64_8e16de2.flatpak"
+          flatpak install --user --noninteractive openrgb.flatpak
+          flatpak install --user --noninteractive flathub org.kde.Sdk//6.10
+
+      - name: Build inside that kit
+        run: |
+          flatpak run --user --filesystem="$PWD" --share=network --env=OPENRGB_PLUGIN_DIR="$PWD/built" \
+            --cwd="$PWD" --command=bash org.kde.Sdk//6.10 scripts/install-linux-user.sh
+
+      - name: Start OpenRGB with it
+        run: |
+          mkdir work
+          dbus-run-session xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/ci/start_test.py \
+            --plugin built/libOpenRGB3DSpatialPlugin.so --out start-test --work "$PWD/work" \
+            --screenshot "import -window root '{}'" \
+            -- flatpak run --user --filesystem="$PWD/work" org.openrgb.OpenRGB
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: start-test-Flatpak
+          path: start-test

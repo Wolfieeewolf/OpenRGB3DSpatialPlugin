@@ -5,11 +5,14 @@ name: Build
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'test/**']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  OPENRGB_RELEASE: https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1
 
 concurrency:
   group: build-${{ github.ref }}
@@ -87,6 +90,27 @@ jobs:
           path: libOpenRGB3DSpatialPlugin.so
           if-no-files-found: error
 
+      # The official AppImage, with the same extra Qt libraries the release ships.
+      - name: Start OpenRGB with it
+        run: |
+          sudo apt-get install -y -qq xvfb imagemagick xdotool libxcb-cursor0 libfuse2t64
+          for lib in Network OpenGLWidgets; do
+            cp -L "$QT_ROOT_DIR/lib/libQt6${lib}.so.6" .
+            patchelf --set-rpath '$ORIGIN' "libQt6${lib}.so.6"
+          done
+          curl -fsSLo OpenRGB.AppImage "$OPENRGB_RELEASE/OpenRGB_1.1_x86_64_8e16de2.AppImage"
+          chmod +x OpenRGB.AppImage
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python3 scripts/ci/start_test.py --plugin libOpenRGB3DSpatialPlugin.so \
+            --plugin libQt6Network.so.6 --plugin libQt6OpenGLWidgets.so.6 --out start-test \
+            --screenshot "import -window root '{}'" -- ./OpenRGB.AppImage
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: start-test-linux
+          path: start-test
+
   build-macos:
     name: macOS
     runs-on: macos-15
@@ -121,6 +145,27 @@ jobs:
           name: macos
           path: libOpenRGB3DSpatialPlugin.dylib
           if-no-files-found: error
+
+      # The official OpenRGB.app, with the same extra Qt frameworks the release ships.
+      - name: Start OpenRGB with it
+        run: |
+          curl -fsSLo openrgb.zip "$OPENRGB_RELEASE/OpenRGB_1.1_MacOS_ARM64_8e16de2.zip"
+          mkdir app && ditto -xk openrgb.zip app
+          for fw in QtNetwork QtOpenGLWidgets; do
+            cp -R "$QT_ROOT_DIR/lib/${fw}.framework" .
+            codesign --force --sign - "${fw}.framework/Versions/A"
+          done
+          env -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u QT_PLUGIN_PATH \
+            python3 scripts/ci/start_test.py --plugin libOpenRGB3DSpatialPlugin.dylib \
+            --plugin QtNetwork.framework --plugin QtOpenGLWidgets.framework --out start-test \
+            --screenshot "screencapture -x '{}'" \
+            -- "$(find app -path '*/Contents/MacOS/OpenRGB' | head -1)"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: start-test-macos
+          path: start-test
 
   # The game wrapper DLLs build in their own repo: OpenRGB3DSpatialGameWrappers.
   haptics-test:
