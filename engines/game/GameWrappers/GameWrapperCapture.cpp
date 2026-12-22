@@ -331,10 +331,12 @@ static void SampleDeviceColor(const GameLightingBridge::DeviceSample& sample,
     const float u = std::clamp(u01, 0.0f, 1.0f);
     const float v = std::clamp(v01, 0.0f, 1.0f);
     int col = (int)std::lround(u * (float)(cols - 1));
+    /* Layouts put the first matrix row (Esc row) at the smallest local v, as the
+     * game's row 0 is its top row: v=0 -> row 0, not flipped. */
     int row = 0;
     if(rows > 1)
     {
-        row = (int)std::lround((1.0f - v) * (float)(rows - 1));
+        row = (int)std::lround(v * (float)(rows - 1));
     }
     col = std::clamp(col, 0, cols - 1);
     row = std::clamp(row, 0, rows - 1);
