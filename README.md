@@ -61,7 +61,7 @@ Get everything from the [latest release](https://github.com/Wolfieeewolf/OpenRGB
 ### Linux notes
 
 * The release `.so` is built for the OpenRGB AppImage. With a distribution package of OpenRGB (Arch, CachyOS, Fedora and others), build the plugin against your system Qt with `scripts/install-linux-user.sh` and do not add the `libQt6*.so.6` files.
-* The Flatpak version of OpenRGB cannot load external plugins.
+* The Flatpak version of OpenRGB needs a plugin built with its own Qt (`org.kde.Sdk//6.10`); there is no download for that yet.
 * Audio effects need `pactl` and `parec` (the `pulseaudio-utils` package, or `libpulse` on Arch). They work with PulseAudio and PipeWire.
 * Reactive effects read input devices directly, which requires your user to be in the `input` group.
 * On Wayland, Screen Mirror asks once which monitors to share. It needs PipeWire and xdg-desktop-portal, which most desktops include.

@@ -20,7 +20,7 @@ The Assimp licence requires this notice: *Copyright (c) 2006-2026, assimp team. 
 
 | Component | Licence | Notes |
 | --- | --- | --- |
-| [Qt 6](https://www.qt.io/) Network and OpenGLWidgets modules | LGPL-3.0-only | Unmodified Qt 6.8.3 libraries, shipped because OpenRGB does not include them. The licence text is at [gnu.org/licenses/lgpl-3.0](https://www.gnu.org/licenses/lgpl-3.0.html); the matching source code is available from [download.qt.io](https://download.qt.io/archive/qt/6.8/6.8.3/single/) and [code.qt.io](https://code.qt.io/). You may replace these libraries with your own build of the same Qt version. |
+| [Qt 6](https://www.qt.io/) Network and OpenGLWidgets modules | LGPL-3.0-only | Unmodified Qt 6.8.3 libraries (6.8.2 on Linux), shipped because OpenRGB does not include them. The licence text is at [gnu.org/licenses/lgpl-3.0](https://www.gnu.org/licenses/lgpl-3.0.html); the matching source code is available from [download.qt.io](https://download.qt.io/archive/qt/6.8/6.8.3/single/) and [code.qt.io](https://code.qt.io/). You may replace these libraries with your own build of the same Qt version. |
 
 The plugin also uses Qt Core, Gui, Widgets, OpenGL and (on Linux) DBus from the OpenRGB installation; those are provided by OpenRGB under the same Qt licence.
 

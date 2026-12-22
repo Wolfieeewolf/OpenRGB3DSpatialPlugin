@@ -20,7 +20,7 @@ if [ "$BUILD_TYPE" = "release" ]; then
   CONFIG_ARGS+=(CONFIG+=release)
 fi
 
-# Explicit QT_BIN_DIR (CI: Qt 6.8.3 from install-qt-action) wins over distro qmake6.
+# Explicit QT_BIN_DIR (CI: Qt 6.8.2 from install-qt-action) wins over distro qmake6.
 QM=""
 if [ -n "${QT_BIN_DIR:-}" ] && [ -x "${QT_BIN_DIR}/qmake" ]; then
   QM="${QT_BIN_DIR}/qmake"

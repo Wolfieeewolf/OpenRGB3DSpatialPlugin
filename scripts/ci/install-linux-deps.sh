@@ -2,7 +2,7 @@
 # Install Linux build dependencies for the plugin CI image (Qt6).
 # Usage: install-linux-deps.sh [6]
 #
-# When QT_AQT_VERSION is set (GitHub CI: 6.8.3, same as official pipeline
+# When QT_AQT_VERSION is set (GitHub CI: 6.8.2, same as official pipeline
 # OpenRGB / Effects Qt6 Windows+AppImage), Qt is installed via aqtinstall.
 # Otherwise falls back to distro qt6-base-dev for local dev.
 # Distro OpenRGB (Arch/Fedora) should use scripts/install-linux-user.sh instead.

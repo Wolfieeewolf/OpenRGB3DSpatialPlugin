@@ -4,7 +4,7 @@ OpenRGB 3D Spatial - Linux install
 These files are for the OpenRGB 1.0 AppImage (x86_64).
 Installed OpenRGB from your distribution (Arch, CachyOS, Fedora...)? Don't use these
 files: build the plugin for your system with scripts/install-linux-user.sh from the
-plugin's source code. The Flatpak OpenRGB can't load plugins.
+plugin's source code. The Flatpak OpenRGB needs a plugin built with its own Qt (org.kde.Sdk 6.10); there is no download for that yet.
 
 1. Close OpenRGB.
 

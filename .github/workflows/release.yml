@@ -3,7 +3,7 @@ name: Release
 # One zip per OS (packaging/READ ME FIRST - <OS>.txt explains it): the plugin plus the
 # two Qt modules OpenRGB does not ship (Network and OpenGLWidgets):
 #   OpenRGB3DSpatial_<v>_Windows_64.zip          OpenRGB3DSpatialPlugin.dll (x64, Qt 6.8.3 MSVC) + 2 DLLs
-#   OpenRGB3DSpatial_<v>_Linux_AppImage_64.zip   libOpenRGB3DSpatialPlugin.so (amd64, Qt 6.8.3) + 2 .so.6
+#   OpenRGB3DSpatial_<v>_Linux_AppImage_64.zip   libOpenRGB3DSpatialPlugin.so (amd64, Qt 6.8.2, as the AppImage has) + 2 .so.6
 #   OpenRGB3DSpatial_<v>_macOS.zip               libOpenRGB3DSpatialPlugin.dylib (universal) + Qt frameworks
 # plus OpenRGB3DSpatial_<v>_Movie_Sync.zip, OpenRGB3DSpatial_<v>_Game_Wrappers_Windows.zip
 # and the Minecraft jar.
@@ -341,7 +341,7 @@ jobs:
           | amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows) | [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers/releases) (its own downloads) | One ready folder per game; `READ ME FIRST.txt` inside |
           | Minecraft (Fabric) | `openrgb-minecraft-sender-*.jar` | Put the `.jar` in your Minecraft `mods` folder ([guide](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/blob/main/integrations/minecraft/README.md)) |
 
-          Linux with OpenRGB from your distribution (not the AppImage): build the plugin with `scripts/install-linux-user.sh` instead. Flatpak OpenRGB can't load plugins.
+          Linux with OpenRGB from your distribution (not the AppImage): build the plugin with `scripts/install-linux-user.sh` instead. Flatpak OpenRGB needs a plugin built with its own Qt (`org.kde.Sdk//6.10`); there is no download for that yet.
 
           **Status:** tested on Windows only. Please [report](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues/new/choose) what you see, with your GPU, driver and OpenRGB log.
 
