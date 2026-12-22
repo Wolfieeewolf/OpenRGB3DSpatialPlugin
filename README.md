@@ -37,20 +37,17 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 
 ## Installation
 
-Download the files for your system from the [latest release](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/releases/latest):
+Get everything from the [latest release](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/releases/latest).
 
-| OS | Files |
-| --- | --- |
-| Windows | `OpenRGB3DSpatialPlugin.dll`, `Qt6Network.dll`, `Qt6OpenGLWidgets.dll` |
-| Linux (OpenRGB AppImage) | `libOpenRGB3DSpatialPlugin.so`, `libQt6Network.so.6`, `libQt6OpenGLWidgets.so.6` |
-| macOS | `libOpenRGB3DSpatialPlugin.dylib`, `macOS-Qt-frameworks.zip` |
+1. **The plugin:** download the zip for your computer, unzip it and follow `READ ME FIRST.txt` inside (two folders, two steps).
 
-1. Add the two Qt modules OpenRGB does not include. The plugin will not load without them.
-   * **Windows:** copy both `.dll` files into the folder that contains `OpenRGB.exe`.
-   * **Linux:** copy both `libQt6*.so.6` files into `~/.config/OpenRGB/plugins/`.
-   * **macOS:** unzip `macOS-Qt-frameworks.zip` into `~/.config/OpenRGB/plugins/`.
-2. In OpenRGB, open **Settings → Plugins → Install Plugin**, select the plugin file and restart OpenRGB.
-3. Install the effects. The plugin itself contains no effects; they are in the [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) repository. Download it (**Code → Download ZIP**) and copy its folders into:
+   | Computer | Download |
+   | --- | --- |
+   | Windows (64-bit) | `OpenRGB3DSpatial_<version>_Windows_64.zip` |
+   | Linux (OpenRGB AppImage) | `OpenRGB3DSpatial_<version>_Linux_AppImage_64.zip` |
+   | macOS (experimental) | `OpenRGB3DSpatial_<version>_macOS.zip` |
+
+2. **The effects:** the plugin contains none. Download [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) (**Code → Download ZIP**) and copy its folders into:
 
    | OS | Folder |
    | --- | --- |
@@ -58,6 +55,8 @@ Download the files for your system from the [latest release](https://github.com/
    | Linux / macOS | `~/.config/OpenRGB/plugins/settings/OpenRGB3DSpatialPlugin/` |
 
    Restart OpenRGB. An empty Effect Library means this step is missing.
+
+3. **Extras, only if you want them:** the Minecraft mod (`.jar`), the `Movie_Sync` zip (browser extension for streaming services), and the `Game_Wrappers_Windows` zip for amBX, Razer Chroma, Logitech, LightFX and iCUE games (Windows; one ready folder per game, see its `READ ME FIRST.txt`).
 
 ### Linux notes
 

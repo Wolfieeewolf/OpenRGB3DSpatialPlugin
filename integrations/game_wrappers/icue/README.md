@@ -22,7 +22,7 @@ The game never says “keyboard only” or “mouse only” — device targeting
 
 Wire: shim emits **SemanticCue type 4** (`cg:<exe>`) with winner / kind / priority / active set + wash RGB hint. The plugin loads **`CgCueMap`** for the SetGame name (`:/game_wrappers/cg_cue_maps/<game>.json`, override under `%LOCALAPPDATA%\OpenRGB\cg_cue_maps\`) and plays palette / animation / zone masks onto the **Cue** destination map — **not** the amBX 9×3 compass. Missing map or unknown cue → shim wash or hash palette.
 
-Chernobylite Unreal glue (`CorsairHook_*`) maps to the same **16 `SDKL_*`** cues — no second lighting middleware (no Chroma/Logi/LightFX in that install). Map: [`cg_cue_maps/chernobylite.json`](cg_cue_maps/chernobylite.json). Fidelity notes: [`FIDELITY.md`](FIDELITY.md).
+Chernobylite Unreal glue (`CorsairHook_*`) maps to the same **16 `SDKL_*`** cues — no second lighting middleware (no Chroma/Logi/LightFX in that install). Map: [`cg_cue_maps/chernobylite.json`](cg_cue_maps/chernobylite.json).
 
 Capture log (`%TEMP%\openrgb_gw_capture_*.log`) records every CgSDK call plus `cgsdk.winner` with active name lists. `GetLastError` is not logged (hot path).
 
@@ -41,7 +41,7 @@ Chernobylite ships `CgSDK.x64_2017.dll` under the Unreal plugin tree (not next t
 
 Rename the game's DLL to `CgSDK_orig.x64_2017.dll` (to restore later) and copy our `CgSDK.x64_2017.dll` into that folder.
 
-OpenRGB SDK server (:6742) + Game wrapper capture effect required. Assign Cue destinations (or Template → Cue → whole room) or lights stay dark.
+OpenRGB SDK server (:6742) + Game wrapper capture effect required. Choose lights for **Game moment** (or **Starting points → Game moments on every light**) or lights stay dark.
 
 ## Test titles
 

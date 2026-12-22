@@ -32,8 +32,9 @@ GW01 `source` field is `logi:<GameExe.exe>` (24 bytes) so the banner, art lookup
 | SDK call | GW01 channel |
 |----------|----------------|
 | `LogiLedSetLightingFromBitmap` (21×6 BGRA) | Keyboard DeviceGrid |
-| `LogiLedSetLighting` / flash / pulse | Keyboard + Mouse + Mousepad + Headset + ChromaLink (solid) |
-| `LogiLedSetLightingForTargetZone(Keyboard/Mouse/…)` | Matching device (Speaker → ChromaLink) |
+| `LogiLedSetLighting` / flash / pulse | Keyboard + Mouse + Mousepad + Headset + Speakers (solid) |
+| `LogiLedSetLightingForTargetZone(Keyboard/Mouse/Mousemat/Headset/Speaker)` | Matching device; each zone kept (1×N row, up to 8 zones) |
+| G-keys, logo, badge | Keypad slot (shown as "G-keys and logo") |
 | Per-key KeyName / scan / HID | Best-effort keyboard cell |
 
 Flash/pulse do **not** animate yet — they paint a solid colour so the channel stays visible (same approach as Chroma hardware effects).
@@ -44,7 +45,7 @@ Same as Chroma: `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` via `OPENRGB_GW_CAPT
 
 ## Conflict note
 
-Do not run stock G HUB LED SDK control for the same title while the shim is installed — the game talks to us, not G HUB. MSI Ambient Link / duplicate vendor stacks on the same Ubisoft titles are parked; use one wrapper lane per game.
+Do not run stock G HUB LED SDK control for the same title while the shim is installed — the game talks to us, not G HUB. If a game can use two systems, install one wrapper, or pick the system on the Setup tab.
 
 ## References (used to verify the shim)
 

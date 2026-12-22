@@ -1,16 +1,13 @@
 # amBX games
 
 Games that talk to amBX, and how far the OpenRGB wrapper gets with each. The
-wrapper is one `winmm.dll` placed beside the game's exe (see
+wrapper is one file placed beside the game's exe (see
 [GAME_WRAPPERS.md](GAME_WRAPPERS.md)). amBX games send lights, and some also
 send fans (air) and rumble; the wrapper passes all three to Spatial.
 
-On a PC with the Philips amBX software installed, the better route is the engine
-client (`ambx_device_client.exe`, see the amBX wrapper README). It registers OpenRGB
-as an amBX device with Philips' own engine, so every amBX game needs no file beside
-it. With it, Hell's Highway, Overlord, Supreme Commander, amOEBA, Defender,
-Illuminate and the amBX demo movies all worked, and better than through `winmm.dll`
-(amOEBA's flashing went away). `winmm.dll` stays the route for PCs without Philips amBX.
+No Philips software is needed or used. Which file each game needs is in
+[`SUPPORTED_GAMES.md`](../integrations/game_wrappers/SUPPORTED_GAMES.md); this page keeps the
+wider list of amBX games and background notes.
 
 Status key:
 
@@ -27,9 +24,9 @@ Status key:
 | Far Cry 2 | 2008 | Tested | Lights, fans, rumble; explosions and hits are directional |
 | amBX Defender | 2008 | Tested | Lights and fans (Zinc/Flash, amBX's own game) |
 | amOEBA | 2008 | Tested | Lights (Zinc/Flash, amBX's own game) |
-| amBX Illuminate | 2008 | Tested | Room lighting colours (Zinc/Flash, amBX's own app; catalog helper `com`, no desktop capture) |
-| Overlord | 2007 | Tested (engine route) | v1.4 patch. Lights (fades), fans, rumble (`amBX_hit`) via the Philips engine + `ambx_device_client` |
-| Supreme Commander | 2007 | Tested (engine route) | amBX patch 1.1.3280. Works via the Philips engine + `ambx_device_client`; the game itself can crash in `xactengine2_4.dll` (its XACT audio), not in amBX |
+| amBX Illuminate | 2008 | Tested | Room lighting colours (Zinc/Flash, amBX's own app) |
+| Overlord | 2007 | Tested | v1.4 patch. Lights (fades), fans, rumble (`amBX_hit`); `winmm.dll` |
+| Supreme Commander | 2007 | Tested | amBX patch 1.1.3280; `winmm.dll`. The game itself can crash in `xactengine2_4.dll` (its XACT audio), not in amBX |
 | Clive Barker's Jericho | 2007 | Unknown | Setup in the mods folder |
 | DEFCON | 2006 | Tested | Lights (the game sends lights only); amBX build in the `1.62` folder, `winmm.dll` |
 | Multiwinia | 2008 | Unknown | Lights, air and rumble announced |
@@ -37,7 +34,7 @@ Status key:
 | Mass Effect | 2008 | Unknown | |
 | Legendary | 2008 | Unknown | |
 | Turning Point: Fall of Liberty | 2008 | Unknown | |
-| Operation Flashpoint: Dragon Rising | 2009 | Tested | Lights, fans, rumble; `ambxrt.dll` replaces the game's own |
+| Operation Flashpoint: Dragon Rising | 2009 | Tested | Lights, fans, rumble; `winmm.dll` (retest) |
 | Broken Sword: The Angel of Death | 2006 | Unknown | |
 | Rail Simulator | 2007 | Unknown | |
 | Ship Simulator 2008 | 2007 | Unknown | Listed as native in the amBX Control Panel |

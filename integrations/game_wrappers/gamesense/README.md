@@ -1,8 +1,8 @@
 # SteelSeries GameSense / CS2 GSI
 
-**Status:** in-plugin (no external bridge required).
+**Status: on hold.** CS2 sends game state, not lighting, so it belongs in the coming **Game integrations** area, not the game wrapper panel. The listener (`engines/game/Game/Cs2GsiListener.cpp`) and this cfg are kept for that; nothing starts the listener right now, so CS2 doesn't light anything yet. The notes below describe how it worked inside Game wrapper capture.
 
-CS2 does **not** load a GameSense DLL. It POSTs Valve **Game State Integration** JSON to a local URI. The **Game wrapper capture** effect runs `Cs2GsiListener` on `127.0.0.1:32123`, maps fields to a **1×1 event colour** (`gs:cs2`), and calls `GameLightingBridge::IngestFrame` (same path as OpenRGB SDK pkt 12). Event destinations use the shared Wash/Cue/Event map (not amBX 9×3). No SteelSeries GG, no Python process.
+CS2 does **not** load a GameSense DLL. It POSTs Valve **Game State Integration** JSON to a local URI. The **Game wrapper capture** effect ran `Cs2GsiListener` on `127.0.0.1:32123`, maps fields to a **1×1 event colour** (`gs:cs2`), and calls `GameLightingBridge::IngestFrame` (same path as OpenRGB SDK pkt 12). Event destinations use the shared Wash/Cue/Event map (not amBX 9×3). No SteelSeries GG, no Python process.
 
 Public event vocabulary (for parity): [gamesense-sdk CS:GO doc](https://github.com/SteelSeries/gamesense-sdk/blob/master/doc/tutorials/csgo-customization-with-golisp.md).
 
@@ -18,14 +18,9 @@ Public event vocabulary (for parity): [gamesense-sdk CS:GO doc](https://github.c
 | 6 | `round.phase == freezetime` | cool blue |
 | 7 | `health` 1–100 | green → red |
 
-## Setup
+## Setup (when it returns)
 
-1. OpenRGB with **Game wrapper capture** on (listener starts with the effect).
-2. Game wrapper capture → **Setup** tab → CS2 row → **Install** (or copy `gamestate_integration_openrgb.cfg` into CS2's `game\csgo\cfg\` folder).
-3. Launch / restart CS2 so it loads `gamestate_integration_openrgb.cfg`.
-4. Assign **Event** destinations (or Template → Event → whole room).
-
-Idle ~20s without POSTs → `ClearSnapshot` for `gs:cs2` (room clears).
+Copy `gamestate_integration_openrgb.cfg` into CS2's `game\csgo\cfg\` folder and restart CS2. It posts to `127.0.0.1:32123`.
 
 ## Do not
 

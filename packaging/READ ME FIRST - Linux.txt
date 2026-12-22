@@ -1,0 +1,32 @@
+OpenRGB 3D Spatial - Linux install
+==================================
+
+These files are for the OpenRGB 1.0 AppImage (x86_64).
+Installed OpenRGB from your distribution (Arch, CachyOS, Fedora...)? Don't use these
+files: build the plugin for your system with scripts/install-linux-user.sh from the
+plugin's source code. The Flatpak OpenRGB can't load plugins.
+
+1. Close OpenRGB.
+
+2. Copy both files from "1 - Copy into your OpenRGB plugins folder" into
+       ~/.config/OpenRGB/plugins/
+   (make the folder if it isn't there). The plugin won't load without them.
+
+3. Start OpenRGB. Go to Settings > Plugins > Install Plugin, choose
+   libOpenRGB3DSpatialPlugin.so from "2 - Install in OpenRGB", then restart OpenRGB.
+
+4. Get the effects (the plugin comes with none):
+   https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets
+   Press Code > Download ZIP, unzip it, and copy its folders into
+       ~/.config/OpenRGB/plugins/settings/OpenRGB3DSpatialPlugin/
+   Restart OpenRGB. An empty Effect Library means this step is missing.
+
+5. Open the 3D Spatial tab. The setup wizard walks you through your room.
+
+For some effects:
+- Audio effects need pactl and parec (package pulseaudio-utils; libpulse on Arch).
+- Reactive keyboard/mouse effects need your user in the "input" group.
+- On Wayland, Screen Mirror asks once which screens to share (needs PipeWire).
+
+Help: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started
+Problems: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues

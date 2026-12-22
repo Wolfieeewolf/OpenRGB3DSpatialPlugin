@@ -55,8 +55,9 @@ Hardware effects (WAVE / SPECTRUM / …) are logged with param hex dumps and pai
 **Profiles + multi-destination remap** live in the shared plugin effect UI (not in this folder):
 
 - Six fixed Chroma classes (Keyboard / Mouse / Mousepad / Headset / Keypad / ChromaLink)
-- Each channel’s **→ play on** menu is multi-check
-- **Game profile** auto-switches with the live exe; Save / Copy / Reset / Template / Ctrl+S
-- Default template: **Keyboard → whole room** only (avoids ChromaLink wash burying DOOM fire)
+- Each channel's **Choose lights** menu takes any number of placed lights and room parts
+- The **game map** switches with the live exe and saves as you change it; copy, reset and
+  **Starting points** are on its menu
+- New games: keyboard, mouse and headset go to your lights of that type; Chroma Link starts off
 
 See [`Documentation/GAME_WRAPPERS.md`](../../../Documentation/GAME_WRAPPERS.md).

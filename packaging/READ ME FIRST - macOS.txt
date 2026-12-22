@@ -1,0 +1,28 @@
+OpenRGB 3D Spatial - macOS install (experimental, untested)
+===========================================================
+
+You need OpenRGB 1.0. Works on Apple Silicon and Intel Macs.
+
+1. Close OpenRGB.
+
+2. Copy everything in "1 - Copy into your OpenRGB plugins folder" into
+       ~/.config/OpenRGB/plugins/
+   (in Finder: Go > Go to Folder, paste that path; make the folder if it isn't there).
+   The plugin won't load without these.
+
+3. Start OpenRGB. Go to Settings > Plugins > Install Plugin, choose
+   libOpenRGB3DSpatialPlugin.dylib from "2 - Install in OpenRGB", then restart OpenRGB.
+
+4. Get the effects (the plugin comes with none):
+   https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets
+   Press Code > Download ZIP, unzip it, and copy its folders into
+       ~/.config/OpenRGB/plugins/settings/OpenRGB3DSpatialPlugin/
+   Restart OpenRGB. An empty Effect Library means this step is missing.
+
+5. Open the 3D Spatial tab. The setup wizard walks you through your room.
+
+Not on macOS yet: audio effects and Reactive keyboard/mouse effects.
+Screen Mirror needs Screen Recording permission.
+
+Help: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Getting-Started
+Problems: https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/issues

@@ -1,147 +1,161 @@
-# Game wrappers (universal Chroma middleman)
+# Game wrappers
 
-Titles keep calling their vendor lighting SDK; our per-vendor shim sends full grids into OpenRGB. **Razer**, **amBX**, **Logitech** (Terraria), **LightFX** (Race The Sun), and **Corsair iCUE / CgSDK** (Chernobylite) are live. **GameSense** for CS2 is Valve **GSI** listened **inside the plugin** (`Cs2GsiListener` → `gs:cs2` via `IngestFrame`, same path as SDK pkt 12). **LightFX / iCUE / GameSense / MSI (planned)** share one **Wash/Cue/Event destination-map** UI (`SemanticWashCopyFor` — not amBX seat radar). amBX stays the cube/radar odd one out. **iCUE** emits GW01 **SemanticCue (type 4)** (winner name / kind / priority / active set + wash RGB hint); the bridge synthesizes Keyboard 1×1 for the Cue map. Per-game **`CgCueMap`** JSON (shipped under `integrations/game_wrappers/icue/cg_cue_maps/`, also `:/game_wrappers/cg_cue_maps/`) owns palette / animation / zone looks — Chernobylite first; unknown cues fall back to wash RGB or a hash palette. **MSI Ambient Link** is scaffolded under `integrations/game_wrappers/msi/` (shim awaits game RE). When a title can feed **two or more** systems, set **Lighting system** (per-game `preferred_system`) so the chosen GW01 vendor wins immediately.
+Some games light keyboards and other gear through a vendor's lighting system: amBX, Razer
+Chroma, Logitech, Alienware LightFX or Corsair iCUE. The game's makers designed those scenes
+for the game. A game wrapper lets the game keep doing that, but the colours (and amBX wind and
+rumble) go to OpenRGB 3D Spatial instead, which plays them across your whole room.
 
-**Later (not started):** a separate **profile wrapper** effect that reuses this GW01 / destination-map stack to play **downloaded vendor lighting profiles** (Razer / iCUE / MSI / Logitech / …) on Spatial hardware — after the live game-wrapper lane is finished.
+A wrapper is one small file you copy into the game's folder. Nothing else in the game folder
+changes, and no vendor software is needed.
 
-**amBX:** wrappers are a **thin interpreter** (game still speaks amBX → GW01). Place and pin the lights on Game wrapper capture's **Lights** tab. Users must **not** need Philips USB or the Full Installer. Lights: **3×3×3** → **9×3** Keyboard DeviceGrid; fan/rumble: **AmbxAux** (`frame_type=3`). Which file goes beside which game: [`SUPPORTED_GAMES.md`](../integrations/game_wrappers/SUPPORTED_GAMES.md). Details: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md).
+Wrappers are for games that **send their own lighting**. Games that only report what is
+happening (health, speed, a bomb planted) and leave the lighting to us are **game
+integrations**, a separate area (the Minecraft mod is one; Counter-Strike 2 will be another).
 
-Vendor code is isolated under `integrations/game_wrappers/<vendor>/` so changing one SDK cannot break another. Only the shared wire (`common/`) and the plugin capture effect are cross-vendor.
+## Set up
 
-**Scope (live):** titles that load a local Razer Chroma SDK DLL (`RzChromaSDK64.dll` / `RzChromaSDK.dll`). Drop in the Razer shim → Spatial over OpenRGB SDK **:6742**.
+1. Download `OpenRGB3DSpatial_<version>_Game_Wrappers_Windows.zip` from the release and unzip it.
+   `READ ME FIRST.txt` inside has these steps too.
+2. Open `Tested games`, find your game, and copy everything in its folder into the game's
+   folder (the one with the game's `.exe`). Not listed? Use `Other games` (see
+   [`SUPPORTED_GAMES.md`](../integrations/game_wrappers/SUPPORTED_GAMES.md)). Keep a copy of
+   any file you replace, so you can put the game back to stock.
+3. In OpenRGB, turn on the **SDK Server** (SDK Server tab). Wrappers reach the plugin through it.
+4. In the plugin, add **Game → Game Wrappers → Game wrapper capture** to the effect stack.
+5. Start the game. The panel shows it by itself.
 
-Games without that hook (Stardew, Minecraft, …) stay on **game integrations** (SMAPI / Fabric mods → telemetry SDK packets or a dedicated emitter), not the DLL mapper.
+To remove a wrapper, delete the file (or put back the copy you kept).
 
-## Architecture (one-port doctrine)
+**Linux (Steam Proton or Wine), untested:** the same files work under Proton or Wine and reach
+OpenRGB on Linux. For amBX games, add `WINEDLLOVERRIDES="winmm=n,b" %command%` to the game's
+Steam launch options so Proton uses our `winmm.dll`. Other systems need nothing extra. macOS
+(CrossOver, Whisky) should work the same way, also untested.
 
-Primary inbound door is OpenRGB’s SDK server (`:6742`) — same model as Minecraft Fabric and Movie Sync. Spatial remaps semantic grids onto real `RGBController` hardware (including USB Philips amBX / MadCatz Cyborg). Those USB controllers stay **hardware-only** sinks; they do not speak GW01.
+## The panel
 
-**Prefer OpenRGB SDK / plugin APIs first; reuse before inventing.** Shims and in-plugin adapters should push or ingest through existing ORGB paths (SDK `:6742` pkt 11/12/13, `GameLightingBridge::IngestFrame`, plugin-specific packets). Across wrappers, share `common/` (emit, SDK client, source tags), one capture effect, and shared UI helpers (`SemanticWashCopyFor`, destination maps) — do not fork a second server, wire format, or remapper per vendor. Only invent a new protocol or side channel when OpenRGB (or an existing plugin helper) cannot express the need (e.g. Valve GSI is HTTP-only — listen in-plugin, then pack GW01 and ingest). Do not bypass Spatial with direct `UpdateLEDs`.
+At the top, a banner shows the running game: its name and art (taken from Steam, Game Pass or
+the game's own files on this PC; nothing is downloaded), which lighting system it uses, and
+whether it is sending. If OpenRGB's SDK server is off, the banner says so.
+
+| Tab | What it's for |
+|---|---|
+| **Live** | What the game shows right now: the amBX room view (top, middle and bottom rings), or one card per game channel (keyboard, mouse, headset...). The **Signal** card underneath shows how cleanly and how often the game sends. |
+| **Lights** | Which of your lights show the game. **Set up lights for** picks a system, so you can set this up before playing. |
+| **Feel** | amBX wind and rumble, left and right, and your amBX kit's fans and wrist rumbler. |
+| **Setup** | How a game reaches your lights, and which system wins when a game can use two. |
+
+The panel opens on Live, and switches to Live when a game starts.
+
+### amBX games
+
+amBX games light the room by direction (north, north-east... and centre) and height. Every
+placed light takes the colour of where it sits. On the Lights tab each light can be **pinned**
+to one direction, **left out** of amBX games, or **dimmed**. Pins are kept per light and only
+apply to amBX games.
+
+### Other games: the game map
+
+Razer and Logitech games send colours made for each device; LightFX and iCUE games send one
+colour or "game moment" for the whole game. Only the devices that system's games light get a card:
+
+- Razer: keyboard, mouse, mousepad, headset, keypad, Chroma Link.
+- Logitech: keyboard, mouse, mousepad, headset, G-keys and logo, speakers.
+- LightFX, iCUE: one card.
+
+Each card has a light dropdown; **+** adds another, so one channel can go to two keyboards or
+several strips. Dropdowns list your placed lights and parts of the room (whole room, desk,
+floor, ceiling, left, right). Chroma Link is five colours (link 1 is the base colour), and
+each gets its own dropdowns.
+
+- New games start with keyboard, mouse and headset going to your lights of that type.
+- **Chroma Link** (extra Razer lights such as strips and cases) starts off.
+- **Brighter colour wins where channels overlap** decides what a light shows when two
+  channels reach it.
+- The map is kept for each game and saves as you change it. **Starting points** gives
+  ready-made maps; you can also copy another game's map or reset this one.
+
+### Two systems in one game
+
+If a game can talk to two systems and you installed both wrappers, choose the one to use on
+the Setup tab. Otherwise the system that is already sending keeps the room.
+
+## When it doesn't light
+
+- **SDK server off:** the banner says so. Turn it on in OpenRGB's SDK Server tab.
+- **Nothing on Live:** check the file is beside the game's `.exe`, and the right one for a
+  32-bit (`x86`) or 64-bit (`x64`) game.
+- **Live shows colours but your lights stay dark:** choose lights for the channel (Lights tab).
+- **Log:** while a wrapped game runs, it writes `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log`
+  (the newest is also `openrgb_gw_capture_latest.log`). Attach it to bug reports.
+
+---
+
+## For developers
+
+Code: one folder per vendor under `integrations/game_wrappers/<vendor>/`, so changing one
+vendor can't break another. Only `common/` (wire format, SDK client, capture log) and the
+plugin's capture effect are shared. Build all wrappers with
+`pwsh integrations/game_wrappers/build_shims.ps1` → `out/game-wrappers.zip` (CI does the same).
+
+### Path
 
 ```
-Game / tools  →  vendor shim or ambx_play / soft
-              →  OpenRGB SDK TCP :6742  (plugin pkt 12 push, async from inject)
-              →  GameLightingBridge::IngestFrame
-              →  Game wrapper capture effect → OpenRGB devices
-
-UnInit / exit / in-plugin session monitor
-              →  GameLightingBridge::ClearSnapshot  (pkt 13 if from external watch)
-
-Capture tools →  OpenRGB SDK TCP :6742  (plugin pkt 11 poll)
-              →  GameWrapperSdk mirrors the same GW01 snapshot
+Game → vendor wrapper DLL beside it → OpenRGB SDK server :6742 (plugin packet 12, sent on a worker thread)
+     → GameLightingBridge::IngestFrame → Game wrapper capture → your devices
+Game exit / UnInit → packet 13 (or the in-plugin session monitor) → GameLightingBridge::ClearSnapshot
+Tools → packet 11 → read back the same snapshot
 ```
 
-- **Shim is per-vendor, not per-game** — one Razer DLL (`RzChromaSDK64.dll` / `RzChromaSDK.dll`) installed next to each Chroma title (must exist before the game `LoadLibrary`s it).
-- **Session end (preferred)** — while **Game wrapper capture** is loaded, `GameWrapperSessionMonitor` polls the same catalog (`gw_session_catalog.txt`, also embedded in the plugin) and calls `ClearSnapshot` when the active catalogued exe exits. Vendors in catalog: `chroma`, `ambx`, `logitech`, `lightfx`, `icue`.
-- **Session lifecycle** — **Idle** (Hub, empty bridge) → **in-game** (wrapper emits, vendor panel, lights) → **close** (shim Detach / in-plugin monitor / optional watch → `ClearSnapshot`) → **Idle** again. Mid-game Chroma pauses keep the last frame and the vendor panel until the session ends; they do not leave a sticky “last mode” after exit.
-- **Plugin owns remapping** — game says “keyboard”; you can send that channel to several OpenRGB targets at once (e.g. headset **and** ceiling). The last frame is held until the game ends the session (pkt `13`) — Chroma titles can pause for minutes without ending the session.
-- **One owner at a time** — the source that is currently sending keeps the room; a different vendor/game only takes over after ~200 ms of silence (amBX variants count as one owner, `logi:` and `lfx:` of the same exe do not). End-of-session only clears the room for the source that owns it. Frames that lose arbitration are dropped silently.
-- **Custom / virtual controllers work** — a keyboard inside a custom controller is sampled per LED by its real device (UV spans that device only). Logitech/Razer channels assign **placed controllers** by key (`name@location`); identity templates still seed from OpenRGB `device_type`. With Max-blend off, the first assigned channel that hits an LED wins.
-- **Overlay vs LEDs** — the GPU room overlay has no per-LED controller, so it shows the room wash only; per-key detail appears on the LEDs and in the controller view.
-- **Source name** is 24 bytes on the wire (`logi:` / `lfx:` + exe), so long exe names are truncated; saved profiles key on the truncated string.
-- **Logitech / LightFX shims** log in `sampled` mode by default (`OPENRGB_GW_CAPTURE=full` to record everything), skip identical frames (250 ms keep-alive) and never do network/file work in `DllMain`.
-- **Emit path:** `gw_udp_emit` builds GW01 and `gw_sdk_client` pushes pkt `12` on a worker thread (inject must not block on TCP). `PushEndSession` / pkt `13` clears the bridge. SDK server off → no lights. Do not point shims at `UpdateLEDs`; that bypasses spatial remap and cannot carry AmbxAux fan/rumble.
-- Logs: `%TEMP%\openrgb_gw_capture_*.log`.
-- Install script ensures registry `HKLM\SOFTWARE\WOW6432Node\Razer Chroma SDK` `Enable=1` (needed by Colore; harmless otherwise).
+- Everything goes through OpenRGB's SDK server; no second server or side channel. Wrappers
+  never call `UpdateLEDs`: that skips the room mapping and can't carry amBX wind and rumble.
+- Nothing slow in `DllMain`; the game thread never waits on the network.
+- **Session end:** while the effect is loaded, `GameWrapperSessionMonitor` watches the exes
+  in [`common/gw_session_catalog.txt`](../integrations/game_wrappers/common/gw_session_catalog.txt)
+  (also built into the plugin) and clears the room when the game exits. Pauses keep the last
+  frame until then.
+- **One owner at a time:** the source that is sending keeps the room; another takes over
+  after about 200 ms of silence, unless the per-game preferred system says otherwise.
+- **Placed lights** are keyed by `name@location`, so custom controllers work: a keyboard inside
+  one is sampled through its own device.
+- The room overlay in the 3D view shows the room-wide colour only; per-key detail is on the
+  LEDs.
 
-## Finding more DLL games
+### Wire format (GW01)
 
-Look in a game folder for any of:
-
-| Marker | Meaning |
-|--------|---------|
-| `Corale.Colore.dll` (often `*_Data\Managed\`) | Unity + Colore → needs `RzChromaSDK64.dll` (or x86 `RzChromaSDK.dll`) beside the exe |
-| `CChromaEditorLibrary.dll` / `UnityNativeChromaSDK*` | Native/editor bridge → loads `RzChromaSDK*.dll` |
-| Shipping `RzChromaSDK*.dll` | Already expects a local SDK DLL — replace with our shim (keep a `.bak`) |
-
-Skip titles that only light via Synapse cloud / no local SDK load, and skip mod-loader games (use integrations instead).
-
-## Wire format (GW01)
+Defined in `engines/game/Game/GameLightingFormat.h`; keep `common/gw_udp_emit.*` in step.
 
 | `frame_type` | Size | Meaning |
-|--------------|------|---------|
-| `2` DeviceGrid | 45 B + `rows*cols*3` | Full Chroma / amBX cube matrix (RGB888, row-major) for one device |
-| `3` AmbxAux | 45 B + 27 B | amBX fan/rumble sideband: 1×9 RGB = (fan, rumble intensity, rumble speed)×255 |
-| `4` SemanticCue | 129 B + `active_count×44` | Named iCUE CgSDK winner + active set (+ optional wash RGB); plugin synthesizes Keyboard 1×1 |
+|---|---|---|
+| `2` DeviceGrid | 45 B + `rows*cols*3` | One device's grid, RGB888 row-major (amBX: 3×3×3 cube as 9×3) |
+| `3` AmbxAux | 45 B + 27 B | amBX wind and rumble: 9 × (fan, rumble, speed) |
+| `4` SemanticCue | 129 B + `active_count×44` | iCUE: the named game moment that wins, the active set, an optional colour |
 
-Device slots (fixed GW01 / Chroma-style): Keyboard, Mouse, Mousepad, Headset, Keypad, ChromaLink.
-OpenRGB destination for the Mousepad slot is `DEVICE_TYPE_MOUSEMAT` (“Mousemat” in OpenRGB UI).
+Device slots: Keyboard 0, Mouse 1, Mousepad 2 (OpenRGB `DEVICE_TYPE_MOUSEMAT`), Headset 3,
+Keypad 4, ChromaLink 5, Speaker 6 (Logitech speaker zones). `source` is 24 bytes: `amBX:<exe>`, bare exe (Razer), `logi:<exe>`, `lfx:<exe>`,
+`cg:<exe>`; long exe names are cut, and saved maps use the cut name.
 
-Grids are sent **verbatim**. The capture effect samples real cells on the **matched OpenRGB controller** (local UV), or room XYZ bands for spatial targets — not a single room-wide average unless you map to Whole room.
+iCUE games name what is happening (Chernobylite has 16 moments). How each looks comes from a
+per-game map in `integrations/game_wrappers/icue/cg_cue_maps/`; a user copy in
+`%LOCALAPPDATA%\OpenRGB\cg_cue_maps\<game>.json` wins. Unknown moments use the game's colour.
 
-## Capture effect — vendor modes + per-game profiles
+### Game art
 
-Still **one effect** (“Game wrapper capture”). UI shells live under **`ui/forms/GameWrapper*.ui`** (StatusCard widget in `ui/widgets/`); the effect only wires signals and fills dynamic pin/channel rows. The live GW01 source picks which panel and which lighting pipeline run — like switching effects: you would not put Screen Mirror sliders on Spiral, and you do not run amBX pins/radar while Logitech or Razer owns the feed.
+Looked up on this PC only, in order: Steam (`appmanifest_*.acf` → `appcache/librarycache`),
+Game Pass (`MicrosoftGame.Config`), GOG (`goggame-<id>.ico`), Epic (manifests; no art), then
+the exe's own name and icon. Nothing is downloaded or copied.
 
-The panel is a banner plus four tabs, all **PluginCards**: **Live** (what the game sends now), **Lights** (amBX light rows, or the Game profile map for other systems), **Feel** (wind and rumble, left/right, and the amBX kit outputs) and **Setup** (your games: amBX and CS2 status, the two-systems picker, signal details). The banner says when the SDK server is off. Render path: **amBX only** → 9×3 compass + pins; **wash modes** → flat Keyboard colour via **destination map** (controllers / room bands); Logitech/Razer → channel cards. No non-amBX feed uses the seat radar.
+### Finding more Razer games
 
-| Live source | Mode | What you see | What lights the room |
-|-------------|------|--------------|----------------------|
-| (none) | Hub / idle | Setup tab; Live says to start a game | off (bridge empty) |
-| `amBX…` | amBX | **Live** Top/Mid/Bottom radars + wind/rumble; **Lights** rows; **Feel** left/right | Radar by seat + optional pins |
-| `logi:` | Logitech | **Live** channel cards; **Lights** Game profile | Assigned controllers / room bands |
-| bare exe | Razer | Same channel + profile cards | Assigned controllers / room bands |
-| `lfx:` | LightFX | **Live** wash swatch; **Lights** map | Assigned controllers / room bands |
-| `gs:` | GameSense (CS2 GSI) | **Live** event swatch; **Lights** map | Assigned controllers / room bands |
-| `cg:` | iCUE CgSDK | **Live** cue swatch; **Lights** map | Assigned controllers / room bands |
-| after exit | Hub / idle | pkt `13` clears bridge + banner → idle page | off |
+Look in the game folder for `Corale.Colore.dll` (Unity + Colore), `CChromaEditorLibrary.dll` /
+`UnityNativeChromaSDK*`, or a shipped `RzChromaSDK*.dll`. Those load a local Chroma DLL, so our
+wrapper works. Games that light only through Synapse's cloud can't be wrapped.
 
-**Template** (Logitech / Razer / **wash modes**, under Game profile): identity (Logi/Razer), Keyboard/Wash/Cue/Event→whole room, all→whole room (Logi/Razer). amBX has no destination templates — radar only. Profiles still save **per game**.
+### Capture log
 
-**Wash model (LightFX / iCUE / GameSense):** each lane paints a **1×1** Keyboard wash colour; you choose which OpenRGB controllers / room bands get it (default destination map). Chernobylite has 16 `SDKL_*` cues driven by **`CgCueMap`** (breathe / flash / edges / bar / … on the Cue map); CS2 GSI (in-plugin) maps flash/health/bomb; LightFX max-blends its 27 zones into that wash. **Not** the amBX 9×3 compass. Override maps: `%LOCALAPPDATA%\OpenRGB\cg_cue_maps\<game>.json`.
+`OPENRGB_GW_CAPTURE` = `full` (default while wrappers are being finished) / `sampled` / `0`.
 
-### Channels (Logitech / Razer; wash modes show Wash/Cue/Event only)
+### Not yet
 
-Each of the six game channels is **one PluginCard**:
-
-1. **On** (header) — use this game channel at all; Idle/Live status chip.
-2. **Live look** — swatch + mini-grid + short status in the body.
-3. **→ controllers** — **multi-check** menu of **placed scene controllers** (same list as the 3D grid) plus optional **room bands**. One channel can drive several controllers; unassigned channels stay silent even while the game still sends that slot. Overlapping LEDs use **max-blend** when that option is on.
-
-| Destination | What lights |
-|-------------|-------------|
-| Controllers (checklist) | Exact placed transforms (`name@location`, zone placements included) |
-| Whole room / Desk / Floor / Ceiling / Left / Right | LEDs in that room XYZ band (optional extras) |
-
-Default / identity template: **Keyboard / Mouse / Headset** only — each binds placed controllers whose OpenRGB `device_type` matches (keyboard/laptop, mouse, headset/stand). Mousepad and Keypad stay off until a game sends them (then they bind by type). **Chroma Link stays off** with no destinations until you enable it and assign controllers.
-
-**Chroma Link** (Razer): five virtual LEDs (CL1–CL5) for 3rd-party Chroma ecosystem devices (strips, cases, lights) — not a whole-room wash and not “every non-keyboard.” CL1 is the base colour on all linked LEDs; CL2–CL5 are optional motion overlays. Assign OpenRGB LED-strip / case / light / accessory placements under → controllers. Destination maps store **controller keys** and/or spatial bands only (no type-bit destinations).
-
-**amBX:** no channel→controller map — Top/Mid/Bottom radars + pins. **LightFX / iCUE / GameSense:** shared Wash/Cue/Event destination map (controllers + room bands); never the amBX compass.
-
-**Link card** (under the banner): Minecraft-style status — SDK / Feed / vendor dots, a **Quality** bar (clean packets), and a **Rate** bar (updates/s). The **SDK** dot probes `localhost:6742` (throttled); tooltip says “server running” or “not running” on that port. Plain titles like “Hell’s Highway — live” instead of the old pipe line.
-
-**Banner:** the top of the panel shows the running game: its art, which system it talks (amBX / Chroma / Lightsync / LightFX / iCUE / GameSense) and whether the feed is live. GW01 `source` (24 bytes): `amBX:<exe>`, bare exe (Chroma), `logi:<exe>`, `lfx:<exe>`, `cg:<exe>`, `gs:cs2`. The plugin finds the running exe and looks for art **on this PC only**, in this order:
-
-| Source | Name from | Art from |
-|--------|-----------|----------|
-| Steam | `steamapps/appmanifest_*.acf` (installdir → appid, name) | `<Steam>/appcache/librarycache/<appid>/library_hero` or `header`, else `library_600x900` |
-| Game Pass | `MicrosoftGame.Config` next to the game | its `SplashScreenImage`, else the square logos |
-| GOG | `goggame-<id>.info` (untested here) | `goggame-<id>.ico` |
-| Epic | `ProgramData/Epic/EpicGamesLauncher/Data/Manifests/*.item` (untested here) | none |
-| Anything else | exe ProductName (unless it is an engine/OS name), else the game folder | exe icon |
-
-Nothing is downloaded and no art is copied; the banner draws the launcher's own files. An online fallback (SteamGridDB, libretro-thumbnails) would be opt-in, since it sends the game name out.
-
-**amBX devices** (amBX mode only): every placed light takes the room radar colour of where it sits (Auto). Each row can **pin** the light to one zone (N … NW, Centre — like moving an amBX light to a spot), be **left out** of amBX games, or be **dimmed**. Pins are keyed by controller name @ location (plus zone/LED item for split controllers) and saved in the effect settings as `ambx_pins`; only changed rows are stored. They do **not** apply to Logitech, Razer, or LightFX sessions.
-
-**Game profile** (effect UI):
-
-- Auto-switches with the live shim source (`logi:Terraria.exe`, `DubWars.exe`, `amBX…`, `lfx:…`).
-- **Save** (button, context menu, **Ctrl+S**), **Copy** from another saved game, **Reset**, **Template** (Logitech/Razer/Hub: identity by type / Keyboard→whole room / all→whole room).
-- Idle channels dim when the live snapshot is not painting them.
-- Default for a new game: Keyboard / Mouse / Headset identity; Mousepad/Keypad only if the game sends them; Chroma Link never auto-enabled.
-
-Maps are stored **per game** inside the effect settings JSON. Saving the effect (or Ctrl+S on the profile panel) keeps every game’s map so the next session restores it automatically.
-
-## Capture logs
-
-While a shimmed game runs, the DLL writes `%TEMP%\openrgb_gw_capture_<exe>_<pid>.log` (pointer: `openrgb_gw_capture_latest.log`). `UnInit` and process detach both flush the session summary. Env `OPENRGB_GW_CAPTURE`: `full` (default) / `sampled` / `0`.
-
-## Build / install
-
-- Index: [`integrations/game_wrappers/README.md`](../integrations/game_wrappers/README.md)
-- Razer: [`integrations/game_wrappers/razer/README.md`](../integrations/game_wrappers/razer/README.md)
-- Logitech: [`integrations/game_wrappers/logitech/README.md`](../integrations/game_wrappers/logitech/README.md)
-- LightFX: [`integrations/game_wrappers/lightfx/README.md`](../integrations/game_wrappers/lightfx/README.md)
-- amBX: [`integrations/game_wrappers/ambx/README.md`](../integrations/game_wrappers/ambx/README.md)
+- MSI Ambient Link: no wrapper yet (needs a game to study).
+- Playing downloaded vendor lighting profiles on your room (after the live wrappers are done).
+- A "remix" option that adds 3D room effects on top of a game's own scenes.

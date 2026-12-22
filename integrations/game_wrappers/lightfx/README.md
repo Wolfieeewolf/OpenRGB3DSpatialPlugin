@@ -2,7 +2,7 @@
 
 Games keep calling Dell’s LightFX 2.0 API (`LightFX.dll`); our shim presents a virtual 27-zone cube and sends a **1×1 Keyboard wash** to the plugin over OpenRGB SDK `:6742` pkt 12 (destination map — **not** amBX 9×3). `LFX_Release` / process exit sends pkt **13**.
 
-This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>`. Plugin **FeedMode::LightFx** uses the shared **Wash destination map** (same UI as iCUE Cue / GameSense Event — not amBX seat radar). Assign controllers / room bands, or **Template → Wash → whole room**.
+This folder is **LightFX-only**. GW01 `source` is `lfx:<GameExe.exe>`. The game sends one colour; in the plugin it shows as **Colour** on the Live tab. Choose lights for it, or use **Starting points → Game colour on every light**.
 
 Prior art: Aurora `Aurora-LightFXWrapper`, T-Troll alienfx-tools LightFX headers.
 

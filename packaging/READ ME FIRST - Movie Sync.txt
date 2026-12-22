@@ -1,0 +1,30 @@
+OpenRGB 3D Spatial - Movie Sync browser extension
+=================================================
+
+Lets Movie Sync follow Netflix, Prime Video, Crunchyroll, Disney+, YouTube and other
+streaming services, and show what is playing. It only talks to OpenRGB on this computer.
+Optional: without it, Movie Sync can still follow most players through your system's
+media controls (Windows) or MPRIS (Linux), by title and length.
+
+Chrome, Edge, Brave, Opera or Vivaldi
+-------------------------------------
+1. Move the folder "Chrome, Edge, Brave, Opera, Vivaldi" somewhere it can stay
+   (the browser loads it from there each time).
+2. Open the extensions page: chrome://extensions  (edge://, brave://, opera://, vivaldi://)
+3. Turn on Developer mode, press Load unpacked, and choose that folder.
+
+Firefox (128 or newer)
+----------------------
+1. Move the "Firefox" folder somewhere it can stay.
+2. Open about:debugging#/runtime/this-firefox, press Load Temporary Add-on, and choose
+   manifest.json in that folder.
+   Firefox removes temporary add-ons when it closes. To keep it, use Firefox Developer
+   Edition or Nightly with xpinstall.signatures.required set to false.
+3. If the toolbar button shows an orange !, click it and allow access.
+
+Then in OpenRGB
+---------------
+Add the Movie Sync effect to the stack, keep "Enable Script API" on, and start the stack.
+The extension's toolbar badge shows a green play sign while OpenRGB is receiving.
+
+Updating: replace the folder with the new one, then press Reload on the extension.

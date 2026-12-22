@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+### Simpler downloads
+- One zip per computer, named like OpenRGB's own downloads
+  (`OpenRGB3DSpatial_<version>_Windows_64.zip`, `..._Linux_AppImage_64.zip`, `..._macOS.zip`).
+  Each has a `READ ME FIRST.txt` and two numbered folders: what to copy, and what to install.
+- Movie Sync and the game wrappers come as their own zips with a `READ ME FIRST.txt`. The game
+  wrappers zip has one ready folder per tested game.
+
+### Game wrappers (new)
+- Games that drive lighting through **amBX, Razer Chroma, Logitech, Alienware LightFX or
+  Corsair iCUE** now light your whole room: copy one small file from the Game_Wrappers zip into
+  the game's folder and add **Game wrapper capture**. No vendor software is needed. Which file
+  goes with which game: `integrations/game_wrappers/SUPPORTED_GAMES.md`.
+- amBX games also send **wind and rumble** to amBX fans and the wrist rumbler.
+- One `winmm.dll` covers every amBX game; the game's own files are never replaced.
+- Linux (Steam Proton / Wine): should work, untested. See `Documentation/GAME_WRAPPERS.md`.
+- The panel shows the running game with its art and has **Live**, **Lights**, **Feel** and
+  **Setup** tabs. Each game keeps its own **game map** (which of your lights show each
+  channel), saved as you change it.
+- Our own amBX mod for **Metamorphabet**.
+
+### Rooms and setup
+- **Named rooms**, shared by OpenRGB profiles. **+** next to the room picker opens a window to
+  run the setup wizard, copy a layout you have, or start a plain room.
+- **Setup wizard:** measures the room, where you sit, your screens, devices and strips step by
+  step, with pictures and "What to do" notes on each step, guided strip drawing, and a
+  **Test** step before Finish.
+- The default **Spatial Anchor** is the User reference point (where you sit).
+- Room size tops out at 10 m.
+
+### Custom controllers
+- **Basic / Advanced tools:** the editor opens in a Basic view (grid, size, rotate, flip).
+- Saved layouts open **view only** until you press **Allow editing**; scrolling over an
+  unfocused box no longer changes it.
+- **Find layout:** builds a layout from what a Windows Dynamic Lighting (LampArray) device
+  reports about itself.
+
+### Interface
+- No style sheets anywhere: every panel follows OpenRGB's light or dark theme.
+- The meter bars on the Minecraft and Game wrapper cards are one shared bar.
+
 ## 0.4.0 (6 December 2026)
 
 ### New card UI
