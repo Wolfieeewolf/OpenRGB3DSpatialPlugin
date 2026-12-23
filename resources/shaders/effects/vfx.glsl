@@ -5,26 +5,46 @@
    Quality bar: vfxDetailWidth maps Detail 0..1 calm and soft to hologram sharp. Prefer vfxCoreRim / vfxShell
    over one fat blob. */
 float vfxSaturate(float x) { return clamp(x, 0.0, 1.0); }
-float vfxHash11(float n) { return fract(sin(n) * 43758.5453123); }
-float vfxHash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-float vfxHash31(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123); }
+/* Random 0..1. No sin(): each graphics API rounds that differently, and the noise moved with it. The last
+   bits of what comes in are rounded away for the same reason. */
+float vfxMix01(uint h)
+{
+    h ^= h >> 16u;
+    h *= 0x7feb352du;
+    h ^= h >> 15u;
+    h *= 0x846ca68bu;
+    h ^= h >> 16u;
+    return float(h & 0xFFFFFFu) / 16777215.0;
+}
+uint vfxKey(float n) { return (floatBitsToUint(n) + 32u) >> 6u; }
+float vfxHash11(float n) { return vfxMix01(vfxKey(n) * 73856093u); }
+float vfxHash21(vec2 p) { return vfxMix01((vfxKey(p.x) * 73856093u) ^ (vfxKey(p.y) * 19349663u)); }
+float vfxHash31(vec3 p)
+{
+    return vfxMix01((vfxKey(p.x) * 73856093u) ^ (vfxKey(p.y) * 19349663u) ^ (vfxKey(p.z) * 83492791u));
+}
 vec2 vfxHash22(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.xx + p3.yz) * p3.zy);
 }
+/* The same noise as a script's noise(): see ActionScript.cpp. */
+float vfxCorner(ivec3 c)
+{
+    return vfxMix01((uint(c.x) * 73856093u) ^ (uint(c.y) * 19349663u) ^ (uint(c.z) * 83492791u));
+}
 float vfxNoise3(vec3 p)
 {
-    vec3 i = floor(p);
+    ivec3 c = ivec3(floor(p));
     vec3 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float n = i.x + i.y * 57.0 + i.z * 113.0;
-    float a = mix(vfxHash11(n), vfxHash11(n + 1.0), f.x);
-    float b = mix(vfxHash11(n + 57.0), vfxHash11(n + 58.0), f.x);
-    float c = mix(vfxHash11(n + 113.0), vfxHash11(n + 114.0), f.x);
-    float d = mix(vfxHash11(n + 170.0), vfxHash11(n + 171.0), f.x);
-    return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+    vec4 front = vec4(vfxCorner(c), vfxCorner(c + ivec3(1, 0, 0)),
+                     vfxCorner(c + ivec3(0, 1, 0)), vfxCorner(c + ivec3(1, 1, 0)));
+    vec4 back = vec4(vfxCorner(c + ivec3(0, 0, 1)), vfxCorner(c + ivec3(1, 0, 1)),
+                    vfxCorner(c + ivec3(0, 1, 1)), vfxCorner(c + ivec3(1, 1, 1)));
+    vec4 m = mix(front, back, f.z);
+    return mix(mix(m.x, m.y, f.x), mix(m.z, m.w, f.x), f.y);
 }
 float vfxFbm3(vec3 p, float octaves_f)
 {
@@ -204,3 +224,15 @@ vec3 vfxHeatRgb(float heat01)
     float h = vfxSaturate(heat01);
     return vfxPalette3(h, vec3(0.15, 0.02, 0.01), vec3(1.0, 0.35, 0.05), vec3(1.0, 0.95, 0.75));
 }
+/* A colour place that keeps moving without a jump: past the palette's last colour it walks back. For a scroll of
+   0..1 that starts again, add 2 x the scroll. */
+float vfxLoop01(float t) { return 1.0 - abs(mod(t, 2.0) - 1.0); }
+/* Many lights at one spot: glows add up softly, and the colour glides over when another light takes the lead.
+   Begin with vec3(0.0); then x = how bright, vfxLightHue = which colour. */
+void vfxAddLight(inout vec3 sum, float value, float hue01)
+{
+    float v = vfxSaturate(value);
+    float w = v * v * v;
+    sum = vec3(max(sum.x, v) + 0.4 * min(sum.x, v) * (1.0 - max(sum.x, v)), sum.y + w * hue01, sum.z + w);
+}
+float vfxLightHue(vec3 sum) { return sum.y / max(sum.z, 1e-6); }

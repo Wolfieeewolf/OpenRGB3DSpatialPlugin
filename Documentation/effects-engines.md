@@ -66,7 +66,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 ## Volume engine
 
-**Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot, with the FolderVolume finish (HSV/surface/rainbow/…) run on the GPU right after it (`resources/shaders/effects/finish.frag`). The room-grid overlay gets every cell as pixels; the 3D view uploads them and applies the same finish family in `resources/shaders/viewport/grid_volume.frag`. Fail closed without the GPU.
+**Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot, with the FolderVolume finish (HSV/surface/rainbow/…) run on the GPU right after it (`resources/shaders/finish.glsl`, one copy for LEDs and room grid). The room-grid overlay gets every cell as pixels; the 3D view uploads them and applies the same finish. Fail closed without the GPU.
 
 **Colors:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich; Flat/Basic stay first-class. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
@@ -87,6 +87,8 @@ category: Volume
 | `sample: room` | Wall/floor/ceiling UV (`SampleGpuRoomVolume01`); default is origin-local occupancy |
 
 Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local UV (anchor at 0.5) unless `sample: room`. `u_params[0]` = progress (Speed-scaled cycles); `u_time` = Speed-scaled seconds.
+
+**Things that move (`particleMain`):** a look with bubbles, balls, sparks or stars works each one out **once a frame**, not again for every LED. Add `void particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d)` (up to 64 of them, the numbers are yours: place, colour, size, ...) and read them back in `volumeMain` with `particle(i, 0)` to `particle(i, 3)`. Skip the ones too far away first, write the loop as `KEEP_LOOP for(...)`, and gather them with `vfxAddLight` / `vfxLightHue` so colours glide where two meet. Example: `effects/volume/bouncing-ball.fs`.
 
 **Spatial Anchor:** Volume (incl. Grid Kit), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`SampleVolumeLocalUv01`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate via `EffectGridSampleOutsideVolume` and the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 

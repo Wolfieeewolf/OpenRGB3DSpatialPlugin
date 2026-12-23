@@ -27,6 +27,8 @@ struct GpuFinish
  * - Volume: volumeMain(out vec4, in vec3 p01), colours anywhere in a box;
  * - Screen: spatialMain(out vec4, in vec2 frag_coord), a flat picture;
  * - Strip: stripMain(out vec4, in float s01), values along a line.
+ * A body can also have particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d): worked out once a
+ * frame for up to 64 things that move, for the main function to read back with particle(i, 0..3).
  * Each frame: Prepare once, then ask for colours. Without the GPU everything stays dark.
  */
 class GpuField
@@ -41,6 +43,7 @@ public:
     static constexpr int kMaxParams     = 64;
     static constexpr int kMaxVolumeEdge = 64;
     static constexpr int kMaxMediaEdge  = 1024;
+    static constexpr int kMaxParticles  = 64; /* particles.glsl */
 
     explicit GpuField(Kind kind) : kind_(kind) {}
 
@@ -57,7 +60,7 @@ public:
     bool Prepare(float time_sec, const float* params, int count);
     /** What the last Prepare said: doesn't change halfway through a frame. */
     bool IsReady() const { return ready_; }
-    QString Error() const { return EffectGpu::ErrorOf(shader_); }
+    QString Error() const;
 
     /** Colours at `count` points (Volume: x,y,z each, Screen: u,v), 0..1, as interleaved RGB.
      *  Normally those of the frame before. With `exact` this very frame's: needed when one field
@@ -85,6 +88,7 @@ private:
 
     const Kind                         kind_;
     std::shared_ptr<EffectGpu::Shader> shader_;
+    std::shared_ptr<EffectGpu::Shader> table_shader_; /* particleMain; mostly null */
     std::uint64_t                      revision_ = 0; /* part of every key: no old shader's colours */
     bool                               ready_    = false;
     QSize                              size_{32, 32 * 32};

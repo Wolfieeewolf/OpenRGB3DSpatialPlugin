@@ -56,7 +56,7 @@ Particle and ribbon Action bodies compile through the Volume field engine and al
 
 Volume/Audio/Media/Shader Field LED point-eval and strip kernel bake run on the GPU through Qt's QRhi (Direct3D 11, Metal or OpenGL); the engine adds the `#version` line. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
 
-GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fail closed without the GPU: no parallel CPU formula for the same look). `fract(sin(x) * 43758.5)` hashes give another random pattern on each graphics API; that is fine for noise, but don't rely on one exact value.
+GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fail closed without the GPU: no parallel CPU formula for the same look). For random numbers use `vfxHash11` / `vfxHash21` / `vfxHash31` and `vfxNoise3`: a home-made `fract(sin(x) * 43758.5)` gives another pattern on each graphics API.
 
 **Screen Mirror / Ambilight split (intentional — do not fake a volumeMain dual):**
 

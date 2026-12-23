@@ -10,6 +10,12 @@
   much less.
 - An effect's first start no longer holds up OpenRGB while its shader compiles: it lights up a moment
   later. After that the shader is kept on disk.
+- Rich colours fade out softly: a faint glow used to stay grey at a third of full brightness and then went
+  black at once. Scrolling colours no longer jump when they start over.
+- Effects with many moving things can work each one out once a frame (`particleMain`), which costs the
+  graphics card much less.
+- Bubbles, Particle Field and Starfield look the same on every computer, whichever graphics API
+  it uses. Compared with before they fall in other places.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
   dots, and uses less memory. It shows more than one Screen Mirror, Reactive or Minecraft layer at

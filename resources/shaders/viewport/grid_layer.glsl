@@ -93,29 +93,15 @@ float axis01(float v, float lo, float hi)
     return clamp((v - lo) / d, 0.0, 1.0);
 }
 
-vec3 rainbowHue(float hue_deg)
-{
-    float hue = mod(hue_deg, 360.0);
-    if(hue < 0.0) hue += 360.0;
-    float c = 1.0;
-    float x = c * (1.0 - abs(mod(hue / 60.0, 2.0) - 1.0));
-    if(hue < 60.0) return vec3(c, x, 0.0);
-    if(hue < 120.0) return vec3(x, c, 0.0);
-    if(hue < 180.0) return vec3(0.0, c, x);
-    if(hue < 240.0) return vec3(0.0, x, c);
-    if(hue < 300.0) return vec3(x, 0.0, c);
-    return vec3(c, 0.0, x);
-}
-
-vec3 samplePalette(float t)
-{
-    int n = clamp(u_layer.palette_count, 1, 8);
-    float pos = clamp(t, 0.0, 1.0) * float(n - 1);
-    int i0 = int(floor(pos));
-    int i1 = min(i0 + 1, n - 1);
-    float f = pos - float(i0);
-    return mix(u_layer.palette[i0].rgb, u_layer.palette[i1].rgb, f);
-}
+#define FINISH_MODE u_layer.finish
+#define FINISH_RAINBOW u_layer.rainbow
+#define FINISH_RICH u_layer.material_rich
+#define FINISH_HUE_SCROLL u_layer.hue_scroll
+#define FINISH_HUE_SHIFT u_layer.hue_shift
+#define FINISH_SAT_MUL u_layer.sat_mul
+#define FINISH_PALETTE u_layer.palette
+#define FINISH_PALETTE_COUNT u_layer.palette_count
+#include "finish.glsl"
 
 vec3 worldToLayer(vec3 world)
 {

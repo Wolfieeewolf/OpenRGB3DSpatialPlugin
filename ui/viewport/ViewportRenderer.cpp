@@ -4,7 +4,6 @@
 #include "gpu/GpuSupport.h"
 #include "PluginLog.h"
 
-#include <QFile>
 
 #include <cstring>
 #include <set>
@@ -444,8 +443,7 @@ QRhiShaderResourceBindings* ViewportRenderer::Gpu::BindingsFor(const Call& call)
 
 static QByteArray ShaderSource(const char* name)
 {
-    QFile file(QStringLiteral(":/shaders/viewport/") + QLatin1String(name));
-    return name && file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    return name ? GpuSupport::ShaderFile(QStringLiteral("viewport/") + QLatin1String(name)) : QByteArray();
 }
 
 /** Made on first use; nullptr when the shaders or the graphics driver refuse. */

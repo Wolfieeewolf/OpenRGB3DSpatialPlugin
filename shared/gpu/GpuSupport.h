@@ -22,6 +22,10 @@ bool QtMatches();
  *  out when a Direct3D driver misbehaves). */
 QRhiWidget::Api WidgetApi();
 
+/** A shader of ours, `name` below resources/shaders. A line #include "other.glsl", also from there, is
+ *  replaced by that file. */
+QByteArray ShaderFile(const QString& name);
+
 /** Compile a shader for the graphics API in use. `source` has no #version line and uses
  *  UNIFORMS(slot), TEXTURE(slot), VERTEX_ID and INSTANCE_ID for what differs between APIs.
  *  KEEP_LOOP before a for loop with a big body: Direct3D's compiler unrolls it otherwise, which can

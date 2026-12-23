@@ -14,15 +14,18 @@ void GpuField::SetBody(const QString& body, const QString& label)
     if(body.trimmed().isEmpty())
     {
         shader_.reset();
+        table_shader_.reset();
         ready_ = false;
         return;
     }
     const char* const last = kind_ == Kind::Volume ? "volume.glsl" : kind_ == Kind::Screen ? "screen.glsl" : "strip.glsl";
     /* #line: an error names the line in the author's own file. */
-    const QByteArray source = EffectGpu::ShaderFile("points.glsl") + EffectGpu::ShaderFile("field.glsl")
-                              + EffectGpu::ShaderFile("vfx.glsl") + "#line 1\n" + body.toUtf8() + '\n'
-                              + EffectGpu::ShaderFile(last);
-    const std::shared_ptr<EffectGpu::Shader> shader = EffectGpu::MakeShader(source, label);
+    const QByteArray start = EffectGpu::ShaderFile("points.glsl") + EffectGpu::ShaderFile("field.glsl")
+                             + EffectGpu::ShaderFile("vfx.glsl") + "#line 1\n" + body.toUtf8() + '\n';
+    const bool particles = body.contains(QStringLiteral("particleMain("));
+    const std::shared_ptr<EffectGpu::Shader> shader = EffectGpu::MakeShader(
+        (particles ? QByteArray("#define PARTICLES\n") : QByteArray()) + start + EffectGpu::ShaderFile(last), label);
+    table_shader_ = particles ? EffectGpu::MakeShader(start + EffectGpu::ShaderFile("particles.glsl"), label) : nullptr;
     if(shader != shader_)
     {
         shader_ = shader;
@@ -74,7 +77,9 @@ void GpuField::SetMedia(const QImage& image, bool repeat)
 
 bool GpuField::Prepare(float time_sec, const float* params, int count)
 {
-    ready_ = EffectGpu::StateOf(shader_) == EffectGpu::State::Ready;
+    /* Ask for both at once: they compile side by side. */
+    const bool table = !table_shader_ || EffectGpu::StateOf(table_shader_) == EffectGpu::State::Ready;
+    ready_ = EffectGpu::StateOf(shader_) == EffectGpu::State::Ready && table;
     if(!ready_)
     {
         return false;
@@ -99,12 +104,20 @@ bool GpuField::Prepare(float time_sec, const float* params, int count)
     return true;
 }
 
+QString GpuField::Error() const
+{
+    const QString error = EffectGpu::ErrorOf(shader_);
+    return error.isEmpty() ? EffectGpu::ErrorOf(table_shader_) : error;
+}
+
 EffectGpu::Job GpuField::MakeJob() const
 {
     EffectGpu::Job job;
     job.shader = shader_;
     job.values = values_;
     job.inputs = {nullptr, media_};
+    job.table_shader = table_shader_;
+    job.table        = QSize(kMaxParticles, 4);
     return job;
 }
 

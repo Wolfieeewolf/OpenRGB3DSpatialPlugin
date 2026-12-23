@@ -97,6 +97,30 @@ static bool CompileHlsl(QShader& shader, QString* error)
 }
 #endif
 
+QByteArray GpuSupport::ShaderFile(const QString& name)
+{
+    QFile file(QStringLiteral(":/shaders/") + name);
+    if(!file.open(QIODevice::ReadOnly))
+    {
+        return QByteArray();
+    }
+    static const QByteArray kInclude = "#include \"";
+    QByteArray text;
+    while(!file.atEnd())
+    {
+        const QByteArray line = file.readLine();
+        if(line.startsWith(kInclude))
+        {
+            text += ShaderFile(QString::fromUtf8(line.mid(kInclude.size(), line.lastIndexOf('"') - kInclude.size())));
+        }
+        else
+        {
+            text += line;
+        }
+    }
+    return text;
+}
+
 static QList<QShaderBaker::GeneratedShader> TargetsFor(QRhi::Implementation api)
 {
     switch(api)

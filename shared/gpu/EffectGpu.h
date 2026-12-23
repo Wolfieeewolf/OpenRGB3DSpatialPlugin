@@ -90,6 +90,8 @@ struct Job
     int                     count = 0; /* how many points, or */
     QSize                   picture;   /* a whole picture */
     QByteArray              finish;    /* points only: the block of finish.frag, or empty */
+    std::shared_ptr<Shader> table_shader; /* or null. Drawn first, with the same values and inputs, into */
+    QSize                   table;     /* a picture of four floats per texel, that `shader` finds after the inputs */
 };
 
 /** Where one caller's colours arrive. */
