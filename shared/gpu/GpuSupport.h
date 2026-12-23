@@ -27,8 +27,9 @@ QRhiWidget::Api WidgetApi();
  *  KEEP_LOOP before a for loop with a big body: Direct3D's compiler unrolls it otherwise, which can
  *  take minutes.
  *  The result is kept on disk under `name` (a plain file name), so the next start is quick.
- *  Any thread. Not valid when it doesn't compile; the reason is in the log. */
-QShader Bake(QRhi::Implementation api, QShader::Stage stage, const QString& name, const QByteArray& source);
+ *  Any thread. Not valid when it doesn't compile; the reason goes to `error`, or else to the log. */
+QShader Bake(QRhi::Implementation api, QShader::Stage stage, const QString& name, const QByteArray& source,
+             QString* error = nullptr);
 }
 
 #endif

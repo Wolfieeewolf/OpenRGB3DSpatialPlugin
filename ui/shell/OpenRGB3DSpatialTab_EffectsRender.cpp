@@ -19,7 +19,7 @@
 #include "ZoneManager3D.h"
 #include "SpatialTabLedHelpers.h"
 #include "DeviceLedSender.h"
-#include "SpatialOffscreenGlPool.h"
+#include "gpu/EffectGpu.h"
 #include "PluginUiUtils.h"
 #include "Game/RoomSampleConfigPublisher.h"
 #include "ui_OpenRGB3DSpatialTab.h"
@@ -130,7 +130,7 @@ void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
         return;
     }
     /* Viewport freeze: keep the last baked overlay — do NOT clear.
-       Do not gate on isVisible(): a momentarily non-visible GL widget still needs
+       Do not gate on isVisible(): a momentarily non-visible view still needs
        idle/stop re-bakes so layers are ready when paints resume. */
     if(!viewport->IsViewportPaintingEnabled())
     {
@@ -193,7 +193,7 @@ void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
     {
         viewport->SetGpuRoomGridOverlayLayers(std::move(gpu_layers));
     }
-    /* Empty bake: keep previous owned layers (Stop/idle GL miss). Never Clear here —
+    /* Empty bake: keep previous owned layers (Stop/idle GPU miss). Never Clear here —
        clearing would drop back to the empty-stack guide lattice mid-playback. */
 }
 
@@ -690,13 +690,25 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
 
     RefreshGpuRoomGridOverlay(viewport, room_bounds, effect_time, overlay_slots, overrides, prepared, true);
     viewport->update();
+
+    /* A shader still compiling left its layer out: draw again soon. */
+    if(EffectGpu::TakeSkipped() && !overlay_preview_again_)
+    {
+        overlay_preview_again_ = true;
+        QTimer::singleShot(150, this, [this]() {
+            overlay_preview_again_ = false;
+            if(!effect_running)
+            {
+                RefreshRoomGridOverlayPreview();
+            }
+        });
+    }
 }
 
 void OpenRGB3DSpatialTab::RenderEffectStack()
 {
-    /* Every GPU job this frame shares one switch into the pool's GL context (none if no layer
-       uses the GPU). */
-    SpatialOffscreenGlPool::FrameScope gl_frame;
+    /* What all layers need from the GPU goes there together and is read back once. */
+    EffectGpu::FrameScope gpu_frame;
     MinecraftGame::ClearRenderSampleIndexContext();
     SyncReactiveInputSession();
 

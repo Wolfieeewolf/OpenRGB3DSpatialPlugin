@@ -399,15 +399,12 @@ void InvalidateMediaTextCache()
 
 void ResetMediaGpu()
 {
-    {
-        QMutexLocker lock(&g_media_mutex);
-        g_prepared_frame = QImage();
-        g_prepared_ok = false;
-        g_prepared_seq = 0;
-        g_prepared_ms = -1;
-        g_prepared_key.clear();
-    }
-    media_gpu::Reset();
+    QMutexLocker lock(&g_media_mutex);
+    g_prepared_frame = QImage();
+    g_prepared_ok = false;
+    g_prepared_seq = 0;
+    g_prepared_ms = -1;
+    g_prepared_key.clear();
 }
 
 bool CopyCachedFrame(const std::string& path, int elapsed_ms, QImage* out_frame);
@@ -570,11 +567,6 @@ bool EvaluateMediaAtUvsGpu(const Clip& clip,
     {
         return false;
     }
-    if(!media_gpu::UploadPreparedFrame(g_prepared_frame))
-    {
-        return false;
-    }
-
     const int anim_ms = GpuAnimMsOr(local_ms);
     std::vector<float> mapped((size_t)count * 2u);
     for(int i = 0; i < count; ++i)
@@ -588,7 +580,7 @@ bool EvaluateMediaAtUvsGpu(const Clip& clip,
         mapped[(size_t)i * 2u] = su;
         mapped[(size_t)i * 2u + 1u] = sv;
     }
-    return media_gpu::SampleAtUvs(mapped.data(), collapse_flags, count, out_rgb, out_lit);
+    return media_gpu::SampleAtUvs(g_prepared_frame, mapped.data(), collapse_flags, count, out_rgb, out_lit);
 }
 
 } // namespace Action

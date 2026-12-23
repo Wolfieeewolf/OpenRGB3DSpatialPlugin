@@ -767,7 +767,7 @@ void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
     setStackLayerVolumeToolsChromeVisible(instance->volume_tools_unlocked);
     RefreshPlacement();
     /* Overlay preview must not wait for Start — bake atlas while idle.
-       Also defer one tick: Host GL / volume pool may not be warm on first select. */
+       Also defer one tick: the view may not be ready on first select. */
     RefreshRoomGridOverlayPreview();
     QTimer::singleShot(0, this, [this]() { RefreshRoomGridOverlayPreview(); });
 }

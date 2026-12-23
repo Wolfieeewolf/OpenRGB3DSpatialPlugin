@@ -17,8 +17,7 @@
 #include <cmath>
 #include <cstdint>
 
-static_assert(GpuRoomGridOverlayLayer::kPatternWidth <= SpatialStripFieldEngine::kMaxWidth,
-              "pattern atlas width must fit SpatialStripFieldEngine");
+static_assert(GpuRoomGridOverlayLayer::kPatternWidth <= EffectGpu::kRow, "the strip is one row of points");
 
 SpatialEffect3D::SpatialEffect3D(QWidget* parent) : QWidget(parent)
 {
@@ -201,11 +200,10 @@ void SpatialEffect3D::PrepareStripColormapAssist(float time_sec)
         return;
     }
 
-    if(!strip_cmap_body_ready_)
+    if(strip_cmap_field_.PictureSize().height() != 1) /* first time */
     {
-        strip_cmap_assist_.setFragmentBody(SpatialPatternKernelShader());
-        strip_cmap_assist_.setWidth(GpuRoomGridOverlayLayer::kPatternWidth);
-        strip_cmap_body_ready_ = true;
+        strip_cmap_field_.SetBody(SpatialPatternKernelShader(), QStringLiteral("strip patterns"));
+        strip_cmap_field_.SetSize(QSize(GpuRoomGridOverlayLayer::kPatternWidth, 1));
     }
 
     const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
@@ -230,17 +228,21 @@ void SpatialEffect3D::PrepareStripColormapAssist(float time_sec)
         kernel_rep_eff,
         time_eff
     };
-    if(!strip_cmap_assist_.prepare(time_sec, vp, 4))
+    /* While the pattern moves, last frame's strip is close enough. Once it stands still, after a pause
+       or a jump, and for a still preview, it has to be this very one; then it is kept. */
+    const bool still = std::equal(vp, vp + 4, strip_cmap_params_);
+    const float passed = time_sec - strip_cmap_time_;
+    strip_cmap_time_ = time_sec;
+    if(still && strip_cmap_exact_)
     {
-        static bool logged_once = false;
-        if(!logged_once)
-        {
-            logged_once = true;
-            const QString err = strip_cmap_assist_.lastError();
-            const QByteArray err_bytes = err.isEmpty() ? QByteArray("ensureReady failed") : err.toUtf8();
-            LOG_WARNING("[OpenRGB3DSpatialPlugin] Strip colormap assist unavailable: %s",
-                        err_bytes.constData());
-        }
+        return;
+    }
+    std::copy(vp, vp + 4, strip_cmap_params_);
+    strip_cmap_exact_ = still || passed <= 0.0f || passed > 0.25f;
+    if(!strip_cmap_field_.Prepare(time_sec, vp, 4) || !strip_cmap_field_.Values(&strip_cmap_values_, strip_cmap_exact_))
+    {
+        strip_cmap_values_.clear();
+        strip_cmap_exact_ = false;
     }
 }
 
@@ -279,8 +281,17 @@ float SpatialEffect3D::SampleEffectStripColormap01(float kernel_rep,
     const float s01 = StripColormapComputeS01(unfold_mode, dir_deg, phase_eff, time_eff,
                                               lx, ly, lz, phase_use, time_use);
 
-    /* Fail closed: strip kernels are GPU-only (shared pool). No CPU sine dual. */
-    return std::clamp(strip_cmap_assist_.sample01(s01), 0.0f, 1.0f);
+    /* Dark without the GPU: there is no second version of the kernels on the CPU. */
+    if(strip_cmap_values_.empty())
+    {
+        return 0.0f;
+    }
+    const float at = std::clamp(s01, 0.0f, 1.0f) * (float)(strip_cmap_values_.size() - 1);
+    const std::size_t low  = (std::size_t)at;
+    const std::size_t high = std::min(low + 1, strip_cmap_values_.size() - 1);
+    const float t = at - (float)low;
+    const float blend = t * t * (3.0f - 2.0f * t);
+    return strip_cmap_values_[low] * (1.0f - blend) + strip_cmap_values_[high] * blend;
 }
 
 RGBColor SpatialEffect3D::ResolveEffectStripKernelColor(int kernel_id, float palette01, float time) const
@@ -366,10 +377,11 @@ void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float tim
         return;
     }
     constexpr int n = GpuRoomGridOverlayLayer::kPatternWidth;
-    if(!strip_cmap_assist_.copyStrip01(out.pattern_strip, n))
+    if(strip_cmap_values_.size() != (std::size_t)n)
     {
         return;
     }
+    std::copy(strip_cmap_values_.begin(), strip_cmap_values_.end(), out.pattern_strip);
     const int kernel = GetEffectStripColormapKernel();
     const float cycle_sec = GetColorCycleSeconds(time);
     out.pattern_color_from = GetEffectStripColormapColorFrom();

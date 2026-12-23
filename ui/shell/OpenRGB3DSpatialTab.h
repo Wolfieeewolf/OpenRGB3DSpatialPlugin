@@ -62,7 +62,7 @@ struct ApplySpatialContext;
 #include "StackPreset3D.h"
 #include "ZoneManager3D.h"
 #include "SpatialControllerEntryKey.h"
-#include "SpatialOffscreenGlPool.h"
+#include "gpu/EffectGpu.h"
 #include "SpatialControllerListBacking.h"
 
 class SpatialControllerCardList;
@@ -327,7 +327,7 @@ private slots:
 
 private:
     /** First member, so it goes last: effects still free their GPU resources. */
-    SpatialOffscreenGlPool::Lifetime gpu_pool_;
+    EffectGpu::Lifetime effect_gpu_;
 
     friend class SpatialControllerCardList;
     friend class SpatialControllerCardWidget;
@@ -486,6 +486,7 @@ private:
     void MergePluginUiIntoSettings(nlohmann::json& settings) const;
     /** Bake/show GPU room-grid overlay from enabled stack layers (works while stopped). */
     void RefreshRoomGridOverlayPreview();
+    bool overlay_preview_again_ = false; /* a shader was still compiling: it will be drawn again */
     void RefreshEffectDisplay();
     void SyncSpatialLightingSceneForUi();
     void SetupStackRoomOutputPanel();

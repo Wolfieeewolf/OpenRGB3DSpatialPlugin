@@ -6,10 +6,11 @@
 #include "ActionScript.h"
 #include "ActionApplierDetail.h"
 #include "ActionColorMath.h"
+#include "PluginLog.h"
 #include "ZoneManager3D.h"
 #include "GpuRoomGridOverlay.h"
 #include "SpatialEffect3D.h"
-#include "SpatialOffscreenGlPool.h"
+#include "gpu/EffectGpu.h"
 #include "EffectInstance3D.h"
 #include "DeviceLedSender.h"
 
@@ -35,8 +36,8 @@ static std::int64_t SteadyNowMs()
    Begin/EndCompositeFrame all packs share one frame (cleared once, flushed once). */
 static unsigned int g_frame_id = 0;
 static bool g_composite_active = false;
-/* One GL context switch for every pack of a composite frame (see FrameScope). */
-static std::optional<SpatialOffscreenGlPool::FrameScope> g_composite_gl;
+/* Every pack of a composite frame goes to the GPU together (see FrameScope). */
+static std::optional<EffectGpu::FrameScope> g_composite_gpu;
 static bool g_composite_force_hw = false;
 static std::unordered_set<RGBControllerInterface*> g_composite_touched;
 static int g_trail_clock_ms = 0;
@@ -89,9 +90,9 @@ int MeasureTickMs(std::int64_t* last_tick_ms)
 
 void BeginCompositeFrame()
 {
-    if(!g_composite_gl)
+    if(!g_composite_gpu)
     {
-        g_composite_gl.emplace();
+        g_composite_gpu.emplace();
     }
     ++g_frame_id;
     g_composite_active = true;
@@ -111,7 +112,7 @@ void EndCompositeFrame(bool force_hw_update)
     RunPostPaintHook(g_composite_touched);
     FlushControllers(g_composite_touched, force_hw_update || g_composite_force_hw);
     g_composite_touched.clear();
-    g_composite_gl.reset();
+    g_composite_gpu.reset();
 }
 
 namespace applier_detail
@@ -451,7 +452,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
     {
         return stats;
     }
-    SpatialOffscreenGlPool::FrameScope gl_frame; /* one GL context switch for this pack */
+    EffectGpu::FrameScope gpu_frame;
     std::unordered_set<RGBControllerInterface*> touched;
     OverlayLattice overlay_lattice;
     const bool use_transforms = transforms && !transforms->empty();

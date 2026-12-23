@@ -5,7 +5,7 @@
 #include "ActionParticleField.h"
 #include "ActionRibbonField.h"
 #include "ActionVolumeField.h"
-#include "ActionScriptGpu.h"
+#include "gpu/EffectGpu.h"
 #include "ActionDetail.h"
 #include "ActionMedia.h"
 
@@ -81,7 +81,7 @@ struct Program
     std::string ribbons;
     std::vector<std::string> aliases;
     /** Fragment shader translated from the body at load; null = CPU only. */
-    std::shared_ptr<const std::string> gpu_source;
+    std::shared_ptr<EffectGpu::Shader> gpu_shader;
 };
 
 std::unordered_map<std::string, Program> g_programs;
@@ -167,7 +167,7 @@ enum Fn
     FnParticlePaint,
     FnRibbonD,
     FnRibbonPaint,
-    /* VFX vocabulary (mirrors SpatialVfxLib410; identical on CPU and GPU). */
+    /* VFX vocabulary (mirrors resources/shaders/effects/vfx.glsl; identical on CPU and GPU). */
     FnFbm,
     FnRidge,
     FnGlow,
@@ -285,7 +285,7 @@ struct Parser
         return idx;
     }
 
-    void emit(Op op, int a = 0, double n = 0.0)
+    void push(Op op, int a = 0, double n = 0.0)
     {
         prog->code.push_back({op, a, n});
     }
@@ -517,7 +517,7 @@ void Parser::parseOr()
     while(acceptSym("||"))
     {
         parseAnd();
-        emit(Or);
+        push(Or);
     }
 }
 
@@ -527,7 +527,7 @@ void Parser::parseAnd()
     while(acceptSym("&&"))
     {
         parseCmp();
-        emit(And);
+        push(And);
     }
 }
 
@@ -541,7 +541,7 @@ void Parser::parseCmp()
         if(acceptSym(ops[k]))
         {
             parseAdd();
-            emit(Cmp, codes[k]);
+            push(Cmp, codes[k]);
             return;
         }
     }
@@ -555,7 +555,7 @@ void Parser::parseAdd()
         const bool sub = cur().text == "-";
         next();
         parseMul();
-        emit(sub ? Sub : Add);
+        push(sub ? Sub : Add);
     }
 }
 
@@ -567,7 +567,7 @@ void Parser::parseMul()
         const bool div = cur().text == "/";
         next();
         parseUnary();
-        emit(div ? Div : Mul);
+        push(div ? Div : Mul);
     }
 }
 
@@ -576,13 +576,13 @@ void Parser::parseUnary()
     if(acceptSym("-"))
     {
         parseUnary();
-        emit(Neg);
+        push(Neg);
         return;
     }
     if(acceptSym("!"))
     {
         parseUnary();
-        emit(Not);
+        push(Not);
         return;
     }
     parsePrimary();
@@ -592,7 +592,7 @@ void Parser::parsePrimary()
 {
     if(cur().kind == Tok::Num)
     {
-        emit(PushNum, 0, cur().n);
+        push(PushNum, 0, cur().n);
         next();
         return;
     }
@@ -605,7 +605,7 @@ void Parser::parsePrimary()
     if(cur().kind != Tok::Id)
     {
         ok = false;
-        emit(PushNum, 0, 0.0f);
+        push(PushNum, 0, 0.0f);
         return;
     }
     const std::string name = cur().text;
@@ -616,16 +616,16 @@ void Parser::parsePrimary()
         {
             parseExpr();
             acceptSym(")");
-            emit(Paint);
-            emit(PushNum, 0, 0.0f);
+            push(Paint);
+            push(PushNum, 0, 0.0f);
             return;
         }
         if(name == "paint_stop" || name == "swatch")
         {
             parseExpr();
             acceptSym(")");
-            emit(PaintStop);
-            emit(PushNum, 0, 0.0f);
+            push(PaintStop);
+            push(PushNum, 0, 0.0f);
             return;
         }
         if(name == "paint_mix")
@@ -636,8 +636,8 @@ void Parser::parsePrimary()
             acceptSym(",");
             parseExpr();
             acceptSym(")");
-            emit(PaintMix);
-            emit(PushNum, 0, 0.0f);
+            push(PaintMix);
+            push(PushNum, 0, 0.0f);
             return;
         }
         const int fn = FnId(name);
@@ -657,10 +657,10 @@ void Parser::parsePrimary()
         {
             ok = false;
         }
-        emit(Call, fn, (float)argc);
+        push(Call, fn, (float)argc);
         return;
     }
-    emit(PushVar, varIndex(name));
+    push(PushVar, varIndex(name));
 }
 
 bool Parser::atStop() const
@@ -682,13 +682,13 @@ void Parser::parseIfTail()
     /* Condition and body after "if" or "elif"; one "end" closes the whole chain. */
     parseExpr();
     const int jump_false = (int)prog->code.size();
-    emit(JumpIfFalse, -1);
+    push(JumpIfFalse, -1);
     parseBlock();
     const bool is_elif = acceptId("elif");
     if(is_elif || acceptId("else"))
     {
         const int jump_end = (int)prog->code.size();
-        emit(Jump, -1);
+        push(Jump, -1);
         prog->code[(size_t)jump_false].a = (int)prog->code.size();
         if(is_elif)
         {
@@ -710,7 +710,7 @@ void Parser::parseStmt()
 {
     if(acceptId("off"))
     {
-        emit(Off);
+        push(Off);
         return;
     }
     if(acceptId("if"))
@@ -723,9 +723,9 @@ void Parser::parseStmt()
         const int loop = (int)prog->code.size();
         parseExpr();
         const int jump_false = (int)prog->code.size();
-        emit(JumpIfFalse, -1);
+        push(JumpIfFalse, -1);
         parseBlock();
-        emit(Jump, loop);
+        push(Jump, loop);
         prog->code[(size_t)jump_false].a = (int)prog->code.size();
         acceptId("end");
         return;
@@ -746,7 +746,7 @@ void Parser::parseStmt()
             return;
         }
         parseExpr();
-        emit(Store, varIndex(name));
+        push(Store, varIndex(name));
         return;
     }
     ok = false;
@@ -1192,181 +1192,6 @@ struct GlslGen
     }
 };
 
-const char* kGpuPrelude = R"GLSL(#version 410 core
-uniform sampler2D u_attr;
-uniform int u_width;
-uniform int u_count;
-uniform float u_s[17];
-uniform vec3 u_axis_vec;
-uniform vec3 u_color;
-uniform float u_mod;
-uniform int u_nstops;
-uniform float u_stop_pos[32];
-uniform vec3 u_stop_col[32];
-out vec4 frag_color;
-
-vec3 g_col;
-bool g_off;
-float g_sample_axis;
-
-float fx_div(float a, float b) { return b == 0.0 ? 0.0 : a / b; }
-float fx_not(float a) { return a == 0.0 ? 1.0 : 0.0; }
-float fx_and(float a, float b) { return (a != 0.0 && b != 0.0) ? 1.0 : 0.0; }
-float fx_or(float a, float b) { return (a != 0.0 || b != 0.0) ? 1.0 : 0.0; }
-float fx_clamp(float v, float lo, float hi) { return min(max(v, lo), hi); }
-float fx_sqrt(float a) { return sqrt(max(0.0, a)); }
-float fx_atan2(float y, float x) { return (x == 0.0 && y == 0.0) ? 0.0 : atan(y, x); }
-float fx_fmod(float a, float m) { return m == 0.0 ? 0.0 : a - m * trunc(a / m); }
-uint fx_u(float v) { return v < 0.0 ? uint(int(v)) : uint(v); }
-float fx_band(float a, float b) { return float(fx_u(a) & fx_u(b)); }
-float fx_shr(float a, float b) { return float(fx_u(a) >> fx_u(b)); }
-float fx_xor(float a, float b) { return float(fx_u(a) ^ fx_u(b)); }
-uint fx_hashled(float led, float ms, float period)
-{
-    int p = max(1, int(period));
-    uint x = uint(int(led)) * 374761393u + uint(int(ms) / p) * 668265263u;
-    x = (x ^ (x >> 13u)) * 1274126177u;
-    return x ^ (x >> 16u);
-}
-float fx_hash(float a, float b, float c) { return float(fx_hashled(a, b, c)); }
-float fx_hash_phase(float a, float b, float c) { return float(fx_hashled(a, b, c) & 0xFFFFu) / 65535.0; }
-float fx_hash_byte(float a, float b, float c, float d) { return float((fx_hashled(a, b, c) >> fx_u(d)) & 0xFFu) / 255.0; }
-float fx_hash01u(uint h)
-{
-    h ^= h >> 16u;
-    h *= 0x7feb352du;
-    h ^= h >> 15u;
-    h *= 0x846ca68bu;
-    h ^= h >> 16u;
-    return float(h & 0xFFFFFFu) / 16777215.0;
-}
-float fx_hash01(float a) { return fx_hash01u(fx_u(a)); }
-float fx_hash01_mix(float a, float b, float c) { return fx_hash01u(fx_u(a) * fx_u(b) + fx_u(c)); }
-float fx_corner(int x, int y, int z)
-{
-    return fx_hash01u((uint(x) * 73856093u) ^ (uint(y) * 19349663u) ^ (uint(z) * 83492791u));
-}
-float fx_noise(float x, float y, float z)
-{
-    int ix = int(floor(x));
-    int iy = int(floor(y));
-    int iz = int(floor(z));
-    float fx = x - float(ix);
-    float fy = y - float(iy);
-    float fz = z - float(iz);
-    float sx = fx * fx * (3.0 - 2.0 * fx);
-    float sy = fy * fy * (3.0 - 2.0 * fy);
-    float sz = fz * fz * (3.0 - 2.0 * fz);
-    float x00 = mix(fx_corner(ix, iy, iz), fx_corner(ix + 1, iy, iz), sx);
-    float x10 = mix(fx_corner(ix, iy + 1, iz), fx_corner(ix + 1, iy + 1, iz), sx);
-    float x01 = mix(fx_corner(ix, iy, iz + 1), fx_corner(ix + 1, iy, iz + 1), sx);
-    float x11 = mix(fx_corner(ix, iy + 1, iz + 1), fx_corner(ix + 1, iy + 1, iz + 1), sx);
-    return mix(mix(x00, x10, sy), mix(x01, x11, sy), sz);
-}
-int fx_octaves(float o) { return (o <= 0.0) ? 3 : clamp(int(floor(o + 0.5)), 1, 5); }
-float fx_fbm(float x, float y, float z, float oct)
-{
-    int n = fx_octaves(oct);
-    float sum = 0.0, amp = 0.5, tot = 0.0;
-    vec3 q = vec3(x, y, z);
-    for(int o = 0; o < 5; ++o)
-    {
-        if(o >= n) { break; }
-        sum += amp * fx_noise(q.x, q.y, q.z);
-        tot += amp;
-        amp *= 0.5;
-        q *= 2.03;
-    }
-    return sum / max(tot, 1e-4);
-}
-float fx_ridge(float x, float y, float z, float oct)
-{
-    int n = min(fx_octaves(oct), 4);
-    float sum = 0.0, amp = 0.5, tot = 0.0;
-    vec3 q = vec3(x, y, z);
-    for(int o = 0; o < 4; ++o)
-    {
-        if(o >= n) { break; }
-        sum += amp * (1.0 - abs(fx_noise(q.x, q.y, q.z) * 2.0 - 1.0));
-        tot += amp;
-        amp *= 0.5;
-        q *= 2.07;
-    }
-    return sum / max(tot, 1e-4);
-}
-float fx_glow(float d, float soft)
-{
-    float s = max(soft, 0.008);
-    return clamp(exp(-(d * d) / (s * s * 0.28)) + exp(-(d * d) / (s * s * 1.20)) * 0.42, 0.0, 1.0);
-}
-float fx_gauss(float d, float soft) { float s = max(soft, 0.008); return exp(-(d * d) / (s * s)); }
-float fx_streak(float dx, float dy, float dz, float ux, float uy, float uz, float sa, float ss)
-{
-    vec3 u = vec3(ux, uy, uz);
-    float un = length(u);
-    u = (un > 1e-4) ? u / un : vec3(0.0, 0.0, 1.0);
-    vec3 dl = vec3(dx, dy, dz);
-    float along = dot(dl, u);
-    float side = length(dl - u * along);
-    float a = max(sa, 0.010);
-    float b = max(ss, 0.008);
-    float head = exp(-(along * along) / (a * a * 0.45));
-    float trail = exp(-(along * along) / (a * a * 2.6)) * (along <= 0.0 ? 1.0 : 0.0);
-    return clamp(max(head, trail * 0.62) * exp(-(side * side) / (b * b)), 0.0, 1.0);
-}
-float fx_smoothstep(float e0, float e1, float x)
-{
-    float w = e1 - e0;
-    float t = (w == 0.0) ? (x < e0 ? 0.0 : 1.0) : clamp((x - e0) / w, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-float fx_mix(float a, float b, float t) { return a + (b - a) * t; }
-float fx_exp(float x) { return exp(clamp(x, -80.0, 80.0)); }
-float fx_pow(float x, float y) { return pow(max(0.0, x), y); }
-float fx_len(float x, float y, float z) { return length(vec3(x, y, z)); }
-float fx_beat(float t, float s) { return pow(0.5 + 0.5 * sin(t), max(s, 0.5)); }
-float fx_envelope(float p)
-{
-    p = clamp(p, 0.0, 1.0);
-    return fx_smoothstep(0.0, 0.12, p) * (1.0 - fx_smoothstep(0.72, 1.0, p));
-}
-float fx_axis_x() { return u_axis_vec.x; }
-float fx_axis_y() { return u_axis_vec.y; }
-float fx_axis_z() { return u_axis_vec.z; }
-float fx_sample_axis() { return g_sample_axis; }
-vec3 fx_lerp(vec3 a, vec3 b, float t)
-{
-    t = clamp(t, 0.0, 1.0);
-    return floor(a * (1.0 - t) + b * t + 0.5);
-}
-vec3 fx_grad(float t)
-{
-    t = clamp(t, 0.0, 1.0);
-    int n = max(1, u_nstops);
-    if(n == 1 || t <= u_stop_pos[0]) { return u_stop_col[0]; }
-    if(t >= u_stop_pos[n - 1]) { return u_stop_col[n - 1]; }
-    for(int i = 1; i < 32; ++i)
-    {
-        if(i >= n) { break; }
-        if(t <= u_stop_pos[i])
-        {
-            float span = max(1e-6, u_stop_pos[i] - u_stop_pos[i - 1]);
-            return fx_lerp(u_stop_col[i - 1], u_stop_col[i], (t - u_stop_pos[i - 1]) / span);
-        }
-    }
-    return u_stop_col[n - 1];
-}
-float fx_paint(float t) { g_col = fx_grad(t); return 0.0; }
-float fx_paint_stop(float x)
-{
-    int n = max(1, u_nstops);
-    int idx = int(sign(x) * floor(abs(x) + 0.5));
-    idx = idx - n * int(floor(float(idx) / float(n)));
-    g_col = u_stop_col[clamp(idx, 0, n - 1)];
-    return 0.0;
-}
-float fx_paint_mix(float t0, float t1, float k) { g_col = fx_lerp(fx_grad(t0), fx_grad(t1), k); return 0.0; }
-)GLSL";
 
 /** Full fragment shader for one script, or empty when it cannot run on the GPU. */
 std::string TranslateToGlsl(const std::string& body)
@@ -1385,21 +1210,21 @@ std::string TranslateToGlsl(const std::string& body)
     {
         return std::string();
     }
-    std::string src = kGpuPrelude;
+    std::string src = (EffectGpu::ShaderFile("points.glsl") + EffectGpu::ShaderFile("script.glsl")).toStdString();
     for(const std::string& v : gen.vars)
     {
         src += "float s_" + v + " = 0.0;\n";
     }
     src += "\nvoid fxMain()\n{\n" + gen.out + "}\n\n";
     src += "void main()\n{\n";
-    src += "    int ix = int(floor(gl_FragCoord.x));\n";
-    src += "    int iy = int(floor(gl_FragCoord.y));\n";
-    src += "    if(iy * u_width + ix >= u_count) { frag_color = vec4(0.0); return; }\n";
-    src += "    vec4 a0 = texelFetch(u_attr, ivec2(ix * 5 + 0, iy), 0);\n";
-    src += "    vec4 a1 = texelFetch(u_attr, ivec2(ix * 5 + 1, iy), 0);\n";
-    src += "    vec4 a2 = texelFetch(u_attr, ivec2(ix * 5 + 2, iy), 0);\n";
-    src += "    vec4 a3 = texelFetch(u_attr, ivec2(ix * 5 + 3, iy), 0);\n";
-    src += "    g_sample_axis = texelFetch(u_attr, ivec2(ix * 5 + 4, iy), 0).x;\n";
+    src += "    int led = runPoint(u_run);\n";
+    src += "    bool used = led < u_run.y;\n";
+    src += "    led = clamp(led, 0, u_run.y - 1) * 5;\n";
+    src += "    vec4 a0 = LIST(u_leds, led);\n";
+    src += "    vec4 a1 = LIST(u_leds, led + 1);\n";
+    src += "    vec4 a2 = LIST(u_leds, led + 2);\n";
+    src += "    vec4 a3 = LIST(u_leds, led + 3);\n";
+    src += "    g_sample_axis = LIST(u_leds, led + 4).x;\n";
     const char* comps[16] = {"a0.x", "a0.y", "a0.z", "a0.w", "a1.x", "a1.y", "a1.z", "a1.w",
                              "a2.x", "a2.y", "a2.z", "a2.w", "a3.x", "a3.y", "a3.z", "a3.w"};
     for(int k = 0; k < 16; ++k)
@@ -1408,14 +1233,13 @@ std::string TranslateToGlsl(const std::string& body)
     }
     for(int k = 0; k < kGpuClipScalarCount; ++k)
     {
-        src += std::string("    s_") + kGpuClipScalars[k] + " = u_s[" + std::to_string(k) + "];\n";
+        src += std::string("    s_") + kGpuClipScalars[k] + " = u_scalars[" + std::to_string(k / 4) + "][" + std::to_string(k % 4) + "];\n";
     }
-    src += "    g_col = u_color;\n";
+    src += "    g_col = u_color.rgb;\n";
     src += "    g_off = false;\n";
     src += "    fxMain();\n";
-    src += "    if(g_off) { frag_color = vec4(0.0); return; }\n";
-    src += "    float k = clamp(s_intensity * u_mod, 0.0, 1.0);\n";
-    src += "    frag_color = vec4(floor(g_col * k + 0.5) / 255.0, 1.0);\n";
+    src += "    float k = clamp(s_intensity * u_axis.w, 0.0, 1.0);\n";
+    src += "    frag_color = used && !g_off ? vec4(floor(g_col * k + 0.5) / 255.0, 1.0) : vec4(0.0);\n";
     src += "}\n";
     return src;
 }
@@ -1440,7 +1264,7 @@ bool Compile(const std::string& body, Program* prog)
     {
         p.parseStmt();
     }
-    p.emit(Halt);
+    p.push(Halt);
     return p.ok;
 }
 
@@ -1895,7 +1719,7 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
         std::string glsl = TranslateToGlsl(body);
         if(!glsl.empty())
         {
-            prog.gpu_source = std::make_shared<const std::string>(std::move(glsl));
+            prog.gpu_shader = EffectGpu::MakeShader(QByteArray::fromStdString(glsl), QString::fromStdString(EffectKey(file)));
         }
     }
     const std::string id = EffectKey(file);
@@ -2165,15 +1989,10 @@ bool GpuCapable(const std::string& id)
     {
         return false;
     }
-    {
-        std::lock_guard<std::mutex> lock(g_mu);
-        const Program* prog = FindProgram(id);
-        if(!prog || !prog->gpu_source)
-        {
-            return false;
-        }
-    }
-    return script_gpu::Available();
+    std::lock_guard<std::mutex> lock(g_mu);
+    const Program* prog = FindProgram(id);
+    /* While it compiles the interpreter does the work. */
+    return prog && prog->gpu_shader && EffectGpu::StateOf(prog->gpu_shader) == EffectGpu::State::Ready;
 }
 
 bool RunBatchGpu(const std::string& id,
@@ -2187,19 +2006,26 @@ bool RunBatchGpu(const std::string& id,
     {
         return false;
     }
-    std::shared_ptr<const std::string> source;
+    EffectGpu::Job job;
     {
         std::lock_guard<std::mutex> lock(g_mu);
         const Program* prog = FindProgram(id);
-        if(!prog || !prog->gpu_source)
+        if(!prog || !prog->gpu_shader)
         {
             return false;
         }
-        source = prog->gpu_source;
+        job.shader = prog->gpu_shader;
     }
 
     /* Same per-clip inputs as Run(), in kGpuClipScalars order. */
-    script_gpu::Uniforms u;
+    struct
+    {
+        float axis[4];                    /* w: ModulateClipIntensity as a factor, clamped by the shader */
+        float color[4];                   /* w: how many stops */
+        float stops[kGpuMaxStops][4];     /* w: where */
+        float scalars[20];
+    } values = {};                        /* laid out like the block in script.glsl */
+    static_assert(kGpuMaxStops == 32 && kGpuClipScalarCount <= 20, "script.glsl's block");
     const ClipOrigin01 origin = GetActiveClipOrigin01();
     const float scalars[kGpuClipScalarCount] = {
         ClipSweepProgress(clip, local_ms),
@@ -2220,47 +2046,55 @@ bool RunBatchGpu(const std::string& id,
         origin.oz,
         origin.size,
     };
-    std::copy(scalars, scalars + kGpuClipScalarCount, u.scalars);
-    AxisUnitVector(clip, &u.axis_vec[0], &u.axis_vec[1], &u.axis_vec[2]);
-    u.color[0] = (float)RGBGetRValue(clip.color);
-    u.color[1] = (float)RGBGetGValue(clip.color);
-    u.color[2] = (float)RGBGetBValue(clip.color);
-    /* ModulateClipIntensity as a factor: the shader clamps (script intensity * factor). */
-    u.intensity_mod = 1.0f;
+    std::copy(scalars, scalars + kGpuClipScalarCount, values.scalars);
+    AxisUnitVector(clip, &values.axis[0], &values.axis[1], &values.axis[2]);
+    values.axis[3] = 1.0f;
     if(!clip.intensity_curve.empty())
     {
-        u.intensity_mod *= SampleCurve(clip.intensity_curve, ClipSpanProgress(clip, local_ms));
+        values.axis[3] *= SampleCurve(clip.intensity_curve, ClipSpanProgress(clip, local_ms));
     }
     if(!clip.period_curve.empty())
     {
-        u.intensity_mod *= SampleCurve(clip.period_curve, ClipPeriodProgress(clip, local_ms));
+        values.axis[3] *= SampleCurve(clip.period_curve, ClipPeriodProgress(clip, local_ms));
     }
+    values.color[0] = (float)RGBGetRValue(clip.color);
+    values.color[1] = (float)RGBGetGValue(clip.color);
+    values.color[2] = (float)RGBGetBValue(clip.color);
     Clip stops = clip;
     EnsureClipGradient(&stops);
     if(stops.gradient.empty())
     {
         stops.gradient.push_back({0.0f, clip.color});
     }
-    u.stop_count = (int)std::min<size_t>(stops.gradient.size(), (size_t)kGpuMaxStops);
-    for(int k = 0; k < u.stop_count; ++k)
+    const std::size_t stop_count = std::min(stops.gradient.size(), (std::size_t)kGpuMaxStops);
+    values.color[3] = (float)stop_count;
+    for(std::size_t k = 0; k < stop_count; ++k)
     {
-        const GradientStop& s = stops.gradient[(size_t)k];
-        u.stop_pos[k] = s.pos;
-        u.stop_col[k * 3 + 0] = (float)RGBGetRValue(s.color);
-        u.stop_col[k * 3 + 1] = (float)RGBGetGValue(s.color);
-        u.stop_col[k * 3 + 2] = (float)RGBGetBValue(s.color);
+        const GradientStop& stop = stops.gradient[k];
+        values.stops[k][0] = (float)RGBGetRValue(stop.color);
+        values.stops[k][1] = (float)RGBGetGValue(stop.color);
+        values.stops[k][2] = (float)RGBGetBValue(stop.color);
+        values.stops[k][3] = stop.pos;
     }
 
-    std::vector<unsigned char> rgba(leds.size() * 4u);
-    if(!script_gpu::Run(source, u, leds.front().v, (int)leds.size(), rgba.data()))
+    const std::shared_ptr<EffectGpu::Input> list = EffectGpu::MakeList((int)leds.size() * 5);
+    std::memcpy(list->pixels.data(), leds.data(), leds.size() * sizeof(GpuLedInput));
+    job.values = QByteArray(reinterpret_cast<const char*>(&values), (qsizetype)sizeof(values));
+    job.inputs = {list};
+    job.count  = (int)leds.size();
+
+    /* One output serves every clip and device: always this very answer. */
+    static EffectGpu::Output output;
+    const QByteArray rgba = output.Draw(job, 0, true);
+    if(rgba.size() != (qsizetype)leds.size() * 4)
     {
         return false;
     }
     colors->resize(leds.size());
     lit->resize(leds.size());
-    for(size_t i = 0; i < leds.size(); ++i)
+    for(std::size_t i = 0; i < leds.size(); ++i)
     {
-        const unsigned char* px = rgba.data() + i * 4u;
+        const unsigned char* const px = reinterpret_cast<const unsigned char*>(rgba.constData()) + i * 4u;
         (*colors)[i] = ToRGBColor(px[0], px[1], px[2]);
         (*lit)[i] = px[3] > 127 ? 1 : 0;
     }

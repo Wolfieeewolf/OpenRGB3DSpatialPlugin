@@ -3,9 +3,13 @@
 ## Unreleased
 
 ### Faster 3D view and effects
-- The 3D view draws with Direct3D on Windows and Metal on macOS; Linux keeps OpenGL. If a Windows
-  graphics driver has trouble with it, `"graphics_api": "opengl"` under `3DSpatialPlugin` in
+- The 3D view and all effects draw with Direct3D on Windows and Metal on macOS; Linux keeps OpenGL.
+  If a Windows graphics driver has trouble with it, `"graphics_api": "opengl"` under `3DSpatialPlugin` in
   `OpenRGB.json` switches back.
+- All layers and actions of a frame go to the graphics card together, so big effect stacks cost
+  much less.
+- An effect's first start no longer holds up OpenRGB while its shader compiles: it lights up a moment
+  later. After that the shader is kept on disk.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
   dots, and uses less memory. It shows more than one Screen Mirror, Reactive or Minecraft layer at

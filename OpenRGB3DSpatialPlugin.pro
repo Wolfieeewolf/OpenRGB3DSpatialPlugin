@@ -1,6 +1,6 @@
 # gui-private and shadertools-private: QRhi, which draws through Direct3D, Metal or OpenGL. Its classes
 # may change between Qt minor versions, so build with the minor version OpenRGB runs (see GpuSupport).
-QT += core gui gui-private widgets opengl network shadertools shadertools-private
+QT += core gui gui-private widgets network shadertools shadertools-private
 
 DEFINES += OPENRGB3DSPATIALPLUGIN_LIBRARY QT_NO_CONNECT_SLOTS_BY_NAME
 TEMPLATE = lib
@@ -138,7 +138,6 @@ INCLUDEPATH += \
     shared/SpatialSamplers \
     shared/SpatialRoom \
     shared/SpatialLighting \
-    shared/Shaders \
     engines/audio \
     engines/reactive \
     engines/screen-mirror \
@@ -236,7 +235,6 @@ HEADERS += \
     engines/particle-field/ActionParticleField.h \
     engines/ribbon-field/ActionRibbonField.h \
     engines/actions/ActionBuiltinGpu.h \
-    engines/actions/ActionScriptGpu.h \
     engines/actions/ActionLibrary.h \
     engines/triggers/TriggerBinding.h \
     engines/triggers/TriggerSource.h \
@@ -326,6 +324,8 @@ HEADERS += \
     ui/widgets/PluginClickableLabel.h \
     ui/viewport/Gizmo3D.h \
     ui/viewport/ViewportMath.h \
+    shared/gpu/EffectGpu.h \
+    shared/gpu/GpuField.h \
     shared/gpu/GpuSupport.h \
     ui/viewport/ViewportRenderer.h \
     ui/viewport/ViewportLabels.h \
@@ -377,20 +377,7 @@ HEADERS += \
     engines/movie-sync/MovieSyncHttp.h \
     engines/movie-sync/MovieSyncSystemMedia.h \
     shared/effects/EffectListManager3D.h \
-    engines/shader-field/SpatialShaderEngine.h \
-    engines/shader-field/SpatialShaderUniforms.h \
     engines/shader-field/SpatialShaderCatalog.h \
-    shared/Shaders/GlslUniformArray.h \
-    shared/Shaders/SpatialFieldAssistBase.h \
-    engines/volume-field/SpatialVolumeFieldEngine.h \
-    shared/Shaders/SpatialOffscreenGlPool.h \
-    shared/Shaders/GpuReadbackRing.h \
-    shared/Shaders/FieldFullscreenQuad410.h \
-    shared/Shaders/SpatialVfxLib410.h \
-    shared/Shaders/VolumeDisplayFinish410.h \
-    engines/volume-field/SpatialVolumeFieldAssist.h \
-    shared/Shaders/SpatialStripFieldEngine.h \
-    shared/Shaders/SpatialStripFieldAssist.h \
     ui/widgets/AudioReactiveUi.h \
     engines/audio/AudioInputManager.h \
     engines/reactive/ReactiveInputTypes.h \
@@ -478,7 +465,6 @@ SOURCES += \
     engines/particle-field/ActionParticleField.cpp \
     engines/ribbon-field/ActionRibbonField.cpp \
     engines/actions/ActionBuiltinGpu.cpp \
-    engines/actions/ActionScriptGpu.cpp \
     engines/actions/ActionApplier.cpp \
     engines/actions/ActionApplierMatch.cpp \
     engines/actions/ActionApplierSpatial.cpp \
@@ -583,6 +569,8 @@ SOURCES += \
     ui/viewport/Gizmo3D.cpp \
     ui/viewport/Gizmo3D_Mesh.cpp \
     ui/viewport/ViewportMath.cpp \
+    shared/gpu/EffectGpu.cpp \
+    shared/gpu/GpuField.cpp \
     shared/gpu/GpuSupport.cpp \
     ui/viewport/ViewportRenderer.cpp \
     ui/viewport/ViewportLabels.cpp \
@@ -616,15 +604,7 @@ SOURCES += \
     engines/movie-sync/MovieSyncSystemMedia.cpp \
     engines/shader-field/ShaderField.cpp \
     ui/effects/ShaderField_UI.cpp \
-    engines/shader-field/SpatialShaderEngine.cpp \
     engines/shader-field/SpatialShaderCatalog.cpp \
-    engines/volume-field/SpatialVolumeFieldEngine.cpp \
-    shared/Shaders/SpatialOffscreenGlPool.cpp \
-    shared/Shaders/GpuReadbackRing.cpp \
-    shared/Shaders/FieldFullscreenQuad410.cpp \
-    engines/volume-field/SpatialVolumeFieldAssist.cpp \
-    shared/Shaders/SpatialStripFieldEngine.cpp \
-    shared/Shaders/SpatialStripFieldAssist.cpp \
     engines/reactive/Reactive.cpp \
     ui/effects/Reactive_UI.cpp \
     engines/reactive/ReactiveKeyMap.cpp \
@@ -646,7 +626,7 @@ win32:CONFIG += QTPLUGIN
 win32:LIBS += \
     -lOle32 -lOleAut32 -lAvrt -lMmdevapi -lPropsys -luuid \
     -lgdi32 -luser32 -ld3d11 -ldxgi -ld3dcompiler \
-    -lws2_32 -lopengl32 -lWtsapi32 -lwindowsapp -lwinhttp -lwindowscodecs -lole32
+    -lws2_32 -lWtsapi32 -lwindowsapp -lwinhttp -lwindowscodecs -lole32
 
 # Assimp (scene-prop mesh import). Default: build into $$OUT_PWD/_deps on first link
 # via scripts/build-assimp.* (PRE_TARGETDEPS). Override ASSIMP_DIR to use a system prefix
@@ -817,11 +797,10 @@ unix:!macx {
     QMAKE_CXXFLAGS += -Wno-psabi -Wno-array-bounds -Wno-sfinae-incomplete
     target.path = $$PREFIX/lib/openrgb/plugins/
     INSTALLS += target
-    LIBS += -lGL
 }
 
 QMAKE_MACOSX_DEPLOYMENT_TARGET = 10.15
-macx:LIBS += -framework OpenGL -framework CoreFoundation -framework IOKit
+macx:LIBS += -lobjc -framework CoreFoundation -framework IOKit
 # Qt 6.8's OpenGL libs pull in AGL, which macOS 26 removed and we never use: drop any
 # library nothing in the plugin references.
 macx:QMAKE_LFLAGS += -Wl,-dead_strip_dylibs

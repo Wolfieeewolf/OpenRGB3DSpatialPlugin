@@ -1,26 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#pragma once
-
-#include <QString>
-
-/**
- * Shared VFX GLSL vocabulary injected ahead of author bodies (volume / particle /
- * ribbon / strip / shader-field). OpenGL 4.1 Core, versionless chunk — engines wrap
- * with #version 410 core.
- *
- * Opt-in: call vfx* helpers from volumeMain / spatialMain / stripMain. Prefix avoids
- * clashing with look-local helpers. Looks that ignore vfx* stay unchanged.
- *
- * Quality bar: vfxDetailWidth maps Detail 0..1 calm-soft → hologram-sharp
- * (mid ≈ older "Detail 100" softness). Prefer vfxCoreRim / vfxShell over one fat blob.
- */
-namespace SpatialVfxLib410
-{
-inline QString GlslSource()
-{
-    /* Two chunks — stay under MSVC C2026 (~16 KiB) per literal. */
-    return QStringLiteral(R"GLSL(
-/* --- SpatialVfxLib410 (shared) --- */
+/* Words every effect shader can use (Volume, Action fields, Shader Field, strips): the engines put this file
+   in front of the author's text. Opt-in; the vfx prefix keeps clear of a look's own helpers. ActionScript.cpp
+   mirrors the ones scripts can call.
+   Quality bar: vfxDetailWidth maps Detail 0..1 calm and soft to hologram sharp. Prefer vfxCoreRim / vfxShell
+   over one fat blob. */
 float vfxSaturate(float x) { return clamp(x, 0.0, 1.0); }
 float vfxHash11(float n) { return fract(sin(n) * 43758.5453123); }
 float vfxHash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
@@ -117,8 +100,7 @@ float vfxStreak(vec3 dlt, vec3 dir, float soft_along, float soft_side)
     float trail = exp(-(along * along) / (a * a * 2.6)) * step(along, 0.0);
     return vfxSaturate(max(head, trail * 0.62) * exp(-(side * side) / (b * b)));
 }
-)GLSL")
-           + QStringLiteral(R"GLSL(
+
 float vfxSdSphere(vec3 p, float r) { return length(p) - r; }
 float vfxSdBox(vec3 p, vec3 b)
 {
@@ -222,7 +204,3 @@ vec3 vfxHeatRgb(float heat01)
     float h = vfxSaturate(heat01);
     return vfxPalette3(h, vec3(0.15, 0.02, 0.01), vec3(1.0, 0.35, 0.05), vec3(1.0, 0.95, 0.75));
 }
-/* --- end SpatialVfxLib410 --- */
-)GLSL");
-}
-} // namespace SpatialVfxLib410

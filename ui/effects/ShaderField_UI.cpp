@@ -64,7 +64,6 @@ void ShaderField::SetupCustomUI(QWidget* parent)
         this,
         [this](int v) {
             contrast = std::clamp(v / 100.0f, 0.35f, 2.5f);
-            last_uniform_sequence = 0;
         },
         pct_format,
         on_changed);
@@ -82,7 +81,6 @@ void ShaderField::SetupCustomUI(QWidget* parent)
         this,
         [this](int v) {
             hue_shift = std::clamp(v / 1000.0f, 0.0f, 1.0f);
-            last_uniform_sequence = 0;
         },
         [this](int) { return QString::number(hue_shift, 'f', 3); },
         on_changed);
@@ -111,7 +109,6 @@ void ShaderField::SetupCustomUI(QWidget* parent)
             this,
             [this, key](int v) {
                 extra_raw_[key] = v;
-                last_uniform_sequence = 0;
             },
             [pct](int v) { return pct ? QString::number(v) + QStringLiteral("%") : QString::number(v); },
             on_changed);
@@ -196,15 +193,5 @@ void ShaderField::OnOpenShadersFolder()
     if(!path.isEmpty())
     {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-    }
-}
-
-void ShaderField::OnCompileMessage(const QString& message)
-{
-    if(compile_log_label)
-    {
-        const bool show = !message.isEmpty();
-        compile_log_label->setVisible(show);
-        compile_log_label->setText(message.left(280));
     }
 }

@@ -154,7 +154,7 @@ signals:
     void clipCreated(int track_index, int clip_index);
 
 private slots:
-    /** Drain GPU thumb queue on the UI thread (shared offscreen GL pool). */
+    /** Drain GPU thumb queue on the UI thread. */
     void pumpGpuThumbQueue();
 
 protected:

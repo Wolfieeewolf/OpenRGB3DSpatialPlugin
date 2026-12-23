@@ -7,8 +7,8 @@
 #include <mutex>
 #include <string>
 
+class GpuField;
 class QString;
-class SpatialVolumeFieldAssist;
 
 namespace Action
 {
@@ -60,9 +60,8 @@ protected:
     ClipOrigin01       origin_;
 
 private:
-    std::unique_ptr<SpatialVolumeFieldAssist> assist_;
+    std::unique_ptr<GpuField> field_;
     std::string loaded_id_;
-    bool        ready_ = false;
 };
 
 /** The field an effect draws with, or null when it draws without one. */

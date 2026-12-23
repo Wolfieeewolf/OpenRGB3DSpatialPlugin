@@ -461,7 +461,7 @@ void SpatialEffect3D::SyncColorControlVisibilityForPatternMode()
 
 RGBColor SpatialEffect3D::PreviewColorWithHueSat(RGBColor c, float hue_deg, float sat_mul)
 {
-    /* Match VolumeDisplayFinish410 applyHueSat: fract(h + deg/360), sat *= mul. */
+    /* Match applyHueSat in finish.frag: fract(h + deg/360), sat *= mul. */
     const int r = (int)RGBGetRValue(c);
     const int g = (int)RGBGetGValue(c);
     const int b = (int)RGBGetBValue(c);

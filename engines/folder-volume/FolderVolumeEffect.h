@@ -4,7 +4,7 @@
 #define FOLDERVOLUMEEFFECT_H
 
 #include "SpatialEffect3D.h"
-#include "SpatialVolumeFieldAssist.h"
+#include "gpu/GpuField.h"
 #include "AudioReactiveCommon.h"
 
 #include <QImage>
@@ -150,8 +150,8 @@ private:
     float ParamValue(const std::string& name, float detail, float size) const;
     int SliderRaw(const std::string& key) const;
     int ComboIndex(const std::string& key) const;
-    /** Batched true-GPU sample, or single-point evaluateAtPoints on miss. */
-    QVector3D SampleField01(float n1, float n2, float n3);
+    /** From the batch BakeTrueGpuVolumeSamples made; black when a point was not in it. */
+    QVector3D SampleField01(float n1, float n2, float n3) const;
     static std::uint32_t PackNorm01Key(float n1, float n2, float n3);
     void SubmitVolumeGpu(float time_sec, const float* params, int count);
 
@@ -186,9 +186,8 @@ private:
     float room_xmax = 1.0f;
     float room_zmin = 0.0f;
     float room_zmax = 1.0f;
-    SpatialVolumeFieldAssist volume_assist_;
+    GpuField volume_field_{GpuField::Kind::Volume};
     std::unordered_map<std::uint32_t, QVector3D> true_sample_map_;
-    std::uint64_t true_sample_seq_ = 0;
     /** true_sample_map_ holds finished display RGB (overlay applyFinish), not raw volumeMain. */
     bool true_samples_are_display_ = false;
 

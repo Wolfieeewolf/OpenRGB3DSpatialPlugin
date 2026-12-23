@@ -9,6 +9,7 @@
 #include "OpenRGB3DSpatialPlugin.h"
 #include "OpenRGB3DSpatialTab.h"
 #include "PlayerEngines.h"
+#include "PluginLog.h"
 #include "PluginSettingsPaths.h"
 #include "PluginUiUtils.h"
 #include "SpatialEffectTypes.h"

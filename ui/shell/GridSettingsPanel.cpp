@@ -119,7 +119,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->overlayBrightSlider->setToolTip(
         "Display gain for overlay points only (100% matches computed LED/light levels).");
     ui->overlayPointSlider->setToolTip(
-        QStringLiteral("OpenGL point size for each overlay dot (1\u201312)."));
+        QStringLiteral("Size of each overlay dot (1\u201312)."));
     ui->overlayStepSlider->setToolTip(
         "Overlay sample step: sample from the room origin (0) along each axis every N grid cells, "
         "through to the far wall. Smaller N = denser preview dots; does not change room or LED layout size. "

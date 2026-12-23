@@ -4,7 +4,7 @@
 #define SHADERFIELD_H
 
 #include "SpatialEffect3D.h"
-#include "SpatialShaderEngine.h"
+#include "gpu/GpuField.h"
 #include "SpatialShaderCatalog.h"
 
 #include <QList>
@@ -33,7 +33,6 @@ class ShaderField : public SpatialEffect3D
     Q_OBJECT
 public:
     explicit ShaderField(ShaderFieldSpec spec, QWidget* parent = nullptr);
-    ~ShaderField() override;
 
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
@@ -55,17 +54,15 @@ public:
     void LoadSettings(const nlohmann::json& settings) override;
 
 private slots:
-    void OnCompileMessage(const QString& message);
     void OnProjectionModeChanged(int index);
     void OnOpenShadersFolder();
 
 private:
-    void EnsureShaderEngineRunning();
     void LoadShaderBody();
-    void SyncUniforms(float time);
+    bool SyncUniforms(float time);
+    void ShowCompileError();
     void SampleUv(float nx, float ny, float nz, float& u, float& v) const;
     static std::uint32_t PackUvKey(float u, float v);
-    QVector3D SampleField01(float u, float v) const;
     RGBColor SampleField(float u, float v) const;
 
     enum ProjectionMode : int
@@ -89,7 +86,7 @@ private:
     static int NormalizeProjectionMode(int mode);
 
     ShaderFieldSpec spec_{};
-    SpatialShaderEngine* shader_engine = nullptr;
+    GpuField field_{GpuField::Kind::Screen};
     QComboBox* projection_combo = nullptr;
     QSlider* contrast_slider = nullptr;
     QSlider* hue_slider = nullptr;
@@ -104,12 +101,8 @@ private:
     int ExtraRaw(const SpatialShaderCatalog::ExtraParamSlider& s) const;
     float contrast = 1.0f;
     float hue_shift = 0.0f;
-    uint64_t last_uniform_sequence = 0;
-    float last_uniform_time = -1.0f;
 
     std::unordered_map<std::uint32_t, QVector3D> true_sample_map_;
-    /** Set after BakeTrueGpuVolumeSamples; miss → black (no per-LED GL). */
-    bool true_samples_ready_ = false;
 };
 
 #endif

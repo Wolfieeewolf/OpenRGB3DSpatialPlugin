@@ -37,9 +37,9 @@ Using an idea or technique from another shader is fine. Copying its code is not,
 
 **Pattern labels:** a combo fed by `pattern:` lines in the effect `.fs` file. Order is the saved index. Text after `|` is the item tooltip.
 
-## Shared VFX helpers (OpenGL 4.1)
+## Shared VFX helpers
 
-Engines inject [`SpatialVfxLib410`](../shared/Shaders/SpatialVfxLib410.h) before author bodies. Use for hologram / magic / smoke language without reinventing soft blobs:
+Engines inject [`vfx.glsl`](../resources/shaders/effects/vfx.glsl) before author bodies. Use for hologram / magic / smoke language without reinventing soft blobs:
 
 | Helper | Use |
 |--------|-----|
@@ -54,9 +54,9 @@ Particle and ribbon Action bodies compile through the Volume field engine and al
 
 ## GPU vs CPU
 
-Volume/Audio/Media/Shader Field LED point-eval and strip kernel bake use **OpenGL 4.1 Core** with `#version 410 core` wrappers. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
+Volume/Audio/Media/Shader Field LED point-eval and strip kernel bake run on the GPU through Qt's QRhi (Direct3D 11, Metal or OpenGL); the engine adds the `#version` line. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
 
-GPU for room fields — including audio visual fields via `SpatialVolumeFieldAssist` — runs on **`SpatialOffscreenGlPool`** (its own context; fail closed if GL is unavailable — no parallel CPU formula for the same look).
+GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fail closed without the GPU: no parallel CPU formula for the same look). `fract(sin(x) * 43758.5)` hashes give another random pattern on each graphics API; that is fine for noise, but don't rely on one exact value.
 
 **Screen Mirror / Ambilight split (intentional — do not fake a volumeMain dual):**
 

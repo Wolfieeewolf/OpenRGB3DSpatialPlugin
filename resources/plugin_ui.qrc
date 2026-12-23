@@ -4,6 +4,15 @@
         <file alias="images/OpenRGB3DSpatialPlugin.png">../images/OpenRGB3DSpatialPlugin.png</file>
         <file alias="game_wrappers/gw_session_catalog.txt">game_wrappers/gw_session_catalog.txt</file>
         <file alias="game_wrappers/cg_cue_maps/chernobylite.json">game_wrappers/cg_cue_maps/chernobylite.json</file>
+        <file>shaders/effects/field.glsl</file>
+        <file>shaders/effects/finish.frag</file>
+        <file>shaders/effects/media.frag</file>
+        <file>shaders/effects/points.glsl</file>
+        <file>shaders/effects/screen.glsl</file>
+        <file>shaders/effects/script.glsl</file>
+        <file>shaders/effects/strip.glsl</file>
+        <file>shaders/effects/vfx.glsl</file>
+        <file>shaders/effects/volume.glsl</file>
         <file>shaders/viewport/dot.vert</file>
         <file>shaders/viewport/fill.vert</file>
         <file>shaders/viewport/flat.frag</file>

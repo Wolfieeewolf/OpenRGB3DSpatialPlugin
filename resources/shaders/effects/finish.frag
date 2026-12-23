@@ -1,34 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#pragma once
-
-#include <QString>
-
-/**
- * Shared display-finish GLSL matching applyFinish in resources/shaders/viewport/grid_volume.frag (overlay).
- * Used by SpatialVolumeFieldEngine to bake finished RGB into LED point samples.
- *
- * u_material_rich: 0 = Flat/Basic (legacy colour × intensity / classic HSV rainbow)
- *                  1 = Rich/Masterpiece (shade + highlight + spectral rainbow)
- * u_hue_shift / u_sat_mul: HSV tweak applied after material sample (Look/Custom).
- */
-namespace VolumeDisplayFinish410
+/* From what volumeMain gives (intensity, hue, gloss...) to the colour an LED shows. The same looks as
+   applyFinish in viewport/grid_volume.frag, which does it for the room grid: keep in sync.
+   u_material_rich: 0 = Flat/Basic (colour x intensity, classic rainbow), 1 = Rich/Masterpiece. */
+layout(location = 0) out vec4 frag_color;
+UNIFORMS(0) Finish
 {
-inline QString FragmentSource()
-{
-    return QStringLiteral(R"GLSL(
-#version 410 core
-uniform sampler2D u_raw;
-uniform vec2 u_point_atlas;
-uniform int u_point_count;
-uniform int u_finish;
-uniform float u_hue_scroll;
-uniform int u_rainbow;
-uniform int u_palette_count;
-uniform vec3 u_palette[8];
-uniform int u_material_rich;
-uniform float u_hue_shift;
-uniform float u_sat_mul;
-out vec4 frag_color;
+    int u_finish; /* 0: leave it alone */
+    int u_rainbow;
+    int u_palette_count;
+    int u_material_rich;
+    float u_hue_scroll;
+    float u_hue_shift;
+    float u_sat_mul;
+    float u_unused;
+    vec4 u_palette[8];
+};
+TEXTURE(1) sampler2D u_raw;
 
 vec3 rainbowHue(float hue_deg)
 {
@@ -96,7 +83,7 @@ vec3 samplePalette(float t)
     int i0 = int(floor(pos));
     int i1 = min(i0 + 1, n - 1);
     float f = pos - float(i0);
-    return mix(u_palette[i0], u_palette[i1], f);
+    return mix(u_palette[i0].rgb, u_palette[i1].rgb, f);
 }
 
 /* Rich rainbow: still the vivid HSV spectrum, with light shade — never chalk/wash. */
@@ -243,17 +230,6 @@ vec3 applyFinish(vec3 samp)
 
 void main()
 {
-    int ix = int(floor(gl_FragCoord.x));
-    int iy = int(floor(gl_FragCoord.y));
-    int i = iy * int(u_point_atlas.x) + ix;
-    if(i < 0 || i >= u_point_count)
-    {
-        frag_color = vec4(0.0);
-        return;
-    }
-    vec3 samp = texelFetch(u_raw, ivec2(ix, iy), 0).rgb;
-    frag_color = vec4(clamp(applyFinish(samp), 0.0, 1.0), 1.0);
+    vec4 raw = texelFetch(u_raw, ivec2(gl_FragCoord.xy), 0);
+    frag_color = u_finish == 0 ? raw : vec4(clamp(applyFinish(raw.rgb), 0.0, 1.0), raw.a);
 }
-)GLSL");
-}
-} // namespace VolumeDisplayFinish410

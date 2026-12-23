@@ -93,10 +93,10 @@ FolderVolumeEffect::FolderVolumeEffect(FolderVolumeSpec spec, QWidget* parent)
     const QString shader_id = spec_.shader_override.empty()
         ? QString::fromStdString(spec_.shader_id)
         : QString::fromStdString(spec_.shader_override);
-    volume_assist_.setFragmentBody(SpatialShaderCatalog::LoadEffectShader(shader_id));
+    volume_field_.SetBody(SpatialShaderCatalog::LoadEffectShader(shader_id), shader_id);
     if(spec_.resolution > 0)
     {
-        volume_assist_.setResolution(spec_.resolution);
+        volume_field_.SetEdge(spec_.resolution);
     }
 }
 
@@ -149,7 +149,7 @@ void FolderVolumeEffect::SubmitVolumeGpu(float time_sec,
 {
     /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100.
        C++-side ages (audio pulses, GIF steps) stay in wall seconds via params. */
-    volume_assist_.prepare(GetMotionSeconds(time_sec), params, count);
+    volume_field_.Prepare(GetMotionSeconds(time_sec), params, count);
 }
 
 std::uint32_t FolderVolumeEffect::PackNorm01Key(float n1, float n2, float n3)
@@ -160,15 +160,11 @@ std::uint32_t FolderVolumeEffect::PackNorm01Key(float n1, float n2, float n3)
     return (q(n1) << 20) | (q(n2) << 10) | q(n3);
 }
 
-QVector3D FolderVolumeEffect::SampleField01(float n1, float n2, float n3)
+QVector3D FolderVolumeEffect::SampleField01(float n1, float n2, float n3) const
 {
     const std::uint32_t key = PackNorm01Key(n1, n2, n3);
-    const std::unordered_map<std::uint32_t, QVector3D>::iterator it = true_sample_map_.find(key);
-    if(it != true_sample_map_.end())
-    {
-        return it->second;
-    }
-    return volume_assist_.sampleTrue01(n1, n2, n3);
+    const std::unordered_map<std::uint32_t, QVector3D>::const_iterator it = true_sample_map_.find(key);
+    return it != true_sample_map_.end() ? it->second : QVector3D();
 }
 
 bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
@@ -182,10 +178,13 @@ bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer&
     out = GpuRoomGridOverlayLayer{};
     out.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
     /* A preview is drawn once, so it needs this very picture. */
-    if(!volume_assist_.readAtlas(out.atlas_rgba, out.atlas_n, grid.IsPreview()))
+    const QByteArray atlas = volume_field_.Picture(grid.IsPreview());
+    if(atlas.isEmpty())
     {
         return false;
     }
+    out.atlas_rgba.assign(atlas.cbegin(), atlas.cend());
+    out.atlas_n = volume_field_.PictureSize().width();
     FillOverlayVolumeFrame(out, grid);
     FillOverlayPattern(out, time_sec);
     out.sample_room = spec_.sample_room;
@@ -275,8 +274,7 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
         true_sample_map_.clear();
         true_samples_are_display_ = false;
     }
-    const bool had_samples = !true_sample_map_.empty();
-    if(!sample_xyz || count <= 0 || !volume_assist_.isAvailable())
+    if(!sample_xyz || count <= 0 || !volume_field_.IsReady())
     {
         return;
     }
@@ -338,12 +336,12 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
     const bool needs_depth = spec_.finish_depth;
     bool baked_display = false;
     bool fin_chained = false;
-    SpatialVolumeFieldEngine::DisplayFinish fin;
+    GpuFinish fin;
     if(!strip && !surface_styled && !audio_complex && !edge_fade && !spatial_rainbow
        && !needs_depth)
     {
         fin.hue_scroll_deg = time * GetColorCycleHz() * 360.0f;
-        fin.rainbow = GetRainbowMode();
+        fin.rainbow = GetRainbowMode() ? 1 : 0;
         fin.material_rich = GetMaterialRich();
         fin.hue_shift_deg = GetColorHueShiftDeg();
         fin.sat_mul = GetColorSatMul();
@@ -417,30 +415,13 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
         }
     }
 
-    /* One GPU pass pair and one never-wait read-back: the display finish runs on the GPU
-       straight after the point eval (it used to read colours back, upload them again and
-       read the finished ones back synchronously). */
     std::vector<float> rgb((size_t)unique * 3u, 0.0f);
-    bool evaluated = false;
-    if(fin_chained)
-    {
-        evaluated = volume_assist_.evaluateAtPointsFinished(n01.data(), unique, rgb.data(), fin);
-        if(!evaluated)
-        {
-            baked_display = false; /* finish failed: raw colours, CPU finish as before */
-        }
-    }
-    if(!evaluated && !volume_assist_.evaluateAtPoints(n01.data(), unique, rgb.data()))
+    if(!volume_field_.Sample(n01.data(), unique, rgb.data(), fin_chained ? &fin : nullptr))
     {
         return;
     }
-    /* One flag covers the whole map. An append onto an empty map sets it; onto existing
-       samples both bakes use the same finish settings, so they only disagree if the GPU
-       finish fails on one, and then the earlier bake's flag wins. */
-    if(!had_samples)
-    {
-        true_samples_are_display_ = baked_display;
-    }
+    /* One flag for the whole map: an append uses the same finish settings. */
+    true_samples_are_display_ = baked_display;
 
     true_sample_map_.reserve((size_t)unique);
     for(const std::pair<const std::uint32_t, int>& kv : unique_index)
@@ -453,12 +434,11 @@ void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
     }
 }
 
-void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid)
+void FolderVolumeEffect::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time_sec, const GridContext3D& grid)
 {
     this->time_sec = time_sec;
     true_sample_map_.clear();
     true_samples_are_display_ = false;
-    true_sample_seq_ = render_sequence;
     SpatialLayerCore::MapperSettings strat_st;
     EffectStratumBlend::InitStratumBreaks(strat_st);
     float sw[3];
@@ -530,14 +510,14 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
         }
         if(!snap || snap->isNull())
         {
-            volume_assist_.clearMediaTexture();
+            volume_field_.SetMedia(QImage(), false);
             float zp[13] = {};
             SubmitVolumeGpu(time_sec, zp, 13);
             return;
         }
 
         QImage media = *snap;
-        constexpr int kGpuMediaEdge = SpatialVolumeFieldEngine::kMaxMediaEdge;
+        constexpr int kGpuMediaEdge = GpuField::kMaxMediaEdge;
         if(media.width() > kGpuMediaEdge || media.height() > kGpuMediaEdge)
         {
             media = media.scaled(kGpuMediaEdge, kGpuMediaEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -581,7 +561,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
             }
         }
 
-        volume_assist_.setMediaTexture(media, tile_repeat_enabled);
+        volume_field_.SetMedia(media, tile_repeat_enabled);
 
         const float tm = std::max(0.25f, bb.tight_mul);
         const bool freeze_motion = GetSpeed() == 0;
@@ -782,7 +762,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
             const int g = (int)std::lround(v * 255.0f);
             img.setPixel(i, 0, qRgba(g, g, g, 255));
         }
-        volume_assist_.setMediaTexture(img, false);
+        volume_field_.SetMedia(img, false);
 
         audio_band_count_cached = (float)band_count;
         const float roll_sp = SliderRaw("roll_speed") / 100.0f;
@@ -878,7 +858,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
                     img.setPixel(c, age, qRgba(g, g, g, 255));
                 }
             }
-            volume_assist_.setMediaTexture(img, false);
+            volume_field_.SetMedia(img, false);
         }
         else
         {
@@ -890,7 +870,7 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t render_sequence, float t
                 const int g = (int)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f);
                 img.setPixel(c, 0, qRgba(g, g, g, 255));
             }
-            volume_assist_.setMediaTexture(img, false);
+            volume_field_.SetMedia(img, false);
         }
     }
 
@@ -1080,7 +1060,7 @@ RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float
     /* Local-frame stand-in for stratum / audio helpers that expect a grid point. */
     const Vector3D local = VolumeWorldDeltaToLocal(x - origin.x, y - origin.y, z - origin.z);
     Vector3D rotated_pos{origin.x + local.x, origin.y + local.y, origin.z + local.z};
-    if(!volume_assist_.isAvailable())
+    if(!volume_field_.IsReady())
     {
         return 0x00000000;
     }

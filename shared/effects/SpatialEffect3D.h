@@ -31,7 +31,7 @@
 #include "SpatialLayerCore.h"
 #include "EffectStratumBlend.h"
 #include "AudioReactiveCommon.h"
-#include "SpatialStripFieldAssist.h"
+#include "gpu/GpuField.h"
 #include <nlohmann/json.hpp>
 #include <cstdint>
 
@@ -835,8 +835,11 @@ protected:
     float effect_strip_cmap_dir = 0.0f;
     int effect_strip_cmap_color_from_ = 0; /* 0 Pattern palette, 1 Effect colors */
     StripKernelColormapPanel* effect_strip_cmap_panel = nullptr;
-    SpatialStripFieldAssist strip_cmap_assist_;
-    bool strip_cmap_body_ready_ = false;
+    GpuField strip_cmap_field_{GpuField::Kind::Strip};
+    std::vector<float> strip_cmap_values_; /* the baked kernel strip, 0..1; empty: not there yet */
+    bool strip_cmap_exact_ = false;        /* they belong to these params, not to the frame before */
+    float strip_cmap_params_[4] = {};
+    float strip_cmap_time_ = 0.0f;
 
     RGBColor GetRainbowColor(float hue) const;
     RGBColor GetColorAtPosition(float position) const;

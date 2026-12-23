@@ -4,6 +4,7 @@
 #include "ActionCatalog.h"
 #include "ActionApplier.h"
 #include "ActionField.h"
+#include "gpu/EffectGpu.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
 #include "ZoneManager3D.h"
@@ -185,7 +186,11 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
             Action::BindClipOrigin(moving, room_bounds_.has_world_bounds ? &room_bounds_ : nullptr);
         }
         const Action::Clip& at = has_motion ? moving : req.clip;
-        if(!req.field->PrepareForClip(at, sample_ms) || !req.field->EvaluateAtPoints(xyz.data(), n, rgb.data()))
+        if(!req.field->PrepareForClip(at, sample_ms) && EffectGpu::TakeSkipped())
+        {
+            return QImage(); /* soon */
+        }
+        if(!req.field->EvaluateAtPoints(xyz.data(), n, rgb.data()))
         {
             break;
         }
@@ -227,12 +232,12 @@ void ActionTimelineWidget::pumpGpuThumbQueue()
     }
 
     // Spend a short budget filling thumbs without freezing the UI thread.
-    // Still uses the single shared offscreen pool (no second context).
     QElapsedTimer budget;
     budget.start();
     constexpr qint64 kBudgetMs = 12;
     bool any = false;
-    while(!gpu_thumb_queue_.isEmpty() && budget.elapsed() < kBudgetMs)
+    bool compiling = false;
+    while(!gpu_thumb_queue_.isEmpty() && !compiling && budget.elapsed() < kBudgetMs)
     {
         GpuThumbRequest req = std::move(gpu_thumb_queue_.front());
         gpu_thumb_queue_.pop_front();
@@ -244,8 +249,18 @@ void ActionTimelineWidget::pumpGpuThumbQueue()
             {
                 gpu_thumb_cache_.clear();
             }
-            gpu_thumb_cache_.insert(req.key, renderGpuEngineThumb(req));
-            any = true;
+            const QImage thumb = renderGpuEngineThumb(req);
+            compiling = thumb.isNull();
+            if(compiling)
+            {
+                gpu_thumb_queued_keys_.insert(req.key);
+                gpu_thumb_queue_.append(std::move(req));
+            }
+            else
+            {
+                gpu_thumb_cache_.insert(req.key, thumb);
+                any = true;
+            }
         }
     }
 
@@ -256,7 +271,7 @@ void ActionTimelineWidget::pumpGpuThumbQueue()
     if(!gpu_thumb_queue_.isEmpty())
     {
         gpu_thumb_pump_scheduled_ = true;
-        QTimer::singleShot(0, this, &ActionTimelineWidget::pumpGpuThumbQueue);
+        QTimer::singleShot(compiling ? 100 : 0, this, &ActionTimelineWidget::pumpGpuThumbQueue);
     }
 }
 
@@ -301,7 +316,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
     Action::ActionField* const field = Action::FieldForEffect(effect_id);
     const bool media_eval = Action::IsMediaClip(sample);
 
-    // GPU engines — best path under the single shared offscreen GL pool:
+    // GPU engines — the same fields that light the LEDs:
     // batched EvaluateAtPoints, low-res, cached, deferred off paintEvent.
     // Fail closed to black (no gradient / CPU fake).
     if(field)

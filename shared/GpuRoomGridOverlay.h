@@ -121,8 +121,8 @@ struct GpuRoomGridOverlayLayer
 
     /** Colors and patterns: the strip pattern supplies the colour and the effect value stays
      *  the brightness mask — same rule as SpatialEffect3D::ResolvePatternColor on the LEDs.
-     *  Width is spatial/LUT sample count (not colour bit depth). 512 = SpatialStripFieldEngine
-     *  max — smoother long-strip Patterns; still a 1×N bake (no real GPU bottleneck). */
+     *  Width is spatial/LUT sample count (not colour bit depth). 512:
+     *  smoother long-strip Patterns; still a 1×N bake (no real GPU bottleneck). */
     static constexpr int kPatternWidth = 512;
     bool pattern_on = false;
     int pattern_unfold = 0;          /* StripPatternSurface::UnfoldMode */

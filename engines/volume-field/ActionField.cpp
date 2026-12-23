@@ -5,7 +5,7 @@
 #include "ActionParticleField.h"
 #include "ActionRibbonField.h"
 #include "ActionVolumeField.h"
-#include "SpatialVolumeFieldAssist.h"
+#include "gpu/GpuField.h"
 
 #include <algorithm>
 #include <vector>
@@ -24,9 +24,8 @@ ActionField::~ActionField() = default;
 void ActionField::Reset()
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    assist_.reset();
+    field_.reset();
     loaded_id_.clear();
-    ready_ = false;
     origin_ = ClipOrigin01();
 }
 
@@ -42,31 +41,22 @@ void ActionField::SetOrigin01(const ClipOrigin01& origin)
 bool ActionField::IsAvailable() const
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    return ready_ && assist_->isAvailable();
+    return field_ && field_->IsReady();
 }
 
 bool ActionField::Prepare(const std::string& body_id, const QString& body,
                           float time_sec, const float* params, int count)
 {
-    ready_ = false;
-    if(body.trimmed().isEmpty())
+    if(!field_)
     {
-        loaded_id_.clear();
-        return false;
-    }
-    if(!assist_)
-    {
-        assist_ = std::make_unique<SpatialVolumeFieldAssist>();
-        /* One engine serves every clip and lane: never hand back another call's colours. */
-        assist_->setDeferredPointReadback(false);
+        field_ = std::make_unique<GpuField>(GpuField::Kind::Volume);
     }
     if(loaded_id_ != body_id)
     {
-        assist_->setFragmentBody(body);
+        field_->SetBody(body, QString::fromStdString(body_id));
         loaded_id_ = body_id;
     }
-    ready_ = assist_->prepare(time_sec, params, count);
-    return ready_;
+    return field_->Prepare(time_sec, params, count);
 }
 
 float ActionField::MapAxis(float room01, float) const
@@ -81,7 +71,7 @@ bool ActionField::EvaluateAtPoints(const float* xyz01, int count, float* out_rgb
         return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    if(!ready_ || !assist_->isAvailable())
+    if(!field_ || !field_->IsReady())
     {
         return false;
     }
@@ -91,7 +81,8 @@ bool ActionField::EvaluateAtPoints(const float* xyz01, int count, float* out_rgb
     {
         points[i] = std::clamp(MapAxis(xyz01[i], origin[i % 3u]), 0.0f, 1.0f);
     }
-    return assist_->evaluateAtPoints(points.data(), count, out_rgb);
+    /* One field serves every clip and lane: always this very call's colours. */
+    return field_->Sample(points.data(), count, out_rgb, nullptr, true);
 }
 
 FieldRgb ActionField::Sample01(float nx, float ny, float nz)

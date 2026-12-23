@@ -72,7 +72,7 @@ QRhiWidget::Api GpuSupport::WidgetApi()
 #ifdef Q_OS_WIN
 /** Direct3D: swap the HLSL text for what Microsoft's compiler makes of it. That takes up to seconds for
  *  a big shader, and this way the result is kept on disk too. */
-static bool CompileHlsl(QShader& shader, const QString& name)
+static bool CompileHlsl(QShader& shader, QString* error)
 {
     const QShaderKey text_key(QShader::HlslShader, QShaderVersion(50));
     const QShaderKey code_key(QShader::DxbcShader, QShaderVersion(50));
@@ -84,8 +84,8 @@ static bool CompileHlsl(QShader& shader, const QString& name)
     if(FAILED(D3DCompile(text.shader().constData(), (SIZE_T)text.shader().size(), nullptr, nullptr, nullptr,
                          text.entryPoint().constData(), target, 0, 0, &code, &errors)))
     {
-        LOG_WARNING("[3DSpatial] Shader %s failed: %s", name.toUtf8().constData(),
-                    errors ? static_cast<const char*>(errors->GetBufferPointer()) : "Direct3D gave no reason");
+        *error = QString::fromUtf8(errors ? static_cast<const char*>(errors->GetBufferPointer())
+                                          : "Direct3D gave no reason");
         return false;
     }
     shader.setShader(code_key, QShaderCode(QByteArray(static_cast<const char*>(code->GetBufferPointer()),
@@ -126,7 +126,8 @@ static QString CacheFile(const QString& name)
     return QDir().mkpath(dir) ? dir + QLatin1Char('/') + name + QStringLiteral(".qsb") : QString();
 }
 
-QShader GpuSupport::Bake(QRhi::Implementation api, QShader::Stage stage, const QString& name, const QByteArray& source)
+QShader GpuSupport::Bake(QRhi::Implementation api, QShader::Stage stage, const QString& name, const QByteArray& source,
+                         QString* error)
 {
     const QByteArray text = QByteArray(kShaderPrefix) + source;
 
@@ -156,18 +157,25 @@ QShader GpuSupport::Bake(QRhi::Implementation api, QShader::Stage stage, const Q
     baker.setGeneratedShaderVariants({QShader::StandardShader});
     baker.setGeneratedShaders(TargetsFor(api));
     QShader shader = baker.bake();
-    if(!shader.isValid())
-    {
-        LOG_WARNING("[3DSpatial] Shader %s failed: %s", name.toUtf8().constData(),
-                    baker.errorMessage().toUtf8().constData());
-        return shader;
-    }
+    QString reason = shader.isValid() ? QString() : baker.errorMessage();
 #ifdef Q_OS_WIN
-    if((api == QRhi::D3D11 || api == QRhi::D3D12) && !CompileHlsl(shader, name))
+    if(shader.isValid() && (api == QRhi::D3D11 || api == QRhi::D3D12) && !CompileHlsl(shader, &reason))
     {
-        return QShader();
+        shader = QShader();
     }
 #endif
+    if(!shader.isValid())
+    {
+        if(error)
+        {
+            *error = reason;
+        }
+        else
+        {
+            LOG_WARNING("[3DSpatial] Shader %s failed: %s", name.toUtf8().constData(), reason.toUtf8().constData());
+        }
+        return shader;
+    }
     if(!path.isEmpty())
     {
         QSaveFile file(path);

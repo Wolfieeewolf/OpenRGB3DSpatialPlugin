@@ -114,45 +114,13 @@ ShaderField::ShaderField(ShaderFieldSpec spec, QWidget* parent)
     : SpatialEffect3D(parent)
     , spec_(std::move(spec))
 {
-    shader_engine = new SpatialShaderEngine(this);
-    /* Atlas size is for overlay only; LEDs evaluate spatialMain at exact UVs on GPU. */
-    shader_engine->setRenderSize(1024, 576);
-    connect(shader_engine,
-            &SpatialShaderEngine::compileMessage,
-            this,
-            &ShaderField::OnCompileMessage,
-            Qt::QueuedConnection);
-
+    /* The room grid's picture; LEDs run the shader at their own exact spot. */
+    field_.SetSize(QSize(1024, 576));
     LoadShaderBody();
-
-    connect(this, &SpatialEffect3D::ParametersChanged, this, [this]() {
-        last_uniform_sequence = 0;
-        last_uniform_time = -1.0f;
-    });
-}
-
-ShaderField::~ShaderField()
-{
-    if(shader_engine)
-    {
-        shader_engine->stop();
-    }
-}
-
-void ShaderField::EnsureShaderEngineRunning()
-{
-    if(shader_engine)
-    {
-        shader_engine->start();
-    }
 }
 
 void ShaderField::LoadShaderBody()
 {
-    if(!shader_engine)
-    {
-        return;
-    }
     const QString body = SpatialShaderCatalog::LoadShaderBodyFromPath(spec_.path);
     if(body.trimmed().isEmpty())
     {
@@ -160,30 +128,25 @@ void ShaderField::LoadShaderBody()
     }
     /* Specs only — user values in extra_raw_ survive a reload (missing ones use the default). */
     extra_specs_ = SpatialShaderCatalog::LoadExtraParamSliders(spec_.path);
-    last_uniform_sequence = 0;
-    last_uniform_time = -1.0f;
-    shader_engine->setFragmentBody(body);
-    EnsureShaderEngineRunning();
+    field_.SetBody(body, QFileInfo(spec_.path).fileName());
 }
 
 void ShaderField::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time_sec, const GridContext3D& /*grid*/)
 {
     true_sample_map_.clear();
-    true_samples_ready_ = false;
-    if(!shader_engine)
+    if(!SyncUniforms(time_sec))
     {
-        return;
+        ShowCompileError();
     }
-    shader_engine->start();
-    SyncUniforms(time_sec);
-    /* Compile programs; LED colours come from BakeTrueGpuVolumeSamples. */
-    if(!shader_engine->ensureReady())
+}
+
+void ShaderField::ShowCompileError()
+{
+    if(compile_log_label)
     {
-        if(compile_log_label && !shader_engine->lastError().isEmpty())
-        {
-            compile_log_label->setVisible(true);
-            compile_log_label->setText(shader_engine->lastError().left(280));
-        }
+        const QString error = field_.Error();
+        compile_log_label->setVisible(!error.isEmpty());
+        compile_log_label->setText(error.left(280));
     }
 }
 
@@ -227,32 +190,25 @@ int ShaderField::NormalizeProjectionMode(int mode)
     return std::clamp(mode, 0, static_cast<int>(PROJ_TRIPLANAR));
 }
 
-void ShaderField::SyncUniforms(float time)
+bool ShaderField::SyncUniforms(float time)
 {
-    if(!shader_engine)
-    {
-        return;
-    }
-    EnsureShaderEngineRunning();
-    SpatialShaderUniforms u;
-    /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100. */
-    u.time_sec = GetMotionSeconds(time);
+    float params[8] = {};
     const float zoom = std::clamp(GetNormalizedSize(), 0.25f, 3.0f);
     const float detail = std::clamp(GetNormalizedDetail(), 0.05f, 1.0f);
     const float hue = std::fmod(hue_shift + time * GetColorCycleHz() + 1.0f, 1.0f);
-    u.params[0] = zoom;
-    u.params[1] = std::clamp(contrast, 0.35f, 2.5f);
-    u.params[2] = hue;
-    u.params[3] = detail;
+    params[0] = zoom;
+    params[1] = std::clamp(contrast, 0.35f, 2.5f);
+    params[2] = hue;
+    params[3] = detail;
     const int extra_n = std::min(4, (int)extra_specs_.size());
     for(int i = 0; i < extra_n; ++i)
     {
         const SpatialShaderCatalog::ExtraParamSlider& s = extra_specs_[i];
         const float raw = (float)ExtraRaw(s);
-        u.params[4 + i] = s.pct ? raw / 100.0f : raw;
+        params[4 + i] = s.pct ? raw / 100.0f : raw;
     }
-    u.param_count = 4 + extra_n;
-    shader_engine->setUniforms(u);
+    /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100. */
+    return field_.Prepare(GetMotionSeconds(time), params, 8);
 }
 
 /* Mirrored in projectUv() of resources/shaders/viewport/grid_frame.frag for the room-grid overlay — keep in sync. */
@@ -376,36 +332,14 @@ std::uint32_t ShaderField::PackUvKey(float u, float v)
     return (q(u) << 16) | q(v);
 }
 
-QVector3D ShaderField::SampleField01(float u, float v) const
-{
-    const std::uint32_t key = PackUvKey(u, v);
-    const std::unordered_map<std::uint32_t, QVector3D>::const_iterator it = true_sample_map_.find(key);
-    if(it != true_sample_map_.end())
-    {
-        return it->second;
-    }
-    /* After a bake pass, miss = outside unique UV set — fail closed (no N× GL). */
-    if(true_samples_ready_)
-    {
-        return QVector3D(0.0f, 0.0f, 0.0f);
-    }
-    /* Preview without EffectsRender bake: one GPU UV eval. */
-    if(!shader_engine)
-    {
-        return QVector3D(0.0f, 0.0f, 0.0f);
-    }
-    const float uv[2] = {u, v};
-    float rgb[3] = {0.0f, 0.0f, 0.0f};
-    if(!shader_engine->sampleAtUvs(uv, 1, rgb))
-    {
-        return QVector3D(0.0f, 0.0f, 0.0f);
-    }
-    return QVector3D(rgb[0], rgb[1], rgb[2]);
-}
-
 RGBColor ShaderField::SampleField(float u, float v) const
 {
-    const QVector3D c = SampleField01(u, v);
+    const std::unordered_map<std::uint32_t, QVector3D>::const_iterator it = true_sample_map_.find(PackUvKey(u, v));
+    if(it == true_sample_map_.end())
+    {
+        return 0x00000000;
+    }
+    const QVector3D& c = it->second;
     return ToRGBColor((int)(std::clamp(c.x(), 0.0f, 1.0f) * 255.0f + 0.5f),
                       (int)(std::clamp(c.y(), 0.0f, 1.0f) * 255.0f + 0.5f),
                       (int)(std::clamp(c.z(), 0.0f, 1.0f) * 255.0f + 0.5f));
@@ -421,8 +355,7 @@ void ShaderField::BakeTrueGpuVolumeSamples(const float* sample_xyz,
     {
         true_sample_map_.clear();
     }
-    true_samples_ready_ = true;
-    if(!sample_xyz || count <= 0 || !shader_engine)
+    if(!sample_xyz || count <= 0)
     {
         return;
     }
@@ -467,7 +400,7 @@ void ShaderField::BakeTrueGpuVolumeSamples(const float* sample_xyz,
     }
 
     std::vector<float> rgb((size_t)unique * 3u, 0.0f);
-    if(!shader_engine->sampleAtUvs(uv01.data(), unique, rgb.data()))
+    if(!field_.Sample(uv01.data(), unique, rgb.data()))
     {
         return;
     }
@@ -481,19 +414,8 @@ void ShaderField::BakeTrueGpuVolumeSamples(const float* sample_xyz,
     }
 }
 
-RGBColor ShaderField::CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid)
+RGBColor ShaderField::CalculateColorGrid(float x, float y, float z, float /*time*/, const GridContext3D& grid)
 {
-    const bool same_sequence =
-        (grid.render_sequence != 0 && grid.render_sequence == last_uniform_sequence);
-    const bool same_preview_time =
-        (grid.render_sequence == 0 && std::fabs(time - last_uniform_time) < 1e-4f);
-    if(!same_sequence && !same_preview_time)
-    {
-        last_uniform_sequence = grid.render_sequence;
-        last_uniform_time = time;
-        SyncUniforms(time);
-    }
-
     float nx = 0.5f, ny = 0.5f, nz = 0.5f;
     if(!SampleVolumeLocalUv01(x, y, z, grid, &nx, &ny, &nz))
     {
@@ -579,7 +501,6 @@ void ShaderField::LoadSettings(const nlohmann::json& settings)
             extra_sliders_[(size_t)i]->setValue(ExtraRaw(extra_specs_[i]));
         }
     }
-    last_uniform_sequence = 0;
 }
 
 bool ShaderField::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
@@ -590,17 +511,24 @@ bool ShaderField::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     {
         return false; /* caller built against another layout — skip, never overwrite */
     }
-    if(!shader_engine)
-    {
-        return false;
-    }
     out = GpuRoomGridOverlayLayer{};
     out.kind = GpuRoomGridOverlayLayer::KindProjected2D;
     out.projection = NormalizeProjectionMode(projection_mode);
     /* A preview is drawn once, so it needs this very picture. */
-    if(!shader_engine->readFrame(out.atlas_rgba, out.tex_w, out.tex_h, grid.IsPreview()))
+    const QByteArray picture = field_.Picture(grid.IsPreview());
+    if(picture.isEmpty())
     {
         return false;
+    }
+    out.tex_w = field_.PictureSize().width();
+    out.tex_h = field_.PictureSize().height();
+    /* The overlay wants the top row first. */
+    const qsizetype row_bytes = (qsizetype)out.tex_w * 4;
+    out.atlas_rgba.resize((size_t)picture.size());
+    for(int y = 0; y < out.tex_h; ++y)
+    {
+        std::memcpy(out.atlas_rgba.data() + row_bytes * y, picture.constData() + row_bytes * (out.tex_h - 1 - y),
+                    (size_t)row_bytes);
     }
     /* Same box as CalculateColorGrid's SampleVolumeLocalUv01. */
     FillOverlayVolumeFrame(out, grid);

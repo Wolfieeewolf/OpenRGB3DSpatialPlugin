@@ -102,13 +102,13 @@ Stack Spatial Anchor and Action `origin_ref` both read the **same layout referen
 
 ### Action volume-field engine (Roomscape sample)
 
-World tools may declare `shader: <id>` (or `field:`) to bind a Volume-style `.fs` body (`volumeMain`). The Action applier prepares the program once per pack frame, then **evaluates `volumeMain` at each LED’s exact room-normalized XYZ** (OpenGL 4.1 required — true-GPU fail-closed, no CPU dual). `.fx` `field_*` / `field_paint()` sample the same GPU path. Bodies resolve from the toolbox tree (`<id>.fs` next to tools) or `effects/**/<id>.fs`.
+World tools may declare `shader: <id>` (or `field:`) to bind a Volume-style `.fs` body (`volumeMain`). The Action applier prepares the program once per pack frame, then **evaluates `volumeMain` at each LED’s exact room-normalized XYZ** (true-GPU fail-closed, no CPU dual). `.fx` `field_*` / `field_paint()` sample the same GPU path. Bodies resolve from the toolbox tree (`<id>.fs` next to tools) or `effects/**/<id>.fs`.
 
 World tools may declare `particles: burst` (also `rain` / `fireflies` / `meteors` / `embers` / `swarm`) for a room particle field. Particle motion lives in GLSL `volumeMain` (GPGPU); LED apply runs that shader at each LED. GL required — if unavailable the clip paints nothing (fail closed).
 
 World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a room ribbon/tube. Curve sampling lives in GLSL `volumeMain`; same true point-eval / fail-closed rules. Ideas from reference VFX only — no vendored demos.
 
-**Script VFX functions:** `.fx` scripts can call the VFX vocabulary that `.fs` bodies get from `SpatialVfxLib410`. Each has the same maths on the CPU interpreter and the GPU translation, so a script looks the same either way:
+**Script VFX functions:** `.fx` scripts can call the VFX vocabulary that `.fs` bodies get from `resources/shaders/effects/vfx.glsl`. Each has the same maths on the CPU interpreter and the GPU translation, so a script looks the same either way:
 
 | Function | Returns |
 |----------|---------|
@@ -123,7 +123,7 @@ World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a
 
 Colour still comes from the clip's gradient (`paint`), so these shape the light and the user's palette stays in charge.
 
-**GL pool / thumbs:** field, particle, ribbon, and built-in GPU clips share one offscreen context, **`SpatialOffscreenGlPool`**. Action Editor timeline thumbs use the same pool — deferred, cached, fail closed to black (no gradient / CPU fake).
+**Thumbs:** timeline thumbs of field, particle, ribbon, and built-in GPU clips are drawn by the same GPU fields as the lights — deferred, cached, fail closed to black (no gradient / CPU fake).
 
 **Clocks / progress:** once fades and envelopes use `ClipSpanProgress`; script `progress` uses `ClipSweepProgress`; forever / `while_active` ambient time uses `GpuAnimMs` / `GpuAnimMsOr` (continuous player elapsed — not wrapping `local_ms`).
 
@@ -234,7 +234,7 @@ A scene zone is its own little room: a pulse on a "PC case" zone grows from the 
 
 Tracks may also carry `layers` (an array of `{ "name", "muted" }`, one per lane, written only when a lane is named or muted, or the track has more than one) `layers_open` (show every lane at full height) and `lane_height` (pixels per open lane, when changed). Solo is an editor audition and never saved.
 
-**Device view.** Device, hardware-zone and scene-zone rows have an eye button in the gutter. It opens a small window (one per row; it can sit on another screen) showing only that row's lights in their live preview colours. **Flat** is 2D and uses OpenRGB's own layout: matrix zones show as their key grid with key names, strips and single LEDs as rows of cells (long strips wrap), one block per zone; custom controllers use their own X/Y grid. Hover a cell for its name and colour. **3D** is the plugin's GPU viewport with a private copy of just this controller or zone on a small grid, like the Custom Controller preview: right-drag to orbit, left-drag to pan, wheel to zoom, **Frame** to re-aim. Both are drawn with OpenGL and follow editor previews, triggers and Movie Sync alike.
+**Device view.** Device, hardware-zone and scene-zone rows have an eye button in the gutter. It opens a small window (one per row; it can sit on another screen) showing only that row's lights in their live preview colours. **Flat** is 2D and uses OpenRGB's own layout: matrix zones show as their key grid with key names, strips and single LEDs as rows of cells (long strips wrap), one block per zone; custom controllers use their own X/Y grid. Hover a cell for its name and colour. **3D** is the plugin's GPU viewport with a private copy of just this controller or zone on a small grid, like the Custom Controller preview: right-drag to orbit, left-drag to pan, wheel to zoom, **Frame** to re-aim. Both follow editor previews, triggers and Movie Sync alike.
 
 **Layer lanes in the editor.** Any number of effects can play on one row at once, each in its own lane, like effect layers in xLights or Vixen. An effect dropped, pasted, moved (one or a whole selection) or stretched over another one on its lane goes onto a new lane on top, so every stacked effect keeps a lane of its own and nothing hides behind anything else; the row opens to show its lanes when that happens. With the lanes open you can aim a drop at a lane, and it stays there when nothing else plays on that lane then. Folded, a row with up to three lanes shows them as thin stripes; with more, its effects draw full height with the top lane in front and a "+N" badge on each effect that others overlap, plus a "N layers" button; unfolded, the row grows to one lane per layer, with a name and **M** (mute) / **S** (solo) buttons in the gutter. Drag the bottom edge of an open row in the gutter to make its lanes taller or shorter. The row menu adds a layer, folds or shows the lanes, renames a layer, and removes empty layers.
 
