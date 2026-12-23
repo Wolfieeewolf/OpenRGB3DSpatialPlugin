@@ -68,10 +68,8 @@ EffectSurfacesPanel::~EffectSurfacesPanel()
 #include "EffectSliderPromote.h"
 #include "ui_EffectMotionPanel.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
-#include <QSizePolicy>
 #include <QSlider>
 
 EffectMotionPanel::EffectMotionPanel(unsigned int speed,
@@ -151,11 +149,8 @@ QSlider* EffectMotionPanel::countSlider() const { return count_row_ ? count_row_
 QLabel* EffectMotionPanel::countLabel() const { return count_row_ ? count_row_->valueLabel() : nullptr; }
 #include "EffectOutputPanel.h"
 
-#include "EffectSliderPromote.h"
 #include "ui_EffectOutputPanel.h"
 
-#include <QLabel>
-#include <QSlider>
 
 EffectOutputPanel::EffectOutputPanel(unsigned int intensity,
                                      unsigned int sharpness,
@@ -203,12 +198,9 @@ QLabel* EffectOutputPanel::samplingResolutionLabel() const
 }
 #include "EffectColorPanel.h"
 
-#include "EffectSliderPromote.h"
 #include "ui_EffectColorPanel.h"
 
-#include <QComboBox>
 #include <QFont>
-#include <QLabel>
 #include <QPushButton>
 #include <algorithm>
 

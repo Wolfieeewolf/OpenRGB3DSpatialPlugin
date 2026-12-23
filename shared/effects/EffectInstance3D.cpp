@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectInstance3D.h"
-#include "PluginLog.h"
 
 nlohmann::json EffectInstance3D::ToJson() const
 {

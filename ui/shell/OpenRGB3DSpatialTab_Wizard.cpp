@@ -44,7 +44,7 @@ namespace
 /* Index of the first element that matches, or -1. */
 template<typename Container, typename Pred> int IndexWhere(const Container& items, Pred pred)
 {
-    const auto it = std::find_if(items.begin(), items.end(), pred);
+    const typename Container::const_iterator it = std::find_if(items.begin(), items.end(), pred);
     return it == items.end() ? -1 : (int)(it - items.begin());
 }
 

@@ -17,7 +17,6 @@
 #include "ui_ObjectCreatorTabPanel.h"
 
 #include <QComboBox>
-#include <QFont>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -105,7 +104,7 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
     PluginCard* card = new PluginCard(this);
     card->setTitle(tr("Object Creator"));
     tab_bar_ = new PluginWrapTabBar(card);
-    const struct
+    const struct TabRow
     {
         const char* label;
         const char* tip;
@@ -117,7 +116,7 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
                 {QT_TR_NOOP("Zones"), QT_TR_NOOP("Zones"), ObjectTypeZone},
                 {QT_TR_NOOP("Actions"), QT_TR_NOOP("Trigger actions"), ObjectTypeActions},
                 {QT_TR_NOOP("Triggers"), QT_TR_NOOP("Triggers"), ObjectTypeTriggers}};
-    for(const auto& tab : tabs)
+    for(const TabRow& tab : tabs)
     {
         const int i = tab_bar_->addTab(tr(tab.label));
         tab_bar_->setTabData(i, tab.type);

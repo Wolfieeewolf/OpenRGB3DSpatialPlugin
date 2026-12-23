@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Room grid layer: Reactive waves, as in engines/reactive/Reactive.cpp (see grid_layer.glsl). u_atlas
+/* Effect layer: Reactive waves (engines/reactive/Reactive.cpp) (see layer.glsl). u_atlas
    holds one wave per row, its values worked out by ComputeWaveFrame. */
+#include "layers/bands.glsl"
 float rwPrism(float dx, float dz, int sides)
 {
     float r = length(vec2(dx, dz));
@@ -86,8 +87,28 @@ float rwLook(vec3 along, float radius, float sigma, int look, float core, float 
     return max(e.x, max(e.y, e.z));
 }
 
-vec3 reactiveColor(vec3 world)
+/* The colour that far along a wave. band: see bands.glsl. */
+vec3 waveColor(float radial01, float slot_phase, vec2 band)
 {
+    float turns = u_layer.hue_scroll / 360.0 + band.x;
+    float cycles = u_wave_cycles * band.y;
+    int pn = u_layer.palette_count;
+    if(u_layer.rainbow != 0)
+    {
+        return rainbowHue((radial01 * cycles + slot_phase * 8.0 * 47.0 / 360.0 + turns) * 360.0);
+    }
+    float driver = fract(radial01 * cycles + slot_phase + turns);
+    if(pn <= 0) return rainbowHue(driver * 360.0);
+    /* Round the palette: the last colour melts into the first. */
+    float scaled = driver * float(pn);
+    int i0 = int(floor(scaled)) % pn;
+    return mix(u_layer.palette[i0].rgb, u_layer.palette[(i0 + 1) % pn].rgb, fract(scaled));
+}
+
+/* The colour here; strength = how much of it the waves light. */
+vec3 reactiveColor(vec3 world, out float strength)
+{
+    strength = 0.0;
     float e_or = 0.0;
     float wsum = 0.0;
     float along_acc = 0.0;
@@ -140,44 +161,19 @@ vec3 reactiveColor(vec3 world)
     }
     if(e_or <= 0.02 || wsum <= 1e-5) return vec3(0.0);
 
-    float intensity = min(1.0, e_or * clamp(u_layer.brightness, 0.0, 1.0));
+    strength = min(1.0, e_or * clamp(u_layer.brightness, 0.0, 1.0));
     float radial01 = clamp((along_acc / wsum) / max(travel_acc / wsum, 1e-4), 0.0, 1.0);
     float slot_phase = slot_acc / wsum;
-    float scroll = u_layer.hue_scroll;
-    vec3 col;
-    if(u_layer.rainbow != 0)
-    {
-        float hue = mod(radial01 * 360.0 * u_wave_cycles + slot_phase * 8.0 * 47.0 + scroll + 720.0, 360.0);
-        col = rainbowHue(hue);
-    }
-    else
-    {
-        float driver = fract(radial01 * u_wave_cycles + slot_phase + scroll / 360.0 + 2.0);
-        int pn = u_layer.palette_count;
-        if(pn <= 0)
-        {
-            col = rainbowHue(driver * 360.0);
-        }
-        else if(pn == 1)
-        {
-            col = u_layer.palette[0].rgb;
-        }
-        else
-        {
-            /* BlendPaletteAlong01: cyclic blend through the palette. */
-            float scaled = driver * float(pn);
-            int i0 = int(floor(scaled)) % pn;
-            int i1 = (i0 + 1) % pn;
-            col = mix(u_layer.palette[i0].rgb, u_layer.palette[i1].rgb, scaled - floor(scaled));
-        }
-    }
-    return col * intensity;
+    if(!bandsOn()) return waveColor(radial01, slot_phase, vec2(0.0, 1.0));
+    vec2 low, high;
+    float into = bandsAt(world, low, high);
+    return mix(waveColor(radial01, slot_phase, low), waveColor(radial01, slot_phase, high), into);
 }
 
 vec3 layerColor(vec3 world, vec3 p01)
 {
-    /* Brightness is folded into the wave's intensity, like the LED path. */
-    vec3 wave = reactiveColor(world);
-    /* Pattern is the colour; the wave's brightness is the shape. */
-    return (u_layer.pat_on != 0) ? patternColor(world) * max(wave.r, max(wave.g, wave.b)) : wave;
+    float strength;
+    vec3 color = reactiveColor(world, strength);
+    /* Pattern is the colour; the waves are the shape. */
+    return (u_layer.pat_on != 0 ? patternColor(world) : color) * strength;
 }

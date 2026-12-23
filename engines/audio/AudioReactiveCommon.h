@@ -7,9 +7,7 @@
 #include <cmath>
 #include <vector>
 #include <nlohmann/json.hpp>
-#include "RGBController.h"
 #include "AudioInputManager.h"
-#include "EffectStratumBlend.h"
 
 enum class AudioDriveMode : int
 {
@@ -357,34 +355,6 @@ inline float AudioReactiveShapeLevel(float value, float falloff)
     }
     float expo = std::max(0.2f, std::min(5.0f, falloff));
     return std::pow(value, expo);
-}
-
-inline RGBColor ScaleRGBColor(RGBColor color, float scale)
-{
-    scale = std::max(0.0f, scale);
-    int r = (int)std::round(RGBGetRValue(color) * scale);
-    int g = (int)std::round(RGBGetGValue(color) * scale);
-    int b = (int)std::round(RGBGetBValue(color) * scale);
-    r = std::clamp(r, 0, 255);
-    g = std::clamp(g, 0, 255);
-    b = std::clamp(b, 0, 255);
-    return ToRGBColor(r, g, b);
-}
-
-inline float AudioEffectDisplayBrightness(float energy)
-{
-    energy = std::clamp(energy, 0.0f, 1.0f);
-    if(energy < 0.04f)
-    {
-        return 0.0f;
-    }
-    const float lifted = std::pow(energy, 0.88f);
-    return std::clamp(0.08f + 0.92f * lifted, 0.0f, 1.15f);
-}
-
-inline RGBColor BrightenAudioEffectColor(RGBColor color, float energy)
-{
-    return ScaleRGBColor(color, AudioEffectDisplayBrightness(energy));
 }
 
 /** Soft noise gate before visual intensity — kills ambient hiss flashes. */

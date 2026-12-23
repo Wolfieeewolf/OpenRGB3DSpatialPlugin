@@ -32,7 +32,7 @@ int main()
     for(int n = 0; n < 300000; n++)
     {
         A v;
-        for(auto& x : v)
+        for(float& x : v)
             x = (rand() % 5) * .25f;
         d += old(v, L) != StrongestCell(v, 3, kRumbleReach);
         d += old(v, R) != StrongestCell(v, 5, kRumbleReach);

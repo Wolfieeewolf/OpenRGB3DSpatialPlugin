@@ -11,7 +11,6 @@
 
 #include <QDesktopServices>
 #include <QGridLayout>
-#include <QLabel>
 #include <QUrl>
 
 DisplayPlaneDialog::DisplayPlaneDialog(OpenRGB3DSpatialTab* host_tab, QWidget* parent)

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
-#include <QGridLayout>
-#include <QFormLayout>
-#include <QTabBar>
 #include "PluginCardSection.h"
 #include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
@@ -26,15 +23,8 @@
 #include "EffectPlacementSection.h"
 #include "PluginTheme.h"
 #include "EffectStackPanel.h"
-#include <QAbstractItemView>
 #include <QAction>
-#include <QCheckBox>
-#include <QFont>
-#include <QFrame>
-#include <QLabel>
-#include <QHBoxLayout>
 #include <QMenu>
-#include <QSize>
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -42,20 +32,12 @@
 #include <QElapsedTimer>
 #include "Game/GameLightingBridge.h"
 #include "Game/GameTelemetryBridge.h"
-#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTimer>
-#include <QVBoxLayout>
-#include <QFile>
-#include <QTextStream>
-#include <QSizePolicy>
 #include <algorithm>
-#include <cmath>
 #include <fstream>
 #include <system_error>
-#include <set>
-#include <unordered_set>
 #include <QComboBox>
 #include <QVariant>
 

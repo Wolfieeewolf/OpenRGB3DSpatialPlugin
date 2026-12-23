@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -159,14 +158,14 @@ RGBColor TrailGlowAt(LEDPosition3D& led, int now_ms)
     return ScaleColor(led.trail_color, k * k);
 }
 
-void PaintClipLedF(LEDPosition3D& led,
-                   RGBControllerInterface* fallback_controller,
-                   const Clip& clip,
-                   float r,
-                   float g,
-                   float b,
-                   int now_ms,
-                   std::unordered_set<RGBControllerInterface*>* touched)
+void PaintClipLed(LEDPosition3D& led,
+                  RGBControllerInterface* fallback_controller,
+                  const Clip& clip,
+                  float r,
+                  float g,
+                  float b,
+                  int now_ms,
+                  std::unordered_set<RGBControllerInterface*>* touched)
 {
     namespace cm = colormath;
     const float tr = cm::SrgbToLinear(r);
@@ -206,62 +205,6 @@ void PaintClipLedF(LEDPosition3D& led,
     ApplyColorToMappedLed(led, fallback_controller, out, touched);
 }
 
-void PaintClipLed(LEDPosition3D& led,
-                  RGBControllerInterface* fallback_controller,
-                  const Clip& clip,
-                  RGBColor color,
-                  int now_ms,
-                  std::unordered_set<RGBControllerInterface*>* touched)
-{
-    PaintClipLedF(led, fallback_controller, clip,
-                  (float)RGBGetRValue(color) / 255.0f,
-                  (float)RGBGetGValue(color) / 255.0f,
-                  (float)RGBGetBValue(color) / 255.0f,
-                  now_ms, touched);
-}
-
-int PaintFieldBatch(FieldBatch& batch,
-                    const Clip& clip,
-                    int local_ms,
-                    std::unordered_set<RGBControllerInterface*>* touched)
-{
-    const int n = (int)batch.leds.size();
-    if(!batch.field || n == 0)
-    {
-        return 0;
-    }
-    std::vector<float> rgb((size_t)n * 3u, 0.0f);
-    if(!batch.field->EvaluateAtPoints(batch.xyz.data(), n, rgb.data()))
-    {
-        return 0;
-    }
-
-    float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-    ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms), ClipPeriodProgress(clip, local_ms), &intensity);
-    int painted = 0;
-    for(int i = 0; i < n; ++i)
-    {
-        if(batch.outside[(size_t)i])
-        {
-            continue;
-        }
-        const float r = rgb[(size_t)i * 3u + 0u];
-        const float g = rgb[(size_t)i * 3u + 1u];
-        const float b = rgb[(size_t)i * 3u + 2u];
-        if(std::max(r, std::max(g, b)) < 0.02f)
-        {
-            continue;
-        }
-        PaintClipLedF(*batch.leds[(size_t)i], batch.controllers[(size_t)i], clip,
-                      std::clamp(r * intensity, 0.0f, 1.0f),
-                      std::clamp(g * intensity, 0.0f, 1.0f),
-                      std::clamp(b * intensity, 0.0f, 1.0f),
-                      TrailClockMs(), touched);
-        ++painted;
-    }
-    return painted;
-}
-
 void ExpandBounds(SampleBounds* b, const Vector3D& p)
 {
     if(!b)
@@ -281,348 +224,16 @@ void ExpandBounds(SampleBounds* b, const Vector3D& p)
     b->min_z = std::min(b->min_z, p.z); b->max_z = std::max(b->max_z, p.z);
 }
 
-int PaintTransformTargetSpatial(ControllerTransform* transform,
-                                const Track& track,
-                                const Clip* clip,
-                                int local_ms,
-                                std::unordered_set<RGBControllerInterface*>* touched,
-                                const SampleBounds* shared_bounds,
-                                const std::vector<float>* sequence_axes,
-                                FieldBatch& field_batch)
+Vector3D PlaceInBox(const Vector3D& p, const SampleBounds& box)
 {
-    if(!transform)
-    {
-        return 0;
-    }
-    if(transform->world_positions_dirty)
-    {
-        ControllerLayout3D::UpdateWorldPositions(transform);
-    }
-
-    std::vector<LEDPosition3D*> matching;
-    matching.reserve(transform->led_positions.size());
-    for(LEDPosition3D& led : transform->led_positions)
-    {
-        if(LedMatchesTarget(led, transform->controller, track.target))
-        {
-            matching.push_back(&led);
-        }
-    }
-    if(matching.empty())
-    {
-        return 0;
-    }
-
-    /* The caller picks the clip: one per audible layer lane, painted bottom to top. */
-    const Clip* top = clip;
-    const bool use_device = top && top->axis_space == AxisSpace::Device;
-    const bool use_shared = top && shared_bounds && shared_bounds->valid && !use_device;
-    const bool use_sequence = top && ClipUsesSequenceAxis(*top)
-        && sequence_axes && sequence_axes->size() == matching.size();
-
-    std::vector<Vector3D> sample_pos;
-    sample_pos.resize(matching.size());
-    float min_x = 0, max_x = 0, min_y = 0, max_y = 0, min_z = 0, max_z = 0;
-    bool have_bounds = false;
-    if(use_shared)
-    {
-        min_x = shared_bounds->min_x; max_x = shared_bounds->max_x;
-        min_y = shared_bounds->min_y; max_y = shared_bounds->max_y;
-        min_z = shared_bounds->min_z; max_z = shared_bounds->max_z;
-        have_bounds = true;
-        for(int i = 0; i < (int)matching.size(); ++i)
-        {
-            sample_pos[(size_t)i] = matching[(size_t)i]->world_position;
-        }
-    }
-    else
-    {
-        SampleBounds local_bounds;
-        for(int i = 0; i < (int)matching.size(); ++i)
-        {
-            LEDPosition3D* led = matching[(size_t)i];
-            if(use_device)
-            {
-                sample_pos[(size_t)i] = Geometry3D::TransformWorldToLocalScaled(led->world_position, transform->transform);
-            }
-            else
-            {
-                sample_pos[(size_t)i] = led->world_position;
-            }
-            ExpandBounds(&local_bounds, sample_pos[(size_t)i]);
-        }
-        if(local_bounds.valid)
-        {
-            min_x = local_bounds.min_x; max_x = local_bounds.max_x;
-            min_y = local_bounds.min_y; max_y = local_bounds.max_y;
-            min_z = local_bounds.min_z; max_z = local_bounds.max_z;
-            have_bounds = true;
-        }
-    }
-
-    // GPU field engines: volumeMain at each LED. Fail closed — no CPU dual.
-    if(top && have_bounds && !use_sequence)
-    {
-        ActionField* const field = FieldForEffect(script::FileId(*top));
-        if(field)
-        {
-            if(!field->IsAvailable())
-            {
-                return 0;
-            }
-
-            const int n = (int)matching.size();
-            const float span_x = max_x - min_x;
-            const float span_y = max_y - min_y;
-            const float span_z = max_z - min_z;
-            const float diag = std::max(1e-5f, std::sqrt(span_x * span_x + span_y * span_y + span_z * span_z));
-            const float eps = diag * 0.02f;
-            auto flat_norm = [&](float v, float vmin, float span) -> float {
-                if(span <= eps)
-                {
-                    return 0.5f;
-                }
-                return std::clamp((v - vmin) / span, 0.0f, 1.0f);
-            };
-
-            /* RoomBox field clips map exactly like stack effects: origin-local UV around
-               the clip origin (grid units), unlit outside the clip box. Device / track
-               bounds keep their own box on purpose. */
-            const ApplySpatialContext* room_ctx = use_shared ? shared_bounds->room_ctx : nullptr;
-            const bool room_grid = ClipFieldUsesRoomGrid(*top, room_ctx);
-            const Vector3D clip_origin = room_grid ? ResolveClipOriginGrid(*top, *room_ctx) : Vector3D{};
-
-            std::vector<float> xyz((size_t)n * 3u);
-            std::vector<char> outside((size_t)n, 0);
-            for(int i = 0; i < n; ++i)
-            {
-                float nx = 0.5f, ny = 0.5f, nz = 0.5f;
-                if(room_grid)
-                {
-                    if(!RoomGridFieldUv(*top, *room_ctx, clip_origin, matching[(size_t)i]->room_position,
-                                        &nx, &ny, &nz))
-                    {
-                        outside[(size_t)i] = 1;
-                    }
-                }
-                else
-                {
-                    const Vector3D& p = sample_pos[(size_t)i];
-                    nx = flat_norm(p.x, min_x, span_x);
-                    ny = flat_norm(p.y, min_y, span_y);
-                    nz = flat_norm(p.z, min_z, span_z);
-                }
-                ApplyClipUvTransform(*top, &nx, &ny);
-                xyz[(size_t)i * 3u + 0u] = nx;
-                xyz[(size_t)i * 3u + 1u] = ny;
-                xyz[(size_t)i * 3u + 2u] = nz;
-            }
-
-            field_batch.field = field;
-            field_batch.xyz.insert(field_batch.xyz.end(), xyz.begin(), xyz.end());
-            field_batch.outside.insert(field_batch.outside.end(), outside.begin(), outside.end());
-            field_batch.leds.insert(field_batch.leds.end(), matching.begin(), matching.end());
-            field_batch.controllers.insert(field_batch.controllers.end(), (size_t)n, transform->controller);
-            return 0;
-        }
-    }
-
-    /* Media clips: one GPU UV batch (NEAREST + alpha / column-max). Fail closed — no CPU dual. */
-    if(top && have_bounds && !use_sequence && IsMediaClip(*top))
-    {
-        const int n = (int)matching.size();
-        const float sx = max_x - min_x;
-        const float sy = max_y - min_y;
-        const float sz = max_z - min_z;
-        const float diag = std::max(1e-5f, std::sqrt(sx * sx + sy * sy + sz * sz));
-        const float eps = diag * 0.02f;
-        const float spans[3] = {sx, sy, sz};
-        int order[3] = {0, 1, 2};
-        if(spans[order[1]] > spans[order[0]]) { std::swap(order[0], order[1]); }
-        if(spans[order[2]] > spans[order[1]]) { std::swap(order[1], order[2]); }
-        if(spans[order[1]] > spans[order[0]]) { std::swap(order[0], order[1]); }
-        int u_axis = order[0];
-        int v_axis = order[1];
-        if(order[1] == 0)
-        {
-            u_axis = 0;
-            v_axis = order[0];
-        }
-        const bool collapse_v = (spans[v_axis] <= eps);
-        const float span_u = std::max(eps, spans[u_axis]);
-        const float span_v = collapse_v ? span_u : std::max(eps, spans[v_axis]);
-        const float uv_aspect = span_u / span_v;
-
-        std::vector<float> uvs((size_t)n * 2u);
-        std::vector<unsigned char> collapse((size_t)n, collapse_v ? 1 : 0);
-        for(int i = 0; i < n; ++i)
-        {
-            const Vector3D& p = sample_pos[(size_t)i];
-            const float coords[3] = {
-                (sx > eps) ? std::clamp((p.x - min_x) / sx, 0.0f, 1.0f) : 0.5f,
-                (sy > eps) ? std::clamp((p.y - min_y) / sy, 0.0f, 1.0f) : 0.5f,
-                (sz > eps) ? std::clamp((p.z - min_z) / sz, 0.0f, 1.0f) : 0.5f
-            };
-            uvs[(size_t)i * 2u] = coords[u_axis];
-            uvs[(size_t)i * 2u + 1u] = collapse_v ? 0.5f : coords[v_axis];
-        }
-
-        std::vector<float> rgb((size_t)n * 3u, 0.0f);
-        std::vector<unsigned char> lit((size_t)n, 0);
-        if(EvaluateMediaAtUvsGpu(*top, local_ms, uvs.data(), collapse.data(), n, uv_aspect,
-                                 rgb.data(), lit.data()))
-        {
-            float intensity = std::clamp(top->intensity, 0.0f, 1.0f);
-            ModulateClipIntensity(*top, ClipSpanProgress(*top, local_ms),
-                                  ClipPeriodProgress(*top, local_ms), &intensity);
-            int painted = 0;
-            for(int i = 0; i < n; ++i)
-            {
-                if(!lit[(size_t)i])
-                {
-                    continue;
-                }
-                LEDPosition3D* led = matching[(size_t)i];
-                PaintClipLedF(*led, transform->controller, *top,
-                              std::clamp(rgb[(size_t)i * 3u + 0u] * intensity, 0.0f, 1.0f),
-                              std::clamp(rgb[(size_t)i * 3u + 1u] * intensity, 0.0f, 1.0f),
-                              std::clamp(rgb[(size_t)i * 3u + 2u] * intensity, 0.0f, 1.0f),
-                              TrailClockMs(), touched);
-                ++painted;
-            }
-            return painted;
-        }
-        /* Fail closed — no CPU dual beside the GPU media sampler (same as field clips). */
-        return 0;
-    }
-
-    /* Script effects: build each LED's inputs exactly as the CPU branch below does,
-       then run the translated script for every LED in one GPU draw. Falls through to
-       the CPU interpreter if the GPU path is unavailable. */
-    if(top && !IsMediaClip(*top) && script::GpuCapable(script::FileId(*top)))
-    {
-        const std::string effect_id = script::FileId(*top);
-        const bool world_script = script::UsesWorld(effect_id);
-        std::vector<script::GpuLedInput> inputs(matching.size());
-        for(int i = 0; i < (int)matching.size(); ++i)
-        {
-            LEDPosition3D* led = matching[(size_t)i];
-            const int seed = (int)(led->zone_idx * 4096u + led->led_idx);
-            const Vector3D& p = sample_pos[(size_t)i];
-            script::GpuLedInput& in = inputs[(size_t)i];
-            if(use_sequence)
-            {
-                float axis = (*sequence_axes)[(size_t)i];
-                if(DirectionInvertsAxis(top->direction))
-                {
-                    axis = 1.0f - axis;
-                }
-                BuildScriptInputAtAxis(*top, axis, seed, &in);
-            }
-            else if(have_bounds && world_script)
-            {
-                BuildScriptInputAtWorld(*top, p.x, p.y, p.z, min_x, max_x, min_y, max_y, min_z, max_z, seed, &in);
-            }
-            else
-            {
-                float axis = 0.0f;
-                if(have_bounds)
-                {
-                    axis = EffectAxisAngle(ClipFileId(*top))
-                        ? SampleSpinAngle(*top, p.x, p.y, p.z, min_x, max_x, min_y, max_y, min_z, max_z)
-                        : SampleAxisPos(*top, p.x, p.y, p.z, min_x, max_x, min_y, max_y, min_z, max_z);
-                }
-                else
-                {
-                    axis = (matching.size() <= 1) ? 0.0f : (float)i / (float)(matching.size() - 1);
-                    if(DirectionInvertsAxis(top->direction))
-                    {
-                        axis = 1.0f - axis;
-                    }
-                }
-                BuildScriptInputAtAxis(*top, axis, seed, &in);
-            }
-        }
-        std::vector<RGBColor> colors;
-        std::vector<unsigned char> lit;
-        if(script::RunBatchGpu(effect_id, *top, local_ms, inputs, &colors, &lit))
-        {
-            int painted = 0;
-            for(int i = 0; i < (int)matching.size(); ++i)
-            {
-                if(!lit[(size_t)i])
-                {
-                    continue;
-                }
-                PaintClipLed(*matching[(size_t)i], transform->controller, *top, colors[(size_t)i], TrailClockMs(), touched);
-                ++painted;
-            }
-            return painted;
-        }
-    }
-
-    int painted = 0;
-    for(int i = 0; i < (int)matching.size(); ++i)
-    {
-        LEDPosition3D* led = matching[(size_t)i];
-        RGBColor color = ToRGBColor(0, 0, 0);
-        float intensity = 0.0f;
-        bool on = false;
-        if(top)
-        {
-            const int seed = (int)(led->zone_idx * 4096u + led->led_idx);
-            const Vector3D& p = sample_pos[(size_t)i];
-            if(use_sequence)
-            {
-                float axis = (*sequence_axes)[(size_t)i];
-                if(DirectionInvertsAxis(top->direction))
-                {
-                    axis = 1.0f - axis;
-                }
-                on = EvaluateClipAtAxis(*top, local_ms, axis, seed, &color, &intensity);
-            }
-            else if(have_bounds && (IsMediaClip(*top) || script::UsesWorld(script::FileId(*top))))
-            {
-                on = EvaluateClipAtWorld(*top, local_ms,
-                                          p.x, p.y, p.z,
-                                          min_x, max_x, min_y, max_y, min_z, max_z,
-                                          seed, &color, &intensity);
-            }
-            else
-            {
-                float axis = 0.0f;
-                if(have_bounds)
-                {
-                    if(EffectAxisAngle(ClipFileId(*top)))
-                    {
-                        axis = SampleSpinAngle(*top, p.x, p.y, p.z, min_x, max_x, min_y, max_y, min_z, max_z);
-                    }
-                    else
-                    {
-                        axis = SampleAxisPos(*top, p.x, p.y, p.z, min_x, max_x, min_y, max_y, min_z, max_z);
-                    }
-                }
-                else
-                {
-                    axis = (matching.size() <= 1) ? 0.0f : (float)i / (float)(matching.size() - 1);
-                    if(DirectionInvertsAxis(top->direction))
-                    {
-                        axis = 1.0f - axis;
-                    }
-                }
-                on = EvaluateClipAtAxis(*top, local_ms, axis, seed, &color, &intensity);
-            }
-        }
-        // Off means "this clip does not contribute" — do not write black or later
-        // device/zone tracks erase earlier LED-row (and vice versa) paints.
-        if(!on)
-        {
-            continue;
-        }
-        PaintClipLed(*led, transform->controller, *top, color, TrailClockMs(), touched);
-        ++painted;
-    }
-    return painted;
+    const float span_x = box.max_x - box.min_x;
+    const float span_y = box.max_y - box.min_y;
+    const float span_z = box.max_z - box.min_z;
+    const float flat = std::max(1e-5f, std::sqrt(span_x * span_x + span_y * span_y + span_z * span_z)) * 0.02f;
+    const auto place = [flat](float v, float low, float span) -> float {
+        return span <= flat ? 0.5f : std::clamp((v - low) / span, 0.0f, 1.0f);
+    };
+    return Vector3D{place(p.x, box.min_x, span_x), place(p.y, box.min_y, span_y), place(p.z, box.min_z, span_z)};
 }
 
 void AppendMatchingLeds(ControllerTransform* transform,
@@ -877,19 +488,7 @@ void BuildSpatialAxesForTarget(const Pack& pack,
         const float min_x = bounds.min_x, max_x = bounds.max_x;
         const float min_y = bounds.min_y, max_y = bounds.max_y;
         const float min_z = bounds.min_z, max_z = bounds.max_z;
-        const float span_x = max_x - min_x;
-        const float span_y = max_y - min_y;
-        const float span_z = max_z - min_z;
-        const float diag = std::max(1e-5f, std::sqrt(span_x * span_x + span_y * span_y + span_z * span_z));
-        const float eps = diag * 0.02f;
-        auto flat_norm = [&](float v, float vmin, float span) -> float {
-            if(span <= eps)
-            {
-                return 0.5f;
-            }
-            return std::clamp((v - vmin) / span, 0.0f, 1.0f);
-        };
-        /* Same field mapping as PaintTransformTargetSpatial so thumbnails match the LEDs. */
+        /* Same field mapping as ClipBatch so thumbnails match the LEDs. */
         const bool room_grid = ClipFieldUsesRoomGrid(sample, room_bounds);
         const Vector3D clip_origin = room_grid ? ResolveClipOriginGrid(sample, *room_bounds) : Vector3D{};
         for(int i = 0; i < (int)matching.size(); ++i)
@@ -902,7 +501,7 @@ void BuildSpatialAxesForTarget(const Pack& pack,
                                     &u, &v, &w))
                 {
                     /* Outside the clip box: thumbnails have no unlit mask, so pin to the
-                       nearest face (the LED itself stays dark in PaintTransformTargetSpatial). */
+                       nearest face (the LED itself stays dark in ClipBatch). */
                     const GridContext3D grid(room_bounds->grid_min_x, room_bounds->grid_max_x,
                                              room_bounds->grid_min_y, room_bounds->grid_max_y,
                                              room_bounds->grid_min_z, room_bounds->grid_max_z);
@@ -930,9 +529,10 @@ void BuildSpatialAxesForTarget(const Pack& pack,
             }
             if(!room_grid)
             {
-                if(out_nx) { out_nx->push_back(flat_norm(p.x, min_x, span_x)); }
-                if(out_ny) { out_ny->push_back(flat_norm(p.y, min_y, span_y)); }
-                if(out_nz) { out_nz->push_back(flat_norm(p.z, min_z, span_z)); }
+                const Vector3D in_box = applier_detail::PlaceInBox(p, bounds);
+                if(out_nx) { out_nx->push_back(in_box.x); }
+                if(out_ny) { out_ny->push_back(in_box.y); }
+                if(out_nz) { out_nz->push_back(in_box.z); }
             }
             out_seeds->push_back((int)(matching[(size_t)i]->zone_idx * 4096u
                                        + matching[(size_t)i]->led_idx));

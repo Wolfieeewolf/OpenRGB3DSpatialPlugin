@@ -949,50 +949,47 @@ void OpenRGB3DSpatialTab::ApplyMappedLightsAnchorToGrid(GridContext3D& grid)
     }
 }
 
+OpenRGB3DSpatialTab::StackOrigin OpenRGB3DSpatialTab::ChosenStackOrigin() const
+{
+    const int chosen = effectOriginCombo() && effectOriginCombo()->currentIndex() >= 0
+                           ? effectOriginCombo()->currentData().toInt()
+                           : -1;
+    StackOrigin origin;
+    if(chosen == -2)
+    {
+        origin.mode = REF_MODE_TARGET_ZONE_CENTER;
+    }
+    else if(chosen == -3)
+    {
+        origin.mode = REF_MODE_WORLD_ORIGIN;
+    }
+    else if(chosen == -4)
+    {
+        origin.mode = REF_MODE_LED_CENTROID;
+    }
+    else if(chosen >= 0 && chosen < (int)reference_points.size() && reference_points[(size_t)chosen])
+    {
+        origin.mode  = REF_MODE_CUSTOM_POINT;
+        origin.point = reference_points[(size_t)chosen]->GetPosition();
+    }
+    return origin;
+}
+
 void OpenRGB3DSpatialTab::ApplyStackOriginComboToEffect(SpatialEffect3D* effect)
 {
-    if(!effect || !effectOriginCombo())
+    if(!effect)
     {
         return;
     }
-    const int origin_index = effectOriginCombo()->currentIndex();
-    if(origin_index < 0)
-    {
-        return;
-    }
-    const int ref_point_idx = effectOriginCombo()->itemData(origin_index).toInt();
-
-    Vector3D origin = {0.0f, 0.0f, 0.0f};
-    if(ref_point_idx >= 0 && ref_point_idx < (int)reference_points.size())
-    {
-        VirtualReferencePoint3D* ref_point = reference_points[ref_point_idx].get();
-        if(ref_point)
-        {
-            origin = ref_point->GetPosition();
-        }
-    }
-
-    if(ref_point_idx == -2)
-    {
-        effect->SetReferenceMode(REF_MODE_TARGET_ZONE_CENTER);
-    }
-    else if(ref_point_idx == -3)
-    {
-        effect->SetReferenceMode(REF_MODE_WORLD_ORIGIN);
-    }
-    else if(ref_point_idx == -4)
+    const StackOrigin origin = ChosenStackOrigin();
+    if(origin.mode == REF_MODE_LED_CENTROID)
     {
         RefreshMappedLightsAnchor();
-        effect->SetReferenceMode(REF_MODE_LED_CENTROID);
     }
-    else if(ref_point_idx >= 0)
+    effect->SetReferenceMode(origin.mode);
+    if(origin.mode == REF_MODE_CUSTOM_POINT)
     {
-        effect->SetReferenceMode(REF_MODE_CUSTOM_POINT);
-        effect->SetCustomReferencePoint(origin);
-    }
-    else
-    {
-        effect->SetReferenceMode(REF_MODE_ROOM_CENTER);
+        effect->SetCustomReferencePoint(origin.point);
     }
 }
 

@@ -16,6 +16,10 @@ class ZoneManager3D;
 
 struct GridContext3D;
 
+/** The real devices that custom controllers are built from: those are shown through the custom one. */
+std::unordered_set<RGBControllerInterface*> ControllersUnderVirtuals(
+    const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms);
+
 bool TryMakeZoneGridContextPair(ZoneManager3D* zone_manager,
                                 const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
                                 int zone_index,

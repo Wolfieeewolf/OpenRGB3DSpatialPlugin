@@ -2,8 +2,11 @@
 #pragma once
 
 #include "ActionApplier.h"
+#include "ActionMedia.h"
+#include "ActionScript.h"
 #include "LEDPosition3D.h"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -52,24 +55,16 @@ void ApplyColorToMappedLed(const LEDPosition3D& led,
                            RGBColor color,
                            std::unordered_set<RGBControllerInterface*>* touched);
 
-/** Write one clip's colour for an LED: blend over what lower tracks painted this frame,
-    record its afterglow, and push the result to the mapped controller. */
+/** Write one clip's colour for an LED (0..1 per channel, as displayed): blend it over what is there
+    from this frame, record its afterglow, and push the result to the mapped controller. */
 void PaintClipLed(LEDPosition3D& led,
                   RGBControllerInterface* fallback_controller,
                   const Clip& clip,
-                  RGBColor color,
+                  float r,
+                  float g,
+                  float b,
                   int now_ms,
                   std::unordered_set<RGBControllerInterface*>* touched);
-/** Same, from an unrounded display colour (0..1 per channel), so a GPU field's fine
-    levels survive until the finished mix is written out. */
-void PaintClipLedF(LEDPosition3D& led,
-                   RGBControllerInterface* fallback_controller,
-                   const Clip& clip,
-                   float r,
-                   float g,
-                   float b,
-                   int now_ms,
-                   std::unordered_set<RGBControllerInterface*>* touched);
 
 /** Afterglow left on an LED at now_ms (black when none). Clears expired trails. */
 RGBColor TrailGlowAt(LEDPosition3D& led, int now_ms);
@@ -87,36 +82,64 @@ struct SampleBounds
 };
 
 void ExpandBounds(SampleBounds* b, const Vector3D& p);
+/** Where p is in the box, 0..1 per axis; in the middle of an axis along which the box is flat. */
+Vector3D PlaceInBox(const Vector3D& p, const SampleBounds& box);
 
 using SeqAxesMap = std::unordered_map<ControllerTransform*, std::vector<float>>;
 
-/** One GPU field evaluation for a clip across every device it lights. Evaluating each device
- *  on its own did one GPU round trip per device, and the engines' two-buffer read-back then
- *  handed a device the previous device's colours when their LED counts matched. */
-struct FieldBatch
+/**
+ * One clip at this moment, over everything it lights. Add its devices (and the room, for the grid's
+ * picture), Ask, go on with the next clip, and Paint them all in order at the end: the whole frame
+ * is then a single trip to the GPU, however many layers a show has.
+ */
+class ClipBatch
 {
-    ActionField* field = nullptr;
-    std::vector<LEDPosition3D*> leds;
-    std::vector<RGBControllerInterface*> controllers;
-    std::vector<float> xyz;
-    std::vector<char> outside;
+public:
+    /** `clip` has to outlive this. Bind its origin and prepare its field or picture first. */
+    ClipBatch(const Clip& clip, int local_ms);
+
+    void AddDevice(ControllerTransform* transform,
+                   const Target& target,
+                   const SampleBounds* shared_box,
+                   const std::vector<float>* sequence_axes);
+    /** Points all over the room grid; after the devices. */
+    void AddRoom(const ApplySpatialContext& room);
+    /** `output` is this clip's own until Paint. */
+    void Ask(EffectGpu::Output& output);
+    /** Blend the colours over what is there and give how many LEDs were painted. `overlay` (may be
+     *  null) takes the room's points: three floats each, linear light, empty while nothing is lit. */
+    int Paint(std::unordered_set<RGBControllerInterface*>* touched, std::vector<float>* overlay);
+
+private:
+    enum class Source
+    {
+        Nothing,
+        Field,
+        Picture,
+        Script,
+        Interpreter /* a script while the GPU still compiles it, and where there is no usable GPU */
+    };
+
+    void AddFieldPoint(const Vector3D& in_box, bool outside);
+    bool ColourAt(std::size_t i, float intensity, float (&rgb)[3]) const;
+
+    const Clip&  clip_;
+    int          local_ms_;
+    Source       source_ = Source::Nothing;
+    ActionField* field_  = nullptr;
+    std::vector<LEDPosition3D*>          leds_;
+    std::vector<RGBControllerInterface*> controllers_;
+    /* The points, LEDs first, in the list for this kind of clip. */
+    std::vector<float>               xyz_;
+    std::vector<unsigned char>       outside_;
+    std::vector<MediaPoint>          media_;
+    std::vector<script::GpuLedInput> script_;
+    EffectGpu::Output* output_ = nullptr;
+    QByteArray         colours_; /* RGBA8 */
 };
 
-/** A GPU field clip only adds its sample points to the batch (returns 0); PaintFieldBatch then
- *  evaluates and paints them all at once. */
-int PaintTransformTargetSpatial(ControllerTransform* transform,
-                                const Track& track,
-                                const Clip* clip,
-                                int local_ms,
-                                std::unordered_set<RGBControllerInterface*>* touched,
-                                const SampleBounds* shared_bounds,
-                                const std::vector<float>* sequence_axes,
-                                FieldBatch& field_batch);
-
-int PaintFieldBatch(FieldBatch& batch,
-                    const Clip& clip,
-                    int local_ms,
-                    std::unordered_set<RGBControllerInterface*>* touched);
+/** The mix that Paint collected as one layer for the room grid. */
+void AppendRoomOverlay(const std::vector<float>& mix, const ApplySpatialContext& room, std::vector<GpuRoomGridOverlayLayer>* out);
 
 void BuildOrderedSequenceLeds(const Pack& pack,
                               const Track& track,

@@ -7,19 +7,8 @@
 #include "ActionScript.h"
 #include "ZoneManager3D.h"
 
-#include <QCursor>
-#include <QDragEnterEvent>
-#include <QDragMoveEvent>
-#include <QDropEvent>
-#include <QEvent>
 #include <QGuiApplication>
-#include <QKeyEvent>
-#include <QMenu>
-#include <QMimeData>
-#include <QMouseEvent>
-#include <QPainter>
 #include <QSet>
-#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>

@@ -110,20 +110,6 @@ void MinecraftSubEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 }
 
-RGBColor MinecraftSubEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid)
-{
-    (void)time;
-    if(EffectGridSampleOutsideVolume(gx, gy, gz, grid))
-    {
-        return 0x00000000;
-    }
-    const Vector3D effect_origin = GetEffectOriginGrid(grid);
-    const GameTelemetryBridge::TelemetrySnapshot& t =
-        MinecraftGame::PrepareRenderFrame(grid, mc_settings_, channels_, effect_origin.x, effect_origin.y, effect_origin.z);
-    return MinecraftGame::RenderColor(t, gx, gy, gz, effect_origin.x, effect_origin.y, effect_origin.z, grid,
-                                      mc_settings_, channels_);
-}
-
 bool MinecraftSubEffect3D::IsPointOnActiveSurface(float, float, float, const GridContext3D&) const
 {
     return true;
@@ -142,12 +128,35 @@ bool MinecraftSubEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLaye
     {
         return false; /* caller built against another layout — skip, never overwrite */
     }
+    FillLayer(out, grid, false);
+    return true;
+}
+
+bool MinecraftSubEffect3D::FillLightsLayer(GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float /*time_sec*/)
+{
+    FillLayer(out, grid, true);
+    return true;
+}
+
+void MinecraftSubEffect3D::FillLayer(GpuRoomGridOverlayLayer& out, const GridContext3D& grid, bool for_lights)
+{
     out = GpuRoomGridOverlayLayer{};
     out.kind = GpuRoomGridOverlayLayer::KindMinecraft;
     FillOverlayVolumeFrame(out, grid);
-    out.sample_room = false;
     const Vector3D origin = GetEffectOriginGrid(grid);
     const GameTelemetryBridge::TelemetrySnapshot& t =
         MinecraftGame::PrepareRenderFrame(grid, mc_settings_, channels_, origin.x, origin.y, origin.z);
-    return MinecraftGame::FillOverlayLayer(out, t, grid, mc_settings_, channels_, origin.x, origin.y, origin.z);
+    MinecraftGame::FillLayer(out, t, grid, mc_settings_, channels_, origin.x, origin.y, origin.z, for_lights);
+}
+
+/** Which of its device's lights each one is, for bars along a device. */
+std::vector<float> MinecraftSubEffect3D::DescribeLights(const LightSet& set, const GridContext3D& /*grid*/, float /*time_sec*/)
+{
+    std::vector<float> about;
+    about.reserve(set.lights.size() * 4u);
+    for(const LightSet::Light& light : set.lights)
+    {
+        about.insert(about.end(), {(float)light.index, (float)light.count, 0.0f, 0.0f});
+    }
+    return about;
 }

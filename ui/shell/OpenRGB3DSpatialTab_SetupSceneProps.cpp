@@ -19,7 +19,6 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QSignalBlocker>
-#include <QStackedWidget>
 #include <cmath>
 
 static QString ScenePropListLabel(const SceneProp3D& prop)

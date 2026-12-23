@@ -177,7 +177,6 @@ HEADERS += \
     engines/screen-mirror/DisplayPlaneCaptureLabels.h \
     shared/zones/Geometry3DUtils.h \
     shared/utils/TransformJson.h \
-    shared/utils/MediaTextureEffectUtils.h \
     shared/StripPatternSurface.h \
     shared/utils/QtCompat.h \
     ui/widgets/MinecraftStatusCard.h \
@@ -209,8 +208,6 @@ HEADERS += \
     engines/game/GameWrappers/GameWrapperSessionMonitor.h \
     engines/game/GameWrappers/CgCueMap.h \
     shared/SpatialSamplers/SpatialBasisUtils.h \
-    shared/SpatialSamplers/SpatialLayerCore.h \
-    shared/SpatialSamplers/RoomSampleMapping.h \
     engines/game/Minecraft/MinecraftGame.h \
     engines/game/Minecraft/MinecraftGameSettings.h \
     engines/game/Minecraft/MinecraftSubEffect3D.h \
@@ -246,8 +243,8 @@ HEADERS += \
     engines/triggers/TriggerRuntime.h \
     shared/SpatialRoom/SpatialRoomTypes.h \
     shared/SpatialLighting/BlockerGridOccluder.h \
-    shared/SpatialLighting/OccluderSpatialIndex.h \
     shared/SpatialLighting/SpatialLightingEngine.h \
+    shared/SpatialLighting/RelayReceivers.h \
     shared/SpatialLighting/RoomLight.h \
     shared/SpatialLighting/RoomLightScene.h \
     shared/SpatialLighting/EmitterLocalSampling.h \
@@ -325,6 +322,7 @@ HEADERS += \
     ui/viewport/Gizmo3D.h \
     ui/viewport/ViewportMath.h \
     shared/gpu/EffectGpu.h \
+    shared/gpu/EffectLayer.h \
     shared/gpu/GpuField.h \
     shared/gpu/GpuSupport.h \
     ui/viewport/ViewportRenderer.h \
@@ -337,7 +335,6 @@ HEADERS += \
     ui/shell/PluginUiUtils.h \
     ui/shell/PluginTheme.h \
     shared/EffectStratumBlend.h \
-    shared/EffectColorUtils.h \
     shared/EffectUiSync.h \
     engines/audio/AudioReactiveCommon.h \
     shared/SpatialKernelColormap.h \
@@ -441,8 +438,6 @@ SOURCES += \
     ui/effects/GameWrapperCaptureEffect3D_UI_Status.cpp \
     engines/game/GameWrappers/GameWrapperSessionMonitor.cpp \
     engines/game/GameWrappers/CgCueMap.cpp \
-    shared/SpatialSamplers/SpatialLayerCore.cpp \
-    shared/SpatialSamplers/RoomSampleMapping.cpp \
     engines/game/Minecraft/MinecraftGame.cpp \
     ui/effects/MinecraftGame_UI.cpp \
     engines/game/Minecraft/MinecraftGameSettings.cpp \
@@ -468,6 +463,7 @@ SOURCES += \
     engines/actions/ActionApplier.cpp \
     engines/actions/ActionApplierMatch.cpp \
     engines/actions/ActionApplierSpatial.cpp \
+    engines/actions/ActionClipBatch.cpp \
     engines/actions/ActionLibrary.cpp \
     engines/triggers/TriggerBinding.cpp \
     engines/triggers/WindowsTriggerSource.cpp \
@@ -476,8 +472,8 @@ SOURCES += \
     engines/triggers/TriggerSourceRegistry.cpp \
     engines/triggers/TriggerRuntime.cpp \
     shared/SpatialLighting/BlockerGridOccluder.cpp \
-    shared/SpatialLighting/OccluderSpatialIndex.cpp \
     shared/SpatialLighting/SpatialLightingEngine.cpp \
+    shared/SpatialLighting/RelayReceivers.cpp \
     shared/SpatialLighting/RoomLight.cpp \
     shared/SpatialLighting/RoomLightScene.cpp \
     shared/SpatialLighting/EmitterLocalSampling.cpp \
@@ -570,6 +566,7 @@ SOURCES += \
     ui/viewport/Gizmo3D_Mesh.cpp \
     ui/viewport/ViewportMath.cpp \
     shared/gpu/EffectGpu.cpp \
+    shared/gpu/EffectLayer.cpp \
     shared/gpu/GpuField.cpp \
     shared/gpu/GpuSupport.cpp \
     ui/viewport/ViewportRenderer.cpp \

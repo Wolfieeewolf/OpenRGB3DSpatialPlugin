@@ -8,14 +8,12 @@
 #include "Colors.h"
 #include "EffectStratumBlend.h"
 #include "SpatialKernelColormap.h"
-#include "PluginLog.h"
 #include "StripPatternSurface.h"
-#include "GpuRoomGridOverlay.h"
+#include "gpu/EffectLayer.h"
 #include "Geometry3DUtils.h"
 #include <cstring>
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 
 static_assert(GpuRoomGridOverlayLayer::kPatternWidth <= EffectGpu::kRow, "the strip is one row of points");
 
@@ -35,13 +33,7 @@ SpatialEffect3D::SpatialEffect3D(QWidget* parent) : QWidget(parent)
     material_rich_ = 1;
     color_hue_shift_deg_ = 0.0f;
     color_sat_mul_ = 1.0f;
-    spatial_mapping_mode = SpatialMappingMode::Off;
-    compass_layer_spin_preset = 2;
-    rainbow_progress = 0.0f;
 
-    effect_sampler_influence_centi = 100;
-    effect_sampler_compass_north_offset_deg = 0;
-    effect_compass_discrete_zones = false;
 
     effect_rotation_yaw = 0.0f;
     effect_rotation_pitch = 0.0f;
@@ -211,7 +203,6 @@ void SpatialEffect3D::PrepareStripColormapAssist(float time_sec)
     float phase_eff = 0.0f;
     float time_eff = 0.0f;
     float kernel_rep_eff = 1.0f;
-    /* Frame clock — per-LED phase still drives unfold s01 in SampleEffectStripColormap01. */
     const float phase01_frame = std::fmod(time_sec * (0.12f + 0.18f * freq_norm) + 1000.0f, 1.0f);
     StripColormapClockScale(freq_norm, detail_norm, GetEffectStripColormapRepeats(),
                             phase01_frame, time_sec, phase_eff, time_eff, kernel_rep_eff);
@@ -244,129 +235,6 @@ void SpatialEffect3D::PrepareStripColormapAssist(float time_sec)
         strip_cmap_values_.clear();
         strip_cmap_exact_ = false;
     }
-}
-
-float SpatialEffect3D::SampleEffectStripColormap01(float kernel_rep,
-                                                   int unfold_mode,
-                                                   float dir_deg,
-                                                   float phase01,
-                                                   float time_sec,
-                                                   const GridContext3D& grid,
-                                                   float feature_size,
-                                                   const Vector3D& origin,
-                                                   const Vector3D& rot) const
-{
-    if(!UseEffectStripColormap())
-    {
-        return 0.0f;
-    }
-
-    const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
-    const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);
-    float phase_eff = 0.0f;
-    float time_eff = 0.0f;
-    [[maybe_unused]] float kernel_rep_eff = 1.0f;
-    /* Kernel motion follows Speed like every other engine (Speed-scaled seconds). */
-    StripColormapClockScale(freq_norm, detail_norm, kernel_rep, phase01, GetMotionSeconds(time_sec),
-                            phase_eff, time_eff, kernel_rep_eff);
-
-    /* Same box as SampleVolumeLocalUv01 (Scale, per-axis Effect scale, rotation via rot). */
-    float hx = 1.0f, hy = 1.0f, hz = 1.0f;
-    GetVolumeHalfExtents(grid, hx, hy, hz);
-    float lx = 0.0f, ly = 0.0f, lz = 0.0f;
-    StripColormapLocalAxes(hx, hy, hz, feature_size, origin, rot, lx, ly, lz);
-
-    float phase_use = phase_eff;
-    float time_use = time_eff;
-    const float s01 = StripColormapComputeS01(unfold_mode, dir_deg, phase_eff, time_eff,
-                                              lx, ly, lz, phase_use, time_use);
-
-    /* Dark without the GPU: there is no second version of the kernels on the CPU. */
-    if(strip_cmap_values_.empty())
-    {
-        return 0.0f;
-    }
-    const float at = std::clamp(s01, 0.0f, 1.0f) * (float)(strip_cmap_values_.size() - 1);
-    const std::size_t low  = (std::size_t)at;
-    const std::size_t high = std::min(low + 1, strip_cmap_values_.size() - 1);
-    const float t = at - (float)low;
-    const float blend = t * t * (3.0f - 2.0f * t);
-    return strip_cmap_values_[low] * (1.0f - blend) + strip_cmap_values_[high] * blend;
-}
-
-RGBColor SpatialEffect3D::ResolveEffectStripKernelColor(int kernel_id, float palette01, float time) const
-{
-    /* Animated palettes scroll hue over time; that is a colour cycle, so Frequency drives it. */
-    return ResolveStripKernelFinalColor(kernel_id, palette01, GetColorCycleSeconds(time));
-}
-
-RGBColor SpatialEffect3D::ResolvePatternColor(float time,
-                                              const GridContext3D& grid,
-                                              const Vector3D& origin,
-                                              const Vector3D& rotated_pos) const
-{
-    /* Strip sample is encoded kernel k as (k+1)/2 — pattern motion / shade. */
-    const float k01 = SampleEffectStripColormap01(GetEffectStripColormapRepeats(),
-                                                  GetEffectStripColormapUnfold(),
-                                                  GetEffectStripColormapDirectionDeg(),
-                                                  0.0f,
-                                                  time,
-                                                  grid,
-                                                  GetNormalizedSize(),
-                                                  origin,
-                                                  rotated_pos);
-
-    if(!UseEffectStripColormapEffectColors())
-    {
-        /* Color from Pattern: kernel palette at k (legacy behaviour). */
-        return ResolveEffectStripKernelColor(GetEffectStripColormapKernel(), k01, time);
-    }
-
-    /* Color from Effect: Look/Custom/Rainbow at spatial strip position, Hue/Sat, Flat/Rich. */
-    const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
-    const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);
-    float phase_eff = 0.0f;
-    float time_eff = 0.0f;
-    float kernel_rep_eff = 1.0f;
-    StripColormapClockScale(freq_norm, detail_norm, GetEffectStripColormapRepeats(), 0.0f,
-                            GetMotionSeconds(time), phase_eff, time_eff, kernel_rep_eff);
-    float hx = 1.0f, hy = 1.0f, hz = 1.0f;
-    GetVolumeHalfExtents(grid, hx, hy, hz);
-    float lx = 0.0f, ly = 0.0f, lz = 0.0f;
-    StripColormapLocalAxes(hx, hy, hz, GetNormalizedSize(), origin, rotated_pos, lx, ly, lz);
-    float phase_use = phase_eff;
-    float time_use = time_eff;
-    const float s01 = StripColormapComputeS01(GetEffectStripColormapUnfold(),
-                                              GetEffectStripColormapDirectionDeg(),
-                                              phase_eff, time_eff, lx, ly, lz,
-                                              phase_use, time_use);
-
-    RGBColor base = GetRainbowMode() ? GetRainbowColor(s01 * 360.0f) : GetColorAtPosition(s01);
-    base = PreviewColorWithHueSat(base, GetColorHueShiftDeg(), GetColorSatMul());
-
-    const float shade = std::clamp(k01, 0.0f, 1.0f);
-    auto lerpf = [](float a, float b, float t) { return a + (b - a) * t; };
-    int r = (int)RGBGetRValue(base);
-    int g = (int)RGBGetGValue(base);
-    int b = (int)RGBGetBValue(base);
-    if(GetMaterialRich() == 0)
-    {
-        /* Flat: colour × intensity from kernel. */
-        const float lum = lerpf(0.12f, 1.0f, shade);
-        r = (int)std::lround(std::clamp((float)r * lum, 0.0f, 255.0f));
-        g = (int)std::lround(std::clamp((float)g * lum, 0.0f, 255.0f));
-        b = (int)std::lround(std::clamp((float)b * lum, 0.0f, 255.0f));
-    }
-    else
-    {
-        /* Rich: same-hue shade/lift from kernel (no white wash). */
-        const float lum = lerpf(0.38f, 1.0f, std::pow(shade, 0.72f));
-        const float tip = lerpf(1.0f, 1.28f, shade * 0.35f);
-        r = (int)std::lround(std::clamp((float)r * lum * tip, 0.0f, 255.0f));
-        g = (int)std::lround(std::clamp((float)g * lum * tip, 0.0f, 255.0f));
-        b = (int)std::lround(std::clamp((float)b * lum * tip, 0.0f, 255.0f));
-    }
-    return ToRGBColor(r, g, b);
 }
 
 void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float time) const
@@ -408,8 +276,7 @@ void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float tim
     out.pattern_dir_deg = GetEffectStripColormapDirectionDeg();
     out.pattern_feature = std::max(0.05f, GetNormalizedSize());
 
-    /* EffectPhaseOnly uses one strip position for the whole room: same clock and formula as
-       SampleEffectStripColormap01 (phase 0, Speed-scaled seconds). */
+    /* EffectPhaseOnly uses one strip position for the whole room. The kernels follow Speed, like every engine. */
     const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
     const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);
     float phase_eff = 0.0f;
@@ -417,12 +284,91 @@ void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float tim
     float rep_eff = 1.0f;
     StripColormapClockScale(freq_norm, detail_norm, GetEffectStripColormapRepeats(), 0.0f,
                             GetMotionSeconds(time), phase_eff, time_eff, rep_eff);
-    float phase_use = 0.0f;
-    float time_use = 0.0f;
-    out.pattern_phase_s01 = StripColormapComputeS01((int)StripPatternSurface::UnfoldMode::EffectPhaseOnly, 0.0f,
-                                                    phase_eff, time_eff, 0.0f, 0.0f, 0.0f, phase_use, time_use);
-
+    const float phase = phase_eff + time_eff * 0.12f;
+    out.pattern_phase_s01 = phase - std::floor(phase);
     out.pattern_on = true;
+}
+
+void SpatialEffect3D::FillOverlayBands(GpuRoomGridOverlayLayer& out, float time) const
+{
+    if(GetStratumLayoutMode() != 1 || !GetEffectInfo().supports_height_bands)
+    {
+        return;
+    }
+    constexpr float kAlongRoom = 0.35f * 0.55f;
+    constexpr float kScrollHz  = 0.18f * 0.55f;
+    constexpr float kSwirlHz   = 0.12f;
+    constexpr float kSwirl     = 0.55f;
+    const EffectStratumBlend::BandTuningPct& tuning = GetStratumTuning();
+    const float seconds = GetMotionSeconds(time); /* still at Speed 0 */
+    const float middle_tight = EffectStratumBlend::MiddleBand(1, tuning).tight_mul; /* the look has this one already */
+    for(std::size_t b = 0; b < 3; ++b)
+    {
+        float* const move  = out.own[GpuRoomGridOverlayLayer::kBandSlots + b];
+        float* const swirl = out.own[GpuRoomGridOverlayLayer::kBandSlots + 3 + b];
+        const int   kind = std::clamp(tuning.motion_kind[b], 0, 6);
+        const float rate = std::clamp(tuning.motion_rate[b], 0, 200) * 0.01f;
+        /* The colours scroll on their own as well; this is how much faster. */
+        float shift = time * GetColorCycleHz() * (tuning.speed[b] * 0.01f - 1.0f);
+        if(kind >= 1 && kind <= 3)
+        {
+            move[kind] = kAlongRoom * rate;
+        }
+        else if(kind == 4 || kind == 5)
+        {
+            shift += (kind == 4 ? kScrollHz : -kScrollHz) * rate * seconds;
+        }
+        else if(kind == 6)
+        {
+            swirl[0] = kSwirl;
+            swirl[1] = std::fmod(seconds * kSwirlHz * rate, 1.0f);
+        }
+        /* Twice round is where every way of colouring starts over. */
+        move[0]  = std::fmod(shift, 2.0f) + tuning.phase_deg[b] / 360.0f;
+        swirl[2] = std::clamp(tuning.tight[b] * 0.01f, 0.25f, 4.0f) / middle_tight;
+    }
+    out.own[GpuRoomGridOverlayLayer::kBandSlots + 6][0] = 1.0f;
+}
+
+void SpatialEffect3D::AskLayerAtLights(const GpuRoomGridOverlayLayer& layer, const LightSet& set,
+                                       const std::vector<float>& about, int slot)
+{
+    while((int)layer_lights_.size() <= slot)
+    {
+        layer_lights_.push_back(std::make_unique<EffectLayer::Lights>());
+    }
+    layer_lights_[(std::size_t)slot]->Ask(layer, set.points, about);
+}
+
+QByteArray SpatialEffect3D::TakeLayerAtLights(int slot)
+{
+    return slot < (int)layer_lights_.size() ? layer_lights_[(std::size_t)slot]->Take() : QByteArray();
+}
+
+void SpatialEffect3D::AskLights(const LightSet& set, float time, const GridContext3D& grid, bool canvas)
+{
+    GpuRoomGridOverlayLayer layer;
+    if(FillLightsLayer(layer, grid, time))
+    {
+        layer.brightness = 1.0f; /* PostProcessColorGrid sees to it */
+        AskLayerAtLights(layer, set, DescribeLights(set, grid, time), canvas ? 1 : 0);
+    }
+}
+
+std::vector<RGBColor> SpatialEffect3D::TakeLights(const LightSet& set, bool canvas)
+{
+    std::vector<RGBColor> colors(set.lights.size(), ToRGBColor(0, 0, 0));
+    const QByteArray rgba = TakeLayerAtLights(canvas ? 1 : 0);
+    if(rgba.size() == (qsizetype)colors.size() * 4)
+    {
+        const uchar* from = reinterpret_cast<const uchar*>(rgba.constData());
+        for(RGBColor& color : colors)
+        {
+            color = ToRGBColor(from[0], from[1], from[2]);
+            from += 4;
+        }
+    }
+    return colors;
 }
 
 void SpatialEffect3D::FillOverlayVolumeFrame(GpuRoomGridOverlayLayer& out, const GridContext3D& grid)

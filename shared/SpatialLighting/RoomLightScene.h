@@ -43,34 +43,42 @@ void Gather(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
 const Blockers& SharedBlockers(const std::vector<std::unique_ptr<ControllerTransform>>* transforms,
                                float grid_scale_mm);
 
-/** Ray tests for RoomLight::RayMapCache / RelayModel over these blockers. */
+/** Ray tests for RoomLight::RayMapCache over these blockers. */
 RoomLight::RayTestFn OwnHousingTest(const Blockers& blockers);
 RoomLight::RayTestFn SceneTest(const Blockers& blockers);
 
 /** True for a device whose own light blocker cells shape its light (its LEDs stay single). */
 bool HasHousing(const ControllerTransform* t);
 
-/** LEDs of the given transforms, ready for RoomLight::BuildLights. */
-struct Leds
+/** The lights that LEDs make right now, laid out for resources/shaders/room_light.glsl. LEDs within
+ *  about 6 cm on one device are one light. Window thread only. */
+class ShownLights
 {
-    std::vector<Vector3D> pos;
-    std::vector<int> owner;    /* transform index */
-    std::vector<char> housed;
-    std::vector<int> led_id;   /* index within its transform */
-    std::vector<const LEDPosition3D*> led;
-};
-void CollectLeds(const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
-                 const std::function<bool(int transform_index)>& include,
-                 Leds& out);
+public:
+    static constexpr int kMost = 768;
+    /** One row of a texture: where the light is, then its ray map, four rays to a texel. */
+    static constexpr int kShapeTexels = 1 + RoomLight::kRayMapSize / 4;
 
-/** Lights from LEDs, with the shared fixed cell (~6 cm; housed LEDs alone), and their ray maps
-    from the shared cache. */
-void BuildLightsWithRayMaps(const Leds& leds,
-                            const Blockers& blockers,
-                            float grid_scale_mm,
-                            int max_lights,
-                            std::vector<RoomLight::Light>& lights,
-                            std::vector<int>& led_light,
-                            std::vector<const float*>& ray_maps);
+    /** Take what the LEDs of these transforms show, whatever drives them. */
+    void Update(const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
+                const std::function<bool(int transform_index)>& include,
+                const Blockers& blockers,
+                float grid_scale_mm);
+
+    int Count() const { return (int)lights_.size(); }
+    /** Count() rows; the revision changes when they do. */
+    const std::vector<float>& Shapes() const { return shapes_; }
+    unsigned int ShapesRevision() const { return shapes_revision_; }
+    /** One texel for each light: linear colour, by how bright its LEDs really are. */
+    const std::vector<float>& Colors() const { return colors_; }
+
+private:
+    std::vector<RoomLight::Light> lights_;
+    std::uint64_t                 blockers_ = 0;
+    float                         range_ = 0.0f;
+    std::vector<float>            shapes_;
+    unsigned int                  shapes_revision_ = 0;
+    std::vector<float>            colors_;
+};
 
 } // namespace RoomLightScene

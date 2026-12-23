@@ -8,29 +8,14 @@
 #include <cstdint>
 #include <vector>
 
-struct ControllerTransform;
-struct GridContext3D;
-
 namespace SpatialLighting
 {
 
-/** Uniform room/world-space blocker occupancy (one DDA walk per ray). */
-struct RoomBlockerField
+struct Vec3
 {
-    float origin_x = 0.0f;
-    float origin_y = 0.0f;
-    float origin_z = 0.0f;
-    float cell_size = 1.0f;
-    int width = 0;
-    int height = 0;
-    int depth = 0;
-    /** 0 = empty; otherwise controller_index + 1. */
-    std::vector<uint16_t> cells{};
-
-    bool IsValid() const
-    {
-        return width > 0 && height > 0 && depth > 0 && !cells.empty();
-    }
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
 };
 
 /** Per-virtual-controller blocker occupancy for O(path) ray tests instead of per-cell AABBs. */
@@ -52,54 +37,13 @@ struct BlockerGridOccluder
 
 void BuildBlockerGridOccluders(std::vector<BlockerGridOccluder>& out, float grid_scale_mm);
 
-void BuildRoomBlockerField(RoomBlockerField& out,
-                           float grid_scale_mm,
-                           const GridContext3D* clip_grid = nullptr);
+/** Exact walk through every custom controller's own blocker grid (rotation and per-cell sizes included),
+    except the given controller's (-1: none). */
+bool SegmentHitsBlockerGrids(Vec3 a, Vec3 b, const std::vector<BlockerGridOccluder>& grids, int skip_controller);
 
-/** Pass as skip_controller to skip the device currently being shaded. */
-constexpr int kSkipShadedController = -2;
-
-bool SegmentHitsRoomBlockerField(float ax,
-                                 float ay,
-                                 float az,
-                                 float bx,
-                                 float by,
-                                 float bz,
-                                 const RoomBlockerField& field,
-                                 int also_skip_controller = -1,
-                                 int skip_controller = kSkipShadedController);
-
-bool SegmentHitsBlockerGrids(float ax,
-                             float ay,
-                             float az,
-                             float bx,
-                             float by,
-                             float bz,
-                             const std::vector<BlockerGridOccluder>& grids,
-                             int also_skip_controller = -1,
-                             int skip_controller = kSkipShadedController);
-
-/** Exact walk through every custom controller's own blocker grid (rotation and per-cell
-    sizes included), skipping the two given controllers. */
-bool SegmentHitsBlockerGridsExact(float ax,
-                                  float ay,
-                                  float az,
-                                  float bx,
-                                  float by,
-                                  float bz,
-                                  const std::vector<BlockerGridOccluder>& grids,
-                                  int skip_controller_a,
-                                  int skip_controller_b);
-
-/** Same, against the given blocker grids (e.g. built for the viewport's Real light). */
-bool SegmentBlockedByOwnHousingIn(const std::vector<BlockerGridOccluder>& grids,
-                                  float fx,
-                                  float fy,
-                                  float fz,
-                                  float tx,
-                                  float ty,
-                                  float tz,
-                                  int controller_index);
+/** The same for the given controller only, where `a` is one of its own lights: light leaves through the
+    openings its housing has. */
+bool SegmentHitsOwnHousing(Vec3 a, Vec3 b, const std::vector<BlockerGridOccluder>& grids, int controller_index);
 
 } // namespace SpatialLighting
 

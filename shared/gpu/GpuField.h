@@ -7,21 +7,6 @@
 
 #include <QImage>
 
-/** Turns what a volume shader gives into the colour an LED shows (finish.frag). Laid out like its
- *  uniform block. */
-struct GpuFinish
-{
-    int   mode          = 0; /* GpuRoomGridOverlayLayer::Finish; 0: colours as they are */
-    int   rainbow       = 0;
-    int   palette_count = 0;
-    int   material_rich = 1; /* 0 = Flat/Basic, 1 = Rich/Masterpiece */
-    float hue_scroll_deg = 0.0f;
-    float hue_shift_deg  = 0.0f;
-    float sat_mul        = 1.0f;
-    float unused         = 0.0f;
-    float palette[8][4]  = {};
-};
-
 /**
  * One author's shader with its settings, for the whole effect engines family:
  * - Volume: volumeMain(out vec4, in vec3 p01), colours anywhere in a box;
@@ -62,10 +47,18 @@ public:
     bool IsReady() const { return ready_; }
     QString Error() const;
 
-    /** Colours at `count` points (Volume: x,y,z each, Screen: u,v), 0..1, as interleaved RGB.
-     *  Normally those of the frame before. With `exact` this very frame's: needed when one field
-     *  serves several clips. */
-    bool Sample(const float* points, int count, float* out_rgb, const GpuFinish* finish = nullptr, bool exact = false);
+    /** From a point in the room to 0..1 in the field's box: rows of a matrix. */
+    struct Place
+    {
+        float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    };
+    /** Running the shader at points in the room: a job whose first input is their list. Screen:
+     *  `projection` says how the flat picture lies in the box (project.glsl). Null while there is no
+     *  shader. */
+    std::shared_ptr<EffectGpu::Job> AtPoints(const Place& place, int projection = -1) const;
+    /** This very moment's colours at `count` points (Volume: x,y,z each, Screen: u,v), 0..1, for `output`
+     *  to Take: RGBA8. For a field that serves several clips in one frame. */
+    bool Ask(const float* points, int count, EffectGpu::Output& output) const;
     /** Volume: every cell, slices one above the other. Screen: the whole picture, bottom row first.
      *  RGBA8; empty when there is none. */
     QByteArray Picture(bool exact);
@@ -74,17 +67,8 @@ public:
     bool Values(std::vector<float>* out, bool exact);
 
 private:
-    /** One set of points. A frame can ask for several: room and canvas LEDs. */
-    struct PointSet
-    {
-        std::uint64_t       key  = 0;
-        std::uint64_t       used = 0;
-        EffectGpu::InputRef list;
-        EffectGpu::Output   output;
-    };
-
     EffectGpu::Job MakeJob() const;
-    PointSet& PointsFor(const float* points, int count);
+    EffectGpu::InputRef MakePoints(const float* points, int count) const;
 
     const Kind                         kind_;
     std::shared_ptr<EffectGpu::Shader> shader_;
@@ -96,8 +80,6 @@ private:
     EffectGpu::InputRef                media_;
     qint64                             media_key_    = 0;
     bool                               media_repeat_ = false;
-    std::vector<std::unique_ptr<PointSet>> points_;
-    std::uint64_t                      uses_ = 0;
     EffectGpu::Output                  picture_;
 };
 

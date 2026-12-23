@@ -17,23 +17,18 @@
 #include "PluginSettingsPaths.h"
 #include "VirtualController3D.h"
 
-#include <functional>
 #include <QScrollArea>
 #include <QCloseEvent>
 #include <QHideEvent>
 #include <QShowEvent>
-#include <QAbstractSpinBox>
-#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
-#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
@@ -52,11 +47,7 @@
 #include <QKeySequence>
 
 #include <algorithm>
-#include <functional>
-#include <map>
 #include <set>
-#include <unordered_map>
-#include <tuple>
 
 
 static QVBoxLayout* NewCustomControllerLayerTabLayout(QWidget* tab)

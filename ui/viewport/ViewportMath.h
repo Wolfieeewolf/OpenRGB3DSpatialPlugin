@@ -51,7 +51,6 @@ ViewportMat4 RotationY(float degrees);
 ViewportMat4 RotationZ(float degrees);
 /** Matches LEDViewport3D transform order: translate, rotate X/Y/Z, scale. */
 ViewportMat4 FromTransform3D(const Transform3D& transform);
-ViewportMat4 ModelViewProjection(const ViewportMat4& projection, const ViewportMat4& view, const ViewportMat4& model);
 
 /** Window coords: origin bottom-left (OpenGL convention). */
 bool ProjectWorldToWindow(const ViewportMat4& modelview,

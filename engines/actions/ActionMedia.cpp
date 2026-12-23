@@ -2,7 +2,6 @@
 
 #include "ActionMedia.h"
 #include "ActionMediaGpu.h"
-#include "MediaTextureEffectUtils.h"
 
 #include <QFont>
 #include <QFontInfo>
@@ -283,8 +282,8 @@ void MapSampleUv(const Clip& clip,
         float du = 0.0f;
         float dv = 0.0f;
         ScrollPhase(clip, local_ms, &du, &dv);
-        su = MediaTextureEffect::Frac01(su + du);
-        sv = MediaTextureEffect::Frac01(sv + dv);
+        su = su + du - std::floor(su + du);
+        sv = sv + dv - std::floor(sv + dv);
     }
 
     *out_u = su;
@@ -549,38 +548,60 @@ bool EvaluateMediaAtUv(const Clip& clip,
     return true;
 }
 
-bool EvaluateMediaAtUvsGpu(const Clip& clip,
-                           int local_ms,
-                           const float* uvs,
-                           const unsigned char* collapse_flags,
-                           int count,
-                           float uv_aspect,
-                           float* out_rgb,
-                           unsigned char* out_lit)
+MediaPlane::MediaPlane(float min_x, float max_x, float min_y, float max_y, float min_z, float max_z)
+    : low_{min_x, min_y, min_z}, span_{max_x - min_x, max_y - min_y, max_z - min_z}
 {
-    if(!uvs || !out_rgb || !out_lit || count <= 0 || !IsMediaClip(clip))
+    flat_ = std::max(1e-5f, std::sqrt(span_[0] * span_[0] + span_[1] * span_[1] + span_[2] * span_[2])) * 0.02f;
+    int order[3] = {0, 1, 2}; /* longest first */
+    if(span_[order[1]] > span_[order[0]]) { std::swap(order[0], order[1]); }
+    if(span_[order[2]] > span_[order[1]]) { std::swap(order[1], order[2]); }
+    if(span_[order[1]] > span_[order[0]]) { std::swap(order[0], order[1]); }
+    if(order[1] == 0)
     {
-        return false;
+        std::swap(order[0], order[1]);
     }
-    /* Caller must PrepareMediaForClip first (ActionApplier does once per track). */
+    across_ = order[0];
+    up_     = order[1];
+}
+
+MediaPoint MediaPlane::At(float x, float y, float z) const
+{
+    const float p[3] = {x, y, z};
+    const auto place = [&](int axis) -> float {
+        return span_[axis] > flat_ ? std::clamp((p[axis] - low_[axis]) / span_[axis], 0.0f, 1.0f) : 0.5f;
+    };
+    MediaPoint at;
+    at.column = span_[up_] <= flat_;
+    at.u      = place(across_);
+    at.v      = place(up_);
+    at.aspect = at.column ? 1.0f : std::max(flat_, span_[across_]) / std::max(flat_, span_[up_]);
+    return at;
+}
+
+MediaPoint MediaPointOnStrip(float axis01)
+{
+    MediaPoint at;
+    at.u      = std::clamp(axis01, 0.0f, 1.0f);
+    at.aspect = 8.0f;
+    at.column = true;
+    return at;
+}
+
+bool AskMedia(const Clip& clip, int local_ms, const std::vector<MediaPoint>& points, EffectGpu::Output& output)
+{
+    /* PrepareMediaForClip comes first (ActionApplier does it once per clip). */
     if(!g_prepared_ok || g_prepared_frame.isNull())
     {
         return false;
     }
     const int anim_ms = GpuAnimMsOr(local_ms);
-    std::vector<float> mapped((size_t)count * 2u);
-    for(int i = 0; i < count; ++i)
+    std::vector<MediaPoint> mapped = points;
+    for(MediaPoint& at : mapped)
     {
-        float u = uvs[(size_t)i * 2u];
-        float v = uvs[(size_t)i * 2u + 1u];
-        ApplyClipUvTransform(clip, &u, &v);
-        float su = u;
-        float sv = v;
-        MapSampleUv(clip, g_prepared_frame, u, v, uv_aspect, anim_ms, &su, &sv);
-        mapped[(size_t)i * 2u] = su;
-        mapped[(size_t)i * 2u + 1u] = sv;
+        ApplyClipUvTransform(clip, &at.u, &at.v);
+        MapSampleUv(clip, g_prepared_frame, at.u, at.v, at.aspect, anim_ms, &at.u, &at.v);
     }
-    return media_gpu::SampleAtUvs(g_prepared_frame, mapped.data(), collapse_flags, count, out_rgb, out_lit);
+    return media_gpu::Ask(g_prepared_frame, mapped, output);
 }
 
 } // namespace Action

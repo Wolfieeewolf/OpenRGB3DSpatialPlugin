@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Action.h"
+#include "gpu/EffectGpu.h"
 
 namespace Action
 {
@@ -75,15 +76,13 @@ bool Run(const std::string& id, LedView* led);
 /** True when this effect's script was translated to GLSL and the GPU is up. */
 bool GpuCapable(const std::string& id);
 
-/** Run the script for every LED in one GPU draw. colors are final (intensity and
-    curves applied, like Evaluate*); lit[i] = 0 where the script said `off`.
-    Returns false when the GPU path is unavailable: run the CPU path instead. */
-bool RunBatchGpu(const std::string& id,
-                 const Clip& clip,
-                 int local_ms,
-                 const std::vector<GpuLedInput>& leds,
-                 std::vector<RGBColor>* colors,
-                 std::vector<unsigned char>* lit);
+/** Ask for the script at every LED: RGBA8, final (intensity and curves are in, like Evaluate*), with
+    alpha 0 where the script says `off`. False when the GPU can't: use the interpreter. */
+bool AskBatch(const std::string& id,
+              const Clip& clip,
+              int local_ms,
+              const std::vector<GpuLedInput>& leds,
+              EffectGpu::Output& output);
 
 } // namespace script
 

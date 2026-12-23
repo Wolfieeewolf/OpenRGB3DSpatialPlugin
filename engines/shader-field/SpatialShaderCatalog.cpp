@@ -6,7 +6,6 @@
 
 #include <QDirIterator>
 #include <QFile>
-#include <QFileInfo>
 #include <QHash>
 #include <QStringList>
 #include <QTextStream>

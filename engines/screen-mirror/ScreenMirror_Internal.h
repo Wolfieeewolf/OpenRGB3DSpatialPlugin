@@ -25,8 +25,6 @@ constexpr float kWhiteRolloffStoredMax = static_cast<float>(kWhiteRolloffSliderM
 constexpr std::size_t kMaxCaptureZonesPerMonitor = 64u;
 constexpr std::size_t kMaxCaptureZoneNameChars = 128u;
 
-const uint8_t* GetCalibrationPatternBuffer(int& out_w, int& out_h);
-
 inline bool CaptureSourceIdIsPrimary(const std::string& source_id)
 {
     if(source_id.empty())

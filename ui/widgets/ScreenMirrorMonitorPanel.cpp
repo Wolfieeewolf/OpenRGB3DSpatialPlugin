@@ -27,7 +27,6 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <utility>
 #include <vector>
 #include <cmath>
 
@@ -407,7 +406,6 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
         &settings.black_bar_left_percent,
         &settings.black_bar_right_percent,
         settings.propagation_speed_mm_per_ms,
-        settings.wave_decay_ms,
         settings.wave_time_to_edge_sec,
         ui->captureZonesHost);
     zones_widget->setEnabled(has_capture_source);
@@ -416,7 +414,6 @@ void ScreenMirrorMonitorPanel::initialize(ScreenMirror* effect,
 
     settings.capture_zones_widget = zones_widget;
     settings.propagation_speed_slider = zones_widget->getPropagationSpeedSlider();
-    settings.wave_decay_slider        = zones_widget->getWaveDecaySlider();
     settings.wave_time_to_edge_spin   = zones_widget->getWaveTimeToEdgeSpin();
     settings.capture_area_preview      = zones_widget->getPreviewWidget();
     settings.add_zone_button           = zones_widget->getAddZoneButton();

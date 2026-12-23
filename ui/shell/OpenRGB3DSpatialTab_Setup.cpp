@@ -19,17 +19,13 @@
 #include <QApplication>
 #include <QColor>
 #include <QComboBox>
-#include <QListWidget>
 #include <QVector3D>
 #include <limits>
 #include <QMessageBox>
 #include <QPalette>
 #include <QSignalBlocker>
 #include <algorithm>
-#include <cmath>
-#include <functional>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 void OpenRGB3DSpatialTab::SetObjectCreatorStatus(const QString& message, bool is_error)

@@ -11,7 +11,6 @@
 
 #include <cmath>
 #include <cfloat>
-#include <cstring>
 #include <algorithm>
 
 #ifndef M_PI

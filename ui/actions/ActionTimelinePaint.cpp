@@ -12,23 +12,12 @@
 
 #include <cstdint>
 
-#include <QCursor>
-#include <QDragEnterEvent>
-#include <QDragMoveEvent>
-#include <QDropEvent>
 #include <QElapsedTimer>
-#include <QEvent>
 #include <QImage>
-#include <QKeyEvent>
-#include <QMenu>
-#include <QMimeData>
-#include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QSet>
 #include <QTimer>
-#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -172,8 +161,8 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
 
     const int dur = std::max(1, req.clip.end_ms - req.clip.start_ms);
     const int time_keys = std::max(4, std::min(req.sample_w, 8));
-    std::vector<float> rgb((size_t)n * 3u, 0.0f);
-    std::vector<float> xyz = req.xyz;
+    std::vector<int> moments;
+    static EffectGpu::Output outputs[8]; /* the most time_keys there are */
 
     for(int k = 0; k < time_keys; ++k)
     {
@@ -190,11 +179,21 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
         {
             return QImage(); /* soon */
         }
-        if(!req.field->EvaluateAtPoints(xyz.data(), n, rgb.data()))
+        if(!req.field->Ask(req.xyz.data(), n, outputs[k]))
         {
             break;
         }
+        moments.push_back(sample_ms);
+    }
 
+    for(int k = 0; k < (int)moments.size(); ++k)
+    {
+        const int sample_ms = moments[(size_t)k];
+        const QByteArray rgba = outputs[k].Take();
+        if(rgba.size() != (qsizetype)n * 4)
+        {
+            break;
+        }
         float intensity = std::clamp(req.clip.intensity, 0.0f, 1.0f);
         Action::ModulateClipIntensity(req.clip, Action::ClipSpanProgress(req.clip, sample_ms),
                                       Action::ClipPeriodProgress(req.clip, sample_ms), &intensity);
@@ -202,9 +201,10 @@ QImage ActionTimelineWidget::renderGpuEngineThumb(const GpuThumbRequest& req) co
         const int x1 = ((k + 1) * req.sample_w) / time_keys;
         for(int r = 0; r < n; ++r)
         {
-            const float rr = rgb[(size_t)r * 3u + 0u];
-            const float gg = rgb[(size_t)r * 3u + 1u];
-            const float bb = rgb[(size_t)r * 3u + 2u];
+            const uchar* const from = reinterpret_cast<const uchar*>(rgba.constData()) + r * 4;
+            const float rr = from[0] / 255.0f;
+            const float gg = from[1] / 255.0f;
+            const float bb = from[2] / 255.0f;
             const float peak = std::max(rr, std::max(gg, bb));
             QColor pix(0, 0, 0);
             if(peak * intensity >= 0.02f)
@@ -317,7 +317,7 @@ void ActionTimelineWidget::paintClipSpatialRaster(QPainter& p, const QRect& br, 
     const bool media_eval = Action::IsMediaClip(sample);
 
     // GPU engines — the same fields that light the LEDs:
-    // batched EvaluateAtPoints, low-res, cached, deferred off paintEvent.
+    // low-res, cached, deferred off paintEvent.
     // Fail closed to black (no gradient / CPU fake).
     if(field)
     {

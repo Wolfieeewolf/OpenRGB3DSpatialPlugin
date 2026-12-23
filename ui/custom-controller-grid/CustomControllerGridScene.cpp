@@ -2,7 +2,6 @@
 
 #include "CustomControllerGridScene.h"
 
-#include <QApplication>
 #include <QPainter>
 #include <QPalette>
 #include <algorithm>

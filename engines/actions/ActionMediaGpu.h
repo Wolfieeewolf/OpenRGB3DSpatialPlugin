@@ -1,24 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "ActionMedia.h"
+
 #include <QImage>
+
+#include <vector>
 
 namespace Action
 {
 namespace media_gpu
 {
 
-/**
- * The texels of `frame` at UV01 pairs (interleaved u,v), nearest one. collapse_flags[i] != 0: the
- * brightest texel of that column instead. Writes RGB 0..1 and 1 where the picture is not see-through.
- * False (nothing written) while the GPU is not ready or no use.
- */
-bool SampleAtUvs(const QImage& frame,
-                 const float* uv01,
-                 const unsigned char* collapse_flags,
-                 int count,
-                 float* out_rgb,
-                 unsigned char* out_lit);
+/** Ask for the texels of `frame` at these points, the nearest ones; alpha 0 where it is see-through. */
+bool Ask(const QImage& frame, const std::vector<MediaPoint>& points, EffectGpu::Output& output);
 
 } // namespace media_gpu
 } // namespace Action

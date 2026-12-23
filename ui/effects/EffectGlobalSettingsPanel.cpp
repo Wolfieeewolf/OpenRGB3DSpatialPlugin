@@ -6,7 +6,6 @@
 #include "ui_EffectGlobalSettingsPanel.h"
 
 #include <QComboBox>
-#include <QGridLayout>
 #include <QLabel>
 #include <QSizePolicy>
 #include <algorithm>

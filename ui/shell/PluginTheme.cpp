@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "PluginTheme.h"
-#include <QEvent>
+#include <QScreen>
 #include <QApplication>
+#include <QEvent>
 #include <QAbstractSpinBox>
 
-#include <QAbstractButton>
-#include <QGuiApplication>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QPen>
 #include <QPixmap>
-#include <QScreen>
+#include <QPixmapCache>
 #include <QStyle>
 #include <QStyleOptionToolButton>
 #include <QStyleOptionViewItem>
@@ -370,13 +369,22 @@ Icon IconForCategory(const QString& category)
 static QPixmap RenderIcon(Icon icon, const QColor& color, int size)
 {
     const qreal dpr = qGuiApp && qGuiApp->primaryScreen() ? qGuiApp->primaryScreen()->devicePixelRatio() : 1.0;
-    QPixmap pm(QSize(size, size) * dpr);
+    /* Lists and cards ask for the same few icons on every repaint. */
+    const QString key = QStringLiteral("3dspatial-icon-%1-%2-%3-%4").arg((int)icon).arg(color.rgba()).arg(size).arg(dpr);
+    QPixmap pm;
+    if(QPixmapCache::find(key, &pm))
+    {
+        return pm;
+    }
+    pm = QPixmap(QSize(size, size) * dpr);
     pm.setDevicePixelRatio(dpr);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.scale(size / 24.0, size / 24.0);
     DrawIcon(p, icon, color);
+    p.end();
+    QPixmapCache::insert(key, pm);
     return pm;
 }
 

@@ -37,67 +37,6 @@ inline void StripColormapClockScale(float freq_norm,
     time_eff = time_sec * (0.55f + 0.90f * freq_norm);
 }
 
-inline float StripColormapComputeS01(int unfold_mode,
-                                     float dir_deg,
-                                     float phase_eff,
-                                     float time_eff,
-                                     float lx,
-                                     float ly,
-                                     float lz,
-                                     float& phase_out,
-                                     float& time_out)
-{
-    StripPatternSurface::UnfoldMode mode = static_cast<StripPatternSurface::UnfoldMode>(
-        std::clamp(unfold_mode, 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1));
-    phase_out = phase_eff;
-    time_out = time_eff;
-    float s01;
-    if(mode == StripPatternSurface::UnfoldMode::EffectPhaseOnly)
-    {
-        s01 = std::fmod(phase_eff + time_eff * 0.12f, 1.0f);
-        if(s01 < 0.0f)
-        {
-            s01 += 1.0f;
-        }
-        s01 = std::clamp(s01, 0.0f, 1.0f);
-    }
-    else if(mode == StripPatternSurface::UnfoldMode::StaticRoomPlane)
-    {
-        s01 = StripPatternSurface::StripCoord01(lx, ly, lz, StripPatternSurface::UnfoldMode::PlaneXZ, dir_deg);
-        phase_out = 0.0f;
-        time_out = 0.0f;
-    }
-    else
-    {
-        s01 = StripPatternSurface::StripCoord01(lx, ly, lz, mode, dir_deg);
-    }
-    return s01;
-}
-
-/** Strip coordinates in the effect's own volume box (signed −1..1 at the box faces),
- *  zoomed by Size. `rot` is origin + volume-local delta (VolumeWorldDeltaToLocal), and
- *  hx/hy/hz come from SpatialEffect3D::GetVolumeHalfExtents — the same box volumeMain's
- *  p01 uses, so Scale, per-axis Effect scale and rotation all apply identically.
- *  Size is feature size (bigger = wider bands), never occupancy. */
-inline void StripColormapLocalAxes(float hx,
-                                   float hy,
-                                   float hz,
-                                   float feature_size,
-                                   const Vector3D& origin,
-                                   const Vector3D& rot,
-                                   float& lx,
-                                   float& ly,
-                                   float& lz)
-{
-    const float s = std::max(0.05f, feature_size);
-    const float sw = std::max(1e-5f, hx) * s;
-    const float sh = std::max(1e-5f, hy) * s;
-    const float sd = std::max(1e-5f, hz) * s;
-    lx = (rot.x - origin.x) / sw;
-    ly = (rot.y - origin.y) / sh;
-    lz = (rot.z - origin.z) / sd;
-}
-
 inline void StripColormapSaveCanonical(nlohmann::json& j,
                                       bool on,
                                       int kern,

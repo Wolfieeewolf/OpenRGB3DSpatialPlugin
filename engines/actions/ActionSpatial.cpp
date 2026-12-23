@@ -459,7 +459,8 @@ bool ClipUsesSequenceAxis(const Clip& clip)
     {
         return false;
     }
-    return !script::UsesWorld(script::FileId(clip));
+    const std::string id = script::FileId(clip);
+    return !script::UsesWorld(id) && !FieldForEffect(id);
 }
 
 bool ClipUsesRoomBoxBounds(const Clip& clip)
@@ -577,74 +578,16 @@ bool EvaluateClipAtWorld(const Clip& clip,
         return false;
     }
 
-    // GPU field engines fail closed (no silent CPU / black-as-success dual).
-    ActionField* const field = FieldForEffect(script::FileId(clip));
-    if(field && !field->IsAvailable())
+    /* Fields are drawn by the GPU alone (ClipBatch). */
+    if(FieldForEffect(script::FileId(clip)))
     {
         return false;
-    }
-    if(field == &BuiltinField())
-    {
-        const WorldNorm s = MakeNormSample(x, y, z, min_x, max_x, min_y, max_y, min_z, max_z);
-        float nx = s.nx;
-        float ny = s.ny;
-        ApplyClipUvTransform(clip, &nx, &ny);
-        const FieldRgb samp = field->Sample01(nx, ny, s.nz);
-        const float peak = samp.Peak();
-        if(peak < 0.02f)
-        {
-            return false;
-        }
-        float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-        ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms),
-                              ClipPeriodProgress(clip, local_ms), &intensity);
-        if(out_color)
-        {
-            *out_color = ToRGBColor(
-                (int)std::lround(std::clamp(samp.r * intensity, 0.0f, 1.0f) * 255.0f),
-                (int)std::lround(std::clamp(samp.g * intensity, 0.0f, 1.0f) * 255.0f),
-                (int)std::lround(std::clamp(samp.b * intensity, 0.0f, 1.0f) * 255.0f));
-        }
-        if(out_intensity)
-        {
-            *out_intensity = intensity * peak;
-        }
-        return true;
     }
 
     if(IsMediaClip(clip))
     {
-        const float sx = max_x - min_x;
-        const float sy = max_y - min_y;
-        const float sz = max_z - min_z;
-        const float diag = std::max(1e-5f, std::sqrt(sx * sx + sy * sy + sz * sz));
-        const float eps = diag * 0.02f;
-        const float tx = (sx > eps) ? std::clamp((x - min_x) / sx, 0.0f, 1.0f) : 0.5f;
-        const float ty = (sy > eps) ? std::clamp((y - min_y) / sy, 0.0f, 1.0f) : 0.5f;
-        const float tz = (sz > eps) ? std::clamp((z - min_z) / sz, 0.0f, 1.0f) : 0.5f;
-        const float spans[3] = {sx, sy, sz};
-        const float coords[3] = {tx, ty, tz};
-        int order[3] = {0, 1, 2};
-        // Sort axes by span descending (stable enough for three elements).
-        if(spans[order[1]] > spans[order[0]]) { std::swap(order[0], order[1]); }
-        if(spans[order[2]] > spans[order[1]]) { std::swap(order[1], order[2]); }
-        if(spans[order[1]] > spans[order[0]]) { std::swap(order[0], order[1]); }
-        int u_axis = order[0];
-        int v_axis = order[1];
-        // Prefer world X as U when it is one of the two largest (left→right reading).
-        if(order[1] == 0)
-        {
-            u_axis = 0;
-            v_axis = order[0];
-        }
-        const bool collapse_v = (spans[v_axis] <= eps);
-        const float u = coords[u_axis];
-        const float v = collapse_v ? 0.5f : coords[v_axis];
-        // Device/room aspect for marquee window sizing (readable letter proportions).
-        const float span_u = std::max(eps, spans[u_axis]);
-        const float span_v = collapse_v ? span_u : std::max(eps, spans[v_axis]);
-        const float uv_aspect = span_u / span_v;
-        return EvaluateMediaAtUv(clip, local_ms, u, v, out_color, out_intensity, collapse_v, uv_aspect);
+        const MediaPoint at = MediaPlane(min_x, max_x, min_y, max_y, min_z, max_z).At(x, y, z);
+        return EvaluateMediaAtUv(clip, local_ms, at.u, at.v, out_color, out_intensity, at.column, at.aspect);
     }
 
     WorldCtx ctx;

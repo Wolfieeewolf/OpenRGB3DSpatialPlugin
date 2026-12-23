@@ -34,7 +34,6 @@
 #include <QDir>
 
 #include <atomic>
-#include <algorithm>
 #include <filesystem>
 #include <thread>
 

@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Room grid, effect field: the colour of every grid point, one texel per point. Each effect layer is
-   a pass of its own that blends over the pass before it. This file goes in front of the shader for
-   the layer's kind (grid_volume.frag, grid_frame.frag, ...), which supplies layerColor(). One big
-   shader for everything took Direct3D minutes to compile.
-   The block matches EffectGridBlock in LEDViewport3D_RoomGrid.cpp; what each value means is said in
+/* The colour of an effect layer anywhere in the room, one texel per point. This file goes in front of
+   the shader for the layer's kind (volume.frag, minecraft.frag, ...), which supplies layerColor(). One
+   big shader for everything took Direct3D minutes to compile.
+   Drawn for the room grid: each layer is a pass of its own that blends over the pass before it.
+   With LIGHTS defined, drawn for the lights themselves (EffectLayer.cpp): one layer, not blended.
+   The block matches Values in EffectLayer.h; what each value means is said in
    GpuRoomGridOverlay.h. No vec3 or mat3 in it: Direct3D cannot lay those out the same way. */
+#include "effects/points.glsl"
 struct Layer
 {
     int first;           /* nothing below this layer yet */
     int projection;      /* ShaderField::ProjectionMode */
     int blend;
     int finish;
-    int sample_room;
+    int place;           /* 0 the effect's box, 1 the room inside that box, 2 the whole room */
     int volume_tools;
     int volume_shape;
     int atlas_n;
@@ -60,14 +62,17 @@ struct Screen
     vec4 inv_scale;
     vec4 gain;
     vec4 crop;           /* u lo, u hi, v lo, v hi */
-    vec4 zones[4];       /* u min, u max, v min, v max */
+    vec4 zones[64];      /* u min, u max, v min, v max */
     vec4 rot[3];         /* columns; use as delta * mat3 (world to plane) */
 };
 UNIFORMS(0) Grid
 {
+#ifdef LIGHTS
+    ivec4 u_run;
+#endif
     Layer u_layer;
     Screen u_screen[4];
-    vec4 u_mc[19];       /* MinecraftGame::FillOverlayLayer */
+    vec4 u_own[40];      /* what only this kind knows: set where the effect fills its layer */
     int u_screen_count;
     int u_wave_count;
     float u_wave_cycles;
@@ -76,14 +81,26 @@ UNIFORMS(0) Grid
     float u_grid_brightness; /* 1 for all but the last layer */
 };
 TEXTURE(1) sampler2D u_points;
-TEXTURE(2) sampler2D u_below;  /* the layers so far */
+#ifdef LIGHTS
+TEXTURE(2) sampler2D u_lights;  /* four numbers about each light: SpatialEffect3D::DescribeLights */
+#else
+TEXTURE(2) sampler2D u_below;   /* the layers so far */
+#endif
 TEXTURE(3) sampler2D u_atlas;
-/* Colors and patterns (SpatialEffect3D::ResolvePatternColor), N x 2: row 0 = strip value,
+/* Colors and patterns (SpatialEffect3D::FillOverlayPattern), N x 2: row 0 = strip value,
    row 1 = palette. */
 TEXTURE(4) sampler2D u_pattern;
-layout(location = 0) out vec4 frag_color;
 
-/* The layer's colour at a grid point; p01 = the point's place in the layer's volume, 0..1. */
+#ifdef LIGHTS
+vec4 g_light;
+/* The light being drawn; a grid point is no light, and takes the second. */
+#define LIGHT_OR(other) g_light
+#else
+#define LIGHT_OR(other) (other)
+#endif
+float g_alpha = 1.0;           /* lights only: what goes with the colour */
+
+/* The layer's colour at a point; p01 = the point's place in the layer's volume, 0..1. */
 vec3 layerColor(vec3 world, vec3 p01);
 
 float axis01(float v, float lo, float hi)
@@ -93,15 +110,7 @@ float axis01(float v, float lo, float hi)
     return clamp((v - lo) / d, 0.0, 1.0);
 }
 
-#define FINISH_MODE u_layer.finish
-#define FINISH_RAINBOW u_layer.rainbow
-#define FINISH_RICH u_layer.material_rich
-#define FINISH_HUE_SCROLL u_layer.hue_scroll
-#define FINISH_HUE_SHIFT u_layer.hue_shift
-#define FINISH_SAT_MUL u_layer.sat_mul
-#define FINISH_PALETTE u_layer.palette
-#define FINISH_PALETTE_COUNT u_layer.palette_count
-#include "finish.glsl"
+#include "layers/finish.glsl"
 
 vec3 worldToLayer(vec3 world)
 {
@@ -114,6 +123,7 @@ vec3 worldToLayer(vec3 world)
     return local;
 }
 
+/* SpatialEffect3D::EffectVolumeShape; more than 1 is outside. */
 float shapeNd(vec3 nrm, int shape)
 {
     if(shape == 1) return length(nrm);
@@ -123,30 +133,28 @@ float shapeNd(vec3 nrm, int shape)
         float t = clamp(0.5 * (1.0 - nrm.y), 0.0, 1.0);
         return max(length(nrm.xz) / max(t, 1e-4), abs(nrm.y));
     }
+    if(shape == 4) return max(max(nrm.x + nrm.y + nrm.z, nrm.x - nrm.y - nrm.z),
+                              max(nrm.y - nrm.x - nrm.z, nrm.z - nrm.x - nrm.y));
     return max(max(abs(nrm.x), abs(nrm.y)), abs(nrm.z));
 }
 
+/* False: outside the effect. */
 bool worldToP01(vec3 world, out vec3 p01)
 {
-    if(u_layer.sample_room != 0)
+    vec3 nrm = vec3(0.0);
+    if(u_layer.place != 2)
     {
-        p01 = vec3(
-            axis01(world.x, u_layer.room_min.x, u_layer.room_max.x),
-            axis01(world.y, u_layer.room_min.y, u_layer.room_max.y),
-            axis01(world.z, u_layer.room_min.z, u_layer.room_max.z));
-        return true;
+        nrm = worldToLayer(world) / max(u_layer.half_ext.xyz, vec3(1e-4));
     }
-    vec3 he = max(u_layer.half_ext.xyz, vec3(1e-4));
-    vec3 nrm = worldToLayer(world) / he;
-    if(shapeNd(nrm, u_layer.volume_shape) > 1.0)
-    {
-        return false;
-    }
-    p01 = clamp(0.5 + 0.5 * nrm, 0.0, 1.0);
-    return true;
+    p01 = (u_layer.place == 0)
+        ? clamp(0.5 + 0.5 * nrm, 0.0, 1.0)
+        : vec3(axis01(world.x, u_layer.room_min.x, u_layer.room_max.x),
+               axis01(world.y, u_layer.room_min.y, u_layer.room_max.y),
+               axis01(world.z, u_layer.room_min.z, u_layer.room_max.z));
+    return shapeNd(nrm, u_layer.volume_shape) <= 1.0;
 }
 
-/* Mirror of StripPatternSurface::StripCoord01 - keep in sync. */
+/* Where along the pattern's strip a point is: StripPatternSurface::UnfoldMode. */
 float stripCoord01(vec3 l, int mode, float dir_deg)
 {
     float s = 0.5;
@@ -215,6 +223,20 @@ vec3 blendRgb(vec3 base, vec3 over, int mode)
     return over;
 }
 
+#ifdef LIGHTS
+void main()
+{
+    int i = runPoint(u_run);
+    frag_color = vec4(0.0);
+    if(i >= u_run.y) return;
+    vec3 position = LIST(u_points, i).xyz;
+    g_light = LIST(u_lights, i);
+    vec3 p01;
+    if(!worldToP01(position, p01)) return;
+    vec3 color = layerColor(position, p01);
+    frag_color = vec4(clamp(color, 0.0, 1.0), g_alpha);
+}
+#else
 void main()
 {
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -224,3 +246,4 @@ void main()
     vec3 color = worldToP01(position, p01) ? layerColor(position, p01) : vec3(0.0);
     frag_color = vec4(blendRgb(below, color, u_layer.blend) * u_grid_brightness, 1.0);
 }
+#endif

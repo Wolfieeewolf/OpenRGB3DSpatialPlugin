@@ -58,12 +58,7 @@ enum ReferenceMode
     REF_MODE_LED_CENTROID   = 5
 };
 
-enum class SpatialMappingMode : int
-{
-    Off = 0,
-    SubtleTint = 1,
-    CompassPalette = 2,
-};
+
 
 enum SurfaceMask
 {

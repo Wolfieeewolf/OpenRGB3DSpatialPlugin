@@ -3,7 +3,6 @@
 #include "OpenRGB3DSpatialTab.h"
 #include "EffectListManager3D.h"
 #include "ZoneGrid3D.h"
-#include "Minecraft/MinecraftGame.h"
 #include "ScreenMirror.h"
 #include "ScreenCaptureManager.h"
 #include "ReactiveInputManager.h"
@@ -24,10 +23,8 @@
 #include "Game/RoomSampleConfigPublisher.h"
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "GpuRoomGridOverlay.h"
-#include <cmath>
 #include <algorithm>
 #include <cstdint>
-#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -85,6 +82,8 @@ struct StackLayerOnDevice
     BlendMode blend_mode = BlendMode::REPLACE;
     const GridContext3D* grid = nullptr;
     bool world_space = false;
+    bool on_canvas = false;
+    size_t first_light = 0; /* of the device, in the effect's LightSet */
 };
 
 bool EnsureStackEffectInstanceForOverlay(EffectInstance3D& inst)
@@ -114,7 +113,7 @@ bool EnsureStackEffectInstanceForOverlay(EffectInstance3D& inst)
     While effects run (`still` false) a picture is only made once the view has drawn the last
     one, so a slow or hidden 3D view costs the LEDs nothing. */
 void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
-                               const GridBounds& room_bounds,
+                               const GridContext3D& room,
                                float effect_time,
                                const std::vector<RenderEffectSlot>& overlay_slots,
                                const std::vector<EffectSlotGridOverride>& overlay_overrides,
@@ -143,10 +142,7 @@ void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
         return;
     }
 
-    SpatialLightingSceneProvider::instance()->SetShadingControllerIndex(-1);
-    viewport->SetRoomGridOverlayBounds(room_bounds.min_x, room_bounds.max_x,
-                                       room_bounds.min_y, room_bounds.max_y,
-                                       room_bounds.min_z, room_bounds.max_z);
+    viewport->SetRoomGridOverlayBounds(room.min_x, room.max_x, room.min_y, room.max_y, room.min_z, room.max_z);
     /* Real light reads the LEDs' own colours in the viewport: no effect layers to bake. */
     if(viewport->GetRoomGridOverlayMode() == LEDViewport3D::OverlayRealLight)
     {
@@ -454,31 +450,17 @@ static bool ShouldApplyStackLayerToController(const SpatialEffect3D* effect,
                                        size_t effect_index,
                                        size_t relay_stack_index,
                                        bool has_relay_stack,
-                                       int ctrl_idx,
-                                       const std::unordered_set<int>* relay_emitter_indices = nullptr)
+                                       int ctrl_idx)
 {
     if(!effect)
     {
         return false;
     }
-    const auto is_relay_emitter = [&](int index) -> bool {
-        if(relay_emitter_indices)
-        {
-            return relay_emitter_indices->find(index) != relay_emitter_indices->end();
-        }
-        return SpatialLightingSceneProvider::instance()->isEmitterController(index);
-    };
-    if(has_relay_stack)
+    /* Below the relay, and what is not part of one, shows on the relays' emitters only. */
+    if(has_relay_stack && !SpatialLightingSceneProvider::instance()->isEmitterController(ctrl_idx)
+       && (effect->GetRoomOutputRole() == SpatialRoom::SpatialRoomOutputRole::Direct || effect_index < relay_stack_index))
     {
-        if(effect->GetRoomOutputRole() == SpatialRoom::SpatialRoomOutputRole::Direct &&
-           !is_relay_emitter(ctrl_idx))
-        {
-            return false;
-        }
-        if(effect_index < relay_stack_index && !is_relay_emitter(ctrl_idx))
-        {
-            return false;
-        }
+        return false;
     }
     if(!effect->appliesRoomOutputToController(ctrl_idx))
     {
@@ -492,44 +474,6 @@ static bool ShouldApplyStackLayerToController(const SpatialEffect3D* effect,
         return false;
     }
     return true;
-}
-
-static SpatialLighting::OccluderBuildOptions MergeStackOccluderOptions(const std::vector<RenderEffectSlot>& effect_slots)
-{
-    SpatialLighting::OccluderBuildOptions merged{};
-    for(const RenderEffectSlot& effect_slot : effect_slots)
-    {
-        if(!effect_slot.effect)
-        {
-            continue;
-        }
-        const RoomSpatialLightingUi::RoomSpatialLightParams& params = effect_slot.effect->roomRelayParams();
-        if(effect_slot.effect->GetRoomOutputRole() != SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
-        {
-            continue;
-        }
-        if(!params.use_occlusion)
-        {
-            continue;
-        }
-        const SpatialLighting::OccluderBuildOptions layer_opts =
-            RoomSpatialLightingUi::BuildOccluderOptions(params);
-        merged.display_planes |= layer_opts.display_planes;
-        merged.scene_props |= layer_opts.scene_props;
-        merged.room_walls |= layer_opts.room_walls;
-        merged.controllers |= layer_opts.controllers;
-        merged.light_blockers |= layer_opts.light_blockers;
-    }
-    return merged;
-}
-
-
-static bool TryGetGlobalLedIndex(RGBControllerInterface* controller,
-                                 unsigned int zone_idx,
-                                 unsigned int led_idx,
-                                 unsigned int* global_idx)
-{
-    return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_idx);
 }
 
 void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
@@ -550,53 +494,11 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
         return;
     }
 
-    ManualRoomSettings room_settings = MakeManualRoomSettings(true,
-                                                              manual_room_width,
-                                                              manual_room_height,
-                                                              manual_room_depth);
-    GridBounds world_bounds = ComputeGridBounds(room_settings, grid_scale_mm, controller_transforms);
-    const GridBounds& room_bounds = world_bounds;
+    const GridContext3D room_grid = MakeRoomGridWithMappedLightsAnchor();
+    const GridContext3D world_grid = room_grid;
     /* Always publish room bounds so the sample-lattice guide draws with an empty stack. */
-    viewport->SetRoomGridOverlayBounds(room_bounds.min_x, room_bounds.max_x,
-                                       room_bounds.min_y, room_bounds.max_y,
-                                       room_bounds.min_z, room_bounds.max_z);
-
-    GridContext3D world_grid(world_bounds.min_x, world_bounds.max_x,
-                             world_bounds.min_y, world_bounds.max_y,
-                             world_bounds.min_z, world_bounds.max_z,
-                             grid_scale_mm);
-    GridContext3D room_grid(room_bounds.min_x, room_bounds.max_x,
-                            room_bounds.min_y, room_bounds.max_y,
-                            room_bounds.min_z, room_bounds.max_z,
-                            grid_scale_mm);
-    ApplyMappedLightsAnchorToGrid(room_grid);
-    ApplyMappedLightsAnchorToGrid(world_grid);
-
-    ReferenceMode stack_origin_mode = REF_MODE_ROOM_CENTER;
-    if(effectOriginCombo() && effectOriginCombo()->currentIndex() >= 0)
-    {
-        const int ref_idx = effectOriginCombo()->itemData(effectOriginCombo()->currentIndex()).toInt();
-        if(ref_idx == -2)
-        {
-            stack_origin_mode = REF_MODE_TARGET_ZONE_CENTER;
-        }
-        else if(ref_idx == -3)
-        {
-            stack_origin_mode = REF_MODE_WORLD_ORIGIN;
-        }
-        else if(ref_idx == -4)
-        {
-            stack_origin_mode = REF_MODE_LED_CENTROID;
-        }
-        else if(ref_idx == -1)
-        {
-            stack_origin_mode = REF_MODE_ROOM_CENTER;
-        }
-        else if(ref_idx >= 0)
-        {
-            stack_origin_mode = REF_MODE_CUSTOM_POINT;
-        }
-    }
+    viewport->SetRoomGridOverlayBounds(room_grid.min_x, room_grid.max_x, room_grid.min_y, room_grid.max_y,
+                                       room_grid.min_z, room_grid.max_z);
 
     std::vector<RenderEffectSlot> overlay_slots;
     overlay_slots.reserve(effect_stack.size() + 1);
@@ -637,21 +539,7 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
         return;
     }
 
-    std::unordered_set<RGBControllerInterface*> managed;
-    for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
-    {
-        if(!t || !t->virtual_controller)
-        {
-            continue;
-        }
-        for(const GridLEDMapping& m : t->virtual_controller->GetMappings())
-        {
-            if(m.controller)
-            {
-                managed.insert(m.controller);
-            }
-        }
-    }
+    const std::unordered_set<RGBControllerInterface*> managed = ControllersUnderVirtuals(controller_transforms);
 
     /* Own range, so a preview pass never shares a sequence number with an LED frame (the
        per-frame caches keyed on it would treat one as the other). */
@@ -660,7 +548,7 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
     std::vector<EffectSlotGridOverride> overrides;
     BuildEffectSlotGridOverrides(overrides,
                                  overlay_slots,
-                                 stack_origin_mode,
+                                 ChosenStackOrigin().mode,
                                  zone_manager.get(),
                                  controller_transforms,
                                  &managed,
@@ -688,7 +576,7 @@ void OpenRGB3DSpatialTab::RefreshRoomGridOverlayPreview()
         eff->PrepareStripColormapAssist(effect_time);
     }
 
-    RefreshGpuRoomGridOverlay(viewport, room_bounds, effect_time, overlay_slots, overrides, prepared, true);
+    RefreshGpuRoomGridOverlay(viewport, room_grid, effect_time, overlay_slots, overrides, prepared, true);
     viewport->update();
 
     /* A shader still compiling left its layer out: draw again soon. */
@@ -709,7 +597,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
 {
     /* What all layers need from the GPU goes there together and is read back once. */
     EffectGpu::FrameScope gpu_frame;
-    MinecraftGame::ClearRenderSampleIndexContext();
     SyncReactiveInputSession();
 
     if(controller_transforms.empty())
@@ -718,33 +605,14 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
     }
 
     SpatialLightingSceneProvider::instance()->SetControllers(&controller_transforms);
-    SpatialLightingSceneProvider::instance()->SetShadingControllerIndex(-1);
 
     static uint64_t s_effect_render_sequence = 0;
     const uint64_t effect_render_sequence = ++s_effect_render_sequence;
 
-    ManualRoomSettings room_settings = MakeManualRoomSettings(true,
-                                                              manual_room_width,
-                                                              manual_room_height,
-                                                              manual_room_depth);
-    // room_position equals world_position today (Documentation/PluginSpatialMeasurement.md sec 4), so one bounds/centroid pass.
-    GridBounds world_bounds = ComputeGridBounds(room_settings, grid_scale_mm, controller_transforms);
-    const GridBounds& room_bounds = world_bounds;
-
-    GridContext3D world_grid(world_bounds.min_x, world_bounds.max_x,
-                             world_bounds.min_y, world_bounds.max_y,
-                             world_bounds.min_z, world_bounds.max_z,
-                             grid_scale_mm);
-    GridContext3D room_grid(room_bounds.min_x, room_bounds.max_x,
-                            room_bounds.min_y, room_bounds.max_y,
-                            room_bounds.min_z, room_bounds.max_z,
-                            grid_scale_mm);
-    world_grid.render_sequence = effect_render_sequence;
+    // room_position equals world_position today (Documentation/PluginSpatialMeasurement.md sec 4): one grid for both.
+    GridContext3D room_grid = MakeRoomGridWithMappedLightsAnchor(); /* a baked hub, not a live chase */
     room_grid.render_sequence = effect_render_sequence;
-
-    /* Mapped lights uses a baked hub (RefreshMappedLightsAnchor), not a live chase. */
-    ApplyMappedLightsAnchorToGrid(room_grid);
-    ApplyMappedLightsAnchorToGrid(world_grid);
+    const GridContext3D world_grid = room_grid;
 
     // LED-first Room Ambilight: publish against the global room grid + all layout LED room positions.
     // (Effect-local zone grids must not be used for room bounds - that mapped LEDs to the wrong side.)
@@ -783,37 +651,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         }
     }
 
-    ReferenceMode stack_origin_mode = REF_MODE_USER_POSITION;
-    Vector3D stack_ref_origin = {room_grid.center_x, room_grid.center_y, room_grid.center_z};
-    if(effectOriginCombo())
-    {
-        int origin_index = effectOriginCombo()->currentIndex();
-        if(origin_index >= 0)
-        {
-            int ref_idx = effectOriginCombo()->itemData(origin_index).toInt();
-            if(ref_idx == -2)
-            {
-                stack_origin_mode = REF_MODE_TARGET_ZONE_CENTER;
-            }
-            else if(ref_idx == -3)
-            {
-                stack_origin_mode = REF_MODE_WORLD_ORIGIN;
-            }
-            else if(ref_idx == -1)
-            {
-                stack_origin_mode = REF_MODE_ROOM_CENTER;
-            }
-            else if(ref_idx == -4)
-            {
-                stack_origin_mode = REF_MODE_LED_CENTROID;
-            }
-            else if(ref_idx >= 0 && ref_idx < (int)reference_points.size() && reference_points[ref_idx])
-            {
-                stack_origin_mode = REF_MODE_CUSTOM_POINT;
-                stack_ref_origin = reference_points[ref_idx]->GetPosition();
-            }
-        }
-    }
+    const StackOrigin stack_origin = ChosenStackOrigin();
 
     std::vector<RenderEffectSlot> active_effects;
     active_effects.reserve(effect_stack.size());
@@ -843,105 +681,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         {
             active_effects.push_back(slot);
         }
-    }
-
-    if(active_effects.empty())
-    {
-        const RGBColor black = 0x00000000;
-        std::unordered_set<RGBControllerInterface*> controllers_to_update;
-        std::unordered_set<RGBControllerInterface*> controllers_managed_by_virtuals;
-        for(const std::unique_ptr<ControllerTransform>& t : controller_transforms)
-        {
-            if(!t || !t->virtual_controller)
-            {
-                continue;
-            }
-            for(const GridLEDMapping& m : t->virtual_controller->GetMappings())
-            {
-                if(m.controller)
-                {
-                    controllers_managed_by_virtuals.insert(m.controller);
-                }
-            }
-        }
-
-        for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
-        {
-            ControllerTransform* transform = transform_ptr.get();
-            if(!transform)
-            {
-                continue;
-            }
-            if(transform->hidden_by_virtual)
-            {
-                continue;
-            }
-            if(transform->controller && controllers_managed_by_virtuals.find(transform->controller) != controllers_managed_by_virtuals.end())
-            {
-                continue;
-            }
-
-            if(transform->virtual_controller && !transform->controller)
-            {
-                for(unsigned int led_pos_idx = 0; led_pos_idx < transform->led_positions.size(); ++led_pos_idx)
-                {
-                    LEDPosition3D& led_position = transform->led_positions[led_pos_idx];
-                    led_position.preview_color = black;
-                    RGBControllerInterface* mapping_controller = led_position.controller;
-                    if(!mapping_controller || mapping_controller->GetZoneCount() == 0 || mapping_controller->GetLEDCount() == 0)
-                    {
-                        continue;
-                    }
-                    if(led_position.zone_idx < mapping_controller->GetZoneCount())
-                    {
-                        unsigned int led_global_idx = 0;
-                        if(TryGetGlobalLedIndex(mapping_controller,
-                                                led_position.zone_idx,
-                                                led_position.led_idx,
-                                                &led_global_idx))
-                        {
-                            DeviceLedSender::Set(mapping_controller, led_global_idx, black);
-                            controllers_to_update.insert(mapping_controller);
-                        }
-                    }
-                }
-                continue;
-            }
-
-            RGBControllerInterface* controller = transform->controller;
-            if(!controller || controller->GetZoneCount() == 0 || controller->GetLEDCount() == 0)
-            {
-                continue;
-            }
-
-            for(unsigned int led_pos_idx = 0; led_pos_idx < transform->led_positions.size(); led_pos_idx++)
-            {
-                LEDPosition3D& led_position = transform->led_positions[led_pos_idx];
-                led_position.preview_color = black;
-                unsigned int led_global_idx = 0;
-                if(TryGetGlobalLedIndex(controller, led_position.zone_idx, led_position.led_idx, &led_global_idx))
-                {
-                    DeviceLedSender::Set(controller, led_global_idx, black);
-                }
-            }
-            controllers_to_update.insert(controller);
-        }
-
-        for(RGBControllerInterface* ctrl : controllers_to_update)
-        {
-            if(ctrl)
-            {
-                DeviceLedSender::Flush(ctrl);
-            }
-        }
-        DeviceLedSender::FlushRemaining();
-
-        if(viewport)
-        {
-            viewport->UpdateColors();
-            RefreshRoomGridOverlayPreview();
-        }
-        return;
     }
 
     struct RenderTickSnapshotGuard
@@ -975,57 +714,34 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
             continue;
         }
         /* Explicit stack-anchor exceptions: Screen Mirror Reach uses display plane
-           centres; Reactive uses device/key space. Everything else that samples
-           via SampleVolumeLocalUv01 / FillOverlayVolumeFrame (Volume incl. Grid Kit,
-           Shader Field, Audio, Media, Movie Sync, Minecraft, and sample: room
-           occupancy) gets the hub every LED frame. */
+           centres; Reactive uses device/key space. Everything else gets the hub
+           every LED frame. */
         const SpatialEffectType effect_type = effect->GetEffectInfo().effect_type;
         if(effect_type == SPATIAL_EFFECT_SCREEN_MIRROR
            || effect_type == SPATIAL_EFFECT_REACTIVE)
         {
             continue;
         }
-        effect->SetGlobalReferencePoint(stack_ref_origin);
-        effect->SetCustomReferencePoint(stack_ref_origin);
-        effect->SetReferenceMode(stack_origin_mode);
-    }
-
-    std::unordered_set<RGBControllerInterface*> controllers_managed_by_virtuals;
-    for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
-    {
-        ControllerTransform* transform = transform_ptr.get();
-        if(!transform || transform->virtual_controller == nullptr)
+        effect->SetReferenceMode(stack_origin.mode);
+        if(stack_origin.mode == REF_MODE_CUSTOM_POINT)
         {
-            continue;
-        }
-
-        const std::vector<GridLEDMapping>& mappings = transform->virtual_controller->GetMappings();
-        for(const GridLEDMapping& mapping : mappings)
-        {
-            if(mapping.controller)
-            {
-                controllers_managed_by_virtuals.insert(mapping.controller);
-            }
+            effect->SetCustomReferencePoint(stack_origin.point);
         }
     }
 
-    std::vector<EffectSlotGridOverride> slot_grid_overrides(active_effects.size());
-    for(size_t effect_idx = 0; effect_idx < active_effects.size(); effect_idx++)
-    {
-        const RenderEffectSlot& slot = active_effects[effect_idx];
-        PopulateEffectSlotGrids(slot_grid_overrides[effect_idx],
-                                slot.effect,
-                                slot.zone_index,
-                                stack_origin_mode,
-                                zone_manager.get(),
-                                controller_transforms,
-                                &controllers_managed_by_virtuals,
-                                room_grid,
-                                world_grid,
-                                effect_render_sequence,
-                                mapped_lights_anchor_valid_,
-                                mapped_lights_anchor_);
-    }
+    const std::unordered_set<RGBControllerInterface*> under_virtuals = ControllersUnderVirtuals(controller_transforms);
+    std::vector<EffectSlotGridOverride> slot_grid_overrides;
+    BuildEffectSlotGridOverrides(slot_grid_overrides,
+                                 active_effects,
+                                 stack_origin.mode,
+                                 zone_manager.get(),
+                                 controller_transforms,
+                                 &under_virtuals,
+                                 room_grid,
+                                 world_grid,
+                                 effect_render_sequence,
+                                 mapped_lights_anchor_valid_,
+                                 mapped_lights_anchor_);
 
     /* Emitter + relay: every relay layer's emitters show the stack's pattern on one emitter
        canvas; the first relay layer sets where the stack starts reaching non-emitters.
@@ -1079,14 +795,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                                                                 emitter_canvas);
         }
         SpatialLightingSceneProvider::instance()->SetRelayEmitterControllers(relay_emitter_controllers);
-    }
-
-    const SpatialLighting::OccluderBuildOptions frame_occluder_options = MergeStackOccluderOptions(active_effects);
-    if(frame_occluder_options.display_planes || frame_occluder_options.scene_props ||
-       frame_occluder_options.room_walls || frame_occluder_options.controllers ||
-       frame_occluder_options.light_blockers)
-    {
-        SpatialLightingSceneProvider::instance()->EnsureFrameOccluders(room_grid, frame_occluder_options);
     }
 
     if(ReactiveInputManager* reactive_mgr = ReactiveInputManager::instance())
@@ -1150,39 +858,36 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         effect->PrepareStripColormapAssist(effect_time);
     }
 
-    RefreshGpuRoomGridOverlay(viewport,
-                              room_bounds,
-                              effect_time,
-                              active_effects,
-                              slot_grid_overrides,
-                              prepared_grids,
-                              false);
+    if(active_effects.empty())
+    {
+        RefreshRoomGridOverlayPreview(); /* the bare grid */
+    }
+    else
+    {
+        RefreshGpuRoomGridOverlay(viewport, room_grid, effect_time, active_effects, slot_grid_overrides, prepared_grids, false);
+    }
 
-    /* Which layers each device shows, worked out once per device instead of for every LED. */
-    std::vector<std::vector<StackLayerOnDevice>> device_layers(controller_transforms.size());
-    std::vector<std::vector<float>> true_xyz(active_effects.size());
-    /* Emitter + relay emitters sample on their emitter canvas, not the slot grid: bake
-       those points on that grid too, or every emitter LED misses the bake and pays a
-       blocking GPU round trip of its own each frame. */
-    std::vector<std::vector<float>> emitter_xyz(active_effects.size());
+    /* The devices that show the stack. Without a layer they go dark. */
+    std::vector<size_t> shown;
     for(size_t ctrl_idx = 0; ctrl_idx < controller_transforms.size(); ++ctrl_idx)
     {
         ControllerTransform* transform = controller_transforms[ctrl_idx].get();
-        if(!transform || transform->hidden_by_virtual)
+        if(transform && !transform->hidden_by_virtual && !under_virtuals.count(transform->controller)
+           && !relay_receiver_controllers.count((int)ctrl_idx)) /* lit by ApplyRoomRelayReceivers, later */
         {
-            continue;
+            ControllerLayout3D::EnsureWorldPositions(transform);
+            shown.push_back(ctrl_idx);
         }
-        if(transform->controller &&
-           controllers_managed_by_virtuals.find(transform->controller) != controllers_managed_by_virtuals.end())
-        {
-            continue;
-        }
-        if(relay_receiver_controllers.count((int)ctrl_idx))
-        {
-            continue; /* lit by ApplyRoomRelayReceivers once the emitters are final */
-        }
-        ControllerLayout3D::EnsureWorldPositions(transform);
+    }
 
+    /* Which layers each device shows, worked out once per device instead of for every LED. */
+    std::vector<std::vector<StackLayerOnDevice>> device_layers(controller_transforms.size());
+    std::vector<SpatialEffect3D::LightSet> room_lights(active_effects.size());
+    /* A relay's emitters sample on their own canvas, not on the slot's grid. */
+    std::vector<SpatialEffect3D::LightSet> canvas_lights(active_effects.size());
+    for(size_t ctrl_idx : shown)
+    {
+        ControllerTransform* transform = controller_transforms[ctrl_idx].get();
         const bool on_canvas = relay_emitter_controllers.count((int)ctrl_idx)
                             && emitter_canvas.valid && emitter_canvas.grid;
         std::vector<StackLayerOnDevice>& layers = device_layers[ctrl_idx];
@@ -1211,69 +916,57 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
             layer.blend_mode = slot.blend_mode;
             layer.grid = on_canvas ? emitter_canvas.grid.get() : prepared_grids[effect_idx];
             layer.world_space = !on_canvas && slot.effect->RequiresWorldSpaceCoordinates();
+            layer.on_canvas = on_canvas;
             layers.push_back(layer);
         }
 
-        for(const StackLayerOnDevice& layer : layers)
+        for(StackLayerOnDevice& layer : layers)
         {
-            if(!layer.effect->PrefersTrueGpuVolumeSamples())
+            SpatialEffect3D::LightSet& set = (on_canvas ? canvas_lights : room_lights)[layer.effect_idx];
+            layer.first_light = set.lights.size();
+            const int light_count = (int)transform->led_positions.size();
+            for(int light = 0; light < light_count; ++light)
             {
-                continue;
-            }
-            /* A relay layer samples its emitters unquantized (see EvaluateColorGrid). */
-            const bool relay_role =
-                layer.effect->GetRoomOutputRole() == SpatialRoom::SpatialRoomOutputRole::EmitterRelay;
-            std::vector<float>& xyz = on_canvas ? emitter_xyz[layer.effect_idx] : true_xyz[layer.effect_idx];
-            for(const LEDPosition3D& led : transform->led_positions)
-            {
+                const LEDPosition3D& led = transform->led_positions[(size_t)light];
                 Vector3D p = layer.world_space ? led.world_position : led.room_position;
-                if(!relay_role)
-                {
-                    layer.effect->PrepareTrueGpuSamplePoint(p.x, p.y, p.z, *layer.grid);
-                }
-                xyz.push_back(p.x);
-                xyz.push_back(p.y);
-                xyz.push_back(p.z);
+                layer.effect->SnapToSampling(p.x, p.y, p.z, *layer.grid);
+                set.points.insert(set.points.end(), {p.x, p.y, p.z});
+                set.lights.push_back({transform, light, light_count});
             }
         }
     }
 
+    /* All layers ask before the first one takes: they share one trip to the GPU. */
+    std::vector<std::vector<RGBColor>> room_colors(active_effects.size());
+    std::vector<std::vector<RGBColor>> canvas_colors(active_effects.size());
     for(size_t effect_idx = 0; effect_idx < active_effects.size(); ++effect_idx)
     {
-        const std::vector<float>& room_points = true_xyz[effect_idx];
-        const std::vector<float>& canvas_points = emitter_xyz[effect_idx];
-        if(room_points.empty() && canvas_points.empty())
-        {
-            continue;
-        }
         SpatialEffect3D* effect = active_effects[effect_idx].effect;
-        effect->BakeTrueGpuVolumeSamples(room_points.data(), (int)(room_points.size() / 3u), effect_time,
-                                         *prepared_grids[effect_idx]);
-        if(!canvas_points.empty())
+        if(!room_lights[effect_idx].lights.empty())
         {
-            effect->BakeTrueGpuVolumeSamples(canvas_points.data(), (int)(canvas_points.size() / 3u), effect_time,
-                                             *emitter_canvas.grid, true);
+            effect->AskLights(room_lights[effect_idx], effect_time, *prepared_grids[effect_idx], false);
+        }
+        if(!canvas_lights[effect_idx].lights.empty())
+        {
+            effect->AskLights(canvas_lights[effect_idx], effect_time, *emitter_canvas.grid, true);
+        }
+    }
+    for(size_t effect_idx = 0; effect_idx < active_effects.size(); ++effect_idx)
+    {
+        SpatialEffect3D* effect = active_effects[effect_idx].effect;
+        if(!room_lights[effect_idx].lights.empty())
+        {
+            room_colors[effect_idx] = effect->TakeLights(room_lights[effect_idx], false);
+        }
+        if(!canvas_lights[effect_idx].lights.empty())
+        {
+            canvas_colors[effect_idx] = effect->TakeLights(canvas_lights[effect_idx], true);
         }
     }
 
-    for(size_t ctrl_idx = 0; ctrl_idx < controller_transforms.size(); ctrl_idx++)
+    for(size_t ctrl_idx : shown)
     {
         ControllerTransform* transform = controller_transforms[ctrl_idx].get();
-        if(!transform || transform->hidden_by_virtual)
-        {
-            continue;
-        }
-        if(transform->controller &&
-           controllers_managed_by_virtuals.find(transform->controller) != controllers_managed_by_virtuals.end())
-        {
-            continue;
-        }
-        if(relay_receiver_controllers.count((int)ctrl_idx))
-        {
-            continue;
-        }
-
-        SpatialLightingSceneProvider::instance()->SetShadingControllerIndex((int)ctrl_idx);
         for(size_t led_pos_idx = 0; led_pos_idx < transform->led_positions.size(); ++led_pos_idx)
         {
             LEDPosition3D& led = transform->led_positions[led_pos_idx];
@@ -1284,7 +977,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                 continue;
             }
 
-            MinecraftGame::SetRenderSampleIndexContext((int)led_pos_idx, (int)transform->led_positions.size());
             RGBColor final_color = ToRGBColor(0, 0, 0);
             for(const StackLayerOnDevice& layer : device_layers[ctrl_idx])
             {
@@ -1292,14 +984,14 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
                 RGBColor color = ToRGBColor(0, 0, 0);
                 if(layer.effect->IsPointOnActiveSurface(p.x, p.y, p.z, *layer.grid))
                 {
-                    color = layer.effect->EvaluateColorGrid(p.x, p.y, p.z, effect_time, *layer.grid);
+                    color = (layer.on_canvas ? canvas_colors : room_colors)[layer.effect_idx][layer.first_light + led_pos_idx];
                 }
                 final_color = BlendColors(final_color, layer.effect->PostProcessColorGrid(color), layer.blend_mode);
             }
             led.preview_color = final_color;
 
             unsigned int led_global_idx = 0;
-            if(TryGetGlobalLedIndex(controller, led.zone_idx, led.led_idx, &led_global_idx))
+            if(DeviceLedSender::GlobalLedIndex(controller, led.zone_idx, led.led_idx, &led_global_idx))
             {
                 DeviceLedSender::Set(controller, led_global_idx, final_color);
             }
@@ -1313,7 +1005,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
        from sorting devices by average LED position each frame; with one sender per device it
        no longer matters.) */
     DeviceLedSender::FlushRemaining();
-    MinecraftGame::ClearRenderSampleIndexContext();
 
     if(viewport)
     {

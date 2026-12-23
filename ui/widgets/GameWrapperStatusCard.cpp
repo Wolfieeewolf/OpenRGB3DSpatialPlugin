@@ -7,7 +7,6 @@
 #include "PluginTheme.h"
 
 #include <QHostAddress>
-#include <QLabel>
 #include <QTcpSocket>
 #include <QVBoxLayout>
 

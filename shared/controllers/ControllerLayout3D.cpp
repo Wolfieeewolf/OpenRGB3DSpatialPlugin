@@ -14,10 +14,6 @@
 /* Window thread only (effect loop, editors); see ControllerLayout3D::LayoutRevision. */
 static unsigned int g_layout_revision = 1;
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 static constexpr unsigned int MATRIX_MAP_NA = kMatrixMapUnused;
 static constexpr unsigned int DEVICE_VIEW_MAX_COLS = 20;
 static constexpr float ZONE_STACK_PAD = 1.0f;
@@ -955,5 +951,5 @@ void ControllerLayout3D::MarkWorldPositionsDirty(ControllerTransform* ctrl_trans
     }
 
     ctrl_transform->world_positions_dirty = true;
-    SpatialLightingSceneProvider::instance()->InvalidateFrameOccluders();
+    SpatialLightingSceneProvider::instance()->SceneChanged();
 }

@@ -8,7 +8,6 @@
 
 constexpr float kWaveTimeToEdgeEnableSec = 0.05f;
 constexpr float kWaveIntensityEnablePct = 5.0f;
-constexpr float kWaveHistoryDistanceMm = 5000.0f;
 
 inline float RoomSpanLengthMm(float span_mm_x, float span_mm_y, float span_mm_z)
 {
@@ -68,16 +67,6 @@ inline float ResolveWaveSpeedMmPerMs(float time_to_edge_sec, float intensity_pct
         return WaveIntensityToSpeedMmPerMs(intensity_pct);
     }
     return 0.0f;
-}
-
-inline float WaveHistorySpanMs(float speed_mm_per_ms, float max_distance_mm, float decay_ms)
-{
-    if(speed_mm_per_ms < 0.1f)
-    {
-        return 0.0f;
-    }
-    float max_delay = std::max(max_distance_mm, 1.0f) / std::max(speed_mm_per_ms, 0.1f);
-    return max_delay + std::max(decay_ms, 0.0f);
 }
 
 #endif

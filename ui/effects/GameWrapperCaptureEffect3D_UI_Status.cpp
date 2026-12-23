@@ -10,14 +10,10 @@
 #include "PluginCard.h"
 #include "PluginTheme.h"
 
-#include <QCheckBox>
-#include <QLabel>
-#include <QSignalBlocker>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
-#include <vector>
 
 using GameWrapperCaptureUi::AnalyzeChannel;
 using GameWrapperCaptureUi::ChannelLook;

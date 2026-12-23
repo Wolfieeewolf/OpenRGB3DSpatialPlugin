@@ -8,7 +8,6 @@
 #include <QDateTime>
 
 #include <cmath>
-#include <cfloat>
 #include <algorithm>
 
 #ifndef M_PI
@@ -22,7 +21,6 @@
 #include "Geometry3DUtils.h"
 #include "VirtualReferencePoint3D.h"
 #include "ScreenCaptureManager.h"
-#include "PluginLog.h"
 #include "viewport/ViewportMath.h"
 #include "viewport/ViewportLabels.h"
 #include "gpu/GpuSupport.h"

@@ -13,10 +13,8 @@
 #include <QDoubleSpinBox>
 #include <QFontMetrics>
 #include <QFrame>
-#include <QLabel>
 #include <QMouseEvent>
 #include <QResizeEvent>
-#include <QScrollArea>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>

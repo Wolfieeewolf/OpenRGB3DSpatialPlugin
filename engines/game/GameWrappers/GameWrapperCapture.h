@@ -6,6 +6,7 @@
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "RGBController.h"
+#include "SpatialEffect3D.h"
 
 #include <algorithm>
 #include <array>
@@ -14,8 +15,7 @@
 #include <string>
 #include <vector>
 
-struct GridContext3D;
-
+struct GpuRoomGridOverlayLayer;
 struct ControllerTransform;
 
 namespace GameWrapperCapture
@@ -218,8 +218,6 @@ struct Settings
 /** Controller pin key (name@location[#zone:led]). Empty for nullptr. */
 std::string AmbxPinKey(const ControllerTransform* ctrl);
 
-bool SpatialTargetApplies(TargetDevice target, float x01, float y01);
-
 /**
  * Lights for every channel the user has not set: keyboards show the keyboard channel, mice the
  * mouse channel and so on; games with one colour for everything get all of these devices. A
@@ -295,16 +293,14 @@ void ApplyPresetKeyboardWholeRoom(Settings& s);
 /** Every channel → whole room. */
 void ApplyPresetAllWholeRoom(Settings& s);
 
-RGBColor RenderColor(const GameLightingBridge::LightingSnapshot& snap,
-                     float grid_x,
-                     float grid_y,
-                     float grid_z,
-                     float origin_x,
-                     float origin_y,
-                     float origin_z,
-                     const GridContext3D& grid,
-                     const Settings& settings,
-                     float time_sec = 0.f);
+/** What the game sends, for resources/shaders/layers/game_wrapper.frag: `layer` has the effect's box already. */
+void FillLayer(GpuRoomGridOverlayLayer& layer, const GameLightingBridge::LightingSnapshot& snap,
+               const Settings& settings, const GridContext3D& grid, float time_sec);
+
+/** Four numbers about each light for the same shader. amBX and LightFX: z = the zone it is pinned to (or -1),
+ *  w = its brightness. Others: x, y = where it is on its device, z = a bit for each source chosen for it. */
+std::vector<float> DescribeLights(const SpatialEffect3D::LightSet& set,
+                                  const GameLightingBridge::LightingSnapshot& snap, const Settings& settings);
 
 } // namespace GameWrapperCapture
 

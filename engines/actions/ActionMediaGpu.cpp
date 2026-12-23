@@ -58,14 +58,10 @@ static Picture MakePicture(const QImage& frame)
     return made;
 }
 
-bool SampleAtUvs(const QImage& frame,
-                 const float* uv01,
-                 const unsigned char* collapse_flags,
-                 int count,
-                 float* out_rgb,
-                 unsigned char* out_lit)
+bool Ask(const QImage& frame, const std::vector<MediaPoint>& points, EffectGpu::Output& output)
 {
-    if(frame.isNull() || !uv01 || !out_rgb || !out_lit || count <= 0)
+    const int count = (int)points.size();
+    if(frame.isNull() || count <= 0)
     {
         return false;
     }
@@ -85,9 +81,9 @@ bool SampleAtUvs(const QImage& frame,
     float* const at = reinterpret_cast<float*>(list->pixels.data());
     for(int i = 0; i < count; ++i)
     {
-        at[i * 4 + 0] = uv01[i * 2 + 0];
-        at[i * 4 + 1] = uv01[i * 2 + 1];
-        at[i * 4 + 2] = collapse_flags && collapse_flags[i] ? 1.0f : 0.0f;
+        at[i * 4 + 0] = points[(size_t)i].u;
+        at[i * 4 + 1] = points[(size_t)i].v;
+        at[i * 4 + 2] = points[(size_t)i].column ? 1.0f : 0.0f;
     }
     const int size[4] = {picture.whole->width, picture.whole->height, 0, 0};
     EffectGpu::Job job;
@@ -96,23 +92,7 @@ bool SampleAtUvs(const QImage& frame,
     job.inputs = {list, picture.whole, picture.columns};
     job.count  = count;
 
-    /* One output serves every clip and device: always this very answer. */
-    static EffectGpu::Output output;
-    const QByteArray rgba = output.Draw(job, 0, true);
-    if(rgba.size() != (qsizetype)count * 4)
-    {
-        return false;
-    }
-    const uchar* const px = reinterpret_cast<const uchar*>(rgba.constData());
-    for(int i = 0; i < count; ++i)
-    {
-        out_lit[i] = px[i * 4 + 3] > 0 ? 1 : 0;
-        for(int c = 0; c < 3; ++c)
-        {
-            out_rgb[i * 3 + c] = px[i * 4 + c] / 255.0f;
-        }
-    }
-    return true;
+    return output.Ask(job, 0);
 }
 
 } // namespace media_gpu

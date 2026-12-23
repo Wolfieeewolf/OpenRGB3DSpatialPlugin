@@ -58,9 +58,9 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
 
     walls_row_ = new EffectCheckRow();
     walls_row_->configure(
-        tr("Include room walls as blockers"),
+        tr("Walls count too"),
         false,
-        tr("Treat room bounds as solid walls that stop emitter light."));
+        tr("Room ambient occlusion also darkens lights close to the walls, floor and ceiling."));
     walls_row_->setVisible(false);
     layout->addWidget(walls_row_);
 
@@ -180,10 +180,7 @@ void EffectRoomOutputPanel::clearLayout(QVBoxLayout* layout)
     }
     while(QLayoutItem* item = layout->takeAt(0))
     {
-        if(QWidget* w = item->widget())
-        {
-            delete w;
-        }
+        delete item->widget();
         delete item;
     }
 }

@@ -6,7 +6,6 @@
 
 #include <QString>
 
-#include <algorithm>
 #include <string>
 #include <unordered_map>
 
@@ -47,18 +46,8 @@ public:
             return false;
         }
         std::lock_guard<std::mutex> lock(mutex_);
-        const float speed = std::max(0.01f, clip.speed);
-        const float params[6] = {
-            // Span progress: one-shots must not mid-clip wrap when speed > 1.
-            ClipSpanProgress(clip, local_ms),
-            std::clamp(clip.intensity, 0.0f, 1.0f),
-            std::clamp(clip.pulse_length, 0.02f, 1.0f),
-            speed,
-            std::clamp(clip.min_intensity, 0.0f, 1.0f),
-            std::clamp(clip.max_intensity, 0.0f, 1.0f)
-        };
-        // Continuous elapsed so forever/while_active LocalMs wraps do not jump u_time.
-        const float time_sec = (float)GpuAnimMsOr(local_ms) * 0.001f * speed;
+        float params[6];
+        const float time_sec = ClipParams(clip, local_ms, 0.01f, params);
         return Prepare(shader_id, Body(shader_id), time_sec, params, 6);
     }
 

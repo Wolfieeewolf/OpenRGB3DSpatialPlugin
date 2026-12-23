@@ -8,7 +8,6 @@
 #include <QComboBox>
 #include <QSignalBlocker>
 #include <QString>
-#include <QVariant>
 
 void FillDisplayPlaneCaptureCombo(QComboBox* combo,
                                   const std::string& prefer_source_id,

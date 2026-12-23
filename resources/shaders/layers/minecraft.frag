@@ -1,9 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Room grid layer: Minecraft, as in MinecraftGame::RenderColor and RoomSampleMapping (see
-   grid_layer.glsl). */
+/* Effect layer: Minecraft (see layer.glsl). What u_own holds is listed at MinecraftGame::FillLayer. */
+#define u_mc u_own
+#ifdef LIGHTS
+/* Lights: u_atlas says which entry of the game's colour list a texel has; most have none. */
+TEXTURE(5) sampler2D u_colors;
+vec4 mcTexel(ivec2 at)
+{
+    vec4 entry = texelFetch(u_atlas, at, 0);
+    if(entry.a < 0.5) return vec4(0.0);
+    ivec3 bytes = ivec3(entry.rgb * 255.0 + 0.5);
+    return LIST(u_colors, bytes.x + bytes.y * 256 + bytes.z * 65536);
+}
+#else
+vec4 mcTexel(ivec2 at) { return texelFetch(u_atlas, at, 0); }
+#endif
+
+/* How lit a bar is here; -1: this place has no bar. */
 float mcStripBr(vec3 world, float fill_end, float total_slots)
 {
     int flags = int(u_mc[0].x + 0.5);
+    /* Along the device's own lights: light x of y. */
+    vec4 light = LIGHT_OR(vec4(0.0));
+    if(total_slots >= 0.01 && (flags & 8) != 0 && light.y > 0.0)
+    {
+        float at = (flags & 2) != 0 ? light.y - 1.0 - light.x : light.x;
+        float width = total_slots / light.y;
+        return clamp((fill_end - at * width) / width, 0.0, 1.0);
+    }
     if(total_slots < 0.01 || (flags & 1) == 0) return -1.0;
     int axis = int(u_mc[0].y + 0.5);
     float lo = (axis == 1) ? u_layer.room_min.x : (axis == 2) ? u_layer.room_min.y : u_layer.room_min.z;
@@ -55,10 +78,10 @@ bool mcRoomSample(vec3 world, out vec3 rgb)
         if(d.z >= 0.0) { face = 4; u = 0.5 + ( d.x / a.z) * 0.5; v = 0.5 + (-d.y / a.z) * 0.5; }
         else           { face = 5; u = 0.5 + (-d.x / a.z) * 0.5; v = 0.5 + (-d.y / a.z) * 0.5; }
     }
-    /* NearestFaceSample: nearest texel; the neighbour search (rings 1..3) only matters when that texel is empty. */
+    /* Nearest texel; the neighbour search (rings 1..3) only matters when that texel is empty. */
     int iu0 = clamp(int(floor(clamp(u, 0.0, 1.0) * float(S) - 0.5 + 0.5)), 0, S - 1);
     int iv0 = clamp(int(floor(clamp(v, 0.0, 1.0) * float(S) - 0.5 + 0.5)), 0, S - 1);
-    vec4 t = texelFetch(u_atlas, ivec2(iu0, face * S + iv0), 0);
+    vec4 t = mcTexel(ivec2(iu0, face * S + iv0));
     if(t.a > 0.02) { rgb = t.rgb; return true; }
     KEEP_LOOP for(int r = 1; r <= 3; ++r)
     {
@@ -70,7 +93,7 @@ bool mcRoomSample(vec3 world, out vec3 rgb)
                 int iu = iu0 + du;
                 int iv = iv0 + dv;
                 if(iu < 0 || iv < 0 || iu >= S || iv >= S) continue;
-                t = texelFetch(u_atlas, ivec2(iu, face * S + iv), 0);
+                t = mcTexel(ivec2(iu, face * S + iv));
                 if(t.a > 0.02) { rgb = t.rgb; return true; }
             }
         }

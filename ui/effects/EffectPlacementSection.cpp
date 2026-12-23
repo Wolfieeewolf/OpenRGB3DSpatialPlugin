@@ -5,9 +5,7 @@
 #include "PluginSegmented.h"
 #include "PluginTheme.h"
 
-#include <QButtonGroup>
 #include <QDoubleSpinBox>
-#include <QEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>

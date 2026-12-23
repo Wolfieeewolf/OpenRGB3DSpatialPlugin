@@ -4,7 +4,6 @@
 
 #include <cmath>
 #include <algorithm>
-#include <cstring>
 
 #include "LEDViewport3D.h"
 #include "gpu/GpuSupport.h"
@@ -48,7 +47,8 @@ static void PushLine(std::vector<float>& out, float x0, float y0, float z0, floa
 
 void LEDViewport3D::render(QRhiCommandBuffer* commands)
 {
-    if(!GpuSupport::QtMatches())
+    /* Qt hands over no commands when it could not start a frame. */
+    if(!commands || !GpuSupport::QtMatches())
     {
         return;
     }
@@ -682,7 +682,7 @@ void LEDViewport3D::DrawEffectVolume()
         case SpatialEffect3D::VOLUME_SHAPE_BOX:
         default:
         {
-            /* Always draw the true local OBB (same frame as SampleVolumeLocalUv01).
+            /* Always draw the true local OBB (what the effect is cut off to).
                Clipping to room∩AABB shifted the wireframe off the effect origin. */
             Vector3D corners[8];
             effect_volume_.GetCorners(corners);

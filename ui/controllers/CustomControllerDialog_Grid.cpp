@@ -14,21 +14,16 @@
 #include <QColor>
 #include <QGroupBox>
 #include <QInputDialog>
-#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPushButton>
-#include <QSignalBlocker>
-#include <QSpinBox>
-#include <QVector>
 #include <QAction>
 #include <QPoint>
+#include <QSpinBox>
 
 #include <algorithm>
 #include <functional>
 #include <set>
 #include <tuple>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>

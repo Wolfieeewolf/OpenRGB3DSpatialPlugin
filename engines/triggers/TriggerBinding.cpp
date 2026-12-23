@@ -7,7 +7,6 @@
 #include <chrono>
 #include <fstream>
 #include <random>
-#include <sstream>
 #include <system_error>
 
 namespace Trigger

@@ -7,7 +7,6 @@
 #include "DeviceTypeUtils.h"
 
 #include <algorithm>
-#include <map>
 #include <stdexcept>
 
 static constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";

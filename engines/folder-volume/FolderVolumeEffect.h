@@ -8,15 +8,11 @@
 #include "AudioReactiveCommon.h"
 
 #include <QImage>
-#include <QMutex>
 #include <QPointer>
 #include <QString>
-#include <QVector3D>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 class QCheckBox;
@@ -125,22 +121,18 @@ public:
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
-    bool PrefersTrueGpuVolumeSamples() const override { return true; }
-    void BakeTrueGpuVolumeSamples(const float* sample_xyz,
-                                  int count,
-                                  float time,
-                                  const GridContext3D& grid,
-                                  bool append = false) override;
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
-    RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
     bool UsesSpatialSamplingQuantization() const override;
 
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
 
     void SetSpeed(unsigned int speed) override;
+
+protected:
+    bool FillLightsLayer(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec) override;
 
 private slots:
     void OnBrowseMedia();
@@ -150,10 +142,21 @@ private:
     float ParamValue(const std::string& name, float detail, float size) const;
     int SliderRaw(const std::string& key) const;
     int ComboIndex(const std::string& key) const;
-    /** From the batch BakeTrueGpuVolumeSamples made; black when a point was not in it. */
-    QVector3D SampleField01(float n1, float n2, float n3) const;
-    static std::uint32_t PackNorm01Key(float n1, float n2, float n3);
-    void SubmitVolumeGpu(float time_sec, const float* params, int count);
+    /** Beats become waves. */
+    bool HasPulses() const;
+    int FinishMode() const;
+    void FillLook(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec);
+    void FillPulseColors(struct GpuRoomGridOverlayLayer& out, int stops) const;
+
+    int FillParams(float (&params)[24], int most, float detail, float size) const;
+    void PrepareMedia(float size);
+    QImage ScaledMedia(int width, int height);
+    void PrepareAudioLevels(float dt);
+    void PrepareAudioBands(float dt);
+    void PrepareAudioSpectrogram();
+    void PrepareAudioPulses(const EffectGridAxisHalfExtents& half, float detail, float size, float (&params)[24]);
+    void PrepareAudioNotes(float detail, float size, float (&params)[24]);
+    void ResetAudio();
 
     void ClearMovie();
     void LoadMediaFile(const QString& path);
@@ -187,53 +190,47 @@ private:
     float room_zmin = 0.0f;
     float room_zmax = 1.0f;
     GpuField volume_field_{GpuField::Kind::Volume};
-    std::unordered_map<std::uint32_t, QVector3D> true_sample_map_;
-    /** true_sample_map_ holds finished display RGB (overlay applyFinish), not raw volumeMain. */
-    bool true_samples_are_display_ = false;
 
     AudioReactiveSettings3D audio_settings;
+    float audio_last_time = std::numeric_limits<float>::lowest(); /* of the frame before */
     float audio_smoothed = 0.0f;
-    float audio_last_intensity_time = std::numeric_limits<float>::lowest();
     float audio_fill_cached = 0.0f;
     float audio_band_lo = 0.0f;
     float audio_band_mid = 0.0f;
     float audio_band_hi = 0.0f;
     float audio_time_boost = 0.0f;
 
-    static constexpr int kFvAudioSpectrogramCols = 64;
-    static constexpr int kFvAudioSpectrogramRows = 72;
     float audio_band_count_cached = 0.0f;
     float audio_roll_phase_cached = 0.0f;
-    float audio_bar_edge_cached   = 0.02f;
+    float audio_bar_edge_cached = 0.02f;
     float audio_strip_scroll_cached = 0.0f;
-    int   audio_spec_band_start = 0;
-    int   audio_spec_band_end   = 0;
     std::vector<float> audio_smoothed_bands;
-    int   audio_spectrogram_write_index = 0;
-    std::vector<std::vector<float>> audio_spectrogram_history;
+    std::vector<std::vector<float>> audio_spectrogram_history; /* a ring of rows */
+    int audio_spectrogram_newest = 0;
     std::vector<float> audio_column_smoothed;
     float audio_last_spectrogram_push = std::numeric_limits<float>::lowest();
 
-    struct AudioPulseEntry { float birth_time = 0.0f; float strength = 0.0f; uint32_t color_slot = 0u; };
+    struct AudioPulseEntry
+    {
+        float birth_time = 0.0f;
+        float strength = 0.0f;
+        std::uint32_t color_slot = 0u;
+    };
+    static constexpr int kPulses = 5; /* as many as the shader draws */
     AudioPulseTriggerState audio_pulse_trigger;
     std::vector<AudioPulseEntry> audio_pulses;
-    uint32_t audio_next_pulse_color_slot = 0u;
-    int  audio_packed_pulse_count = 0;
-    uint32_t audio_packed_color_slots[5] = {};
-    float audio_last_pulse_tick_time = std::numeric_limits<float>::lowest();
+    std::uint32_t audio_beats = 0u;
+    float audio_beat_color = 0.0f; /* follows audio_beats, without jumps */
+    float audio_note_hue = 0.0f;   /* follows the loudest note */
+    std::uint32_t audio_packed_color_slots[kPulses] = {};
     float audio_radius_basis_cached = 1.0f;
     float audio_pulse_half_w_cached = 0.05f;
-    float audio_max_travel_cached   = 1.0f;
-    float audio_pulse_speed_cached  = 0.0f;
-    float audio_pulse_hw_cached     = 1.0f;
-    float audio_pulse_hh_cached     = 1.0f;
-    float audio_pulse_hd_cached     = 1.0f;
-    float audio_pulse_decay_cached  = 2.0f;
-
-    float audio_note_hues[4] = {};
-    float audio_note_amps[4] = {};
-    int   audio_note_count = 0;
-    float audio_hi_drive_cached = 0.0f;
+    float audio_max_travel_cached = 1.0f;
+    float audio_pulse_speed_cached = 0.0f;
+    float audio_pulse_hw_cached = 1.0f;
+    float audio_pulse_hh_cached = 1.0f;
+    float audio_pulse_hd_cached = 1.0f;
+    float audio_pulse_decay_cached = 2.0f;
 
     QPushButton* browse_button = nullptr;
     QLabel* path_label = nullptr;
@@ -243,9 +240,10 @@ private:
     QTimer* gif_frame_timer = nullptr;
     bool media_is_gif = false;
     bool tile_repeat_enabled = false;
-    QMutex display_mutex;
-    std::shared_ptr<QImage> display_frame;
-    std::shared_ptr<QImage> previous_display_frame;
+    QImage display_frame;
+    QImage previous_display_frame; /* GIF: melts into display_frame */
+    QImage scaled_media_;
+    qint64 scaled_from_ = 0;
     qint64 last_gif_step_ms = 0;
     int gif_step_interval_ms = 0;
 };

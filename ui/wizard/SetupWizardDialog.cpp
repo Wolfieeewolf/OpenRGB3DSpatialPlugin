@@ -28,7 +28,6 @@
 #include <QShowEvent>
 #include <QScrollArea>
 #include <QScreen>
-#include <QScrollBar>
 #include <QSplitter>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -48,9 +47,6 @@
 #include <QMouseEvent>
 #include <QColor>
 #include <QDateTime>
-#include <QGridLayout>
-#include <set>
-#include <QStyleOption>
 
 namespace
 {
@@ -1669,8 +1665,9 @@ QWidget* SetupWizardDialog::BuildScreensPage()
     else
     {
         UpdateScreenCount();
-        const auto first_on = std::find_if(screen_ui_.begin(), screen_ui_.end(), [](const ScreenUi& s) { return s.on; });
-        PickScreen(first_on == screen_ui_.end() ? 0 : (int)(first_on - screen_ui_.begin()));
+        const std::vector<ScreenUi>::const_iterator first_on = std::find_if(
+            screen_ui_.cbegin(), screen_ui_.cend(), [](const ScreenUi& s) { return s.on; });
+        PickScreen(first_on == screen_ui_.cend() ? 0 : (int)(first_on - screen_ui_.cbegin()));
     }
     v->addStretch(1);
     scroll->setWidget(page);
@@ -1767,10 +1764,10 @@ void SetupWizardDialog::AddDevicePart(size_t index)
 {
     const SetupWizardDevice& device = state_.devices[index];
     RGBControllerInterface* controller = device.controller;
-    const auto card_it = std::find_if(device_cards_.begin(), device_cards_.end(), [&device](const DeviceCardUi& c) {
-        return device.ctrl_idx >= 0 && c.ctrl_idx == device.ctrl_idx;
-    });
-    int card_idx = card_it == device_cards_.end() ? -1 : (int)(card_it - device_cards_.begin());
+    const std::vector<DeviceCardUi>::const_iterator card_it = std::find_if(
+        device_cards_.cbegin(), device_cards_.cend(),
+        [&device](const DeviceCardUi& c) { return device.ctrl_idx >= 0 && c.ctrl_idx == device.ctrl_idx; });
+    int card_idx = card_it == device_cards_.cend() ? -1 : (int)(card_it - device_cards_.cbegin());
     if(card_idx < 0)
     {
         /* The device's card: its name, Identify for the whole device, Place, then its parts. */
@@ -2419,9 +2416,9 @@ QWidget* SetupWizardDialog::BuildDevicesPage()
     }
     else
     {
-        const auto first_on = std::find_if(device_cards_.begin(), device_cards_.end(),
-                                           [](const DeviceCardUi& c) { return c.on; });
-        PickDevice(first_on == device_cards_.end() ? 0 : (int)(first_on - device_cards_.begin()));
+        const std::vector<DeviceCardUi>::const_iterator first_on = std::find_if(
+            device_cards_.cbegin(), device_cards_.cend(), [](const DeviceCardUi& c) { return c.on; });
+        PickDevice(first_on == device_cards_.cend() ? 0 : (int)(first_on - device_cards_.cbegin()));
     }
     v->addStretch(1);
     scroll->setWidget(page);
@@ -2480,9 +2477,10 @@ QWidget* SetupWizardDialog::BuildStripsPage()
     v->addStretch(1);
     connect(add, &QPushButton::clicked, this, [this]() {
         SetupWizardStrip strip;
-        const auto first = std::find_if(state_.zones.begin(), state_.zones.end(),
-                                        [this](const SetupWizardZone& z) { return z.likely || show_all_zones_; });
-        strip.zone = first == state_.zones.end() ? 0 : (int)(first - state_.zones.begin());
+        const std::vector<SetupWizardZone>::const_iterator first = std::find_if(
+            state_.zones.cbegin(), state_.zones.cend(),
+            [this](const SetupWizardZone& z) { return z.likely || show_all_zones_; });
+        strip.zone = first == state_.zones.cend() ? 0 : (int)(first - state_.zones.cbegin());
         AddStripEditor(strip);
         UpdateSketch();
     });
@@ -2745,7 +2743,7 @@ void SetupWizardDialog::PaintSweepFrame()
         const float drift = seconds * 40.0f;
         const int count = wave_count_;
         const Colour colour = [this, drift, count](RGBControllerInterface* c, unsigned int led) -> unsigned int {
-            const auto it = wave_index_.find({c, led});
+            const std::map<LedKey, int>::const_iterator it = wave_index_.find({c, led});
             if(it == wave_index_.end())
             {
                 return 0;
@@ -2773,7 +2771,7 @@ void SetupWizardDialog::PaintSweepFrame()
     const float band = 0.12f;
     const int axis = sweep_axis_;
     ShowColours([this, t, band, axis](RGBControllerInterface* c, unsigned int led) -> unsigned int {
-        const auto it = sweep_where_.find({c, led});
+        const std::map<LedKey, Vector3D>::const_iterator it = sweep_where_.find({c, led});
         if(it == sweep_where_.end())
         {
             return 0;

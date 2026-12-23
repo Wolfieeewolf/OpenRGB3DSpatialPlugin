@@ -49,7 +49,6 @@ public:
         float* black_bar_left_percent = nullptr,
         float* black_bar_right_percent = nullptr,
         float propagation_speed = 0.0f,
-        float wave_decay_ms = 0.0f,
         float wave_time_to_edge_sec = 0.0f,
         QWidget* parent = nullptr);
     ~CaptureZonesWidget() override;
@@ -63,7 +62,6 @@ public:
     void syncZoneButtonStates();
 
     QSlider* getPropagationSpeedSlider() const;
-    QSlider* getWaveDecaySlider() const;
     QDoubleSpinBox* getWaveTimeToEdgeSpin() const;
 
     QGroupBox* getWaveGroup() const;
@@ -80,7 +78,6 @@ private:
     Ui::CaptureZonesWidget* ui = nullptr;
     CaptureAreaPreviewWidget* preview_widget = nullptr;
     EffectSliderRow* propagation_row_ = nullptr;
-    EffectSliderRow* wave_decay_row_ = nullptr;
     EffectDoubleSliderRow* wave_time_row_ = nullptr;
 };
 

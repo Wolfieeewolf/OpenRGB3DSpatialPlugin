@@ -3,151 +3,12 @@
    field) or how the lights would really light the room (Real light, see _RealLight.cpp). */
 
 #include "LEDViewport3D.h"
+#include "gpu/EffectLayer.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 static constexpr float kRoomGridOverlayCellEps = 1e-4f;
-
-namespace
-{
-/* std140, match the block in resources/shaders/viewport/grid_layer.glsl. */
-struct EffectLayerBlock
-{
-    int   first, projection, blend, finish;
-    int   sample_room, volume_tools, volume_shape, atlas_n;
-    int   rainbow, depth_shade, material_rich, palette_count;
-    float brightness, hue_scroll, hue_shift, sat_mul;
-    int   pat_on, pat_mode, pat_color_from, pat_rich;
-    float pat_dir, pat_feature, pat_phase, pad;
-    float origin[4];
-    float half_ext[4];
-    float room_min[4];
-    float room_max[4];
-    float shear[4];
-    float rot[3][4];
-    float palette[GpuRoomGridOverlayLayer::kMaxPalette][4];
-};
-static_assert(sizeof(EffectLayerBlock) == 352, "must match grid_layer.glsl");
-
-struct ScreenPlaneBlock
-{
-    int   frame_w, frame_h, row0, zone_count;
-    float max_mm, coverage, softness, curve;
-    float brightness, threshold, white_rolloff, white_rolloff_max;
-    float vibrance;
-    int   inverted;
-    float half_size[2];
-    float pos[4];
-    float inv_scale[4];
-    float gain[4];
-    float crop[4];
-    float zones[GpuRoomGridOverlayLayer::kMaxScreenZones][4];
-    float rot[3][4];
-};
-static_assert(sizeof(ScreenPlaneBlock) == 240, "must match grid_layer.glsl");
-
-/* One layer's pass. */
-struct EffectGridBlock
-{
-    EffectLayerBlock layer;
-    ScreenPlaneBlock screens[GpuRoomGridOverlayLayer::kMaxScreenPlanes];
-    float            minecraft[GpuRoomGridOverlayLayer::kMinecraftSlots][4];
-    int              screen_count;
-    int              wave_count;
-    float            wave_cycles;
-    float            wave_min_sigma;
-    float            grid_scale_mm;
-    float            grid_brightness;
-    float            pad[2];
-};
-}
-
-static void Copy3(float (&out)[4], const float (&in)[3])
-{
-    out[0] = in[0];
-    out[1] = in[1];
-    out[2] = in[2];
-}
-
-static void CopyMat3(float (&out)[3][4], const float (&in)[9])
-{
-    for(int c = 0; c < 3; ++c)
-    {
-        for(int r = 0; r < 3; ++r)
-        {
-            out[c][r] = in[c * 3 + r];
-        }
-    }
-}
-
-static EffectLayerBlock LayerBlock(const GpuRoomGridOverlayLayer& layer)
-{
-    EffectLayerBlock b = {};
-    b.projection = layer.projection;
-    b.blend = layer.blend_mode;
-    b.finish = layer.finish_mode;
-    b.sample_room = layer.sample_room ? 1 : 0;
-    b.volume_tools = layer.volume_tools ? 1 : 0;
-    b.volume_shape = layer.volume_shape;
-    b.atlas_n = layer.atlas_n;
-    b.rainbow = layer.rainbow ? 1 : 0;
-    b.depth_shade = layer.depth_shade ? 1 : 0;
-    b.material_rich = layer.material_rich;
-    b.palette_count = layer.palette_count;
-    b.brightness = layer.brightness;
-    b.hue_scroll = layer.hue_scroll_deg;
-    b.hue_shift = layer.hue_shift_deg;
-    b.sat_mul = layer.sat_mul;
-    b.pat_on = layer.pattern_on ? 1 : 0;
-    b.pat_mode = layer.pattern_unfold;
-    b.pat_color_from = layer.pattern_color_from;
-    b.pat_rich = layer.pattern_material_rich;
-    b.pat_dir = layer.pattern_dir_deg;
-    b.pat_feature = layer.pattern_feature;
-    b.pat_phase = layer.pattern_phase_s01;
-    Copy3(b.origin, layer.origin);
-    Copy3(b.half_ext, layer.half_ext);
-    Copy3(b.room_min, layer.room_min);
-    Copy3(b.room_max, layer.room_max);
-    const float shear[3] = {layer.shear_xy, layer.shear_xz, layer.shear_yz};
-    Copy3(b.shear, shear);
-    CopyMat3(b.rot, layer.rot_inv);
-    for(int i = 0; i < std::min(layer.palette_count, GpuRoomGridOverlayLayer::kMaxPalette); ++i)
-    {
-        Copy3(b.palette[i], layer.palette[i]);
-    }
-    return b;
-}
-
-static ScreenPlaneBlock PlaneBlock(const GpuRoomGridOverlayLayer::ScreenPlane& p)
-{
-    ScreenPlaneBlock b = {};
-    b.frame_w = p.frame_w;
-    b.frame_h = p.frame_h;
-    b.row0 = p.row0;
-    b.zone_count = p.zone_count;
-    b.max_mm = p.max_mm;
-    b.coverage = p.coverage;
-    b.softness = p.softness;
-    b.curve = p.curve;
-    b.brightness = p.brightness;
-    b.threshold = p.threshold;
-    b.white_rolloff = p.white_rolloff;
-    b.white_rolloff_max = p.white_rolloff_max;
-    b.vibrance = p.vibrance;
-    b.inverted = p.inverted ? 1 : 0;
-    b.half_size[0] = p.half_w;
-    b.half_size[1] = p.half_h;
-    Copy3(b.pos, p.pos);
-    Copy3(b.inv_scale, p.inv_scale);
-    Copy3(b.gain, p.gain);
-    std::memcpy(b.crop, p.crop, sizeof(b.crop));
-    std::memcpy(b.zones, p.zones, sizeof(b.zones));
-    CopyMat3(b.rot, p.rot);
-    return b;
-}
 
 static int RoomGridOverlayCellCountAlong(float min_v, float max_v)
 {
@@ -399,15 +260,8 @@ void LEDViewport3D::uploadPendingOverlayLayers()
         }
         if(layer.pattern_on)
         {
-            /* Row 0 = strip value, row 1 = palette. Floats keep full colour precision while blending. */
-            constexpr int n = GpuRoomGridOverlayLayer::kPatternWidth;
-            std::vector<float> texels((std::size_t)n * 2u * 4u, 0.0f);
-            for(int x = 0; x < n; ++x)
-            {
-                texels[(std::size_t)x * 4u] = layer.pattern_strip[x];
-                std::copy(layer.pattern_lut[x], layer.pattern_lut[x] + 3, &texels[(std::size_t)(n + x) * 4u]);
-            }
-            renderer_.Upload(textures.pattern, ViewportRenderer::PixelFormat::Rgba32F, n, 2, texels.data());
+            renderer_.Upload(textures.pattern, ViewportRenderer::PixelFormat::Rgba32F,
+                             GpuRoomGridOverlayLayer::kPatternWidth, 2, EffectLayer::PatternTexels(layer).data());
         }
         layer.atlas_rgba = std::vector<unsigned char>();
         layer.data_f32 = std::vector<float>();
@@ -431,40 +285,6 @@ bool LEDViewport3D::gridColorsOutdated(const void* values, std::size_t size)
     return true;
 }
 
-static EffectGridBlock GridBlock(const GpuRoomGridOverlayLayer& layer, float grid_step)
-{
-    EffectGridBlock block = {};
-    block.layer = LayerBlock(layer);
-    block.grid_brightness = 1.0f;
-    if(layer.kind == GpuRoomGridOverlayLayer::KindScreenMirror)
-    {
-        block.screen_count = std::min((int)layer.screen_planes.size(), GpuRoomGridOverlayLayer::kMaxScreenPlanes);
-        block.grid_scale_mm = layer.grid_scale_mm;
-        for(int k = 0; k < block.screen_count; ++k)
-        {
-            block.screens[k] = PlaneBlock(layer.screen_planes[(std::size_t)k]);
-        }
-    }
-    else if(layer.kind == GpuRoomGridOverlayLayer::KindMinecraft)
-    {
-        for(int s = 0; s < GpuRoomGridOverlayLayer::kMinecraftSlots; ++s)
-        {
-            Copy3(block.minecraft[s], layer.mc[s]);
-        }
-    }
-    else if(layer.kind == GpuRoomGridOverlayLayer::KindReactive)
-    {
-        block.wave_count = layer.data_rows;
-        block.wave_cycles = layer.reactive_cycles;
-        /* Reactive rings are thin shells (sigma can be a few % of LED spacing). On a cubic lattice
-           only the points along the axes sit exactly on a sphere, so a thin ring reads as an X/Y/Z
-           cross. At least about one lattice step wide, the full shell shows. Overlay only: LEDs are
-           untouched. */
-        block.wave_min_sigma = 0.75f * grid_step;
-    }
-    return block;
-}
-
 /* A pass for each layer, blended over the pass before it. */
 void LEDViewport3D::fillEffectGridColors()
 {
@@ -475,10 +295,14 @@ void LEDViewport3D::fillEffectGridColors()
                              (axis->back() - axis->front()) / (float)std::max<std::size_t>(1, axis->size() - 1));
     }
 
-    std::vector<EffectGridBlock> passes;
+    std::vector<EffectLayer::Values> passes;
     for(const GpuRoomGridOverlayLayer& layer : overlay_layers_)
     {
-        passes.push_back(GridBlock(layer, grid_step));
+        passes.push_back(EffectLayer::ValuesOf(layer));
+        /* Reactive rings are thin shells (sigma can be a few % of LED spacing). On a cubic lattice
+           only the points along the axes sit exactly on a sphere, so a thin ring reads as an X/Y/Z
+           cross. At least about one lattice step wide, the full shell shows. Room grid only. */
+        passes.back().wave_min_sigma = 0.75f * grid_step;
     }
     if(passes.empty())
     {
@@ -487,7 +311,7 @@ void LEDViewport3D::fillEffectGridColors()
     passes.front().layer.first = 1;
     passes.back().grid_brightness = room_grid_brightness;
 
-    if(!gridColorsOutdated(passes.data(), passes.size() * sizeof(EffectGridBlock)))
+    if(!gridColorsOutdated(passes.data(), passes.size() * sizeof(EffectLayer::Values)))
     {
         return;
     }
@@ -498,7 +322,7 @@ void LEDViewport3D::fillEffectGridColors()
                                                         : (ViewportRenderer::GridShader)overlay_layers_[i].kind;
         const OverlayLayerTextures& textures = overlay_textures_[i];
         std::swap(grid_colors_, grid_colors_below_);
-        renderer_.FillGridColors(shader, grid_colors_, kGridColumns, grid_rows_, &passes[i], sizeof(EffectGridBlock),
+        renderer_.FillGridColors(shader, grid_colors_, kGridColumns, grid_rows_, &passes[i], sizeof(EffectLayer::Values),
                                  {&grid_points_, &grid_colors_below_, &textures.atlas, &textures.pattern});
     }
 }

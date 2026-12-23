@@ -14,11 +14,9 @@
 #include <QComboBox>
 #include <QSignalBlocker>
 #include <QFontMetrics>
-#include <QGridLayout>
 #include <QResizeEvent>
 #include <QSizePolicy>
 #include <QToolButton>
-#include <algorithm>
 
 CustomControllerDeviceWidget::CustomControllerDeviceWidget(RGBControllerInterface* controller,
                                                              int controller_index,

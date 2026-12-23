@@ -20,7 +20,6 @@
 #include <QSizePolicy>
 #include <QThread>
 #include <QtGlobal>
-#include <cstdio>
 #include <utility>
 
 OpenRGBPluginAPIInterface* OpenRGB3DSpatialPlugin::APIPointer = nullptr;

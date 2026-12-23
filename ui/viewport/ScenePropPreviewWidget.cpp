@@ -159,7 +159,7 @@ void ScenePropPreviewWidget::rebuildGeometry()
 
 void ScenePropPreviewWidget::render(QRhiCommandBuffer* commands)
 {
-    if(!GpuSupport::QtMatches())
+    if(!commands || !GpuSupport::QtMatches())
     {
         return;
     }

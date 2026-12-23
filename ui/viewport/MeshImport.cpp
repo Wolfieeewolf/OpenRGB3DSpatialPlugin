@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
-#include <cmath>
 #include <sstream>
 
 namespace MeshImport

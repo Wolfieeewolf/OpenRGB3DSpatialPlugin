@@ -83,7 +83,6 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
         s.softness_slider = nullptr;
         s.softness_label = nullptr;
         s.propagation_speed_slider = nullptr;
-        s.wave_decay_slider = nullptr;
         s.wave_time_to_edge_spin = nullptr;
         s.falloff_curve_slider = nullptr;
         s.falloff_curve_label = nullptr;
@@ -344,7 +343,7 @@ void ScreenMirror::RefreshMonitorStatus()
     std::vector<DisplayPlane3D*> planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
     int total_count = 0;
     int active_count = 0;
-    
+
     for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
     {
         DisplayPlane3D* plane = planes[plane_index];
@@ -359,7 +358,7 @@ void ScreenMirror::RefreshMonitorStatus()
         {
             active_count++;
         }
-        
+
         std::string plane_name = plane->GetName();
         std::map<std::string, MonitorSettings>::iterator settings_it = monitor_settings.find(plane_name);
         if(settings_it == monitor_settings.end())
@@ -389,7 +388,7 @@ void ScreenMirror::RefreshMonitorStatus()
             {
                 settings.capture_refresh_button->setEnabled(true);
             }
-            
+
             SetEffectSliderEnabled(settings.scale_slider, has_capture_source);
             SetEffectSliderEnabled(settings.white_rolloff_slider, has_capture_source);
             SetEffectSliderEnabled(settings.vibrance_slider, has_capture_source);
@@ -417,7 +416,6 @@ void ScreenMirror::RefreshMonitorStatus()
             }
             SetEffectSliderEnabled(settings.softness_slider, has_capture_source);
             SetEffectSliderEnabled(settings.propagation_speed_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.wave_decay_slider, has_capture_source);
             SetEffectDoubleSpinEnabled(settings.wave_time_to_edge_spin, has_capture_source);
             SetEffectSliderEnabled(settings.falloff_curve_slider, has_capture_source);
             if(settings.calibration_pattern_check)

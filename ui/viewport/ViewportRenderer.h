@@ -149,6 +149,7 @@ public:
         LayerScreenMirror,
         LayerReactive,
         LayerMinecraft,
+        LayerGameWrapper,
         Light,
     };
     void FillGridColors(GridShader shader, Texture& colors, int width, int height,

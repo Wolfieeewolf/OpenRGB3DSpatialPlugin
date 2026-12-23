@@ -16,31 +16,10 @@
 #include "ZoneManager3D.h"
 #include "EffectCollapsibleSection.h"
 
-#include <QAbstractItemView>
-#include <QAbstractSpinBox>
-#include <QComboBox>
-#include <QDialogButtonBox>
-#include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QFrame>
-#include <QHBoxLayout>
-#include <QKeyEvent>
-#include <QLabel>
-#include <QLineEdit>
-#include <QListWidget>
-#include <QListWidgetItem>
-#include <QMessageBox>
-#include <QPushButton>
-#include <QScrollArea>
-#include <QSpinBox>
-#include <QSplitter>
-#include <QTimer>
-#include <QVBoxLayout>
 
 #include "ActionEditorControllerNames.h"
 
 #include <algorithm>
-#include <cmath>
 #include <map>
 #include <system_error>
 #include <utility>

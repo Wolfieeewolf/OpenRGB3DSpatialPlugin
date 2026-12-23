@@ -2,7 +2,6 @@
 
 #include "ShaderField.h"
 #include "SpatialShaderCatalog.h"
-#include "MediaTextureEffectUtils.h"
 #include "PluginUiUtils.h"
 #include "OpenRGB3DSpatialPlugin.h"
 #include "EffectListManager3D.h"
@@ -15,12 +14,6 @@
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 
 static ShaderFieldSpec ReadShaderFieldSpec(const QString& path)
 {
@@ -114,7 +107,7 @@ ShaderField::ShaderField(ShaderFieldSpec spec, QWidget* parent)
     : SpatialEffect3D(parent)
     , spec_(std::move(spec))
 {
-    /* The room grid's picture; LEDs run the shader at their own exact spot. */
+    /* The room grid's picture; the lights run the shader where they are. */
     field_.SetSize(QSize(1024, 576));
     LoadShaderBody();
 }
@@ -133,7 +126,6 @@ void ShaderField::LoadShaderBody()
 
 void ShaderField::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time_sec, const GridContext3D& /*grid*/)
 {
-    true_sample_map_.clear();
     if(!SyncUniforms(time_sec))
     {
         ShowCompileError();
@@ -174,7 +166,6 @@ EffectInfo3D ShaderField::GetEffectInfo() const
     info.show_brightness_control = true;
     info.show_frequency_control = true;
     info.show_size_control = true;
-    /* Origin-local SampleVolumeLocalUv01 + stack Spatial Anchor — match Volume UI. */
     info.show_color_controls = false;
     info.supports_height_bands = false;
     info.supports_strip_colormap = false;
@@ -209,227 +200,6 @@ bool ShaderField::SyncUniforms(float time)
     }
     /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100. */
     return field_.Prepare(GetMotionSeconds(time), params, 8);
-}
-
-/* Mirrored in projectUv() of resources/shaders/viewport/grid_frame.frag for the room-grid overlay — keep in sync. */
-void ShaderField::SampleUv(float nx, float ny, float nz, float& u, float& v) const
-{
-    const int mode = NormalizeProjectionMode(projection_mode);
-    bool wrap_u = false;
-    switch(mode)
-    {
-    case PROJ_FLOOR:
-        u = nx;
-        v = nz;
-        break;
-    case PROJ_FRONT:
-        u = nx;
-        v = ny;
-        break;
-    /* Walls read like the front wall from inside the room: v = up (Y), u = the viewer's
-       right. Facing left (−X) right is −Z; facing right (+X) right is +Z; facing back
-       (+Z) right is −X. */
-    case PROJ_SIDE_LEFT:
-        u = 1.0f - nz;
-        v = ny;
-        break;
-    case PROJ_CEILING:
-        u = nx;
-        v = 1.0f - nz;
-        break;
-    case PROJ_BACK:
-        u = 1.0f - nx;
-        v = ny;
-        break;
-    case PROJ_SIDE_RIGHT:
-        u = nz;
-        v = ny;
-        break;
-    case PROJ_CYLINDER_Y:
-    {
-        const float rx = nx * 2.0f - 1.0f;
-        const float rz = nz * 2.0f - 1.0f;
-        u = std::atan2(rz, rx) / (float)(2.0 * M_PI) + 0.5f;
-        v = ny;
-        wrap_u = true;
-        break;
-    }
-    case PROJ_RADIAL_XZ:
-    {
-        const float rx = nx * 2.0f - 1.0f;
-        const float rz = nz * 2.0f - 1.0f;
-        u = std::atan2(rz, rx) / (float)(2.0 * M_PI) + 0.5f;
-        /* Normalize by √2 so box corners map to v=1 (fill occupancy), not inscribed disc. */
-        v = std::sqrt(rx * rx + rz * rz) / std::sqrt(2.0f);
-        wrap_u = true;
-        break;
-    }
-    case PROJ_TRIPLANAR:
-    {
-        /* PROJ_CUBE_FACE (10) is coerced to TRIPLANAR in NormalizeProjectionMode. */
-        const float ax = std::fabs(nx - 0.5f);
-        const float ay = std::fabs(ny - 0.5f);
-        const float az = std::fabs(nz - 0.5f);
-        if(ax >= ay && ax >= az)
-        {
-            /* Side faces: same orientation as PROJ_SIDE_LEFT / PROJ_SIDE_RIGHT. */
-            u = (nx >= 0.5f) ? nz : (1.0f - nz);
-            v = ny;
-        }
-        else if(ay >= ax && ay >= az)
-        {
-            u = nx;
-            v = (ny >= 0.5f) ? (1.0f - nz) : nz;
-        }
-        else
-        {
-            u = (nz >= 0.5f) ? (1.0f - nx) : nx;
-            v = ny;
-        }
-        break;
-    }
-    case PROJ_SPHERE:
-    {
-        float rx = nx * 2.0f - 1.0f;
-        float ry = ny * 2.0f - 1.0f;
-        float rz = nz * 2.0f - 1.0f;
-        const float len = std::sqrt(rx * rx + ry * ry + rz * rz);
-        if(len < 1e-4f)
-        {
-            u = 0.5f;
-            v = 0.5f;
-        }
-        else
-        {
-            rx /= len;
-            ry /= len;
-            rz /= len;
-            u = std::atan2(rz, rx) / (float)(2.0 * M_PI) + 0.5f;
-            v = std::asin(std::clamp(ry, -1.0f, 1.0f)) / (float)M_PI + 0.5f;
-            wrap_u = true;
-        }
-        break;
-    }
-    default:
-    {
-        u = 0.5f;
-        v = 0.5f;
-        break;
-    }
-    }
-
-    if(wrap_u)
-    {
-        u = MediaTextureEffect::Frac01(u);
-    }
-}
-
-std::uint32_t ShaderField::PackUvKey(float u, float v)
-{
-    const auto q = [](float x) -> std::uint32_t {
-        return (std::uint32_t)std::lround(std::clamp(x, 0.0f, 1.0f) * 65535.0f) & 65535u;
-    };
-    return (q(u) << 16) | q(v);
-}
-
-RGBColor ShaderField::SampleField(float u, float v) const
-{
-    const std::unordered_map<std::uint32_t, QVector3D>::const_iterator it = true_sample_map_.find(PackUvKey(u, v));
-    if(it == true_sample_map_.end())
-    {
-        return 0x00000000;
-    }
-    const QVector3D& c = it->second;
-    return ToRGBColor((int)(std::clamp(c.x(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                      (int)(std::clamp(c.y(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                      (int)(std::clamp(c.z(), 0.0f, 1.0f) * 255.0f + 0.5f));
-}
-
-void ShaderField::BakeTrueGpuVolumeSamples(const float* sample_xyz,
-                                           int count,
-                                           float /*time*/,
-                                           const GridContext3D& grid,
-                                           bool append)
-{
-    if(!append)
-    {
-        true_sample_map_.clear();
-    }
-    if(!sample_xyz || count <= 0)
-    {
-        return;
-    }
-
-    std::unordered_map<std::uint32_t, int> unique_index;
-    unique_index.reserve((size_t)std::max(16, count / 2));
-    std::vector<float> uv01;
-    uv01.reserve((size_t)count * 2u);
-
-    for(int i = 0; i < count; ++i)
-    {
-        const float x = sample_xyz[(size_t)i * 3u + 0u];
-        const float y = sample_xyz[(size_t)i * 3u + 1u];
-        const float z = sample_xyz[(size_t)i * 3u + 2u];
-        float nx = 0.5f, ny = 0.5f, nz = 0.5f;
-        if(!SampleVolumeLocalUv01(x, y, z, grid, &nx, &ny, &nz))
-        {
-            continue;
-        }
-        float u = 0.5f;
-        float v = 0.5f;
-        SampleUv(nx, ny, nz, u, v);
-        if(u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
-        {
-            continue;
-        }
-        const std::uint32_t key = PackUvKey(u, v);
-        if(unique_index.find(key) != unique_index.end() || (append && true_sample_map_.count(key)))
-        {
-            continue;
-        }
-        const int idx = (int)unique_index.size();
-        unique_index.emplace(key, idx);
-        uv01.push_back(u);
-        uv01.push_back(v);
-    }
-
-    const int unique = (int)unique_index.size();
-    if(unique <= 0)
-    {
-        return;
-    }
-
-    std::vector<float> rgb((size_t)unique * 3u, 0.0f);
-    if(!field_.Sample(uv01.data(), unique, rgb.data()))
-    {
-        return;
-    }
-    true_sample_map_.reserve((size_t)unique);
-    for(const std::pair<const std::uint32_t, int>& kv : unique_index)
-    {
-        const int i = kv.second;
-        true_sample_map_[kv.first] = QVector3D(rgb[(size_t)i * 3u + 0u],
-                                               rgb[(size_t)i * 3u + 1u],
-                                               rgb[(size_t)i * 3u + 2u]);
-    }
-}
-
-RGBColor ShaderField::CalculateColorGrid(float x, float y, float z, float /*time*/, const GridContext3D& grid)
-{
-    float nx = 0.5f, ny = 0.5f, nz = 0.5f;
-    if(!SampleVolumeLocalUv01(x, y, z, grid, &nx, &ny, &nz))
-    {
-        return 0x00000000;
-    }
-    float u = 0.5f;
-    float v = 0.5f;
-    SampleUv(nx, ny, nz, u, v);
-    if(u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
-    {
-        return 0x00000000;
-    }
-
-    return BrightenAudioEffectColor(SampleField(u, v), 1.0f);
 }
 
 nlohmann::json ShaderField::SaveSettings() const
@@ -511,27 +281,36 @@ bool ShaderField::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     {
         return false; /* caller built against another layout — skip, never overwrite */
     }
-    out = GpuRoomGridOverlayLayer{};
-    out.kind = GpuRoomGridOverlayLayer::KindProjected2D;
-    out.projection = NormalizeProjectionMode(projection_mode);
     /* A preview is drawn once, so it needs this very picture. */
     const QByteArray picture = field_.Picture(grid.IsPreview());
     if(picture.isEmpty())
     {
         return false;
     }
+    FillFrame(out, grid);
     out.tex_w = field_.PictureSize().width();
     out.tex_h = field_.PictureSize().height();
-    /* The overlay wants the top row first. */
-    const qsizetype row_bytes = (qsizetype)out.tex_w * 4;
-    out.atlas_rgba.resize((size_t)picture.size());
-    for(int y = 0; y < out.tex_h; ++y)
-    {
-        std::memcpy(out.atlas_rgba.data() + row_bytes * y, picture.constData() + row_bytes * (out.tex_h - 1 - y),
-                    (size_t)row_bytes);
-    }
-    /* Same box as CalculateColorGrid's SampleVolumeLocalUv01. */
-    FillOverlayVolumeFrame(out, grid);
-    out.sample_room = false;
+    out.atlas_rgba.assign(picture.cbegin(), picture.cend());
     return true;
+}
+
+bool ShaderField::FillLightsLayer(GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float /*time_sec*/)
+{
+    const std::shared_ptr<EffectGpu::Job> look =
+        field_.AtPoints(VolumePlace(grid), NormalizeProjectionMode(projection_mode));
+    if(!look)
+    {
+        return false;
+    }
+    FillFrame(out, grid);
+    out.lights_first = look;
+    return true;
+}
+
+void ShaderField::FillFrame(GpuRoomGridOverlayLayer& out, const GridContext3D& grid)
+{
+    out = GpuRoomGridOverlayLayer{};
+    out.kind = GpuRoomGridOverlayLayer::KindProjected2D;
+    out.projection = NormalizeProjectionMode(projection_mode);
+    FillOverlayVolumeFrame(out, grid);
 }

@@ -58,54 +58,6 @@
         </layout>
        </widget>
       </item>
-      <item row="1" column="0">
-       <widget class="QLabel" name="waveDecayCaption">
-        <property name="text">
-         <string>Wave decay:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="1" column="1">
-       <widget class="QWidget" name="waveDecayRow" native="true">
-        <layout class="QHBoxLayout" name="waveDecayLayout">
-         <property name="leftMargin">
-          <number>0</number>
-         </property>
-         <property name="topMargin">
-          <number>0</number>
-         </property>
-         <property name="rightMargin">
-          <number>0</number>
-         </property>
-         <property name="bottomMargin">
-          <number>0</number>
-         </property>
-         <item>
-          <widget class="QSlider" name="waveDecaySlider">
-           <property name="maximum">
-            <number>3000</number>
-           </property>
-           <property name="orientation">
-            <enum>Qt::Horizontal</enum>
-           </property>
-           <property name="toolTip">
-            <string>How long delayed wave frames stay in capture history (0-3000ms). 0 keeps a short buffer. Higher values retain earlier frames for delayed LEDs. Does not change how fast the wave travels.</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="waveDecayLabel">
-           <property name="minimumSize">
-            <size>
-             <width>60</width>
-             <height>0</height>
-            </size>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-      </item>
       <item row="2" column="0">
        <widget class="QLabel" name="propagationCaption">
         <property name="text">

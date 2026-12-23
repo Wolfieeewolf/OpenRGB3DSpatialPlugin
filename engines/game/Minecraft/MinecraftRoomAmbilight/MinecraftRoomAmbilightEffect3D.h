@@ -19,11 +19,11 @@ public:
                               []() { return new MinecraftRoomAmbilightEffect3D; })
 
     EffectInfo3D GetEffectInfo() const override;
-    RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
+    std::vector<RGBColor> TakeLights(const LightSet& set, bool canvas) override;
 
 private:
-    /** Per-LED EMA state for Output shaping → Smoothing. */
-    std::vector<RGBColor> led_smooth_;
+    /** Last frame's colours, for Output shaping → Smoothing: the room's lights and a relay's emitters. */
+    std::vector<RGBColor> shown_[2];
 };
 
 #endif

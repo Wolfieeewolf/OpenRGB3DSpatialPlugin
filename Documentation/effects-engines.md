@@ -23,7 +23,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 ### Registration (plugin Load)
 
 1. `RegisterFolderVolumeEffects()` — Volume / Audio / Media from `effects/volume|audio|media`.
-2. `RegisterPlayerEngines()` — Reactive, Screen Mirror (Ambilight), Movie Sync, Shader Field files (GPU UV point-eval for LEDs).
+2. `RegisterPlayerEngines()` — Reactive, Screen Mirror (Ambilight), Movie Sync, Shader Field files.
 3. Minecraft — `REGISTER_EFFECT_3D` under **Game**.
 
 **Movie Sync:** add the effect to the stack and enable Script API. For VLC, cue timelines are **sidecars next to the video** (`Movie.movie_sync.json`); for streaming services they go in `movie-sync/streams/` and the browser extension ([integrations/browser-extension/](../integrations/browser-extension/)) reports what plays and where. The VLC scripts reach the plugin through OpenRGB's SDK server (start it in OpenRGB's **SDK Server** tab) and say in VLC's messages when it, the plugin or Movie Sync isn't there. Shared looks / VLC helper / authoring notes ship in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) under `movie-sync/`.
@@ -39,10 +39,10 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 3. No parallel CPU formula beside a GPU `volumeMain` / field program for the same look (fail closed without the GPU).
 4. Prefer shared globals (`speed`, `brightness`, `size`, `scale`, ...) over one-off knobs when >=2 effects need the same control.
 5. Reject ports that need `iChannel`, `iMouse`, raymarch, webcam, or per-effect native hooks unless you are writing a programmed addon.
-6. **GPU standard:** Volume/Audio/Media/Shader Field LED point-eval and strip kernels, the 3D view and its room-grid overlay all run on Qt's QRhi (Direct3D 11, Metal or OpenGL). The engine adds the `#version` line and the uniforms. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
+6. **GPU standard:** every effect's light colours, the strip kernels, the Emitter + relay receivers, the 3D view and its room-grid overlay all run on Qt's QRhi (Direct3D 11, Metal or OpenGL). The engine adds the `#version` line and the uniforms. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
 
 7. **Time and sliders:** `u_time` is **Speed-scaled seconds** in every engine (Shadertoy `iTime`; real seconds at Speed 100, frozen at Speed 0). Speed drives motion, Frequency drives hue cycling, **Size** is feature size, **Scale** is occupancy. Full slider and coordinate contract: wiki [Effect Controls](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Effect-Controls) and [Coordinate Spaces](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Coordinate-Spaces).
-8. **Overlay:** every engine draws its own GPU room-grid overlay layer from the same data as its LEDs. No CPU overlay path.
+8. **One layer for both:** an engine fills one layer, and the lights and the room grid draw it with the same shader (`resources/shaders/layers/`). No second formula for either.
 
 Porting helpers: [shader-conversion.md](shader-conversion.md).
 
@@ -66,7 +66,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 ## Volume engine
 
-**Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot, with the FolderVolume finish (HSV/surface/rainbow/…) run on the GPU right after it (`resources/shaders/finish.glsl`, one copy for LEDs and room grid). The room-grid overlay gets every cell as pixels; the 3D view uploads them and applies the same finish. Fail closed without the GPU.
+**Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot; the finish (HSV/surface/rainbow/…, `resources/shaders/layers/finish.glsl`), height bands and patterns follow in the layer shader (`layers/volume.frag`), one copy for LEDs and room grid. The room grid gets the field as an atlas of cells. Fail closed without the GPU.
 
 **Colors:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich; Flat/Basic stay first-class. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
@@ -84,13 +84,13 @@ category: Volume
 |-------------|---------|
 | `media_layout:` | `projection` or `omni` selects the shared media prepare codec (required on those media looks — not inferred from `class_name`) |
 | `instances:` | When >0, forces the effect instance count (e.g. searchlight cone default) |
-| `sample: room` | Wall/floor/ceiling UV (`SampleGpuRoomVolume01`); default is origin-local occupancy |
+| `sample: room` | Wall/floor/ceiling UV (`RoomPlace`); default is origin-local occupancy |
 
 Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local UV (anchor at 0.5) unless `sample: room`. `u_params[0]` = progress (Speed-scaled cycles); `u_time` = Speed-scaled seconds.
 
 **Things that move (`particleMain`):** a look with bubbles, balls, sparks or stars works each one out **once a frame**, not again for every LED. Add `void particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d)` (up to 64 of them, the numbers are yours: place, colour, size, ...) and read them back in `volumeMain` with `particle(i, 0)` to `particle(i, 3)`. Skip the ones too far away first, write the loop as `KEEP_LOOP for(...)`, and gather them with `vfxAddLight` / `vfxLightHue` so colours glide where two meet. Example: `effects/volume/bouncing-ball.fs`.
 
-**Spatial Anchor:** Volume (incl. Grid Kit), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`SampleVolumeLocalUv01`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate via `EffectGridSampleOutsideVolume` and the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
+**Spatial Anchor:** Volume (incl. Grid Kit), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 
 **Shared VFX lib (`resources/shaders/effects/vfx.glsl`):** injected ahead of every Volume / particle / ribbon / strip / Shader Field body. Opt-in `vfx*` helpers — SDF primitives (sphere/box/torus/capsule/plane/octahedron/hex), smooth min/max, rotations, domain warp, ridge/fbm, curl, streak, pulse/once envelopes, heat/palette colours, `vfxCoreRim` / `vfxShell`, `vfxDetailWidth` (Detail 0..1 → calm soft → hologram sharp). Prefer core+rim over a single fat blob for showcase looks. Action particle/ribbon builtins use the lib. Existing library `.fs` that ignore `vfx*` are unchanged until rewritten.
 
@@ -98,10 +98,10 @@ Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local 
 
 ## Shader Field engine
 
-**Runs:** 2D `spatialMain` via `shared/gpu/GpuField`. LED colours use **true GPU UV point-eval** (`BakeTrueGpuVolumeSamples`), same idea as Volume; projection (floor/walls/sphere/…) stays on CPU. The overlay gets the whole 1024×576 picture as pixels, top row first. Bodies load through `SpatialShaderCatalog::LoadShaderBodyFromPath` (same `#` / `key: value` header strip as Volume `.fs`).  
+**Runs:** 2D `spatialMain` via `shared/gpu/GpuField`. LED colours run `spatialMain` at each light's own UV, same idea as Volume; the projection (floor/walls/sphere/…) is in `layers/frame.frag`, for lights and room grid alike. The room grid gets the whole 1024×576 picture, top row first. Bodies load through `SpatialShaderCatalog::LoadShaderBodyFromPath` (same `#` / `key: value` header strip as Volume `.fs`).  
 **Library category:** Shader Field (`effects/shader-field/`).
 
-**Spatial Anchor:** same origin-local path as Volume (`SampleVolumeLocalUv01` + `FillOverlayVolumeFrame`). Stack Spatial Anchor and Position offset apply every LED frame. Scale 100% behaviour matches Volume (hub recentres UV; occupancy still fills the room).
+**Spatial Anchor:** same origin-local path as Volume (`VolumePlace` + `FillOverlayVolumeFrame`). Stack Spatial Anchor and Position offset apply every LED frame. Scale 100% behaviour matches Volume (hub recentres UV; occupancy still fills the room).
 
 **Room-fill UV (authoring):** LED / overlay sample a **square** occupancy UV `[0,1]²` (not the 16:9 overlay atlas). Prefer Volume-style centred coords — **no** `u_resolution.x/y` aspect stretch:
 
@@ -146,13 +146,13 @@ Library category **Reactive**. No Effect Library content folder.
 **Player codec** registered at Load via `RegisterScreenMirrorEngine()`.  
 Library category **Ambilight**. No Effect Library content folder.
 
-**GPU vs CPU:** DXGI capture + quality downscale are GPU (D3D11); LED mapping (plane UV, zones, reach/falloff, wave, grade) stays CPU — same pattern as Action Media frame sampling, not FolderVolume `volumeMain`. Default capture quality is **1080p** so DXGI GPU-scales before CPU readback; **Native** is opt-in for full-res.
+**GPU vs CPU:** DXGI capture + quality downscale are GPU (D3D11). The captured picture goes to the effects' QRhi, where `layers/screen_mirror.frag` does the plane UV, zones, reach/falloff and grade, for the lights and the room grid. On the CPU stay the travel delay (each light keeps its last few colours and shows the one that has reached it), mixing several screens, and smoothing. Default capture quality is **1080p** so DXGI GPU-scales before CPU readback; **Native** is opt-in for full-res.
 
-**Overlay:** stacked plane atlas, scaled to the nearest pixel on the CPU and uploaded by the viewport. Up to 4 planes, preview denseness up to 640×360. Temporal wave and smoothing are LED-only.
+**Overlay:** stacked plane atlas, scaled to the nearest pixel, up to 4 planes, up to 640×360 each. It shows the newest picture: travel delay and smoothing are for the lights only.
 
 **Reach / wave origin:** always each **display plane’s centre**. Screen Mirror does **not** use the stack Spatial Anchor (explicit LED-frame exception alongside Reactive). That control is for Volume / Audio / Media / Shader Field / Movie Sync / Minecraft (and for `sample: room` occupancy).
 
-**Screen UV (`SpatialMapToScreen`):** **outside / convex** sphere map (Newell dual with `pz − 1`) from the plane centre — light reads as an extension of the screen pushing **out** into the room (not a concave cave into mid-frame). Trade-off: clips that dive *into* a tunnel will feel wrong; ambilight is meant to send light out from the glass, not recreate into-the-screen perspective. Reach / falloff owns 360° brightness; wave / time-to-edge still adds travel delay.
+**Screen UV (`smMapToScreen` in `layers/screen_mirror.frag`):** **outside / convex** sphere map (Newell dual with `pz − 1`) from the plane centre — light reads as an extension of the screen pushing **out** into the room (not a concave cave into mid-frame). Trade-off: clips that dive *into* a tunnel will feel wrong; ambilight is meant to send light out from the glass, not recreate into-the-screen perspective. Reach / falloff owns 360° brightness; wave / time-to-edge still adds travel delay.
 
 ## Movie Sync engine
 
@@ -184,17 +184,20 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 | Path | GPU | Notes |
 |------|-----|--------|
-| Volume / Audio / Media LEDs | Yes — with the display finish chained on the GPU | Overlay-matching HSV/surface/hex/… when sample-only |
-| Shader Field LEDs | Yes | Projection UV on CPU |
-| Action field / particle / ribbon | Yes — `EvaluateAtPoints`, one batch per clip for all devices | Waits for its own answer: several clips share one field per frame |
-| Action `.fx` scripts (blink, wipe, chase…) | Yes — translated to GLSL at load | One draw per clip, all LEDs; per-LED inputs (axis, world sample, `sample_axis`) built on the CPU. The CPU interpreter fills in without the GPU and while a script's shader compiles; editor timeline thumbnails stay CPU |
-| Action Media LEDs | Yes — `EvaluateMediaAtUvsGpu` | NEAREST + alpha; column-max for 1D; fail closed (no CPU dual) |
-| Patterns strip bake | Yes bake, CPU sample | 512×1 — negligible |
-| Room-grid Volume/Shader overlay | Yes | At most a frame or two old while running; a still preview waits for its own picture |
-| Ambilight overlay atlas | CPU pack, viewport upload | Nearest pixel scale + stack |
-| Patterns overlay W×2 atlas | CPU pack, viewport upload | From the strip bake; LEDs still CPU `sample01` (512) |
-| Ambilight capture | DXGI GPU | LED map intentionally CPU |
-| Reactive waves | CPU (cheap) | Overlay wave tex GPU |
+| Volume / Audio / Media LEDs | Yes | The author's shader, then `layers/volume.frag` (finish, bands, patterns) |
+| Shader Field LEDs | Yes | Projection too (`layers/frame.frag`) |
+| Reactive LEDs | Yes | The waves of this frame are worked out on the CPU (one row each), their light in `layers/reactive.frag` |
+| Ambilight LEDs | Yes | `layers/screen_mirror.frag`; travel delay and smoothing on the CPU |
+| Minecraft LEDs | Yes | `layers/minecraft.frag`; Room Ambilight sends only the texels the lights use |
+| Game wrapper LEDs | Yes | `layers/game_wrapper.frag`; the game's calls are sorted into sources on the CPU |
+| Emitter + relay receivers | Yes | `effects/relay.frag`, with the same light model as the Real light room grid (`room_light.glsl`). Rays against props and walls are worked out only when something moves |
+| Action field / particle / ribbon | Yes | One draw per clip for all devices |
+| Action `.fx` scripts and built-in clips | Yes — scripts are translated to GLSL at load | Clips of one frame go together (`ActionClipBatch`). Per-LED inputs (axis, world sample, `sample_axis`) are built on the CPU. The CPU interpreter fills in without the GPU and while a script's shader compiles |
+| Action Media LEDs | Yes | NEAREST + alpha; the brightest of each column for 1D |
+| Patterns strip bake | Yes | 512×1, used by every layer shader |
+| Room grid | Yes | The same layer shaders. At most a frame or two old while running; a still preview waits for its own picture |
+| Editor timeline thumbnails | Fields, particles, ribbons: yes | Scripts and media: CPU |
+| Ambilight capture | DXGI GPU | GDI, Linux and macOS grab on the CPU |
 
 **Frame rules:** every effect frame and Action frame runs inside an `EffectGpu::FrameScope`. All GPU jobs of the frame are drawn together on the effects thread, all points into one picture that is read back once, so ten layers cost about one wait, not ten. Running layers take the newest finished colours and never wait; results are keyed to the exact sample points, so one never lands on another point set.
 

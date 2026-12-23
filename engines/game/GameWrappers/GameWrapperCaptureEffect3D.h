@@ -64,12 +64,14 @@ public:
     void SetupCustomUI(QWidget* parent) override;
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
-    RGBColor CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid) override;
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
     bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const override;
     QString CardStatusText(int& level) const override;
+
+protected:
+    std::vector<float> DescribeLights(const LightSet& set, const GridContext3D& grid, float time_sec) override;
 
 private:
     /** One Logi/Razer channel: PluginCard with enable + live look + destinations. */

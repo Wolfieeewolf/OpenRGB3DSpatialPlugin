@@ -13,6 +13,27 @@
 #include <cstdint>
 #include <limits>
 
+std::unordered_set<RGBControllerInterface*> ControllersUnderVirtuals(
+    const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms)
+{
+    std::unordered_set<RGBControllerInterface*> under;
+    for(const std::unique_ptr<ControllerTransform>& transform : controller_transforms)
+    {
+        if(!transform || !transform->virtual_controller)
+        {
+            continue;
+        }
+        for(const GridLEDMapping& mapping : transform->virtual_controller->GetMappings())
+        {
+            if(mapping.controller)
+            {
+                under.insert(mapping.controller);
+            }
+        }
+    }
+    return under;
+}
+
 namespace
 {
 struct ZoneGridBounds
@@ -79,20 +100,7 @@ const std::unordered_set<RGBControllerInterface*>* ResolveSkipPhysicalController
     {
         return skip_physical_controllers;
     }
-    for(const std::unique_ptr<ControllerTransform>& tp : controller_transforms)
-    {
-        if(!tp || !tp->virtual_controller)
-        {
-            continue;
-        }
-        for(const GridLEDMapping& m : tp->virtual_controller->GetMappings())
-        {
-            if(m.controller)
-            {
-                owned_local.insert(m.controller);
-            }
-        }
-    }
+    owned_local = ControllersUnderVirtuals(controller_transforms);
     return &owned_local;
 }
 

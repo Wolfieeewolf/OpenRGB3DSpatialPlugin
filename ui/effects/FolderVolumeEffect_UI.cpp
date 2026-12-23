@@ -4,21 +4,17 @@
 #include "EffectSliderRow.h"
 #include "EffectUiRows.h"
 #include "MediaTextureAmbienceBlock.h"
-#include "MediaTextureEffectUtils.h"
 #include "AudioReactiveUi.h"
 #include "SpatialPatternKernels/SpatialPatternKernels.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
-#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMovie>
-#include <QMutexLocker>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -681,7 +677,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "audio_pulse_hw")    { return audio_pulse_hw_cached; }
     if(name == "audio_pulse_hh")    { return audio_pulse_hh_cached; }
     if(name == "audio_pulse_hd")    { return audio_pulse_hd_cached; }
-    if(name == "audio_hi_drive")    { return audio_hi_drive_cached; }
     if(name == "audio_time_e")
     {
         return time_sec * GetNormalizedSpeed() * speed_mul;
@@ -887,11 +882,8 @@ void FolderVolumeEffect::OnGifFrameTimerTimeout()
     }
     const int cur = movie->currentFrameNumber();
     const int next = (cur + 1) % fc;
-    {
-        QMutexLocker lock(&display_mutex);
-        previous_display_frame = display_frame;
-        last_gif_step_ms = QDateTime::currentMSecsSinceEpoch();
-    }
+    previous_display_frame = display_frame;
+    last_gif_step_ms = QDateTime::currentMSecsSinceEpoch();
     [[maybe_unused]] const bool jumped = movie->jumpToFrame(next);
     PublishDisplayFrame(movie->currentImage());
 }
@@ -912,29 +904,16 @@ void FolderVolumeEffect::ClearMovie()
     media_is_gif = false;
     last_gif_step_ms = 0;
     gif_step_interval_ms = 0;
-    QMutexLocker lock(&display_mutex);
-    previous_display_frame.reset();
+    previous_display_frame = QImage();
 }
 
 void FolderVolumeEffect::PublishDisplayFrame(const QImage& src)
 {
-    if(src.isNull())
-    {
-        QMutexLocker lock(&display_mutex);
-        previous_display_frame.reset();
-        display_frame.reset();
-        return;
-    }
-    QImage conv = src.convertToFormat(QImage::Format_ARGB32);
-    constexpr int kMaxSampleEdge = 1536;
-    if(conv.width() > kMaxSampleEdge || conv.height() > kMaxSampleEdge)
-    {
-        conv = conv.scaled(kMaxSampleEdge, kMaxSampleEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        conv = conv.convertToFormat(QImage::Format_ARGB32);
-    }
-    std::shared_ptr<QImage> shot = std::make_shared<QImage>(std::move(conv));
-    QMutexLocker lock(&display_mutex);
-    display_frame = std::move(shot);
+    constexpr int kEdge = GpuField::kMaxMediaEdge;
+    display_frame = src.width() > kEdge || src.height() > kEdge
+                        ? src.scaled(kEdge, kEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                        : src;
+    display_frame.convertTo(QImage::Format_RGB32);
 }
 
 void FolderVolumeEffect::LoadMediaFile(const QString& path)
@@ -946,11 +925,7 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
     }
 
     ClearMovie();
-    {
-        QMutexLocker lock(&display_mutex);
-        previous_display_frame.reset();
-        display_frame.reset();
-    }
+    display_frame = QImage();
 
     if(path.isEmpty())
     {
@@ -978,11 +953,6 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
         movie->setPaused(true);
         [[maybe_unused]] const bool jumped = movie->jumpToFrame(0);
         PublishDisplayFrame(movie->currentImage());
-        {
-            QMutexLocker lock(&display_mutex);
-            previous_display_frame.reset();
-        }
-        last_gif_step_ms = 0;
         ApplyGifPlaybackSpeed();
     }
     else

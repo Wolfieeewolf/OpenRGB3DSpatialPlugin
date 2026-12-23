@@ -4,6 +4,7 @@
 #define SCREENMIRROR_H
 
 #include "SpatialEffect3D.h"
+#include <chrono>
 #include <map>
 #include <unordered_map>
 #include <deque>
@@ -34,8 +35,8 @@ public:
     void SetupCustomUI(QWidget* parent) override;
     QString CardStatusText(int& level) const override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
-    RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
-    /** Overlay: same per-plane mapping / zones / crop / Reach / grade, evaluated in GLSL. */
+    void AskLights(const LightSet& set, float time, const GridContext3D& grid, bool canvas) override;
+    std::vector<RGBColor> TakeLights(const LightSet& set, bool canvas) override;
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
@@ -82,7 +83,6 @@ public:
 
         float edge_softness;
         float propagation_speed_mm_per_ms;
-        float wave_decay_ms;
         float wave_time_to_edge_sec;
         float falloff_curve_exponent;
 
@@ -124,7 +124,6 @@ public:
         QSlider* softness_slider;
         QLabel* softness_label;
         QSlider* propagation_speed_slider;
-        QSlider* wave_decay_slider;
         QDoubleSpinBox* wave_time_to_edge_spin;
         QSlider* falloff_curve_slider;
         QLabel* falloff_curve_label;
@@ -157,7 +156,6 @@ public:
             , black_bar_link_horizontal(true)
             , edge_softness(25.0f)
             , propagation_speed_mm_per_ms(0.0f)
-            , wave_decay_ms(0.0f)
             , wave_time_to_edge_sec(0.0f)
             , falloff_curve_exponent(1.0f)
             , show_calibration_pattern(false)
@@ -195,7 +193,6 @@ public:
             , softness_slider(nullptr)
             , softness_label(nullptr)
             , propagation_speed_slider(nullptr)
-            , wave_decay_slider(nullptr)
             , wave_time_to_edge_spin(nullptr)
             , falloff_curve_slider(nullptr)
             , falloff_curve_label(nullptr)
@@ -241,49 +238,36 @@ private:
 
     bool                        in_parameter_change_;
 
-    struct FrameHistory
-    {
-        std::deque<std::shared_ptr<CapturedFrame>> frames;
-    };
-    std::unordered_map<std::string, FrameHistory> capture_history;
-
     uint64_t                                                             frame_cache_refresh_ms_;
     uint64_t                                                             frame_cache_last_render_seq_;
     std::unordered_map<std::string, std::shared_ptr<CapturedFrame>>      frame_cache_;
     std::vector<DisplayPlane3D*>                                         frame_cache_planes_;
 
-    struct LEDKey
+    /** One light's wave of light: what it would have shown lately, newest last. */
+    struct Seen
     {
-        int x;
-        int y;
-        int z;
-
-        bool operator<(const LEDKey& other) const
-        {
-            if(x != other.x)
-            {
-                return x < other.x;
-            }
-            if(y != other.y)
-            {
-                return y < other.y;
-            }
-            return z < other.z;
-        }
+        std::chrono::steady_clock::time_point at;
+        std::uint64_t                         frame_id = 0;
+        QByteArray                            colors; /* RGBA8 per light; the last is how much this screen counts */
     };
-
-    struct LEDState
+    /** One screen at one set of lights. */
+    struct ScreenAtLights
     {
-        float r = 0.0f;
-        float g = 0.0f;
-        float b = 0.0f;
-        uint64_t smooth_last_tick_ms = 0;
+        std::vector<float> points;
+        std::deque<Seen>   seen;
+        std::shared_ptr<const CapturedFrame> frame;
+        EffectGpu::InputRef picture; /* of `frame` */
+        int                 slot = 0;
     };
-    std::map<LEDKey, LEDState> led_states;
+    std::map<std::pair<std::string, bool>, ScreenAtLights> screens_at_lights_; /* by screen, and canvas or not */
 
-    void AddFrameToHistory(const std::string& capture_id, const std::shared_ptr<CapturedFrame>& frame);
-    float GetHistoryRetentionMs() const;
-    LEDKey MakeLEDKey(float x, float y, float z) const;
+    /** Smoothing: the colours last shown, 0-255. */
+    struct Smooth
+    {
+        std::vector<float>                    rgb;
+        std::chrono::steady_clock::time_point at;
+    };
+    Smooth smooth_[2]; /* the room's lights and a relay's emitters */
 
     struct SampleMonitor
     {
@@ -293,11 +277,9 @@ private:
         bool calibration;
         float wave_speed;
         float max_distance_mm;
-        std::shared_ptr<CapturedFrame> latest;
-        const uint8_t* cal_rgba;
-        int cal_w;
-        int cal_h;
+        std::shared_ptr<const CapturedFrame> latest; /* or the calibration pattern */
     };
+    ScreenAtLights& AtLights(const SampleMonitor& monitor, bool canvas);
     std::vector<SampleMonitor> sample_tick_;
     float tick_scale_mm_;
     float smooth_ms_;

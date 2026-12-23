@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Room grid layer: Screen Mirror, as in ScreenMirror_Render.cpp and Geometry3D::SpatialMapToScreen
-   (see grid_layer.glsl). */
+/* Effect layer: Screen Mirror (engines/screen-mirror/ScreenMirror_Render.cpp) (see layer.glsl). */
+
+/* Which spot of screen k a place shows: the outside of a ball around the screen's centre. Its local -z
+   side gets the middle of the picture and the +z side the edges, so the picture seems to go on
+   outwards into the room. */
 vec2 smMapToScreen(int k, vec3 world)
 {
     vec3 local = ((world - u_screen[k].pos.xyz) * mat3(u_screen[k].rot[0].xyz, u_screen[k].rot[1].xyz, u_screen[k].rot[2].xyz)) * u_screen[k].inv_scale.xyz;
@@ -21,7 +24,7 @@ bool smInZones(int k, vec2 uv)
 {
     int n = u_screen[k].zone_count;
     if(n <= 0) return true;
-    for(int z = 0; z < 4; ++z)
+    KEEP_LOOP for(int z = 0; z < 64; ++z)
     {
         if(z >= n) break;
         vec4 zone = u_screen[k].zones[z];
@@ -59,7 +62,7 @@ float smFalloff(int k, float dist_mm)
     return t * t * (3.0 - 2.0 * t);
 }
 
-vec3 smGrade(int k, vec3 c) /* 0..255, mirror of GradeRgb */
+vec3 smGrade(int k, vec3 c) /* 0..255 */
 {
     float brightness = u_screen[k].brightness;
     float threshold = u_screen[k].threshold;
@@ -106,7 +109,7 @@ vec3 smGrade(int k, vec3 c) /* 0..255, mirror of GradeRgb */
     return clamp(c * u_screen[k].gain.xyz, 0.0, 255.0);
 }
 
-vec3 smFetch(int k, vec2 uv) /* nearest, like SampleNearestRgba; returns 0..255 */
+vec3 smFetch(int k, vec2 uv) /* nearest pixel; 0..255 */
 {
     int w = max(u_screen[k].frame_w, 1);
     int h = max(u_screen[k].frame_h, 1);
@@ -136,6 +139,7 @@ vec3 layerColor(vec3 world, vec3 p01)
         acc += wgt * smGrade(k, smFetch(k, uv));
         acc_w += wgt;
     }
+    g_alpha = min(acc_w, 1.0); /* the lights' screens come one by one and are mixed by weight */
     if(acc_w <= 0.01) return vec3(0.0);
     return clamp(acc / acc_w, 0.0, 255.0) / 255.0 * u_layer.brightness;
 }

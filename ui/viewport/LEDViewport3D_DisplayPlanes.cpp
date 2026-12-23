@@ -31,7 +31,7 @@ static std::vector<float> PictureVertices(const Vector3D corners[4])
 static void AppendCalibrationQuads(std::vector<float>& out, const Vector3D world_corners[4])
 {
     /* corners: 0=BL, 1=BR, 2=TR, 3=TL (local +Y = screen top).
-       Match ScreenMirrorFillCalibrationPatternBuffer + SampleNearestRgba
+       Match ScreenMirrorFillCalibrationPatternBuffer
        (spatial v=1 → buffer top): TL=R, TR=G, BR=B, BL=Y. */
     Vector3D center;
     center.x = (world_corners[0].x + world_corners[2].x) * 0.5f;

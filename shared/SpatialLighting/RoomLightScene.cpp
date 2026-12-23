@@ -2,11 +2,16 @@
 
 #include "RoomLightScene.h"
 
+#include "ActionColorMath.h"
 #include "ControllerLayout3D.h"
+#include "DeviceLedSender.h"
 #include "GridSpaceUtils.h"
+#include "SpatialLighting/LightOutput.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "VirtualController3D.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 
@@ -27,12 +32,6 @@ struct HashMix
         Word(u);
     }
 };
-
-const std::vector<SpatialLighting::OccluderAabb>& NoAabbs()
-{
-    static const std::vector<SpatialLighting::OccluderAabb> none;
-    return none;
-}
 
 } // namespace
 
@@ -132,15 +131,15 @@ const Blockers& SharedBlockers(const std::vector<std::unique_ptr<ControllerTrans
 RoomLight::RayTestFn OwnHousingTest(const Blockers& blockers)
 {
     return [&blockers](const Vector3D& a, int owner, const Vector3D& b) {
-        return SpatialLighting::SegmentBlockedByOwnHousingIn(blockers.grids, a.x, a.y, a.z, b.x, b.y, b.z, owner);
+        return SpatialLighting::SegmentHitsOwnHousing({a.x, a.y, a.z}, {b.x, b.y, b.z}, blockers.grids, owner);
     };
 }
 
 RoomLight::RayTestFn SceneTest(const Blockers& blockers)
 {
     return [&blockers](const Vector3D& a, int owner, const Vector3D& b) {
-        return SpatialLighting::SegmentIsOccludedSkip2(a.x, a.y, a.z, b.x, b.y, b.z, NoAabbs(), blockers.quads,
-                                                       blockers.grids, nullptr, nullptr, owner, -1, true);
+        return SpatialLighting::SegmentIsOccluded({a.x, a.y, a.z}, {b.x, b.y, b.z}, blockers.quads, blockers.grids,
+                                                  owner);
     };
 }
 
@@ -149,44 +148,93 @@ bool HasHousing(const ControllerTransform* t)
     return t && t->virtual_controller && !t->virtual_controller->GetLightBlockers().empty();
 }
 
-void CollectLeds(const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
-                 const std::function<bool(int transform_index)>& include,
-                 Leds& out)
+/** What the LED is showing: its preview colour, or the device's own when that is unset. */
+static RGBColor ShownColor(const LEDPosition3D& led)
 {
-    out = Leds{};
+    unsigned int global = 0;
+    if(led.preview_color == LED_PREVIEW_UNSET && led.controller
+       && DeviceLedSender::GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+    {
+        return led.controller->GetColor(global);
+    }
+    return led.preview_color;
+}
+
+static bool SameLights(const std::vector<RoomLight::Light>& a, const std::vector<RoomLight::Light>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const RoomLight::Light& l, const RoomLight::Light& r) {
+        return l.key == r.key && l.owner == r.owner && l.pos.x == r.pos.x && l.pos.y == r.pos.y && l.pos.z == r.pos.z;
+    });
+}
+
+void ShownLights::Update(const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
+                         const std::function<bool(int transform_index)>& include,
+                         const Blockers& blockers,
+                         float grid_scale_mm)
+{
+    std::vector<Vector3D> pos;
+    std::vector<int> owner;  /* transform index */
+    std::vector<char> housed;
+    std::vector<int> led_id; /* on its transform */
+    std::vector<std::array<float, 3>> shown;
     for(std::size_t ti = 0; ti < transforms.size(); ++ti)
     {
-        const ControllerTransform* t = transforms[ti].get();
+        const ControllerTransform* const t = transforms[ti].get();
         if(!t || t->hidden_by_virtual || (include && !include((int)ti)))
         {
             continue;
         }
-        const char housed = HasHousing(t) ? 1 : 0;
+        const char in_housing = HasHousing(t) ? 1 : 0;
         for(std::size_t li = 0; li < t->led_positions.size(); ++li)
         {
             const LEDPosition3D& led = t->led_positions[li];
-            out.pos.push_back(led.world_position);
-            out.owner.push_back((int)ti);
-            out.housed.push_back(housed);
-            out.led_id.push_back((int)li);
-            out.led.push_back(&led);
+            const RGBColor color = ShownColor(led);
+            const float scale = LightOutput::LedScale(t, led);
+            pos.push_back(led.world_position);
+            owner.push_back((int)ti);
+            housed.push_back(in_housing);
+            led_id.push_back((int)li);
+            shown.push_back({Action::colormath::Srgb8ToLinear(RGBGetRValue(color)) * scale,
+                             Action::colormath::Srgb8ToLinear(RGBGetGValue(color)) * scale,
+                             Action::colormath::Srgb8ToLinear(RGBGetBValue(color)) * scale});
         }
     }
-}
 
-void BuildLightsWithRayMaps(const Leds& leds,
-                            const Blockers& blockers,
-                            float grid_scale_mm,
-                            int max_lights,
-                            std::vector<RoomLight::Light>& lights,
-                            std::vector<int>& led_light,
-                            std::vector<const float*>& ray_maps)
-{
-    RoomLight::BuildLights(leds.pos, leds.owner, leds.housed, leds.led_id,
-                           MMToGridUnits(60.0f, grid_scale_mm), max_lights, lights, led_light);
+    std::vector<RoomLight::Light> lights;
+    std::vector<int> led_light;
+    RoomLight::BuildLights(pos, owner, housed, led_id, MMToGridUnits(60.0f, grid_scale_mm), kMost, lights, led_light);
+
+    colors_.assign(lights.size() * 4u, 0.0f);
+    for(std::size_t i = 0; i < shown.size(); ++i)
+    {
+        float* const sum = &colors_[(std::size_t)led_light[i] * 4u];
+        for(std::size_t c = 0; c < 3; ++c)
+        {
+            sum[c] += shown[i][c];
+        }
+    }
+
+    const float range = RayRange(grid_scale_mm);
+    if(shapes_revision_ > 0 && blockers_ == blockers.signature && range_ == range && SameLights(lights, lights_))
+    {
+        return;
+    }
+    std::vector<const float*> ray_maps;
     RoomLight::RayMapCache& cache = RoomLight::SharedRayMaps();
-    cache.Begin(blockers.signature, RayRange(grid_scale_mm));
+    cache.Begin(blockers.signature, range);
     cache.Ensure(lights, OwnHousingTest(blockers), SceneTest(blockers), ray_maps);
+    shapes_.clear();
+    shapes_.reserve(lights.size() * (std::size_t)kShapeTexels * 4u);
+    for(std::size_t k = 0; k < lights.size(); ++k)
+    {
+        const Vector3D& p = lights[k].pos;
+        shapes_.insert(shapes_.end(), {p.x, p.y, p.z, 1.0f});
+        shapes_.insert(shapes_.end(), ray_maps[k], ray_maps[k] + RoomLight::kRayMapSize);
+    }
+    lights_ = std::move(lights);
+    blockers_ = blockers.signature;
+    range_ = range;
+    ++shapes_revision_;
 }
 
 } // namespace RoomLightScene

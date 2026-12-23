@@ -5,29 +5,47 @@
         <file alias="game_wrappers/gw_session_catalog.txt">game_wrappers/gw_session_catalog.txt</file>
         <file alias="game_wrappers/cg_cue_maps/chernobylite.json">game_wrappers/cg_cue_maps/chernobylite.json</file>
         <file>shaders/effects/field.glsl</file>
-        <file>shaders/effects/finish.frag</file>
         <file>shaders/effects/media.frag</file>
         <file>shaders/effects/particles.glsl</file>
         <file>shaders/effects/points.glsl</file>
+        <file>shaders/effects/relay.frag</file>
         <file>shaders/effects/screen.glsl</file>
         <file>shaders/effects/script.glsl</file>
         <file>shaders/effects/strip.glsl</file>
         <file>shaders/effects/vfx.glsl</file>
         <file>shaders/effects/volume.glsl</file>
-        <file>shaders/finish.glsl</file>
+        <file>shaders/effects/actions/arc.glsl</file>
+        <file>shaders/effects/actions/burst.glsl</file>
+        <file>shaders/effects/actions/cables.glsl</file>
+        <file>shaders/effects/actions/colorwash.glsl</file>
+        <file>shaders/effects/actions/embers.glsl</file>
+        <file>shaders/effects/actions/fire.glsl</file>
+        <file>shaders/effects/actions/fireflies.glsl</file>
+        <file>shaders/effects/actions/helix.glsl</file>
+        <file>shaders/effects/actions/meteor.glsl</file>
+        <file>shaders/effects/actions/plasma.glsl</file>
+        <file>shaders/effects/actions/rain.glsl</file>
+        <file>shaders/effects/actions/snow.glsl</file>
+        <file>shaders/effects/actions/swarm.glsl</file>
+        <file>shaders/effects/actions/sweep.glsl</file>
+        <file>shaders/layers/bands.glsl</file>
+        <file>shaders/layers/finish.glsl</file>
+        <file>shaders/project.glsl</file>
+        <file>shaders/layers/frame.frag</file>
+        <file>shaders/layers/game_wrapper.frag</file>
+        <file>shaders/layers/layer.glsl</file>
+        <file>shaders/layers/minecraft.frag</file>
+        <file>shaders/layers/reactive.frag</file>
+        <file>shaders/layers/screen_mirror.frag</file>
+        <file>shaders/layers/volume.frag</file>
+        <file>shaders/room_light.glsl</file>
         <file>shaders/viewport/dot.vert</file>
         <file>shaders/viewport/fill.vert</file>
         <file>shaders/viewport/flat.frag</file>
         <file>shaders/viewport/flat.vert</file>
         <file>shaders/viewport/glow.frag</file>
         <file>shaders/viewport/grid_dot.vert</file>
-        <file>shaders/viewport/grid_frame.frag</file>
-        <file>shaders/viewport/grid_layer.glsl</file>
         <file>shaders/viewport/grid_light.frag</file>
-        <file>shaders/viewport/grid_minecraft.frag</file>
-        <file>shaders/viewport/grid_reactive.frag</file>
-        <file>shaders/viewport/grid_screen_mirror.frag</file>
-        <file>shaders/viewport/grid_volume.frag</file>
         <file>shaders/viewport/line.vert</file>
         <file>shaders/viewport/picture.frag</file>
         <file>shaders/viewport/picture.vert</file>

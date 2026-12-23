@@ -27,7 +27,6 @@ enum class Anim : std::uint8_t
     Breathe,
     Pulse,
     Flash,
-    Strobe,
     Sweep,
     Sparkle
 };
@@ -66,6 +65,8 @@ struct GameMap
 } // namespace
 
 constexpr qint64 kMaxCueMapBytes = 256 * 1024;
+/** A look repeats no faster than this, whatever its file says: slow enough never to flicker. */
+constexpr float kShortestLoopSec = 1.0f;
 
 static std::mutex g_mu;
 static std::map<std::string, GameMap> g_maps;
@@ -75,12 +76,10 @@ static Anim ParseAnim(const std::string& s)
 {
     if(s == "breathe")
         return Anim::Breathe;
-    if(s == "pulse")
+    if(s == "pulse" || s == "strobe") /* nothing strobes here: that can bring on a seizure */
         return Anim::Pulse;
     if(s == "flash")
         return Anim::Flash;
-    if(s == "strobe")
-        return Anim::Strobe;
     if(s == "sweep")
         return Anim::Sweep;
     if(s == "sparkle")
@@ -224,24 +223,14 @@ static void LerpRgb(const Rgb8& a, const Rgb8& b, float t, float& r, float& g, f
     b_out = (a.b + (b.b - a.b) * t) / 255.f;
 }
 
-static void PaletteAt(const CueDef& def, float t01, float& r, float& g, float& b)
+/** The palette from start to end, or round and round for a look that repeats. */
+static void PaletteAt(const CueDef& def, float t01, float (&rgb)[3])
 {
-    if(def.palette.empty())
-    {
-        r = g = b = 0.f;
-        return;
-    }
-    if(def.palette.size() == 1)
-    {
-        r = def.palette[0].r / 255.f;
-        g = def.palette[0].g / 255.f;
-        b = def.palette[0].b / 255.f;
-        return;
-    }
-    const float scaled = std::clamp(t01, 0.f, 1.f) * (float)(def.palette.size() - 1);
-    const int i0 = (int)scaled;
-    const int i1 = std::min(i0 + 1, (int)def.palette.size() - 1);
-    LerpRgb(def.palette[(size_t)i0], def.palette[(size_t)i1], scaled - (float)i0, r, g, b);
+    const int count = (int)def.palette.size();
+    const float along = std::clamp(t01, 0.f, 1.f) * (float)(def.loop ? count : count - 1);
+    const int i = (int)along;
+    LerpRgb(def.palette[(size_t)(i % count)], def.palette[(size_t)(def.loop ? (i + 1) % count : std::min(i + 1, count - 1))],
+            along - (float)i, rgb[0], rgb[1], rgb[2]);
 }
 
 static float Phase01(const CueDef& def, float age_sec, float time_sec)
@@ -249,74 +238,35 @@ static float Phase01(const CueDef& def, float age_sec, float time_sec)
     const float dur = std::max(0.05f, def.duration_ms / 1000.f);
     if(def.loop)
     {
-        const float t = std::fmod(std::max(0.f, time_sec), dur) / dur;
-        return t < 0.f ? t + 1.f : t;
+        const float slow = std::max(dur, kShortestLoopSec);
+        return std::fmod(std::max(0.f, time_sec), slow) / slow;
     }
     return std::clamp(age_sec / dur, 0.f, 1.f);
 }
 
-static float AnimEnvelope(Anim anim, float phase, float age_sec, float duration_ms)
+/** Up in a blink, held a moment, then away. */
+static float FlashEnvelope(float age_sec, float duration_sec, float hold)
 {
-    switch(anim)
+    const float t = std::clamp(age_sec / duration_sec, 0.f, 1.f);
+    const float rise = std::clamp(age_sec / 0.08f, 0.f, 1.f);
+    return rise * std::clamp(1.f - (t - hold) / (1.f - hold), 0.f, 1.f);
+}
+
+static float AnimEnvelope(const CueDef& def, float phase, float age_sec)
+{
+    switch(def.animation)
     {
-        case Anim::Solid:
-            return 1.f;
         case Anim::Breathe:
             return 0.55f + 0.45f * (0.5f + 0.5f * std::sin(phase * 6.2831853f));
         case Anim::Pulse:
-        {
-            const float x = phase < 0.5f ? phase * 2.f : (1.f - phase) * 2.f;
-            return 0.35f + 0.65f * x;
-        }
+            return 0.35f + 0.65f * (1.f - std::fabs(phase * 2.f - 1.f));
         case Anim::Flash:
-        {
-            const float dur = std::max(0.05f, duration_ms / 1000.f);
-            const float t = std::clamp(age_sec / dur, 0.f, 1.f);
-            if(t < 0.12f)
-                return 1.f;
-            return std::max(0.f, 1.f - (t - 0.12f) / 0.88f);
-        }
-        case Anim::Strobe:
-            return (phase < 0.45f) ? 1.f : 0.15f;
-        case Anim::Sweep:
-            return 1.f;
+            return FlashEnvelope(age_sec, std::max(0.05f, def.duration_ms / 1000.f), 0.12f);
         case Anim::Sparkle:
-            return 0.7f + 0.3f * phase;
-    }
-    return 1.f;
-}
-
-static float ZoneWeight(Zone z, float x01, float y01, float z01, Anim anim, float phase)
-{
-    const float cx = x01 - 0.5f;
-    const float cy = y01 - 0.5f;
-    const float cz = z01 - 0.5f;
-    switch(z)
-    {
-        case Zone::All:
-            if(anim == Anim::Sweep)
-            {
-                const float band = std::fabs(x01 - phase);
-                return std::clamp(1.f - band * 2.5f, 0.15f, 1.f);
-            }
-            return 1.f;
-        case Zone::Edges:
-        {
-            /* 1 at rim, 0 at centre (XZ). */
-            const float near_x = 1.f - std::min(x01, 1.f - x01) * 2.f;
-            const float near_z = 1.f - std::min(z01, 1.f - z01) * 2.f;
-            return std::clamp(std::max(near_x, near_z), 0.12f, 1.f);
-        }
-        case Zone::Bar:
-        {
-            const float d = std::fabs(y01 - 0.5f);
-            return std::clamp(1.f - d * 3.5f, 0.1f, 1.f);
-        }
-        case Zone::Center:
-        {
-            const float d = std::sqrt(cx * cx + cy * cy + cz * cz);
-            return std::clamp(1.f - d * 2.2f, 0.08f, 1.f);
-        }
+            return 0.85f;
+        case Anim::Solid:
+        case Anim::Sweep:
+            break;
     }
     return 1.f;
 }
@@ -333,16 +283,6 @@ static void HashPalette(const std::string& name, std::uint8_t priority, float& r
     r *= bri;
     g *= bri;
     b *= bri;
-}
-
-static float SparkleMod(float x01, float y01, float z01, float time_sec)
-{
-    const unsigned hx = (unsigned)std::lround(x01 * 97.f) * 374761393u;
-    const unsigned hy = (unsigned)std::lround(y01 * 97.f) * 668265263u;
-    const unsigned hz = (unsigned)std::lround(z01 * 97.f) * 1274126177u;
-    const unsigned ht = (unsigned)std::lround(time_sec * 12.f) * 2246822519u;
-    const unsigned h = hx ^ hy ^ hz ^ ht;
-    return 0.35f + ((h >> 9) & 0xFF) / 255.f * 0.65f;
 }
 
 static std::string NormalizeGameKey(const std::string& game_or_path)
@@ -366,100 +306,84 @@ static std::string NormalizeGameKey(const std::string& game_or_path)
     return out;
 }
 
-bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
-              float age_sec,
-              float time_sec,
-              float x01,
-              float y01,
-              float z01,
-              Sample& out)
+static void ApplyDef(const CueDef& def, float age_sec, float time_sec, Look& out)
 {
-    out = Sample{};
-    if(!snap.semantic_cue.present)
-        return false;
+    const float phase = Phase01(def, age_sec, time_sec);
+    PaletteAt(def, phase, out.rgb);
+    out.strength = AnimEnvelope(def, phase, age_sec) * def.brightness;
+    out.zone = static_cast<int>(def.zones);
+    out.sweeping = def.animation == Anim::Sweep;
+    out.sweep = def.loop ? 1.f - std::fabs(phase * 2.f - 1.f) : phase; /* there and back */
+    if(def.animation == Anim::Sparkle)
+    {
+        out.sparkle_clock = std::fmod(std::max(0.f, time_sec) * 3.f, 4096.f);
+    }
+}
 
+/** The cue's own look, or null. */
+static const CueDef* FindDef(const GameMap* map, const std::string& name)
+{
+    if(!map)
+    {
+        return nullptr;
+    }
+    const std::map<std::string, CueDef>::const_iterator it = map->cues.find(name);
+    return it != map->cues.end() ? &it->second : nullptr;
+}
+
+/** What goes on in the game once the winner's moment is over. */
+static const CueDef* FindStateDef(const GameMap* map, const GameLightingBridge::SemanticCueSample& cue)
+{
+    const GameLightingBridge::SemanticCueSample::Active* best = nullptr;
+    for(const GameLightingBridge::SemanticCueSample::Active& a : cue.actives)
+    {
+        if(a.kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::State) && a.name != cue.winner
+           && (!best || a.priority > best->priority))
+        {
+            best = &a;
+        }
+    }
+    return best ? FindDef(map, best->name) : nullptr;
+}
+
+bool Evaluate(const GameLightingBridge::LightingSnapshot& snap, float age_sec, float time_sec, Look& out)
+{
+    out = Look{};
     const GameLightingBridge::SemanticCueSample& cue = snap.semantic_cue;
-    if(cue.winner.empty())
+    if(!cue.present || cue.winner.empty())
+    {
         return false;
-
-    const std::string game_key = NormalizeGameKey(cue.game.empty() ? snap.source : cue.game);
-    const GameMap* map = EnsureMap(game_key);
-
-    float r = 0.f;
-    float g = 0.f;
-    float b = 0.f;
-    float envelope = 1.f;
-    float zone = 1.f;
-    float brightness = 1.f;
-
-    auto apply_def = [&](const CueDef& def, float use_age) {
-        const float phase = Phase01(def, use_age, time_sec);
-        PaletteAt(def, phase, r, g, b);
-        envelope = AnimEnvelope(def.animation, phase, use_age, (float)def.duration_ms);
-        zone = ZoneWeight(def.zones, x01, y01, z01, def.animation, phase);
-        if(def.animation == Anim::Sparkle)
-            envelope *= SparkleMod(x01, y01, z01, time_sec);
-        brightness = def.brightness;
-        out.from_map = true;
-    };
-
-    if(map)
-    {
-        const std::map<std::string, CueDef>::const_iterator it = map->cues.find(cue.winner);
-        if(it != map->cues.end())
-        {
-            const CueDef& def = it->second;
-            const bool expired = !def.loop && age_sec > def.duration_ms / 1000.f;
-            if(!expired)
-            {
-                apply_def(def, age_sec);
-            }
-            else
-            {
-                const GameLightingBridge::SemanticCueSample::Active* best_state = nullptr;
-                for(const GameLightingBridge::SemanticCueSample::Active& a : cue.actives)
-                {
-                    if(a.kind != static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::State))
-                        continue;
-                    if(a.name == cue.winner)
-                        continue;
-                    if(!best_state || a.priority > best_state->priority)
-                        best_state = &a;
-                }
-                if(best_state)
-                {
-                    const std::map<std::string, CueDef>::const_iterator sit =
-                        map->cues.find(best_state->name);
-                    if(sit != map->cues.end())
-                        apply_def(sit->second, 0.f);
-                }
-            }
-        }
     }
 
-    if(!out.from_map)
+    const GameMap* const map = EnsureMap(NormalizeGameKey(cue.game.empty() ? snap.source : cue.game));
+    const CueDef* const def = FindDef(map, cue.winner);
+    const float over_sec = def && !def->loop ? age_sec - def->duration_ms / 1000.f : 0.f;
+    if(def && over_sec <= 0.f)
     {
-        if(cue.has_wash)
-        {
-            r = cue.wash_r / 255.f;
-            g = cue.wash_g / 255.f;
-            b = cue.wash_b / 255.f;
-        }
-        else
-        {
-            HashPalette(cue.winner, cue.winner_priority, r, g, b);
-        }
-        if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::Event))
-        {
-            const float t = std::clamp(age_sec / 1.2f, 0.f, 1.f);
-            envelope = (t < 0.15f) ? 1.f : std::max(0.f, 1.f - (t - 0.15f) / 0.85f);
-        }
+        ApplyDef(*def, age_sec, time_sec, out);
+        return true;
+    }
+    if(const CueDef* const state = def ? FindStateDef(map, cue) : nullptr)
+    {
+        ApplyDef(*state, 0.f, time_sec, out);
+        out.strength *= std::clamp(over_sec / 0.4f, 0.f, 1.f); /* it comes back softly */
+        return true;
     }
 
-    const float k = std::clamp(envelope * zone * brightness, 0.f, 1.5f);
-    out.r = std::clamp(r * k, 0.f, 1.f);
-    out.g = std::clamp(g * k, 0.f, 1.f);
-    out.b = std::clamp(b * k, 0.f, 1.f);
+    if(cue.has_wash)
+    {
+        out.rgb[0] = cue.wash_r / 255.f;
+        out.rgb[1] = cue.wash_g / 255.f;
+        out.rgb[2] = cue.wash_b / 255.f;
+    }
+    else
+    {
+        HashPalette(cue.winner, cue.winner_priority, out.rgb[0], out.rgb[1], out.rgb[2]);
+    }
+    if(cue.winner_kind == static_cast<std::uint8_t>(GameLightingFormat::SemanticCueKind::Event))
+    {
+        out.strength = FlashEnvelope(age_sec, 1.2f, 0.15f);
+    }
     return true;
 }
 

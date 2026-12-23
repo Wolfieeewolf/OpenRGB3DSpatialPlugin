@@ -166,7 +166,7 @@ ViewportOverlay::ViewportOverlay(LEDViewport3D* viewport) : QObject(viewport), v
                              {QT_TR_NOOP("Esc"), QT_TR_NOOP("Clear selection")},
                              {QT_TR_NOOP("Delete"), QT_TR_NOOP("Remove from the view")}};
     int r = 1;
-    for(const auto& row : rows)
+    for(const char* const (&row)[2] : rows)
     {
         QLabel* key = new QLabel(QObject::tr(row[0]), keys_);
         QLabel* what = new QLabel(QObject::tr(row[1]), keys_);

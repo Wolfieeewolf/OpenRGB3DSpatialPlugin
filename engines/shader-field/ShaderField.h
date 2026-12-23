@@ -9,11 +9,9 @@
 
 #include <QList>
 #include <QString>
-#include <QVector3D>
 #include <cstdint>
 #include <map>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 class QComboBox;
@@ -37,14 +35,6 @@ public:
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
-    bool PrefersTrueGpuVolumeSamples() const override { return true; }
-    void BakeTrueGpuVolumeSamples(const float* sample_xyz,
-                                  int count,
-                                  float time,
-                                  const GridContext3D& grid,
-                                  bool append = false) override;
-    RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
-    /** Overlay: atlas bake of the same spatialMain LEDs evaluate at exact UVs. */
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
@@ -52,6 +42,9 @@ public:
 
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
+
+protected:
+    bool FillLightsLayer(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec) override;
 
 private slots:
     void OnProjectionModeChanged(int index);
@@ -61,9 +54,8 @@ private:
     void LoadShaderBody();
     bool SyncUniforms(float time);
     void ShowCompileError();
-    void SampleUv(float nx, float ny, float nz, float& u, float& v) const;
-    static std::uint32_t PackUvKey(float u, float v);
-    RGBColor SampleField(float u, float v) const;
+    /** All of the layer but the picture. */
+    void FillFrame(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid);
 
     enum ProjectionMode : int
     {
@@ -101,8 +93,6 @@ private:
     int ExtraRaw(const SpatialShaderCatalog::ExtraParamSlider& s) const;
     float contrast = 1.0f;
     float hue_shift = 0.0f;
-
-    std::unordered_map<std::uint32_t, QVector3D> true_sample_map_;
 };
 
 #endif

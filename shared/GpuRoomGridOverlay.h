@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "gpu/EffectGpu.h"
+
 #include <vector>
 
-/** One FolderVolume (or similar) atlas layer sampled on the GPU for the room-grid overlay.
+/** What one effect does everywhere in the room, for a shader to draw (shared/gpu/EffectLayer.h):
+ *  at the points of the room grid, and for many effects at the lights too.
  *  Effects hand over plain pixels (atlas_rgba, data_f32, pattern_*); the 3D view uploads them
  *  into its own textures when it next draws. No GPU handles cross between the two.
- *  Atlas texels are volumeMain packed samples — finish_mode maps them to display RGB
- *  the same way FolderVolumeEffect::CalculateColorGrid does on the CPU. */
+ *  Atlas texels are what volumeMain gives — finish_mode maps them to display RGB. */
 struct GpuRoomGridOverlayLayer
 {
     /** ABI guard — MUST stay the first member. Each translation unit stamps its own
@@ -19,7 +21,7 @@ struct GpuRoomGridOverlayLayer
     static constexpr int kMaxLayers = 4;
     static constexpr int kMaxPalette = 8;
 
-    /** How to interpret atlas RGB → display RGB (see resources/shaders/viewport/grid_volume.frag). */
+    /** How to interpret atlas RGB → display RGB (see resources/shaders/layers/volume.frag). */
     enum Finish : int
     {
         FinishRgb = 0,       /* atlas already display RGB */
@@ -29,11 +31,11 @@ struct GpuRoomGridOverlayLayer
         FinishScalarPalette = 4, /* r=value → palette(value) * value */
         FinishHex = 5,       /* r=value, g=hue01 → rainbow(hue) * value */
         FinishHexAtlas = 6,  /* xy→hue via atan2, z=value */
-        FinishAudio = 7,     /* r=intensity, g=gradient → palette/rainbow(g) * AudioEffectDisplayBrightness(r) */
+        FinishAudio = 7,     /* r=intensity, g=gradient → palette/rainbow(g) * a lifted r */
         FinishSpiral = 8,    /* r=value → palette/rainbow(value + scroll) * value^0.85 */
         FinishHexPalette = 9, /* r=value, g=hue01 → palette(hue01) * value (finish_hex, Rainbow off) */
     };
-    /** finish_depth: multiply by the anchor-distance shade FolderVolume applies on the LEDs. */
+    /** finish_depth: darker with the distance from the anchor. */
     bool depth_shade = false;
     /** Rainbow (vs palette) for FinishAudio / FinishSpiral. */
     bool rainbow = false;
@@ -47,23 +49,36 @@ struct GpuRoomGridOverlayLayer
     {
         KindVolumeAtlas = 0, /* n×n×n packed volume atlas (FolderVolume) */
         KindProjected2D = 1, /* 2D RGBA frame (row 0 = top) projected onto the effect box
-                                with `projection` — Shader Field, same SampleUv as the LEDs */
+                                with `projection` — Shader Field */
         KindScreenMirror = 2, /* capture frames of up to kMaxScreenPlanes display planes stacked
-                                 top-to-bottom; per-plane SpatialMapToScreen + zones + crop +
-                                 Reach falloff + grade in GLSL (ScreenMirror::CalculateColorGrid).
-                                 Live frame only: wave delay and smoothing are temporal. */
+                                 top-to-bottom; per-plane mapping + zones + crop +
+                                 Reach falloff + grade in GLSL. The room grid shows the live
+                                 frame: wave delay and smoothing are for the lights only. */
         KindReactive = 3,     /* wave list in a 4 × N RGBA32F texture (data_f32); per-point
-                                 spread distance / look / glow / colour in GLSL, mirroring
-                                 Reactive::CalculateColorGrid. Per-wave scalars come from the
-                                 same ComputeWaveFrame the LEDs use. */
+                                 spread distance / look / glow / colour in GLSL. What is the same
+                                 everywhere in a wave comes from ComputeWaveFrame. */
         KindMinecraft = 4,    /* vitals bars + damage flash + Room Ambilight cubemap; per-frame
-                                 scalars in `mc`, cubemap faces stacked in the RGBA8 texture
-                                 (width S, height 6S). Mirrors MinecraftGame::RenderColor. */
+                                 scalars in `own`, cubemap faces stacked in the RGBA8 texture
+                                 (width S, height 6S). */
+        KindGameWrapper = 5,  /* what a game sends through a wrapper: its pictures stacked in the
+                                 texture, the rest in `own` */
+        kKinds
     };
 
-    /** KindMinecraft scalars (see MinecraftGame::FillOverlayLayer for the slot map). */
-    static constexpr int kMinecraftSlots = 19; /* 18: Room Ambilight heading (Facing), degrees */
-    float mc[kMinecraftSlots][3] = {};
+    /** What only this kind knows, laid out where the effect fills its layer. */
+    static constexpr int kOwnSlots = 40;
+    float own[kOwnSlots][4] = {};
+    /** From here on: height bands, for the kinds that have them (bands.glsl). */
+    static constexpr int kBandSlots = 32;
+
+    /** Lights only (EffectLayer::Lights): used instead of atlas_rgba / data_f32, and not sent to
+     *  the GPU again while it is the same object. */
+    EffectGpu::InputRef lights_picture;
+    /** Lights only: a list for the kind's own use. */
+    EffectGpu::InputRef lights_list;
+    /** Lights only (volumes and projected pictures): the author's shader, run at the lights before the
+     *  layer is, instead of reading it from a picture. */
+    std::shared_ptr<EffectGpu::Job> lights_first;
 
     /** KindReactive: rows = waves, 4 RGBA32F texels per row (see Reactive overlay fill). */
     std::vector<float> data_f32;
@@ -73,7 +88,7 @@ struct GpuRoomGridOverlayLayer
     static constexpr int kMaxReactiveWaves = 32;
 
     static constexpr int kMaxScreenPlanes = 4;
-    static constexpr int kMaxScreenZones = 4;
+    static constexpr int kMaxScreenZones = 64;
     /** KindScreenMirror: one display plane's mapping and grade. */
     struct ScreenPlane
     {
@@ -120,7 +135,7 @@ struct GpuRoomGridOverlayLayer
     float palette[kMaxPalette][3] = {};
 
     /** Colors and patterns: the strip pattern supplies the colour and the effect value stays
-     *  the brightness mask — same rule as SpatialEffect3D::ResolvePatternColor on the LEDs.
+     *  the brightness mask.
      *  Width is spatial/LUT sample count (not colour bit depth). 512:
      *  smoother long-strip Patterns; still a 1×N bake (no real GPU bottleneck). */
     static constexpr int kPatternWidth = 512;
@@ -135,7 +150,14 @@ struct GpuRoomGridOverlayLayer
     float pattern_strip[kPatternWidth] = {};   /* baked kernel strip, 0..1 */
     float pattern_lut[kPatternWidth][3] = {};  /* palette / effect ramp, RGB 0..1 */
 
-    bool sample_room = false;
+    /** Where in the look a point of the room is, and what is outside it. */
+    enum Place : int
+    {
+        PlaceBox = 0,       /* its place in the effect's box, which may be turned and scaled */
+        PlaceRoomInBox = 1, /* its place in the room, but dark outside the effect's box */
+        PlaceRoom = 2       /* its place in the room, everywhere */
+    };
+    int place = PlaceBox;
     float origin[3] = {0.0f, 0.0f, 0.0f};
     /** Row-major R; the shader reads it as columns: R^T * delta (VolumeWorldDeltaToLocal). */
     float rot_inv[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};

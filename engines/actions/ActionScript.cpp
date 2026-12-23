@@ -89,7 +89,8 @@ std::unordered_map<std::string, std::string> g_alias;
 filesystem::path g_dir;
 /* g_dir has been scanned (it may hold no tools: an empty toolbox is not "not scanned"). */
 bool g_dir_scanned = false;
-std::mutex g_mu;
+/* Recursive: a clip without colour stops asks for its effect's colour ends while its script runs. */
+std::recursive_mutex g_mu;
 
 float Hash01(unsigned int h)
 {
@@ -158,15 +159,7 @@ enum Fn
     FnAxisY,
     FnAxisZ,
     FnSampleAxis,
-    FnFieldR,
-    FnFieldG,
-    FnFieldB,
-    FnFieldA,
-    FnFieldPaint,
-    FnParticleD,
-    FnParticlePaint,
-    FnRibbonD,
-    FnRibbonPaint,
+    FnField,
     /* VFX vocabulary (mirrors resources/shaders/effects/vfx.glsl; identical on CPU and GPU). */
     FnFbm,
     FnRidge,
@@ -422,41 +415,11 @@ int FnId(const std::string& name)
     {
         return FnSampleAxis;
     }
-    if(name == "field_r")
+    /* Effects with a field are drawn by it: these only have to be known. */
+    if(name == "field_r" || name == "field_g" || name == "field_b" || name == "field_a" || name == "field_paint"
+       || name == "particle_d" || name == "particle_paint" || name == "ribbon_d" || name == "ribbon_paint")
     {
-        return FnFieldR;
-    }
-    if(name == "field_g")
-    {
-        return FnFieldG;
-    }
-    if(name == "field_b")
-    {
-        return FnFieldB;
-    }
-    if(name == "field_a")
-    {
-        return FnFieldA;
-    }
-    if(name == "field_paint")
-    {
-        return FnFieldPaint;
-    }
-    if(name == "particle_d")
-    {
-        return FnParticleD;
-    }
-    if(name == "particle_paint")
-    {
-        return FnParticlePaint;
-    }
-    if(name == "ribbon_d")
-    {
-        return FnRibbonD;
-    }
-    if(name == "ribbon_paint")
-    {
-        return FnRibbonPaint;
+        return FnField;
     }
     if(name == "fbm")
     {
@@ -859,7 +822,7 @@ const char* const kGpuLedAttrs[16] = {
     "radius", "height", "span_x", "span_y", "span_z", "dx", "dy", "dz",
 };
 
-/* Per-clip scalars, uploaded as u_s[] in this order (see RunBatchGpu). */
+/* Per-clip scalars, uploaded as u_s[] in this order (see AskBatch). */
 const char* const kGpuClipScalars[] = {
     "progress", "time_ms", "start_ms", "speed", "period_ms", "period_progress",
     "intensity", "min_intensity", "max_intensity", "pulse", "local_ms", "stops",
@@ -1097,7 +1060,7 @@ struct GlslGen
             }
             return call + ")";
         }
-        /* field_*, particle_*, ribbon_* and unknown names: CPU only. */
+        /* Unknown names: CPU only. (The field effects' own functions never get here.) */
         ok = false;
         return "0.0";
     }
@@ -1277,15 +1240,6 @@ struct Machine
     RGBColor color = 0;
     bool off = false;
 
-    /** field_paint and friends: take the field's colour, return how bright it is. */
-    float PaintField(const FieldRgb& samp)
-    {
-        color = ToRGBColor((int)std::lround(std::clamp(samp.r, 0.0f, 1.0f) * 255.0f),
-                           (int)std::lround(std::clamp(samp.g, 0.0f, 1.0f) * 255.0f),
-                           (int)std::lround(std::clamp(samp.b, 0.0f, 1.0f) * 255.0f));
-        return samp.Peak();
-    }
-
     double pop()
     {
         if(stack.empty())
@@ -1380,34 +1334,6 @@ struct Machine
                 return ApplyClipAxisMirror(*led->clip,
                     SampleAxisPos(*led->clip, led->x, led->y, led->z,
                                   led->min_x, led->max_x, led->min_y, led->max_y, led->min_z, led->max_z));
-            case FnFieldR:
-            case FnFieldG:
-            case FnFieldB:
-            case FnFieldA:
-            case FnFieldPaint:
-            {
-                if(!led)
-                {
-                    return 0.0f;
-                }
-                const FieldRgb samp = VolumeField().Sample01(led->nx, led->ny, led->nz);
-                switch(fn)
-                {
-                    case FnFieldR: return samp.r;
-                    case FnFieldG: return samp.g;
-                    case FnFieldB: return samp.b;
-                    case FnFieldA: return (samp.r + samp.g + samp.b) > 1e-4f ? 1.0f : 0.0f;
-                    default:       return PaintField(samp);
-                }
-            }
-            case FnParticleD:
-                return led ? ParticleField().Sample01(led->nx, led->ny, led->nz).Peak() : 0.0f;
-            case FnParticlePaint:
-                return led ? PaintField(ParticleField().Sample01(led->nx, led->ny, led->nz)) : 0.0f;
-            case FnRibbonD:
-                return led ? RibbonField().Sample01(led->nx, led->ny, led->nz).Peak() : 0.0f;
-            case FnRibbonPaint:
-                return led ? PaintField(RibbonField().Sample01(led->nx, led->ny, led->nz)) : 0.0f;
             default:
                 return 0.0f;
         }
@@ -1806,7 +1732,7 @@ std::string FileId(const Clip& clip)
 void SetDirectory(const filesystem::path& dir)
 {
     {
-        std::lock_guard<std::mutex> lock(g_mu);
+        std::lock_guard<std::recursive_mutex> lock(g_mu);
         /* Called every Action frame: only a new folder is scanned (an empty toolbox used to be
            rescanned, and every GPU engine reset, on each frame). */
         if(dir == g_dir && g_dir_scanned)
@@ -1826,7 +1752,7 @@ void SetDirectory(const filesystem::path& dir)
 void ReloadDirectory()
 {
     {
-        std::lock_guard<std::mutex> lock(g_mu);
+        std::lock_guard<std::recursive_mutex> lock(g_mu);
         if(g_dir.empty())
         {
             return;
@@ -1841,20 +1767,20 @@ void ReloadDirectory()
 
 bool Has(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     return FindProgram(id) != nullptr;
 }
 
 bool UsesWorld(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog && prog->world;
 }
 
 std::string FieldShader(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog ? prog->field_shader : std::string();
 }
@@ -1871,7 +1797,7 @@ bool UsesParticles(const std::string& id)
 
 std::string ParticlesMode(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog ? prog->particles : std::string();
 }
@@ -1883,21 +1809,21 @@ bool UsesRibbons(const std::string& id)
 
 std::string RibbonsMode(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog ? prog->ribbons : std::string();
 }
 
 bool ColorEnds(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog && prog->color_ends;
 }
 
 bool AxisAngle(const std::string& id)
 {
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog && prog->axis_angle;
 }
@@ -1908,7 +1834,7 @@ bool Run(const std::string& id, LedView* led)
     {
         return false;
     }
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* found = FindProgram(id);
     if(!found)
     {
@@ -1989,26 +1915,25 @@ bool GpuCapable(const std::string& id)
     {
         return false;
     }
-    std::lock_guard<std::mutex> lock(g_mu);
+    std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     /* While it compiles the interpreter does the work. */
     return prog && prog->gpu_shader && EffectGpu::StateOf(prog->gpu_shader) == EffectGpu::State::Ready;
 }
 
-bool RunBatchGpu(const std::string& id,
-                 const Clip& clip,
-                 int local_ms,
-                 const std::vector<GpuLedInput>& leds,
-                 std::vector<RGBColor>* colors,
-                 std::vector<unsigned char>* lit)
+bool AskBatch(const std::string& id,
+              const Clip& clip,
+              int local_ms,
+              const std::vector<GpuLedInput>& leds,
+              EffectGpu::Output& output)
 {
-    if(leds.empty() || !colors || !lit)
+    if(leds.empty())
     {
         return false;
     }
     EffectGpu::Job job;
     {
-        std::lock_guard<std::mutex> lock(g_mu);
+        std::lock_guard<std::recursive_mutex> lock(g_mu);
         const Program* prog = FindProgram(id);
         if(!prog || !prog->gpu_shader)
         {
@@ -2083,22 +2008,7 @@ bool RunBatchGpu(const std::string& id,
     job.inputs = {list};
     job.count  = (int)leds.size();
 
-    /* One output serves every clip and device: always this very answer. */
-    static EffectGpu::Output output;
-    const QByteArray rgba = output.Draw(job, 0, true);
-    if(rgba.size() != (qsizetype)leds.size() * 4)
-    {
-        return false;
-    }
-    colors->resize(leds.size());
-    lit->resize(leds.size());
-    for(std::size_t i = 0; i < leds.size(); ++i)
-    {
-        const unsigned char* const px = reinterpret_cast<const unsigned char*>(rgba.constData()) + i * 4u;
-        (*colors)[i] = ToRGBColor(px[0], px[1], px[2]);
-        (*lit)[i] = px[3] > 127 ? 1 : 0;
-    }
-    return true;
+    return output.Ask(job, 0);
 }
 
 } // namespace script

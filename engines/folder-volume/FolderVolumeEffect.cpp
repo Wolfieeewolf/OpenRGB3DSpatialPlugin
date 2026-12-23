@@ -1,25 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "FolderVolumeEffect.h"
-#include "EffectStratumBlend.h"
-#include "MediaTextureEffectUtils.h"
 #include "SpatialShaderCatalog.h"
-#include "SpatialKernelColormap.h"
-#include "SpatialLayerCore.h"
 #include "SpatialPatternKernels/SpatialPatternKernels.h"
-#include "EffectColorUtils.h"
 #include "AudioReactiveCommon.h"
 #include "AudioReactiveUi.h"
 #include "AudioInputManager.h"
 #include "GpuRoomGridOverlay.h"
-#include "Geometry3DUtils.h"
 
 #include <QDateTime>
 #include <QImage>
-#include <QMutexLocker>
+#include <QPainter>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <vector>
 
 
@@ -143,28 +136,156 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
     return info;
 }
 
-void FolderVolumeEffect::SubmitVolumeGpu(float time_sec,
-                                         const float* params,
-                                         int count)
+bool FolderVolumeEffect::HasPulses() const
 {
-    /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100.
-       C++-side ages (audio pulses, GIF steps) stay in wall seconds via params. */
-    volume_field_.Prepare(GetMotionSeconds(time_sec), params, count);
+    return spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch";
 }
 
-std::uint32_t FolderVolumeEffect::PackNorm01Key(float n1, float n2, float n3)
+int FolderVolumeEffect::FinishMode() const
 {
-    const auto q = [](float v) -> std::uint32_t {
-        return (std::uint32_t)std::lround(std::clamp(v, 0.0f, 1.0f) * 1023.0f) & 1023u;
+    if(spec_.finish_rgb || (spec_.finish_surface && ComboIndex("style") > 0))
+    {
+        return GpuRoomGridOverlayLayer::FinishRgb; /* the look paints its own colours */
+    }
+    if(spec_.finish_hsv)
+    {
+        return GpuRoomGridOverlayLayer::FinishHsv;
+    }
+    if(spec_.finish_surface)
+    {
+        return GpuRoomGridOverlayLayer::FinishSurface;
+    }
+    if(spec_.finish_hex && spec_.finish_atlas)
+    {
+        return GpuRoomGridOverlayLayer::FinishHexAtlas;
+    }
+    if(spec_.finish_hex)
+    {
+        return GetRainbowMode() ? GpuRoomGridOverlayLayer::FinishHex : GpuRoomGridOverlayLayer::FinishHexPalette;
+    }
+    if(spec_.finish_audio)
+    {
+        return GpuRoomGridOverlayLayer::FinishAudio;
+    }
+    if(spec_.finish_spiral)
+    {
+        return GpuRoomGridOverlayLayer::FinishSpiral;
+    }
+    return GetRainbowMode() || GetFinishPaletteColors().empty() ? GpuRoomGridOverlayLayer::FinishScalarRainbow
+                                                                : GpuRoomGridOverlayLayer::FinishScalarPalette;
+}
+
+/** All of the layer but the look itself: that is a picture for the room grid, and a shader for the lights. */
+void FolderVolumeEffect::FillLook(GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec)
+{
+    out = GpuRoomGridOverlayLayer{};
+    out.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
+    FillOverlayVolumeFrame(out, grid);
+    FillOverlayPattern(out, time_sec);
+    FillOverlayBands(out, time_sec);
+    out.place = spec_.sample_room ? GpuRoomGridOverlayLayer::PlaceRoomInBox : GpuRoomGridOverlayLayer::PlaceBox;
+    out.hue_scroll_deg = time_sec * GetColorCycleHz() * 360.0f;
+    out.rainbow = GetRainbowMode();
+    out.material_rich = GetMaterialRich();
+    out.hue_shift_deg = GetColorHueShiftDeg();
+    out.sat_mul = GetColorSatMul();
+    out.depth_shade = spec_.finish_depth;
+    out.finish_mode = FinishMode();
+
+    std::vector<RGBColor> cols = GetFinishPaletteColors();
+    const int stops = (int)cols.size();
+    if(GetMaterialRich() != 0 && GetColorSource() == ColorSourceCustom)
+    {
+        EnrichPaletteForRich(cols, 6);
+    }
+    for(size_t i = 0; i < cols.size() && out.palette_count < GpuRoomGridOverlayLayer::kMaxPalette; ++i)
+    {
+        const RGBColor c = cols[i];
+        const int pi = out.palette_count++;
+        out.palette[pi][0] = (float)RGBGetRValue(c) / 255.0f;
+        out.palette[pi][1] = (float)RGBGetGValue(c) / 255.0f;
+        out.palette[pi][2] = (float)RGBGetBValue(c) / 255.0f;
+    }
+
+    /* The rest is in u_own, see layers/volume.frag. */
+    out.own[0][0] = spec_.show_edge ? std::clamp(GetEdgeFade() / 100.0f, 0.0f, 1.0f) : 0.0f;
+    if(spec_.finish_audio)
+    {
+        FillPulseColors(out, std::min(stops, GpuRoomGridOverlayLayer::kMaxPalette));
+    }
+}
+
+/** Where on the colours a beat or a note is; `stops` 0 is the rainbow. There and back again, without jumps
+ *  for a beat that is between two. */
+static float StopPosition(float beat, int stops)
+{
+    if(stops == 0)
+    {
+        return std::fmod(beat / 12.0f, 1.0f);
+    }
+    if(stops == 1)
+    {
+        return 0.0f;
+    }
+    const float turn = std::fmod(beat / (float)(stops - 1), 2.0f);
+    return turn > 1.0f ? 2.0f - turn : turn;
+}
+
+/** "Pulse color": what picks the colour (pulseColor in layers/volume.frag). */
+void FolderVolumeEffect::FillPulseColors(GpuRoomGridOverlayLayer& out, int stops) const
+{
+    enum From
+    {
+        FromLook = 0,      /* along the shape */
+        FromSparkle = 1,   /* along the shape, sparkles */
+        FromOne = 2,       /* the same everywhere */
+        FromPulse = 3,     /* each pulse its own */
+        FromNote = 4,      /* each note its own */
+        FromAlongPulse = 5,
+        FromNoteHue = 6    /* the hue of the note */
     };
-    return (q(n1) << 20) | (q(n2) << 10) | q(n3);
-}
-
-QVector3D FolderVolumeEffect::SampleField01(float n1, float n2, float n3) const
-{
-    const std::uint32_t key = PackNorm01Key(n1, n2, n3);
-    const std::unordered_map<std::uint32_t, QVector3D>::const_iterator it = true_sample_map_.find(key);
-    return it != true_sample_map_.end() ? it->second : QVector3D();
+    const AudioPulseColorMode mode = static_cast<AudioPulseColorMode>(audio_settings.pulse_color_mode);
+    const bool sparkle = spec_.audio_preset == "high_sparkle";
+    const bool pulses  = HasPulses();
+    float spots[12] = {};
+    From  from      = sparkle ? FromSparkle : pulses ? FromAlongPulse : FromLook;
+    bool  hues      = false;
+    if(mode == AudioPulseColorMode::Uniform)
+    {
+        from = FromOne;
+    }
+    else if(mode == AudioPulseColorMode::PerBeatCycle && sparkle)
+    {
+        from = FromNote;
+        for(int i = 0; i < 12; ++i)
+        {
+            spots[i] = StopPosition((float)i, stops);
+        }
+    }
+    else if(mode == AudioPulseColorMode::PerBeatCycle && pulses)
+    {
+        from = FromPulse;
+        for(int i = 0; i < kPulses; ++i)
+        {
+            spots[i] = StopPosition((float)audio_packed_color_slots[i], stops);
+        }
+    }
+    else if(mode == AudioPulseColorMode::PerBeatCycle)
+    {
+        from = FromOne;
+        spots[0] = StopPosition(audio_beat_color, stops);
+    }
+    else if(mode == AudioPulseColorMode::FollowNotes && !GetRainbowMode())
+    {
+        from = sparkle ? FromNoteHue : FromOne;
+        spots[0] = audio_note_hue;
+        hues = true;
+    }
+    const bool classic = audio_settings.beat_wave_mode == static_cast<int>(AudioBeatWaveMode::ClassicWave);
+    out.own[0][1] = (float)from;
+    out.own[0][2] = !pulses ? 1.0f : classic ? 1.45f : 1.22f;
+    out.own[0][3] = hues ? 1.0f : 0.0f;
+    std::copy(spots, spots + 12, &out.own[1][0]);
 }
 
 bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
@@ -175,1329 +296,488 @@ bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer&
     {
         return false; /* caller built against another layout — skip, never overwrite */
     }
-    out = GpuRoomGridOverlayLayer{};
-    out.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
     /* A preview is drawn once, so it needs this very picture. */
     const QByteArray atlas = volume_field_.Picture(grid.IsPreview());
     if(atlas.isEmpty())
     {
         return false;
     }
+    FillLook(out, grid, time_sec);
     out.atlas_rgba.assign(atlas.cbegin(), atlas.cend());
     out.atlas_n = volume_field_.PictureSize().width();
-    FillOverlayVolumeFrame(out, grid);
-    FillOverlayPattern(out, time_sec);
-    out.sample_room = spec_.sample_room;
-    out.hue_scroll_deg = time_sec * GetColorCycleHz() * 360.0f;
-
-    /* Match CalculateColorGrid finish → display RGB (not raw packed volumeMain fields).
-       Branch order mirrors CalculateColorGrid: rgb, surface, hsv, hex, audio, then the
-       scalar path (depth / spiral / plain). */
-    out.rainbow = GetRainbowMode();
-    out.material_rich = GetMaterialRich();
-    out.hue_shift_deg = GetColorHueShiftDeg();
-    out.sat_mul = GetColorSatMul();
-    out.depth_shade = spec_.finish_depth;
-    if(spec_.finish_rgb)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishRgb;
-    }
-    else if(spec_.finish_hsv)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishHsv;
-    }
-    else if(spec_.finish_surface)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishSurface;
-    }
-    else if(spec_.finish_hex && spec_.finish_atlas)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishHexAtlas; /* honours out.rainbow */
-    }
-    else if(spec_.finish_hex)
-    {
-        /* LEDs colour by the hue channel (g) times value (r) — palette when Rainbow is off. */
-        out.finish_mode = GetRainbowMode() ? GpuRoomGridOverlayLayer::FinishHex
-                                           : GpuRoomGridOverlayLayer::FinishHexPalette;
-    }
-    else if(spec_.finish_audio)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishAudio;
-    }
-    else if(spec_.finish_spiral)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishSpiral;
-    }
-    else if(GetRainbowMode())
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishScalarRainbow;
-    }
-    else
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishScalarPalette;
-    }
-
-    out.palette_count = 0;
-    const bool surface_rainbow = (out.finish_mode == GpuRoomGridOverlayLayer::FinishSurface)
-        && GetRainbowMode();
-    if(!surface_rainbow)
-    {
-        std::vector<RGBColor> cols = GetFinishPaletteColors();
-        if(GetMaterialRich() != 0 && GetColorSource() == ColorSourceCustom)
-        {
-            EnrichPaletteForRich(cols, 6);
-        }
-        for(size_t i = 0; i < cols.size() && out.palette_count < GpuRoomGridOverlayLayer::kMaxPalette; ++i)
-        {
-            const RGBColor c = cols[i];
-            const int pi = out.palette_count++;
-            out.palette[pi][0] = (float)RGBGetRValue(c) / 255.0f;
-            out.palette[pi][1] = (float)RGBGetGValue(c) / 255.0f;
-            out.palette[pi][2] = (float)RGBGetBValue(c) / 255.0f;
-        }
-    }
-    if(out.palette_count == 0 && out.finish_mode == GpuRoomGridOverlayLayer::FinishScalarPalette)
-    {
-        out.finish_mode = GpuRoomGridOverlayLayer::FinishScalarRainbow;
-    }
     return true;
 }
 
-void FolderVolumeEffect::BakeTrueGpuVolumeSamples(const float* sample_xyz,
-                                                  int count,
-                                                  float time,
-                                                  const GridContext3D& grid,
-                                                  bool append)
+bool FolderVolumeEffect::FillLightsLayer(GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec)
 {
-    if(!append)
+    const std::shared_ptr<EffectGpu::Job> look =
+        volume_field_.AtPoints(spec_.sample_room ? RoomPlace(grid) : VolumePlace(grid));
+    if(!look)
     {
-        true_sample_map_.clear();
-        true_samples_are_display_ = false;
+        return false;
     }
-    if(!sample_xyz || count <= 0 || !volume_field_.IsReady())
+    FillLook(out, grid, time_sec);
+    out.lights_first = look;
+    return true;
+}
+
+/** The picture behind u_media, at most `width` x `height`: made again only when it has to be. */
+QImage FolderVolumeEffect::ScaledMedia(int width, int height)
+{
+    const QSize size(width, height);
+    if(scaled_from_ != display_frame.cacheKey() || scaled_media_.size() != size)
     {
+        scaled_from_  = display_frame.cacheKey();
+        scaled_media_ = display_frame.size() == size
+                            ? display_frame
+                            : display_frame.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    const float smoothing = GetSmoothing() / 100.0f;
+    if(!media_is_gif || previous_display_frame.isNull() || smoothing <= 0.0f || gif_step_interval_ms <= 0
+       || last_gif_step_ms <= 0)
+    {
+        return scaled_media_;
+    }
+    const float elapsed_ms = (float)std::max<qint64>(0, QDateTime::currentMSecsSinceEpoch() - last_gif_step_ms);
+    const float a = std::clamp(elapsed_ms / std::max(1.0f, (float)gif_step_interval_ms * smoothing), 0.0f, 1.0f);
+    if(a >= 0.999f)
+    {
+        return scaled_media_;
+    }
+    QImage mix = previous_display_frame.size() == size
+                     ? previous_display_frame
+                     : previous_display_frame.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QPainter painter(&mix);
+    painter.setOpacity(a);
+    painter.drawImage(0, 0, scaled_media_);
+    return mix;
+}
+
+void FolderVolumeEffect::PrepareMedia(float size)
+{
+    float vp[13] = {};
+    if(display_frame.isNull())
+    {
+        volume_field_.SetMedia(QImage(), false);
+        volume_field_.Prepare(GetMotionSeconds(time_sec), vp, 13);
         return;
     }
 
-    std::unordered_map<std::uint32_t, int> unique_index;
-    unique_index.reserve((size_t)std::max(16, count / 2));
-    std::vector<float> n01;
-    n01.reserve((size_t)count * 3u);
+    const bool is_omni = spec_.media_layout == "omni";
+    const unsigned int eff_res = CombineMediaSampling((unsigned int)std::clamp(SliderRaw("media_resolution"), 0, 100));
+    const float q = eff_res / 100.0f;
+    const float steps_u = 4.0f + q * q * (float)(std::max(2, display_frame.width()) - 4);
+    const float steps_v = 4.0f + q * q * (float)(std::max(2, display_frame.height()) - 4);
+    const bool coarse = is_omni && eff_res < 100u;
+    volume_field_.SetMedia(ScaledMedia(coarse ? std::max(8, (int)std::lround(steps_u)) : display_frame.width(),
+                                       coarse ? std::max(8, (int)std::lround(steps_v)) : display_frame.height()),
+                           tile_repeat_enabled);
+
+    /* Speed reaches the shader through u_time (GetMotionSeconds), so the rates below are those of Speed 100. */
+    const bool still = GetSpeed() == 0;
+    const float tm = std::max(0.25f, tight_mul);
+    const float scroll_mul = SliderRaw("motion_scroll") / 100.0f;
+    const float warp_mul = SliderRaw("motion_warp") / 100.0f;
+    const float phase_mul = SliderRaw("motion_phase") / 100.0f;
+    const float size_m = std::max(0.08f, size);
+    const float freq = GetNormalizedFrequency();
+    const float detail_raw = std::max(0.05f, GetScaledDetail());
+    const float falloff = SliderRaw("ambience_dist_falloff") / 100.0f;
+    const float falloff_curve = SliderRaw("ambience_falloff_curve") / 100.0f;
+    const float edge_soft = SliderRaw("ambience_edge_soft") / 100.0f;
+    const float propagation = SliderRaw("ambience_propagation") / 100.0f;
+
+    if(spec_.media_layout == "projection")
+    {
+        const float freq_n = std::clamp(freq, 0.05f, 1.0f);
+        const float zoom = std::clamp(0.40f + 0.36f * size_m, 0.32f, 2.2f);
+        vp[0] = (float)std::clamp(ComboIndex("projection_mode"), 0, 3);
+        vp[1] = std::clamp((0.55f + 1.65f * freq_n) / zoom, 0.12f, 6.5f); /* tiles */
+        vp[2] = still ? 0.0f : scroll_mul * (0.70f + 0.18f * freq_n) * speed_mul;
+        vp[3] = phase_mul;
+        vp[4] = still ? 0.0f : warp_mul * (0.045f + 0.20f * std::min(1.0f, detail_raw * 0.12f)) / tm;
+        vp[5] = detail_raw * tm;
+        vp[6] = falloff;
+        vp[7] = falloff_curve;
+        vp[8] = edge_soft;
+        vp[9] = propagation;
+        vp[10] = std::max(2.0f, steps_u);
+        vp[11] = std::max(2.0f, steps_v) + (eff_res < 100u ? 1000.0f : 0.0f);
+        vp[12] = tile_repeat_enabled ? 1.0f : 0.0f;
+    }
+    else if(is_omni)
+    {
+        constexpr int kOmniShapeCount = 6;
+        const float spin = SliderRaw("spin_percent") / 100.0f;
+        const float spin_rate = still ? 0.0f : (0.25f + 2.6f * spin) * 1.10f * (0.55f + 1.35f * scroll_mul) * speed_mul;
+        const float zoom = std::clamp(0.55f + 0.28f * size_m, 0.40f, 2.0f);
+        vp[0] = (float)std::clamp(ComboIndex("base_shape"), 0, kOmniShapeCount - 1);
+        vp[1] = SliderRaw("morph_percent") / 100.0f;
+        vp[2] = std::clamp((0.55f + 1.65f * freq) / zoom, 0.12f, 6.5f); /* tiles */
+        vp[3] = spin_rate;
+        vp[4] = spin_rate * 0.71f;
+        vp[5] = still ? 0.0f : phase_mul * 1.55f + scroll_mul * 0.95f;
+        vp[6] = still ? 0.0f : warp_mul * (0.05f + 0.22f * std::min(1.0f, detail_raw * 0.12f)) / tm;
+        vp[7] = detail_raw;
+        vp[8] = falloff;
+        vp[9] = falloff_curve;
+        vp[10] = edge_soft;
+        vp[11] = std::clamp(0.16f + 1.15f * size_m, 0.12f, 1.65f) / tm; /* radius */
+        vp[12] = (tile_repeat_enabled ? 2.0f : 0.0f) + propagation;
+    }
+    volume_field_.Prepare(GetMotionSeconds(time_sec), vp, 13);
+}
+
+/** Which of `count` bands, spread evenly for the ear from f_min to f_max, a frequency is in. */
+static int BandOfHz(float hz, float f_min, float f_max, int count)
+{
+    const float octaves = std::log(f_max / f_min);
+    if(std::fabs(octaves) < 1e-6f)
+    {
+        return 0;
+    }
+    const float t = std::log(std::clamp(hz, f_min, f_max) / f_min) / octaves;
+    return std::clamp((int)(t * (float)count), 0, count - 1);
+}
+
+/** Levels as grey pixels: noise taken away and boosted, so that the shader needs neither. */
+static void PaintLevels(QImage& picture, int row, const std::vector<float>& levels, float boost)
+{
+    for(int x = 0; x < picture.width(); ++x)
+    {
+        const float level = x < (int)levels.size() ? levels[(size_t)x] : 0.0f;
+        const int g = (int)std::lround(std::clamp(AudioVisualNoiseGate(level) * boost, 0.0f, 1.0f) * 255.0f);
+        picture.setPixel(x, row, qRgba(g, g, g, 255));
+    }
+}
+
+/** How loud it is, and the colour for "Per beat" and "Follow notes" where the look has no beats or notes of
+ *  its own. dt: seconds since the frame before; 0 for the first, and for a second picture of the same moment. */
+void FolderVolumeEffect::PrepareAudioLevels(float dt)
+{
+    AudioInputManager* const audio = AudioInputManager::instance();
+    const float amplitude = SampleAudioVisualLevel(audio_settings);
+    const float keep = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
+    if(dt != 0.0f || audio_last_time == std::numeric_limits<float>::lowest())
+    {
+        audio_smoothed = keep * audio_smoothed + (1.0f - keep) * amplitude;
+
+        const float band_keep = std::min(keep, 0.95f);
+        const float low  = audio ? std::clamp(audio->getBandSlowEnergyHz(40.0f, 180.0f), 0.0f, 1.0f) : 0.0f;
+        const float mid  = audio ? std::clamp(audio->getBandSlowEnergyHz(200.0f, 2000.0f), 0.0f, 1.0f) : 0.0f;
+        const float high = audio ? std::clamp(audio->getBandSlowEnergyHz(2500.0f, 12000.0f), 0.0f, 1.0f) : 0.0f;
+        audio_band_lo  = band_keep * audio_band_lo + (1.0f - band_keep) * low;
+        audio_band_mid = band_keep * audio_band_mid + (1.0f - band_keep) * mid;
+        audio_band_hi  = band_keep * audio_band_hi + (1.0f - band_keep) * high;
+
+        const float drive = ApplyAudioVisualIntensity(amplitude, audio_settings);
+        audio_time_boost = std::fmod(audio_time_boost
+                                         + (0.35f + 1.8f * audio_band_lo + 0.4f * drive) * GetNormalizedSpeed()
+                                               * speed_mul * dt,
+                                     1000.0f);
+
+        const bool running = audio && audio->isRunning();
+        float strength = 0.0f;
+        const int trigger = SliderRaw("onset_trigger"); /* only looks with pulses have the slider */
+        if(running && TryTriggerAudioPulse(dt, audio_settings, audio_pulse_trigger,
+                                           trigger > 0 ? std::clamp(trigger / 100.0f, 0.05f, 0.95f) : 0.32f,
+                                           AudioReactiveOnsetSmoothAlpha(audio_settings), AudioReactiveBeatPulseHoldSec(),
+                                           strength))
+        {
+            audio_pulses.push_back({time_sec, strength, audio_beats++});
+        }
+        const float follow = 1.0f - std::exp(-dt * 8.0f);
+        audio_beat_color += ((float)audio_beats - audio_beat_color) * follow;
+        if(running)
+        {
+            const float turn = audio->getDominantNoteHue01() - audio_note_hue;
+            audio_note_hue += (turn - std::round(turn)) * follow; /* the short way round */
+            audio_note_hue -= std::floor(audio_note_hue);
+        }
+    }
+    audio_fill_cached = ApplyAudioIntensity(keep > 0.0f ? audio_smoothed : amplitude, audio_settings);
+}
+
+/** One pixel per band of the spectrum. */
+void FolderVolumeEffect::PrepareAudioBands(float dt)
+{
+    AudioInputManager* const audio = AudioInputManager::instance();
+    std::vector<float> levels;
+    float f_min = 20.0f;
+    float f_max = 20000.0f;
+    int total = 16;
+    if(audio)
+    {
+        audio->getBands(levels);
+        total = std::max(1, audio->getBandsCount());
+        const float rate = (float)audio->getSampleRate();
+        const int fft = audio->getFFTSize();
+        if(rate > 0.0f && fft > 0)
+        {
+            f_min = std::max(1.0f, rate / (float)fft);
+            f_max = std::max(rate * 0.5f, f_min + 1.0f);
+        }
+    }
+    const int a = BandOfHz((float)audio_settings.low_hz, f_min, f_max, total);
+    const int b = BandOfHz((float)audio_settings.high_hz, f_min, f_max, total);
+    const int first = std::min(a, b);
+    const int count = std::abs(b - a) + 1;
+    audio_smoothed_bands.resize((size_t)count, 0.0f);
+    if(dt != 0.0f)
+    {
+        const float keep = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
+        for(int i = 0; i < count; ++i)
+        {
+            const float level = first + i < (int)levels.size() ? levels[(size_t)(first + i)] : 0.0f;
+            audio_smoothed_bands[(size_t)i] = keep * audio_smoothed_bands[(size_t)i] + (1.0f - keep) * level;
+        }
+    }
+    QImage picture(count, 1, QImage::Format_RGBA8888);
+    PaintLevels(picture, 0, audio_smoothed_bands, std::clamp(audio_settings.peak_boost, 0.25f, 4.0f));
+    volume_field_.SetMedia(picture, false);
+
+    audio_band_count_cached = (float)count;
+    audio_roll_phase_cached = std::fmod(time_sec * (SliderRaw("roll_speed") / 100.0f) * speed_mul + 1000.0f, 1.0f);
+}
+
+/** The spectrum now, or how it was: newest in the top row. */
+void FolderVolumeEffect::PrepareAudioSpectrogram()
+{
+    constexpr int kColumns = 64;
+    constexpr int kRows = 72;
+    constexpr float kPushInterval = 1.0f / 60.0f;
+    if(audio_spectrogram_history.size() != kRows)
+    {
+        audio_spectrogram_history.assign(kRows, std::vector<float>(kColumns, 0.0f));
+        audio_column_smoothed.assign(kColumns, 0.0f);
+        audio_spectrogram_newest = 0;
+        audio_last_spectrogram_push = std::numeric_limits<float>::lowest();
+    }
+
+    AudioInputManager* const audio = AudioInputManager::instance();
+    const bool jumped_back = time_sec < audio_last_spectrogram_push;
+    if(audio && audio->isRunning() && (jumped_back || time_sec - audio_last_spectrogram_push >= kPushInterval))
+    {
+        audio_last_spectrogram_push = time_sec;
+        const AudioInputManager::SpectrumSnapshot snap = audio->getSpectrumSnapshot(kColumns);
+        if(!snap.bins.empty())
+        {
+            const float f_min = snap.min_frequency_hz > 0.0f ? snap.min_frequency_hz : 20.0f;
+            const float f_max = snap.max_frequency_hz > f_min ? snap.max_frequency_hz : 20000.0f;
+            const int a = BandOfHz((float)audio_settings.low_hz, f_min, f_max, kColumns);
+            const int b = BandOfHz((float)audio_settings.high_hz, f_min, f_max, kColumns);
+            const float keep = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
+            const int eq_bands = std::max(1, audio->getEqBandCount());
+            audio_spectrogram_newest = (audio_spectrogram_newest + 1) % kRows;
+            std::vector<float>& row = audio_spectrogram_history[(size_t)audio_spectrogram_newest];
+            for(int col = 0; col < kColumns; ++col)
+            {
+                float level = 0.0f;
+                if(col >= std::min(a, b) && col <= std::max(a, b) && col < (int)snap.bins.size())
+                {
+                    const int eq = std::min((col * eq_bands) / kColumns, eq_bands - 1);
+                    level = std::clamp(snap.bins[(size_t)col] * audio->getEqGain(eq), 0.0f, 1.0f);
+                }
+                row[(size_t)col] = level;
+                audio_column_smoothed[(size_t)col] = keep * audio_column_smoothed[(size_t)col] + (1.0f - keep) * level;
+            }
+        }
+    }
+
+    audio_strip_scroll_cached = std::fmod(time_sec * (SliderRaw("scroll_speed") / 100.0f) + 1000.0f, 1.0f);
+    audio_bar_edge_cached = std::max(0.02f, audio_settings.falloff * 0.0015f);
+
+    const float boost = std::clamp(audio_settings.peak_boost, 0.25f, 4.0f);
+    const bool history = ComboIndex("display_mode") == 1;
+    QImage picture(kColumns, history ? kRows : 1, QImage::Format_RGBA8888);
+    for(int age = 0; age < picture.height(); ++age)
+    {
+        PaintLevels(picture, age,
+                    history ? audio_spectrogram_history[(size_t)((audio_spectrogram_newest - age + kRows) % kRows)]
+                            : audio_column_smoothed,
+                    boost);
+    }
+    volume_field_.SetMedia(picture, false);
+}
+
+/** The five newest beats, each a wave on its way: params 14 and up, age and strength. */
+void FolderVolumeEffect::PrepareAudioPulses(const EffectGridAxisHalfExtents& half, float detail, float size,
+                                            float (&params)[24])
+{
+    constexpr float kExplosionFill = 3.0f;
+    const bool classic = audio_settings.beat_wave_mode == static_cast<int>(AudioBeatWaveMode::ClassicWave);
+    const float radius = std::max(EffectGridMedianOfHalfExtents(half) * 1.7320508f * kExplosionFill, 1e-3f);
+    audio_radius_basis_cached = radius;
+    audio_pulse_half_w_cached = AudioRingHalfWidthFromFalloff(radius, audio_settings.falloff, size, tight_mul, detail);
+    audio_max_travel_cached   = classic ? BeatWaveBurstPhaseCap(audio_settings) : radius * (0.88f + 0.12f * size);
+    audio_pulse_speed_cached  = BeatWaveScaledSpeed(GetNormalizedSpeed() * speed_mul, audio_settings);
+    audio_pulse_decay_cached  = BeatWaveShellDecay(audio_settings, classic ? 2.0f : 2.35f);
+    audio_pulse_hw_cached     = half.hw;
+    audio_pulse_hh_cached     = half.hh;
+    audio_pulse_hd_cached     = half.hd;
+    FillParams(params, 14, detail, size);
+
+    std::fill(std::begin(audio_packed_color_slots), std::end(audio_packed_color_slots), 0u);
+    for(int i = 0; i < kPulses; ++i)
+    {
+        const int at = (int)audio_pulses.size() - 1 - i;
+        params[14 + i * 2] = at >= 0 ? time_sec - audio_pulses[(size_t)at].birth_time : -1.0f;
+        params[15 + i * 2] = at >= 0 ? audio_pulses[(size_t)at].strength : 0.0f;
+        audio_packed_color_slots[i] = at >= 0 ? audio_pulses[(size_t)at].color_slot : 0u;
+    }
+}
+
+/** The loudest notes: params 12 and up, hue and strength. */
+void FolderVolumeEffect::PrepareAudioNotes(float detail, float size, float (&params)[24])
+{
+    constexpr int kNotes = 4;
+    FillParams(params, 12, detail, size);
+    params[6]  = 0.0f;
+    params[21] = time_sec * speed_mul * GetNormalizedSpeed();
+    AudioInputManager* const audio = AudioInputManager::instance();
+    if(!audio || !audio->isRunning())
+    {
+        return;
+    }
+    const float drive = audio->getNoteDrive01();
+    params[6] = std::clamp(std::max(drive, audio->getBandSlowEnergyHz(2800.0f, 14000.0f)), 0.0f, 1.0f);
+    int count = 0;
+    for(const AudioInputManager::NotePeak& note : audio->getActiveNotes())
+    {
+        if(count < kNotes && note.amp >= 0.10f)
+        {
+            const float hue = note.mean / 12.0f;
+            params[12 + count * 2] = hue - std::floor(hue);
+            params[13 + count * 2] = std::min(note.amp, 1.0f);
+            ++count;
+        }
+    }
+    if(count == 0 && drive > 0.05f)
+    {
+        params[12] = audio->getDominantNoteHue01();
+        params[13] = drive;
+        count = 1;
+    }
+    params[20] = (float)count;
+}
+
+/** The look's own params, as its header lists them. */
+int FolderVolumeEffect::FillParams(float (&params)[24], int most, float detail, float size) const
+{
+    const int count = std::min(most, (int)spec_.params.size());
     for(int i = 0; i < count; ++i)
     {
-        const float x = sample_xyz[(size_t)i * 3u + 0u];
-        const float y = sample_xyz[(size_t)i * 3u + 1u];
-        const float z = sample_xyz[(size_t)i * 3u + 2u];
-        float n1 = 0.5f, n2 = 0.5f, n3 = 0.5f;
-        bool ok = false;
-        if(spec_.sample_room)
-        {
-            if(!EffectGridSampleOutsideVolume(x, y, z, grid))
-            {
-                SampleGpuRoomVolume01(x, y, z, grid, &n1, &n2, &n3);
-                ok = true;
-            }
-        }
-        else
-        {
-            ok = SampleVolumeLocalUv01(x, y, z, grid, &n1, &n2, &n3);
-        }
-        if(!ok)
-        {
-            continue;
-        }
-        const std::uint32_t key = PackNorm01Key(n1, n2, n3);
-        if(unique_index.find(key) != unique_index.end() || (append && true_sample_map_.count(key)))
-        {
-            continue;
-        }
-        const int idx = (int)unique_index.size();
-        unique_index.emplace(key, idx);
-        n01.push_back(n1);
-        n01.push_back(n2);
-        n01.push_back(n3);
+        params[i] = ParamValue(spec_.params[(size_t)i], detail, size);
     }
-    const int unique = (int)unique_index.size();
-    if(unique <= 0)
-    {
-        return;
-    }
+    return count;
+}
 
-    /* GPU display finish (overlay applyFinish) when the mode is sample-only — skips
-       per-LED HSV/surface/hex work. Position-dependent finishes stay raw+CPU. */
-    const bool strip = UseEffectStripColormap();
-    const bool surface_styled = spec_.finish_surface && ComboIndex("style") > 0;
-    const bool audio_complex = spec_.finish_audio
-        && (spec_.audio_preset == "high_sparkle" || spec_.audio_preset == "beat"
-            || spec_.audio_preset == "low_punch");
-    const bool edge_fade = spec_.finish_hex && GetEdgeFade() > 0;
-    const bool spatial_rainbow = GetRainbowMode()
-        && (spec_.finish_hsv || (spec_.finish_hex && !spec_.finish_atlas));
-    const bool needs_depth = spec_.finish_depth;
-    bool baked_display = false;
-    bool fin_chained = false;
-    GpuFinish fin;
-    if(!strip && !surface_styled && !audio_complex && !edge_fade && !spatial_rainbow
-       && !needs_depth)
+static Vector3D PlaceOf(const GpuField::Place& place, const Vector3D& p)
+{
+    float at[3];
+    for(int axis = 0; axis < 3; ++axis)
     {
-        fin.hue_scroll_deg = time * GetColorCycleHz() * 360.0f;
-        fin.rainbow = GetRainbowMode() ? 1 : 0;
-        fin.material_rich = GetMaterialRich();
-        fin.hue_shift_deg = GetColorHueShiftDeg();
-        fin.sat_mul = GetColorSatMul();
-        if(spec_.finish_rgb)
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishRgb;
-            baked_display = true;
-        }
-        else if(spec_.finish_hsv)
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishHsv;
-            baked_display = true;
-        }
-        else if(spec_.finish_surface)
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishSurface;
-            baked_display = true;
-        }
-        else if(spec_.finish_hex && spec_.finish_atlas)
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishHexAtlas;
-            baked_display = true;
-        }
-        else if(spec_.finish_hex)
-        {
-            fin.mode = GetRainbowMode() ? GpuRoomGridOverlayLayer::FinishHex
-                                       : GpuRoomGridOverlayLayer::FinishHexPalette;
-            baked_display = true;
-        }
-        else if(spec_.finish_audio)
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishAudio;
-            baked_display = true;
-        }
-        else if(spec_.finish_spiral)
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishSpiral;
-            baked_display = true;
-        }
-        else if(GetRainbowMode())
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishScalarRainbow;
-            baked_display = true;
-        }
-        else
-        {
-            fin.mode = GpuRoomGridOverlayLayer::FinishScalarPalette;
-            baked_display = true;
-        }
-
-        if(baked_display && fin.mode != GpuRoomGridOverlayLayer::FinishRgb)
-        {
-            std::vector<RGBColor> cols = GetFinishPaletteColors();
-            if(GetMaterialRich() != 0 && GetColorSource() == ColorSourceCustom)
-            {
-                EnrichPaletteForRich(cols, 6);
-            }
-            for(size_t i = 0; i < cols.size() && fin.palette_count < 8; ++i)
-            {
-                const RGBColor c = cols[i];
-                const int pi = fin.palette_count++;
-                fin.palette[pi][0] = (float)RGBGetRValue(c) / 255.0f;
-                fin.palette[pi][1] = (float)RGBGetGValue(c) / 255.0f;
-                fin.palette[pi][2] = (float)RGBGetBValue(c) / 255.0f;
-            }
-            if(fin.palette_count == 0 && fin.mode == GpuRoomGridOverlayLayer::FinishScalarPalette)
-            {
-                fin.mode = GpuRoomGridOverlayLayer::FinishScalarRainbow;
-            }
-            fin_chained = true;
-        }
+        const float* const row = place.rows[axis];
+        at[axis] = row[0] * p.x + row[1] * p.y + row[2] * p.z + row[3];
     }
-
-    std::vector<float> rgb((size_t)unique * 3u, 0.0f);
-    if(!volume_field_.Sample(n01.data(), unique, rgb.data(), fin_chained ? &fin : nullptr))
-    {
-        return;
-    }
-    /* One flag for the whole map: an append uses the same finish settings. */
-    true_samples_are_display_ = baked_display;
-
-    true_sample_map_.reserve((size_t)unique);
-    for(const std::pair<const std::uint32_t, int>& kv : unique_index)
-    {
-        const int i = kv.second;
-        true_sample_map_[kv.first] = QVector3D(
-            rgb[(size_t)i * 3u + 0u],
-            rgb[(size_t)i * 3u + 1u],
-            rgb[(size_t)i * 3u + 2u]);
-    }
+    return {at[0], at[1], at[2]};
 }
 
 void FolderVolumeEffect::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time_sec, const GridContext3D& grid)
 {
     this->time_sec = time_sec;
-    true_sample_map_.clear();
-    true_samples_are_display_ = false;
-    SpatialLayerCore::MapperSettings strat_st;
-    EffectStratumBlend::InitStratumBreaks(strat_st);
-    float sw[3];
-    EffectStratumBlend::WeightsForYNorm(0.5f, strat_st, sw);
-    const EffectStratumBlend::BandBlendScalars bb =
-        EffectStratumBlend::BlendBands(GetStratumLayoutMode(), sw, GetStratumTuning());
-
-    speed_mul = bb.speed_mul;
-    tight_mul = bb.tight_mul;
-    phase_shift = EffectStratumBlend::PhaseShift01(bb);
+    const EffectStratumBlend::BandBlendScalars middle =
+        EffectStratumBlend::MiddleBand(GetStratumLayoutMode(), GetStratumTuning());
+    speed_mul = middle.speed_mul;
+    tight_mul = middle.tight_mul;
+    phase_shift = middle.phase_deg / 360.0f;
     progress = CalculateProgress(time_sec) * speed_mul;
 
-    const Vector3D origin = GetEffectOriginGrid(grid);
-    /* Same half-extents / local frame as SampleVolumeLocalUv01 + the gizmo OBB. */
-    float hx = 1.0f, hy = 1.0f, hz = 1.0f;
-    GetVolumeHalfExtents(grid, hx, hy, hz);
-    const EffectGridAxisHalfExtents he{hx, hy, hz};
-    float med = EffectGridMedianOfHalfExtents(he);
-    if(med < 1e-4f)
-    {
-        med = 1.0f;
-    }
-    atlas_sx = std::max(0.25f, 2.0f * he.hw / med);
-    atlas_sy = std::max(0.25f, 2.0f * he.hh / med);
-    atlas_sz = std::max(0.25f, 2.0f * he.hd / med);
-    float aspect_med = std::max(he.hw, he.hd);
-    if(aspect_med < 1e-4f)
-    {
-        aspect_med = 1.0f;
-    }
-    atlas_ax = std::clamp(he.hw / aspect_med, 0.15f, 1.0f);
-    atlas_az = std::clamp(he.hd / aspect_med, 0.15f, 1.0f);
+    /* The box the lights are in (VolumePlace), and the gizmo. */
+    EffectGridAxisHalfExtents half{1.0f, 1.0f, 1.0f};
+    GetVolumeHalfExtents(grid, half.hw, half.hh, half.hd);
+    const float med = std::max(EffectGridMedianOfHalfExtents(half), 1e-4f);
+    atlas_sx = std::max(0.25f, 2.0f * half.hw / med);
+    atlas_sy = std::max(0.25f, 2.0f * half.hh / med);
+    atlas_sz = std::max(0.25f, 2.0f * half.hd / med);
+    const float wide = std::max({half.hw, half.hd, 1e-4f});
+    atlas_ax = std::clamp(half.hw / wide, 0.15f, 1.0f);
+    atlas_az = std::clamp(half.hd / wide, 0.15f, 1.0f);
 
-    auto world_to_occ = [&](float x, float y, float z) {
-        const Vector3D local = VolumeWorldDeltaToLocal(x - origin.x, y - origin.y, z - origin.z);
-        const float hw = std::max(he.hw, 1e-5f);
-        const float hh = std::max(he.hh, 1e-5f);
-        const float hd = std::max(he.hd, 1e-5f);
-        return Vector3D{
-            0.5f + 0.5f * local.x / hw,
-            0.5f + 0.5f * local.y / hh,
-            0.5f + 0.5f * local.z / hd
-        };
-    };
-    const Vector3D pmin = world_to_occ(grid.min_x, grid.min_y, grid.min_z);
-    const Vector3D pmax = world_to_occ(grid.max_x, grid.max_y, grid.max_z);
-    room_ymin = pmin.y;
-    room_ymax = pmax.y;
-    room_xmin = pmin.x;
-    room_xmax = pmax.x;
-    room_zmin = pmin.z;
-    room_zmax = pmax.z;
+    const GpuField::Place place = VolumePlace(grid);
+    const Vector3D low  = PlaceOf(place, {grid.min_x, grid.min_y, grid.min_z});
+    const Vector3D high = PlaceOf(place, {grid.max_x, grid.max_y, grid.max_z});
+    room_xmin = low.x;
+    room_ymin = low.y;
+    room_zmin = low.z;
+    room_xmax = high.x;
+    room_ymax = high.y;
+    room_zmax = high.z;
 
-    const float detail = std::max(0.05f, GetScaledDetail()) * bb.tight_mul;
+    const float detail = std::max(0.05f, GetScaledDetail()) * tight_mul;
     const float size = GetNormalizedSize();
-
     if(spec_.uses_media)
     {
-        std::shared_ptr<QImage> snap;
-        std::shared_ptr<QImage> prev_snap;
-        qint64 step_ms = 0;
-        int step_interval_ms = 0;
-        {
-            QMutexLocker lock(&display_mutex);
-            snap = display_frame;
-            prev_snap = previous_display_frame;
-            step_ms = last_gif_step_ms;
-            step_interval_ms = gif_step_interval_ms;
-        }
-        if(!snap || snap->isNull())
-        {
-            volume_field_.SetMedia(QImage(), false);
-            float zp[13] = {};
-            SubmitVolumeGpu(time_sec, zp, 13);
-            return;
-        }
-
-        QImage media = *snap;
-        constexpr int kGpuMediaEdge = GpuField::kMaxMediaEdge;
-        if(media.width() > kGpuMediaEdge || media.height() > kGpuMediaEdge)
-        {
-            media = media.scaled(kGpuMediaEdge, kGpuMediaEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        }
-
-        const bool is_omni = (spec_.media_layout == "omni");
-        const unsigned int eff_res = CombineMediaSampling((unsigned int)std::clamp(SliderRaw("media_resolution"), 0, 100));
-        if(is_omni && eff_res < 100u)
-        {
-            const float q = eff_res / 100.0f;
-            const int tw = std::max(8, (int)std::lround(4.0f + q * q * (float)(std::max(2, media.width()) - 4)));
-            const int th = std::max(8, (int)std::lround(4.0f + q * q * (float)(std::max(2, media.height()) - 4)));
-            media = media.scaled(tw, th, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        }
-
-        const float smoothing = GetSmoothing() / 100.0f;
-        if(media_is_gif && prev_snap && !prev_snap->isNull() && smoothing > 0.0f && step_interval_ms > 0 && step_ms > 0)
-        {
-            const qint64 now_ms = QDateTime::currentMSecsSinceEpoch();
-            const float elapsed_ms = (float)std::max<qint64>(0, now_ms - step_ms);
-            const float blend_window_ms = std::max(1.0f, (float)step_interval_ms * smoothing);
-            const float a = std::clamp(elapsed_ms / blend_window_ms, 0.0f, 1.0f);
-            if(a < 0.999f)
-            {
-                QImage cur = media.convertToFormat(QImage::Format_ARGB32);
-                QImage prev = prev_snap->scaled(cur.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                                  .convertToFormat(QImage::Format_ARGB32);
-                for(int y = 0; y < cur.height(); ++y)
-                {
-                    QRgb* dst = reinterpret_cast<QRgb*>(cur.scanLine(y));
-                    const QRgb* src = reinterpret_cast<const QRgb*>(prev.constScanLine(y));
-                    for(int x = 0; x < cur.width(); ++x)
-                    {
-                        const RGBColor c = MediaTextureEffect::LerpRGB(
-                            ToRGBColor(qRed(src[x]), qGreen(src[x]), qBlue(src[x])),
-                            ToRGBColor(qRed(dst[x]), qGreen(dst[x]), qBlue(dst[x])), a);
-                        dst[x] = qRgba(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c), 255);
-                    }
-                }
-                media = std::move(cur);
-            }
-        }
-
-        volume_field_.SetMedia(media, tile_repeat_enabled);
-
-        const float tm = std::max(0.25f, bb.tight_mul);
-        const bool freeze_motion = GetSpeed() == 0;
-        const float scroll_mul = SliderRaw("motion_scroll") / 100.0f;
-        const float warp_mul = SliderRaw("motion_warp") / 100.0f;
-        const float phase_mul = SliderRaw("motion_phase") / 100.0f;
-        /* Speed now reaches the shader through u_time (GetMotionSeconds), so rates below
-           are fixed at their Speed-100 value instead of applying Speed a second time. */
-        constexpr float speed_lin = 1.0f;
-        const float size_m = std::max(0.08f, size);
-        const float prop01 = SliderRaw("ambience_propagation") / 100.0f;
-
-        if(spec_.media_layout == "projection")
-        {
-            const float detail_s = std::max(0.05f, GetScaledDetail()) * tm;
-            const float freq_n = std::clamp(GetNormalizedFrequency(), 0.05f, 1.0f);
-            const float scroll_rate =
-                freeze_motion
-                    ? 0.0f
-                    : scroll_mul * (0.22f + 0.48f * speed_lin + 0.18f * freq_n) * bb.speed_mul;
-            const float repeat_from_freq = 0.55f + 1.65f * freq_n;
-            const float size_zoom_div = std::clamp(0.40f + 0.36f * size_m, 0.32f, 2.2f);
-            const float tile = std::clamp(repeat_from_freq / size_zoom_div, 0.12f, 6.5f);
-            const float amp =
-                freeze_motion ? 0.0f
-                              : warp_mul * (0.045f + 0.20f * std::min(1.0f, GetScaledDetail() * 0.12f)) / tm;
-            const float q = eff_res / 100.0f;
-            const float steps_u = std::max(2.0f, 4.0f + q * q * (float)(std::max(2, media.width()) - 4));
-            const float steps_v = std::max(2.0f, 4.0f + q * q * (float)(std::max(2, media.height()) - 4));
-            const float packed_v = steps_v + ((eff_res < 100u) ? 1000.0f : 0.0f);
-            float vp[13] = {
-                (float)std::clamp(ComboIndex("projection_mode"), 0, 3),
-                tile,
-                scroll_rate,
-                phase_mul,
-                amp,
-                detail_s,
-                SliderRaw("ambience_dist_falloff") / 100.0f,
-                SliderRaw("ambience_falloff_curve") / 100.0f,
-                SliderRaw("ambience_edge_soft") / 100.0f,
-                prop01,
-                steps_u,
-                packed_v,
-                tile_repeat_enabled ? 1.0f : 0.0f
-            };
-            SubmitVolumeGpu(time_sec, vp, 13);
-            return;
-        }
-
-        if(is_omni)
-        {
-            constexpr int kOmniShapeCount = 6;
-            const float spin_percent = (float)SliderRaw("spin_percent");
-            const float morph_percent = (float)SliderRaw("morph_percent");
-            const float spin_rate =
-                freeze_motion
-                    ? 0.0f
-                    : (0.25f + 2.6f * (spin_percent / 100.0f)) * (0.35f + 0.75f * speed_lin)
-                          * (0.55f + 1.35f * scroll_mul) * bb.speed_mul;
-            const float yaw_rate = spin_rate;
-            const float pitch_rate = spin_rate * 0.71f;
-            const float phase_drive =
-                freeze_motion ? 0.0f : (phase_mul * 1.55f + scroll_mul * 0.95f);
-            const float repeat_from_freq = 0.55f + 1.65f * GetNormalizedFrequency();
-            const float size_zoom_div = std::clamp(0.55f + 0.28f * size_m, 0.40f, 2.0f);
-            const float tile = std::clamp(repeat_from_freq / size_zoom_div, 0.12f, 6.5f);
-            const float detail_raw = std::max(0.05f, GetScaledDetail());
-            const float amp =
-                freeze_motion ? 0.0f
-                              : warp_mul * (0.05f + 0.22f * std::min(1.0f, detail_raw * 0.12f)) / tm;
-            const float R_local = std::clamp(0.16f + 1.15f * size_m, 0.12f, 1.65f) / tm;
-            const float packed_wrap = (tile_repeat_enabled ? 2.0f : 0.0f) + prop01;
-            float vp[13] = {
-                (float)std::clamp(ComboIndex("base_shape"), 0, kOmniShapeCount - 1),
-                morph_percent / 100.0f,
-                tile,
-                yaw_rate,
-                pitch_rate,
-                phase_drive,
-                amp,
-                detail_raw,
-                SliderRaw("ambience_dist_falloff") / 100.0f,
-                SliderRaw("ambience_falloff_curve") / 100.0f,
-                SliderRaw("ambience_edge_soft") / 100.0f,
-                R_local,
-                packed_wrap
-            };
-            SubmitVolumeGpu(time_sec, vp, 13);
-            return;
-        }
-
-        float zp[13] = {};
-        SubmitVolumeGpu(time_sec, zp, 13);
+        PrepareMedia(size);
         return;
     }
 
+    float params[24] = {};
+    int count = 24;
     if(spec_.uses_audio)
     {
-        const float amplitude = SampleAudioVisualLevel(audio_settings);
-        const float alpha = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
-        if(std::fabs(time_sec - audio_last_intensity_time) > 1e-4f)
+        const bool first = audio_last_time == std::numeric_limits<float>::lowest();
+        const float dt = first ? 0.0f : std::clamp(time_sec - audio_last_time, 0.0f, 0.1f);
+        PrepareAudioLevels(dt);
+        const float fade = BeatWaveShellDecay(audio_settings, 2.0f);
+        audio_pulses.erase(std::remove_if(audio_pulses.begin(), audio_pulses.end(),
+                                          [this, fade](const AudioPulseEntry& p) {
+                                              const float age = this->time_sec - p.birth_time;
+                                              return age < 0.0f || age > 2.6f
+                                                     || AudioReactivePulseFade(p.strength, age, fade) < 0.003f;
+                                          }),
+                           audio_pulses.end());
+        audio_last_time = time_sec;
+        if(spec_.audio_media == "bands")
         {
-            audio_smoothed = alpha * audio_smoothed + (1.0f - alpha) * amplitude;
-            audio_last_intensity_time = time_sec;
-
-            AudioInputManager* aud = AudioInputManager::instance();
-            float bass_t = 0.0f, mid_t = 0.0f, high_t = 0.0f;
-            if(aud)
-            {
-                bass_t = std::clamp(aud->getBandSlowEnergyHz(40.0f, 180.0f), 0.0f, 1.0f);
-                mid_t  = std::clamp(aud->getBandSlowEnergyHz(200.0f, 2000.0f), 0.0f, 1.0f);
-                high_t = std::clamp(aud->getBandSlowEnergyHz(2500.0f, 12000.0f), 0.0f, 1.0f);
-            }
-            const float band_alpha = std::clamp(audio_settings.smoothing, 0.0f, 0.95f);
-            audio_band_lo  = band_alpha * audio_band_lo  + (1.0f - band_alpha) * bass_t;
-            audio_band_mid = band_alpha * audio_band_mid + (1.0f - band_alpha) * mid_t;
-            audio_band_hi  = band_alpha * audio_band_hi  + (1.0f - band_alpha) * high_t;
-
-            const float drive = ApplyAudioVisualIntensity(SampleAudioVisualLevel(audio_settings), audio_settings);
-            audio_time_boost += (0.35f + 1.8f * audio_band_lo + 0.4f * drive)
-                                * std::max(0.0f, GetNormalizedSpeed()) * speed_mul * 0.016f;
-            audio_time_boost = std::fmod(audio_time_boost + 1000.0f, 1000.0f);
+            PrepareAudioBands(dt);
         }
-        else if(alpha <= 0.0f)
+        else if(spec_.audio_media == "spectrogram")
         {
-            audio_smoothed = amplitude;
-        }
-        audio_fill_cached = ApplyAudioIntensity(audio_smoothed, audio_settings);
-    }
-
-    if(spec_.audio_media == "bands")
-    {
-        AudioInputManager* aud = AudioInputManager::instance();
-        int total_bands = aud ? aud->getBandsCount() : 16;
-        if(total_bands <= 0)
-        {
-            total_bands = 16;
-        }
-        float f_min = 20.0f, f_max = 20000.0f;
-        if(aud)
-        {
-            float sr = (float)aud->getSampleRate();
-            int fft  = aud->getFFTSize();
-            if(sr > 0.0f && fft > 0)
-            {
-                f_min = std::max(1.0f, sr / (float)fft);
-                f_max = sr * 0.5f;
-                if(f_max <= f_min)
-                {
-                    f_max = f_min + 1.0f;
-                }
-            }
-        }
-        auto mapHz = [&](float hz) -> int {
-            float denom = std::log(f_max / f_min);
-            if(std::abs(denom) < 1e-6f)
-            {
-                return 0;
-            }
-            float t = std::log(std::clamp(hz, f_min, f_max) / f_min) / denom;
-            return std::clamp((int)(t * total_bands), 0, total_bands - 1);
-        };
-        audio_spec_band_start = mapHz((float)audio_settings.low_hz);
-        audio_spec_band_end   = mapHz((float)audio_settings.high_hz);
-        if(audio_spec_band_end < audio_spec_band_start)
-        {
-            std::swap(audio_spec_band_end, audio_spec_band_start);
-        }
-        audio_spec_band_start = std::clamp(audio_spec_band_start, 0, total_bands - 1);
-        audio_spec_band_end   = std::clamp(audio_spec_band_end,   audio_spec_band_start, total_bands - 1);
-
-        const int band_count = std::max(1, audio_spec_band_end - audio_spec_band_start + 1);
-        if((int)audio_smoothed_bands.size() != band_count)
-        {
-            audio_smoothed_bands.assign(band_count, 0.0f);
-        }
-
-        std::vector<float> raw_bands;
-        if(aud)
-        {
-            aud->getBands(raw_bands);
-        }
-        const float b_smooth = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
-        const float boost = std::clamp(audio_settings.peak_boost, 0.25f, 4.0f);
-        for(int i = 0; i < band_count; ++i)
-        {
-            const int idx = audio_spec_band_start + i;
-            float s = (idx >= 0 && idx < (int)raw_bands.size()) ? raw_bands[idx] : 0.0f;
-            audio_smoothed_bands[i] = b_smooth * audio_smoothed_bands[i] + (1.0f - b_smooth) * s;
-        }
-
-        // Gate + boost in host; shader gets a clean gated texture with no second multiply
-        QImage img(band_count, 1, QImage::Format_RGBA8888);
-        for(int i = 0; i < band_count; ++i)
-        {
-            float v = AudioVisualNoiseGate(audio_smoothed_bands[i]);
-            v = std::clamp(v * boost, 0.0f, 1.0f);
-            const int g = (int)std::lround(v * 255.0f);
-            img.setPixel(i, 0, qRgba(g, g, g, 255));
-        }
-        volume_field_.SetMedia(img, false);
-
-        audio_band_count_cached = (float)band_count;
-        const float roll_sp = SliderRaw("roll_speed") / 100.0f;
-        audio_roll_phase_cached = (roll_sp > 1e-6f)
-            ? std::fmod(time_sec * roll_sp * speed_mul + 1000.0f, 1.0f) : 0.0f;
-    }
-
-    if(spec_.audio_media == "spectrogram")
-    {
-        if((int)audio_spectrogram_history.size() != kFvAudioSpectrogramRows)
-        {
-            audio_spectrogram_history.assign(kFvAudioSpectrogramRows,
-                std::vector<float>(kFvAudioSpectrogramCols, 0.0f));
-            audio_column_smoothed.assign(kFvAudioSpectrogramCols, 0.0f);
-            audio_spectrogram_write_index = 0;
-        }
-
-        constexpr float kPushInterval = 1.0f / 60.0f;
-        if(audio_last_spectrogram_push == std::numeric_limits<float>::lowest()
-           || (time_sec - audio_last_spectrogram_push) >= kPushInterval)
-        {
-            AudioInputManager* aud = AudioInputManager::instance();
-            if(aud && aud->isRunning())
-            {
-                AudioInputManager::SpectrumSnapshot snap = aud->getSpectrumSnapshot(kFvAudioSpectrogramCols);
-                if(!snap.bins.empty())
-                {
-                    const float fm = snap.min_frequency_hz > 0.0f ? snap.min_frequency_hz : 20.0f;
-                    const float fx = snap.max_frequency_hz > fm   ? snap.max_frequency_hz : 20000.0f;
-                    auto colFor = [&](float hz) -> int {
-                        float denom = std::log(fx / fm);
-                        if(std::abs(denom) < 1e-6f)
-                        {
-                            return 0;
-                        }
-                        float t = std::log(std::clamp(hz, fm, fx) / fm) / denom;
-                        return std::clamp((int)(t * kFvAudioSpectrogramCols), 0, kFvAudioSpectrogramCols - 1);
-                    };
-                    int i0 = colFor((float)audio_settings.low_hz);
-                    int i1 = colFor((float)audio_settings.high_hz);
-                    if(i1 < i0)
-                    {
-                        std::swap(i0, i1);
-                    }
-                    const int row = audio_spectrogram_write_index % kFvAudioSpectrogramRows;
-                    std::vector<float>& hist_row = audio_spectrogram_history[row];
-                    hist_row.resize(kFvAudioSpectrogramCols, 0.0f);
-                    const float sc_smooth = std::clamp(audio_settings.smoothing, 0.0f, 0.99f);
-                    const int eq_bands = std::max(1, aud->getEqBandCount());
-                    for(int c = 0; c < kFvAudioSpectrogramCols; ++c)
-                    {
-                        float v = 0.0f;
-                        if(c >= i0 && c <= i1 && c < (int)snap.bins.size())
-                        {
-                            const int eq_b = std::min((c * eq_bands) / kFvAudioSpectrogramCols, eq_bands - 1);
-                            v = std::clamp(snap.bins[c] * aud->getEqGain(eq_b), 0.0f, 1.0f);
-                        }
-                        hist_row[c] = v;
-                        audio_column_smoothed[c] = sc_smooth * audio_column_smoothed[c] + (1.0f - sc_smooth) * v;
-                    }
-                    audio_spectrogram_write_index++;
-                }
-            }
-            audio_last_spectrogram_push = time_sec;
-        }
-
-        const float scroll_sp = SliderRaw("scroll_speed") / 100.0f;
-        audio_strip_scroll_cached = std::fmod(time_sec * scroll_sp, 1.0f);
-        if(audio_strip_scroll_cached < 0.0f)
-        {
-            audio_strip_scroll_cached += 1.0f;
-        }
-        audio_bar_edge_cached = std::max(0.02f, audio_settings.falloff * 0.0015f);
-
-        const float boost = std::clamp(audio_settings.peak_boost, 0.25f, 4.0f);
-        const int disp_mode = ComboIndex("display_mode");
-        if(disp_mode == 1)
-        {
-            QImage img(kFvAudioSpectrogramCols, kFvAudioSpectrogramRows, QImage::Format_RGBA8888);
-            const int rows = kFvAudioSpectrogramRows;
-            const int newest = (audio_spectrogram_write_index > 0)
-                ? ((audio_spectrogram_write_index - 1) % rows) : 0;
-            for(int age = 0; age < rows; ++age)
-            {
-                const int src_row = (newest - age + rows) % rows;
-                const std::vector<float>& rd = (src_row < (int)audio_spectrogram_history.size())
-                    ? audio_spectrogram_history[src_row] : audio_column_smoothed;
-                for(int c = 0; c < kFvAudioSpectrogramCols; ++c)
-                {
-                    float v = (c < (int)rd.size()) ? rd[c] : 0.0f;
-                    v = AudioVisualNoiseGate(v) * boost;
-                    const int g = (int)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f);
-                    img.setPixel(c, age, qRgba(g, g, g, 255));
-                }
-            }
-            volume_field_.SetMedia(img, false);
-        }
-        else
-        {
-            QImage img(kFvAudioSpectrogramCols, 1, QImage::Format_RGBA8888);
-            for(int c = 0; c < kFvAudioSpectrogramCols; ++c)
-            {
-                float v = (c < (int)audio_column_smoothed.size()) ? audio_column_smoothed[c] : 0.0f;
-                v = AudioVisualNoiseGate(v) * boost;
-                const int g = (int)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f);
-                img.setPixel(c, 0, qRgba(g, g, g, 255));
-            }
-            volume_field_.SetMedia(img, false);
+            PrepareAudioSpectrogram();
         }
     }
-
-    if(spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch")
+    if(HasPulses())
     {
-        // Tick pulse queue
-        if(std::fabs(time_sec - audio_last_pulse_tick_time) > 1e-5f)
-        {
-            const float dt = (audio_last_pulse_tick_time == std::numeric_limits<float>::lowest())
-                ? 0.0f : std::clamp(time_sec - audio_last_pulse_tick_time, 0.0f, 0.1f);
-            audio_last_pulse_tick_time = time_sec;
-
-            AudioInputManager* aud = AudioInputManager::instance();
-            const float onset_thr = std::clamp(SliderRaw("onset_trigger") / 100.0f, 0.05f, 0.95f);
-            float strength = 0.0f;
-            if(aud && aud->isRunning() && TryTriggerAudioPulse(dt, audio_settings, audio_pulse_trigger,
-                onset_thr, AudioReactiveOnsetSmoothAlpha(audio_settings),
-                AudioReactiveBeatPulseHoldSec(), strength))
-            {
-                AudioPulseEntry p;
-                p.birth_time  = time_sec;
-                p.strength    = strength;
-                p.color_slot  = audio_next_pulse_color_slot++;
-                audio_pulses.push_back(p);
-            }
-
-            const float exp_decay = BeatWaveShellDecay(audio_settings, 2.0f);
-            audio_pulses.erase(std::remove_if(audio_pulses.begin(), audio_pulses.end(),
-                [&](const AudioPulseEntry& p) {
-                    const float age = time_sec - p.birth_time;
-                    return age > 2.6f || AudioReactivePulseFade(p.strength, age, exp_decay) < 0.003f;
-                }), audio_pulses.end());
-        }
-
-        float vh_x = 1.0f, vh_y = 1.0f, vh_z = 1.0f;
-        GetVolumeHalfExtents(grid, vh_x, vh_y, vh_z);
-        const EffectGridAxisHalfExtents extents{vh_x, vh_y, vh_z};
-        constexpr float kExplosionFill = 3.0f;
-        float radius_basis = EffectGridMedianOfHalfExtents(extents)
-            * 1.7320508f * kExplosionFill;
-        radius_basis = std::max(radius_basis, 1e-3f);
-
-        const AudioBeatWaveMode wave_mode = static_cast<AudioBeatWaveMode>(audio_settings.beat_wave_mode);
-        const bool classic = (wave_mode == AudioBeatWaveMode::ClassicWave);
-        const float pulse_speed = BeatWaveScaledSpeed(GetNormalizedSpeed() * speed_mul, audio_settings);
-        const float decay_v     = classic ? BeatWaveShellDecay(audio_settings, 2.0f)
-                                          : BeatWaveShellDecay(audio_settings, 2.35f);
-        const float half_w      = AudioRingHalfWidthFromFalloff(radius_basis, audio_settings.falloff, size, tight_mul, detail);
-        const float max_travel  = classic ? BeatWaveBurstPhaseCap(audio_settings)
-                                          : radius_basis * (0.88f + 0.12f * size);
-
-        audio_radius_basis_cached = radius_basis;
-        audio_pulse_half_w_cached = half_w;
-        audio_max_travel_cached   = max_travel;
-        audio_pulse_speed_cached  = pulse_speed;
-        audio_pulse_hw_cached     = std::max(1e-5f, extents.hw);
-        audio_pulse_hh_cached     = std::max(1e-5f, extents.hh);
-        audio_pulse_hd_cached     = std::max(1e-5f, extents.hd);
-        audio_pulse_decay_cached  = decay_v;
-
-        float vp[24] = {};
-        const int p_count = std::min(14, (int)spec_.params.size());
-        for(int i = 0; i < p_count; ++i)
-        {
-            vp[i] = ParamValue(spec_.params[(size_t)i], detail, size);
-        }
-
-        for(int i = 0; i < 5; ++i) { vp[14 + i*2] = -1.0f; vp[15 + i*2] = 0.0f; }
-        std::fill(std::begin(audio_packed_color_slots), std::end(audio_packed_color_slots), 0u);
-        audio_packed_pulse_count = 0;
-        const int start = std::max(0, (int)audio_pulses.size() - 5);
-        for(int pi = start; pi < (int)audio_pulses.size() && audio_packed_pulse_count < 5; ++pi)
-        {
-            const AudioPulseEntry& p = audio_pulses[pi];
-            const float age = time_sec - p.birth_time;
-            if(age < 0.0f || p.strength <= 0.0f)
-            {
-                continue;
-            }
-            const int slot = audio_packed_pulse_count++;
-            vp[14 + slot*2] = age;
-            vp[15 + slot*2] = p.strength;
-            audio_packed_color_slots[slot] = p.color_slot;
-        }
-
-        SubmitVolumeGpu(time_sec, vp, 24);
-        return;
+        PrepareAudioPulses(half, detail, size, params);
     }
-
-    if(spec_.audio_preset == "high_sparkle")
+    else if(spec_.audio_preset == "high_sparkle")
     {
-        AudioInputManager* aud = AudioInputManager::instance();
-        audio_note_count = 0;
-        std::fill(std::begin(audio_note_hues), std::end(audio_note_hues), 0.0f);
-        std::fill(std::begin(audio_note_amps), std::end(audio_note_amps), 0.0f);
-        audio_hi_drive_cached = 0.0f;
-
-        if(aud && aud->isRunning())
-        {
-            audio_hi_drive_cached = std::clamp(
-                std::max(aud->getNoteDrive01(), aud->getBandSlowEnergyHz(2800.0f, 14000.0f)),
-                0.0f, 1.0f);
-            const std::vector<AudioInputManager::NotePeak> notes = aud->getActiveNotes();
-            for(const AudioInputManager::NotePeak& n : notes)
-            {
-                if(audio_note_count >= 4)
-                {
-                    break;
-                }
-                if(n.amp < 0.10f)
-                {
-                    continue;
-                }
-                float mean = n.mean;
-                if(mean < 0.0f)
-                {
-                    mean += 12.0f;
-                }
-                if(mean >= 12.0f)
-                {
-                    mean -= 12.0f;
-                }
-                audio_note_hues[audio_note_count] = std::clamp(mean / 12.0f, 0.0f, 1.0f);
-                audio_note_amps[audio_note_count] = std::clamp(n.amp, 0.0f, 1.0f);
-                ++audio_note_count;
-            }
-            if(audio_note_count == 0 && aud->getNoteDrive01() > 0.05f)
-            {
-                audio_note_hues[0] = aud->getDominantNoteHue01();
-                audio_note_amps[0] = aud->getNoteDrive01();
-                audio_note_count = 1;
-            }
-        }
-
-        float vp[24] = {};
-        const int p_count = std::min(12, (int)spec_.params.size());
-        for(int i = 0; i < p_count; ++i)
-        {
-            vp[i] = ParamValue(spec_.params[(size_t)i], detail, size);
-        }
-        vp[6] = audio_hi_drive_cached;
-
-        for(int i = 0; i < 4; ++i)
-        {
-            vp[12 + i*2] = audio_note_hues[i];
-            vp[13 + i*2] = audio_note_amps[i];
-        }
-        vp[20] = (float)audio_note_count;
-        vp[21] = time_sec * speed_mul * GetNormalizedSpeed();
-
-        SubmitVolumeGpu(time_sec, vp, 22);
-        return;
-    }
-
-    float vp[24] = {};
-    const int count = std::min(24, (int)spec_.params.size());
-    for(int i = 0; i < count; ++i)
-    {
-        vp[i] = ParamValue(spec_.params[(size_t)i], detail, size);
-    }
-    if(count > 0)
-    {
-        SubmitVolumeGpu(time_sec, vp, count);
-    }
-}
-
-RGBColor FolderVolumeEffect::CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid)
-{
-    /* World-space sample bound to the gizmo volume (rotation/move/scale/shear). */
-    Vector3D origin = GetEffectOriginGrid(grid);
-    float n1 = 0.5f, n2 = 0.5f, n3 = 0.5f;
-    if(spec_.sample_room)
-    {
-        if(EffectGridSampleOutsideVolume(x, y, z, grid))
-        {
-            return 0x00000000;
-        }
-        SampleGpuRoomVolume01(x, y, z, grid, &n1, &n2, &n3);
-    }
-    else if(!SampleVolumeLocalUv01(x, y, z, grid, &n1, &n2, &n3))
-    {
-        return 0x00000000;
-    }
-
-    progress = CalculateProgress(time);
-    const float detail = std::max(0.05f, GetScaledDetail());
-    /* Local-frame stand-in for stratum / audio helpers that expect a grid point. */
-    const Vector3D local = VolumeWorldDeltaToLocal(x - origin.x, y - origin.y, z - origin.z);
-    Vector3D rotated_pos{origin.x + local.x, origin.y + local.y, origin.z + local.z};
-    if(!volume_field_.IsReady())
-    {
-        return 0x00000000;
-    }
-
-    /* Finish already baked into true_sample_map_ (GPU applyFinish). Strip never takes this path. */
-    if(true_samples_are_display_)
-    {
-        const QVector3D samp = SampleField01(n1, n2, n3);
-        return ToRGBColor((int)(std::clamp(samp.x(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                          (int)(std::clamp(samp.y(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                          (int)(std::clamp(samp.z(), 0.0f, 1.0f) * 255.0f + 0.5f));
-    }
-
-    const float coord2 = SampleStratumYNorm01(rotated_pos.y, grid, origin);
-    SpatialLayerCore::MapperSettings strat_map;
-    EffectStratumBlend::InitStratumBreaks(strat_map);
-    float stratum_w[3];
-    EffectStratumBlend::WeightsForYNorm(coord2, strat_map, stratum_w);
-    const EffectStratumBlend::BandBlendScalars bb =
-        EffectStratumBlend::BlendBands(GetStratumLayoutMode(), stratum_w, GetStratumTuning());
-    const float stratum_mot01 = ComputeStratumMotion01(stratum_w, grid, x, y, z, origin, time);
-    const float prog = progress * bb.speed_mul;
-    if(spec_.finish_rgb)
-    {
-        const QVector3D samp = SampleField01(n1, n2, n3);
-        if(UseEffectStripColormap())
-        {
-            /* Pattern is the colour; the look's own brightness (strongest channel) is the shape. */
-            const float v = std::clamp(std::max(samp.x(), std::max(samp.y(), samp.z())), 0.0f, 1.0f);
-            return ScaleRGBColor(ResolvePatternColor(time, grid, origin, rotated_pos), v);
-        }
-        return ToRGBColor((int)(std::clamp(samp.x(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                          (int)(std::clamp(samp.y(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                          (int)(std::clamp(samp.z(), 0.0f, 1.0f) * 255.0f + 0.5f));
-    }
-    if(spec_.finish_surface)
-    {
-        const QVector3D samp = SampleField01(n1, n2, n3);
-        float intensity = samp.x();
-        const float plasma = samp.y();
-        const float hot = samp.z();
-        if(GetStratumLayoutMode() == 1)
-        {
-            intensity = EffectStratumBlend::ApplyMotionToUnit01(intensity, stratum_mot01, 0.18f);
-        }
-        if(intensity < 0.01f)
-        {
-            return 0x00000000;
-        }
-
-        const float phase01 = EffectStratumBlend::CombinedPhase01(bb, stratum_mot01);
-        const int style = ComboIndex("style");
-        RGBColor c = 0;
-        if(style > 0 && style < 8)
-        {
-            const float p = std::clamp(plasma, 0.0f, 1.0f);
-            const float h = std::clamp(hot, 0.0f, 1.0f);
-            const float spread = std::clamp(0.9f + GetNormalizedFrequency() * 0.9f, 0.9f, 2.6f);
-            const float shimmer =
-                std::sin(time * GetColorCycleHz() * 6.2831853f * bb.speed_mul + p * 6.28318f) *
-                (5.0f + 9.0f * p);
-            if(style == 7)
-            {
-                const float cool = 150.0f + p * 70.0f;
-                const float warm = 190.0f + p * 50.0f;
-                const float mix = std::clamp(0.35f + 0.5f * p + h * 0.25f, 0.0f, 1.0f);
-                const unsigned char r = (unsigned char)std::clamp((int)(cool * (1.0f - mix) + warm * mix + h * 40.0f), 0, 255);
-                const unsigned char g = (unsigned char)std::clamp((int)(cool * 0.95f + p * 40.0f + h * 35.0f), 0, 255);
-                const unsigned char b = (unsigned char)std::clamp((int)(cool + (1.0f - p) * 35.0f + h * 25.0f), 0, 255);
-                c = ToRGBColor(r, g, b);
-            }
-            else
-            {
-                float hue0 = 0.0f;
-                float span = 60.0f;
-                switch(style)
-                {
-                case 1: hue0 = 6.0f;   span = 58.0f; break;
-                case 2: hue0 = 165.0f; span = 75.0f; break;
-                case 3: hue0 = 70.0f;  span = 70.0f; break;
-                case 4: hue0 = 0.0f;   span = 68.0f; break;
-                case 5: hue0 = 4.0f;   span = 52.0f; break;
-                case 6: hue0 = 175.0f; span = 70.0f; break;
-                default: hue0 = p * 360.0f; span = 0.0f; break;
-                }
-                float hue = hue0 + p * span * spread + shimmer + phase01 * 14.0f + h * 18.0f;
-                hue = std::fmod(hue, 360.0f);
-                if(hue < 0.0f)
-                {
-                    hue += 360.0f;
-                }
-                c = GetRainbowColor(hue);
-                if(style == 1 || style == 4 || style == 5)
-                {
-                    const float whiten = std::clamp(h * h * 0.92f, 0.0f, 1.0f);
-                    const int r = (int)(RGBGetRValue(c) * (1.0f - whiten) + 255.0f * whiten);
-                    const int g = (int)(RGBGetGValue(c) * (1.0f - whiten) + 235.0f * whiten);
-                    const int b = (int)(RGBGetBValue(c) * (1.0f - whiten) + 160.0f * whiten);
-                    c = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
-                }
-                else if(style == 2 || style == 6)
-                {
-                    const float glint = std::clamp(h * 0.75f, 0.0f, 1.0f);
-                    const int r = (int)(RGBGetRValue(c) * (1.0f - glint * 0.55f) + 220.0f * glint);
-                    const int g = (int)(RGBGetGValue(c) * (1.0f - glint * 0.35f) + 240.0f * glint);
-                    const int b = (int)(RGBGetBValue(c) * (1.0f - glint * 0.15f) + 255.0f * glint);
-                    c = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
-                }
-                else if(style == 3)
-                {
-                    const float gloss = std::clamp(h * 0.85f, 0.0f, 1.0f);
-                    const int r = (int)(RGBGetRValue(c) * (1.0f - gloss * 0.4f) + 210.0f * gloss);
-                    const int g = (int)(RGBGetGValue(c) * (1.0f - gloss * 0.25f) + 255.0f * gloss);
-                    const int b = (int)(RGBGetBValue(c) * (1.0f - gloss * 0.45f) + 160.0f * gloss);
-                    c = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
-                }
-            }
-        }
-        else if(UseEffectStripColormap())
-        {
-            /* Pattern is the colour; `intensity` below stays the shape mask. */
-            c = ResolvePatternColor(time, grid, origin, rotated_pos);
-        }
-        else if(GetRainbowMode())
-        {
-            float hue = std::fmod(plasma * 360.0f + time * GetColorCycleHz() * 360.0f * bb.speed_mul
-                                      + phase01 * 360.0f, 360.0f);
-            if(hue < 0.0f)
-            {
-                hue += 360.0f;
-            }
-            c = GetRainbowColor(hue);
-        }
-        else
-        {
-            c = GetColorAtPosition(plasma);
-        }
-        const int r = std::min(255, std::max(0, (int)(RGBGetRValue(c) * intensity)));
-        const int g = std::min(255, std::max(0, (int)(RGBGetGValue(c) * intensity)));
-        const int b = std::min(255, std::max(0, (int)(RGBGetBValue(c) * intensity)));
-        return ToRGBColor(r, g, b);
-    }
-    if(spec_.finish_hsv)
-    {
-        const QVector3D samp = SampleField01(n1, n2, n3);
-        const float sat = samp.x();
-        float val = samp.y();
-        float h = samp.z();
-        if(val <= 1e-5f)
-        {
-            return 0x00000000;
-        }
-        h = std::fmod(h + time * GetColorCycleHz() * bb.speed_mul
-                      + EffectStratumBlend::CombinedPhase01(bb, stratum_mot01) + 1.0f, 1.0f);
-        if(UseEffectStripColormap())
-        {
-            /* Pattern is the colour; the effect value is the shape mask. */
-            return ScaleRGBColor(ResolvePatternColor(time, grid, origin, rotated_pos), val);
-        }
-        if(GetRainbowMode())
-        {
-            SpatialLayerCore::Basis basis;
-            SpatialLayerCore::MakeBasisFromEffectEulerDegrees(GetRotationYaw(), GetRotationPitch(), GetRotationRoll(), basis);
-            SpatialLayerCore::MapperSettings map;
-            EffectStratumBlend::InitStratumBreaks(map);
-            SpatialLayerCore::SamplePoint sp{};
-            sp.grid_x = x;
-            sp.grid_y = y;
-            sp.grid_z = z;
-            sp.origin_x = origin.x;
-            sp.origin_y = origin.y;
-            sp.origin_z = origin.z;
-            sp.y_norm = coord2;
-            float hue_deg = h * 360.0f;
-            hue_deg = ApplySpatialRainbowHue(hue_deg, h, basis, sp, map, time, &grid);
-            h = std::fmod(hue_deg / 360.0f + 1.0f, 1.0f);
-        }
-        return EffectHsv01ToBgr(h, sat, val);
-    }
-    if(spec_.finish_hex)
-    {
-        const QVector3D samp = SampleField01(n1, n2, n3);
-        float v = samp.x();
-        float h01 = samp.y();
-        if(spec_.finish_atlas)
-        {
-            const float hue_rad = std::atan2(samp.y() * 2.0f - 1.0f, samp.x() * 2.0f - 1.0f);
-            h01 = std::fmod(hue_rad / 6.2831853f + 1.0f, 1.0f);
-            v = samp.z() > 0.0f ? std::clamp(samp.z(), 0.0f, 1.0f) : 1.0f;
-        }
-        RGBColor c = 0;
-        if(UseEffectStripColormap())
-        {
-            /* Pattern is the colour; the effect value is the shape mask. */
-            c = ResolvePatternColor(time, grid, origin, rotated_pos);
-        }
-        else if(GetRainbowMode())
-        {
-            SpatialLayerCore::Basis basis;
-            SpatialLayerCore::MakeBasisFromEffectEulerDegrees(GetRotationYaw(), GetRotationPitch(), GetRotationRoll(), basis);
-            SpatialLayerCore::MapperSettings map;
-            SpatialLayerCore::InitAudioEffectMapperSettings(map, GetNormalizedScale(), std::max(0.05f, GetScaledDetail()));
-            SpatialLayerCore::SamplePoint sp{};
-            sp.grid_x = x;
-            sp.grid_y = y;
-            sp.grid_z = z;
-            sp.origin_x = origin.x;
-            sp.origin_y = origin.y;
-            sp.origin_z = origin.z;
-            const float hue = ApplySpatialRainbowHue(h01 * 360.0f, h01, basis, sp, map, time, &grid);
-            c = GetRainbowColor(std::fmod(hue + 720.0f, 360.0f));
-        }
-        else
-        {
-            c = GetColorAtPosition(h01);
-        }
-        if(GetEdgeFade() > 0)
-        {
-            const float fade = std::clamp(GetEdgeFade() / 100.0f, 0.0f, 1.0f);
-            const float u = RoomXZEdgeProximity01(x, z, grid);
-            const float t = std::clamp(u, 0.0f, 1.0f);
-            v *= std::max(0.0f, 1.0f - fade * (t * t * (3.0f - 2.0f * t)));
-        }
-        const int r = std::clamp((int)((float)RGBGetRValue(c) * v), 0, 255);
-        const int g = std::clamp((int)((float)RGBGetGValue(c) * v), 0, 255);
-        const int b = std::clamp((int)((float)RGBGetBValue(c) * v), 0, 255);
-        return ToRGBColor(r, g, b);
-    }
-    if(spec_.finish_audio)
-    {
-        const QVector3D samp = SampleField01(n1, n2, n3);
-        float intensity = samp.x();
-        if(GetStratumLayoutMode() == 1)
-        {
-            intensity = EffectStratumBlend::ApplyMotionToUnit01(intensity, stratum_mot01, 0.18f);
-        }
-        if(intensity <= 0.001f)
-        {
-            return 0x00000000;
-        }
-
-        if(spec_.audio_preset == "high_sparkle")
-        {
-            const float note_hue01  = std::clamp(samp.y(), 0.0f, 1.0f);
-            const float gradient_pos = std::clamp(samp.z(), 0.0f, 1.0f);
-            const AudioPulseColorMode mode = static_cast<AudioPulseColorMode>(audio_settings.pulse_color_mode);
-            RGBColor color;
-            if(GetRainbowMode()
-               && mode != AudioPulseColorMode::PerBeatCycle
-               && mode != AudioPulseColorMode::Uniform)
-            {
-                color = GetRainbowColor(gradient_pos * 360.0f);
-            }
-            else if(mode == AudioPulseColorMode::FollowNotes)
-            {
-                color = GetRainbowColor(note_hue01 * 360.0f);
-            }
-            else
-            {
-                AudioReactiveColorParams cp{};
-                cp.gradient_pos01 = gradient_pos;
-                cp.intensity       = intensity;
-                cp.beat_color_slot = (uint32_t)std::floor(note_hue01 * 12.0f);
-                cp.time = time; cp.grid_x = x; cp.grid_y = y; cp.grid_z = z;
-                cp.grid = &grid; cp.origin = origin; cp.rotated_pos = rotated_pos;
-                cp.y_norm01 = coord2; cp.stratum_mot01 = stratum_mot01; cp.band_scalars = &bb;
-                color = ResolveAudioReactiveColor(audio_settings, cp);
-            }
-            return BrightenAudioEffectColor(color, intensity);
-        }
-
-        float gradient_pos = samp.y();
-        /* 2.5 steps per Speed-scaled second: unchanged at Speed 100, frozen at Speed 0. */
-        uint32_t beat_slot = (uint32_t)std::floor(GetMotionSeconds(time) * 2.5f);
-        if((spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch")
-           && audio_packed_pulse_count > 0)
-        {
-            const int pulse_slot = std::clamp((int)std::floor(samp.z() * 5.0f), 0, 4);
-            beat_slot = audio_packed_color_slots[pulse_slot];
-
-            const bool classic = (static_cast<AudioBeatWaveMode>(audio_settings.beat_wave_mode)
-                                  == AudioBeatWaveMode::ClassicWave);
-            intensity = std::min(1.0f, intensity * (classic ? 1.45f : 1.22f));
-            if(intensity <= 0.006f)
-            {
-                return 0x00000000;
-            }
-        }
-
-        AudioReactiveColorParams color_params{};
-        color_params.gradient_pos01 = gradient_pos;
-        color_params.intensity      = intensity;
-        color_params.beat_color_slot = beat_slot;
-        color_params.time = time; color_params.grid_x = x; color_params.grid_y = y; color_params.grid_z = z;
-        color_params.grid = &grid; color_params.origin = origin; color_params.rotated_pos = rotated_pos;
-        color_params.y_norm01 = coord2; color_params.stratum_mot01 = stratum_mot01; color_params.band_scalars = &bb;
-
-        RGBColor color = ResolveAudioReactiveColor(audio_settings, color_params);
-        return BrightenAudioEffectColor(color, intensity);
-    }
-
-    float value = SampleField01(n1, n2, n3).x();
-    value = EffectStratumBlend::ApplyMotionToUnit01(value, stratum_mot01, 0.28f);
-
-    float depth_factor = 1.0f;
-    if(spec_.finish_depth)
-    {
-        const float rot_rel_x = rotated_pos.x - origin.x;
-        const float rot_rel_y = rotated_pos.y - origin.y;
-        const float rot_rel_z = rotated_pos.z - origin.z;
-        const float radial_distance = sqrtf(rot_rel_x * rot_rel_x + rot_rel_y * rot_rel_y + rot_rel_z * rot_rel_z);
-        /* Same box as the sample UV (SampleVolumeLocalUv01), incl. per-axis Effect scale. */
-        float dh_x = 1.0f, dh_y = 1.0f, dh_z = 1.0f;
-        GetVolumeHalfExtents(grid, dh_x, dh_y, dh_z);
-        const float max_radius = EffectGridMedianOfHalfExtents({dh_x, dh_y, dh_z}) * 1.7320508f;
-        if(max_radius > 0.001f)
-        {
-            const float normalized_dist = fmin(1.0f, radial_distance / max_radius);
-            depth_factor = 0.45f + 0.55f * (1.0f - normalized_dist * 0.6f);
-        }
-    }
-
-    SpatialLayerCore::Basis basis;
-    SpatialLayerCore::MakeBasisFromEffectEulerDegrees(GetRotationYaw(), GetRotationPitch(), GetRotationRoll(), basis);
-    SpatialLayerCore::MapperSettings map;
-    EffectStratumBlend::InitStratumBreaks(map);
-    map.blend_softness = std::clamp(0.09f + 0.08f * (1.0f - detail), 0.05f, 0.20f);
-    map.center_size = std::clamp(0.10f + 0.22f * GetNormalizedScale(), 0.06f, 0.50f);
-    map.directional_sharpness = std::clamp(0.95f + detail * 0.1f, 0.85f, 2.2f);
-    SpatialLayerCore::SamplePoint sp{};
-    sp.grid_x = x;
-    sp.grid_y = y;
-    sp.grid_z = z;
-    sp.origin_x = origin.x;
-    sp.origin_y = origin.y;
-    sp.origin_z = origin.z;
-    sp.y_norm = coord2;
-
-    RGBColor final_color = 0;
-    const float arms = std::max(1, SliderRaw("num_arms"));
-    const float coil01 = SliderRaw("coil_amount") / 100.0f;
-    const float height01 = SliderRaw("height_coil_amount") / 100.0f;
-    float spiral_angle = 0.0f;
-    if(spec_.finish_spiral)
-    {
-        const float rot_rel_x = rotated_pos.x - origin.x;
-        const float rot_rel_z = rotated_pos.z - origin.z;
-        const float angle = atan2f(rot_rel_z, rot_rel_x);
-        float ex_x = 1.0f, ex_y = 1.0f, ex_z = 1.0f;
-        GetVolumeHalfExtents(grid, ex_x, ex_y, ex_z);
-        float norm_radius = EffectGridHorizontalRadialNorm01(
-            EffectGridHorizontalRadialNormXZ(rot_rel_x, rot_rel_z, ex_x, ex_z));
-        norm_radius = fmaxf(0.0f, fminf(1.0f, norm_radius));
-        const float detail_e = detail * bb.tight_mul;
-        const float two_pi = 6.2831853f;
-        const float radial_coil = norm_radius * coil01 * two_pi * (2.2f + 1.4f * std::clamp(detail_e / 20.0f, 0.0f, 1.5f));
-        const float z_twist = coord2 * height01 * two_pi * (1.0f + 0.75f * std::clamp(detail_e / 20.0f, 0.0f, 1.5f));
-        spiral_angle = angle * arms + radial_coil + z_twist - prog * 1.35f;
-        spiral_angle += EffectStratumBlend::PhaseShiftRad(bb);
-        spiral_angle += stratum_mot01 * two_pi * 0.55f;
-    }
-
-    if(UseEffectStripColormap())
-    {
-        /* Pattern is the colour; the `mask` below (effect value) keeps the effect's shape. */
-        final_color = ResolvePatternColor(time, grid, origin, rotated_pos);
-    }
-    else if(spec_.finish_spiral && (pattern_index == 1 || pattern_index == 2 || pattern_index == 5 || pattern_index == 6) && !GetRainbowMode())
-    {
-        float arm_index = fmodf(spiral_angle / (6.28318f / arms), arms);
-        if(arm_index < 0.0f)
-        {
-            arm_index += arms;
-        }
-        float pos = fmodf((arm_index / arms) + time * GetColorCycleHz() * bb.speed_mul, 1.0f);
-        if(pos < 0.0f)
-        {
-            pos += 1.0f;
-        }
-        final_color = GetColorAtPosition(ApplySpatialPalette01(pos, basis, sp, map, time, &grid));
-    }
-    else if(GetRainbowMode() && spec_.finish_spiral)
-    {
-        float hue = spiral_angle * 57.2958f + value * 200.0f + coord2 * 40.0f + time * GetColorCycleHz() * bb.speed_mul * 360.0f;
-        hue = ApplySpatialRainbowHue(hue, fmodf(value + 0.25f, 1.0f), basis, sp, map, time, &grid);
-        float p01 = std::fmod(hue / 360.0f, 1.0f);
-        if(p01 < 0.0f)
-        {
-            p01 += 1.0f;
-        }
-        final_color = GetRainbowColor(p01 * 360.0f);
-    }
-    else if(spec_.finish_spiral)
-    {
-        float pos = fmodf(value + time * GetColorCycleHz() * bb.speed_mul, 1.0f);
-        if(pos < 0.0f)
-        {
-            pos += 1.0f;
-        }
-        final_color = GetColorAtPosition(ApplySpatialPalette01(pos, basis, sp, map, time, &grid));
-    }
-    else if(GetRainbowMode())
-    {
-        float hue = value * 360.0f + time * GetColorCycleHz() * 360.0f;
-        hue = ApplySpatialRainbowHue(hue, value, basis, sp, map, time, &grid);
-        float p01 = std::fmod(hue / 360.0f, 1.0f);
-        if(p01 < 0.0f)
-        {
-            p01 += 1.0f;
-        }
-        final_color = GetRainbowColor(p01 * 360.0f);
+        PrepareAudioNotes(detail, size, params);
     }
     else
     {
-        final_color = GetColorAtPosition(ApplySpatialPalette01(value, basis, sp, map, time, &grid));
+        count = FillParams(params, 24, detail, size);
     }
+    /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100. Ages (audio pulses)
+       stay in wall seconds, in the params. */
+    volume_field_.Prepare(GetMotionSeconds(time_sec), params, count);
+}
 
-    unsigned char r = RGBGetRValue(final_color);
-    unsigned char g = RGBGetGValue(final_color);
-    unsigned char b = RGBGetBValue(final_color);
-    /* Always multiply by the effect field so pattern/strip colour rides the animation
-       (depth used to apply depth_factor only → flat wash when a colour pattern was on). */
-    const float value01 = std::clamp(value, 0.0f, 1.0f);
-    float mask = depth_factor * (spec_.finish_spiral
-        ? std::pow(value01, 0.85f)
-        : value01);
-    if(GetEdgeFade() > 0)
-    {
-        const float fade = std::clamp(GetEdgeFade() / 100.0f, 0.0f, 1.0f);
-        const float u = RoomXZEdgeProximity01(x, z, grid);
-        const float t = std::clamp(u, 0.0f, 1.0f);
-        mask *= std::max(0.0f, 1.0f - fade * (t * t * (3.0f - 2.0f * t)));
-    }
-    r = (unsigned char)std::clamp((int)std::lround((float)r * mask), 0, 255);
-    g = (unsigned char)std::clamp((int)std::lround((float)g * mask), 0, 255);
-    b = (unsigned char)std::clamp((int)std::lround((float)b * mask), 0, 255);
-    return ToRGBColor(r, g, b);
+void FolderVolumeEffect::ResetAudio()
+{
+    audio_last_time = std::numeric_limits<float>::lowest();
+    audio_smoothed = 0.0f;
+    audio_band_lo = 0.0f;
+    audio_band_mid = 0.0f;
+    audio_band_hi = 0.0f;
+    audio_time_boost = 0.0f;
+    audio_smoothed_bands.clear();
+    audio_spectrogram_history.clear();
+    audio_pulses.clear();
+    audio_pulse_trigger = {};
+    audio_beats = 0u;
+    audio_beat_color = 0.0f;
 }
 
 nlohmann::json FolderVolumeEffect::SaveSettings() const
@@ -1621,28 +901,7 @@ void FolderVolumeEffect::LoadSettings(const nlohmann::json& settings)
     if(spec_.uses_audio)
     {
         AudioReactiveLoadFromJson(audio_settings, settings);
-        audio_smoothed = 0.0f;
-        audio_last_intensity_time = std::numeric_limits<float>::lowest();
-        audio_band_lo = 0.0f;
-        audio_band_mid = 0.0f;
-        audio_band_hi = 0.0f;
-        audio_time_boost = 0.0f;
-        audio_band_count_cached = 0.0f;
-        audio_smoothed_bands.clear();
-        audio_spectrogram_history.clear();
-        audio_column_smoothed.clear();
-        audio_spectrogram_write_index = 0;
-        audio_last_spectrogram_push = std::numeric_limits<float>::lowest();
-        audio_pulses.clear();
-        audio_pulse_trigger = {};
-        audio_last_pulse_tick_time = std::numeric_limits<float>::lowest();
-        audio_next_pulse_color_slot = 0u;
-        audio_packed_pulse_count = 0;
-        std::fill(std::begin(audio_packed_color_slots), std::end(audio_packed_color_slots), 0u);
-        audio_note_count = 0;
-        audio_hi_drive_cached = 0.0f;
-        std::fill(std::begin(audio_note_hues), std::end(audio_note_hues), 0.0f);
-        std::fill(std::begin(audio_note_amps), std::end(audio_note_amps), 0.0f);
+        ResetAudio();
         AudioReactiveUi::SyncSettingsToHost(GetCustomSettingsHost(), audio_settings);
     }
     if(spec_.uses_media)

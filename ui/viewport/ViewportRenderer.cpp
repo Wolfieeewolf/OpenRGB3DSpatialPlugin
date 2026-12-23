@@ -51,18 +51,19 @@ struct DrawBlock
 }
 
 static const ProgramInfo kPrograms[ProgramCount] = {
-    {"flat.vert", "flat.frag", false, {3, 3, 0, 0}, 0, nullptr},
-    {"line.vert", "flat.frag", true, {3, 3, 3, 3}, 0, nullptr},
-    {"dot.vert", "flat.frag", true, {3, 3, 0, 0}, 0, nullptr},
-    {"picture.vert", "picture.frag", false, {3, 2, 0, 0}, 1, nullptr},
-    {"grid_dot.vert", "flat.frag", true, {0, 0, 0, 0}, 2, nullptr},
-    {"grid_dot.vert", "glow.frag", true, {0, 0, 0, 0}, 2, nullptr},
-    {"fill.vert", "grid_volume.frag", false, {0, 0, 0, 0}, 4, "grid_layer.glsl"},
-    {"fill.vert", "grid_frame.frag", false, {0, 0, 0, 0}, 4, "grid_layer.glsl"},
-    {"fill.vert", "grid_screen_mirror.frag", false, {0, 0, 0, 0}, 4, "grid_layer.glsl"},
-    {"fill.vert", "grid_reactive.frag", false, {0, 0, 0, 0}, 4, "grid_layer.glsl"},
-    {"fill.vert", "grid_minecraft.frag", false, {0, 0, 0, 0}, 4, "grid_layer.glsl"},
-    {"fill.vert", "grid_light.frag", false, {0, 0, 0, 0}, 2, nullptr},
+    {"viewport/flat.vert", "viewport/flat.frag", false, {3, 3, 0, 0}, 0, nullptr},
+    {"viewport/line.vert", "viewport/flat.frag", true, {3, 3, 3, 3}, 0, nullptr},
+    {"viewport/dot.vert", "viewport/flat.frag", true, {3, 3, 0, 0}, 0, nullptr},
+    {"viewport/picture.vert", "viewport/picture.frag", false, {3, 2, 0, 0}, 1, nullptr},
+    {"viewport/grid_dot.vert", "viewport/flat.frag", true, {0, 0, 0, 0}, 2, nullptr},
+    {"viewport/grid_dot.vert", "viewport/glow.frag", true, {0, 0, 0, 0}, 2, nullptr},
+    {"viewport/fill.vert", "layers/volume.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
+    {"viewport/fill.vert", "layers/frame.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
+    {"viewport/fill.vert", "layers/screen_mirror.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
+    {"viewport/fill.vert", "layers/reactive.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
+    {"viewport/fill.vert", "layers/minecraft.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
+    {"viewport/fill.vert", "layers/game_wrapper.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
+    {"viewport/fill.vert", "viewport/grid_light.frag", false, {0, 0, 0, 0}, 3, nullptr},
 };
 
 struct ViewportRenderer::Call
@@ -441,9 +442,14 @@ QRhiShaderResourceBindings* ViewportRenderer::Gpu::BindingsFor(const Call& call)
     return frame_bindings.back().get();
 }
 
-static QByteArray ShaderSource(const char* name)
+static QByteArray ShaderSource(const char* path)
 {
-    return name ? GpuSupport::ShaderFile(QStringLiteral("viewport/") + QLatin1String(name)) : QByteArray();
+    return path ? GpuSupport::ShaderFile(QLatin1String(path)) : QByteArray();
+}
+
+static QString ShaderName(const char* path)
+{
+    return QString::fromLatin1(path).section(QLatin1Char('/'), -1);
 }
 
 /** Made on first use; nullptr when the shaders or the graphics driver refuse. */
@@ -457,9 +463,9 @@ QRhiGraphicsPipeline* ViewportRenderer::Gpu::PipelineFor(const Call& call, QRhiS
     entry.tried = true;
 
     const ProgramInfo& info = kPrograms[call.program];
-    const QShader vertex = GpuSupport::Bake(rhi->backend(), QShader::VertexStage, QLatin1String(info.vertex),
+    const QShader vertex = GpuSupport::Bake(rhi->backend(), QShader::VertexStage, ShaderName(info.vertex),
                                             ShaderSource(info.vertex));
-    const QShader fragment = GpuSupport::Bake(rhi->backend(), QShader::FragmentStage, QLatin1String(info.fragment),
+    const QShader fragment = GpuSupport::Bake(rhi->backend(), QShader::FragmentStage, ShaderName(info.fragment),
                                               ShaderSource(info.fragment_head) + ShaderSource(info.fragment));
     if(!vertex.isValid() || !fragment.isValid())
     {

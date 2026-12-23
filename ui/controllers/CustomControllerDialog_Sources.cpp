@@ -16,8 +16,6 @@
 #include <QColor>
 #include <QComboBox>
 #include <QInputDialog>
-#include <QLabel>
-#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>

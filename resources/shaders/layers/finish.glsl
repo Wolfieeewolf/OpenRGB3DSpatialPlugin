@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* From what volumeMain gives (intensity, hue, gloss...) to the colour an LED shows: one copy for the LEDs
-   (effects/finish.frag) and the room grid (viewport/grid_layer.glsl). Whoever includes this first says
-   where the settings are, with the FINISH_ macros. Colours are degrees of hue or a place on the palette.
-   Flat: colour x intensity. Rich: shade and highlights that keep the authored hue. */
+/* From what volumeMain gives (intensity, hue, gloss...) to the colour a light shows. Colours are degrees of
+   hue or a place on the palette. Flat: colour x intensity. Rich: shade and highlights that keep the
+   authored hue. */
 vec3 rainbowHue(float hue_deg)
 {
     float hue = mod(hue_deg, 360.0);
@@ -19,12 +18,12 @@ vec3 rainbowHue(float hue_deg)
 
 vec3 samplePalette(float t)
 {
-    int n = clamp(FINISH_PALETTE_COUNT, 1, 8);
+    int n = clamp(u_layer.palette_count, 1, 8);
     float pos = clamp(t, 0.0, 1.0) * float(n - 1);
     int i0 = int(floor(pos));
     int i1 = min(i0 + 1, n - 1);
     float f = pos - float(i0);
-    return mix(FINISH_PALETTE[i0].rgb, FINISH_PALETTE[i1].rgb, f);
+    return mix(u_layer.palette[i0].rgb, u_layer.palette[i1].rgb, f);
 }
 
 vec3 hsv2rgb(float h, float s, float v)
@@ -67,8 +66,8 @@ vec3 rgb2hsv(vec3 c)
 vec3 applyHueSat(vec3 rgb)
 {
     vec3 hsv = rgb2hsv(rgb);
-    hsv.x = fract(hsv.x + FINISH_HUE_SHIFT / 360.0);
-    hsv.y = clamp(hsv.y * max(FINISH_SAT_MUL, 0.0), 0.0, 1.0);
+    hsv.x = fract(hsv.x + u_layer.hue_shift / 360.0);
+    hsv.y = clamp(hsv.y * max(u_layer.sat_mul, 0.0), 0.0, 1.0);
     return hsv2rgb(hsv.x, hsv.y, hsv.z);
 }
 
@@ -98,7 +97,7 @@ vec3 litMaterial(vec3 base, float shade, float gloss)
     return clamp(mix(body, tip, tip_w), 0.0, 1.0);
 }
 
-/* What a finish makes of an atlas sample: colour position t, how strong it is, and where the colour
+/* What a finish makes of what the look gives: colour position t, how strong it is, and where the colour
    comes from. */
 struct Finish
 {
@@ -113,14 +112,14 @@ struct Finish
 
 Finish readFinish(vec3 samp)
 {
-    /* User colours unless Rainbow is on or there are none: the choice the LED finishes make. */
-    bool palette = FINISH_PALETTE_COUNT > 0;
-    bool either = palette && FINISH_RAINBOW == 0;
+    /* User colours unless Rainbow is on or there are none. */
+    bool palette = u_layer.palette_count > 0;
+    bool either = palette && u_layer.rainbow == 0;
     float gloss = clamp(samp.z, 0.0, 1.0);
     float x = samp.x;
     float x01 = clamp(x, 0.0, 1.0);
-    int mode = FINISH_MODE;
-    if(mode == 2) return Finish(samp.y, x, x, gloss, 0.01, palette, false);
+    int mode = u_layer.finish;
+    if(mode == 2) return Finish(samp.y, x, x, gloss, 0.01, either, false);
     if(mode == 3) return Finish(x, x, x, gloss, 0.01, false, true);
     if(mode == 4) return Finish(x, x, x, gloss, 0.01, true, false);
     if(mode == 5) return Finish(samp.y, x, x, gloss, 0.01, false, true);
@@ -140,24 +139,21 @@ Finish readFinish(vec3 samp)
     return Finish(clamp(samp.y, 0.0, 1.0), x, x, gloss, 0.01, either, true); /* 9 */
 }
 
-vec3 applyFinish(vec3 samp)
+/* 0..1 and back again: starting over at the first colour of a palette would be a jump. */
+float thereAndBack(float t)
 {
-    /* Plain R, G, B, like the LED path. No channel swap: it drew orange fire as blue. */
-    if(FINISH_MODE <= 0 || FINISH_MODE > 9) return samp;
-    float scroll = FINISH_HUE_SCROLL / 360.0;
-    if(FINISH_MODE == 1)
-    {
-        /* saturation, value, hue */
-        return (samp.y <= 1e-5) ? vec3(0.0) : hsv2rgb(samp.z + scroll, samp.x, samp.y);
-    }
-    Finish f = readFinish(samp);
+    return 1.0 - abs(mod(t, 2.0) - 1.0);
+}
+
+vec3 finishColor(Finish f)
+{
     if(f.value < f.cut) return vec3(0.0);
-    bool rich = FINISH_RICH != 0;
+    float scroll = u_layer.hue_scroll / 360.0;
+    bool rich = u_layer.material_rich != 0;
     vec3 color;
     if(f.use_palette)
     {
-        /* Scrolling walks to the palette's last colour and back: starting over at the first one was a jump. */
-        color = samplePalette(f.scroll ? 1.0 - abs(mod(f.t + 2.0 * scroll, 2.0) - 1.0) : f.t);
+        color = samplePalette(f.scroll ? thereAndBack(f.t + 2.0 * scroll) : f.t);
         if(rich) color = applyHueSat(color);
     }
     else
@@ -167,13 +163,12 @@ vec3 applyFinish(vec3 samp)
     return rich ? litMaterial(color, f.lift, f.gloss) : color * f.lift;
 }
 
-/* The value each finish multiplies its colour by: the shape when a pattern supplies the colour
-   (same as FolderVolumeEffect::CalculateColorGrid). */
+/* The value each finish multiplies its colour by: the shape, when a pattern supplies the colour. */
 float finishValue(vec3 samp)
 {
-    if(FINISH_MODE == 0) return clamp(max(samp.x, max(samp.y, samp.z)), 0.0, 1.0);
-    if(FINISH_MODE == 1) return (samp.y <= 1e-5) ? 0.0 : clamp(samp.y, 0.0, 1.0);
+    if(u_layer.finish == 0) return clamp(max(samp.x, max(samp.y, samp.z)), 0.0, 1.0);
+    if(u_layer.finish == 1) return (samp.y <= 1e-5) ? 0.0 : clamp(samp.y, 0.0, 1.0);
     Finish f = readFinish(samp);
-    if(FINISH_MODE == 7) return (f.value < f.cut) ? 0.0 : f.lift;
+    if(u_layer.finish == 7) return (f.value < f.cut) ? 0.0 : f.lift;
     return clamp(f.lift, 0.0, 1.0);
 }

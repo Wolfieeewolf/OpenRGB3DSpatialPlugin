@@ -20,6 +20,7 @@
 #include "Gizmo3D.h"
 #include "EffectVolume3D.h"
 #include "SpatialEffectTypes.h"
+#include "SpatialLighting/RoomLightScene.h"
 #include "VirtualController3D.h"
 #include "DisplayPlane3D.h"
 #include "SceneProp3D.h"
@@ -425,11 +426,11 @@ private:
     };
     OverlayLayerTextures overlay_textures_[GpuRoomGridOverlayLayer::kMaxLayers];
 
-    ViewportRenderer::Texture real_lights_;
-    std::vector<float>        real_light_texels_;
-    std::vector<float>        real_light_uploaded_;   /* what real_lights_ holds */
+    RoomLightScene::ShownLights real_lights_;
+    ViewportRenderer::Texture   real_light_shapes_;
+    unsigned int                real_light_shapes_revision_ = 0; /* what real_light_shapes_ holds */
+    ViewportRenderer::Texture   real_light_colors_;
     /** Cluster every lit LED into at most a few hundred lights; returns the light count. */
-    int buildRealLightTexels();
 
     ViewportRenderer::Mesh floor_fill_mesh_;
     ViewportRenderer::Mesh floor_grid_mesh_;

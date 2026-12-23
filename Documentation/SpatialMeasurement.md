@@ -60,7 +60,7 @@ LED (RoomGrid) → direction from effect origin → cube face/uv (published LED 
   → picture pixel colour → sparse frame texel → plugin nearest-texel LED colour
 ```
 
-Shared helpers: `SpatialBasisUtils::BuildHorizontalBasis`, `RoomSampleMapping` (plugin); `RoomSampleCubemap`, `SixViewCapture` (mod).
+Shared helpers: `mcRoomSample` in `resources/shaders/layers/minecraft.frag` (plugin); `RoomSampleCubemap`, `SixViewCapture` (mod).
 
 ---
 
@@ -115,7 +115,7 @@ If this chain is wrong anywhere, alignment drifts uniformly (scale) or along one
    - Important texel flats (LED-mapped uv/face indices), even-strided when over `kMaxImportantCells` (65536)
    - Six-view options, picture size, read-back size
 2. Mod fills **only** those important flats from the six game pictures and sends a **sparse** frame (`kFlagSparseLedTexels`, one SDK packet): `uint32 count` + `count × (uint32 flat, u8 r,g,b,a)`. Dense `face²×6×4` and LZ4 payloads are **not** used. Frame header reserved[0..11] carries live stats: game fps, pictures per second, ms per picture ×100, picture size (uint16 each), read-back KB/s (uint32).
-3. Plugin expands sparse → dense cube buffer, then colours each LED by **nearest** texel for its room direction (`RoomSampleMapping`). Empty gaps (stride / dense wallpaper matrices) borrow the nearest filled neighbour before painting black.
+3. Plugin keeps the sparse list of colours; on the GPU each LED looks up the **nearest** texel for its room direction (`mcRoomSample`). The room grid gets the dense cube. Empty gaps (stride / dense wallpaper matrices) borrow the nearest filled neighbour before painting black.
 
 Flat index (face order +X, −X, +Y, −Y, +Z, −Z):
 
@@ -169,12 +169,12 @@ Wallpaper Engine–style displays can exceed the unique-texel budget. The publis
 | Concern | Primary files |
 |---------|----------------|
 | Plugin mm/grid (do not duplicate) | [`PluginSpatialMeasurement.md`](PluginSpatialMeasurement.md), `shared/zones/GridSpaceUtils.cpp` |
-| Space helpers | `shared/SpatialSamplers/SpatialBasisUtils.h`, `shared/SpatialSamplers/RoomSampleMapping.*` |
+| Space helpers | `shared/SpatialSamplers/SpatialBasisUtils.h` |
 | MC scale publish | `engines/game/Minecraft/MinecraftGame.cpp` (`ComputeRoomToWorldScale`), `engines/game/Game/RoomSampleConfigPublisher.cpp` |
 | Protocol / flags | `engines/game/Game/RoomSampleFrameProtocol.h` |
 | OpenRGB SDK link (mod) | `integrations/minecraft/.../OpenRGBSdkLink.java`, `RoomSampleFramePacker.java`, `RoomSampleConfigReader.java`, `OpenRGBSenderMod.java` |
 | SDK packets in (plugin) | `OpenRGB3DSpatialPlugin::OnSDKCommand` → `GameTelemetryBridge::HandleSdkCommand`, `engines/game/Game/RoomSampleFrameDecoder.cpp` |
 | Six game pictures (mod) | `SixViewCapture.java`, `SixViewHook.java`, `mixin/GameRendererSixViewMixin.java`, `RoomSampleCubemap.java` |
-| Frame sample → LED | `shared/SpatialSamplers/RoomSampleMapping.cpp` |
+| Frame sample → LED | `resources/shaders/layers/minecraft.frag` (`mcRoomSample`), filled by `MinecraftGame::FillLayer` |
 
 **Rule for changes:** plugin distances stay in the plugin doc; this file only adds the **single** `room_to_world_scale` step, PlayerLocal/GameWorld transforms, and the cube frame contract.

@@ -4,7 +4,6 @@
 #include "PluginUiUtils.h"
 #include "ui_AudioEqBandColumn.h"
 
-#include <QLabel>
 #include <QSlider>
 
 #include <algorithm>

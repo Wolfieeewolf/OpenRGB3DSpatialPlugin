@@ -5,7 +5,6 @@
 #include "OpenRGBPluginsFont.h"
 #include "PluginUiUtils.h"
 
-#include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>

@@ -12,7 +12,8 @@ void main()
     }
     else
     {
-        p01 = LIST(u_points, clamp(i, 0, u_run.y - 1)).xyz;
+        vec4 at = vec4(LIST(u_points, clamp(i, 0, u_run.y - 1)).xyz, 1.0);
+        p01 = vec3(dot(u_place[0], at), dot(u_place[1], at), dot(u_place[2], at));
     }
     vec4 c = vec4(0.0);
     volumeMain(c, clamp(p01, 0.0, 1.0));

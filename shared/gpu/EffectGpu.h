@@ -89,9 +89,12 @@ struct Job
     std::vector<InputRef>   inputs;    /* TEXTURE(1) and up; null: one black texel */
     int                     count = 0; /* how many points, or */
     QSize                   picture;   /* a whole picture */
-    QByteArray              finish;    /* points only: the block of finish.frag, or empty */
     std::shared_ptr<Shader> table_shader; /* or null. Drawn first, with the same values and inputs, into */
     QSize                   table;     /* a picture of four floats per texel, that `shader` finds after the inputs */
+    /** Points only, or null: drawn over this one, at the same points; its colours are the ones that
+     *  arrive. It finds what this one drew, texel for texel, as its input number `below`. */
+    std::shared_ptr<const Job> over;
+    int                     below = 0;
 };
 
 /** Where one caller's colours arrive. */
@@ -108,6 +111,11 @@ public:
      *  finished ones for the key, normally from the last frame; the first time, or with `wait`,
      *  this very job is waited for. Empty while a shader compiles and when the GPU is no use. */
     QByteArray Draw(const Job& job, std::uint64_t key, bool wait);
+
+    /** The same, waited for, in two steps: ask with as many outputs as there are things to draw, and
+     *  take the colours after that. All of it is then one trip. False when there is nothing to take. */
+    bool Ask(const Job& job, std::uint64_t key);
+    QByteArray Take();
 
     struct Slot;
 

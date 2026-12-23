@@ -64,11 +64,11 @@ A new look is a **file on an existing engine**. Don't add `REGISTER_EFFECT_3D` f
 
 Full detail lives in the wiki ([Coordinate Spaces](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Coordinate-Spaces), [Effect Controls](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Effect-Controls), [Engines](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Engines)). The short version:
 
-- **Anchor:** get it from `GetEffectOriginGrid(grid)`. Normalize with `SampleVolumeLocalUv01` (origin-local, honours rotation and per-axis scale), `SampleGpuVolumeOriginLocal01` (origin-local room axes) or `SampleGpuRoomVolume01` (room UV). Never `(x - grid.min_x) / span` by hand.
+- **Anchor:** get it from `GetEffectOriginGrid(grid)`. Where a light is in the effect comes from the layer: `FillOverlayVolumeFrame` hands the box to the shader, and `VolumePlace` (the effect's box) or `RoomPlace` (the whole room) places an author's field. Never `(x - grid.min_x) / span` by hand.
 - **Units:** effects sample in grid units. For mm, use `grid.grid_scale_mm` or `GridUnitsToMM`, never a literal `10`. New distance logic goes through `GridSpaceUtils`.
 - **Sliders:** Speed drives motion (`GetMotionHz`, `CalculateProgress`, `GetMotionSeconds`). Frequency drives hue cycling (`GetColorCycleHz`, `GetColorCycleSeconds`). **Size** is feature size, **Scale** is occupancy. Speed 0 freezes motion; Frequency 0 freezes hue.
 - **`u_time`** is Speed-scaled seconds in every engine (Shadertoy `iTime`; real seconds at Speed 100).
-- **Rendering entry point:** stack code calls `SpatialEffect3D::EvaluateColorGrid` (applies Sampling quantization), never `CalculateColorGrid` directly. Effects implement `CalculateColorGrid`. Texture / GIF effects reuse `MediaTextureEffectUtils.h`.
+- **One layer, two uses:** an effect describes what it draws as a `GpuRoomGridOverlayLayer` (`TryFillGpuRoomGridOverlayLayer`; `FillLightsLayer` when the lights need finer data than the room grid). The 3D view draws that layer at its grid points and `AskLights` / `TakeLights` draw the same layer, with the same shader in `resources/shaders/layers/`, at the lights. So a look is written once and the grid always shows what the lights do. Settings the player applies to every effect (Sampling, brightness, bands, edge fade) are in the shared code: don't repeat them in an effect.
 
 ### GPU only, no CPU fallbacks
 
@@ -76,9 +76,9 @@ Full detail lives in the wiki ([Coordinate Spaces](https://github.com/Wolfieeewo
 - In the 3D view only `ui/viewport/ViewportRenderer.*` talks to the graphics API: scene code asks it to draw meshes, lines, dots and pictures. Its shaders are in `resources/shaders/viewport/`.
 - New widgets use QRhi through `shared/gpu/GpuSupport`: check `QtMatches()` before touching QRhi, compile shaders with `Bake()`, and give every `QRhiWidget` the `WidgetApi()` in its constructor (all GPU widgets in one window must use the same API, or some stay blank). Keep shaders small, with `KEEP_LOOP` on big loops: Direct3D's compiler took minutes over one that did everything. No `vec3` or `mat3` in uniform blocks.
 - Effects never touch QRhi themselves: they use `shared/gpu/GpuField` (one author's shader: Volume, Screen or Strip) or, for anything else, a job for `shared/gpu/EffectGpu`. Their shaders are in `resources/shaders/effects/`.
-- Volume / Audio / Media and the Action field engines evaluate the real `volumeMain` at each LED (`evaluateAtPoints` / `BakeTrueGpuVolumeSamples`). Strip colormaps (`PrepareStripColormapAssist`) bake a 1D atlas from `effects/patterns/*.kernel`.
-- **Every engine draws its own GPU overlay layer** (`TryFillGpuRoomGridOverlayLayer`) from the same data as its LEDs. Changing `GpuRoomGridOverlayLayer` needs a full rebuild; keep `abi_size` / `OverlayLayerAbiOk`.
-- **Never add a CPU formula beside a GPU path** for the same look. If GL is unavailable, fail closed (dark), don't fake it.
+- Volume / Audio / Media, Shader Field and the Action field engines run the author's own `volumeMain` / `spatialMain` at each light, never a baked approximation. Strip colormaps (`PrepareStripColormapAssist`) bake a 1D atlas from `effects/patterns/*.kernel`.
+- **No effect works out light colours on the CPU.** What a frame needs once (telemetry, FFT, keys, the list of waves) is prepared on the CPU and handed over in the layer; what differs from light to light belongs in the shader. Changing `GpuRoomGridOverlayLayer` needs a full rebuild; keep `abi_size` / `OverlayLayerAbiOk`.
+- **Never add a CPU formula beside a GPU path** for the same look. Without the GPU, fail closed (dark), don't fake it.
 - GLSL bodies are versionless Core GLSL with no reserved words (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...). Embedded GLSL raw strings stay under 16 KB each (MSVC limit); split adjacent literals if needed.
 
 ### Licences and borrowed code

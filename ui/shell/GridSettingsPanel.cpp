@@ -22,7 +22,6 @@
 #include <QToolButton>
 #include "PluginTheme.h"
 #include <QDoubleSpinBox>
-#include <QGridLayout>
 #include <QFont>
 #include <QLabel>
 #include <QSlider>

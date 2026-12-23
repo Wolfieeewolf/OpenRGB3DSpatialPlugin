@@ -168,10 +168,6 @@ ViewportMat4 FromTransform3D(const Transform3D& transform)
     return Multiply(t, Multiply(rx, Multiply(ry, Multiply(rz, s))));
 }
 
-ViewportMat4 ModelViewProjection(const ViewportMat4& projection, const ViewportMat4& view, const ViewportMat4& model)
-{
-    return Multiply(projection, Multiply(view, model));
-}
 
 bool ProjectWorldToWindow(const ViewportMat4& modelview,
                           const ViewportMat4& projection,

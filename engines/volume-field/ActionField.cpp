@@ -13,11 +13,6 @@
 namespace Action
 {
 
-float FieldRgb::Peak() const
-{
-    return std::max(r, std::max(g, b));
-}
-
 ActionField::ActionField() = default;
 ActionField::~ActionField() = default;
 
@@ -59,14 +54,32 @@ bool ActionField::Prepare(const std::string& body_id, const QString& body,
     return field_->Prepare(time_sec, params, count);
 }
 
+bool ActionField::Prepare(const char* file, float time_sec, const float* params, int count)
+{
+    const QString body = loaded_id_ == file ? QString() : QString::fromUtf8(EffectGpu::ShaderFile(file));
+    return Prepare(std::string(file), body, time_sec, params, count);
+}
+
+float ActionField::ClipParams(const Clip& clip, int local_ms, float slowest, float (&params)[6])
+{
+    const float speed = std::max(slowest, clip.speed);
+    params[0] = ClipSpanProgress(clip, local_ms); /* one that plays once must not start over half way */
+    params[1] = std::clamp(clip.intensity, 0.0f, 1.0f);
+    params[2] = std::clamp(clip.pulse_length, 0.02f, 1.0f);
+    params[3] = speed;
+    params[4] = std::clamp(clip.min_intensity, 0.0f, 1.0f);
+    params[5] = std::clamp(clip.max_intensity, 0.0f, 1.0f);
+    return (float)GpuAnimMsOr(local_ms) * 0.001f * speed;
+}
+
 float ActionField::MapAxis(float room01, float) const
 {
     return room01;
 }
 
-bool ActionField::EvaluateAtPoints(const float* xyz01, int count, float* out_rgb)
+bool ActionField::Ask(const float* xyz01, int count, EffectGpu::Output& output)
 {
-    if(!xyz01 || !out_rgb || count <= 0)
+    if(!xyz01 || count <= 0)
     {
         return false;
     }
@@ -81,19 +94,7 @@ bool ActionField::EvaluateAtPoints(const float* xyz01, int count, float* out_rgb
     {
         points[i] = std::clamp(MapAxis(xyz01[i], origin[i % 3u]), 0.0f, 1.0f);
     }
-    /* One field serves every clip and lane: always this very call's colours. */
-    return field_->Sample(points.data(), count, out_rgb, nullptr, true);
-}
-
-FieldRgb ActionField::Sample01(float nx, float ny, float nz)
-{
-    const float xyz[3] = {nx, ny, nz};
-    float rgb[3] = {};
-    if(!EvaluateAtPoints(xyz, 1, rgb))
-    {
-        return FieldRgb();
-    }
-    return FieldRgb{rgb[0], rgb[1], rgb[2]};
+    return field_->Ask(points.data(), count, output);
 }
 
 /* In order of preference: a built-in body only counts when the effect brings no field of its own. */

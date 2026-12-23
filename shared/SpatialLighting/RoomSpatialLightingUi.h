@@ -3,8 +3,6 @@
 #ifndef ROOMSPATIALLIGHTINGUI_H
 #define ROOMSPATIALLIGHTINGUI_H
 
-#include "SpatialLighting/SpatialLightingEngine.h"
-
 #include <nlohmann/json.hpp>
 
 namespace RoomSpatialLightingUi
@@ -19,8 +17,6 @@ struct RoomSpatialLightParams
     float light_reach_mm = 280.0f;
     float room_fill = 35.0f;
 };
-
-SpatialLighting::OccluderBuildOptions BuildOccluderOptions(const RoomSpatialLightParams& params);
 
 void SaveParamsToJson(nlohmann::json& out_object, const char* key, const RoomSpatialLightParams& params);
 

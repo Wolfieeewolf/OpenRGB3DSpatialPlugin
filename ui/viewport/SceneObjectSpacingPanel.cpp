@@ -6,7 +6,6 @@
 #include "ui_SceneObjectSpacingPanel.h"
 
 #include <QDoubleSpinBox>
-#include <QGridLayout>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <algorithm>

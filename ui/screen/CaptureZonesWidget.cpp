@@ -13,12 +13,10 @@
 #include <QVBoxLayout>
 #include <QGroupBox>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QMenu>
 #include <QPainter>
 #include <QMouseEvent>
 #include <QDoubleSpinBox>
-#include <QHBoxLayout>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -727,7 +725,6 @@ CaptureZonesWidget::CaptureZonesWidget(
     float* black_bar_left_percent,
     float* black_bar_right_percent,
     float propagation_speed,
-    float wave_decay_ms,
     float wave_time_to_edge_sec,
     QWidget* parent)
     : QWidget(parent)
@@ -736,12 +733,9 @@ CaptureZonesWidget::CaptureZonesWidget(
     ui->setupUi(this);
 
     ui->propagationSpeedSlider->setValue((int)std::lround(propagation_speed));
-    ui->waveDecaySlider->setValue((int)wave_decay_ms);
 
     propagation_row_ = PromoteSliderLabelToEffectRow(ui->propagationLayout, ui->propagationSpeedSlider,
                                                        ui->propagationSpeedLabel, QStringLiteral("%"));
-    wave_decay_row_ = PromoteSliderLabelToEffectRow(ui->waveDecayLayout, ui->waveDecaySlider,
-                                                      ui->waveDecayLabel, QStringLiteral(" ms"));
 
     wave_time_row_ = new EffectDoubleSliderRow(ui->waveTimeRow);
     wave_time_row_->configure(0.0,
@@ -802,12 +796,6 @@ void CaptureZonesWidget::wireSliderConnections()
             onInternalChange();
         });
     }
-    if(wave_decay_row_)
-    {
-        connect(wave_decay_row_->slider(), &QSlider::valueChanged, this, [this](int) {
-            onInternalChange();
-        });
-    }
     if(wave_time_row_ && wave_time_row_->spinBox())
     {
         connect(wave_time_row_->spinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
@@ -864,10 +852,6 @@ QWidget* CaptureZonesWidget::getPreviewWidget() const { return preview_widget; }
 QSlider* CaptureZonesWidget::getPropagationSpeedSlider() const
 {
     return propagation_row_ ? propagation_row_->slider() : nullptr;
-}
-QSlider* CaptureZonesWidget::getWaveDecaySlider() const
-{
-    return wave_decay_row_ ? wave_decay_row_->slider() : nullptr;
 }
 QDoubleSpinBox* CaptureZonesWidget::getWaveTimeToEdgeSpin() const
 {

@@ -8,10 +8,8 @@
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "ui/widgets/EffectRoomOutputPanel.h"
 #include "ui/widgets/EffectSliderPromote.h"
-#include <QSignalBlocker>
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 
 void SpatialEffect3D::setRoomEmitterControllerIndex(int index, bool enabled)
 {
@@ -113,11 +111,6 @@ void SpatialEffect3D::RefreshRoomOutputControllerLists()
     {
         room_output_panel_->refreshControllerLists();
     }
-}
-
-void SpatialEffect3D::SetSpatialMappingMode(SpatialMappingMode mode)
-{
-    spatial_mapping_mode = mode;
 }
 
 void SpatialEffect3D::SetColors(const std::vector<RGBColor>& new_colors)
@@ -368,11 +361,6 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["material_rich"] = material_rich_;
     j["color_hue_shift_deg"] = color_hue_shift_deg_;
     j["color_sat_mul"] = color_sat_mul_;
-    j["spatial_mapping_mode"] = (int)spatial_mapping_mode;
-    j["compass_layer_spin_preset"] = compass_layer_spin_preset;
-    j["effect_sampler_influence_centi"] = effect_sampler_influence_centi;
-    j["effect_sampler_compass_north_offset_deg"] = effect_sampler_compass_north_offset_deg;
-    j["effect_compass_discrete_zones"] = effect_compass_discrete_zones;
     j["intensity"] = effect_intensity;
     j["sharpness"] = effect_sharpness;
     j["smoothing"] = effect_smoothing;
@@ -544,31 +532,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     if(settings.contains("color_sat_mul") && settings["color_sat_mul"].is_number())
     {
         SetColorSatMul(settings["color_sat_mul"].get<float>());
-    }
-
-    if(settings.contains("spatial_mapping_mode"))
-    {
-        const int v = settings["spatial_mapping_mode"].get<int>();
-        SetSpatialMappingMode(static_cast<SpatialMappingMode>(std::clamp(v, 0, 2)));
-    }
-
-    if(settings.contains("compass_layer_spin_preset"))
-    {
-        compass_layer_spin_preset = std::clamp(settings["compass_layer_spin_preset"].get<int>(), 0, 3);
-    }
-
-    if(settings.contains("effect_sampler_influence_centi"))
-    {
-        effect_sampler_influence_centi = std::clamp(settings["effect_sampler_influence_centi"].get<int>(), 0, 250);
-    }
-    if(settings.contains("effect_sampler_compass_north_offset_deg"))
-    {
-        effect_sampler_compass_north_offset_deg =
-            std::clamp(settings["effect_sampler_compass_north_offset_deg"].get<int>(), -180, 180);
-    }
-    if(settings.contains("effect_compass_discrete_zones"))
-    {
-        effect_compass_discrete_zones = settings["effect_compass_discrete_zones"].get<bool>();
     }
 
     if(settings.contains("effect_bounds_mode"))
@@ -785,8 +748,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
                        effect_receiver_controller_indices_.end(),
                        [this](int idx) { return isRoomEmitterController(idx); }),
         effect_receiver_controller_indices_.end());
-    /* No blocker rebuild here (this runs on every slider tick): EnsureFrameOccluders rebuilds
-       when the blocker options change, and the relay cache re-keys on its own settings. */
     if(room_output_panel_)
     {
         room_output_panel_->syncFromState(effect_room_output_role_,

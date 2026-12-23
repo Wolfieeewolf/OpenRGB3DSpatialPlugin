@@ -443,7 +443,7 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
         viewport->SetRotateSnapEnabled(rotate_snap_enabled);
     }
 
-    grid_scale_mm = grid_json["scale_mm"].get<float>();
+    grid_scale_mm = std::min(grid_json["scale_mm"].get<float>(), kSavedRoomMaxMm);
     if(grid_scale_mm < 0.001f)
     {
         throw std::runtime_error("layout grid.scale_mm must be greater than zero");
@@ -463,9 +463,9 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     }
 
     const nlohmann::json& room_json = layout_json["room"];
-    manual_room_width               = room_json["width"].get<float>();
-    manual_room_depth               = room_json["depth"].get<float>();
-    manual_room_height              = room_json["height"].get<float>();
+    manual_room_width  = std::clamp(room_json["width"].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
+    manual_room_depth  = std::clamp(room_json["depth"].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
+    manual_room_height = std::clamp(room_json["height"].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
 
     /* A saved room bigger than the usual 10 m limit keeps its size. */
     for(QDoubleSpinBox* spin : {roomWidthSpin(), roomDepthSpin(), roomHeightSpin()})

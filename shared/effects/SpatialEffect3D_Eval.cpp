@@ -3,76 +3,9 @@
 #include "SpatialEffect3D.h"
 
 #include "Colors.h"
-#include "EffectStratumBlend.h"
-#include "SpatialKernelColormap.h"
 #include "Geometry3DUtils.h"
-#include "GridSpaceUtils.h"
-#include "AudioReactiveCommon.h"
-#include "AudioInputManager.h"
-#include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-
-    static SpatialLayerCore::SamplePoint MakeCompassPaletteSamplePoint(const GridContext3D& grid,
-                                                                  const SpatialLayerCore::MapperSettings& map,
-                                                                  const SpatialLayerCore::SamplePoint& sp)
-    {
-        SpatialLayerCore::SamplePoint o = sp;
-        const float yn = std::clamp(sp.y_norm, 0.0f, 1.0f);
-        const float b0 = std::clamp(map.floor_end, 0.08f, 0.55f);
-        const float b1 = std::clamp(std::max(b0 + 0.08f, map.upper_end), b0 + 0.08f, 0.92f);
-        float y_norm_center;
-        if(yn < b0)
-        {
-            y_norm_center = b0 * 0.5f;
-        }
-        else if(yn < b1)
-        {
-            y_norm_center = (b0 + b1) * 0.5f;
-        }
-        else
-        {
-            y_norm_center = (b1 + 1.0f) * 0.5f;
-        }
-
-        const float room_h = std::max(1e-6f, grid.max_y - grid.min_y);
-        o.origin_y = grid.min_y + y_norm_center * room_h;
-        return o;
-    }
-
-bool SpatialEffect3D::EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const
-{
-    const Vector3D origin_grid = GetEffectOriginGrid(grid);
-    const Vector3D local = VolumeWorldDeltaToLocal(x - origin_grid.x,
-                                                   y - origin_grid.y,
-                                                   z - origin_grid.z);
-    return !IsWithinEffectBoundary(local.x, local.y, local.z, grid);
-}
-
-float SpatialEffect3D::ComputeStratumMotion01(const float layer_weights[3],
-                                              const GridContext3D& grid,
-                                              float x,
-                                              float y,
-                                              float z,
-                                              const Vector3D& origin,
-                                              float time_sec) const
-{
-    const float nx01 = NormalizeGridAxis01(x, grid.min_x, grid.max_x);
-    const float ny01 = NormalizeGridAxis01(y, grid.min_y, grid.max_y);
-    const float nz01 = NormalizeGridAxis01(z, grid.min_z, grid.max_z);
-    return EffectStratumBlend::StratumMotionPhase01(GetStratumLayoutMode(),
-                                                    layer_weights,
-                                                    GetStratumTuning(),
-                                                    nx01,
-                                                    ny01,
-                                                    nz01,
-                                                    origin.x,
-                                                    origin.z,
-                                                    x,
-                                                    z,
-                                                    time_sec);
-}
 
 RGBColor SpatialEffect3D::GetRainbowColor(float hue) const
 {
@@ -140,134 +73,6 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
     int b = (int)(b1 + (b2 - b1) * frac);
 
     return ToRGBColor(r, g, b);
-}
-
-RGBColor SpatialEffect3D::GetPerBeatPulseColor(uint32_t color_slot) const
-{
-    if(GetRainbowMode())
-    {
-        /* Fixed hue step — do not divide 360 by the user stop count (default 2
-           stops previously forced red + aqua only). */
-        constexpr float kRainbowHueStepDeg = 30.0f;
-        const float hue = std::fmod((float)color_slot * kRainbowHueStepDeg + 360.0f, 360.0f);
-        return GetRainbowColor(hue);
-    }
-
-    if(colors.empty())
-    {
-        return COLOR_WHITE;
-    }
-    if(colors.size() == 1)
-    {
-        return colors[0];
-    }
-    return colors[color_slot % colors.size()];
-}
-
-RGBColor SpatialEffect3D::ResolveAudioReactiveColor(const AudioReactiveSettings3D& cfg,
-                                                    const AudioReactiveColorParams& p) const
-{
-    const float gradient_pos = std::clamp(p.gradient_pos01, 0.0f, 1.0f);
-    AudioPulseColorMode mode = static_cast<AudioPulseColorMode>(cfg.pulse_color_mode);
-
-    if(GetRainbowMode()
-       && mode != AudioPulseColorMode::PerBeatCycle
-       && mode != AudioPulseColorMode::Uniform)
-    {
-        mode = AudioPulseColorMode::SpatialAlongRing;
-    }
-
-    if(mode == AudioPulseColorMode::FollowNotes)
-    {
-        float hue01 = 0.0f;
-        if(AudioInputManager* audio = AudioInputManager::instance())
-        {
-            hue01 = audio->getDominantNoteHue01();
-        }
-        return GetRainbowColor(std::clamp(hue01, 0.0f, 1.0f) * 360.0f);
-    }
-
-    if(mode != AudioPulseColorMode::PerBeatCycle
-       && mode != AudioPulseColorMode::Uniform
-       && mode != AudioPulseColorMode::SpatialAlongRing)
-    {
-        mode = AudioPulseColorMode::SpatialAlongRing;
-    }
-
-    uint32_t slot = p.beat_color_slot;
-    if(mode == AudioPulseColorMode::Uniform)
-    {
-        slot = 0;
-    }
-
-    if(mode == AudioPulseColorMode::PerBeatCycle || mode == AudioPulseColorMode::Uniform)
-    {
-        if(UseEffectStripColormap() && p.grid)
-        {
-            /* A pattern replaces the per-beat colour cycle: the pattern is the colour. */
-            return ResolvePatternColor(p.time, *p.grid, p.origin, p.rotated_pos);
-        }
-        return GetPerBeatPulseColor(slot);
-    }
-
-    if(!p.grid || !p.band_scalars)
-    {
-        if(GetRainbowMode() || colors.size() <= 2)
-        {
-            return GetRainbowColor(gradient_pos * 360.0f);
-        }
-        return GetPerBeatPulseColor(slot);
-    }
-
-    const EffectStratumBlend::BandBlendScalars& bb = *p.band_scalars;
-    float detail = std::max(0.05f, GetScaledDetail());
-    SpatialLayerCore::Basis basis;
-    SpatialLayerCore::MakeBasisFromEffectEulerDegrees(GetRotationYaw(), GetRotationPitch(), GetRotationRoll(), basis);
-    SpatialLayerCore::MapperSettings map;
-    SpatialLayerCore::InitAudioEffectMapperSettings(map, GetNormalizedScale(), detail);
-    SpatialLayerCore::SamplePoint sp{};
-    sp.grid_x = p.grid_x;
-    sp.grid_y = p.grid_y;
-    sp.grid_z = p.grid_z;
-    sp.origin_x = p.origin.x;
-    sp.origin_y = p.origin.y;
-    sp.origin_z = p.origin.z;
-    sp.y_norm = p.y_norm01;
-
-    RGBColor spatial_color;
-    if(UseEffectStripColormap())
-    {
-        spatial_color = ResolvePatternColor(p.time, *p.grid, p.origin, p.rotated_pos);
-    }
-    else if(GetRainbowMode())
-    {
-        float hue = gradient_pos * 360.0f + CalculateProgress(p.time) * 40.0f * bb.speed_mul
-                    + p.time * GetColorCycleHz() * 360.0f * bb.speed_mul
-                    + EffectStratumBlend::CombinedPhase01(bb, p.stratum_mot01) * 50.0f;
-        hue = ApplySpatialRainbowHue(hue, gradient_pos, basis, sp, map, p.time, p.grid);
-        float p01 = std::fmod(hue / 360.0f, 1.0f);
-        if(p01 < 0.0f)
-        {
-            p01 += 1.0f;
-        }
-        spatial_color = GetRainbowColor(p01 * 360.0f);
-    }
-    else
-    {
-        float pal = ApplySpatialPalette01(gradient_pos, basis, sp, map, p.time, p.grid);
-        /* Default effect colors are red+blue — RGB lerp midtones as purple.
-           With ≤2 stops, use HSV spectrum so audio effects have real color range. */
-        if(colors.size() <= 2)
-        {
-            spatial_color = GetRainbowColor(std::clamp(pal, 0.0f, 1.0f) * 360.0f);
-        }
-        else
-        {
-            spatial_color = GetColorAtPosition(std::min(pal, 1.0f));
-        }
-    }
-
-    return spatial_color;
 }
 
 Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
@@ -383,22 +188,6 @@ unsigned int SpatialEffect3D::CombineMediaSampling(unsigned int local_detail_per
     return (unsigned int)std::clamp((int)((l * g + 50u) / 100u), 0, 100);
 }
 
-static void FillCompassSpinFromPreset(int preset, int out_spin[3])
-{
-    static const int kSpins[4][3] = {
-        {1, 1, 1},
-        {-1, -1, -1},
-        {1, -1, 1},
-        {-1, 1, -1},
-    };
-    const int p = std::clamp(preset, 0, 3);
-    for(int i = 0; i < 3; i++)
-    {
-        out_spin[i] = kSpins[p][i];
-    }
-}
-
-
 void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridContext3D& grid, unsigned int resolution_pct)
 {
     if(resolution_pct >= 100u)
@@ -422,138 +211,13 @@ void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridCo
     z = grid.min_z + nz * sz;
 }
 
-void SpatialEffect3D::PrepareTrueGpuSamplePoint(float& x, float& y, float& z, const GridContext3D& grid) const
+void SpatialEffect3D::SnapToSampling(float& x, float& y, float& z, const GridContext3D& grid) const
 {
-    /* Volume frame is applied inside SampleVolumeLocalUv01 / EffectGridSampleOutsideVolume. */
-    if(UsesSpatialSamplingQuantization())
+    /* A relay's emitters are sampled exactly where they are. */
+    if(effect_room_output_role_ != SpatialRoom::SpatialRoomOutputRole::EmitterRelay && UsesSpatialSamplingQuantization())
     {
         ApplySpatialSamplingQuantization(x, y, z, grid, GetSamplingResolution());
     }
-}
-
-static thread_local const SpatialEffect3D* g_tls_eval_effect = nullptr;
-
-RGBColor SpatialEffect3D::EvaluateColorGrid(float x, float y, float z, float time, const GridContext3D& grid)
-{
-    const SpatialEffect3D* prev_eval_effect = g_tls_eval_effect;
-    g_tls_eval_effect = this;
-
-    if(effect_room_output_role_ == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
-    {
-        const int shading_ctrl = SpatialLightingSceneProvider::instance()->shadingControllerIndex();
-        /* Receivers are lit afterwards by the room relay pass (RoomLight::RelayModel) from
-           what the emitters actually show; here they get nothing. */
-        if(shading_ctrl >= 0 && isRoomEmitterController(shading_ctrl))
-        {
-            RGBColor pattern = CalculateColorGrid(x, y, z, time, grid);
-            g_tls_eval_effect = prev_eval_effect;
-            return pattern;
-        }
-        g_tls_eval_effect = prev_eval_effect;
-        return 0x00000000;
-    }
-
-    if(UsesSpatialSamplingQuantization())
-    {
-        ApplySpatialSamplingQuantization(x, y, z, grid, GetSamplingResolution());
-    }
-    RGBColor base = CalculateColorGrid(x, y, z, time, grid);
-    g_tls_eval_effect = prev_eval_effect;
-    return base;
-}
-
-float SpatialEffect3D::ApplySpatialPalette01(float base_pos01,
-                                            const SpatialLayerCore::Basis& basis,
-                                            const SpatialLayerCore::SamplePoint& sp,
-                                            const SpatialLayerCore::MapperSettings& map,
-                                            float time,
-                                            const GridContext3D* grid) const
-{
-    const float infl = std::clamp((float)effect_sampler_influence_centi / 100.0f, 0.0f, 2.5f);
-    SpatialLayerCore::MapperSettings m = map;
-    m.compass_azimuth_offset_rad = (float)effect_sampler_compass_north_offset_deg * 0.01745329251f;
-    m.discrete_compass_zones = effect_compass_discrete_zones;
-
-    switch(spatial_mapping_mode)
-    {
-    case SpatialMappingMode::Off:
-        return base_pos01;
-    case SpatialMappingMode::SubtleTint:
-    {
-        const float h = SpatialLayerCore::CompassStratumHueOffsetDegrees(basis, sp, m) * infl;
-        const float drift_deg = time * GetColorCycleHz() * 360.0f * infl;
-        const float h_use = h + drift_deg;
-        return SpatialLayerCore::ShiftGradient01WithCompassHue(base_pos01, h_use);
-    }
-    case SpatialMappingMode::CompassPalette:
-    {
-        SpatialLayerCore::SamplePoint sp_map = sp;
-        if(grid)
-        {
-            sp_map = MakeCompassPaletteSamplePoint(*grid, m, sp);
-        }
-        SpatialLayerCore::CompassStratumSample css{};
-        if(!SpatialLayerCore::MapPositionToCompassStrata(basis, sp_map, m, css) || !css.valid)
-        {
-            return base_pos01;
-        }
-        int spins[3];
-        FillCompassSpinFromPreset(compass_layer_spin_preset, spins);
-        const float scroll =
-            time * GetColorCycleHz() * infl;
-        const float plane_mix = 0.58f * std::clamp(GetScaledDetail(), 0.05f, 1.f) * infl;
-        return SpatialLayerCore::CompassStratumPalettePosition01(css, spins, scroll, plane_mix, base_pos01);
-    }
-    }
-    return base_pos01;
-}
-
-float SpatialEffect3D::ApplySpatialRainbowHue(float hue_deg,
-                                               float plane_pos01,
-                                               const SpatialLayerCore::Basis& basis,
-                                               const SpatialLayerCore::SamplePoint& sp,
-                                               const SpatialLayerCore::MapperSettings& map,
-                                               float time,
-                                               const GridContext3D* grid) const
-{
-    const float infl = std::clamp((float)effect_sampler_influence_centi / 100.0f, 0.0f, 2.5f);
-    SpatialLayerCore::MapperSettings m = map;
-    m.compass_azimuth_offset_rad = (float)effect_sampler_compass_north_offset_deg * 0.01745329251f;
-    m.discrete_compass_zones = effect_compass_discrete_zones;
-
-    switch(spatial_mapping_mode)
-    {
-    case SpatialMappingMode::Off:
-        return hue_deg;
-    case SpatialMappingMode::SubtleTint:
-    {
-        const float h = SpatialLayerCore::CompassStratumHueOffsetDegrees(basis, sp, m) * infl;
-        const float drift_deg = time * GetColorCycleHz() * 360.0f * infl;
-        return hue_deg + h + drift_deg;
-    }
-    case SpatialMappingMode::CompassPalette:
-    {
-        SpatialLayerCore::SamplePoint sp_map = sp;
-        if(grid)
-        {
-            sp_map = MakeCompassPaletteSamplePoint(*grid, m, sp);
-        }
-        SpatialLayerCore::CompassStratumSample css{};
-        if(!SpatialLayerCore::MapPositionToCompassStrata(basis, sp_map, m, css) || !css.valid)
-        {
-            return hue_deg;
-        }
-        int spins[3];
-        FillCompassSpinFromPreset(compass_layer_spin_preset, spins);
-        const float scroll =
-            time * GetColorCycleHz() * infl;
-        const float plane_mix = 0.52f * std::clamp(GetScaledDetail(), 0.05f, 1.f) * infl;
-        const float pos01 =
-            SpatialLayerCore::CompassStratumPalettePosition01(css, spins, scroll, plane_mix, plane_pos01);
-        return pos01 * 360.0f + hue_deg * 0.22f;
-    }
-    }
-    return hue_deg;
 }
 
 float SpatialEffect3D::GetMotionHz() const
@@ -736,90 +400,40 @@ void SpatialEffect3D::GetVolumeHalfExtents(const GridContext3D& grid, float& hx,
     hz = std::max(1e-4f, cover_z * scale_pct * ((float)effect_scale_z / 100.0f));
 }
 
-bool SpatialEffect3D::SampleVolumeLocalUv01(float world_x, float world_y, float world_z,
-                                           const GridContext3D& grid,
-                                           float* u, float* v, float* w) const
+GpuField::Place SpatialEffect3D::VolumePlace(const GridContext3D& grid) const
 {
     const Vector3D origin = GetEffectOriginGrid(grid);
-    const Vector3D local = VolumeWorldDeltaToLocal(world_x - origin.x,
-                                                   world_y - origin.y,
-                                                   world_z - origin.z);
-    float hx = 1.0f, hy = 1.0f, hz = 1.0f;
-    GetVolumeHalfExtents(grid, hx, hy, hz);
-    const float uu = 0.5f + 0.5f * (local.x / hx);
-    const float vv = 0.5f + 0.5f * (local.y / hy);
-    const float ww = 0.5f + 0.5f * (local.z / hz);
-    constexpr float kEps = 1e-4f;
-    if(uu < -kEps || uu > 1.0f + kEps || vv < -kEps || vv > 1.0f + kEps || ww < -kEps || ww > 1.0f + kEps)
+    float half[3] = {1.0f, 1.0f, 1.0f};
+    GetVolumeHalfExtents(grid, half[0], half[1], half[2]);
+    /* What one step along each of the room's axes is in the box. */
+    const Vector3D steps[3] = {VolumeWorldDeltaToLocal(1.0f, 0.0f, 0.0f), VolumeWorldDeltaToLocal(0.0f, 1.0f, 0.0f),
+                               VolumeWorldDeltaToLocal(0.0f, 0.0f, 1.0f)};
+    GpuField::Place place;
+    for(int axis = 0; axis < 3; ++axis)
     {
-        return false;
+        float* const row = place.rows[axis];
+        for(int i = 0; i < 3; ++i)
+        {
+            row[i] = 0.5f * (axis == 0 ? steps[i].x : axis == 1 ? steps[i].y : steps[i].z) / half[axis];
+        }
+        row[3] = 0.5f - row[0] * origin.x - row[1] * origin.y - row[2] * origin.z;
     }
-    if(u)
-    {
-        *u = std::clamp(uu, 0.0f, 1.0f);
-    }
-    if(v)
-    {
-        *v = std::clamp(vv, 0.0f, 1.0f);
-    }
-    if(w)
-    {
-        *w = std::clamp(ww, 0.0f, 1.0f);
-    }
-    return VolumeNormalizedDistance(local.x, local.y, local.z, grid) <= 1.0f;
+    return place;
 }
 
-float SpatialEffect3D::VolumeNormalizedDistance(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const
+GpuField::Place SpatialEffect3D::RoomPlace(const GridContext3D& grid)
 {
-    /* rel is volume-local (VolumeWorldDeltaToLocal already applied). */
-    float hx = 1.0f, hy = 1.0f, hz = 1.0f;
-    GetVolumeHalfExtents(grid, hx, hy, hz);
-    const float nx = rel_x / hx;
-    const float ny = rel_y / hy;
-    const float nz = rel_z / hz;
-
-    const int shape = effect_volume_tools_unlocked ? effect_volume_shape : (int)VOLUME_SHAPE_BOX;
-    switch(shape)
+    const float low[3]  = {grid.min_x, grid.min_y, grid.min_z};
+    const float high[3] = {grid.max_x, grid.max_y, grid.max_z};
+    GpuField::Place place;
+    for(int axis = 0; axis < 3; ++axis)
     {
-        case VOLUME_SHAPE_SPHERE:
-            return std::sqrt(nx * nx + ny * ny + nz * nz);
-        case VOLUME_SHAPE_CYLINDER:
-            return std::max(std::sqrt(nx * nx + nz * nz), std::fabs(ny));
-        case VOLUME_SHAPE_CONE:
-        {
-            /* Apex at +Y, base at -Y. */
-            const float t = std::clamp(0.5f * (1.0f - ny), 0.0f, 1.0f);
-            if(ny > 1.0f)
-            {
-                return 1.0f + (ny - 1.0f);
-            }
-            if(ny < -1.0f)
-            {
-                return 1.0f + (-1.0f - ny);
-            }
-            const float radial = std::sqrt(nx * nx + nz * nz);
-            const float allow = std::max(t, 1e-4f);
-            return radial / allow;
-        }
-        case VOLUME_SHAPE_TETRA:
-        {
-            /* Regular-ish tetra inscribed in the unit cube (tight planes). */
-            const float d0 =  nx +  ny +  nz;
-            const float d1 =  nx -  ny -  nz;
-            const float d2 = -nx +  ny -  nz;
-            const float d3 = -nx -  ny +  nz;
-            const float lim = 1.0f;
-            return std::max(std::max(d0, d1), std::max(d2, d3)) / lim;
-        }
-        case VOLUME_SHAPE_BOX:
-        default:
-            return std::max(std::fabs(nx), std::max(std::fabs(ny), std::fabs(nz)));
+        const float range = high[axis] - low[axis];
+        const bool flat = range <= 1e-5f;
+        place.rows[axis][axis] = flat ? 0.0f : 1.0f / range;
+        place.rows[axis][3]    = flat ? 0.5f : -low[axis] / range;
     }
-}
-
-bool SpatialEffect3D::IsWithinEffectBoundary(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const
-{
-    return VolumeNormalizedDistance(rel_x, rel_y, rel_z, grid) <= 1.0f;
+    return place;
 }
 
 bool SpatialEffect3D::IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const

@@ -11,7 +11,6 @@
 #include <QSizePolicy>
 #include <QSlider>
 #include <QSpinBox>
-#include <QVBoxLayout>
 
 #include <algorithm>
 
@@ -251,8 +250,6 @@ void EffectSliderRow::setEnabled(bool enabled)
 #include "ui_EffectDoubleSliderRow.h"
 
 #include <QDoubleSpinBox>
-#include <QSizePolicy>
-#include <QVBoxLayout>
 
 #include <cmath>
 
@@ -624,9 +621,7 @@ void EffectDoubleSliderRow::setEnabled(bool enabled)
 #include "ui_EffectLabeledComboRow.h"
 
 #include <QComboBox>
-#include <QLabel>
 
-#include <algorithm>
 
 EffectLabeledComboRow::EffectLabeledComboRow(QWidget* parent)
     : QWidget(parent)
@@ -664,9 +659,7 @@ QComboBox* EffectLabeledComboRow::combo() const
 #include "EffectLabeledSpinRow.h"
 #include "ui_EffectLabeledSpinRow.h"
 
-#include <QSpinBox>
 
-#include <algorithm>
 
 EffectLabeledSpinRow::EffectLabeledSpinRow(QWidget* parent)
     : QWidget(parent)
@@ -778,7 +771,6 @@ void EffectCheckRow::bindToggled(QObject* owner,
 #include "EffectInfoLabel.h"
 #include "ui_EffectInfoLabel.h"
 
-#include <QLabel>
 
 EffectInfoLabel::EffectInfoLabel(QWidget* parent)
     : QWidget(parent)
@@ -810,7 +802,6 @@ QLabel* EffectInfoLabel::label() const
 #include "ui_EffectSectionHeading.h"
 
 #include <QFont>
-#include <QLabel>
 
 EffectSectionHeading::EffectSectionHeading(QWidget* parent)
     : QWidget(parent)

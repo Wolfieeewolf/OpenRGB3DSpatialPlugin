@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGBPluginsFont.h"
-#include <QFontDatabase>
 #include <QStringList>
+#include <QFontDatabase>
 
 OpenRGBPluginsFont* OpenRGBPluginsFont::instance = nullptr;
 

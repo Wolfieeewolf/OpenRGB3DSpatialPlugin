@@ -6,12 +6,19 @@
 - The 3D view and all effects draw with Direct3D on Windows and Metal on macOS; Linux keeps OpenGL.
   If a Windows graphics driver has trouble with it, `"graphics_api": "opengl"` under `3DSpatialPlugin` in
   `OpenRGB.json` switches back.
+- The colour of every light now comes from the graphics card: Volume, Audio, Media, Shader Field, Reactive,
+  Screen Mirror, Minecraft, Game wrapper capture, Movie Sync, action shows, and the receivers of
+  Emitter + relay. Rooms with thousands of lights and shows with many layers cost much less.
+- The room grid and the lights are drawn by the same code, so the grid shows what the lights do.
 - All layers and actions of a frame go to the graphics card together, so big effect stacks cost
   much less.
 - An effect's first start no longer holds up OpenRGB while its shader compiles: it lights up a moment
   later. After that the shader is kept on disk.
 - Rich colours fade out softly: a faint glow used to stay grey at a third of full brightness and then went
   black at once. Scrolling colours no longer jump when they start over.
+- Surface Ambient presets (Fire, Water, Lava...) make their colours on the graphics card, so the room grid shows
+  the same colours as the LEDs. Before, it showed them in the colours of the colour list. Needs the new
+  `surface-ambient.fs` from the presets.
 - Effects with many moving things can work each one out once a frame (`particleMain`), which costs the
   graphics card much less.
 - Bubbles, Particle Field and Starfield look the same on every computer, whichever graphics API
@@ -23,7 +30,24 @@
 - Imported models are drawn whole, however big they are, in the 3D view and in the small preview.
 - What you select in the 3D view has a thicker outline, so it is easier to spot.
 
+### Changed
+- **Hex Lattice, Breathing Sphere and DNA Helix** are brighter towards the edge of the effect. A fade
+  you could not see or change is gone.
+- **Height bands** change the colours the way their settings say, for every effect, Reactive too.
+- **Audio** effects colour the lights as they colour the grid, and **Pulse color** works in all of them.
+- **Emitter + relay:** devices cast softer shadows, and the room's walls count when you switch
+  on **Walls count too** (this switch did nothing before).
+- Screen Mirror lost its **Wave decay** setting, which did nothing useful.
+- Game wrapper cues swell and fade; none of them flash.
+- The tetrahedron volume shape shows on the room grid.
+
 ### Fixed
+- Reactive applied **Brightness** twice: at 50 the lights were at a quarter. They are brighter now below 100.
+- Room Ambilight smoothing and the Screen Mirror travel delay depended on how busy the computer
+  was. They take the time you set, and the delay uses much less memory.
+- An action script clip with an empty colour list could crash OpenRGB.
+- Stopping Reactive on Windows could freeze OpenRGB for good.
+- A damaged room size in a saved layout could crash OpenRGB. The size is now held to 10 cm to 1 km.
 - Turning the plugin off and on in OpenRGB's settings no longer empties your layout and effects:
   they come back as they were, unsaved changes included.
 

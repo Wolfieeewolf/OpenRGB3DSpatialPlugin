@@ -19,40 +19,23 @@
 #include "ZoneManager3D.h"
 #include "EffectCollapsibleSection.h"
 
-#include <QAbstractItemView>
-#include <QAbstractSpinBox>
-#include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
-#include <QDialogButtonBox>
-#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QFrame>
-#include <QHBoxLayout>
 #include <QIcon>
 #include <QInputDialog>
-#include <QKeyEvent>
-#include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSlider>
 #include <QSignalBlocker>
-#include <QSpinBox>
-#include <QSplitter>
 #include <QTableWidget>
-#include <QTimer>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
 #include <system_error>
-#include <utility>
 #include <vector>
 
 

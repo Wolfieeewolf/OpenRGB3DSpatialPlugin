@@ -112,6 +112,11 @@ public:
             stop_requested_ = true;
         }
         wake_.notify_all();
+        /* UI Automation asks our own windows about focus while the thread shuts down. A plain join
+           would leave those questions unanswered and freeze both threads, so answer them here. */
+        HANDLE finished = thread_.native_handle();
+        DWORD  index = 0;
+        CoWaitForMultipleHandles(0, INFINITE, 1, &finished, &index);
         thread_.join();
     }
 

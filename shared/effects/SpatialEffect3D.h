@@ -16,6 +16,7 @@
 
 #include "RGBController.h"
 
+#include <memory>
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -26,15 +27,15 @@
 #include "SpatialEffectTypes.h"
 #include "GridSpaceUtils.h"
 #include "SpatialRoom/SpatialRoomTypes.h"
-#include "SpatialLighting/SpatialLightingEngine.h"
 #include "RoomSpatialLightingUi.h"
-#include "SpatialLayerCore.h"
 #include "EffectStratumBlend.h"
 #include "AudioReactiveCommon.h"
 #include "gpu/GpuField.h"
 #include <nlohmann/json.hpp>
 #include <cstdint>
 
+namespace EffectLayer { class Lights; }
+struct ControllerTransform;
 class StratumBandPanel;
 class StripKernelColormapPanel;
 
@@ -100,23 +101,6 @@ struct GridContext3D
     }
 };
 
-struct AudioReactiveColorParams
-{
-    float gradient_pos01 = 0.5f;
-    float intensity = 1.0f;
-    uint32_t beat_color_slot = 0;
-    float time = 0.0f;
-    float grid_x = 0.0f;
-    float grid_y = 0.0f;
-    float grid_z = 0.0f;
-    const GridContext3D* grid = nullptr;
-    Vector3D origin{};
-    Vector3D rotated_pos{};
-    float y_norm01 = 0.0f;
-    float stratum_mot01 = 0.0f;
-    const EffectStratumBlend::BandBlendScalars* band_scalars = nullptr;
-};
-
 struct EffectGridAxisHalfExtents
 {
     float hw;
@@ -156,67 +140,31 @@ inline EffectGridAxisHalfExtents MakeEffectGpuAtlasHalfExtents(const GridContext
     return MakeEffectGridOriginLocalHalfExtents(grid, origin, std::max(0.05f, normalized_scale));
 }
 
-/** Same snap EvaluateColorGrid applies before CalculateColorGrid (resolution_pct < 100). */
+/** The Sampling slider: snaps a point to a coarser lattice (resolution_pct < 100). */
 void ApplySpatialSamplingQuantization(float& x, float& y, float& z,
                                       const GridContext3D& grid,
                                       unsigned int resolution_pct);
 
-inline float EffectGridHorizontalRadialNormXZ(float rx, float rz, float hw, float hd)
-{
-    float lx = rx / hw;
-    float lz = rz / hd;
-    return std::sqrt(lx * lx + lz * lz);
-}
-
-inline float EffectGridHorizontalRadialNorm01(float r_xz_corner_sqrt2)
-{
-    constexpr float inv_sqrt2 = 0.70710678f;
-    return std::min(1.0f, r_xz_corner_sqrt2 * inv_sqrt2);
-}
-
-inline float RoomXZEdgeProximity01(float x, float z, const GridContext3D& grid)
-{
-    const float mx = std::max(grid.max_x - grid.min_x, 1e-4f);
-    const float mz = std::max(grid.max_z - grid.min_z, 1e-4f);
-    const float tx = std::fabs((x - grid.min_x) / mx - 0.5f) * 2.0f;
-    const float tz = std::fabs((z - grid.min_z) / mz - 0.5f) * 2.0f;
-    return std::clamp(std::max(tx, tz), 0.0f, 1.0f);
-}
-
 /* --- Spatial coordinate contract (single source of truth) ---
  *
- * ROOM UV — NormalizeGridAxis01:
- *   Maps world position into the active GridContext3D AABB [0,1]^3
- *   (front-left floor = 0,0,0 → right / ceiling / back = 1,1,1).
- *   Target zone bounds change that AABB. Use only for wall/floor/ceiling
- *   surface fields (Surface Ambient) and room-edge fade.
- *   Sample those GPU fields with SampleGpuRoomVolume01 — no axis flips.
- *   Screen Mirror samples the 2D capture per LED; occupancy still uses
- *   EffectGridSampleOutsideVolume.
+ * ROOM UV — RoomPlace, worldToP01 in resources/shaders/layers/layer.glsl:
+ *   Maps world position into the active GridContext3D AABB [0,1]^3 (front-left floor = 0,0,0 →
+ *   right / ceiling / back = 1,1,1). Target zone bounds change that AABB. Only for looks of the
+ *   walls, floor and ceiling (Surface Ambient): `sample: room`. The Scale box still cuts them off.
  *
- * ORIGIN-LOCAL UV — EffectGpuAtlasUvFromGrid / SampleGpuVolumeOriginLocal01
- *   (+ GLSL `l = p01 * 2.0 - 1.0`):
- *   Maps sample relative to GetEffectOriginGrid(); 0.5 = Spatial Anchor hub.
- *   X→right, Y→up, Z→back. Point-eval / UV packing has no Y/Z flip.
- *   Pack GPU origins with EffectGpuAtlasUvFromGrid (unclamped). Sample LEDs with
- *   SampleGpuVolumeOriginLocal01 so samples outside the scaled box are unlit.
- *   Half-extents are origin → farthest *active grid* face, multiplied by Scale
- *   (occupancy in the room; 100% Scale = 1.0). Scale < 1 makes the effect smaller inside the layout;
- *   samples outside that box are unlit — do not clamp UV onto occupancy faces
- *   (that is the four-quadrant artifact). Size is feature size (ring width, etc.)
- *   via u_params, not occupancy coverage. Reconstruct world distance with
- *   MakeEffectGpuAtlasHalfExtents (same extents as the UV lookup).
+ * ORIGIN-LOCAL UV — VolumePlace for the lights, FillOverlayVolumeFrame + worldToP01 for the shaders:
+ *   Relative to GetEffectOriginGrid(); 0.5 = Spatial Anchor hub. X→right, Y→up, Z→back.
+ *   Half-extents are origin → farthest *active grid* face, multiplied by Scale (occupancy in the
+ *   room; 100% Scale = 1.0) and per-axis Effect scale; gizmo rotation and shear on top. What is
+ *   outside that box, or the volume shape in it, is unlit — do not clamp onto its faces (that is
+ *   the four-quadrant artifact). Size is feature size (ring width, etc.) via u_params, not
+ *   occupancy. Patterns use the same box, so their bands track the look.
+ *   Action RoomBox field clips have no effect instance: EffectGpuAtlasUvFromGrid /
+ *   SampleGpuVolumeOriginLocal01 around the clip origin, with clip size as Scale — see
+ *   Action::RoomGridFieldUv.
  *
- *   Effects (members) sample through SampleVolumeLocalUv01: the same mapping plus
- *   gizmo rotation/shear (VolumeWorldDeltaToLocal), per-axis Effect scale X/Y/Z %, and
- *   volume shape. At rotation 0 and 100% per-axis it equals the free helpers above.
- *   Volume / Audio / Media / Shader Field use it; the strip colormap uses the same box
- *   (GetVolumeHalfExtents) so palette bands track the field. Action RoomBox field clips
- *   (no effect instance) use SampleGpuVolumeOriginLocal01 around the clip origin in grid
- *   units, with clip size as Scale — see Action::RoomGridFieldUv.
- *
- * STRATUM Y — SampleStratumYNorm01:
- *   Room Y with anchor at 0.5 (for floor/mid/ceiling band weights).
+ * HEIGHT BANDS — resources/shaders/layers/bands.glsl:
+ *   Room Y with the anchor at 0.5 (floor / middle / ceiling).
  *
  * Anchor resolution: GetEffectOriginGrid(grid) only. Target zone bounds change grid, not a
  * second origin path. Do not reintroduce room-UV origin packing for GPU volumes.
@@ -239,16 +187,6 @@ inline float RoomXZEdgeProximity01(float x, float z, const GridContext3D& grid)
  *   Never mix Scale into Size/zoom/tile math.
  */
 
-inline float NormalizeGridAxis01(float value, float min_v, float max_v)
-{
-    float range = max_v - min_v;
-    if(range <= 1e-5f)
-    {
-        return 0.5f;
-    }
-    return std::max(0.0f, std::min(1.0f, (value - min_v) / range));
-}
-
 /** Unit UV along a grid axis; not clamped — anchors may sit outside the LED AABB. */
 inline float GridAxisToUnitUnclamped(float value, float min_v, float max_v)
 {
@@ -258,13 +196,6 @@ inline float GridAxisToUnitUnclamped(float value, float min_v, float max_v)
         return 0.5f;
     }
     return (value - min_v) / range;
-}
-
-/** Stratum band Y: room height with Spatial Anchor at 0.5. */
-inline float SampleStratumYNorm01(float y, const GridContext3D& grid, const Vector3D& origin)
-{
-    const float oy = GridAxisToUnitUnclamped(origin.y, grid.min_y, grid.max_y);
-    return std::clamp(NormalizeGridAxis01(y, grid.min_y, grid.max_y) - oy + 0.5f, 0.0f, 1.0f);
 }
 
 /** Canonical origin-local atlas UV. Grid X=right, Y=up, Z=back. No axis flips.
@@ -303,16 +234,6 @@ inline bool SampleGpuVolumeOriginLocal01(float x, float y, float z,
     *c2 = std::max(0.0f, std::min(1.0f, v));
     *c3 = std::max(0.0f, std::min(1.0f, w));
     return true;
-}
-
-/** Room-fixed GPU atlas lookup (front-left floor = 0). */
-inline void SampleGpuRoomVolume01(float x, float y, float z,
-                                  const GridContext3D& grid,
-                                  float* c1, float* c2, float* c3)
-{
-    *c1 = NormalizeGridAxis01(x, grid.min_x, grid.max_x);
-    *c2 = NormalizeGridAxis01(y, grid.min_y, grid.max_y);
-    *c3 = NormalizeGridAxis01(z, grid.min_z, grid.max_z);
 }
 
 inline float EffectGridMedianOfHalfExtents(const EffectGridAxisHalfExtents& e)
@@ -393,29 +314,32 @@ public:
 
     virtual EffectInfo3D GetEffectInfo() const = 0;
     virtual void SetupCustomUI(QWidget* parent) = 0;
-    virtual RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) = 0;
+    /** The lights one effect colours in one frame. */
+    struct LightSet
+    {
+        struct Light
+        {
+            const ControllerTransform* device = nullptr;
+            int                        index  = 0; /* on the device, of */
+            int                        count  = 0;
+        };
+        std::vector<float> points; /* x, y, z each, where the effect samples */
+        std::vector<Light> lights;
+    };
+    /** The lights are drawn on the GPU, all at once, by the same shader that draws the effect's layer on
+     *  the room grid (TryFillGpuRoomGridOverlayLayer). */
+    /** Ask for this frame's colour of every light. All layers ask before the first one takes, so
+     *  that they share one trip to the GPU. canvas: the lights of a relay's emitters on their own
+     *  canvas, a second set in the same frame. */
+    virtual void AskLights(const LightSet& set, float time, const GridContext3D& grid, bool canvas);
+    /** The colours of the set that was asked for last. */
+    virtual std::vector<RGBColor> TakeLights(const LightSet& set, bool canvas);
 
     /** Once-per-frame GPU field prepare (program bind / uniforms for true point eval). */
     virtual void PrepareGpuFields(std::uint64_t /*render_sequence*/, float /*time_sec*/, const GridContext3D& /*grid*/) {}
 
-    /**
-     * Engines that evaluate volumeMain at exact LED UVs (not a dense atlas). EffectsRender
-     * batches warped+quantized sample XYZ then BakeTrueGpuVolumeSamples before LED colors.
-     */
-    virtual bool PrefersTrueGpuVolumeSamples() const { return false; }
-    /** sample_xyz: interleaved warped+quantized sample positions (same space as CalculateColorGrid).
-        append: keep what earlier calls this frame baked (a second set of samples taken on another
-        grid, e.g. Emitter + relay emitters on their emitter canvas). A sample that was not baked
-        costs a blocking GPU round trip per LED, so every grid the LEDs sample on must be baked. */
-    virtual void BakeTrueGpuVolumeSamples(const float* /*sample_xyz*/,
-                                          int /*count*/,
-                                          float /*time*/,
-                                          const GridContext3D& /*grid*/,
-                                          bool /*append*/ = false) {}
-
     /** Fill the shared overlay frame (anchor, rotation, shear, per-axis half-extents, shape,
-        room box, brightness) — the same box SampleVolumeLocalUv01 uses, so every engine's
-        overlay layer lines up with its LEDs. Call from TryFillGpuRoomGridOverlayLayer. */
+        room box, brightness), so that every engine's layer lies in the same box. Call from TryFillGpuRoomGridOverlayLayer. */
     void FillOverlayVolumeFrame(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid);
 
     /** GPU room-grid overlay layer (atlas + world→p01 + finish). Default: unsupported. */
@@ -426,16 +350,9 @@ public:
         return false;
     }
 
-    /**
-     * Match EvaluateColorGrid sample space for true-GPU bake collectors:
-     * optional axis/rotation warp, then sampling quantization when enabled.
-     */
-    void PrepareTrueGpuSamplePoint(float& x, float& y, float& z, const GridContext3D& grid) const;
-
-    RGBColor EvaluateColorGrid(float x, float y, float z, float time, const GridContext3D& grid);
+    /** The Sampling slider: where the effect looks for a light that is here. */
+    void SnapToSampling(float& x, float& y, float& z, const GridContext3D& grid) const;
     virtual bool UsesSpatialSamplingQuantization() const { return true; }
-
-    bool EffectGridSampleOutsideVolume(float x, float y, float z, const GridContext3D& grid) const;
 
     virtual void CreateCommonEffectControls(QWidget* parent);
     void MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout);
@@ -472,7 +389,6 @@ public:
     /** Rich Custom: densify thin stop lists for smoother ramp sampling. Flat uses stops as-is. */
     static void EnrichPaletteForRich(std::vector<RGBColor>& stops, int target_stops = 6);
 
-    void SetSpatialMappingMode(SpatialMappingMode mode);
     virtual void SetFrequency(unsigned int frequency);
     virtual void SetDetail(unsigned int detail);
     float GetScaledDetail() const;
@@ -514,14 +430,6 @@ public:
     int GetStratumLayoutMode() const { return effect_stratum_layout_mode; }
     const EffectStratumBlend::BandTuningPct& GetStratumTuning() const { return effect_stratum_tuning_; }
 
-    float ComputeStratumMotion01(const float layer_weights[3],
-                                 const GridContext3D& grid,
-                                 float x,
-                                 float y,
-                                 float z,
-                                 const Vector3D& origin,
-                                 float time_sec) const;
-
     bool UseEffectStripColormap() const { return effect_strip_cmap_on; }
     int GetEffectStripColormapKernel() const { return effect_strip_cmap_kernel; }
     float GetEffectStripColormapRepeats() const { return effect_strip_cmap_rep; }
@@ -536,16 +444,6 @@ public:
 
     /** Once-per-frame: rebuild 1D strip-colormap atlas when Apply as = Pattern is on. */
     void PrepareStripColormapAssist(float time_sec);
-
-    float SampleEffectStripColormap01(float kernel_rep,
-                                      int unfold_mode,
-                                      float dir_deg,
-                                      float phase01,
-                                      float time_sec,
-                                      const GridContext3D& grid,
-                                      float feature_size,
-                                      const Vector3D& origin,
-                                      const Vector3D& rot) const;
 
     float GetRotationYaw() const { return effect_rotation_yaw; }
     float GetRotationPitch() const { return effect_rotation_pitch; }
@@ -666,6 +564,23 @@ signals:
     void ParametersChanged();
 
 protected:
+    /** For AskLights: the layer the lights show. Default: the room grid's. */
+    virtual bool FillLightsLayer(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec)
+    {
+        return TryFillGpuRoomGridOverlayLayer(out, grid, time_sec);
+    }
+    /** For AskLights: four numbers about each light for the shader (LIGHT_OR in layer.glsl), if it
+     *  wants any. */
+    virtual std::vector<float> DescribeLights(const LightSet& /*set*/, const GridContext3D& /*grid*/, float /*time_sec*/)
+    {
+        return {};
+    }
+    /** A layer's shader at a set of lights. Each `slot` is an answer of its own; nothing asked, or
+     *  not possible: empty. */
+    void AskLayerAtLights(const struct GpuRoomGridOverlayLayer& layer, const LightSet& set,
+                          const std::vector<float>& about, int slot);
+    QByteArray TakeLayerAtLights(int slot);
+
     void SetControlGroupVisibility(QSlider* slider, QLabel* value_label, const QString& label_text, bool visible);
     void RefreshAdvancedSectionVisibility();
 
@@ -741,14 +656,6 @@ protected:
     int                 effect_bounds_mode;
     unsigned int        effect_fps;
     bool                rainbow_mode;
-    SpatialMappingMode  spatial_mapping_mode;
-    int                 compass_layer_spin_preset;
-    float               rainbow_progress;
-
-    int                 effect_sampler_influence_centi;
-    int                 effect_sampler_compass_north_offset_deg;
-    bool                effect_compass_discrete_zones;
-
     unsigned int        effect_intensity;
     unsigned int        effect_sharpness;
     unsigned int        effect_smoothing;
@@ -843,10 +750,6 @@ protected:
 
     RGBColor GetRainbowColor(float hue) const;
     RGBColor GetColorAtPosition(float position) const;
-    RGBColor GetPerBeatPulseColor(uint32_t color_slot) const;
-    RGBColor ResolveAudioReactiveColor(const AudioReactiveSettings3D& cfg,
-                                       const AudioReactiveColorParams& params) const;
-
     /** Speed curve that drives motion: gentle 0..100 (0..~0.39), then steeper to 5x Speed 100
         at 200 (~1.96). Not clamped to 1 — use GetSpeed01() where a 0..1 range is required. */
     float GetNormalizedSpeed() const;
@@ -868,52 +771,24 @@ protected:
     static float ColorCycleHzAtFrequency100();
     /** Frequency-scaled seconds for hue/palette scroll: wall seconds at Frequency 100, 0 at 0. */
     float GetColorCycleSeconds(float time) const { return time * GetColorCycleHz() / ColorCycleHzAtFrequency100(); }
-    /** Strip-kernel palette colour with its hue scroll driven by Frequency (not wall time). */
-    RGBColor ResolveEffectStripKernelColor(int kernel_id, float palette01, float time) const;
-    /** Colors and patterns rule for every engine: the pattern's colour at this point, laid out
-     *  by position (unfold mode + effect box + Size) with the kernel's own animation. Callers
-     *  multiply by the effect's value — the effect is the shape, the pattern is the colour. */
-    RGBColor ResolvePatternColor(float time,
-                                 const GridContext3D& grid,
-                                 const Vector3D& origin,
-                                 const Vector3D& rotated_pos) const;
-    /** Copy the active pattern (strip + kernel palette) into an overlay layer so the grid
-     *  overlay applies the same rule; leaves pattern_on false when no pattern is active. */
+    /** Colors and patterns, for every engine: the pattern's colour, laid out by position (unfold mode +
+     *  effect box + Size) with the kernel's own animation. The effect is the shape, the pattern is the
+     *  colour. Leaves pattern_on false when no pattern is active. */
     void FillOverlayPattern(struct GpuRoomGridOverlayLayer& out, float time) const;
+    /** Height bands, for the kinds of layer that have them (layers/bands.glsl). */
+    void FillOverlayBands(struct GpuRoomGridOverlayLayer& out, float time) const;
     /** Frequency slider → hue/palette cycle rate. Frequency 100 ≈ 0.11 Hz. */
     float GetColorCycleHz() const;
     /** Elapsed motion cycles: time * GetMotionHz(). */
     float CalculateProgress(float time) const;
 
-    float ApplySpatialPalette01(float base_pos01,
-                                const SpatialLayerCore::Basis& basis,
-                                const SpatialLayerCore::SamplePoint& sp,
-                                const SpatialLayerCore::MapperSettings& map,
-                                float time,
-                                const GridContext3D* grid = nullptr) const;
-    float ApplySpatialRainbowHue(float hue_deg,
-                                 float plane_pos01,
-                                 const SpatialLayerCore::Basis& basis,
-                                 const SpatialLayerCore::SamplePoint& sp,
-                                 const SpatialLayerCore::MapperSettings& map,
-                                 float time,
-                                 const GridContext3D* grid = nullptr) const;
-
-    bool IsWithinEffectBoundary(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const;
-    /**
-     * 0 at center, 1 on the volume surface, >1 outside (shape-aware, tight).
-     * @param rel must already be in volume-local space (VolumeWorldDeltaToLocal).
-     */
-    float VolumeNormalizedDistance(float rel_x, float rel_y, float rel_z, const GridContext3D& grid) const;
     /** World-space delta from origin → volume-local (inverse rotation + unshear). */
     Vector3D VolumeWorldDeltaToLocal(float dx, float dy, float dz) const;
-    /**
-     * World sample → origin-local UV in [0,1]^3 using the volume frame (rotation/shear/shape extents).
-     * Returns false outside the volume (tight).
-     */
-    bool SampleVolumeLocalUv01(float world_x, float world_y, float world_z,
-                               const GridContext3D& grid,
-                               float* u, float* v, float* w) const;
+    /** From the room to 0..1 in the effect's box (rotation, shear, half-extents). The box's shape, and so
+     *  what is outside it, is up to layer.glsl. */
+    GpuField::Place VolumePlace(const GridContext3D& grid) const;
+    /** From the room to 0..1 in the room: front-left floor is 0. */
+    static GpuField::Place RoomPlace(const GridContext3D& grid);
 
 private slots:
     void OnParameterChanged();
@@ -934,6 +809,7 @@ private:
     void ConnectCommonEffectControlSignals();
     void CreateColorButton(RGBColor color);
     void RemoveLastColorButton();
+    std::vector<std::unique_ptr<EffectLayer::Lights>> layer_lights_; /* one per slot */
 };
 
 #endif

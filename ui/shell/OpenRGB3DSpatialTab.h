@@ -83,6 +83,9 @@ class OpenRGB3DSpatialTab;
 
 /* The biggest room the Setup tab offers, in mm (10 m). */
 constexpr double kRoomMaxMm = 10000.0;
+/* What a saved layout may hold: a damaged file must not make a room nothing can draw. */
+constexpr float kSavedRoomMinMm = 100.0f;
+constexpr float kSavedRoomMaxMm = 1000000.0f;
 
 class OpenRGB3DSpatialTab : public QWidget
 {
@@ -363,6 +366,13 @@ private:
     /** Refresh hub if needed and copy it onto a grid (no-op when bake fails). */
     void ApplyMappedLightsAnchorToGrid(GridContext3D& grid);
     /** Drive an effect's reference mode from the stack Spatial Anchor combo. */
+    /** What the Spatial Anchor list says: the effects' centre. */
+    struct StackOrigin
+    {
+        ReferenceMode mode = REF_MODE_ROOM_CENTER;
+        Vector3D      point{0.0f, 0.0f, 0.0f}; /* REF_MODE_CUSTOM_POINT */
+    };
+    StackOrigin ChosenStackOrigin() const;
     void ApplyStackOriginComboToEffect(SpatialEffect3D* effect);
     /** Build the standard room grid with Mapped lights hub applied when valid. */
     GridContext3D MakeRoomGridWithMappedLightsAnchor();

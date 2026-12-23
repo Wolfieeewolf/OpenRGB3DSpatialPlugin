@@ -15,7 +15,7 @@ The plugin uses **millimetres (mm)** for human-facing distances and **grid units
 | Layer | Role | Examples |
 |--------|------|----------|
 | **mm** | UI spinboxes, JSON fields labelled mm, physical sizes | Room W×H×D, LED spacing, display plane size, spatial-light reach |
-| **Grid units** | Positions, bounds, effect sampling, viewport scene graph | `transform.position`, `LEDPosition3D.world_position`, `GridContext3D.min/max`, `CalculateColorGrid(x,y,z)` |
+| **Grid units** | Positions, bounds, effect sampling, viewport scene graph | `transform.position`, `LEDPosition3D.world_position`, `GridContext3D.min/max`, `LightSet.points` |
 
 **Exactly one conversion pair** implements the mm ↔ grid relationship:
 
@@ -114,7 +114,7 @@ Effect offset sliders are **percent of half room size in grid units** (`effect_o
 
 Viewport and spatial lighting convert plane size with `MMToGridUnits(plane->GetWidthMM(), grid_scale_mm)` at use time.
 
-Screen Mirror Reach/wave radiate from each plane’s **`transform.position`** (plane centre). `SpatialMapToScreen` uses plane size via `MMToGridUnits` then a convex sphere UV in plane-local space; falloff distance uses `GridUnitsToMM`. Internal ray tests use grid units.
+Screen Mirror Reach/wave radiate from each plane’s **`transform.position`** (plane centre). The screen UV (`smMapToScreen` in `resources/shaders/layers/screen_mirror.frag`) is a convex sphere map in plane-local space, with the plane size from `MMToGridUnits`; falloff distance is in mm (`grid_scale_mm`).
 
 ### 3.5 Effects and render frame
 
@@ -125,11 +125,8 @@ Each frame builds two bounds contexts in `OpenRGB3DSpatialTab_EffectsRender.cpp`
 | `room_grid` | `ComputeRoomAlignedBounds` | Default for most room effects |
 | `world_grid` | `ComputeGridBounds` | Effects with “use world bounds” |
 
-Both carry the same `grid_scale_mm`. LED colours are sampled at **`room_position`** (grid units):
-
-```
-CalculateColorGrid(room_x, room_y, room_z, time, grid)
-```
+Both carry the same `grid_scale_mm`. LED colours are sampled at **`room_position`** (grid units): all
+lights an effect shows go to `AskLights(set, time, grid)` together, their places in `LightSet::points`.
 
 `GridContext3D` fields (`min_x`…`max_z`, `width`, `center_*`) are all **grid units**. Use `grid.grid_scale_mm` when an effect needs mm (e.g. reach, labels, UI feedback).
 
@@ -170,7 +167,7 @@ Default empty layout fallback: **1000 mm** per axis → grid units via `MMToGrid
 │  controller positions, LED world_position, reference points │
 │  display plane transforms, GridContext3D bounds             │
 └──────────────────────────┬──────────────────────────────────┘
-                           │ per LED each frame
+                           │ all LEDs, each frame
                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Effects / Screen Mirror / Spatial lighting                 │
@@ -246,7 +243,7 @@ Effects should use `GridContext3D` bounds and `grid_scale_mm`. Avoid hard-coded 
 | Render grid context | `ui/shell/OpenRGB3DSpatialTab_EffectsRender.cpp` |
 | Effect origin | `shared/effects/SpatialEffect3D` (`GetReferencePointGrid`, `GetEffectOriginGrid`) |
 | Viewport room box | `ui/viewport/LEDViewport3D.cpp` (`SetRoomDimensions` mm → draw via grid scale) |
-| Display planes | `shared/scene/DisplayPlane3D.h`, `shared/zones/Geometry3DUtils.h` (`SpatialMapToScreen`) |
+| Display planes | `shared/scene/DisplayPlane3D.h`, `shared/zones/Geometry3DUtils.h` |
 | Spatial lighting mm params | `shared/SpatialLighting/RoomSpatialLightingUi.h`, `shared/SpatialLighting/SpatialLightingEngine.cpp` |
 | Layout persistence | `ui/shell/OpenRGB3DSpatialTab_Layout.cpp` (`grid.scale_mm`, `room.width/depth/height`) |
 

@@ -8,7 +8,6 @@
 #include "ZoneManager3D.h"
 
 #include <QColorDialog>
-#include <QCursor>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -20,8 +19,6 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QSet>
 #include <QWheelEvent>
 
 #include <algorithm>

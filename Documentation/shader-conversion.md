@@ -1,6 +1,6 @@
 # Shader conversion playbook (1D / 2D / 3D)
 
-Room-scale 3D LED effects are rare compared to WLED matrix (2D) and 8³ LED cubes. This plugin’s edge is **Spatial Anchor + true `volumeMain` at LED sample UVs + GPU atlas room-grid overlay + strip kernels unfolded into the room** — not copying cube demos.
+Room-scale 3D LED effects are rare compared to WLED matrix (2D) and 8³ LED cubes. This plugin’s edge is **Spatial Anchor + the real `volumeMain` at every LED + the same look on the room grid + strip kernels unfolded into the room** — not copying cube demos.
 
 **Engine contracts (authoring rules):** [effects-engines.md](effects-engines.md) — read that first when adding or converting an effect.
 
@@ -54,18 +54,19 @@ Particle and ribbon Action bodies compile through the Volume field engine and al
 
 ## GPU vs CPU
 
-Volume/Audio/Media/Shader Field LED point-eval and strip kernel bake run on the GPU through Qt's QRhi (Direct3D 11, Metal or OpenGL); the engine adds the `#version` line. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
+All light colours and the strip kernel bake run on the GPU through Qt's QRhi (Direct3D 11, Metal or OpenGL); the engine adds the `#version` line. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
 
 GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fail closed without the GPU: no parallel CPU formula for the same look). For random numbers use `vfxHash11` / `vfxHash21` / `vfxHash31` and `vfxNoise3`: a home-made `fract(sin(x) * 43758.5)` gives another pattern on each graphics API.
 
-**Screen Mirror / Ambilight split (intentional — do not fake a volumeMain dual):**
+**Screen Mirror / Ambilight split:**
 
 | Stage | Where | Notes |
 |-------|--------|--------|
 | Desktop duplication | **GPU** (DXGI D3D11) | Prefer SDR BGRA; HDR formats refuse → GDI |
 | Capture downscale | **GPU** (D3D11 blit) when quality &lt; native | Cap (default 1080p) before CPU readback; publish the just-written staging buffer (Flush+Map) so LEDs are not stuck one present behind |
 | Full-res Native / GDI / Linux·mac grab | **CPU** | BitBlt or `QScreen::grabWindow` + box scale |
-| Plane UV, zones, falloff, wave delay, EMA, grade | **CPU** | Per-LED; OpenRGB write path is CPU colours |
-| Viewport plane preview | **GPU** (GL upload of same CPU frame) | Display only |
+| Plane UV, zones, falloff, grade | **GPU** (`layers/screen_mirror.frag`) | Lights and room grid alike |
+| Travel delay, mixing screens, smoothing | **CPU** | Each light's own last colours |
+| Viewport plane preview | **GPU** (upload of the same frame) | Display only |
 
-Procedural Volume/FolderVolume use true-GPU point eval because the heavy work is GLSL. Ambilight’s heavy work is already the capture; LED sample is a few loads — keeping mapping on CPU is the correct ceiling until a dedicated surface sampler exists (not volumeMain). Reach/wave always radiate from **each display plane’s centre** (not the layer Spatial Anchor); screen UVs always come from that plane. Span/falloff/time-to-edge use the live grid AABB × `grid_scale_mm`. CPU also keeps **analysis** (FFT / bands / onset in `AudioInputManager`) and Minecraft.
+Reach and travel always radiate from **each display plane's centre** (not the layer Spatial Anchor); screen UVs always come from that plane. Span/falloff/time-to-edge use the live grid AABB × `grid_scale_mm`. The CPU also keeps **analysis** (FFT / bands / onset in `AudioInputManager`) and game telemetry; what follows from it for each light is in the layer shaders.

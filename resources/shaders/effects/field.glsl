@@ -7,6 +7,8 @@ UNIFORMS(0) Field
     float u_res;        /* volume: cells along one edge */
     vec2 u_resolution;  /* the whole picture */
     float u_params[64];
+    vec4 u_place[3];    /* from where a point is to 0..1 in the box: rows */
+    int u_projection;   /* from there to the flat picture (project.glsl); -1: the points are that already */
 };
 #define u_atlas u_resolution
 #define u_width u_resolution.x

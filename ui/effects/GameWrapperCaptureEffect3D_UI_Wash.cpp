@@ -13,7 +13,6 @@
 #include <QLabel>
 #include <QMenu>
 #include <QSizePolicy>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxLayout* body)

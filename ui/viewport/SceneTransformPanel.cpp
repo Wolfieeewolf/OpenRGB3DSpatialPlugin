@@ -68,7 +68,7 @@ void SceneTransformPanel::wireRotationRow(OpenRGB3DSpatialTab* tab, QSlider* sl,
     sp->setSuffix(QString::fromUtf8(" °"));
     sp->setToolTip(QStringLiteral("Rotation in degrees."));
 
-    QObject::connect(sl, &QSlider::valueChanged, tab, [tab, sl, sp, axis](int value) {
+    QObject::connect(sl, &QSlider::valueChanged, tab, [tab, sp, axis](int value) {
         double rot_value = (double)value;
         if(sp)
         {
@@ -77,7 +77,7 @@ void SceneTransformPanel::wireRotationRow(OpenRGB3DSpatialTab* tab, QSlider* sl,
         }
         tab->ApplyRotationComponent(axis, rot_value);
     });
-    QObject::connect(sp, QOverload<double>::of(&QDoubleSpinBox::valueChanged), tab, [tab, sl, sp, axis](double value) {
+    QObject::connect(sp, QOverload<double>::of(&QDoubleSpinBox::valueChanged), tab, [tab, sl, axis](double value) {
         if(sl)
         {
             QSignalBlocker b(sl);

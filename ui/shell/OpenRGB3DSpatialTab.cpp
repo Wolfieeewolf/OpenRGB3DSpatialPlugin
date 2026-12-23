@@ -28,6 +28,7 @@
 #include "PluginCard.h"
 #include "PluginChipButton.h"
 #include "EffectPlacementSection.h"
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -58,15 +59,12 @@
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "GridSpaceUtils.h"
 #include "ZoneGrid3D.h"
-#include <fstream>
 #include <algorithm>
 #include <exception>
 #include <map>
 #include <QList>
 #include <QSignalBlocker>
 #include <QFont>
-#include <QFrame>
-#include <QApplication>
 #include <QDesktopServices>
 #include <QTabBar>
 #include "PluginTabBar.h"
@@ -87,9 +85,7 @@
 #endif
 #include <QVariant>
 #include <set>
-#include <cstring>
 #include <filesystem>
-#include <cmath>
 #include "AudioInputManager.h"
 #include "Zone3D.h"
 
@@ -1193,7 +1189,7 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
     std::vector<std::string> shown_categories;
     if(selected_category.isEmpty())
     {
-        for(const auto& entry : categorized)
+        for(const std::pair<const std::string, std::vector<EffectRegistration3D>>& entry : categorized)
         {
             shown_categories.push_back(entry.first);
         }
@@ -2247,7 +2243,7 @@ void OpenRGB3DSpatialTab::SyncStackRoomOutputPanel()
 
 void OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi()
 {
-    SpatialLightingSceneProvider::instance()->InvalidateFrameOccluders();
+    SpatialLightingSceneProvider::instance()->SceneChanged();
     SpatialLightingSceneProvider::instance()->SetControllers(&controller_transforms);
     SyncDisplayPlaneManager();
     SyncScenePropManager();

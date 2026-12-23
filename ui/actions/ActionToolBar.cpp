@@ -289,7 +289,7 @@ QVector<Swatch> LoadSwatches(const filesystem::path& path)
     }
     const QJsonArray arr = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("colors")).toArray();
     QVector<Swatch> loaded;
-    for(const QJsonValue& item : arr)
+    for(const QJsonValue item : arr)
     {
         const QJsonObject obj = item.toObject();
         if(!obj.contains(QStringLiteral("r")))

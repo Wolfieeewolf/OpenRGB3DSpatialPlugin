@@ -986,11 +986,6 @@ EffectInfo3D MovieSyncEffect::GetEffectInfo() const
     return info;
 }
 
-RGBColor MovieSyncEffect::CalculateColorGrid(float, float, float, float, const GridContext3D&)
-{
-    return ToRGBColor(0, 0, 0);
-}
-
 nlohmann::json MovieSyncEffect::SaveSettings() const
 {
     nlohmann::json j = SpatialEffect3D::SaveSettings();

@@ -77,8 +77,8 @@ void ReadOnThisThread(std::vector<LampArrayLayout>& out)
     }
     try
     {
-        const auto devices = Enumeration::DeviceInformation::FindAllAsync(Lights::LampArray::GetDeviceSelector()).get();
-        for(const auto& info : devices)
+        const Enumeration::DeviceInformationCollection devices = Enumeration::DeviceInformation::FindAllAsync(Lights::LampArray::GetDeviceSelector()).get();
+        for(const Enumeration::DeviceInformation& info : devices)
         {
             Lights::LampArray lamp_array = Lights::LampArray::FromIdAsync(info.Id()).get();
             if(!lamp_array)
@@ -129,7 +129,7 @@ void ReadOnThisThread(std::vector<LampArrayLayout>& out)
                 entry.green_levels = lamp.GreenLevelCount();
                 entry.blue_levels = lamp.BlueLevelCount();
                 entry.gain_levels = lamp.GainLevelCount();
-                const auto fixed = lamp.FixedColor();
+                const winrt::Windows::Foundation::IReference<winrt::Windows::UI::Color> fixed = lamp.FixedColor();
                 if(fixed)
                 {
                     const winrt::Windows::UI::Color c = fixed.Value();

@@ -3,9 +3,8 @@
 
 /* One room-light engine for the whole plugin: how lit LEDs light the room.
 
-   Shared by the viewport's "Real light" overlay (GPU gather per grid point) and Emitter +
-   relay receivers (the real LEDs behind a TV, under a desk, ...), so what the overlay shows
-   is what the receivers get:
+   Shared by the viewport's "Real light" overlay and Emitter + relay receivers (the real LEDs
+   behind a TV, under a desk, ...), so what the overlay shows is what the receivers get:
      - LEDs are grouped into lights by position (BuildLights); LEDs on a device with its own
        light blocker housing stay one light each.
      - Every light casts a ray map (RayMapCache): how far its light gets in each of 216
@@ -13,7 +12,8 @@
        devices' housings stop it where they stand.
      - Light falls off as 1 / distance squared, is summed in linear light and tone-mapped
        keeping its hue.
-   Pure maths and caching; the room's blockers come in through callbacks (RoomLightScene). */
+   The last two are resources/shaders/room_light.glsl. Here: pure maths and caching; the room's
+   blockers come in through callbacks (RoomLightScene). */
 
 #include "RGBController.h"
 #include "LEDPosition3D.h"
@@ -28,41 +28,15 @@
 namespace RoomLight
 {
 
-/** Default soft-core size as a fraction of the reach, squared (0.3 of the reach). */
-constexpr float kDefaultCore2 = 0.09f;
-
-/** Spill weight at squared distance d2: 1 / distance squared (softened inside the core), with
-    a gentle window that only tapers it to zero near the reach. Matches the shader. */
-inline float Spill(float d2, float r2, float core2)
-{
-    if(d2 >= r2)
-    {
-        return 0.0f;
-    }
-    const float q = d2 / r2;
-    const float w = 1.0f - q * q;
-    return w * w / (1.0f + d2 / std::max(1e-6f, core2));
-}
-
-/** Hue-keeping exposure tone-map of linear light (in place). Matches the shader. */
-inline void ToneMap(float& r, float& g, float& b, float exposure)
-{
-    const float m = std::max(r, std::max(g, b));
-    if(m <= 1e-6f)
-    {
-        r = g = b = 0.0f;
-        return;
-    }
-    const float k = (1.0f - std::exp(-m * exposure)) / m;
-    r *= k;
-    g *= k;
-    b *= k;
-}
+/** Run fn(begin, end) over [0, count) on Qt's shared thread pool, with the calling thread doing
+    one range itself; all on the calling thread when `work` is small. A range that throws is run
+    again on the calling thread, so a worker error never takes the app down. */
+void Parallel(std::size_t count, std::size_t work, const std::function<void(std::size_t, std::size_t)>& fn);
 
 /* Ray map: per light, how far its light gets in each of kRayMapSize directions (0 = it does
    not get out at all). Directions are the cells of a cube around the light: 6 faces of
    kRayMapRes x kRayMapRes. Face f = axis (f / 2: x, y, z) and sign (f % 2: +, -); on a face the
-   two other axes, in x, y, z order, give s and t in -1..1. The Real light shader uses the same
+   two other axes, in x, y, z order, give s and t in -1..1. room_light.glsl uses the same
    layout (keep them in step). */
 constexpr int kRayMapRes = 6;
 constexpr int kRayMapSize = 6 * kRayMapRes * kRayMapRes;
@@ -85,10 +59,6 @@ inline Vector3D RayMapDirection(int index)
     const float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     return {d[0] / l, d[1] / l, d[2] / l};
 }
-
-/** 0..1: how much of a light reaches a point at `dist` along unit direction `dn` (bilinear over
-    the four nearest rays, so shadow edges are soft). CPU twin of the shader's rayVisibility. */
-float RayVisibility(const float* depth, const Vector3D& dn, float dist, float tolerance);
 
 /** One light, fixed by position (so its ray map can be cached). */
 struct Light
@@ -126,7 +96,6 @@ public:
                 const RayTestFn& own_housing,
                 const RayTestFn& scene,
                 std::vector<const float*>& out);
-    std::uint64_t Signature() const { return signature_; }
 
 private:
     struct Entry
@@ -142,66 +111,5 @@ private:
 
 /** The plugin's one ray map cache (GUI thread). */
 RayMapCache& SharedRayMaps();
-
-/** Settings of one Emitter + relay layer, in room grid units. */
-struct RelaySettings
-{
-    float reach = 28.0f;
-    float core2 = kDefaultCore2;
-    float exposure = 1.4f;
-    bool occlusion = false;   /* blockers (ray maps, housings) count */
-    bool ambient_occlusion = false;
-    /* Inputs of the ambient callback: part of the cache key so moving its slider re-shades. */
-    float ambient_strength = 0.0f;
-    float ambient_span = 0.0f;
-    Vector3D ambient_centre{0.0f, 0.0f, 0.0f};
-};
-
-/** Ambient shade factor (0..1) at a receiver. */
-using AmbientFn = std::function<float(const Vector3D& at, int owner)>;
-
-/** Emitter + relay receivers lit by the emitters' real colours, through the shared lights
-    and ray maps. Prepare() works out, per receiver, which lights reach it and how strongly
-    (cached; redone only when lights, ray maps, receivers or settings change). Shade() is then a
-    short weighted sum per receiver each frame. */
-class RelayModel
-{
-public:
-    /** lights / ray_maps: the emitters' lights and their ray maps (same order), ray_sig the
-        ray map cache signature. receiver_housed + receiver_housing: a receiver inside its own
-        housing only gets light through its openings. Returns true when anything was redone. */
-    bool Prepare(const std::vector<Light>& lights,
-                 const std::vector<const float*>& ray_maps,
-                 std::uint64_t ray_sig,
-                 const std::vector<Vector3D>& receivers,
-                 const std::vector<int>& receiver_owner,
-                 const std::vector<char>& receiver_housed,
-                 const RelaySettings& settings,
-                 const RayTestFn& receiver_housing,
-                 const AmbientFn& ambient);
-
-    /** light_linear: 3 floats per light (linear light, summed over its LEDs).
-        out_linear: 3 floats per receiver, tone-mapped linear light (0..1). */
-    void Shade(const std::vector<float>& light_linear, std::vector<float>& out_linear) const;
-
-    int LightCount() const { return light_count_; }
-    std::size_t TapCount() const { return taps_.size(); }
-
-private:
-    struct Tap
-    {
-        int light = 0;
-        float weight = 0.0f;
-    };
-    std::uint64_t tap_sig_ = 0;
-    std::uint64_t amb_sig_ = 0;
-    bool valid_ = false;
-    std::size_t receiver_count_ = 0;
-    int light_count_ = 0;
-    std::vector<std::uint32_t> tap_begin_;
-    std::vector<Tap> taps_;
-    std::vector<float> ambient_;
-    float exposure_ = 1.4f;
-};
 
 } // namespace RoomLight

@@ -58,7 +58,7 @@ static QJsonArray PointsToJson(const std::vector<Action::CurvePoint>& points)
 static std::vector<Action::CurvePoint> PointsFromJson(const QJsonArray& arr)
 {
     std::vector<Action::CurvePoint> points;
-    for(const QJsonValue& item : arr)
+    for(const QJsonValue item : arr)
     {
         const QJsonObject obj = item.toObject();
         if(!obj.contains(QStringLiteral("pos")) || !obj.contains(QStringLiteral("value")))
@@ -108,7 +108,7 @@ std::vector<Entry> Load(const filesystem::path& path)
     }
     const QJsonArray arr = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("curves")).toArray();
     std::vector<Entry> entries;
-    for(const QJsonValue& item : arr)
+    for(const QJsonValue item : arr)
     {
         const QJsonObject obj = item.toObject();
         Entry entry;

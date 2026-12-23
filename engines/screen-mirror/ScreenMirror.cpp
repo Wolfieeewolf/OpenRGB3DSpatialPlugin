@@ -18,7 +18,6 @@
 #include "ui_ScreenMirrorEffectShell.h"
 
 #include <QString>
-#include <algorithm>
 
 void RegisterScreenMirrorEngine()
 {
@@ -123,7 +122,7 @@ void ScreenMirror::OnCalibrationPatternChanged()
         }
     }
     emit CalibrationPatternChanged(any_enabled);
-    
+
     for(std::map<std::string, MonitorSettings>::iterator it = monitor_settings.begin();
         it != monitor_settings.end();
         ++it)

@@ -11,11 +11,9 @@
 #include <QCoreApplication>
 #include <QMessageBox>
 #include <QSpinBox>
-#include <QString>
 #include <QWidget>
 
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <set>
 #include <tuple>

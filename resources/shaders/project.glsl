@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Room grid layer: a flat picture projected into the room (see grid_layer.glsl). */
-/* Mirror of ShaderField::SampleUv - keep in sync. Returns false when the LED path
-   would leave the point unlit (uv outside [0,1] on non-wrapping projections). */
+/* Shader Field: from a place in the effect's box to a place in its flat picture. `mode` is
+   ShaderField::ProjectionMode. Walls read like the front wall does from inside the room: v is up, u goes
+   to the viewer's right. False where the picture does not reach. */
 bool projectUv(int mode, vec3 n, out vec2 uv)
 {
     const float TWO_PI = 6.2831853;
@@ -24,7 +24,7 @@ bool projectUv(int mode, vec3 n, out vec2 uv)
     {
         vec2 r = vec2(n.x, n.z) * 2.0 - 1.0;
         u = atan(r.y, r.x) / TWO_PI + 0.5;
-        /* Match CPU: /sqrt 2 so box corners are v=1 (full occupancy), not an inscribed disc. */
+        /* / sqrt 2: so box corners are v=1 (full occupancy), not an inscribed disc. */
         v = length(r) * 0.70710678;
         wrap_u = true;
     }
@@ -50,15 +50,4 @@ bool projectUv(int mode, vec3 n, out vec2 uv)
     if(wrap_u) u = fract(u);
     uv = vec2(u, v);
     return !(u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0);
-}
-
-vec3 layerColor(vec3 world, vec3 p01)
-{
-    vec2 uv;
-    if(!projectUv(u_layer.projection, p01, uv))
-    {
-        return vec3(0.0);
-    }
-    /* Frame rows are uploaded top-first; the LED path reads row (1 - v). */
-    return textureLod(u_atlas, vec2(uv.x, 1.0 - uv.y), 0.0).rgb * u_layer.brightness;
 }

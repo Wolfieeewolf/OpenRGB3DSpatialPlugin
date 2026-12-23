@@ -7,7 +7,6 @@
 #include "Game/GameLightingFormat.h"
 #include "GpuRoomGridOverlay.h"
 
-#include <QCheckBox>
 #include <QSignalBlocker>
 #include <algorithm>
 #include <chrono>
@@ -415,26 +414,6 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
     return cache.snap;
 }
 
-RGBColor GameWrapperCaptureEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time, const GridContext3D& grid)
-{
-    bool has_content = false;
-    const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
-    if(!has_content)
-        return (RGBColor)0x00000000;
-
-    const Vector3D effect_origin = GetEffectOriginGrid(grid);
-    return GameWrapperCapture::RenderColor(snap,
-                                           gx,
-                                           gy,
-                                           gz,
-                                           effect_origin.x,
-                                           effect_origin.y,
-                                           effect_origin.z,
-                                           grid,
-                                           capture_settings_,
-                                           time);
-}
-
 bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
                                                                 const GridContext3D& grid,
                                                                 float time_sec)
@@ -443,59 +422,22 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
     {
         return false;
     }
-
-    /* Returning false on a dark frame kept the previous overlay layer forever. */
+    /* A dark frame is a layer too: false would leave the last one showing. */
+    out = GpuRoomGridOverlayLayer{};
+    FillOverlayVolumeFrame(out, grid);
     bool has_content = false;
     const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
-
-    /* n=20 matches action overlays; coarser grids hide amBX wedges. */
-    constexpr int n = 20;
-    std::vector<unsigned char> rgba((size_t)n * (size_t)n * (size_t)n * 4u, 0);
-    if(has_content)
-    {
-        const Vector3D origin = GetEffectOriginGrid(grid);
-        const float dx = (grid.max_x > grid.min_x) ? (grid.max_x - grid.min_x) : 1.f;
-        const float dy = (grid.max_y > grid.min_y) ? (grid.max_y - grid.min_y) : 1.f;
-        const float dz = (grid.max_z > grid.min_z) ? (grid.max_z - grid.min_z) : 1.f;
-        for(int iz = 0; iz < n; ++iz)
-        {
-            const float gz = grid.min_z + ((float)iz + 0.5f) / (float)n * dz;
-            for(int iy = 0; iy < n; ++iy)
-            {
-                const float gy = grid.min_y + ((float)iy + 0.5f) / (float)n * dy;
-                for(int ix = 0; ix < n; ++ix)
-                {
-                    const float gx = grid.min_x + ((float)ix + 0.5f) / (float)n * dx;
-                    const RGBColor c = GameWrapperCapture::RenderColor(snap,
-                                                                      gx,
-                                                                      gy,
-                                                                      gz,
-                                                                      origin.x,
-                                                                      origin.y,
-                                                                      origin.z,
-                                                                      grid,
-                                                                      capture_settings_,
-                                                                      time_sec);
-                    const std::size_t pix =
-                        ((std::size_t)(iz * n + iy) * (std::size_t)n + (std::size_t)ix) * 4u;
-                    rgba[pix + 0] = (unsigned char)RGBGetRValue(c);
-                    rgba[pix + 1] = (unsigned char)RGBGetGValue(c);
-                    rgba[pix + 2] = (unsigned char)RGBGetBValue(c);
-                    rgba[pix + 3] = 255;
-                }
-            }
-        }
-    }
-
-    out = GpuRoomGridOverlayLayer{};
-    out.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
-    out.finish_mode = GpuRoomGridOverlayLayer::FinishRgb;
-    out.atlas_n = n;
-    FillOverlayVolumeFrame(out, grid);
-    out.sample_room = true;
-
-    out.atlas_rgba = std::move(rgba);
+    static const GameLightingBridge::LightingSnapshot dark;
+    GameWrapperCapture::FillLayer(out, has_content ? snap : dark, capture_settings_, grid, time_sec);
     return true;
+}
+
+std::vector<float> GameWrapperCaptureEffect3D::DescribeLights(const LightSet& set, const GridContext3D& /*grid*/,
+                                                              float /*time_sec*/)
+{
+    bool has_content = false;
+    const GameLightingBridge::LightingSnapshot& snap = SnapshotForRender(capture_settings_, has_content);
+    return has_content ? GameWrapperCapture::DescribeLights(set, snap, capture_settings_) : std::vector<float>();
 }
 
 bool GameWrapperCaptureEffect3D::IsPointOnActiveSurface(float, float, float, const GridContext3D&) const

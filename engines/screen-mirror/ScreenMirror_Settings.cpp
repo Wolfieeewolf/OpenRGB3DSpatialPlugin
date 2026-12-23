@@ -7,9 +7,7 @@
 #include "EffectSliderPromote.h"
 #include "ScreenMirror_Internal.h"
 
-#include <QDoubleSpinBox>
 #include <QSignalBlocker>
-#include <QSlider>
 #include <algorithm>
 #include <cmath>
 
@@ -44,7 +42,6 @@ nlohmann::json ScreenMirror::SaveSettings() const
         mon["black_bar_link_horizontal"] = mon_settings.black_bar_link_horizontal;
         mon["edge_softness"] = mon_settings.edge_softness;
         mon["propagation_speed_mm_per_ms"] = mon_settings.propagation_speed_mm_per_ms;
-        mon["wave_decay_ms"] = mon_settings.wave_decay_ms;
         mon["wave_time_to_edge_sec"] = mon_settings.wave_time_to_edge_sec;
         mon["falloff_curve_exponent"] = mon_settings.falloff_curve_exponent;
         mon["show_calibration_pattern"] = mon_settings.show_calibration_pattern;
@@ -115,7 +112,6 @@ void ScreenMirror::SyncMonitorSettingsToUI(MonitorSettings& msettings)
     SyncEffectSliderValue(msettings.softness_slider, (int)std::lround(msettings.edge_softness));
     SyncEffectSliderValue(msettings.propagation_speed_slider,
                           (int)std::lround(msettings.propagation_speed_mm_per_ms));
-    SyncEffectSliderValue(msettings.wave_decay_slider, (int)std::lround(msettings.wave_decay_ms));
     SyncEffectDoubleSpinValue(msettings.wave_time_to_edge_spin, (double)msettings.wave_time_to_edge_sec);
     if(msettings.wave_time_to_edge_sec > 0.0f)
     {
@@ -152,7 +148,6 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
     static const float default_brightness_multiplier = 1.0f;
     static const float default_brightness_threshold = 0.0f;
     static const float default_propagation_speed_mm_per_ms = 0.0f;
-    static const float default_wave_decay_ms = 0.0f;
     static const float default_wave_time_to_edge_sec = 0.0f;
     static const float default_falloff_curve_exponent = 1.0f;
 
@@ -305,14 +300,6 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
             {
                 msettings.propagation_speed_mm_per_ms = default_propagation_speed_mm_per_ms;
             }
-            if(mon.contains("wave_decay_ms"))
-            {
-                msettings.wave_decay_ms = mon["wave_decay_ms"].get<float>();
-            }
-            else
-            {
-                msettings.wave_decay_ms = default_wave_decay_ms;
-            }
             if(mon.contains("wave_time_to_edge_sec"))
             {
                 msettings.wave_time_to_edge_sec = mon["wave_time_to_edge_sec"].get<float>();
@@ -359,17 +346,17 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
                     {
                         zone.name.resize(kMaxCaptureZoneNameChars);
                     }
-                    
+
                     zone.u_min = std::clamp(zone.u_min, 0.0f, 1.0f);
                     zone.u_max = std::clamp(zone.u_max, 0.0f, 1.0f);
                     zone.v_min = std::clamp(zone.v_min, 0.0f, 1.0f);
                     zone.v_max = std::clamp(zone.v_max, 0.0f, 1.0f);
                     if(zone.u_min > zone.u_max) { float temp = zone.u_min; zone.u_min = zone.u_max; zone.u_max = temp; }
                     if(zone.v_min > zone.v_max) { float temp = zone.v_min; zone.v_min = zone.v_max; zone.v_max = temp; }
-                    
+
                     msettings.capture_zones.push_back(zone);
                 }
-                
+
                 if(msettings.capture_zones.empty())
                 {
                     msettings.capture_zones.push_back(CaptureZone(0.0f, 1.0f, 0.0f, 1.0f));
@@ -380,7 +367,7 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
                 msettings.capture_zones.clear();
                 msettings.capture_zones.push_back(CaptureZone(0.0f, 1.0f, 0.0f, 1.0f));
             }
-            
+
             msettings.scale = std::clamp(msettings.scale, 0.0f, 1.0f);
             msettings.smoothing_time_ms = std::clamp(msettings.smoothing_time_ms, 0.0f, 500.0f);
             msettings.brightness_multiplier = std::clamp(msettings.brightness_multiplier, 0.0f, 1.0f);
@@ -396,7 +383,6 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
             msettings.black_bar_right_percent = std::clamp(msettings.black_bar_right_percent, 0.0f, 49.0f);
             msettings.edge_softness = std::clamp(msettings.edge_softness, 0.0f, 100.0f);
             msettings.propagation_speed_mm_per_ms = std::clamp(msettings.propagation_speed_mm_per_ms, 0.0f, 100.0f);
-            msettings.wave_decay_ms = std::clamp(msettings.wave_decay_ms, 0.0f, 3000.0f);
             msettings.wave_time_to_edge_sec = std::clamp(msettings.wave_time_to_edge_sec, 0.0f, 10.0f);
             msettings.falloff_curve_exponent = std::clamp(msettings.falloff_curve_exponent, 0.5f, 2.0f);
     }
@@ -409,10 +395,10 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
     }
 
     RefreshMonitorStatus();
-    
+
     OnScreenPreviewChanged();
     OnCalibrationPatternChanged();
-    
+
     OnParameterChanged();
 }
 
@@ -512,10 +498,6 @@ void ScreenMirror::OnParameterChanged()
         {
             settings.propagation_speed_mm_per_ms = std::clamp((float)settings.propagation_speed_slider->value(), 0.0f, 100.0f);
         }
-        if(settings.wave_decay_slider)
-        {
-            settings.wave_decay_ms = (float)settings.wave_decay_slider->value();
-        }
         if(settings.wave_time_to_edge_spin)
         {
             settings.wave_time_to_edge_sec = (float)settings.wave_time_to_edge_spin->value();
@@ -548,7 +530,7 @@ void ScreenMirror::OnParameterChanged()
             settings.enabled = true;
         }
 
-        if((old_calibration_pattern != settings.show_calibration_pattern || old_screen_preview != settings.show_screen_preview) 
+        if((old_calibration_pattern != settings.show_calibration_pattern || old_screen_preview != settings.show_screen_preview)
            && settings.capture_area_preview)
         {
             settings.capture_area_preview->update();

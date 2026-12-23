@@ -8,7 +8,6 @@
 #include "RGBController/RGBControllerInterface.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>

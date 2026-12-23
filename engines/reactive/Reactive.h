@@ -23,7 +23,6 @@ public:
     bool SourceEnabled(ReactiveSourceKind kind) const;
     void SetupCustomUI(QWidget* parent) override;
     void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
-    RGBColor CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid) override;
     /** Overlay: active waves packed for the GPU; same per-wave numbers as the LEDs. */
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
@@ -33,6 +32,8 @@ public:
 
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
+
+protected:
 
 private:
     enum TriggerMode

@@ -12,21 +12,19 @@
 namespace CgCueMap
 {
 
-struct Sample
+/** A cue's look at one moment; the shader (layers/game_wrapper.frag) knows where it shows. */
+struct Look
 {
-    float r = 0.f;
-    float g = 0.f;
-    float b = 0.f;
-    bool from_map = false;
+    float rgb[3] = {};
+    float strength = 1.f;
+    int zone = 0; /* 0 everywhere, 1 edges, 2 bar, 3 centre */
+    bool sweeping = false;
+    float sweep = 0.f; /* how far across the room, 0..1 */
+    float sparkle_clock = -1.f; /* -1: no sparkle */
 };
 
-bool Evaluate(const GameLightingBridge::LightingSnapshot& snap,
-              float age_sec,
-              float time_sec,
-              float x01,
-              float y01,
-              float z01,
-              Sample& out);
+/** False when there is no cue. age_sec: since it came; time_sec: the effect's clock. */
+bool Evaluate(const GameLightingBridge::LightingSnapshot& snap, float age_sec, float time_sec, Look& out);
 
 } // namespace CgCueMap
 

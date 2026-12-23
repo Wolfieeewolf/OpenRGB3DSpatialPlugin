@@ -78,8 +78,8 @@
     "SDKL_Alarm": {
       "kind": "state",
       "palette": [[255, 140, 0], [180, 40, 0]],
-      "animation": "strobe",
-      "duration_ms": 700,
+      "animation": "pulse",
+      "duration_ms": 1400,
       "loop": true,
       "brightness": 1.0,
       "zones": "all"

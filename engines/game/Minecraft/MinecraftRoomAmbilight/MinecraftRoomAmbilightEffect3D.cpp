@@ -3,6 +3,8 @@
 #include "MinecraftRoomAmbilightEffect3D.h"
 #include "../MinecraftGame.h"
 
+#include <algorithm>
+
 REGISTER_EFFECT_3D(MinecraftRoomAmbilightEffect3D);
 
 MinecraftRoomAmbilightEffect3D::MinecraftRoomAmbilightEffect3D(QWidget* parent)
@@ -26,39 +28,21 @@ EffectInfo3D MinecraftRoomAmbilightEffect3D::GetEffectInfo() const
     return info;
 }
 
-RGBColor MinecraftRoomAmbilightEffect3D::CalculateColorGrid(float gx, float gy, float gz, float time,
-                                                         const GridContext3D& grid)
+std::vector<RGBColor> MinecraftRoomAmbilightEffect3D::TakeLights(const LightSet& set, bool canvas)
 {
-    (void)time;
-    if(EffectGridSampleOutsideVolume(gx, gy, gz, grid))
+    std::vector<RGBColor> colors = MinecraftSubEffect3D::TakeLights(set, canvas);
+    std::vector<RGBColor>& shown = shown_[canvas ? 1 : 0];
+    if(GetSmoothing() == 0 || shown.size() != colors.size())
     {
-        return 0x00000000;
+        shown = colors;
+        return colors;
     }
-    const Vector3D effect_origin = GetEffectOriginGrid(grid);
-    const GameTelemetryBridge::TelemetrySnapshot& t =
-        MinecraftGame::PrepareRenderFrame(grid, mc_settings_, channels_, effect_origin.x, effect_origin.y,
-                                          effect_origin.z);
-    const RGBColor raw = MinecraftGame::RenderColor(t, gx, gy, gz, effect_origin.x, effect_origin.y,
-                                                    effect_origin.z, grid, mc_settings_, channels_);
-
-    const unsigned int smoothing = GetSmoothing();
-    if(smoothing == 0)
+    /* The slider's 0–100 keeps up to 88% of the frame before (soft, not sluggish). */
+    const float keep = std::clamp((float)GetSmoothing() / 100.0f, 0.0f, 1.0f) * 0.88f;
+    for(std::size_t i = 0; i < colors.size(); ++i)
     {
-        return raw;
+        colors[i] = MinecraftGame::LerpColor(colors[i], shown[i], keep);
     }
-
-    const int idx = MinecraftGame::GetRenderSampleIndex();
-    const int count = MinecraftGame::GetRenderSampleCount();
-    if(idx < 0 || count <= 0 || idx >= count)
-    {
-        return raw;
-    }
-
-    if((int)led_smooth_.size() != count)
-    {
-        led_smooth_.assign((size_t)count, raw);
-    }
-
-    led_smooth_[(size_t)idx] = MinecraftGame::BlendLedTemporal(led_smooth_[(size_t)idx], raw, smoothing);
-    return led_smooth_[(size_t)idx];
+    shown = colors;
+    return colors;
 }

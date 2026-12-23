@@ -5,7 +5,6 @@
 #include "ui_StratumBandPanel.h"
 
 #include <QComboBox>
-#include <QGroupBox>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QSlider>

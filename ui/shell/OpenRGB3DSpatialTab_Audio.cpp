@@ -7,12 +7,8 @@
 #include "AudioInputManager.h"
 #include "PluginUiUtils.h"
 #include "PluginLog.h"
-#include <QToolTip>
 #include <QPainter>
-#include <QFrame>
-#include <QFont>
 #include <QSignalBlocker>
-#include <QScrollArea>
 #include <cmath>
 
 void OpenRGB3DSpatialTab::rebuildAudioEqSliders(bool persist_settings)

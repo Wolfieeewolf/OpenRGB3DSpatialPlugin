@@ -5,7 +5,6 @@
 #include "ActionMedia.h"
 #include "ActionScript.h"
 #include "ActionApplierDetail.h"
-#include "ActionColorMath.h"
 #include "PluginLog.h"
 #include "ZoneManager3D.h"
 #include "GpuRoomGridOverlay.h"
@@ -17,8 +16,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <memory>
 #include <optional>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -237,204 +237,6 @@ bool LayerZoneIncludesTransform(int layer_zone_index,
     return true;
 }
 
-/* Effect field overlay for the Action Editor. Every room-space clip that plays this frame
-   is sampled on one n^3 lattice over the room grid (on the GPU, with the same UV mapping
-   the LEDs use), and the samples are blended in lane / track order with each clip's own
-   blend in linear light, exactly like the LEDs. The result is one overlay layer, so any
-   number of stacked effects show, with their real blends. */
-constexpr int kOverlayLatticeN = 20;
-
-struct OverlayLattice
-{
-    bool started = false;
-    bool any = false;
-    float min_x = 0, max_x = 0, min_y = 0, max_y = 0, min_z = 0, max_z = 0;
-    std::vector<Vector3D> points; // index = x + n * (y + n * z)
-    std::vector<float> mix;       // linear light, 3 per point
-};
-
-void StartOverlayLattice(OverlayLattice* lat, const ApplySpatialContext& ctx)
-{
-    if(lat->started)
-    {
-        return;
-    }
-    lat->started = true;
-    lat->min_x = ctx.grid_min_x; lat->max_x = ctx.grid_max_x;
-    lat->min_y = ctx.grid_min_y; lat->max_y = ctx.grid_max_y;
-    lat->min_z = ctx.grid_min_z; lat->max_z = ctx.grid_max_z;
-    const int n = kOverlayLatticeN;
-    lat->points.resize((size_t)n * n * n);
-    lat->mix.assign((size_t)n * n * n * 3u, 0.0f);
-    auto at = [n](float lo, float hi, int k) { return lo + (hi - lo) * (float)k / (float)(n - 1); };
-    for(int z = 0; z < n; ++z)
-    {
-        for(int y = 0; y < n; ++y)
-        {
-            for(int x = 0; x < n; ++x)
-            {
-                lat->points[(size_t)x + (size_t)n * ((size_t)y + (size_t)n * (size_t)z)] =
-                    Vector3D{at(lat->min_x, lat->max_x, x), at(lat->min_y, lat->max_y, y), at(lat->min_z, lat->max_z, z)};
-            }
-        }
-    }
-}
-
-void BlendIntoLattice(OverlayLattice* lat, const Clip& clip, size_t i, float r, float g, float b)
-{
-    namespace cm = colormath;
-    const int mode = (int)clip.blend;
-    float* m = &lat->mix[i * 3u];
-    m[0] = cm::Blend(mode, m[0], cm::SrgbToLinear(r));
-    m[1] = cm::Blend(mode, m[1], cm::SrgbToLinear(g));
-    m[2] = cm::Blend(mode, m[2], cm::SrgbToLinear(b));
-    lat->any = true;
-}
-
-/** Sample one clip (just painted, so its GPU program is still prepared) into the lattice. */
-void AccumulateClipOverlay(const Clip& clip, int local_ms, const ApplySpatialContext& ctx, OverlayLattice* lat)
-{
-    if(!ctx.has_room_grid || clip.axis_space == AxisSpace::Device || ClipUsesSequenceAxis(clip)
-       || !ClipUsesRoomBoxBounds(clip) || IsMediaClip(clip))
-    {
-        return;
-    }
-    const std::string id = script::FileId(clip);
-    ActionField* const field = FieldForEffect(id);
-
-    if(field && ClipFieldUsesRoomGrid(clip, &ctx))
-    {
-        StartOverlayLattice(lat, ctx);
-        const int n = (int)lat->points.size();
-        const Vector3D origin = ResolveClipOriginGrid(clip, ctx);
-        std::vector<float> xyz((size_t)n * 3u);
-        std::vector<char> outside((size_t)n, 0);
-        for(int k = 0; k < n; ++k)
-        {
-            float u = 0.5f, v = 0.5f, w = 0.5f;
-            if(!RoomGridFieldUv(clip, ctx, origin, lat->points[(size_t)k], &u, &v, &w))
-            {
-                outside[(size_t)k] = 1;
-            }
-            ApplyClipUvTransform(clip, &u, &v);
-            xyz[(size_t)k * 3u + 0u] = u;
-            xyz[(size_t)k * 3u + 1u] = v;
-            xyz[(size_t)k * 3u + 2u] = w;
-        }
-        std::vector<float> rgb((size_t)n * 3u, 0.0f);
-        if(!field->EvaluateAtPoints(xyz.data(), n, rgb.data()))
-        {
-            return;
-        }
-        float intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-        ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms), ClipPeriodProgress(clip, local_ms), &intensity);
-        for(int k = 0; k < n; ++k)
-        {
-            const float r = rgb[(size_t)k * 3u + 0u];
-            const float g = rgb[(size_t)k * 3u + 1u];
-            const float b = rgb[(size_t)k * 3u + 2u];
-            /* Same rule as the LEDs: outside the clip box or too dark leaves what is below. */
-            if(outside[(size_t)k] || std::max(r, std::max(g, b)) < 0.02f)
-            {
-                continue;
-            }
-            BlendIntoLattice(lat, clip, (size_t)k,
-                             std::clamp(r * intensity, 0.0f, 1.0f),
-                             std::clamp(g * intensity, 0.0f, 1.0f),
-                             std::clamp(b * intensity, 0.0f, 1.0f));
-        }
-        return;
-    }
-
-    /* Effect scripts (.fx) on the room box: the same GPU batch the LEDs use, fed the
-       lattice points as if they were lights. */
-    if(!field && script::GpuCapable(id) && ctx.has_world_bounds)
-    {
-        StartOverlayLattice(lat, ctx);
-        const int n = (int)lat->points.size();
-        const bool world_script = script::UsesWorld(id);
-        const bool spin = EffectAxisAngle(ClipFileId(clip));
-        std::vector<script::GpuLedInput> inputs((size_t)n);
-        for(int k = 0; k < n; ++k)
-        {
-            const Vector3D& p = lat->points[(size_t)k];
-            if(world_script)
-            {
-                BuildScriptInputAtWorld(clip, p.x, p.y, p.z, ctx.min_x, ctx.max_x, ctx.min_y, ctx.max_y,
-                                        ctx.min_z, ctx.max_z, k, &inputs[(size_t)k]);
-            }
-            else
-            {
-                const float axis = spin
-                    ? SampleSpinAngle(clip, p.x, p.y, p.z, ctx.min_x, ctx.max_x, ctx.min_y, ctx.max_y, ctx.min_z, ctx.max_z)
-                    : SampleAxisPos(clip, p.x, p.y, p.z, ctx.min_x, ctx.max_x, ctx.min_y, ctx.max_y, ctx.min_z, ctx.max_z);
-                BuildScriptInputAtAxis(clip, axis, k, &inputs[(size_t)k]);
-            }
-        }
-        std::vector<RGBColor> colors;
-        std::vector<unsigned char> lit;
-        if(!script::RunBatchGpu(id, clip, local_ms, inputs, &colors, &lit)
-           || colors.size() < (size_t)n || lit.size() < (size_t)n)
-        {
-            return;
-        }
-        for(int k = 0; k < n; ++k)
-        {
-            if(!lit[(size_t)k])
-            {
-                continue;
-            }
-            const RGBColor c = colors[(size_t)k];
-            BlendIntoLattice(lat, clip, (size_t)k,
-                             (float)RGBGetRValue(c) / 255.0f,
-                             (float)RGBGetGValue(c) / 255.0f,
-                             (float)RGBGetBValue(c) / 255.0f);
-        }
-    }
-}
-
-/** The finished lattice as one overlay layer (n x n^2 RGBA8 atlas sampled over the room). */
-void AppendLatticeOverlayLayer(const OverlayLattice& lat, std::vector<GpuRoomGridOverlayLayer>* out)
-{
-    if(!lat.any || !out)
-    {
-        return;
-    }
-    const int n = kOverlayLatticeN;
-    GpuRoomGridOverlayLayer layer;
-    layer.kind = GpuRoomGridOverlayLayer::KindVolumeAtlas;
-    layer.atlas_n = n;
-    layer.atlas_rgba.resize((size_t)n * n * n * 4u);
-    for(size_t i = 0; i < (size_t)n * n * n; ++i)
-    {
-        /* Atlas texel (x, z * n + y) holds point (x, y, z); points are x-fastest the same way. */
-        unsigned char* t = &layer.atlas_rgba[i * 4u];
-        t[0] = (unsigned char)colormath::LinearToSrgb8(lat.mix[i * 3u + 0u]);
-        t[1] = (unsigned char)colormath::LinearToSrgb8(lat.mix[i * 3u + 1u]);
-        t[2] = (unsigned char)colormath::LinearToSrgb8(lat.mix[i * 3u + 2u]);
-        t[3] = 255;
-    }
-    layer.finish_mode = GpuRoomGridOverlayLayer::FinishRgb;
-    layer.blend_mode = (int)BlendMode::REPLACE; /* already the finished mix of every clip */
-    layer.sample_room = true;
-    layer.volume_tools = false;
-    layer.volume_shape = 0;
-    layer.room_min[0] = lat.min_x;
-    layer.room_min[1] = lat.min_y;
-    layer.room_min[2] = lat.min_z;
-    layer.room_max[0] = lat.max_x;
-    layer.room_max[1] = lat.max_y;
-    layer.room_max[2] = lat.max_z;
-    layer.origin[0] = 0.5f * (lat.min_x + lat.max_x);
-    layer.origin[1] = 0.5f * (lat.min_y + lat.max_y);
-    layer.origin[2] = 0.5f * (lat.min_z + lat.max_z);
-    layer.half_ext[0] = 0.5f * (lat.max_x - lat.min_x);
-    layer.half_ext[1] = 0.5f * (lat.max_y - lat.min_y);
-    layer.half_ext[2] = 0.5f * (lat.max_z - lat.min_z);
-    layer.brightness = 1.0f;
-    out->push_back(std::move(layer));
-}
-
 } // namespace
 
 ApplyStats ApplyPackFrame(const Pack& pack,
@@ -454,7 +256,6 @@ ApplyStats ApplyPackFrame(const Pack& pack,
     }
     EffectGpu::FrameScope gpu_frame;
     std::unordered_set<RGBControllerInterface*> touched;
-    OverlayLattice overlay_lattice;
     const bool use_transforms = transforms && !transforms->empty();
     const RGBColor off = ToRGBColor(0, 0, 0);
     const int layer_zone = spatial ? spatial->layer_zone_index : -1;
@@ -516,15 +317,23 @@ ApplyStats ApplyPackFrame(const Pack& pack,
             }
         }
     }
+    /* Every clip that plays now, asked of the GPU together and painted after that, in this order: each
+       one blends over the ones before it. */
+    struct Playing
+    {
+        applier_detail::ClipBatch batch;
+        const Track* track;
+    };
+    std::vector<Playing> batches;
+    std::deque<Clip> moving;
+    static std::vector<std::unique_ptr<EffectGpu::Output>> outputs;
     for(const Track* track_ptr : track_order)
     {
         const Track& track = *track_ptr;
         if(use_transforms)
         {
-            /* Layer lanes paint in order, so each lane blends over the ones before it
-               with its clips' blend modes. Muted lanes (or lanes outside a solo) skip. */
+            /* Muted lanes (or lanes outside a solo) skip. */
             const int lanes = TrackLayerCount(track);
-            bool track_painted = false;
             for(int lane = 0; lane < lanes; ++lane)
             {
                 if(!TrackLayerAudible(track, lane))
@@ -537,18 +346,17 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                     continue;
                 }
                 /* Motion keys: play a copy with this moment's centre, size and axis. */
-                Clip moving;
                 if(!top->motion.empty())
                 {
-                    moving = *top;
-                    ApplyClipMotion(&moving, local_ms);
-                    top = &moving;
+                    moving.push_back(*top);
+                    ApplyClipMotion(&moving.back(), local_ms);
+                    top = &moving.back();
                 }
                 applier_detail::SampleBounds shared_bounds;
                 applier_detail::SeqAxesMap seq_map;
-                const bool want_room_box = top && ClipUsesRoomBoxBounds(*top);
-                const bool want_track_union = top && ClipUsesTrackWorldUnion(*top);
-                const bool want_sequence = top && ClipUsesSequenceAxis(*top);
+                const bool want_room_box = ClipUsesRoomBoxBounds(*top);
+                const bool want_track_union = ClipUsesTrackWorldUnion(*top);
+                const bool want_sequence = ClipUsesSequenceAxis(*top);
                 if(want_track_union)
                 {
                     std::vector<std::pair<ControllerTransform*, LEDPosition3D*>> ordered;
@@ -561,40 +369,37 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                         }
                     }
                 }
-                if(top)
+                const std::string effect_id = script::FileId(*top);
+                /* A clip on its own lights (a scene zone, a device in room frame) is centred
+                   on those lights: origin, offsets and size resolve against their box, so a
+                   pulse on a "PC case" zone grows from the middle of the case. Reference
+                   points still win when one is picked. */
+                ApplySpatialContext row_ctx;
+                const ApplySpatialContext* origin_ctx = spatial;
+                if(want_track_union && shared_bounds.valid)
                 {
-                    const std::string effect_id = script::FileId(*top);
-                    /* A clip on its own lights (a scene zone, a device in room frame) is centred
-                       on those lights: origin, offsets and size resolve against their box, so a
-                       pulse on a "PC case" zone grows from the middle of the case. Reference
-                       points still win when one is picked. */
-                    ApplySpatialContext row_ctx;
-                    const ApplySpatialContext* origin_ctx = spatial;
-                    if(want_track_union && shared_bounds.valid)
+                    if(spatial)
                     {
-                        if(spatial)
-                        {
-                            row_ctx = *spatial;
-                        }
-                        row_ctx.has_world_bounds = true;
-                        row_ctx.has_room_grid = false;
-                        row_ctx.min_x = shared_bounds.min_x;
-                        row_ctx.max_x = shared_bounds.max_x;
-                        row_ctx.min_y = shared_bounds.min_y;
-                        row_ctx.max_y = shared_bounds.max_y;
-                        row_ctx.min_z = shared_bounds.min_z;
-                        row_ctx.max_z = shared_bounds.max_z;
-                        origin_ctx = &row_ctx;
+                        row_ctx = *spatial;
                     }
-                    BindClipOrigin(*top, origin_ctx);
-                    if(ActionField* const field = FieldForEffect(effect_id))
-                    {
-                        field->PrepareForClip(*top, local_ms);
-                    }
-                    if(IsMediaClip(*top))
-                    {
-                        PrepareMediaForClip(*top, local_ms, field_sequence);
-                    }
+                    row_ctx.has_world_bounds = true;
+                    row_ctx.has_room_grid = false;
+                    row_ctx.min_x = shared_bounds.min_x;
+                    row_ctx.max_x = shared_bounds.max_x;
+                    row_ctx.min_y = shared_bounds.min_y;
+                    row_ctx.max_y = shared_bounds.max_y;
+                    row_ctx.min_z = shared_bounds.min_z;
+                    row_ctx.max_z = shared_bounds.max_z;
+                    origin_ctx = &row_ctx;
+                }
+                BindClipOrigin(*top, origin_ctx);
+                if(ActionField* const field = FieldForEffect(effect_id))
+                {
+                    field->PrepareForClip(*top, local_ms);
+                }
+                if(IsMediaClip(*top))
+                {
+                    PrepareMediaForClip(*top, local_ms, field_sequence);
                 }
                 if(want_room_box)
                 {
@@ -642,49 +447,28 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                     applier_detail::BuildSequenceAxesMap(ordered, &seq_map);
                 }
 
-                int painted = 0;
-                applier_detail::FieldBatch field_batch;
+                applier_detail::ClipBatch batch(*top, local_ms);
                 for(int ti = 0; ti < (int)transforms->size(); ++ti)
                 {
                     ControllerTransform* transform = (*transforms)[(size_t)ti].get();
-                    if(!LayerZoneIncludesTransform(layer_zone, ti, zone_manager))
+                    if(LayerZoneIncludesTransform(layer_zone, ti, zone_manager)
+                       && TrackAppliesToTransform(pack, track, transform, ti, zone_manager))
                     {
-                        continue;
+                        const applier_detail::SeqAxesMap::const_iterator axes = seq_map.find(transform);
+                        batch.AddDevice(transform, track.target, shared_bounds.valid ? &shared_bounds : nullptr,
+                                        axes != seq_map.end() ? &axes->second : nullptr);
                     }
-                    if(!TrackAppliesToTransform(pack, track, transform, ti, zone_manager))
-                    {
-                        continue;
-                    }
-                    const std::vector<float>* seq_axes = nullptr;
-                    applier_detail::SeqAxesMap::iterator it = seq_map.find(transform);
-                    if(it != seq_map.end())
-                    {
-                        seq_axes = &it->second;
-                    }
-                    painted += applier_detail::PaintTransformTargetSpatial(transform, track, top, local_ms, &touched,
-                                                           shared_bounds.valid ? &shared_bounds : nullptr,
-                                                           seq_axes, field_batch);
                 }
-                /* Every device this clip lights, in one GPU evaluation. */
-                if(top)
+                if(overlay_out && spatial)
                 {
-                    painted += applier_detail::PaintFieldBatch(field_batch, *top, local_ms, &touched);
+                    batch.AddRoom(*spatial);
                 }
-                if(painted > 0)
+                if(outputs.size() <= batches.size())
                 {
-                    track_painted = true;
-                    stats.viewport_leds_painted += painted;
+                    outputs.push_back(std::make_unique<EffectGpu::Output>());
                 }
-                /* Effect field overlay: sample this lane's clip while its GPU program is still
-                   prepared (the next lane re-prepares it), blended like the LEDs. */
-                if(overlay_out && top && spatial)
-                {
-                    AccumulateClipOverlay(*top, local_ms, *spatial, &overlay_lattice);
-                }
-            }
-            if(track_painted)
-            {
-                ++stats.tracks_applied;
+                batch.Ask(*outputs[batches.size()]);
+                batches.push_back({std::move(batch), track_ptr});
             }
             continue;
         }
@@ -759,6 +543,19 @@ ApplyStats ApplyPackFrame(const Pack& pack,
         }
     }
 
+    std::vector<float> room_mix;
+    const Track* last_painted = nullptr;
+    for(Playing& playing : batches)
+    {
+        const int painted = playing.batch.Paint(&touched, overlay_out ? &room_mix : nullptr);
+        stats.viewport_leds_painted += painted;
+        if(painted > 0 && last_painted != playing.track)
+        {
+            last_painted = playing.track;
+            ++stats.tracks_applied;
+        }
+    }
+
     if(use_transforms)
     {
         for(int ti = 0; ti < (int)transforms->size(); ++ti)
@@ -797,9 +594,9 @@ ApplyStats ApplyPackFrame(const Pack& pack,
         }
     }
 
-    if(overlay_out)
+    if(overlay_out && spatial)
     {
-        AppendLatticeOverlayLayer(overlay_lattice, overlay_out);
+        applier_detail::AppendRoomOverlay(room_mix, *spatial, overlay_out);
     }
 
     stats.controllers_touched = (int)touched.size();

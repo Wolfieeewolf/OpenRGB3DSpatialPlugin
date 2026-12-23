@@ -2,13 +2,11 @@
 
 #include "Reactive.h"
 #include "ReactiveInputManager.h"
-#include "SpatialKernelColormap.h"
 #include "EffectSliderRow.h"
 #include "EffectListManager3D.h"
 #include "PlayerEngines.h"
 #include "GpuRoomGridOverlay.h"
 
-#include <QString>
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -40,130 +38,6 @@ float TravelRadius(float travel01, float spacing, float spread, float zone_diag)
     }
     const float u = (t - 0.55f) / 0.45f;
     return device + (room - device) * u;
-}
-
-float RegularPrismDistance(float dx, float dz, int sides)
-{
-    const float r = std::hypot(dx, dz);
-    if(r < 1.0e-8f || sides < 3)
-    {
-        return r;
-    }
-    const float step = 6.28318530718f / static_cast<float>(sides);
-    float ang = std::atan2(dz, dx);
-    float p = std::fmod(ang + 3.14159265359f, step);
-    if(p < 0.0f)
-    {
-        p += step;
-    }
-    p -= step * 0.5f;
-    return r * std::cos(p);
-}
-
-float PolygonalShellDistance(float dx, float dy, float dz, int sides)
-{
-    const float radial = RegularPrismDistance(dx, dz, sides);
-    return std::sqrt(radial * radial + dy * dy);
-}
-
-float ShellDistance(float dx, float dy, float dz, int shape)
-{
-    switch(shape)
-    {
-    case 1:
-        return std::max(std::fabs(dx), std::max(std::fabs(dy), std::fabs(dz)));
-    case 2:
-        return (std::fabs(dx) + std::fabs(dy) + std::fabs(dz)) * 0.57735027f;
-    case 3:
-        return std::hypot(dx, dz);
-    case 4:
-        return PolygonalShellDistance(dx, dy, dz, 3);
-    case 5:
-        return PolygonalShellDistance(dx, dy, dz, 4);
-    case 6:
-        return PolygonalShellDistance(dx, dy, dz, 5);
-    case 7:
-        return PolygonalShellDistance(dx, dy, dz, 6);
-    case 0:
-    default:
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
-    }
-}
-
-float PlanarFootprint(float u, float v, int shape)
-{
-    switch(shape)
-    {
-    case 1:
-    case 5:
-        return std::max(std::fabs(u), std::fabs(v));
-    case 2:
-        return (std::fabs(u) + std::fabs(v)) * 0.70710678f;
-    case 4:
-        return RegularPrismDistance(u, v, 3);
-    case 6:
-        return RegularPrismDistance(u, v, 5);
-    case 7:
-        return RegularPrismDistance(u, v, 6);
-    case 0:
-    case 3:
-    default:
-        return std::hypot(u, v);
-    }
-}
-
-float AxisDelta(float dx, float dy, float dz, int axis)
-{
-    switch(axis)
-    {
-    case 0:
-        return dx;
-    case 1:
-        return dy;
-    default:
-        return dz;
-    }
-}
-
-void PlaneAxes(int orient, float dx, float dy, float dz, float* u, float* v, float* normal)
-{
-    switch(orient)
-    {
-    case 0:
-        *u = dx;
-        *v = dy;
-        *normal = dz;
-        break;
-    case 1:
-        *u = dx;
-        *v = dz;
-        *normal = dy;
-        break;
-    default:
-        *u = dy;
-        *v = dz;
-        *normal = dx;
-        break;
-    }
-}
-
-void CrossAxes(int orient, int* a0, int* a1)
-{
-    switch(orient)
-    {
-    case 0:
-        *a0 = 0;
-        *a1 = 2;
-        break;
-    case 1:
-        *a0 = 0;
-        *a1 = 1;
-        break;
-    default:
-        *a0 = 1;
-        *a1 = 2;
-        break;
-    }
 }
 
 float WaveLifetimeSec(float speed01)
@@ -253,119 +127,7 @@ float RingSigma(float width01, float spacing, float spread, float zone_diag)
     return thin + (std::max(thick, thin) - thin) * (t * t);
 }
 
-float LookEnergy(float along, float radius, float sigma, int look, float core, float age, float expand)
-{
-    switch(look)
-    {
-    case 1:
-    {
-        const float edge_t = (along - radius) / sigma;
-        const float front = std::exp(-2.0f * edge_t * edge_t);
-        if(along > radius)
-        {
-            return std::max(front, core);
-        }
-        const float inner = 0.42f + 0.58f * std::clamp(along / std::max(radius, 1.0e-4f), 0.0f, 1.0f);
-        const float behind = radius - along;
-        const float passed = behind / std::max(expand, 1.0e-6f);
-        const float clear = std::exp(-passed / 0.22f);
-        return std::max(front, std::max(inner * clear, core));
-    }
-    case 2:
-    {
-        const float blast_sigma = std::max(sigma * 1.65f, sigma + 1.0e-5f);
-        const float edge_t = (along - radius) / blast_sigma;
-        const float shock = std::exp(-2.2f * edge_t * edge_t);
-        const float u = std::clamp(along / std::max(radius, 1.0e-4f), 0.0f, 1.0f);
-        const float fire = (1.0f - u) * std::exp(-age / 0.08f);
-        if(along <= radius)
-        {
-            return std::max(shock, std::max(fire * fire * 1.25f, core));
-        }
-        return shock * 0.55f;
-    }
-    case 3:
-    {
-        const float flash = std::exp(-age / 0.06f);
-        const float local = std::exp(-0.5f * (along / std::max(sigma * 1.8f, 1.0e-5f)) *
-                                     (along / std::max(sigma * 1.8f, 1.0e-5f)));
-        return std::max(flash * local, core);
-    }
-    case 4:
-    {
-        const float sep = sigma * 2.8f;
-        const auto ring_at = [&](float r) {
-            const float edge_t = (along - r) / sigma;
-            return std::exp(-2.0f * edge_t * edge_t);
-        };
-        // No core fold-in: a new pulse must not punch the whole along=0 locus.
-        return std::max(ring_at(radius), ring_at(std::max(0.0f, radius - sep)));
-    }
-    case 0:
-    default:
-    {
-        const float edge_t = (along - radius) / sigma;
-        const float edge = std::exp(-2.0f * edge_t * edge_t);
-        // Ring is edge-only so concurrent pulses stay distinct traveling shells.
-        return edge;
-    }
-    }
-}
-
-float AxisWallEnergy(float dx,
-                     float dy,
-                     float dz,
-                     int axis,
-                     float radius,
-                     float sigma,
-                     int look,
-                     float core,
-                     float age,
-                     float expand)
-{
-    return LookEnergy(std::fabs(AxisDelta(dx, dy, dz, axis)),
-                      radius,
-                      sigma,
-                      look,
-                      core,
-                      age,
-                      expand);
-}
-
-float SpreadAlongDistance(float dx, float dy, float dz, int spread_mode, int spread_orient, int shape)
-{
-    const int orient = std::clamp(spread_orient, 0, 2);
-    switch(spread_mode)
-    {
-    case 1:
-    {
-        float pu = 0.0f;
-        float pv = 0.0f;
-        float pn = 0.0f;
-        PlaneAxes(orient, dx, dy, dz, &pu, &pv, &pn);
-        return PlanarFootprint(pu, pv, shape);
-    }
-    case 2:
-        return std::fabs(AxisDelta(dx, dy, dz, orient));
-    case 3:
-    {
-        int a0 = 0;
-        int a1 = 2;
-        CrossAxes(orient, &a0, &a1);
-        return std::max(std::fabs(AxisDelta(dx, dy, dz, a0)),
-                        std::fabs(AxisDelta(dx, dy, dz, a1)));
-    }
-    case 4:
-        return std::max(std::fabs(dx), std::max(std::fabs(dy), std::fabs(dz)));
-    case 0:
-    default:
-        return ShellDistance(dx, dy, dz, shape);
-    }
-}
-
-/** Everything about one wave at one instant that does not depend on the sample point.
- *  Shared by the LED path (WaveSampleEnergy) and the GPU overlay layer, so both use the
- *  exact same kinematics / envelope / fade / glow numbers. */
+/** Everything about one wave at one instant that is the same everywhere in the room. */
 struct WaveFrame
 {
     bool  valid = false;      /* metrics usable */
@@ -476,122 +238,6 @@ WaveFrame ComputeWaveFrame(float spread_in,
         f.glow_amp = glow_amt * std::exp(-f.age / glow_tau);
     }
     return f;
-}
-
-float WaveSampleEnergy(const Vector3D& origin,
-                       float spread_in,
-                       float spacing_in,
-                       float birth_time,
-                       float strength,
-                       float x,
-                       float y,
-                       float z,
-                       float time,
-                       float speed01,
-                       int spread_mode,
-                       int spread_orient,
-                       int look_mode,
-                       int shape,
-                       int travel_pct,
-                       int ring_width_pct,
-                       int accel_pct,
-                       int distance_fade_pct,
-                       int press_glow_pct,
-                       int press_glow_deci_sec,
-                       float zone_diag)
-{
-    const WaveFrame f = ComputeWaveFrame(spread_in, spacing_in, birth_time, strength, time, speed01,
-                                         look_mode, travel_pct, ring_width_pct, accel_pct,
-                                         distance_fade_pct, press_glow_pct, press_glow_deci_sec,
-                                         zone_diag);
-    if(!f.valid || (!f.active && press_glow_pct <= 0))
-    {
-        return 0.0f;
-    }
-
-    const float dx = x - origin.x;
-    const float dy = y - origin.y;
-    const float dz = z - origin.z;
-    const float dist3 = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const float age = f.age;
-    const float sigma = f.sigma;
-    const float radius = f.radius;
-    const float expand_inst = f.expand_inst;
-
-    float energy = 0.0f;
-    if(f.active)
-    {
-        const float core = f.core_amp * std::exp(-0.5f * (dist3 / f.core_sigma) * (dist3 / f.core_sigma));
-        const int orient = std::clamp(spread_orient, 0, 2);
-        switch(spread_mode)
-        {
-        case 1:
-        {
-            float pu = 0.0f;
-            float pv = 0.0f;
-            float pn = 0.0f;
-            PlaneAxes(orient, dx, dy, dz, &pu, &pv, &pn);
-            const float slab = std::exp(-0.5f * ((pn * pn) / (sigma * sigma * 6.0f)));
-            energy = LookEnergy(PlanarFootprint(pu, pv, shape), radius, sigma, look_mode, core, age, expand_inst) *
-                     slab;
-            break;
-        }
-        case 2:
-            energy = AxisWallEnergy(dx, dy, dz, orient, radius, sigma, look_mode, core, age, expand_inst);
-            break;
-        case 3:
-        {
-            int a0 = 0;
-            int a1 = 2;
-            CrossAxes(orient, &a0, &a1);
-            energy = std::max(AxisWallEnergy(dx, dy, dz, a0, radius, sigma, look_mode, core, age, expand_inst),
-                              AxisWallEnergy(dx, dy, dz, a1, radius, sigma, look_mode, core, age, expand_inst));
-            break;
-        }
-        case 4:
-            energy = std::max(AxisWallEnergy(dx, dy, dz, 0, radius, sigma, look_mode, core, age, expand_inst),
-                              std::max(AxisWallEnergy(dx, dy, dz, 1, radius, sigma, look_mode, core, age, expand_inst),
-                                       AxisWallEnergy(dx, dy, dz, 2, radius, sigma, look_mode, core, age, expand_inst)));
-            break;
-        case 0:
-        default:
-            energy = LookEnergy(ShellDistance(dx, dy, dz, shape), radius, sigma, look_mode, core, age, expand_inst);
-            break;
-        }
-        energy *= f.gain;
-    }
-
-    // Optional sticky glow on/near the pressed key (independent of the traveling shell).
-    if(f.glow_amp > 0.0f)
-    {
-        const float glow = f.glow_amp * std::exp(-0.5f * (dist3 / f.glow_sigma) * (dist3 / f.glow_sigma));
-        energy = energy + glow - energy * glow;
-    }
-
-    return energy;
-}
-
-RGBColor BlendPaletteAlong01(const std::vector<RGBColor>& palette, float color01)
-{
-    const int n = static_cast<int>(palette.size());
-    if(n <= 0)
-    {
-        return 0xFFFFFF;
-    }
-    if(n == 1)
-    {
-        return palette[0];
-    }
-    const float scaled = std::fmod(color01 + 2.0f, 1.0f) * static_cast<float>(n);
-    const int i0 = (static_cast<int>(std::floor(scaled))) % n;
-    const int i1 = (i0 + 1) % n;
-    const float frac = scaled - std::floor(scaled);
-    const RGBColor a = palette[static_cast<size_t>(i0)];
-    const RGBColor b = palette[static_cast<size_t>(i1)];
-    const int r = static_cast<int>(RGBGetRValue(a) * (1.0f - frac) + RGBGetRValue(b) * frac);
-    const int g = static_cast<int>(RGBGetGValue(a) * (1.0f - frac) + RGBGetGValue(b) * frac);
-    const int bl = static_cast<int>(RGBGetBValue(a) * (1.0f - frac) + RGBGetBValue(b) * frac);
-    return ToRGBColor(r, g, bl);
 }
 
 } // namespace
@@ -1025,150 +671,6 @@ void Reactive::PrepareGpuFields(std::uint64_t render_sequence, float time_sec, c
     TickWaves(time_sec, grid, render_sequence);
 }
 
-RGBColor Reactive::CalculateColorGrid(float x, float y, float z, float time, const GridContext3D& grid)
-{
-    TickWaves(time, grid, grid.render_sequence);
-
-    if(EffectGridSampleOutsideVolume(x, y, z, grid))
-    {
-        return 0x00000000;
-    }
-
-    if(waves_.empty())
-    {
-        return 0x00000000;
-    }
-
-    float energy_or = 0.0f;
-    float weight_sum = 0.0f;
-    float along_acc = 0.0f;
-    float travel_acc = 0.0f;
-    float slot_phase_acc = 0.0f;
-    const float zone_diag =
-        std::sqrt(grid.width * grid.width + grid.height * grid.height + grid.depth * grid.depth);
-    for(const WaveImpact& w : waves_)
-    {
-        const float energy = WaveSampleEnergy(w.origin,
-                                              w.spread,
-                                              w.spacing,
-                                              w.birth_time,
-                                              w.strength,
-                                              x,
-                                              y,
-                                              z,
-                                              time,
-                                              w.speed01,
-                                              w.spread_mode,
-                                              w.spread_orient,
-                                              w.look_mode,
-                                              w.footprint_shape,
-                                              w.travel_pct,
-                                              w.ring_width_pct,
-                                              w.accel_pct,
-                                              w.distance_fade_pct,
-                                              w.press_glow_pct,
-                                              w.press_glow_deci_sec,
-                                              zone_diag);
-        if(energy <= 1.0e-4f)
-        {
-            continue;
-        }
-        // Soft-OR so concentric shells from the same key all stay visible.
-        energy_or = energy_or + energy - energy_or * energy;
-        const float dx = x - w.origin.x;
-        const float dy = y - w.origin.y;
-        const float dz = z - w.origin.z;
-        const float along = SpreadAlongDistance(dx, dy, dz, w.spread_mode, w.spread_orient, w.footprint_shape);
-        float spread_m = w.spread;
-        float spacing_m = w.spacing;
-        NormalizeWaveMetrics(spread_m, spacing_m, zone_diag);
-        const float travel = ComputeWaveKinematics(spacing_m,
-                                                   spread_m,
-                                                   zone_diag,
-                                                   w.speed01,
-                                                   w.travel_pct,
-                                                   w.look_mode)
-                                 .travel;
-        // Energy-weighted color drivers so a newborn pulse cannot steal hue from an
-        // older outer shell (winner-take-all looked like a full restart).
-        weight_sum += energy;
-        along_acc += energy * along;
-        travel_acc += energy * travel;
-        slot_phase_acc += energy * (static_cast<float>(w.color_slot % 8u) / 8.0f);
-    }
-
-    if(energy_or <= 0.02f || weight_sum <= 1.0e-5f)
-    {
-        return 0x00000000;
-    }
-
-    const float bright = std::clamp(GetBrightness() / 100.0f, 0.0f, 1.0f);
-    const float intensity = std::min(1.0f, energy_or * bright);
-
-    const float mean_along = along_acc / weight_sum;
-    const float mean_travel = std::max(travel_acc / weight_sum, 1.0e-4f);
-    const float radial01 = std::clamp(mean_along / mean_travel, 0.0f, 1.0f);
-    const float rainbow_cycles = std::clamp(GetNormalizedSize(), 0.25f, 2.5f);
-    const float slot_phase = slot_phase_acc / weight_sum;
-    const float color_driver =
-        std::fmod(radial01 * rainbow_cycles + slot_phase + GetColorCycleHz() * time + 2.0f, 1.0f);
-
-    Vector3D anchor = GetEffectOriginGrid(grid);
-    const float coord_y01 = SampleStratumYNorm01(y, grid, anchor);
-    SpatialLayerCore::Basis basis{};
-    SpatialLayerCore::MakeBasisFromEffectEulerDegrees(GetRotationYaw(), GetRotationPitch(), GetRotationRoll(), basis);
-    SpatialLayerCore::MapperSettings map{};
-    EffectStratumBlend::InitStratumBreaks(map);
-    map.blend_softness = 0.12f;
-    map.center_size = std::clamp(0.10f + 0.22f * GetNormalizedScale(), 0.06f, 0.50f);
-    map.directional_sharpness = 1.1f;
-    SpatialLayerCore::SamplePoint sp{};
-    sp.grid_x = x;
-    sp.grid_y = y;
-    sp.grid_z = z;
-    sp.origin_x = anchor.x;
-    sp.origin_y = anchor.y;
-    sp.origin_z = anchor.z;
-    sp.y_norm = coord_y01;
-
-    RGBColor c;
-    if(UseEffectStripColormap())
-    {
-        /* Pattern is the colour; the wave intensity applied later is the shape.
-           The pattern expects origin + volume-local delta, like every other caller. */
-        const Vector3D strip_local = VolumeWorldDeltaToLocal(x - anchor.x, y - anchor.y, z - anchor.z);
-        const Vector3D strip_pos{anchor.x + strip_local.x, anchor.y + strip_local.y, anchor.z + strip_local.z};
-        c = ResolvePatternColor(time, grid, anchor, strip_pos);
-    }
-    else if(GetRainbowMode())
-    {
-        float hue = std::fmod(radial01 * 360.0f * rainbow_cycles +
-                                  slot_phase * 8.0f * 47.0f +
-                                  GetColorCycleHz() * time * 360.0f + 720.0f,
-                              360.0f);
-        hue = ApplySpatialRainbowHue(hue, radial01, basis, sp, map, time, &grid);
-        c = GetRainbowColor(hue);
-    }
-    else
-    {
-        const std::vector<RGBColor> palette = GetColors();
-        if(!palette.empty())
-        {
-            c = BlendPaletteAlong01(palette, color_driver);
-        }
-        else
-        {
-            const float p = ApplySpatialPalette01(color_driver, basis, sp, map, time, &grid);
-            c = GetColorAtPosition(p);
-        }
-    }
-
-    const int r = std::clamp(static_cast<int>(RGBGetRValue(c) * intensity), 0, 255);
-    const int g = std::clamp(static_cast<int>(RGBGetGValue(c) * intensity), 0, 255);
-    const int b = std::clamp(static_cast<int>(RGBGetBValue(c) * intensity), 0, 255);
-    return ToRGBColor(r, g, b);
-}
-
 nlohmann::json Reactive::SaveSettings() const
 {
     nlohmann::json j = SpatialEffect3D::SaveSettings();
@@ -1284,9 +786,9 @@ bool Reactive::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     out = GpuRoomGridOverlayLayer{};
     out.kind = GpuRoomGridOverlayLayer::KindReactive;
     FillOverlayVolumeFrame(out, grid);
-    out.sample_room = false;
     out.rainbow = GetRainbowMode();
     FillOverlayPattern(out, time_sec);
+    FillOverlayBands(out, time_sec);
     out.reactive_cycles = std::clamp(GetNormalizedSize(), 0.25f, 2.5f);
     out.hue_scroll_deg = GetColorCycleHz() * time_sec * 360.0f;
     out.palette_count = 0;
@@ -1304,7 +806,7 @@ bool Reactive::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
 
     const float zone_diag =
         std::sqrt(grid.width * grid.width + grid.height * grid.height + grid.depth * grid.depth);
-    /* 4 RGBA32F texels per wave — see reactiveColor() in resources/shaders/viewport/grid_reactive.frag. */
+    /* 4 RGBA32F texels per wave — see reactiveColor() in resources/shaders/layers/reactive.frag. */
     out.data_f32.clear();
     out.data_f32.reserve((size_t)GpuRoomGridOverlayLayer::kMaxReactiveWaves * 16u);
     int rows = 0;
