@@ -106,6 +106,8 @@ GPL-2.0-or-later, the same as OpenRGB. See [LICENSE](LICENSE). Third-party compo
 
 ## Support
 
-If you would like to support development:
+I make this plugin mainly for myself, because it's fun. If you find it useful too and want to buy me a pizza, thank you, that's really nice!
+
+A pizza is only ever a thank you. It doesn't pay for a bug fix or a feature, or move one up the list. Bug reports and ideas are welcome from everyone, pizza or not.
 
 <a href="https://buymeacoffee.com/wolfieee"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20pizza&emoji=%F0%9F%8D%95&slug=wolfieee&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a pizza" /></a>
