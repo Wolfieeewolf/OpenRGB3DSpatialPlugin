@@ -26,6 +26,7 @@
 #include "LEDPosition3D.h"
 #include "SpatialEffectTypes.h"
 #include "GridSpaceUtils.h"
+#include "LightSmoothing.h"
 #include "SpatialRoom/SpatialRoomTypes.h"
 #include "RoomSpatialLightingUi.h"
 #include "EffectStratumBlend.h"
@@ -582,6 +583,8 @@ protected:
     QByteArray TakeLayerAtLights(int slot);
 
     void SetControlGroupVisibility(QSlider* slider, QLabel* value_label, const QString& label_text, bool visible);
+    /** Show or hide one shared control by its `global:` name (detail, size, thickness, edge, count, path, plane). */
+    void ShowCommonControl(const std::string& name, bool visible);
     void RefreshAdvancedSectionVisibility();
 
     friend void MinecraftGame::ApplyFabricGameEffectChrome(SpatialEffect3D* effect);
@@ -659,6 +662,7 @@ protected:
     unsigned int        effect_intensity;
     unsigned int        effect_sharpness;
     unsigned int        effect_smoothing;
+    LightSmoothing      light_smoothing_[2]; /* the room's lights and a relay's emitters */
     unsigned int        effect_sampling_resolution;
     int                 effect_edge_profile;
     unsigned int        effect_edge_thickness;
@@ -691,7 +695,7 @@ protected:
     int                 effect_offset_y;
     int                 effect_offset_z;
 
-    QWidget*            surfaces_group;
+    class EffectSurfacesPanel* surfaces_group;
     QWidget*            surfaces_section;
     QWidget*            output_shaping_section = nullptr;
     QWidget*            colors_patterns_section = nullptr;

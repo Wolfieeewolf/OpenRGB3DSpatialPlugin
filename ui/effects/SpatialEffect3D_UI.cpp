@@ -88,14 +88,12 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
                    &colors_patterns_section);
     PluginCardSection::SetTabFor(colors_patterns_section, QStringLiteral("Colour"));
 
-    EffectCollapsibleSection* advanced = new EffectCollapsibleSection(
-        QStringLiteral("Advanced"),
-        QStringLiteral("Surfaces, output shaping, and height motion bands."));
+    PluginCardSection* advanced = new PluginCardSection(QStringLiteral("Advanced"));
     /* No tile of its own: its sections are tiles on the Colour and Room tabs. */
     advanced->setFlat(true);
     main_layout->addWidget(advanced);
     effect_advanced_section = advanced;
-    QVBoxLayout* advanced_body = advanced->bodyLayout();
+    QVBoxLayout* advanced_body = advanced->body();
 
     surfaces_group = new EffectSurfacesPanel(effect_surface_mask, this);
     PluginUiAddSectionBlock(advanced_body, QStringLiteral("Surfaces"),
@@ -984,6 +982,59 @@ void SpatialEffect3D::SetControlGroupVisibility(QSlider* slider, QLabel* value_l
     }
 }
 
+/** A combo and the caption beside it (TidyPanel drops the caption's colon). */
+static void SetComboRowVisible(QComboBox* combo, const QString& caption, bool visible)
+{
+    if(!combo)
+    {
+        return;
+    }
+    combo->setVisible(visible);
+    if(QWidget* host = combo->parentWidget())
+    {
+        for(QLabel* label : host->findChildren<QLabel*>())
+        {
+            if(label->text() == caption || label->text() + QLatin1Char(':') == caption)
+            {
+                label->setVisible(visible);
+                break;
+            }
+        }
+    }
+}
+
+void SpatialEffect3D::ShowCommonControl(const std::string& name, bool visible)
+{
+    if(name == "detail")
+    {
+        SetControlGroupVisibility(detail_slider, detail_label, "Detail:", visible);
+    }
+    else if(name == "size")
+    {
+        SetControlGroupVisibility(size_slider, size_label, "Pattern size:", visible);
+    }
+    else if(name == "thickness")
+    {
+        SetControlGroupVisibility(thickness_slider, thickness_label, "Thickness:", visible);
+    }
+    else if(name == "edge")
+    {
+        SetControlGroupVisibility(edge_fade_slider, edge_fade_label, "Edge fade:", visible);
+    }
+    else if(name == "count")
+    {
+        SetControlGroupVisibility(count_slider, count_label, "Count:", visible);
+    }
+    else if(name == "path")
+    {
+        SetComboRowVisible(path_axis_combo, QStringLiteral("Path:"), visible);
+    }
+    else if(name == "plane")
+    {
+        SetComboRowVisible(plane_combo, QStringLiteral("Projection:"), visible);
+    }
+}
+
 void SpatialEffect3D::ApplyControlVisibility()
 {
     const EffectInfo3D info = GetEffectInfo();
@@ -997,36 +1048,8 @@ void SpatialEffect3D::ApplyControlVisibility()
     SetControlGroupVisibility(thickness_slider, thickness_label, "Thickness:", info.show_thickness_control);
     SetControlGroupVisibility(edge_fade_slider, edge_fade_label, "Edge fade:", info.show_edge_fade_control);
     SetControlGroupVisibility(count_slider, count_label, "Count:", info.show_count_control);
-    if(path_axis_combo)
-    {
-        path_axis_combo->setVisible(info.show_path_axis_control);
-        const QList<QLabel*> labels = path_axis_combo->parentWidget()
-            ? path_axis_combo->parentWidget()->findChildren<QLabel*>()
-            : QList<QLabel*>();
-        for(QLabel* label : labels)
-        {
-            if(label->text() == QStringLiteral("Path:"))
-            {
-                label->setVisible(info.show_path_axis_control);
-                break;
-            }
-        }
-    }
-    if(plane_combo)
-    {
-        plane_combo->setVisible(info.show_plane_control);
-        const QList<QLabel*> labels = plane_combo->parentWidget()
-            ? plane_combo->parentWidget()->findChildren<QLabel*>()
-            : QList<QLabel*>();
-        for(QLabel* label : labels)
-        {
-            if(label->text() == QStringLiteral("Projection:"))
-            {
-                label->setVisible(info.show_plane_control);
-                break;
-            }
-        }
-    }
+    SetComboRowVisible(path_axis_combo, QStringLiteral("Path:"), info.show_path_axis_control);
+    SetComboRowVisible(plane_combo, QStringLiteral("Projection:"), info.show_plane_control);
 
     if(color_controls_group)
     {

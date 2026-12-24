@@ -285,7 +285,6 @@ void ActionsPanel::populateList()
 
 void ActionsPanel::setPlayingUi(bool playing)
 {
-    ui->previewButton->setEnabled(!playing);
     ui->stopButton->setEnabled(playing);
     ui->refreshButton->setEnabled(!playing);
     if(ui->categoryCombo)
@@ -293,10 +292,8 @@ void ActionsPanel::setPlayingUi(bool playing)
         ui->categoryCombo->setEnabled(!playing);
     }
     ui->newButton->setEnabled(!playing);
-    ui->editButton->setEnabled(!playing);
-    ui->deleteButton->setEnabled(!playing && ui->packList->currentRow() >= 0);
     ui->importButton->setEnabled(!playing);
-    ui->exportButton->setEnabled(!playing);
+    onSelectionChanged();
 }
 
 void ActionsPanel::stopPreview(const QString& status)
@@ -623,7 +620,11 @@ void ActionsPanel::onStop()
 
 void ActionsPanel::onSelectionChanged()
 {
-    ui->deleteButton->setEnabled(!player_.IsPlaying() && ui->packList->currentRow() >= 0);
+    const bool usable = !ui->stopButton->isEnabled() && ui->packList->currentRow() >= 0;
+    for(QPushButton* button : {ui->previewButton, ui->editButton, ui->deleteButton, ui->exportButton})
+    {
+        button->setEnabled(usable);
+    }
 }
 
 void ActionsPanel::onDelete()

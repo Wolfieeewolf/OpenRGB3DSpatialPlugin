@@ -22,6 +22,7 @@ class QLabel;
 class QMovie;
 class QPushButton;
 class QTimer;
+class ShaderErrorLabel;
 
 struct FolderVolumeSpec
 {
@@ -33,7 +34,6 @@ struct FolderVolumeSpec
     std::string pattern_key = "pattern_type";
     int pattern_index_default = 0;
     bool finish_depth = false;
-    bool finish_spiral = false;
     bool finish_hex = false;
     bool finish_rgb = false;
     bool uses_media = false;
@@ -53,7 +53,6 @@ struct FolderVolumeSpec
     bool show_count = false;
     bool show_plane = false;
     bool finish_atlas = false;
-    bool finish_hsv = false;
     bool finish_surface = false;
     bool finish_audio = false;
     bool uses_audio = false;
@@ -103,6 +102,15 @@ struct FolderVolumeSpec
         int index = 0;
     };
     std::vector<Step> steps;
+    /** `@chooser:0,2,5` on a slider:, a combo: or a global: name - show that control only while the
+        chooser (pattern_key or a combo key) is on one of these entries. */
+    struct When
+    {
+        std::string control;
+        std::string chooser;
+        std::vector<int> entries;
+    };
+    std::vector<When> whens;
     QString pattern_label = QStringLiteral("Pattern:");
     std::vector<RGBColor> colors;
     std::vector<Pattern> patterns;
@@ -141,6 +149,8 @@ private slots:
 private:
     float ParamValue(const std::string& name, float detail, float size) const;
     int SliderRaw(const std::string& key) const;
+    /** The look asks for this `param:`. */
+    bool UsesParam(const char* name) const;
     int ComboIndex(const std::string& key) const;
     /** Beats become waves. */
     bool HasPulses() const;
@@ -158,11 +168,15 @@ private:
     void PrepareAudioNotes(float detail, float size, float (&params)[24]);
     void ResetAudio();
 
+    /** This frame's time and params to the look; says on screen when it can't run. */
+    void PrepareLook(const float* params, int count);
     void ClearMovie();
     void LoadMediaFile(const QString& path);
     void PublishDisplayFrame(const QImage& src);
     void ApplyGifPlaybackSpeed();
     void BindMediaAmbienceBlock(class QVBoxLayout* layout);
+    /** Hide the controls the chosen mode has no use for (header `@chooser:`). */
+    void ShowControlsForMode();
     /** Show the loaded slider / combo / mode values; controls are built before settings load. */
     void SyncCustomUiFromModel();
 
@@ -203,7 +217,6 @@ private:
     float audio_band_count_cached = 0.0f;
     float audio_roll_phase_cached = 0.0f;
     float audio_bar_edge_cached = 0.02f;
-    float audio_strip_scroll_cached = 0.0f;
     std::vector<float> audio_smoothed_bands;
     std::vector<std::vector<float>> audio_spectrogram_history; /* a ring of rows */
     int audio_spectrogram_newest = 0;
@@ -232,6 +245,7 @@ private:
     float audio_pulse_hd_cached = 1.0f;
     float audio_pulse_decay_cached = 2.0f;
 
+    QPointer<ShaderErrorLabel> error_label;
     QPushButton* browse_button = nullptr;
     QLabel* path_label = nullptr;
     QCheckBox* tile_repeat_check = nullptr;

@@ -12,10 +12,7 @@
 namespace ActionUserGradients
 {
 
-namespace
-{
-
-nlohmann::json StopsToJson(const std::vector<Action::GradientStop>& stops)
+static nlohmann::json StopsToJson(const std::vector<Action::GradientStop>& stops)
 {
     nlohmann::json out = nlohmann::json::array();
     for(const Action::GradientStop& stop : stops)
@@ -30,8 +27,10 @@ nlohmann::json StopsToJson(const std::vector<Action::GradientStop>& stops)
     return out;
 }
 
-std::vector<Action::GradientStop> StopsFromJson(const nlohmann::json& in);
+static std::vector<Action::GradientStop> StopsFromJson(const nlohmann::json& in);
 
+namespace
+{
 struct RawEntry
 {
     QString id;
@@ -39,8 +38,9 @@ struct RawEntry
     std::vector<Action::GradientStop> stops;
     bool hidden = false;
 };
+} // namespace
 
-std::vector<RawEntry> ReadAll(const filesystem::path& path)
+static std::vector<RawEntry> ReadAll(const filesystem::path& path)
 {
     std::vector<RawEntry> entries;
     std::ifstream in(path);
@@ -91,7 +91,7 @@ std::vector<RawEntry> ReadAll(const filesystem::path& path)
     return entries;
 }
 
-bool WriteAll(const filesystem::path& path, const std::vector<RawEntry>& entries)
+static bool WriteAll(const filesystem::path& path, const std::vector<RawEntry>& entries)
 {
     std::error_code ec;
     filesystem::create_directories(path.parent_path(), ec);
@@ -119,7 +119,7 @@ bool WriteAll(const filesystem::path& path, const std::vector<RawEntry>& entries
     return true;
 }
 
-std::vector<Action::GradientStop> StopsFromJson(const nlohmann::json& in)
+static std::vector<Action::GradientStop> StopsFromJson(const nlohmann::json& in)
 {
     std::vector<Action::GradientStop> stops;
     if(!in.is_array())
@@ -139,8 +139,6 @@ std::vector<Action::GradientStop> StopsFromJson(const nlohmann::json& in)
     }
     return stops;
 }
-
-} // namespace
 
 QString MakeId(const QString& label)
 {

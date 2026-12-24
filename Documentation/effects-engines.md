@@ -66,7 +66,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 ## Volume engine
 
-**Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot; the finish (HSV/surface/rainbow/…, `resources/shaders/layers/finish.glsl`), height bands and patterns follow in the layer shader (`layers/volume.frag`), one copy for LEDs and room grid. The room grid gets the field as an atlas of cells. Fail closed without the GPU.
+**Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot; the finish (surface/hex/rainbow/…, `resources/shaders/layers/finish.glsl`), height bands and patterns follow in the layer shader (`layers/volume.frag`), one copy for LEDs and room grid. The room grid gets the field as an atlas of cells. Fail closed without the GPU.
 
 **Colors:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich; Flat/Basic stay first-class. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
@@ -119,6 +119,8 @@ Do not hard-clip or soft-kill the field before `r ≈ √2` (that leaves a centr
 | `category:` | Library grouping (optional; folder wins) |
 
 Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_time` (Speed-scaled seconds), `u_resolution`, `u_params[0..3]` (zoom / contrast / hue / detail). `param:` lines beyond the first four feed `u_params[4..7]`; a matching `slider: name min max default [pct] | Label | tooltip` line shows it as an on-screen slider saved with the effect. Do not put `#version` in the file.
+
+**Settings that only some modes use** (Volume/Audio/Media): name the chooser (the pattern's key or a `combo:`) and its entries, counted from 0, and the setting shows only while one of them is picked. On a slider the word goes before the first `|`, on a combo after its start value, on a global right behind its name: `slider: twinkle 0 100 40 pct @mode:0,3 | Twinkle:`, `combo: front_shape 0 @mode:9 | Front shape:`, `global: path@mode:0,1`.
 
 ## Patterns engine
 

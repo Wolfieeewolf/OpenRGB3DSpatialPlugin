@@ -37,9 +37,10 @@
 #include <filesystem>
 #include <thread>
 
-static QDoubleSpinBox* MakeMmSpin(QWidget* parent)
+static QDoubleSpinBox* MakeMmSpin(QWidget* parent, const QString& name)
 {
     QDoubleSpinBox* spin = new QDoubleSpinBox(parent);
+    spin->setAccessibleName(name);
     spin->setRange(1.0, 20000.0);
     spin->setDecimals(0);
     spin->setSuffix(QStringLiteral(" mm"));
@@ -112,13 +113,14 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     preview_column->addStretch(1);
 
     shape_combo_ = new QComboBox(this);
+    shape_combo_->setAccessibleName(tr("Shape"));
     shape_combo_->addItem(tr("Box"), (int)ScenePropShape::Box);
     shape_combo_->addItem(tr("Mesh"), (int)ScenePropShape::Mesh);
 
     name_edit_ = new QLineEdit(this);
-    width_spin_ = MakeMmSpin(this);
-    height_spin_ = MakeMmSpin(this);
-    depth_spin_ = MakeMmSpin(this);
+    width_spin_ = MakeMmSpin(this, tr("Width"));
+    height_spin_ = MakeMmSpin(this, tr("Height"));
+    depth_spin_ = MakeMmSpin(this, tr("Depth"));
     color_button_ = new QPushButton(tr("Pick\u2026"), this);
     color_button_->setMinimumHeight(28);
     glass_color_button_ = new QPushButton(tr("Pick\u2026"), this);
@@ -126,6 +128,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     glass_color_label_ = new QLabel(tr("Glass colour"), this);
 
     mesh_body_combo_ = makeFaceCombo();
+    mesh_body_combo_->setAccessibleName(tr("Body mode"));
     mesh_path_label_ = new QLabel(tr("No file imported"), this);
     mesh_path_label_->setWordWrap(true);
     import_mesh_button_ = new QPushButton(tr("Import mesh\u2026"), this);
@@ -157,6 +160,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     QFormLayout* faces_form = new QFormLayout(faces_box_);
     AlignFormCaptions(faces_form);
     set_all_combo_ = makeFaceCombo();
+    set_all_combo_->setAccessibleName(tr("Set all"));
     QPushButton* set_all_btn = new QPushButton(tr("Apply to all"), faces_box_);
     QWidget* set_all_row = new QWidget(faces_box_);
     QHBoxLayout* set_all_layout = new QHBoxLayout(set_all_row);

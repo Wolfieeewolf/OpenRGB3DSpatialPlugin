@@ -8,13 +8,10 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-constexpr float kMarginPx = 22.0f;   /* room for the wall names round the edge */
-constexpr float kGrabPx = 9.0f;      /* how near a click must be to take a corner */
-constexpr float kAlignPx = 8.0f;     /* a corner this near a neighbour's line snaps onto it */
-constexpr float kSnapMm = 10.0f;     /* dragging snaps to 10 mm; the point rows set exact mm */
-}
+static constexpr float kMarginPx = 22.0f;   /* room for the wall names round the edge */
+static constexpr float kGrabPx = 9.0f;      /* how near a click must be to take a corner */
+static constexpr float kAlignPx = 8.0f;     /* a corner this near a neighbour's line snaps onto it */
+static constexpr float kSnapMm = 10.0f;     /* dragging snaps to 10 mm; the point rows set exact mm */
 
 SetupWizardStripPath::SetupWizardStripPath(QWidget* parent)
     : QWidget(parent)

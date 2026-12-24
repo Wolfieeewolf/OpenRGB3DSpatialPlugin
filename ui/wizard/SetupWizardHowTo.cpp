@@ -15,35 +15,33 @@
 #include <cmath>
 #include <vector>
 
-namespace
-{
-constexpr float kW = 640.0f;      /* drawing space; scaled to fit */
-constexpr float kScene = 360.0f;  /* the picture; the step's caption sits on it, the phase dots under it */
-constexpr float kH = 382.0f;
-constexpr float kFloor = 320.0f;  /* side views: where the floor starts */
-constexpr float kPhaseS = 5.0f;   /* each measurement shows this long */
-constexpr float kGrowS = 2.2f;    /* the tape draws itself over this long */
-constexpr float kPi = 3.14159265f;
+static constexpr float kW = 640.0f;      /* drawing space; scaled to fit */
+static constexpr float kScene = 360.0f;  /* the picture; the step's caption sits on it, the phase dots under it */
+static constexpr float kH = 382.0f;
+static constexpr float kFloor = 320.0f;  /* side views: where the floor starts */
+static constexpr float kPhaseS = 5.0f;   /* each measurement shows this long */
+static constexpr float kGrowS = 2.2f;    /* the tape draws itself over this long */
+static constexpr float kPi = 3.14159265f;
 
-float Ease(float t)
+static float Ease(float t)
 {
     t = std::clamp(t, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
-QPointF Along(QPointF a, QPointF b, float t)
+static QPointF Along(QPointF a, QPointF b, float t)
 {
     return a + (b - a) * t;
 }
 
-QColor Alpha(QColor c, float a)
+static QColor Alpha(QColor c, float a)
 {
     c.setAlphaF(std::clamp(a, 0.0f, 1.0f));
     return c;
 }
 
 /* LED colours: hues that drift slowly round the wheel. Nothing blinks or flashes. */
-QColor Hue(float degrees, float light = 0.6f, float alpha = 1.0f)
+static QColor Hue(float degrees, float light = 0.6f, float alpha = 1.0f)
 {
     float h = std::fmod(degrees / 360.0f, 1.0f);
     if(h < 0.0f)
@@ -54,17 +52,17 @@ QColor Hue(float degrees, float light = 0.6f, float alpha = 1.0f)
 }
 
 /* Black plastic (screens, cases, keyboards) looks dark in either theme. */
-QColor Plastic(float t)
+static QColor Plastic(float t)
 {
     const int v = (int)std::lround(13.0f + 70.0f * t);
     return QColor(v, v, v);
 }
 
-const QColor kScreenLight(110, 170, 255);
-const QColor kShadow(0, 0, 0, 90);
-const QColor kBrown(150, 118, 86);
+static const QColor kScreenLight(110, 170, 255);
+static const QColor kShadow(0, 0, 0, 90);
+static const QColor kBrown(150, 118, 86);
 
-QLinearGradient Lin(QPointF a, QPointF b, const QColor& from, const QColor& to)
+static QLinearGradient Lin(QPointF a, QPointF b, const QColor& from, const QColor& to)
 {
     QLinearGradient g(a, b);
     g.setColorAt(0.0, from);
@@ -72,6 +70,8 @@ QLinearGradient Lin(QPointF a, QPointF b, const QColor& from, const QColor& to)
     return g;
 }
 
+namespace
+{
 /* What a scene shows under itself: which phase, how many, and its caption. */
 struct Footing
 {
@@ -79,7 +79,7 @@ struct Footing
     int     phases;
     QString caption;
 };
-}
+} // namespace
 
 /* The drawing: a small room scene; a tape measure draws itself from one place to another while the
    LEDs drift slowly through their colours. */

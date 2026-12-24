@@ -56,10 +56,11 @@ struct ZoneTargetSelection
     int single_controller_idx = -1;
     std::unordered_set<int> zone_controller_indices;
 };
+} // namespace
 
-ZoneTargetSelection ResolveZoneTarget(ZoneManager3D* zone_manager,
-                                      const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                                      int zone_index)
+static ZoneTargetSelection ResolveZoneTarget(ZoneManager3D* zone_manager,
+                                             const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                             int zone_index)
 {
     ZoneTargetSelection selection{};
     if(zone_index == -1)
@@ -91,7 +92,7 @@ ZoneTargetSelection ResolveZoneTarget(ZoneManager3D* zone_manager,
     return selection;
 }
 
-const std::unordered_set<RGBControllerInterface*>* ResolveSkipPhysicalControllers(
+static const std::unordered_set<RGBControllerInterface*>* ResolveSkipPhysicalControllers(
     const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
     const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
     std::unordered_set<RGBControllerInterface*>& owned_local)
@@ -104,9 +105,9 @@ const std::unordered_set<RGBControllerInterface*>* ResolveSkipPhysicalController
     return &owned_local;
 }
 
-bool ControllerMatchesTarget(const ZoneTargetSelection& selection,
-                             unsigned int ctrl_idx,
-                             int single_controller_idx)
+static bool ControllerMatchesTarget(const ZoneTargetSelection& selection,
+                                    unsigned int ctrl_idx,
+                                    int single_controller_idx)
 {
     switch(selection.mode)
     {
@@ -121,6 +122,8 @@ bool ControllerMatchesTarget(const ZoneTargetSelection& selection,
     }
 }
 
+namespace
+{
 struct ZoneLedAggregate
 {
     GridBounds room{};
@@ -134,13 +137,14 @@ struct ZoneLedAggregate
     std::uint64_t led_count = 0;
     bool have_bounds = false;
 };
+} // namespace
 
-bool TryAggregateZoneTargetLeds(ZoneManager3D* zone_manager,
-                                const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                                int zone_index,
-                                const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
-                                bool skip_hidden_by_virtual,
-                                ZoneLedAggregate& out)
+static bool TryAggregateZoneTargetLeds(ZoneManager3D* zone_manager,
+                                       const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                       int zone_index,
+                                       const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
+                                       bool skip_hidden_by_virtual,
+                                       ZoneLedAggregate& out)
 {
     out = ZoneLedAggregate{};
     const ZoneTargetSelection selection = ResolveZoneTarget(zone_manager, controller_transforms, zone_index);
@@ -224,12 +228,12 @@ bool TryAggregateZoneTargetLeds(ZoneManager3D* zone_manager,
     return true;
 }
 
-bool TryComputeZoneGridBounds(ZoneManager3D* zone_manager,
-                              const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                              int zone_index,
-                              const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
-                              bool skip_hidden_by_virtual,
-                              ZoneGridBounds& out_bounds)
+static bool TryComputeZoneGridBounds(ZoneManager3D* zone_manager,
+                                     const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                     int zone_index,
+                                     const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
+                                     bool skip_hidden_by_virtual,
+                                     ZoneGridBounds& out_bounds)
 {
     ZoneLedAggregate aggregate{};
     if(!TryAggregateZoneTargetLeds(zone_manager,
@@ -244,7 +248,6 @@ bool TryComputeZoneGridBounds(ZoneManager3D* zone_manager,
     out_bounds.room = aggregate.room;
     out_bounds.world = aggregate.world;
     return true;
-}
 }
 
 bool TryComputeZoneLedCentroid(ZoneManager3D* zone_manager,

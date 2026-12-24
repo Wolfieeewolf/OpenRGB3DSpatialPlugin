@@ -135,8 +135,7 @@ Finish readFinish(vec3 samp)
         return Finish(clamp(samp.y, 0.0, 1.0), x01, clamp(0.08 + 0.92 * pow(x01, 0.88), 0.0, 1.15), gloss, 0.04, either,
                       true);
     }
-    if(mode == 8) return Finish(x01, x01, pow(x01, 0.85), gloss, 0.01, either, true);
-    return Finish(clamp(samp.y, 0.0, 1.0), x, x, gloss, 0.01, either, true); /* 9 */
+    return Finish(clamp(samp.y, 0.0, 1.0), x, x, gloss, 0.01, either, true); /* 8 */
 }
 
 /* 0..1 and back again: starting over at the first colour of a palette would be a jump. */
@@ -167,7 +166,6 @@ vec3 finishColor(Finish f)
 float finishValue(vec3 samp)
 {
     if(u_layer.finish == 0) return clamp(max(samp.x, max(samp.y, samp.z)), 0.0, 1.0);
-    if(u_layer.finish == 1) return (samp.y <= 1e-5) ? 0.0 : clamp(samp.y, 0.0, 1.0);
     Finish f = readFinish(samp);
     if(u_layer.finish == 7) return (f.value < f.cut) ? 0.0 : f.lift;
     return clamp(f.lift, 0.0, 1.0);

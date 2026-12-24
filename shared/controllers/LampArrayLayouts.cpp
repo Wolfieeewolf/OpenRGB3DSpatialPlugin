@@ -45,9 +45,7 @@ std::string LampPurposesText(unsigned int purposes)
 }
 
 #ifdef _WIN32
-namespace
-{
-unsigned int HexAfter(const std::string& text, const char* tag)
+static unsigned int HexAfter(const std::string& text, const char* tag)
 {
     const size_t at = text.find(tag);
     if(at == std::string::npos)
@@ -64,7 +62,7 @@ unsigned int HexAfter(const std::string& text, const char* tag)
     }
 }
 
-void ReadOnThisThread(std::vector<LampArrayLayout>& out)
+static void ReadOnThisThread(std::vector<LampArrayLayout>& out)
 {
     using namespace winrt::Windows::Devices;
     try
@@ -163,7 +161,6 @@ void ReadOnThisThread(std::vector<LampArrayLayout>& out)
     {
         LOG_WARNING("[OpenRGB3DSpatialPlugin] Reading LampArray layouts failed: %s", e.what());
     }
-}
 }
 #endif
 

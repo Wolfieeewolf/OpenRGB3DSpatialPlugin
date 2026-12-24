@@ -15,7 +15,6 @@
 
 namespace
 {
-
 struct KernelFile
 {
     int index = 0;
@@ -24,11 +23,12 @@ struct KernelFile
     std::string palette;
     QString body;
 };
+} // namespace
 
-std::vector<KernelFile> g_kernels;
-bool g_loaded = false;
+static std::vector<KernelFile> g_kernels;
+static bool g_loaded = false;
 
-void LoadKernels()
+static void LoadKernels()
 {
     if(g_loaded || !OpenRGB3DSpatialPlugin::APIPointer)
     {
@@ -133,7 +133,7 @@ void LoadKernels()
     });
 }
 
-const KernelFile* KernelAt(int id)
+static const KernelFile* KernelAt(int id)
 {
     LoadKernels();
     if(g_kernels.empty())
@@ -151,8 +151,6 @@ const KernelFile* KernelAt(int id)
     }
     return &g_kernels[(size_t)id];
 }
-
-} // namespace
 
 int SpatialPatternKernelCount()
 {

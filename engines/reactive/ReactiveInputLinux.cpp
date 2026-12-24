@@ -30,7 +30,6 @@ namespace ReactiveLinuxInput
 {
 namespace
 {
-
 struct KeyCode
 {
     std::uint8_t vk = 0;
@@ -38,9 +37,10 @@ struct KeyCode
     bool extended = false;
     bool pause = false;
 };
+} // namespace
 
 /* Linux key code -> Windows virtual key + set-1 scan code. Codes 1-88 are the scan code. */
-bool TranslateKey(unsigned int code, KeyCode* out)
+static bool TranslateKey(unsigned int code, KeyCode* out)
 {
     static const std::uint8_t kVkByCode[89] = {
         0,
@@ -105,7 +105,7 @@ bool TranslateKey(unsigned int code, KeyCode* out)
     return false;
 }
 
-int MouseButton(unsigned int code)
+static int MouseButton(unsigned int code)
 {
     switch(code)
     {
@@ -121,7 +121,7 @@ int MouseButton(unsigned int code)
 }
 
 /* Same bits as XInput wButtons; 0x0400 / 0x0800 are Reactive's trigger bits. */
-std::uint16_t GamepadBit(unsigned int code)
+static std::uint16_t GamepadBit(unsigned int code)
 {
     switch(code)
     {
@@ -145,12 +145,14 @@ std::uint16_t GamepadBit(unsigned int code)
     }
 }
 
-bool TestBit(const std::vector<unsigned long>& bits, unsigned int bit)
+static bool TestBit(const std::vector<unsigned long>& bits, unsigned int bit)
 {
     const size_t per = sizeof(unsigned long) * 8;
     return bit / per < bits.size() && (bits[bit / per] >> (bit % per)) & 1ul;
 }
 
+namespace
+{
 /* Asks logind whether the user's session is locked, so the lock-screen password is never
    read. Windows and macOS keep lock-screen typing away from other apps on their own. */
 class LockWatch
@@ -168,11 +170,12 @@ public:
                                                           QStringLiteral("Get"));
         msg << QStringLiteral("org.freedesktop.login1.Session") << QStringLiteral("LockedHint");
         const QDBusMessage reply = QDBusConnection::systemBus().call(msg, QDBus::Block, 300);
-        if(reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+        /* No answer this time: keep the last one, never "unlocked" by mistake. */
+        if(reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty())
         {
-            return false;
+            locked_ = reply.arguments().first().value<QDBusVariant>().variant().toBool();
         }
-        return reply.arguments().first().value<QDBusVariant>().variant().toBool();
+        return locked_;
     }
 
 private:
@@ -210,6 +213,7 @@ private:
 
     QString path_;
     bool tried_ = false;
+    bool locked_ = false;
 };
 
 struct Device
@@ -229,8 +233,9 @@ struct Device
     int hat_y = 0;
     std::set<std::uint64_t> held; /* (kind << 32) | payload, released if the device goes away */
 };
+} // namespace
 
-int TriggerThreshold(int fd, int axis)
+static int TriggerThreshold(int fd, int axis)
 {
     input_absinfo info{};
     if(ioctl(fd, EVIOCGABS(axis), &info) != 0 || info.maximum <= info.minimum)
@@ -241,6 +246,8 @@ int TriggerThreshold(int fd, int axis)
     return info.minimum + (info.maximum - info.minimum) * 12 / 100;
 }
 
+namespace
+{
 class Session
 {
 public:
@@ -478,10 +485,14 @@ private:
             {
                 return;
             }
-            if(last < 0) Send(device, ReactiveSourceKind::Gamepad, minus, false);
-            if(last > 0) Send(device, ReactiveSourceKind::Gamepad, plus, false);
-            if(now < 0)  Send(device, ReactiveSourceKind::Gamepad, minus, true);
-            if(now > 0)  Send(device, ReactiveSourceKind::Gamepad, plus, true);
+            if(last != 0)
+            {
+                Send(device, ReactiveSourceKind::Gamepad, last < 0 ? minus : plus, false);
+            }
+            if(now != 0)
+            {
+                Send(device, ReactiveSourceKind::Gamepad, now < 0 ? minus : plus, true);
+            }
             last = now;
             return;
         }
@@ -544,7 +555,6 @@ private:
     bool want_mouse_ = true;
     bool want_gamepad_ = true;
 };
-
 } // namespace
 
 Reader::~Reader()

@@ -17,9 +17,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-QDoubleSpinBox* MakeSpin(QWidget* parent, double min, double max, const QString& suffix, const QString& tip)
+static QDoubleSpinBox* MakeSpin(QWidget* parent, double min, double max, const QString& suffix, const QString& tip)
 {
     QDoubleSpinBox* spin = new QDoubleSpinBox(parent);
     spin->setRange(min, max);
@@ -37,7 +35,7 @@ QDoubleSpinBox* MakeSpin(QWidget* parent, double min, double max, const QString&
     return spin;
 }
 
-QSlider* MakeSlider(QWidget* parent, int min, int max, const QString& tip)
+static QSlider* MakeSlider(QWidget* parent, int min, int max, const QString& tip)
 {
     QSlider* slider = new QSlider(Qt::Horizontal, parent);
     slider->setRange(min, max);
@@ -45,8 +43,6 @@ QSlider* MakeSlider(QWidget* parent, int min, int max, const QString& tip)
     slider->setFocusPolicy(Qt::StrongFocus);
     slider->setMinimumWidth(0);
     return slider;
-}
-
 }
 
 EffectPlacementSection::EffectPlacementSection(QWidget* parent)

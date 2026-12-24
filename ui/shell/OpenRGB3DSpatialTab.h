@@ -307,6 +307,7 @@ private slots:
     void loadStackPresetClicked();
     void deleteStackPresetClicked();
 
+private:
     void UpdateDeviceList();
     void TryAttachMissingLayoutControllers();
 

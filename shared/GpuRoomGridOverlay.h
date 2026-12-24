@@ -25,19 +25,17 @@ struct GpuRoomGridOverlayLayer
     enum Finish : int
     {
         FinishRgb = 0,       /* atlas already display RGB */
-        FinishHsv = 1,       /* (s,v,h) → HSV */
         FinishSurface = 2,   /* r=intensity, g=plasma → rainbow/palette * intensity */
         FinishScalarRainbow = 3, /* r=value → rainbow(value) * value */
         FinishScalarPalette = 4, /* r=value → palette(value) * value */
         FinishHex = 5,       /* r=value, g=hue01 → rainbow(hue) * value */
         FinishHexAtlas = 6,  /* xy→hue via atan2, z=value */
         FinishAudio = 7,     /* r=intensity, g=gradient → palette/rainbow(g) * a lifted r */
-        FinishSpiral = 8,    /* r=value → palette/rainbow(value + scroll) * value^0.85 */
-        FinishHexPalette = 9, /* r=value, g=hue01 → palette(hue01) * value (finish_hex, Rainbow off) */
+        FinishHexPalette = 8, /* r=value, g=hue01 → palette(hue01) * value (finish_hex, Rainbow off) */
     };
     /** finish_depth: darker with the distance from the anchor. */
     bool depth_shade = false;
-    /** Rainbow (vs palette) for FinishAudio / FinishSpiral. */
+    /** Rainbow (vs palette) for FinishAudio. */
     bool rainbow = false;
     /** 0 = Flat/Basic colour×intensity; 1 = Rich shade/highlight material. */
     int material_rich = 1;

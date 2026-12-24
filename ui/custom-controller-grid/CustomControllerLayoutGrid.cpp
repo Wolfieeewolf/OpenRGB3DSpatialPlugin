@@ -21,15 +21,12 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
-namespace
-{
-constexpr qreal kFitMarginPx      = 20.0;
-constexpr qreal kMaxCellPx        = 32.0;
-constexpr int   kMinViewportPx    = 80;
-constexpr qreal kResizeHitSlopPx  = 3.0;
-constexpr qreal kCellDragSlopPx   = 10.0;
+static constexpr qreal kFitMarginPx      = 20.0;
+static constexpr qreal kMaxCellPx        = 32.0;
+static constexpr int   kMinViewportPx    = 80;
+static constexpr qreal kResizeHitSlopPx  = 3.0;
+static constexpr qreal kCellDragSlopPx   = 10.0;
 using namespace CustomControllerGridLayoutMath;
-} // namespace
 CustomControllerLayoutGrid::CustomControllerLayoutGrid(QWidget* parent)
     : QGraphicsView(parent)
 {

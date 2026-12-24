@@ -15,9 +15,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-Bounds3D LedWorldBox(ControllerTransform* transform)
+static Bounds3D LedWorldBox(ControllerTransform* transform)
 {
     Bounds3D box;
     ControllerLayout3D::MarkWorldPositionsDirty(transform);
@@ -30,7 +28,7 @@ Bounds3D LedWorldBox(ControllerTransform* transform)
 }
 
 /* Keep the layout over the floor (and not under it) after a gizmo move; never re-centres. */
-void KeepOverFloor(ControllerTransform* transform, int grid_x, int grid_z)
+static void KeepOverFloor(ControllerTransform* transform, int grid_x, int grid_z)
 {
     const Bounds3D box = LedWorldBox(transform);
     if(!box.valid)
@@ -46,7 +44,6 @@ void KeepOverFloor(ControllerTransform* transform, int grid_x, int grid_z)
     ControllerLayout3D::MarkWorldPositionsDirty(transform);
     ControllerLayout3D::UpdateWorldPositions(transform);
 }
-} // namespace
 
 CustomControllerPreviewDialog::CustomControllerPreviewDialog(QWidget* parent)
     : QDialog(parent),

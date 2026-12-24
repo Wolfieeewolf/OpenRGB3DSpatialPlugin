@@ -1038,8 +1038,8 @@ static bool TryCreateDXGIDuplication(int screen_x, int screen_y, int screen_widt
     out_width = dup_desc.ModeDesc.Width;
     out_height = dup_desc.ModeDesc.Height;
     const DXGI_FORMAT dup_fmt = dup_desc.ModeDesc.Format;
-    // Fail closed on HDR / wide formats: Auto falls back to GDI (SDR). GPU tonemap
-    // of FP16/R10 previously washed colours and interacted badly with Auto.
+    // Fail closed on HDR / wide formats: Auto falls back to GDI (SDR). A GPU tonemap
+    // of FP16/R10 washes the colours out.
     if(dup_fmt == DXGI_FORMAT_R16G16B16A16_FLOAT || dup_fmt == DXGI_FORMAT_R10G10B10A2_UNORM)
     {
         LOG_WARNING("[ScreenCapture] DXGI offered HDR format 0x%x — refusing (prefer SDR BGRA / GDI)",
@@ -1712,10 +1712,11 @@ struct GrabRequest
     bool                    screen_found = false;
     bool                    done         = false;
 };
+} // namespace
 
 /* QScreen::grabWindow and QPixmap belong to the GUI thread. Waits in short steps so a stop
    request (which joins this thread from the GUI thread) can never deadlock. */
-bool GrabScreenFromWorker(int screen_index, const std::atomic<bool>& active, QImage& image, bool& screen_found)
+static bool GrabScreenFromWorker(int screen_index, const std::atomic<bool>& active, QImage& image, bool& screen_found)
 {
     if(!g_grab_context)
     {
@@ -1746,7 +1747,6 @@ bool GrabScreenFromWorker(int screen_index, const std::atomic<bool>& active, QIm
     screen_found = request->screen_found;
     return true;
 }
-} // namespace
 
 void ScreenCaptureManager::CaptureThreadFunction(const std::string& source_id)
 {

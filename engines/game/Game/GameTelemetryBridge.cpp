@@ -302,7 +302,7 @@ void GameTelemetryBridge::ApplyRoomSampleFrame(const RoomSampleFrameProtocol::Fr
         return;
     }
     // Accept frames while the mod catches up after a settings change.
-    // Only reject when the cubemap dimensions disagree — config_id churn used to black out LEDs.
+    // Only reject when the cubemap dimensions disagree: a new config_id alone must not black out LEDs.
     if(hdr.size_x != cfg.size_x || hdr.size_y != cfg.size_y || hdr.size_z != cfg.size_z)
     {
         return;
@@ -323,7 +323,7 @@ void GameTelemetryBridge::ApplyRoomSampleFrame(const RoomSampleFrameProtocol::Fr
         g_room_delay_ms.store(stamp > 1000000000000LL && wall_now >= stamp && wall_now - stamp < 60000 ? wall_now - stamp : -1,
                               std::memory_order_relaxed);
         g_room_last_ms.store(NowMs(), std::memory_order_relaxed);
-        /* Live stats the mod puts in reserved[0..11] (older mods: zeros). */
+        /* Live stats the mod puts in reserved[0..11]. */
         std::uint16_t s16[4] = {};
         std::uint32_t kbps = 0;
         std::memcpy(s16, hdr.reserved, sizeof(s16));

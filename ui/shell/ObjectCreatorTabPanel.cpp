@@ -26,11 +26,9 @@
 #include <QVBoxLayout>
 #include <Qt>
 
-namespace
-{
 /* Puts a page's list, help and buttons into one tile named after the page (Documentation/UI-Cards.md).
    The page's trailing spacer goes; a stretch below the tile replaces it. */
-void TilePage(QWidget* page, const QString& title)
+static void TilePage(QWidget* page, const QString& title)
 {
     QBoxLayout* layout = page ? qobject_cast<QBoxLayout*>(page->layout()) : nullptr;
     if(!layout)
@@ -59,7 +57,6 @@ void TilePage(QWidget* page, const QString& title)
     }
     layout->addWidget(tile);
     layout->addStretch(1);
-}
 }
 
 ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)

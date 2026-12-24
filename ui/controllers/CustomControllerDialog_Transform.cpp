@@ -140,7 +140,7 @@ void CustomControllerDialog::showPreview3dClicked()
 
     if(!preview_dialog)
     {
-        /* Not a child widget of the editor: Qt switches a window to OpenGL drawing by destroying
+        /* Not a child widget of the editor: Qt switches a window to GPU drawing by destroying
            and recreating it, and with the 3D view in the editor's widget family that rebuilt the
            (modal) editor off screen, locking OpenRGB. Owned at window level instead, so it still
            stays above the editor and isn't blocked by it. Deleted in the editor's destructor. */

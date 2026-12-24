@@ -5,7 +5,6 @@
 #include "DisplayPlane3D.h"
 #include "EffectDoubleSliderRow.h"
 #include "EffectSliderPromote.h"
-#include "QtCompat.h"
 #include "ScreenCaptureManager.h"
 #include "ScreenMirrorCalibrationPattern.h"
 #include "ScreenMirror_Internal.h"
@@ -121,7 +120,7 @@ public:
             }
             update();
         });
-        refresh_timer->start(OpenRGB3DUi::kScreenPreviewTimerIntervalMs);
+        refresh_timer->start(kScreenPreviewTimerMs);
     }
 
     void SetDisplayPlane(DisplayPlane3D* plane)

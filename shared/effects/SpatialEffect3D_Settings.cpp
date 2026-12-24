@@ -8,6 +8,8 @@
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "ui/widgets/EffectRoomOutputPanel.h"
 #include "ui/widgets/EffectSliderPromote.h"
+#include "ui/widgets/EffectSurfacesPanel.h"
+#include <QSignalBlocker>
 #include <algorithm>
 #include <cmath>
 
@@ -277,19 +279,13 @@ void SpatialEffect3D::EnrichPaletteForRich(std::vector<RGBColor>& stops, int tar
 void SpatialEffect3D::SetFrequency(unsigned int frequency)
 {
     effect_frequency = frequency;
-    if(frequency_slider)
-    {
-        frequency_slider->setValue(frequency);
-    }
+    SyncEffectSliderValue(frequency_slider, (int)frequency);
 }
 
 void SpatialEffect3D::SetDetail(unsigned int detail)
 {
     effect_detail = detail;
-    if(detail_slider)
-    {
-        detail_slider->setValue(detail);
-    }
+    SyncEffectSliderValue(detail_slider, (int)detail);
 }
 
 void SpatialEffect3D::SetReferenceMode(ReferenceMode mode)
@@ -782,6 +778,10 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         effect_surface_mask = SURF_ALL;
     }
+    if(surfaces_group)
+    {
+        surfaces_group->showMask(effect_surface_mask);
+    }
     if(settings.contains("offset_x") && settings["offset_x"].is_number_integer())
     {
         effect_offset_x = std::clamp(settings["offset_x"].get<int>(), -100, 100);
@@ -794,8 +794,10 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         effect_offset_z = std::clamp(settings["offset_z"].get<int>(), -100, 100);
     }
+    /* Signals blocked: a change would read the sliders, which still show the settings before these. */
     if(path_axis_combo)
     {
+        const QSignalBlocker block(path_axis_combo);
         path_axis_combo->setCurrentIndex(effect_path_axis);
     }
     SyncEffectSliderValue(thickness_slider, (int)effect_band_thickness);
@@ -803,6 +805,7 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     SyncEffectSliderValue(count_slider, (int)effect_instance_count);
     if(plane_combo)
     {
+        const QSignalBlocker block(plane_combo);
         plane_combo->setCurrentIndex(effect_plane);
     }
 

@@ -253,17 +253,14 @@ void EffectSliderRow::setEnabled(bool enabled)
 
 #include <cmath>
 
-namespace
-{
 /* The value at the end of a one-line row: plain bold number, no arrows, sized to its text. */
-void StyleValueSpin(QDoubleSpinBox* spin)
+static void StyleValueSpin(QDoubleSpinBox* spin)
 {
     spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     spin->setMinimumWidth(48);
     spin->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     PluginTheme::MakePlainValueBox(spin);
-}
 }
 
 EffectDoubleSliderRow::EffectDoubleSliderRow(QWidget* parent)
@@ -826,14 +823,4 @@ QLabel* EffectSectionHeading::titleLabel() const
 void EffectSectionHeading::setTitle(const QString& title)
 {
     ui->headingLabel->setText(title);
-}
-
-#include "EffectCollapsibleSection.h"
-
-EffectCollapsibleSection::EffectCollapsibleSection(const QString& title,
-                                                   const QString& tooltip,
-                                                   QWidget* parent)
-    : PluginCardSection(title, parent)
-{
-    setHeaderToolTip(tooltip);
 }

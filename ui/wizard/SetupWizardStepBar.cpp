@@ -8,12 +8,9 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-constexpr double kRadius = 14.0;
-constexpr double kTop = 6.0;       /* space above the circles */
-constexpr double kLabelGap = 6.0;  /* circle to its name */
-}
+static constexpr double kRadius = 14.0;
+static constexpr double kTop = 6.0;       /* space above the circles */
+static constexpr double kLabelGap = 6.0;  /* circle to its name */
 
 SetupWizardStepBar::SetupWizardStepBar(const QStringList& names, QWidget* parent)
     : QWidget(parent), names_(names), hidden_((size_t)names.size(), false)

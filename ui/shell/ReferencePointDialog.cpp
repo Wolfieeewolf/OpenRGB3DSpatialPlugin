@@ -24,6 +24,8 @@ ReferencePointDialog::ReferencePointDialog(QWidget* parent)
         ui->typeCombo->addItem(QString::fromStdString(type_name));
     }
 
+    ui->typeCombo->setAccessibleName(tr("Type"));
+    ui->colorButton->setAccessibleName(tr("Pick a colour"));
     connect(ui->colorButton, &QPushButton::clicked, this, &ReferencePointDialog::onColorButtonClicked);
 }
 

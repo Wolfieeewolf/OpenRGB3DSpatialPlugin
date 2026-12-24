@@ -4,6 +4,8 @@
 #include "EffectSliderRow.h"
 #include "EffectUiRows.h"
 #include "MediaTextureAmbienceBlock.h"
+#include "ShaderErrorLabel.h"
+#include "StripKernelColormapPanel.h"
 #include "AudioReactiveUi.h"
 #include "SpatialPatternKernels/SpatialPatternKernels.h"
 
@@ -30,11 +32,6 @@ static bool IsMediaAmbienceSliderKey(const std::string& key)
 
 void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 {
-    if(spec_.patterns.empty() && spec_.sliders.empty() && spec_.combos.empty()
-       && !spec_.uses_media && !spec_.uses_audio)
-    {
-        return;
-    }
     QWidget* panel = new QWidget();
     QVBoxLayout* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -51,17 +48,12 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 
         if(spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch")
         {
-            AudioReactiveUi::AudioBeatUiOptions beat_opts;
-            beat_opts.include_pulse_color = true;
-            beat_opts.include_shell_falloff = true;
-            beat_opts.include_spread_fade = true;
-            AudioReactiveUi::AppendStandardBeatWaveSection(layout, audio_settings, this, on_changed, beat_opts);
+            AudioReactiveUi::AppendStandardBeatWaveSection(layout, audio_settings, this, on_changed);
         }
 
         if(!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty())
         {
-            QVBoxLayout* effect_body = EffectUiRows::AppendCollapsibleSectionBody(
-                layout, QStringLiteral("Effect"));
+            QVBoxLayout* effect_body = EffectUiRows::AppendSectionBody(layout, QStringLiteral("Effect"));
             QWidget* effect_section = EffectUiRows::NewEffectPanel();
             effect_section->setObjectName(
                 QString::fromStdString(spec_.class_name + "EffectSettings"));
@@ -114,6 +106,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             combo_values[(size_t)step.index] = start;
             connect(box, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, index = step.index](int value) {
                 combo_values[(size_t)index] = std::clamp(value, 0, std::max(0, (int)spec_.combos[(size_t)index].options.size() - 1));
+                ShowControlsForMode();
                 emit ParametersChanged();
             });
             continue;
@@ -136,6 +129,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             pattern_index = pattern_combo->currentIndex();
             connect(pattern_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
                 pattern_index = std::clamp(index, 0, std::max(0, pattern_combo->count() - 1));
+                ShowControlsForMode();
                 emit ParametersChanged();
             });
             continue;
@@ -173,22 +167,8 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         {
             response_opts.include_falloff = true;
             response_opts.falloff_label = QStringLiteral("Fill edge:");
-            response_opts.falloff_slider_max = 500;
             response_opts.falloff_tooltip =
                 QStringLiteral("Steepness of the lit region versus dark below the fill boundary.");
-        }
-        else if(spec_.audio_preset == "paint" || spec_.audio_preset == "spectrum")
-        {
-            response_opts.include_falloff = true;
-        }
-        else if(spec_.audio_media == "spectrogram")
-        {
-            response_opts.include_falloff = true;
-            response_opts.falloff_label = QStringLiteral("Bar edge:");
-            response_opts.falloff_slider_min = 20;
-            response_opts.falloff_slider_max = 800;
-            response_opts.falloff_tooltip =
-                QStringLiteral("Sharpness of bar top edge (spectrogram ignores this).");
         }
         else if(spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch")
         {
@@ -198,16 +178,77 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         {
             response_opts.include_falloff = true;
             response_opts.falloff_label = QStringLiteral("Shell edge:");
-            response_opts.falloff_slider_max = 500;
             response_opts.falloff_tooltip =
                 QStringLiteral("Thickness / steepness of the hull and particle glow.");
+        }
+        else if(UsesParam("audio_falloff") || UsesParam("audio_bar_edge"))
+        {
+            response_opts.include_falloff = true;
+            response_opts.falloff_label = QStringLiteral("Bar edge:");
+            response_opts.falloff_tooltip = QStringLiteral("How sharp the tops of the bars are.");
         }
         AudioReactiveUi::AppendStandardResponseSection(layout, audio_settings, this, on_changed, response_opts);
 
         AudioReactiveUi::AppendAudioSectionBody(layout, QStringLiteral("Color"));
         AudioReactiveUi::AppendAudioPulseColorModeRow(layout, audio_settings, this, on_changed);
     }
+    error_label = new ShaderErrorLabel(panel);
+    layout->addWidget(error_label);
     AddWidgetToParent(panel, parent);
+    if(effect_strip_cmap_panel && UsesParam("strip_unfold"))
+    {
+        effect_strip_cmap_panel->setLayoutAlwaysUsed(true);
+        SyncEffectStripColormapPanelFromModel();
+    }
+    ShowControlsForMode();
+}
+
+bool FolderVolumeEffect::UsesParam(const char* name) const
+{
+    return std::find(spec_.params.begin(), spec_.params.end(), name) != spec_.params.end();
+}
+
+void FolderVolumeEffect::ShowControlsForMode()
+{
+    for(const FolderVolumeSpec::When& when : spec_.whens)
+    {
+        int chosen = pattern_index;
+        for(size_t i = 0; i < spec_.combos.size(); ++i)
+        {
+            if(spec_.combos[i].key == when.chooser)
+            {
+                chosen = combo_values[i];
+            }
+        }
+        const bool show = std::find(when.entries.begin(), when.entries.end(), chosen) != when.entries.end();
+        bool own = false;
+        for(size_t i = 0; i < slider_rows_.size() && i < spec_.sliders.size(); ++i)
+        {
+            if(spec_.sliders[i].key == when.control)
+            {
+                own = true;
+                if(EffectSliderRow* row = slider_rows_[i].data())
+                {
+                    row->setVisible(show);
+                }
+            }
+        }
+        for(size_t i = 0; i < combo_boxes_.size() && i < spec_.combos.size(); ++i)
+        {
+            if(spec_.combos[i].key == when.control)
+            {
+                own = true;
+                if(QComboBox* box = combo_boxes_[i].data())
+                {
+                    box->parentWidget()->setVisible(show);
+                }
+            }
+        }
+        if(!own)
+        {
+            ShowCommonControl(when.control, show);
+        }
+    }
 }
 
 float FolderVolumeEffect::ParamValue(const std::string& name, float detail, float size) const
@@ -520,6 +561,10 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
         const float d = std::max(0.05f, detail) ;
         return std::clamp(0.28f + d * 0.22f, 0.22f, 3.0f);
     }
+    if(name == "own_colors")
+    {
+        return GetColorSource() == ColorSourceLook ? 0.0f : 1.0f; /* Custom or Rainbow */
+    }
     if(name == "sa_feature")
     {
         return std::clamp(size, 0.45f, 3.0f);
@@ -666,7 +711,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "audio_band_count")  { return audio_band_count_cached; }
     if(name == "audio_roll_phase")  { return audio_roll_phase_cached; }
     if(name == "audio_bar_edge")    { return audio_bar_edge_cached; }
-    if(name == "audio_strip_scroll"){ return audio_strip_scroll_cached; }
     if(name == "audio_falloff")     { return std::clamp(audio_settings.falloff, 0.2f, 5.0f); }
     if(name == "audio_beat_mode")   { return (float)audio_settings.beat_wave_mode; }
     if(name == "audio_pulse_speed") { return audio_pulse_speed_cached; }
@@ -784,6 +828,7 @@ void FolderVolumeEffect::SyncCustomUiFromModel()
             });
         }
     }
+    ShowControlsForMode();
 }
 
 void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)

@@ -35,7 +35,6 @@
 
 namespace
 {
-
 /* One menu entry that can be clicked, dragged out of the menu, or activated with Enter. */
 class MenuItemRow : public QWidget
 {
@@ -223,9 +222,10 @@ private:
     QPoint press_pos_;
     bool pressed_ = false;
 };
+} // namespace
 
-MenuItemRow* AddRow(QMenu* menu, const QIcon& icon, const QSize& icon_size, const QString& text,
-                    const QString& tooltip)
+static MenuItemRow* AddRow(QMenu* menu, const QIcon& icon, const QSize& icon_size, const QString& text,
+                           const QString& tooltip)
 {
     QWidgetAction* action = new QWidgetAction(menu);
     MenuItemRow* row = new MenuItemRow(icon, icon_size, text, menu);
@@ -242,14 +242,14 @@ MenuItemRow* AddRow(QMenu* menu, const QIcon& icon, const QSize& icon_size, cons
     return row;
 }
 
-void AddHint(QMenu* menu, const QString& text)
+static void AddHint(QMenu* menu, const QString& text)
 {
     QAction* hint = menu->addAction(text);
     hint->setEnabled(false);
     menu->addSeparator();
 }
 
-QString PathToQString(const filesystem::path& path)
+static QString PathToQString(const filesystem::path& path)
 {
 #ifdef _WIN32
     return QString::fromStdWString(path.wstring());
@@ -258,13 +258,16 @@ QString PathToQString(const filesystem::path& path)
 #endif
 }
 
+namespace
+{
 struct Swatch
 {
     QString label;
     QColor color;
 };
+} // namespace
 
-QVector<Swatch> DefaultSwatches()
+static QVector<Swatch> DefaultSwatches()
 {
     QVector<Swatch> out;
     for(const ActionCatalog::ColorEntry& c : ActionCatalog::ColorEntries())
@@ -274,7 +277,7 @@ QVector<Swatch> DefaultSwatches()
     return out;
 }
 
-QVector<Swatch> LoadSwatches(const filesystem::path& path)
+static QVector<Swatch> LoadSwatches(const filesystem::path& path)
 {
     QVector<Swatch> defaults = DefaultSwatches();
     QFile file(PathToQString(path));
@@ -306,7 +309,7 @@ QVector<Swatch> LoadSwatches(const filesystem::path& path)
     return loaded.isEmpty() ? defaults : loaded;
 }
 
-void SaveSwatches(const filesystem::path& path, const QVector<Swatch>& swatches)
+static void SaveSwatches(const filesystem::path& path, const QVector<Swatch>& swatches)
 {
     std::error_code ec;
     filesystem::create_directories(path.parent_path(), ec);
@@ -328,7 +331,7 @@ void SaveSwatches(const filesystem::path& path, const QVector<Swatch>& swatches)
     file.write(QJsonDocument(QJsonObject{{QStringLiteral("colors"), arr}}).toJson());
 }
 
-QIcon SwatchIcon(const QColor& color)
+static QIcon SwatchIcon(const QColor& color)
 {
     QPixmap pm(16, 16);
     pm.fill(Qt::transparent);
@@ -340,7 +343,7 @@ QIcon SwatchIcon(const QColor& color)
     return QIcon(pm);
 }
 
-QIcon CurveIcon(const std::vector<Action::CurvePoint>& points, const QColor& color)
+static QIcon CurveIcon(const std::vector<Action::CurvePoint>& points, const QColor& color)
 {
     QPixmap pm(36, 16);
     pm.fill(Qt::transparent);
@@ -369,8 +372,6 @@ QIcon CurveIcon(const std::vector<Action::CurvePoint>& points, const QColor& col
     p.drawPath(path);
     return QIcon(pm);
 }
-
-} // namespace
 
 ActionToolBar::ActionToolBar(const filesystem::path& user_gradients_path,
                                        const filesystem::path& user_colors_path,

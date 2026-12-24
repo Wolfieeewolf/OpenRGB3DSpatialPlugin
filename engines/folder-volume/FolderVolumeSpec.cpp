@@ -32,6 +32,23 @@ static RGBColor ColorFromHex(const QString& text)
     return ToRGBColor(r, g, b);
 }
 
+/** `@chooser:0,2,5` on a control: it shows only while the chooser is on one of those entries. */
+static void ReadWhen(const QString& word, const QString& control, FolderVolumeSpec& spec)
+{
+    const int at = word.indexOf(QLatin1Char('@'));
+    if(at < 0)
+    {
+        return;
+    }
+    FolderVolumeSpec::When when;
+    when.control = control.toStdString();
+    when.chooser = word.mid(at + 1).section(QLatin1Char(':'), 0, 0).toStdString();
+    for(const QString& entry : word.section(QLatin1Char(':'), 1).split(QLatin1Char(','), Qt::SkipEmptyParts))
+    {
+        when.entries.push_back(entry.toInt());
+    }
+    spec.whens.push_back(std::move(when));
+}
 
 static FolderVolumeSpec ReadSpec(const QString& path)
 {
@@ -73,8 +90,10 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         if(key == QStringLiteral("global"))
         {
             const QStringList names = val.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            for(const QString& name : names)
+            for(const QString& word : names)
             {
+                const QString name = word.section(QLatin1Char('@'), 0, 0);
+                ReadWhen(word, name, spec);
                 if(name == QStringLiteral("speed"))
                 {
                     spec.show_speed = true;
@@ -239,6 +258,7 @@ static FolderVolumeSpec ReadSpec(const QString& path)
                     {
                         slider.show_percent = true;
                     }
+                    ReadWhen(parts[p], parts[0], spec);
                 }
                 spec.steps.push_back({1, (int)spec.sliders.size()});
                 spec.sliders.push_back(std::move(slider));
@@ -259,10 +279,6 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         else if(key == QStringLiteral("finish") && val == QStringLiteral("hex"))
         {
             spec.finish_hex = true;
-        }
-        else if(key == QStringLiteral("finish") && val == QStringLiteral("hsv"))
-        {
-            spec.finish_hsv = true;
         }
         else if(key == QStringLiteral("finish") && val == QStringLiteral("surface"))
         {
@@ -294,10 +310,6 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         {
             spec.user_colors = val.toInt();
         }
-        else if(key == QStringLiteral("finish") && val == QStringLiteral("spiral"))
-        {
-            spec.finish_spiral = true;
-        }
         else if(key == QStringLiteral("finish") && val == QStringLiteral("audio"))
         {
             spec.finish_audio = true;
@@ -328,15 +340,16 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         }
         else if(key == QStringLiteral("combo"))
         {
-            const int bar = val.indexOf('|');
-            QString head = bar < 0 ? val.trimmed() : val.left(bar).trimmed();
-            QString label = bar < 0 ? val.trimmed() : val.mid(bar + 1).trimmed();
+            const int split = val.indexOf('|');
+            QString head = split < 0 ? val.trimmed() : val.left(split).trimmed();
+            QString label = split < 0 ? val.trimmed() : val.mid(split + 1).trimmed();
             const QStringList head_parts = head.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             int start = 0;
             if(head_parts.size() >= 2)
             {
                 start = head_parts[1].toInt();
                 head = head_parts[0];
+                ReadWhen(head_parts.last(), head, spec);
             }
             spec.combos.push_back({head.toStdString(), label, start, {}});
             spec.steps.push_back({2, (int)spec.combos.size() - 1});

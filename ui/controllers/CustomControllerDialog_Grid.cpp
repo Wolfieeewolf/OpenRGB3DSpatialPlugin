@@ -1130,16 +1130,13 @@ void CustomControllerDialog::TransformLightBlockerCells(const std::function<void
     light_blocker_cells_ = std::move(transformed);
 }
 
-namespace
-{
-bool CellOutside(uint64_t key, int max_width, int max_height, int max_depth)
+static bool CellOutside(uint64_t key, int max_width, int max_height, int max_depth)
 {
     int x = 0;
     int y = 0;
     int z = 0;
     DecodeGridCellKey3D(key, &x, &y, &z);
     return x < 0 || x >= max_width || y < 0 || y >= max_height || z < 0 || z >= max_depth;
-}
 }
 
 size_t CustomControllerDialog::LightBlockersOutside(int max_width, int max_height, int max_depth) const

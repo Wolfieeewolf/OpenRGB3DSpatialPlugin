@@ -7,7 +7,7 @@
 #include "EffectInfoLabel.h"
 #include "EffectLabeledComboRow.h"
 #include "EffectLabeledSpinRow.h"
-#include "EffectCollapsibleSection.h"
+#include "PluginCardSection.h"
 #include "EffectDoubleSliderRow.h"
 #include "EffectSliderRow.h"
 
@@ -35,25 +35,16 @@ inline QVBoxLayout* PanelLayout(QWidget* panel)
     return panel ? qobject_cast<QVBoxLayout*>(panel->layout()) : nullptr;
 }
 
-inline EffectCollapsibleSection* AppendCollapsibleSection(QVBoxLayout* layout,
-                                                          const QString& title,
-                                                          const QString& tooltip = QString())
+/** Adds a tile with this title and returns its body. */
+inline QVBoxLayout* AppendSectionBody(QVBoxLayout* layout, const QString& title)
 {
     if(!layout || title.isEmpty())
     {
         return nullptr;
     }
-    EffectCollapsibleSection* section = new EffectCollapsibleSection(title, tooltip);
+    PluginCardSection* section = new PluginCardSection(title);
     layout->addWidget(section);
-    return section;
-}
-
-inline QVBoxLayout* AppendCollapsibleSectionBody(QVBoxLayout* layout,
-                                                   const QString& title,
-                                                   const QString& tooltip = QString())
-{
-    EffectCollapsibleSection* section = AppendCollapsibleSection(layout, title, tooltip);
-    return section ? section->bodyLayout() : nullptr;
+    return section->body();
 }
 
 inline EffectCheckRow* AppendCheckRow(QVBoxLayout* layout,

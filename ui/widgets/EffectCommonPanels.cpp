@@ -28,35 +28,38 @@ QVBoxLayout* EffectControlsRoot::mainLayout() const
 #include "ui_EffectSurfacesPanel.h"
 
 #include <QCheckBox>
+#include <QSignalBlocker>
 
 EffectSurfacesPanel::EffectSurfacesPanel(int surface_mask, SpatialEffect3D* host, QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectSurfacesPanel)
 {
     ui->setupUi(this);
-
+    checks_ = {{ui->surfaceFloorCheck, SURF_FLOOR},
+               {ui->surfaceCeilingCheck, SURF_CEIL},
+               {ui->surfaceWallXmCheck, SURF_WALL_XM},
+               {ui->surfaceWallXpCheck, SURF_WALL_XP},
+               {ui->surfaceWallZmCheck, SURF_WALL_ZM},
+               {ui->surfaceWallZpCheck, SURF_WALL_ZP}};
+    showMask(surface_mask);
     if(!host)
     {
         return;
     }
+    for(const std::pair<QCheckBox*, int>& check : checks_)
+    {
+        const int flag = check.second;
+        connect(check.first, &QCheckBox::toggled, host, [host, flag](bool on) { host->SetSurfaceMaskFlag(flag, on); });
+    }
+}
 
-    ui->surfaceFloorCheck->setChecked((surface_mask & SURF_FLOOR) != 0);
-    connect(ui->surfaceFloorCheck, &QCheckBox::toggled, host, [host](bool on) { host->SetSurfaceMaskFlag(SURF_FLOOR, on); });
-
-    ui->surfaceCeilingCheck->setChecked((surface_mask & SURF_CEIL) != 0);
-    connect(ui->surfaceCeilingCheck, &QCheckBox::toggled, host, [host](bool on) { host->SetSurfaceMaskFlag(SURF_CEIL, on); });
-
-    ui->surfaceWallXmCheck->setChecked((surface_mask & SURF_WALL_XM) != 0);
-    connect(ui->surfaceWallXmCheck, &QCheckBox::toggled, host, [host](bool on) { host->SetSurfaceMaskFlag(SURF_WALL_XM, on); });
-
-    ui->surfaceWallXpCheck->setChecked((surface_mask & SURF_WALL_XP) != 0);
-    connect(ui->surfaceWallXpCheck, &QCheckBox::toggled, host, [host](bool on) { host->SetSurfaceMaskFlag(SURF_WALL_XP, on); });
-
-    ui->surfaceWallZmCheck->setChecked((surface_mask & SURF_WALL_ZM) != 0);
-    connect(ui->surfaceWallZmCheck, &QCheckBox::toggled, host, [host](bool on) { host->SetSurfaceMaskFlag(SURF_WALL_ZM, on); });
-
-    ui->surfaceWallZpCheck->setChecked((surface_mask & SURF_WALL_ZP) != 0);
-    connect(ui->surfaceWallZpCheck, &QCheckBox::toggled, host, [host](bool on) { host->SetSurfaceMaskFlag(SURF_WALL_ZP, on); });
+void EffectSurfacesPanel::showMask(int surface_mask)
+{
+    for(const std::pair<QCheckBox*, int>& check : checks_)
+    {
+        const QSignalBlocker block(check.first);
+        check.first->setChecked((surface_mask & check.second) != 0);
+    }
 }
 
 EffectSurfacesPanel::~EffectSurfacesPanel()

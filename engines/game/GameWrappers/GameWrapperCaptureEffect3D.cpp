@@ -103,7 +103,6 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
     {
         return;
     }
-    const std::uint8_t link = static_cast<std::uint8_t>(GameLightingFormat::DeviceId::ChromaLink);
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount && i < arr.size(); ++i)
     {
         const nlohmann::json& d = arr[i];
@@ -125,17 +124,7 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
                 }
             }
         }
-        /* Older saves spread Chroma Link over one pick: it becomes link 1 (the base colour). */
-        if(i == link && devices[i].LightPick::HasAnyDestination())
-        {
-            if(!devices[i].HasAnyLinkSlot())
-            {
-                devices[i].link_slots[0] = static_cast<const GameWrapperCapture::LightPick&>(devices[i]);
-            }
-            devices[i].LightPick::ClearDestinations();
-        }
-        /* Older saves have no "chosen": lights in the map were picked, an empty one never was. */
-        devices[i].chosen = d.value("chosen", devices[i].HasAnyDestination());
+        devices[i].chosen = d.value("chosen", false);
     }
 }
 

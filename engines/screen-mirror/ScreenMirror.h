@@ -261,13 +261,6 @@ private:
     };
     std::map<std::pair<std::string, bool>, ScreenAtLights> screens_at_lights_; /* by screen, and canvas or not */
 
-    /** Smoothing: the colours last shown, 0-255. */
-    struct Smooth
-    {
-        std::vector<float>                    rgb;
-        std::chrono::steady_clock::time_point at;
-    };
-    Smooth smooth_[2]; /* the room's lights and a relay's emitters */
 
     struct SampleMonitor
     {

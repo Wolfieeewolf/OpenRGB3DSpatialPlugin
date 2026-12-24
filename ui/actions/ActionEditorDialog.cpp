@@ -18,7 +18,7 @@
 #include "PluginTheme.h"
 #include "VirtualController3D.h"
 #include "ZoneManager3D.h"
-#include "EffectCollapsibleSection.h"
+#include "PluginCardSection.h"
 #include "EffectDoubleSliderRow.h"
 #include "EffectSliderRow.h"
 
@@ -235,9 +235,9 @@ void ActionEditorDialog::buildUi()
                                                     100,
                                                     500);
 
-    EffectCollapsibleSection* pack_sec = new EffectCollapsibleSection(QStringLiteral("Pack"));
-    pack_sec->bodyLayout()->setSpacing(6);
-    pack_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
+    PluginCardSection* pack_sec = new PluginCardSection(QStringLiteral("Pack"));
+    pack_sec->body()->setSpacing(6);
+    pack_sec->body()->setContentsMargins(2, 4, 2, 2);
     QFormLayout* pack_form = new QFormLayout();
     pack_form->setContentsMargins(0, 0, 0, 0);
     pack_form->setSpacing(6);
@@ -268,12 +268,12 @@ void ActionEditorDialog::buildUi()
                 pack_form->setRowVisible(category_row, film);
             });
     pack_form->addRow(QStringLiteral("Timeline"), timeline_buttons);
-    pack_sec->bodyLayout()->addLayout(pack_form);
+    pack_sec->body()->addLayout(pack_form);
     props_inner_layout->addWidget(pack_sec);
 
-    EffectCollapsibleSection* effect_sec = new EffectCollapsibleSection(QStringLiteral("Effect"));
-    effect_sec->bodyLayout()->setSpacing(6);
-    effect_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
+    PluginCardSection* effect_sec = new PluginCardSection(QStringLiteral("Effect"));
+    effect_sec->body()->setSpacing(6);
+    effect_sec->body()->setContentsMargins(2, 4, 2, 2);
     QFormLayout* effect_form = new QFormLayout();
     effect_form->setContentsMargins(0, 0, 0, 0);
     effect_form->setSpacing(6);
@@ -299,10 +299,10 @@ void ActionEditorDialog::buildUi()
     effect_form->addRow(QStringLiteral("Type"), type_combo_);
     effect_form->addRow(QStringLiteral("Start"), start_field.first);
     effect_form->addRow(QStringLiteral("End"), end_field.first);
-    effect_sec->bodyLayout()->addLayout(effect_form);
+    effect_sec->body()->addLayout(effect_form);
     props_inner_layout->addWidget(effect_sec);
 
-    media_section_ = new EffectCollapsibleSection(QStringLiteral("Media / Matrix"));
+    media_section_ = new PluginCardSection(QStringLiteral("Media / Matrix"));
     media_path_edit_ = new QLineEdit();
     media_path_edit_->setPlaceholderText(QStringLiteral("Path to image or GIF..."));
     media_browse_button_ = new QPushButton(QStringLiteral("Browse..."));
@@ -323,12 +323,12 @@ void ActionEditorDialog::buildUi()
     media_form->addRow(QStringLiteral("File"), media_path_row);
     media_form->addRow(QStringLiteral("Text"), media_text_edit_);
     media_form->addRow(QString(), media_scroll_check_);
-    static_cast<EffectCollapsibleSection*>(media_section_)->bodyLayout()->addLayout(media_form);
+    media_section_->body()->addLayout(media_form);
     props_inner_layout->addWidget(media_section_);
 
-    EffectCollapsibleSection* color_sec = new EffectCollapsibleSection(QStringLiteral("Color"));
-    color_sec->bodyLayout()->setSpacing(6);
-    color_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
+    PluginCardSection* color_sec = new PluginCardSection(QStringLiteral("Color"));
+    color_sec->body()->setSpacing(6);
+    color_sec->body()->setContentsMargins(2, 4, 2, 2);
     color_button_ = new QPushButton(QStringLiteral("Pick..."));
     color_button_->setMinimumHeight(28);
     color_button_->setMaximumHeight(28);
@@ -353,10 +353,10 @@ void ActionEditorDialog::buildUi()
     color_form->setSpacing(6);
     color_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     color_form->addRow(QStringLiteral("Primary"), color_button_);
-    color_sec->bodyLayout()->addLayout(color_form);
+    color_sec->body()->addLayout(color_form);
     color_to_layout->addWidget(new QLabel(QStringLiteral("End")));
     color_to_layout->addWidget(color_to_button_, 1);
-    color_sec->bodyLayout()->addWidget(color_to_row_);
+    color_sec->body()->addWidget(color_to_row_);
     QFormLayout* preset_form = new QFormLayout();
     preset_form->setContentsMargins(0, 0, 0, 0);
     preset_form->setSpacing(6);
@@ -370,9 +370,9 @@ void ActionEditorDialog::buildUi()
     preset_layout->addWidget(delete_gradient_button_);
     preset_form->addRow(QStringLiteral("Preset"), preset_row);
     refillGradientPresets();
-    color_sec->bodyLayout()->addLayout(preset_form);
-    color_sec->bodyLayout()->addWidget(new QLabel(QStringLiteral("Colors / gradient")));
-    color_sec->bodyLayout()->addWidget(gradient_bar_);
+    color_sec->body()->addLayout(preset_form);
+    color_sec->body()->addWidget(new QLabel(QStringLiteral("Colors / gradient")));
+    color_sec->body()->addWidget(gradient_bar_);
     QWidget* swatch_row = new QWidget();
     QHBoxLayout* swatch_layout = new QHBoxLayout(swatch_row);
     swatch_layout->setContentsMargins(0, 0, 0, 0);
@@ -384,18 +384,18 @@ void ActionEditorDialog::buildUi()
     swatch_layout->addWidget(add_color_button_);
     swatch_layout->addWidget(remove_color_button_);
     swatch_layout->addStretch(1);
-    color_sec->bodyLayout()->addWidget(swatch_row);
+    color_sec->body()->addWidget(swatch_row);
     QLabel* grad_help = new QLabel(
         QStringLiteral("Gradient: drag stops - click bar to add - right-click remove.\n"
                        "Swatches: Add/Remove for blink (on/off) and alternating (colour<->off or colour<->colour)."));
     grad_help->setWordWrap(true);
     PluginUiApplyMutedSecondaryLabel(grad_help);
-    color_sec->bodyLayout()->addWidget(grad_help);
+    color_sec->body()->addWidget(grad_help);
     props_inner_layout->addWidget(color_sec);
 
-    EffectCollapsibleSection* bright_sec = new EffectCollapsibleSection(QStringLiteral("Brightness"));
-    bright_sec->bodyLayout()->setSpacing(6);
-    bright_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
+    PluginCardSection* bright_sec = new PluginCardSection(QStringLiteral("Brightness"));
+    bright_sec->body()->setSpacing(6);
+    bright_sec->body()->setContentsMargins(2, 4, 2, 2);
     intensity_spin_ = new QSpinBox();
     intensity_spin_->setRange(1, 100);
     intensity_spin_->setValue(100);
@@ -426,14 +426,14 @@ void ActionEditorDialog::buildUi()
     max_intensity_row_ = max_intensity_field.first;
     bright_form->addRow(QStringLiteral("Min %"), min_intensity_row_);
     bright_form->addRow(QStringLiteral("Max %"), max_intensity_row_);
-    bright_sec->bodyLayout()->addLayout(bright_form);
+    bright_sec->body()->addLayout(bright_form);
     bright_form_ = bright_form;
     props_inner_layout->addWidget(bright_sec);
 
     /* Layering: how this clip stacks on the tracks above it, and the light it leaves behind. */
-    EffectCollapsibleSection* layer_sec = new EffectCollapsibleSection(QStringLiteral("Layering"));
-    layer_sec->bodyLayout()->setSpacing(6);
-    layer_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
+    PluginCardSection* layer_sec = new PluginCardSection(QStringLiteral("Layering"));
+    layer_sec->body()->setSpacing(6);
+    layer_sec->body()->setContentsMargins(2, 4, 2, 2);
     blend_combo_ = new QComboBox();
     blend_combo_->addItem(QStringLiteral("Normal"), (int)Action::ClipBlend::Normal);
     blend_combo_->addItem(QStringLiteral("Add"), (int)Action::ClipBlend::Add);
@@ -464,12 +464,12 @@ void ActionEditorDialog::buildUi()
     layer_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     layer_form->addRow(QStringLiteral("Blend"), blend_combo_);
     layer_form->addRow(QStringLiteral("Trail"), trail_field.first);
-    layer_sec->bodyLayout()->addLayout(layer_form);
+    layer_sec->body()->addLayout(layer_form);
     props_inner_layout->addWidget(layer_sec);
 
-    direction_section_ = new EffectCollapsibleSection(QStringLiteral("Wipe & travel"));
-    static_cast<EffectCollapsibleSection*>(direction_section_)->bodyLayout()->setSpacing(6);
-    static_cast<EffectCollapsibleSection*>(direction_section_)->bodyLayout()->setContentsMargins(2, 4, 2, 2);
+    direction_section_ = new PluginCardSection(QStringLiteral("Wipe & travel"));
+    direction_section_->body()->setSpacing(6);
+    direction_section_->body()->setContentsMargins(2, 4, 2, 2);
     direction_combo_ = new QComboBox();
     auto add_dir = [&](const QString& label, Action::Direction d, const QString& tip) {
         direction_combo_->addItem(label, (int)d);
@@ -570,7 +570,7 @@ void ActionEditorDialog::buildUi()
     dir_form->addRow(QStringLiteral("Rotate:"), rotate_combo_);
     dir_form->addRow(QStringLiteral("Yaw:"), yaw_field.first);
     dir_form->addRow(QStringLiteral("Pitch:"), pitch_field.first);
-    static_cast<EffectCollapsibleSection*>(direction_section_)->bodyLayout()->addLayout(dir_form);
+    direction_section_->body()->addLayout(dir_form);
     props_inner_layout->addWidget(direction_section_);
 
     curve_combo_ = new QComboBox();
@@ -579,7 +579,7 @@ void ActionEditorDialog::buildUi()
     curve_bar_ = new ActionCurveBar();
     period_curve_combo_ = new QComboBox();
     period_curve_bar_ = new ActionCurveBar();
-    EffectCollapsibleSection* curve_sec = new EffectCollapsibleSection(QStringLiteral("Curves"));
+    PluginCardSection* curve_sec = new PluginCardSection(QStringLiteral("Curves"));
     QFormLayout* curve_form = new QFormLayout();
     QWidget* curve_preset_row = new QWidget();
     QHBoxLayout* curve_preset_layout = new QHBoxLayout(curve_preset_row);
@@ -588,17 +588,17 @@ void ActionEditorDialog::buildUi()
     curve_preset_layout->addWidget(curve_combo_, 1);
     curve_preset_layout->addWidget(save_curve_button_);
     curve_form->addRow(QStringLiteral("Envelope"), curve_preset_row);
-    curve_sec->bodyLayout()->addLayout(curve_form);
-    curve_sec->bodyLayout()->addWidget(curve_bar_);
+    curve_sec->body()->addLayout(curve_form);
+    curve_sec->body()->addWidget(curve_bar_);
     QFormLayout* period_form = new QFormLayout();
     period_form->addRow(QStringLiteral("Waveform"), period_curve_combo_);
-    curve_sec->bodyLayout()->addLayout(period_form);
-    curve_sec->bodyLayout()->addWidget(period_curve_bar_);
+    curve_sec->body()->addLayout(period_form);
+    curve_sec->body()->addWidget(period_curve_bar_);
     refillCurvePresets();
     refillPeriodCurvePresets();
     props_inner_layout->addWidget(curve_sec);
 
-    speed_section_ = new EffectCollapsibleSection(QStringLiteral("Timing"));
+    speed_section_ = new PluginCardSection(QStringLiteral("Timing"));
     speed_spin_ = new QDoubleSpinBox();
     speed_spin_->setRange(0.05, 8.0);
     speed_spin_->setDecimals(2);
@@ -624,11 +624,11 @@ void ActionEditorDialog::buildUi()
     period_layout->setSpacing(2);
     period_layout->addWidget(new QLabel(QStringLiteral("Period ms")));
     period_layout->addWidget(period_field.first);
-    static_cast<EffectCollapsibleSection*>(speed_section_)->bodyLayout()->addWidget(speed_row_);
-    static_cast<EffectCollapsibleSection*>(speed_section_)->bodyLayout()->addWidget(period_row_);
+    speed_section_->body()->addWidget(speed_row_);
+    speed_section_->body()->addWidget(period_row_);
     props_inner_layout->addWidget(speed_section_);
 
-    pulse_section_ = new EffectCollapsibleSection(QStringLiteral("Pulse / Chase"));
+    pulse_section_ = new PluginCardSection(QStringLiteral("Pulse / Chase"));
     pulse_length_spin_ = new QSpinBox();
     pulse_length_spin_->setRange(2, 100);
     pulse_length_spin_->setValue(25);
@@ -638,10 +638,10 @@ void ActionEditorDialog::buildUi()
                                                  5);
     QFormLayout* pulse_form = new QFormLayout();
     pulse_form->addRow(QStringLiteral("Length / Duty %"), pulse_field.first);
-    static_cast<EffectCollapsibleSection*>(pulse_section_)->bodyLayout()->addLayout(pulse_form);
+    pulse_section_->body()->addLayout(pulse_form);
     props_inner_layout->addWidget(pulse_section_);
 
-    placement_section_ = new EffectCollapsibleSection(QStringLiteral("Placement"));
+    placement_section_ = new PluginCardSection(QStringLiteral("Placement"));
     origin_ref_combo_ = new QComboBox();
     origin_ref_combo_->setToolTip(
         QStringLiteral("Layout reference point for the cue centre (same names as viewport refs).\n"
@@ -675,12 +675,12 @@ void ActionEditorDialog::buildUi()
     place_form->addRow(QStringLiteral("Offset Y"), oy_field.first);
     place_form->addRow(QStringLiteral("Offset Z"), oz_field.first);
     place_form->addRow(QStringLiteral("Size"), size_field.first);
-    static_cast<EffectCollapsibleSection*>(placement_section_)->bodyLayout()->addLayout(place_form);
+    placement_section_->body()->addLayout(place_form);
     props_inner_layout->addWidget(placement_section_);
 
     /* Motion: keyframes move the centre, grow / shrink the size and turn the axis over the
        clip, like animating a layer's position in a video editor. */
-    EffectCollapsibleSection* motion_sec = new EffectCollapsibleSection(QStringLiteral("Motion"));
+    PluginCardSection* motion_sec = new PluginCardSection(QStringLiteral("Motion"));
     motion_section_ = motion_sec;
     motion_hint_ = new QLabel();
     motion_hint_->setWordWrap(true);
@@ -711,12 +711,12 @@ void ActionEditorDialog::buildUi()
     motion_table_->setMinimumHeight(110);
     motion_table_->setMaximumHeight(170);
     motion_table_->setToolTip(QStringLiteral("Double-click a value to edit it. Time is a percentage of the clip's length."));
-    motion_sec->bodyLayout()->setSpacing(6);
-    motion_sec->bodyLayout()->setContentsMargins(2, 4, 2, 2);
-    motion_sec->bodyLayout()->addWidget(motion_hint_);
-    motion_sec->bodyLayout()->addWidget(motion_buttons);
-    motion_sec->bodyLayout()->addWidget(motion_table_);
-    motion_sec->bodyLayout()->addWidget(motion_linear_check_);
+    motion_sec->body()->setSpacing(6);
+    motion_sec->body()->setContentsMargins(2, 4, 2, 2);
+    motion_sec->body()->addWidget(motion_hint_);
+    motion_sec->body()->addWidget(motion_buttons);
+    motion_sec->body()->addWidget(motion_table_);
+    motion_sec->body()->addWidget(motion_linear_check_);
     props_inner_layout->addWidget(motion_sec);
 
     props_inner_layout->setSpacing(8);
@@ -724,7 +724,9 @@ void ActionEditorDialog::buildUi()
     props_scroll->setWidget(props_inner);
     props_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     props_layout->addWidget(props_scroll, 1);
-    props_wrap->setMinimumWidth(300);
+    /* No sideways scrolling: wide enough for the widest row and the scroll bar. */
+    props_wrap->setMinimumWidth(std::max(300, props_scroll->widget()->minimumSizeHint().width()
+                                                  + props_scroll->verticalScrollBar()->sizeHint().width()));
     props_wrap->setMaximumWidth(420);
     splitter->addWidget(props_wrap);
 

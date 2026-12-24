@@ -36,9 +36,7 @@
 #include <thread>
 #include <tuple>
 
-namespace
-{
-std::string Upper(std::string s)
+static std::string Upper(std::string s)
 {
     for(char& c : s)
     {
@@ -48,8 +46,8 @@ std::string Upper(std::string s)
 }
 
 /* OpenRGB's location for USB HID devices holds the same "VID_xxxx&PID_yyyy" path part. */
-RGBControllerInterface* FindOpenRgbDevice(const std::vector<RGBControllerInterface*>& controllers,
-                                          const LampArrayLayout& layout)
+static RGBControllerInterface* FindOpenRgbDevice(const std::vector<RGBControllerInterface*>& controllers,
+                                                 const LampArrayLayout& layout)
 {
     char ids[32];
     std::snprintf(ids, sizeof(ids), "VID_%04X&PID_%04X", layout.vendor_id & 0xFFFF, layout.product_id & 0xFFFF);
@@ -75,7 +73,7 @@ RGBControllerInterface* FindOpenRgbDevice(const std::vector<RGBControllerInterfa
 }
 
 /* Largest of 10 / 5 / 2 / 1 mm cells that keeps every lamp in its own cell. */
-float PickCellMm(const LampArrayLayout& layout)
+static float PickCellMm(const LampArrayLayout& layout)
 {
     for(const float cell : {10.0f, 5.0f, 2.0f, 1.0f})
     {
@@ -95,11 +93,14 @@ float PickCellMm(const LampArrayLayout& layout)
     return 1.0f;
 }
 
+namespace
+{
 /* Which side an OpenRGB LED is on, from its zone and LED names: x -1 left / +1 right,
    y -1 top / +1 bottom, z -1 front / +1 rear (back). 0 = not named. */
 struct SideHint { int x = 0; int y = 0; int z = 0; };
+} // namespace
 
-SideHint HintFromName(const std::string& text)
+static SideHint HintFromName(const std::string& text)
 {
     std::string t;
     for(const char c : text)
@@ -119,7 +120,7 @@ SideHint HintFromName(const std::string& text)
    Left Rear, Right Rear; the lamps: left, left, right, right). When OpenRGB's names say a
    side, LEDs are paired with the lamps on that side; otherwise LED i is lamp i. */
 /* The zone a device-wide LED index falls in, and its index inside that zone. */
-bool ZoneOfLed(RGBControllerInterface* device, unsigned int led, unsigned int* zone, unsigned int* led_in_zone)
+static bool ZoneOfLed(RGBControllerInterface* device, unsigned int led, unsigned int* zone, unsigned int* led_in_zone)
 {
     for(unsigned int z = 0; z < device->GetZoneCount(); z++)
     {
@@ -134,7 +135,7 @@ bool ZoneOfLed(RGBControllerInterface* device, unsigned int led, unsigned int* z
     return false;
 }
 
-std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const LampArrayLayout& layout, unsigned int count)
+static std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const LampArrayLayout& layout, unsigned int count)
 {
     std::vector<unsigned int> order(count);
     for(unsigned int i = 0; i < count; i++)
@@ -198,7 +199,7 @@ std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const
 
 /* Preset category for a LampArrayKind (the Custom Controller editor's category ids); null if
    the kind says nothing more than OpenRGB's device type. */
-const char* CategoryForKind(int kind)
+static const char* CategoryForKind(int kind)
 {
     switch(kind)
     {
@@ -212,7 +213,7 @@ const char* CategoryForKind(int kind)
 }
 
 /* Brand from the USB vendor ID, for the common RGB makers; empty if unknown. */
-std::string BrandForVendor(unsigned int vendor_id)
+static std::string BrandForVendor(unsigned int vendor_id)
 {
     switch(vendor_id)
     {
@@ -230,15 +231,15 @@ std::string BrandForVendor(unsigned int vendor_id)
     }
 }
 
-int CellCount(float size_mm, float cell)
+static int CellCount(float size_mm, float cell)
 {
     return std::max(1, (int)std::ceil(size_mm / cell - 0.001f));
 }
 
-const char* const kPresetIssuesUrl = "https://gitlab.com/Wolfieeewolf/OpenRGB3DSpatialPresets/-/issues/new";
+static const char* const kPresetIssuesUrl = "https://gitlab.com/Wolfieeewolf/OpenRGB3DSpatialPresets/-/issues/new";
 
 /* What OpenRGB tells plugins today. No serial or location path (private); only VID/PID. */
-nlohmann::json OpenRgbInfo(RGBControllerInterface* device)
+static nlohmann::json OpenRgbInfo(RGBControllerInterface* device)
 {
     nlohmann::json info;
     info["name"] = device->GetName();
@@ -286,7 +287,7 @@ nlohmann::json OpenRgbInfo(RGBControllerInterface* device)
 }
 
 /* The HID LampArray data: the same on every OS once OpenRGB passes it on. */
-nlohmann::json LampArrayInfo(const LampArrayLayout& layout)
+static nlohmann::json LampArrayInfo(const LampArrayLayout& layout)
 {
     nlohmann::json hid;
     hid["source"] = layout.is_virtual ? "virtual (maker's Windows driver)" : "native (the device)";
@@ -320,8 +321,6 @@ nlohmann::json LampArrayInfo(const LampArrayLayout& layout)
     }
     hid["lamps"] = lamps;
     return hid;
-}
-
 }
 
 bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout, RGBControllerInterface* device,

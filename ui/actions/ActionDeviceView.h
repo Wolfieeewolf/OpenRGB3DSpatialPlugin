@@ -44,7 +44,7 @@ RGBColor ShownColor(const LEDPosition3D& led);
 /**
  * Flat view: the row's lights as OpenRGB lays them out on its device page — matrix zones
  * as their key grid (with key names), strips and single LEDs as rows of cells. Drawn with
- * QPainter on an OpenGL surface, so it is GPU rasterised.
+ * QPainter.
  */
 class ActionDeviceMatrixView : public QWidget
 {

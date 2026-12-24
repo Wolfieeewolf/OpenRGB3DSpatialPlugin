@@ -13,11 +13,11 @@
 #include <QPainter>
 #include <QVBoxLayout>
 
+static constexpr int kMargin = 10;
+static constexpr int kButton = 30;
+
 namespace
 {
-constexpr int kMargin = 10;
-constexpr int kButton = 30;
-
 /* Rounded panel the buttons sit on. */
 class OverlayPanel : public QWidget
 {
@@ -34,6 +34,21 @@ protected:
         p.setBrush(PluginTheme::WithAlpha(PluginTheme::CardFill(pal), 235));
         p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), PluginTheme::kTileRadius,
                           PluginTheme::kTileRadius);
+    }
+};
+
+/* The hint line: on the view's dark ground, whatever the theme. */
+class HintLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+        QPainter p(this);
+        p.setPen(QColor(160, 160, 160));
+        p.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter, text());
     }
 };
 
@@ -88,7 +103,7 @@ protected:
 private:
     PluginTheme::Icon icon_;
 };
-}
+} // namespace
 
 ViewportOverlay::ViewportOverlay(LEDViewport3D* viewport) : QObject(viewport), viewport_(viewport)
 {
@@ -182,8 +197,7 @@ ViewportOverlay::ViewportOverlay(LEDViewport3D* viewport) : QObject(viewport), v
     });
 
     /* Hint line */
-    hint_ = new QLabel(QObject::tr("Right-drag orbit · Middle-drag pan · Wheel zoom"), viewport);
-    hint_->setForegroundRole(QPalette::PlaceholderText);
+    hint_ = new HintLabel(QObject::tr("Right-drag orbit · Middle-drag pan · Wheel zoom"), viewport);
     hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     connect(viewport, &LEDViewport3D::GizmoModeChanged, this, [this](int) { syncState(); });

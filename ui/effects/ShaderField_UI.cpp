@@ -4,6 +4,7 @@
 
 #include "EffectUiRows.h"
 #include "PluginUiUtils.h"
+#include "ShaderErrorLabel.h"
 #include "SpatialShaderCatalog.h"
 
 #include <QComboBox>
@@ -34,7 +35,7 @@ void ShaderField::SetupCustomUI(QWidget* parent)
     PluginUiApplyMutedSecondaryLabel(help);
     layout->addWidget(help);
 
-    QVBoxLayout* shader_section = EffectUiRows::AppendCollapsibleSectionBody(layout, QStringLiteral("Shader"));
+    QVBoxLayout* shader_section = EffectUiRows::AppendSectionBody(layout, QStringLiteral("Shader"));
     QVBoxLayout* shader_layout = shader_section ? shader_section : layout;
 
     EffectLabeledComboRow* projection_row = EffectUiRows::AppendComboRow(shader_layout, QStringLiteral("Projection:"));
@@ -121,11 +122,8 @@ void ShaderField::SetupCustomUI(QWidget* parent)
     shader_layout->addWidget(open_folder_button);
     connect(open_folder_button, &QPushButton::clicked, this, &ShaderField::OnOpenShadersFolder);
 
-    compile_log_label = new QLabel(w);
-    compile_log_label->setObjectName(QStringLiteral("compileLogLabel"));
-    compile_log_label->setWordWrap(true);
-    compile_log_label->setVisible(false);
-    shader_layout->addWidget(compile_log_label);
+    error_label = new ShaderErrorLabel(w);
+    shader_layout->addWidget(error_label);
 
     AddWidgetToParent(w, parent);
 }

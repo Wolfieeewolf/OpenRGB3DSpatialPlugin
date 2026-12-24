@@ -158,6 +158,7 @@ HEADERS += \
     shared/effects/SpatialEffect3D.h \
     shared/effects/EffectVolume3D.h \
     shared/effects/EffectListManager3D.h \
+    shared/effects/LightSmoothing.h \
     shared/effects/EffectRegisterer3D.h \
     shared/effects/EffectInstance3D.h \
     shared/GpuRoomGridOverlay.h \
@@ -178,7 +179,6 @@ HEADERS += \
     shared/zones/Geometry3DUtils.h \
     shared/utils/TransformJson.h \
     shared/StripPatternSurface.h \
-    shared/utils/QtCompat.h \
     ui/widgets/MinecraftStatusCard.h \
     ui/widgets/GameWrapperStatusCard.h \
     ui/widgets/PluginCard.h \
@@ -192,6 +192,7 @@ HEADERS += \
     ui/widgets/PluginMeterBar.h \
     engines/game/Game/GameTelemetryBridge.h \
     engines/game/Game/AmbxHapticsOutput.h \
+    engines/game/Game/AmbxWaveform.h \
     engines/game/Game/GameLightingBridge.h \
     engines/game/Game/GameLightingFormat.h \
     engines/game/Game/GameWrapperSdk.h \
@@ -245,6 +246,7 @@ HEADERS += \
     shared/SpatialLighting/BlockerGridOccluder.h \
     shared/SpatialLighting/SpatialLightingEngine.h \
     shared/SpatialLighting/RelayReceivers.h \
+    shared/SpatialLighting/LightOutput.h \
     shared/SpatialLighting/RoomLight.h \
     shared/SpatialLighting/RoomLightScene.h \
     shared/SpatialLighting/EmitterLocalSampling.h \
@@ -353,8 +355,8 @@ HEADERS += \
     ui/widgets/EffectLabeledSpinRow.h \
     ui/widgets/EffectCheckRow.h \
     ui/widgets/EffectInfoLabel.h \
+    ui/widgets/ShaderErrorLabel.h \
     ui/widgets/EffectSectionHeading.h \
-    ui/widgets/EffectCollapsibleSection.h \
     ui/widgets/RoomSpatialLightSettingsPanel.h \
     ui/widgets/EffectRoomOutputPanel.h \
     ui/widgets/RoomOutputDeviceCard.h \
@@ -374,6 +376,7 @@ HEADERS += \
     engines/movie-sync/MovieSyncHttp.h \
     engines/movie-sync/MovieSyncSystemMedia.h \
     shared/effects/EffectListManager3D.h \
+    shared/effects/LightSmoothing.h \
     engines/shader-field/SpatialShaderCatalog.h \
     ui/widgets/AudioReactiveUi.h \
     engines/audio/AudioInputManager.h \

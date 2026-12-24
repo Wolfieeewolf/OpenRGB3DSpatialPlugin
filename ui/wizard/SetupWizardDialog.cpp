@@ -48,25 +48,25 @@
 #include <QColor>
 #include <QDateTime>
 
-namespace
-{
-int g_units = SETUP_WIZARD_MM; /* set by the dialog from the Wizard settings */
+static int g_units = SETUP_WIZARD_MM; /* set by the dialog from the Wizard settings */
 
-double UnitMm()
+static double UnitMm()
 {
     return g_units == SETUP_WIZARD_INCHES ? 25.4 : g_units == SETUP_WIZARD_CM ? 10.0 : 1.0;
 }
-int UnitDecimals()
+static int UnitDecimals()
 {
     /* Enough places that 1 mm still shows. */
     return g_units == SETUP_WIZARD_INCHES ? 2 : g_units == SETUP_WIZARD_CM ? 1 : 0;
 }
-QString UnitSuffix()
+static QString UnitSuffix()
 {
     return g_units == SETUP_WIZARD_INCHES ? QObject::tr(" in") : g_units == SETUP_WIZARD_CM ? QObject::tr(" cm")
                                                                                             : QObject::tr(" mm");
 }
 
+namespace
+{
 /* A length box: its value is mm (so the rest of the wizard only sees mm, stepping 1 mm), shown
    and typed in the wizard's units. */
 class LengthSpin : public QDoubleSpinBox
@@ -123,7 +123,7 @@ private:
         return text.trimmed();
     }
 };
-}
+} // namespace
 
 QString SetupWizardLengthText(float mm)
 {
@@ -950,9 +950,7 @@ private:
     bool                  syncing_ = false;
 };
 
-namespace
-{
-QLabel* Wrapped(const QString& text, QWidget* parent)
+static QLabel* Wrapped(const QString& text, QWidget* parent)
 {
     QLabel* label = new QLabel(text, parent);
     label->setWordWrap(true);
@@ -960,7 +958,7 @@ QLabel* Wrapped(const QString& text, QWidget* parent)
 }
 
 /* A step's reminder: what to do, as a short bullet list. */
-QLabel* Steps(const QStringList& items, QWidget* parent)
+static QLabel* Steps(const QStringList& items, QWidget* parent)
 {
     QString html = QStringLiteral("<b>") + QObject::tr("What to do") + QStringLiteral("</b><ul style=\"-qt-list-indent:1; margin-top:2px;\">");
     for(const QString& item : items)
@@ -973,6 +971,8 @@ QLabel* Steps(const QStringList& items, QWidget* parent)
     return label;
 }
 
+namespace
+{
 /* The Devices and Screens steps: a titled card with a short list that scrolls on its own (so the
    picked one's settings stay just below), then a "Settings" divider. */
 /* A card listing devices or screens; each row's settings open right under it (Fold). */
@@ -981,8 +981,9 @@ struct PickList
     PluginCard*  card = nullptr;
     QVBoxLayout* rows = nullptr;
 };
+} // namespace
 
-PickList MakePickList(QWidget* page, QVBoxLayout* v, const QString& title)
+static PickList MakePickList(QWidget* page, QVBoxLayout* v, const QString& title)
 {
     PickList made;
     made.card = new PluginCard(page);
@@ -996,7 +997,7 @@ PickList MakePickList(QWidget* page, QVBoxLayout* v, const QString& title)
 }
 
 /* Holds a row's settings card under the row, set in a little so it reads as the row's. */
-QWidget* Fold(QWidget* settings, QWidget* parent)
+static QWidget* Fold(QWidget* settings, QWidget* parent)
 {
     QWidget* fold = new QWidget(parent);
     QVBoxLayout* v = new QVBoxLayout(fold);
@@ -1005,7 +1006,6 @@ QWidget* Fold(QWidget* settings, QWidget* parent)
     settings->show();
     fold->hide();
     return fold;
-}
 }
 
 SetupWizardDialog::SetupWizardDialog(const SetupWizardState& start,
@@ -1721,17 +1721,14 @@ std::string SetupWizardPartName(const SetupWizardDevice& device)
     return QObject::tr("LED %1").arg(device.item + 1).toStdString() + (led.empty() ? std::string() : ": " + led);
 }
 
-namespace
-{
 /* Global LED range of a zone; empty when there is no such zone. */
-void ZoneLeds(RGBControllerInterface* c, int zone, unsigned int* first, unsigned int* count)
+static void ZoneLeds(RGBControllerInterface* c, int zone, unsigned int* first, unsigned int* count)
 {
     if(!c || zone < 0 || !DeviceLedSender::ZoneRange(c, (unsigned int)zone, first, count))
     {
         *first = 0;
         *count = 0;
     }
-}
 }
 
 bool SetupWizardDialog::Held(size_t index, unsigned int led) const

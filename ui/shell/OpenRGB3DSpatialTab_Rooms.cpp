@@ -13,10 +13,8 @@
 #include <cctype>
 #include <fstream>
 
-namespace
-{
 /* File name for a room: letters, digits, space, '-', '_' kept; anything else becomes '_'. */
-std::string RoomFileStem(const std::string& name)
+static std::string RoomFileStem(const std::string& name)
 {
     std::string stem;
     for(const char c : name)
@@ -36,7 +34,7 @@ std::string RoomFileStem(const std::string& name)
 }
 
 /* The room's file, or an empty path when its name can't make a safe file name. */
-filesystem::path RoomFile(OpenRGBPluginAPIInterface* rm, const std::string& name)
+static filesystem::path RoomFile(OpenRGBPluginAPIInterface* rm, const std::string& name)
 {
     const std::string leaf = RoomFileStem(name) + ".json";
     if(!rm || name.empty() || !PluginSettingsPaths::IsSafePathLeaf(leaf))
@@ -46,7 +44,7 @@ filesystem::path RoomFile(OpenRGBPluginAPIInterface* rm, const std::string& name
     return PluginSettingsPaths::RoomsDir(rm) / leaf;
 }
 
-bool ReadJsonFile(const filesystem::path& path, nlohmann::json& out)
+static bool ReadJsonFile(const filesystem::path& path, nlohmann::json& out)
 {
     try
     {
@@ -63,7 +61,6 @@ bool ReadJsonFile(const filesystem::path& path, nlohmann::json& out)
         LOG_WARNING("[OpenRGB3DSpatialPlugin] Could not read room file %s: %s", path.string().c_str(), e.what());
         return false;
     }
-}
 }
 
 std::vector<std::string> OpenRGB3DSpatialTab::ListRooms() const

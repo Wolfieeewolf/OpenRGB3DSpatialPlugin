@@ -3,7 +3,7 @@
 #ifndef PLUGIN_UI_UTILS_H
 #define PLUGIN_UI_UTILS_H
 
-#include "EffectCollapsibleSection.h"
+#include "PluginCardSection.h"
 #include "PluginTheme.h"
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
@@ -337,8 +337,7 @@ inline void PluginUiSetRgbSwatchButton(QPushButton* btn, int r, int g, int b)
     {
         return;
     }
-    // maximumWidth/Height default to QWIDGETSIZE_MAX — never treat that as a pixel size
-    // (pack-editor color buttons used to explode the props column with huge icons).
+    // maximumWidth/Height default to QWIDGETSIZE_MAX — never treat that as a pixel size.
     auto resolve = [](int max_v, int min_v, int fallback) -> int {
         if(max_v > 0 && max_v < QWIDGETSIZE_MAX)
         {
@@ -461,10 +460,11 @@ inline void PluginUiAddSectionBlock(QVBoxLayout* main_layout,
         return;
     }
 
-    EffectCollapsibleSection* section = new EffectCollapsibleSection(title, tip);
+    PluginCardSection* section = new PluginCardSection(title);
+    section->setHeaderToolTip(tip);
     section->setMinimumWidth(0);
     section->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-    section->bodyLayout()->addWidget(body);
+    section->body()->addWidget(body);
     main_layout->addWidget(section);
     if(out_entire_section)
     {

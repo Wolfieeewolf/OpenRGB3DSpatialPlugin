@@ -42,8 +42,6 @@ public:
 
     bool IsEffectRegistered(const std::string& class_name) const;
 
-    std::vector<EffectRegistration3D> GetAllEffects() const;
-
     EffectRegistration3D GetEffectInfo(const std::string& class_name) const;
 
     std::map<std::string, std::vector<EffectRegistration3D>> GetCategorizedEffects() const;

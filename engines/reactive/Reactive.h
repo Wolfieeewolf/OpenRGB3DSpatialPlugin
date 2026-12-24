@@ -33,8 +33,6 @@ public:
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
 
-protected:
-
 private:
     enum TriggerMode
     {
@@ -114,6 +112,9 @@ private:
         int      press_glow_deci_sec = 20;
         uint32_t color_slot = 0;
     };
+
+    static constexpr int kMinRepeatDeciHz = 1;
+    static constexpr int kMaxRepeatDeciHz = 30; /* no light may flash more than 3 times a second */
 
     static const char* TriggerName(int mode);
     static const char* WaveName(int mode);

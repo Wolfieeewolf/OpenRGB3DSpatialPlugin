@@ -27,15 +27,16 @@ struct ZoneLayout
     unsigned int led_count = 0;
     bool stale = false; /* OpenRGB reported a zone / device change: read again on next use */
 };
+} // namespace
 
-std::mutex g_layout_mu;
-std::unordered_map<RGBControllerInterface*, ZoneLayout> g_layouts;
+static std::mutex g_layout_mu;
+static std::unordered_map<RGBControllerInterface*, ZoneLayout> g_layouts;
 /* Controllers we registered OpenRGB's update callback on (callback arg = the controller). */
-std::unordered_set<RGBControllerInterface*> g_watched;
-std::function<void()> g_device_list_changed;
-std::atomic<bool> g_leds_changed{false};
+static std::unordered_set<RGBControllerInterface*> g_watched;
+static std::function<void()> g_device_list_changed;
+static std::atomic<bool> g_leds_changed{false};
 
-ZoneLayout ReadLayout(RGBControllerInterface* c)
+static ZoneLayout ReadLayout(RGBControllerInterface* c)
 {
     ZoneLayout l;
     const unsigned int zones = c->GetZoneCount();
@@ -57,7 +58,7 @@ ZoneLayout ReadLayout(RGBControllerInterface* c)
 | mark the cached layout stale; hide / unhide refreshes the |
 | plugin's device list, as OpenRGB refreshes its own.       |
 \*---------------------------------------------------------*/
-void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
+static void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
 {
     RGBControllerInterface* controller = static_cast<RGBControllerInterface*>(arg);
     switch(reason)
@@ -109,7 +110,7 @@ void OnControllerUpdate(void* arg, unsigned int reason, void* /*controller*/)
 }
 
 /* Register the callback once per controller; outside g_layout_mu (OpenRGB takes its own lock). */
-void Watch(RGBControllerInterface* controller)
+static void Watch(RGBControllerInterface* controller)
 {
     {
         std::lock_guard<std::mutex> lock(g_layout_mu);
@@ -123,7 +124,7 @@ void Watch(RGBControllerInterface* controller)
 
 /* Before OpenRGB may free controllers: drop every registration (called with g_mu held or not,
    never with g_layout_mu held). */
-void UnwatchAll()
+static void UnwatchAll()
 {
     std::unordered_set<RGBControllerInterface*> watched;
     {
@@ -137,6 +138,8 @@ void UnwatchAll()
     }
 }
 
+namespace
+{
 /* RGBController::SetColor takes the device's lock, which its own update thread holds for the whole
    hardware write. Called from the effect loop, one slow device stalled every frame. Here each
    device gets a thread that waits on its own device only. */
@@ -220,24 +223,25 @@ struct Staged
     std::vector<unsigned int> leds;
     std::vector<RGBColor> colors;
 };
+} // namespace
 
-std::mutex g_mu; /* guards g_senders and g_paused */
-std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> g_senders;
-std::unordered_map<RGBControllerInterface*, Staged> g_staged;
-bool g_paused = false;
-bool g_shut_down = false; /* plugin unloading: no senders until Start() */
-std::atomic<bool> g_output_paused{false}; /* readable without g_mu: IsPaused() */
+static std::mutex g_mu; /* guards g_senders and g_paused */
+static std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> g_senders;
+static std::unordered_map<RGBControllerInterface*, Staged> g_staged;
+static bool g_paused = false;
+static bool g_shut_down = false; /* plugin unloading: no senders until Start() */
+static std::atomic<bool> g_output_paused{false}; /* readable without g_mu: IsPaused() */
 
 /* Takes the senders out under g_mu; the caller stops and joins them after releasing it, so a
    sender still finishing a slow device write never holds up the window thread's Flush. */
-std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> TakeAllLocked()
+static std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> TakeAllLocked()
 {
     std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> taken;
     taken.swap(g_senders);
     return taken;
 }
 
-void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>>& senders)
+static void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>>& senders)
 {
     for(std::pair<RGBControllerInterface* const, std::unique_ptr<Sender>>& kv : senders)
     {
@@ -259,7 +263,7 @@ void StopAndJoin(std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sen
 
 /* The cached layout: read on first use, and again only after OpenRGB reports a zone or device
    change through its update callback (no timed re-reads, no reads after every write). */
-const ZoneLayout* CachedLayoutLocked(RGBControllerInterface* controller, std::unique_lock<std::mutex>& lock)
+static const ZoneLayout* CachedLayoutLocked(RGBControllerInterface* controller, std::unique_lock<std::mutex>& lock)
 {
     std::unordered_map<RGBControllerInterface *, ZoneLayout>::iterator it = g_layouts.find(controller);
     if(it == g_layouts.end() || it->second.stale)
@@ -275,7 +279,6 @@ const ZoneLayout* CachedLayoutLocked(RGBControllerInterface* controller, std::un
         it = g_layouts.insert_or_assign(controller, std::move(fresh)).first;
     }
     return &it->second;
-}
 }
 
 namespace DeviceLedSender

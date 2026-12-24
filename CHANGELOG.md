@@ -40,13 +40,33 @@
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - Game wrapper cues swell and fade; none of them flash.
 - The tetrahedron volume shape shows on the room grid.
+- Effects show only the settings the chosen mode uses, and settings that did nothing are gone or work now. Needs
+  the newest looks from the presets.
+- **Smoothing** works the same in every effect and takes the same time on a slow or a busy computer.
+- Lightning is softer.
 
 ### Fixed
+- Picking **Rainbow** gives a rainbow, and your own colours show, in every effect. Several looks (Grid Kit's
+  hologram, Plasma, Hex Lattice, Spiral and more) only showed a few shades.
+- Some settings went back to their defaults when a profile loaded: speed, brightness, smoothing, pattern
+  size, path, plane and the ticked surfaces.
+- Audio Paint Brush listens to the sound range you pick; it always used the same three bands.
+- Audio Level's **Edge softness** changed by itself on load, and Audio Pulse and Bass Punch had two
+  **Pulse color** lists.
+- A look that can't run says so under its settings, with the reason. It used to just stay dark.
+- The mouse hint in the 3D view can be read in a light theme. **Edit**, **Preview** and **Export** under Actions are
+  off while there is no action to use them on.
 - Reactive applied **Brightness** twice: at 50 the lights were at a quarter. They are brighter now below 100.
 - Room Ambilight smoothing and the Screen Mirror travel delay depended on how busy the computer
   was. They take the time you set, and the delay uses much less memory.
 - An action script clip with an empty colour list could crash OpenRGB.
 - Stopping Reactive on Windows could freeze OpenRGB for good.
+- Reactive waits until it knows you are not in a password field before it takes any keys, and forgets
+  presses that nothing has drawn after half a second. On Linux a missed answer from the system no
+  longer counts as "screen unlocked".
+- Locking the PC with Win+L (or a "run as administrator" prompt) left keys lit as if still held.
+- Reactive **Pulse rate** goes up to 3 a second; faster pulses were a strobe.
+- A layout with a grid scale of 0 is refused without keeping the 0.
 - A damaged room size in a saved layout could crash OpenRGB. The size is now held to 10 cm to 1 km.
 - Turning the plugin off and on in OpenRGB's settings no longer empties your layout and effects:
   they come back as they were, unsaved changes included.

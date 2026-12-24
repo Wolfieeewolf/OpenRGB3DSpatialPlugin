@@ -18,10 +18,7 @@ namespace MovieSync
 
 #ifdef _WIN32
 
-namespace
-{
-
-std::wstring Widen(const std::string& s)
+static std::wstring Widen(const std::string& s)
 {
     if(s.empty())
     {
@@ -33,6 +30,8 @@ std::wstring Widen(const std::string& s)
     return w;
 }
 
+namespace
+{
 struct Handle
 {
     HINTERNET h = nullptr;
@@ -47,7 +46,6 @@ struct Handle
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
 };
-
 } // namespace
 
 bool NativeHttpsAvailable()

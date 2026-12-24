@@ -39,20 +39,19 @@
 #include <cmath>
 #include <set>
 
-namespace
-{
 /* Index of the first element that matches, or -1. */
-template<typename Container, typename Pred> int IndexWhere(const Container& items, Pred pred)
+template<typename Container, typename Pred>
+static int IndexWhere(const Container& items, Pred pred)
 {
     const typename Container::const_iterator it = std::find_if(items.begin(), items.end(), pred);
     return it == items.end() ? -1 : (int)(it - items.begin());
 }
 
-constexpr const char* kWizardOfferedKey = "setup_wizard_offered";
-constexpr float kKeyPitchMm = 19.05f;   /* standard keyboard key pitch */
+static constexpr const char* kWizardOfferedKey = "setup_wizard_offered";
+static constexpr float kKeyPitchMm = 19.05f;   /* standard keyboard key pitch */
 
 /* The largest matrix zone OpenRGB reports (only zones whose LEDs we may all address). */
-void LargestMatrix(RGBControllerInterface* controller, int* cols, int* rows)
+static void LargestMatrix(RGBControllerInterface* controller, int* cols, int* rows)
 {
     *cols = 0;
     *rows = 0;
@@ -70,8 +69,6 @@ void LargestMatrix(RGBControllerInterface* controller, int* cols, int* rows)
             *rows = (int)zone_data.matrix_map.height;
         }
     }
-}
-
 }
 
 /* Identify for the wizard: lights one device or zone with a steady rainbow from its first LED
@@ -1215,6 +1212,7 @@ void OpenRGB3DSpatialTab::BuildWizardSettingsTab()
     QGroupBox* units = new QGroupBox(tr("Units"), page);
     QVBoxLayout* units_layout = new QVBoxLayout(units);
     wizard_units_combo_ = new QComboBox(units);
+    wizard_units_combo_->setAccessibleName(tr("Units"));
     wizard_units_combo_->addItem(tr("Millimetres (mm)"), (int)SETUP_WIZARD_MM);
     wizard_units_combo_->addItem(tr("Centimetres (cm)"), (int)SETUP_WIZARD_CM);
     wizard_units_combo_->addItem(tr("Inches (in)"), (int)SETUP_WIZARD_INCHES);

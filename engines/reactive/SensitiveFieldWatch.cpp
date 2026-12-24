@@ -80,12 +80,26 @@ public:
         {
             sender->get_CachedIsPassword(&is_password);
         }
+        std::lock_guard<std::mutex> lock(mutex_);
+        focus_moved_ = true;
         on_change_(is_password != FALSE);
         return S_OK;
     }
 
+    /* Where focus was when we started; ignored once it has moved since. */
+    void ReportFirst(bool is_password)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(!focus_moved_)
+        {
+            on_change_(is_password);
+        }
+    }
+
 private:
     std::atomic<ULONG> refs_{1};
+    std::mutex mutex_;
+    bool focus_moved_ = false;
     SensitiveFieldWatch::Callback on_change_;
 };
 } // namespace
@@ -130,6 +144,8 @@ private:
     {
         if(FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
         {
+            LOG_WARNING("[Reactive] Password-field detection unavailable (COM did not start)");
+            on_change(false);
             return;
         }
         IUIAutomation* automation = nullptr;
@@ -140,19 +156,23 @@ private:
            SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
            SUCCEEDED(cache->AddProperty(UIA_IsPasswordPropertyId)))
         {
-            /* Where focus is right now, then every move from here on. */
-            IUIAutomationElement* focused = nullptr;
-            if(SUCCEEDED(automation->GetFocusedElementBuildCache(cache, &focused)) && focused)
-            {
-                BOOL is_password = FALSE;
-                focused->get_CachedIsPassword(&is_password);
-                on_change(is_password != FALSE);
-                focused->Release();
-            }
+            /* Every move from here on, then where focus is right now: no move is missed between. */
             handler = new FocusHandler(on_change);
-            if(FAILED(automation->AddFocusChangedEventHandler(cache, handler)))
+            const bool watching = SUCCEEDED(automation->AddFocusChangedEventHandler(cache, handler));
+            if(!watching)
             {
                 LOG_WARNING("[Reactive] Password-field detection unavailable (UI Automation refused focus events)");
+            }
+            BOOL is_password = FALSE;
+            IUIAutomationElement* focused = nullptr;
+            if(watching && SUCCEEDED(automation->GetFocusedElementBuildCache(cache, &focused)) && focused)
+            {
+                focused->get_CachedIsPassword(&is_password);
+                focused->Release();
+            }
+            handler->ReportFirst(is_password != FALSE);
+            if(!watching)
+            {
                 handler->Release();
                 handler = nullptr;
             }
@@ -160,6 +180,7 @@ private:
         else
         {
             LOG_WARNING("[Reactive] Password-field detection unavailable (UI Automation not available)");
+            on_change(false);
         }
 
         {

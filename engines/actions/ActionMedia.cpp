@@ -22,31 +22,31 @@ namespace Action
 {
 namespace
 {
-
 struct MediaFrames
 {
     std::vector<QImage> frames;
     std::vector<int> delays_ms;
     int total_ms = 0;
 };
+} // namespace
 
-QMutex g_media_mutex;
-std::unordered_map<std::string, MediaFrames> g_image_cache;
-std::unordered_map<std::string, QImage> g_text_cache;
+static QMutex g_media_mutex;
+static std::unordered_map<std::string, MediaFrames> g_image_cache;
+static std::unordered_map<std::string, QImage> g_text_cache;
 
 /* Once-per-frame prepared media (avoids QImage copy on every LED). */
-QImage g_prepared_frame;
-std::uint64_t g_prepared_seq = 0;
-int g_prepared_ms = -1;
-std::string g_prepared_key;
-bool g_prepared_ok = false;
+static QImage g_prepared_frame;
+static std::uint64_t g_prepared_seq = 0;
+static int g_prepared_ms = -1;
+static std::string g_prepared_key;
+static bool g_prepared_ok = false;
 
-QString PathToQString(const std::string& path)
+static QString PathToQString(const std::string& path)
 {
     return QString::fromStdString(path);
 }
 
-const MediaFrames* LoadImageOrGif(const std::string& path)
+static const MediaFrames* LoadImageOrGif(const std::string& path)
 {
     if(path.empty())
     {
@@ -104,7 +104,7 @@ const MediaFrames* LoadImageOrGif(const std::string& path)
     return &inserted.first->second;
 }
 
-QFont LedMarqueeFont()
+static QFont LedMarqueeFont()
 {
     QFont font(QStringLiteral("Consolas"));
     if(!QFontInfo(font).exactMatch())
@@ -121,7 +121,7 @@ QFont LedMarqueeFont()
     return font;
 }
 
-QImage RasterizeText(const Clip& clip)
+static QImage RasterizeText(const Clip& clip)
 {
     if(clip.media_text.empty())
     {
@@ -180,7 +180,7 @@ QImage RasterizeText(const Clip& clip)
     return img;
 }
 
-const QImage* FrameForTime(const MediaFrames& media, int elapsed_ms)
+static const QImage* FrameForTime(const MediaFrames& media, int elapsed_ms)
 {
     if(media.frames.empty())
     {
@@ -207,7 +207,7 @@ const QImage* FrameForTime(const MediaFrames& media, int elapsed_ms)
     return &media.frames.back();
 }
 
-void ScrollPhase(const Clip& clip, int local_ms, float* du, float* dv)
+static void ScrollPhase(const Clip& clip, int local_ms, float* du, float* dv)
 {
     if(!du || !dv)
     {
@@ -254,14 +254,14 @@ void ScrollPhase(const Clip& clip, int local_ms, float* du, float* dv)
 }
 
 /** Map device UV → texture UV (marquee uses an aspect-correct scroll window). */
-void MapSampleUv(const Clip& clip,
-                 const QImage& img,
-                 float u,
-                 float v,
-                 float uv_aspect,
-                 int local_ms,
-                 float* out_u,
-                 float* out_v)
+static void MapSampleUv(const Clip& clip,
+                        const QImage& img,
+                        float u,
+                        float v,
+                        float uv_aspect,
+                        int local_ms,
+                        float* out_u,
+                        float* out_v)
 {
     float su = std::clamp(u, 0.0f, 1.0f);
     float sv = std::clamp(v, 0.0f, 1.0f);
@@ -290,19 +290,19 @@ void MapSampleUv(const Clip& clip,
     *out_v = sv;
 }
 
-int UvToX(const QImage& img, float u)
+static int UvToX(const QImage& img, float u)
 {
     const int w = img.width();
     return std::clamp((int)std::lround(std::clamp(u, 0.0f, 1.0f) * (float)(w - 1)), 0, w - 1);
 }
 
-int UvToY(const QImage& img, float v)
+static int UvToY(const QImage& img, float v)
 {
     const int h = img.height();
     return std::clamp((int)std::lround((1.0f - std::clamp(v, 0.0f, 1.0f)) * (float)(h - 1)), 0, h - 1);
 }
 
-RGBColor SampleNearestAlpha(const QImage& img, float u, float v, bool* out_lit)
+static RGBColor SampleNearestAlpha(const QImage& img, float u, float v, bool* out_lit)
 {
     if(out_lit)
     {
@@ -325,7 +325,7 @@ RGBColor SampleNearestAlpha(const QImage& img, float u, float v, bool* out_lit)
 }
 
 /** Project a whole image column onto one LED (1D strips) — keeps shapes/words readable. */
-RGBColor SampleColumnReduce(const QImage& img, float u, bool* out_lit)
+static RGBColor SampleColumnReduce(const QImage& img, float u, bool* out_lit)
 {
     if(out_lit)
     {
@@ -363,8 +363,6 @@ RGBColor SampleColumnReduce(const QImage& img, float u, bool* out_lit)
     }
     return ToRGBColor(qRed(best), qGreen(best), qBlue(best));
 }
-
-} // namespace
 
 bool IsMediaEffect(const std::string& effect_id)
 {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Gizmo3D.h"
-#include "QtCompat.h"
 #include "viewport/ViewportMath.h"
 
 #include <algorithm>
@@ -342,8 +341,8 @@ bool Gizmo3D::HandleMousePress(QMouseEvent* event, int gl_win_x, int gl_win_y,
         return false;
     }
 
-    last_mouse_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
-    drag_start_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
+    last_mouse_pos = event->position().toPoint();
+    drag_start_pos = event->position().toPoint();
     last_gl_mouse_pos = QPoint(gl_win_x, gl_win_y);
 
     selected_axis = PickGizmoAxis(gl_win_x, gl_win_y, modelview, projection, viewport);
@@ -455,7 +454,7 @@ bool Gizmo3D::HandleMouseMove(QMouseEvent* event, int gl_win_x, int gl_win_y,
 
     if(center_press_pending && !dragging)
     {
-        QPoint cur((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
+        const QPoint cur = event->position().toPoint();
         const float dx = (float)(gl_win_x - last_gl_mouse_pos.x());
         const float dy = (float)(gl_win_y - last_gl_mouse_pos.y());
         const float dist_gl = sqrtf(dx * dx + dy * dy);
@@ -499,7 +498,7 @@ bool Gizmo3D::HandleMouseMove(QMouseEvent* event, int gl_win_x, int gl_win_y,
         rotate_snap_active = rotate_snap_enabled
             || ((event->modifiers() & Qt::ShiftModifier) != 0);
         UpdateTransform(gl_win_x, gl_win_y, modelview, projection, viewport);
-        last_mouse_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
+        last_mouse_pos = event->position().toPoint();
         last_gl_mouse_pos = QPoint(gl_win_x, gl_win_y);
         return true;
     }

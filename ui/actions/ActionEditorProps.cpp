@@ -17,7 +17,7 @@
 #include "PluginUiUtils.h"
 #include "VirtualController3D.h"
 #include "ZoneManager3D.h"
-#include "EffectCollapsibleSection.h"
+#include "PluginCardSection.h"
 
 #include <QColorDialog>
 #include <QComboBox>

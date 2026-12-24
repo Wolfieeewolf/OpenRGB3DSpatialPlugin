@@ -115,23 +115,21 @@ RGBColor ShownColor(const LEDPosition3D& led)
 } // namespace device_view
 } // namespace Action
 
-namespace
-{
 using Action::device_view::RowLights;
 
-inline size_t HashMix(size_t h, size_t v)
+static inline size_t HashMix(size_t h, size_t v)
 {
-    return h ^ (v + (size_t)0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2));
+    return h ^ (v + (size_t)0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2));
 }
 
-size_t HashFloat(size_t h, float f)
+static size_t HashFloat(size_t h, float f)
 {
     uint32_t bits = 0;
     std::memcpy(&bits, &f, sizeof(bits));
     return HashMix(h, bits);
 }
 
-size_t LightsSignature(const RowLights& lights, bool with_transforms)
+static size_t LightsSignature(const RowLights& lights, bool with_transforms)
 {
     size_t h = lights.count;
     for(const RowLights::Group& g : lights.groups)
@@ -168,7 +166,7 @@ size_t LightsSignature(const RowLights& lights, bool with_transforms)
     return h;
 }
 
-QString LedLabel(RGBControllerInterface* c, unsigned int global)
+static QString LedLabel(RGBControllerInterface* c, unsigned int global)
 {
     if(!c || global >= c->GetLEDCount())
     {
@@ -187,7 +185,7 @@ QString LedLabel(RGBControllerInterface* c, unsigned int global)
     return s;
 }
 
-QString ZoneTitle(RGBControllerInterface* c, unsigned int z)
+static QString ZoneTitle(RGBControllerInterface* c, unsigned int z)
 {
     std::string name = c->GetZoneDisplayName(z);
     if(name.empty())
@@ -197,7 +195,7 @@ QString ZoneTitle(RGBControllerInterface* c, unsigned int z)
     return name.empty() ? QStringLiteral("Zone %1").arg(z) : QString::fromStdString(name);
 }
 
-QString DeviceTitle(const ControllerTransform* t, RGBControllerInterface* c)
+static QString DeviceTitle(const ControllerTransform* t, RGBControllerInterface* c)
 {
     if(t && t->virtual_controller)
     {
@@ -211,22 +209,21 @@ QString DeviceTitle(const ControllerTransform* t, RGBControllerInterface* c)
     return QStringLiteral("Device");
 }
 
-float Luma(const QColor& c)
+static float Luma(const QColor& c)
 {
     return 0.2126f * (float)c.redF() + 0.7152f * (float)c.greenF() + 0.0722f * (float)c.blueF();
 }
 
-QColor ToQColor(RGBColor rgb)
+static QColor ToQColor(RGBColor rgb)
 {
     return QColor(RGBGetRValue(rgb), RGBGetGValue(rgb), RGBGetBValue(rgb));
 }
 
-constexpr float kSectionTitlePx = 16.0f;
-constexpr float kDeviceTitlePx = 20.0f;
-constexpr float kSectionGapPx = 10.0f;
-constexpr float kMarginPx = 14.0f;
-constexpr int kStripWrap = 32;
-} // namespace
+static constexpr float kSectionTitlePx = 16.0f;
+static constexpr float kDeviceTitlePx = 20.0f;
+static constexpr float kSectionGapPx = 10.0f;
+static constexpr float kMarginPx = 14.0f;
+static constexpr int kStripWrap = 32;
 
 /* ------------------------------------------------------------------ flat -- */
 
@@ -266,7 +263,8 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
         }
         for(const LEDPosition3D* led : g.leds)
         {
-            RGBControllerInterface* c = led->controller ? led->controller : g.transform->controller;
+            RGBControllerInterface* c = led->controller ? led->controller
+                                                         : (g.transform ? g.transform->controller : nullptr);
             if(!c || led->zone_idx >= c->GetZoneCount())
             {
                 continue;

@@ -28,6 +28,7 @@ class QWidget;
 class ActionCurveBar;
 class ActionGradientBar;
 class ActionToolBar;
+class PluginCardSection;
 class OpenRGB3DSpatialTab;
 struct ControllerTransform;
 
@@ -237,10 +238,10 @@ private:
     QPushButton* remove_color_button_ = nullptr;
     QLabel* props_hint_ = nullptr;
     ActionGradientBar* gradient_bar_ = nullptr;
-    QWidget* direction_section_ = nullptr;
-    QWidget* speed_section_ = nullptr;
-    QWidget* pulse_section_ = nullptr;
-    QWidget* placement_section_ = nullptr;
+    PluginCardSection* direction_section_ = nullptr;
+    PluginCardSection* speed_section_ = nullptr;
+    PluginCardSection* pulse_section_ = nullptr;
+    PluginCardSection* placement_section_ = nullptr;
     QLabel* placement_centre_label_ = nullptr;
     QWidget* motion_section_ = nullptr;
     QTableWidget* motion_table_ = nullptr;
@@ -254,7 +255,7 @@ private:
     QWidget* speed_row_ = nullptr;
     QWidget* min_intensity_row_ = nullptr;
     QWidget* max_intensity_row_ = nullptr;
-    QWidget* media_section_ = nullptr;
+    PluginCardSection* media_section_ = nullptr;
     QLineEdit* media_path_edit_ = nullptr;
     QPushButton* media_browse_button_ = nullptr;
     QLineEdit* media_text_edit_ = nullptr;

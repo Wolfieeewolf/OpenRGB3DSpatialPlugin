@@ -14,7 +14,6 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#include "QtCompat.h"
 #include "LEDViewport3D.h"
 #include "LEDViewport3D_Internal.h"
 #include "ControllerLayout3D.h"
@@ -205,7 +204,7 @@ void LEDViewport3D::SyncScreenPreviewTimer()
         }
         if(!screen_preview_refresh_timer->isActive())
         {
-            screen_preview_refresh_timer->start(OpenRGB3DUi::kScreenPreviewTimerIntervalMs);
+            screen_preview_refresh_timer->start(kScreenPreviewTimerMs);
         }
     }
     else

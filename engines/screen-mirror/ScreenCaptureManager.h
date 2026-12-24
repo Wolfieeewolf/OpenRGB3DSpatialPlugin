@@ -13,6 +13,9 @@
 #include <cstdint>
 #include <functional>
 
+/** How often a screen preview in the UI redraws (20 times a second). */
+inline constexpr int kScreenPreviewTimerMs = 50;
+
 struct CaptureSourceInfo
 {
     std::string     id;

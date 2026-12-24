@@ -23,12 +23,11 @@ namespace Action
 {
 namespace script
 {
-namespace
-{
-
 using detail::HashLed;
 using detail::LerpColor;
 
+namespace
+{
 enum Op
 {
     PushNum,
@@ -79,30 +78,29 @@ struct Program
     std::string particles;
     /** Ribbon/tube mode (`ribbons:` header) — GPGPU volumeMain; empty = off. */
     std::string ribbons;
-    std::vector<std::string> aliases;
     /** Fragment shader translated from the body at load; null = CPU only. */
     std::shared_ptr<EffectGpu::Shader> gpu_shader;
 };
+} // namespace
 
-std::unordered_map<std::string, Program> g_programs;
-std::unordered_map<std::string, std::string> g_alias;
-filesystem::path g_dir;
+static std::unordered_map<std::string, Program> g_programs;
+static filesystem::path g_dir;
 /* g_dir has been scanned (it may hold no tools: an empty toolbox is not "not scanned"). */
-bool g_dir_scanned = false;
+static bool g_dir_scanned = false;
 /* Recursive: a clip without colour stops asks for its effect's colour ends while its script runs. */
-std::recursive_mutex g_mu;
+static std::recursive_mutex g_mu;
 
-float Hash01(unsigned int h)
+static float Hash01(unsigned int h)
 {
     h ^= h >> 16;
-    h *= 0x7feb352du;
+    h *= 0x7FEB352Du;
     h ^= h >> 15;
-    h *= 0x846ca68bu;
+    h *= 0x846CA68Bu;
     h ^= h >> 16;
     return (float)(h & 0xFFFFFFu) / (float)0xFFFFFFu;
 }
 
-float ValueNoise3(float x, float y, float z)
+static float ValueNoise3(float x, float y, float z)
 {
     const int ix = (int)std::floor(x);
     const int iy = (int)std::floor(y);
@@ -133,6 +131,8 @@ float ValueNoise3(float x, float y, float z)
     return y0 + (y1 - y0) * sz;
 }
 
+namespace
+{
 enum Fn
 {
     FnSin,
@@ -174,14 +174,15 @@ enum Fn
     FnBeat,
     FnEnvelope,
 };
+} // namespace
 
-int VfxOctaves(double o)
+static int VfxOctaves(double o)
 {
     return (o <= 0.0) ? 3 : std::clamp((int)std::lround(o), 1, 5);
 }
 
 /** Fractal noise 0..1 (shared with fx_fbm in the GPU prelude). */
-float VfxFbm(float x, float y, float z, double octaves)
+static float VfxFbm(float x, float y, float z, double octaves)
 {
     const int n = VfxOctaves(octaves);
     float sum = 0.0f, amp = 0.5f, tot = 0.0f;
@@ -196,7 +197,7 @@ float VfxFbm(float x, float y, float z, double octaves)
 }
 
 /** Ridged noise 0..1: sharp creases, good for lightning, cracks, energy veins. */
-float VfxRidge(float x, float y, float z, double octaves)
+static float VfxRidge(float x, float y, float z, double octaves)
 {
     const int n = std::min(VfxOctaves(octaves), 4);
     float sum = 0.0f, amp = 0.5f, tot = 0.0f;
@@ -211,7 +212,7 @@ float VfxRidge(float x, float y, float z, double octaves)
 }
 
 /** Hot core with a soft rim around distance 0 (vfxCoreRim). */
-double VfxGlow(double d, double soft)
+static double VfxGlow(double d, double soft)
 {
     const double s = std::max(soft, 0.008);
     const double core = std::exp(-(d * d) / (s * s * 0.28));
@@ -219,14 +220,14 @@ double VfxGlow(double d, double soft)
     return std::clamp(core + rim, 0.0, 1.0);
 }
 
-double VfxGauss(double d, double soft)
+static double VfxGauss(double d, double soft)
 {
     const double s = std::max(soft, 0.008);
     return std::exp(-(d * d) / (s * s));
 }
 
 /** Comet head with a tail trailing behind direction u (vfxStreak). */
-double VfxStreak(double dx, double dy, double dz, double ux, double uy, double uz, double soft_along, double soft_side)
+static double VfxStreak(double dx, double dy, double dz, double ux, double uy, double uz, double soft_along, double soft_side)
 {
     const double un = std::sqrt(ux * ux + uy * uy + uz * uz);
     if(un > 1e-4) { ux /= un; uy /= un; uz /= un; } else { ux = 0.0; uy = 0.0; uz = 1.0; }
@@ -240,13 +241,15 @@ double VfxStreak(double dx, double dy, double dz, double ux, double uy, double u
     return std::clamp(std::max(head, trail * 0.62) * std::exp(-(side * side) / (b * b)), 0.0, 1.0);
 }
 
-double VfxSmoothstep(double e0, double e1, double x)
+static double VfxSmoothstep(double e0, double e1, double x)
 {
     const double w = e1 - e0;
     const double t = (w == 0.0) ? (x < e0 ? 0.0 : 1.0) : std::clamp((x - e0) / w, 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
 }
 
+namespace
+{
 struct Tok
 {
     enum Kind { Num, Id, Sym, End } kind = End;
@@ -316,8 +319,9 @@ struct Parser
     void parseBlock();
     bool atStop() const;
 };
+} // namespace
 
-int FnId(const std::string& name)
+static int FnId(const std::string& name)
 {
     if(name == "sin")
     {
@@ -716,7 +720,7 @@ void Parser::parseStmt()
     next();
 }
 
-std::vector<Tok> Tokenize(const std::string& body)
+static std::vector<Tok> Tokenize(const std::string& body)
 {
     std::vector<Tok> out;
     size_t i = 0;
@@ -807,7 +811,7 @@ std::vector<Tok> Tokenize(const std::string& body)
  * that call field / particle / ribbon samplers or sample_axis stay on the CPU.
  * ------------------------------------------------------------------------- */
 
-const char* const kGpuReserved[] = {
+static const char* const kGpuReserved[] = {
     "progress", "axis", "time_ms", "start_ms", "speed", "period_ms", "period_progress",
     "intensity", "min_intensity", "max_intensity", "pulse", "seed", "x", "y", "z",
     "nx", "ny", "nz", "radius", "height", "span_x", "span_y", "span_z",
@@ -817,21 +821,21 @@ const char* const kGpuReserved[] = {
 
 /* Per-LED inputs, 20 floats = 5 RGBA32F texels per LED (see GpuLedInput).
    Slot 16 is sample_axis() precomputed on the CPU (it needs the clip's bounds). */
-const char* const kGpuLedAttrs[16] = {
+static const char* const kGpuLedAttrs[16] = {
     "axis", "seed", "x", "y", "z", "nx", "ny", "nz",
     "radius", "height", "span_x", "span_y", "span_z", "dx", "dy", "dz",
 };
 
 /* Per-clip scalars, uploaded as u_s[] in this order (see AskBatch). */
-const char* const kGpuClipScalars[] = {
+static const char* const kGpuClipScalars[] = {
     "progress", "time_ms", "start_ms", "speed", "period_ms", "period_progress",
     "intensity", "min_intensity", "max_intensity", "pulse", "local_ms", "stops",
     "invert", "ox", "oy", "oz", "effect_size",
 };
-constexpr int kGpuClipScalarCount = (int)(sizeof(kGpuClipScalars) / sizeof(kGpuClipScalars[0]));
-constexpr int kGpuMaxStops = 32;
+static constexpr int kGpuClipScalarCount = (int)(sizeof(kGpuClipScalars) / sizeof(kGpuClipScalars[0]));
+static constexpr int kGpuMaxStops = 32;
 
-std::string GlslNumber(double v)
+static std::string GlslNumber(double v)
 {
     std::ostringstream s;
     s.imbue(std::locale::classic());
@@ -845,6 +849,8 @@ std::string GlslNumber(double v)
     return out;
 }
 
+namespace
+{
 struct GlslGen
 {
     std::vector<Tok> toks;
@@ -1154,10 +1160,11 @@ struct GlslGen
         next();
     }
 };
+} // namespace
 
 
 /** Full fragment shader for one script, or empty when it cannot run on the GPU. */
-std::string TranslateToGlsl(const std::string& body)
+static std::string TranslateToGlsl(const std::string& body)
 {
     GlslGen gen;
     gen.toks = Tokenize(body);
@@ -1207,7 +1214,7 @@ std::string TranslateToGlsl(const std::string& body)
     return src;
 }
 
-bool Compile(const std::string& body, Program* prog)
+static bool Compile(const std::string& body, Program* prog)
 {
     Parser p;
     p.toks = Tokenize(body);
@@ -1231,6 +1238,8 @@ bool Compile(const std::string& body, Program* prog)
     return p.ok;
 }
 
+namespace
+{
 struct Machine
 {
     const Program* prog = nullptr;
@@ -1464,8 +1473,9 @@ struct Machine
         return !off;
     }
 };
+} // namespace
 
-std::string EffectKey(const filesystem::path& file)
+static std::string EffectKey(const filesystem::path& file)
 {
     std::string stem = file.stem().string();
     for(char& c : stem)
@@ -1478,7 +1488,7 @@ std::string EffectKey(const filesystem::path& file)
     return stem;
 }
 
-void ReadProgram(const filesystem::path& file, const std::string& section)
+static void ReadProgram(const filesystem::path& file, const std::string& section)
 {
     std::ifstream in;
 #ifdef _WIN32
@@ -1542,10 +1552,6 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
             else if(key == "space")
             {
                 prog.world = (val == "world");
-            }
-            else if(key == "alias")
-            {
-                prog.aliases.push_back(val);
             }
             else if(key == "color")
             {
@@ -1648,31 +1654,16 @@ void ReadProgram(const filesystem::path& file, const std::string& section)
             prog.gpu_shader = EffectGpu::MakeShader(QByteArray::fromStdString(glsl), QString::fromStdString(EffectKey(file)));
         }
     }
-    const std::string id = EffectKey(file);
-    for(const std::string& alias : prog.aliases)
-    {
-        g_alias[EffectKey(filesystem::path(alias))] = id;
-    }
-    g_programs[id] = std::move(prog);
+    g_programs[EffectKey(file)] = std::move(prog);
 }
 
-const Program* FindProgram(const std::string& id)
+static const Program* FindProgram(const std::string& id)
 {
     std::unordered_map<std::string, Program>::iterator it = g_programs.find(id);
-    if(it != g_programs.end())
-    {
-        return &it->second;
-    }
-    std::unordered_map<std::string, std::string>::iterator alias = g_alias.find(id);
-    if(alias == g_alias.end())
-    {
-        return nullptr;
-    }
-    it = g_programs.find(alias->second);
     return it == g_programs.end() ? nullptr : &it->second;
 }
 
-void ScanDir(const filesystem::path& dir, const std::string& section, int depth)
+static void ScanDir(const filesystem::path& dir, const std::string& section, int depth)
 {
     std::error_code ec;
     if(!filesystem::is_directory(dir, ec) || depth > 2)
@@ -1710,7 +1701,7 @@ void ScanDir(const filesystem::path& dir, const std::string& section, int depth)
     }
 }
 
-int Var(const Program& prog, const char* name)
+static int Var(const Program& prog, const char* name)
 {
     for(size_t i = 0; i < prog.names.size(); ++i)
     {
@@ -1721,8 +1712,6 @@ int Var(const Program& prog, const char* name)
     }
     return -1;
 }
-
-} // namespace
 
 std::string FileId(const Clip& clip)
 {
@@ -1742,7 +1731,6 @@ void SetDirectory(const filesystem::path& dir)
         g_dir = dir;
         g_dir_scanned = true;
         g_programs.clear();
-        g_alias.clear();
         ScanDir(dir, "", 0);
     }
     SetFieldToolboxDirectory(dir);
@@ -1758,7 +1746,6 @@ void ReloadDirectory()
             return;
         }
         g_programs.clear();
-        g_alias.clear();
         ScanDir(g_dir, "", 0);
     }
     ResetFields();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ReactiveInputManager.h"
+#include "PluginLog.h"
 #include "ReactiveKeyMap.h"
 #include "SensitiveFieldWatch.h"
 #ifdef __linux__
@@ -36,29 +37,32 @@
 #include <windows.h>
 #endif
 
-namespace
-{
-constexpr int kEdgeCap = 32;
+static constexpr int kEdgeCap = 32;
 /* Same key from two devices within this window counts once. */
-constexpr unsigned long long kDuplicatePressMs = 80;
+static constexpr unsigned long long kDuplicatePressMs = 80;
+/* Presses no frame has picked up after this long are forgotten: none are kept while nothing is
+   drawn, and they don't all go off at once when drawing resumes. */
+static constexpr unsigned long long kEdgeMaxAgeMs = 500;
+/* Asking for a gamepad that isn't there is slow, so empty slots are only tried this often. */
+static constexpr unsigned long long kEmptyPadRetryMs = 2000;
 
-unsigned long long NowMs()
+static unsigned long long NowMs()
 {
     return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-unsigned KindBit(ReactiveSourceKind kind)
+static unsigned KindBit(ReactiveSourceKind kind)
 {
     return 1u << static_cast<unsigned>(kind);
 }
 
-bool WantsKind(unsigned wanted, ReactiveSourceKind kind)
+static bool WantsKind(unsigned wanted, ReactiveSourceKind kind)
 {
     return (wanted & KindBit(kind)) != 0;
 }
 
-std::string ToLowerCopy(const std::string& s)
+static std::string ToLowerCopy(const std::string& s)
 {
     std::string out = s;
     for(char& c : out)
@@ -68,7 +72,7 @@ std::string ToLowerCopy(const std::string& s)
     return out;
 }
 
-bool TypeMatchesKind(device_type type, ReactiveSourceKind kind)
+static bool TypeMatchesKind(device_type type, ReactiveSourceKind kind)
 {
     switch(kind)
     {
@@ -83,42 +87,42 @@ bool TypeMatchesKind(device_type type, ReactiveSourceKind kind)
     }
 }
 
-uint32_t PackId(ReactiveSourceKind kind, uint32_t payload, uint32_t pad = 0)
+static uint32_t PackId(ReactiveSourceKind kind, uint32_t payload, uint32_t pad = 0)
 {
     return (static_cast<uint32_t>(kind) << 24) | ((pad & 0xFu) << 20) | (payload & 0xFFFFFu);
 }
 
-ReactiveSourceKind UnpackKind(uint32_t packed)
+static ReactiveSourceKind UnpackKind(uint32_t packed)
 {
     return static_cast<ReactiveSourceKind>((packed >> 24) & 0x3u);
 }
 
-uint32_t UnpackPayload(uint32_t packed)
+static uint32_t UnpackPayload(uint32_t packed)
 {
     return packed & 0xFFFFFu;
 }
 
-uint32_t UnpackVk(uint32_t packed)
+static uint32_t UnpackVk(uint32_t packed)
 {
     return UnpackPayload(packed) & 0xFFu;
 }
 
-uint32_t UnpackMake(uint32_t packed)
+static uint32_t UnpackMake(uint32_t packed)
 {
     return (UnpackPayload(packed) >> 8) & 0xFFu;
 }
 
-bool UnpackExtended(uint32_t packed)
+static bool UnpackExtended(uint32_t packed)
 {
     return (UnpackPayload(packed) & 0x10000u) != 0;
 }
 
-bool UnpackPausePrefix(uint32_t packed)
+static bool UnpackPausePrefix(uint32_t packed)
 {
     return (UnpackPayload(packed) & 0x20000u) != 0;
 }
 
-float Distance3(const Vector3D& a, const Vector3D& b)
+static float Distance3(const Vector3D& a, const Vector3D& b)
 {
     const float dx = a.x - b.x;
     const float dy = a.y - b.y;
@@ -126,6 +130,8 @@ float Distance3(const Vector3D& a, const Vector3D& b)
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+namespace
+{
 struct OriginHit
 {
     Vector3D position{};
@@ -139,6 +145,7 @@ struct EdgeSlot
     bool     down   = false;
     uint16_t vid    = 0;
     uint16_t pid    = 0;
+    unsigned long long ms = 0;
 };
 
 struct DownKey
@@ -147,15 +154,16 @@ struct DownKey
     uint16_t vid    = 0;
     uint16_t pid    = 0;
 };
+} // namespace
 
-uint64_t MakeSourceKey(uint32_t packed, uint16_t vid, uint16_t pid)
+static uint64_t MakeSourceKey(uint32_t packed, uint16_t vid, uint16_t pid)
 {
     return (static_cast<uint64_t>(vid) << 48) |
            (static_cast<uint64_t>(pid) << 32) |
            static_cast<uint64_t>(packed);
 }
 
-bool KeyNumericSuffix(const std::string& lower, int* out_number)
+static bool KeyNumericSuffix(const std::string& lower, int* out_number)
 {
     if(!out_number)
     {
@@ -192,7 +200,7 @@ bool KeyNumericSuffix(const std::string& lower, int* out_number)
     return true;
 }
 
-bool NameEqualsKey(const std::string& lower_led, const char* key_name)
+static bool NameEqualsKey(const std::string& lower_led, const char* key_name)
 {
     if(!key_name || key_name[0] == '\0')
     {
@@ -227,7 +235,7 @@ bool NameEqualsKey(const std::string& lower_led, const char* key_name)
     return false;
 }
 
-void AppendTokens(const std::string& lower, std::vector<std::string>* tokens)
+static void AppendTokens(const std::string& lower, std::vector<std::string>* tokens)
 {
     if(!tokens)
     {
@@ -252,7 +260,7 @@ void AppendTokens(const std::string& lower, std::vector<std::string>* tokens)
     }
 }
 
-bool TokensMatchAlias(const std::string& lower_led, const char* alias)
+static bool TokensMatchAlias(const std::string& lower_led, const char* alias)
 {
     if(!alias || alias[0] == '\0')
     {
@@ -289,7 +297,6 @@ bool TokensMatchAlias(const std::string& lower_led, const char* alias)
     }
     return true;
 }
-} // namespace
 
 class ReactiveInputManager::Impl
 {
@@ -428,6 +435,15 @@ public:
     std::array<uint16_t, 4> pad_buttons{};
     std::array<bool, 4> pad_lt{};
     std::array<bool, 4> pad_rt{};
+    std::array<unsigned long long, 4> pad_retry_ms{};
+    HWINEVENTHOOK desktop_hook = nullptr;
+
+    /* The lock screen and "run as administrator" prompts take the keyboard away, so we never see
+       those keys come up again: let go of them. */
+    static void CALLBACK DesktopSwitched(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD)
+    {
+        ReactiveInputManager::instance()->impl_->ReleaseHeld();
+    }
     bool pads_inited = false;
 
     void LookupHidVidPid(HANDLE device, uint16_t* vid, uint16_t* pid)
@@ -483,19 +499,22 @@ public:
 
     void HandleRawInput(HRAWINPUT handle)
     {
-        UINT size = 0;
-        GetRawInputData(handle, RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
-        if(size == 0 || size > 4096)
+        /* Keyboard and mouse reports always fit; anything bigger is not ours. */
+        RAWINPUT report{};
+        UINT size = sizeof(report);
+        if(GetRawInputData(handle, RID_INPUT, &report, &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1))
         {
             return;
         }
-        alignas(RAWINPUT) unsigned char buf[4096];
-        UINT got = size;
-        if(GetRawInputData(handle, RID_INPUT, buf, &got, sizeof(RAWINPUTHEADER)) != size)
+        HandleReport(&report);
+    }
+
+    void HandleReport(const RAWINPUT* raw)
+    {
+        if(raw->header.dwType == RIM_TYPEMOUSE && raw->data.mouse.usButtonFlags == 0)
         {
-            return;
+            return; /* only moved: a gaming mouse says so up to 8000 times a second */
         }
-        const RAWINPUT* raw = reinterpret_cast<const RAWINPUT*>(buf);
         uint16_t vid = 0;
         uint16_t pid = 0;
         LookupHidVidPid(raw->header.hDevice, &vid, &pid);
@@ -589,8 +608,13 @@ public:
         {
             return;
         }
+        const unsigned long long now_ms = NowMs();
         for(DWORD pad = 0; pad < 4; ++pad)
         {
+            if(now_ms < pad_retry_ms[pad])
+            {
+                continue;
+            }
             Impl::XInputState state{};
             if(xinput_get_state(pad, &state) != ERROR_SUCCESS)
             {
@@ -617,6 +641,7 @@ public:
                 pad_buttons[pad] = 0;
                 pad_lt[pad] = false;
                 pad_rt[pad] = false;
+                pad_retry_ms[pad] = now_ms + kEmptyPadRetryMs;
                 continue;
             }
             const uint16_t now = state.Gamepad.wButtons;
@@ -699,18 +724,21 @@ public:
         {
             down.erase(source);
         }
-        AppendEdgeLocked(EdgeSlot{packed, down_now, vid, pid});
+        AppendEdgeLocked(packed, down_now, vid, pid);
     }
 
-    void AppendEdgeLocked(const EdgeSlot& edge)
+    void AppendEdgeLocked(uint32_t packed, bool down_now, uint16_t vid, uint16_t pid)
     {
-        if(edge_count == kEdgeCap)
+        const unsigned long long now_ms = NowMs();
+        while(edge_count == kEdgeCap
+              || (edge_count > 0 && now_ms - edges[static_cast<size_t>(edge_head)].ms > kEdgeMaxAgeMs))
         {
+            edges[static_cast<size_t>(edge_head)] = EdgeSlot{};
             edge_head = (edge_head + 1) % kEdgeCap;
             edge_count -= 1;
         }
         const int idx = (edge_head + edge_count) % kEdgeCap;
-        edges[static_cast<size_t>(idx)] = edge;
+        edges[static_cast<size_t>(idx)] = EdgeSlot{packed, down_now, vid, pid, now_ms};
         edge_count += 1;
     }
 
@@ -722,12 +750,17 @@ public:
         {
             return;
         }
+        ReleaseHeld();
+    }
+
+    void ReleaseHeld()
+    {
         QMutexLocker lock(&mutex);
         for(std::unordered_map<uint64_t, DownKey>::iterator it = down.begin(); it != down.end();)
         {
             if(UnpackKind(it->second.packed) == ReactiveSourceKind::Keyboard)
             {
-                AppendEdgeLocked(EdgeSlot{it->second.packed, false, it->second.vid, it->second.pid});
+                AppendEdgeLocked(it->second.packed, false, it->second.vid, it->second.pid);
                 it = down.erase(it);
             }
             else
@@ -759,6 +792,7 @@ public:
         pad_buttons.fill(0);
         pad_lt.fill(false);
         pad_rt.fill(false);
+        pad_retry_ms.fill(0);
         pads_inited = false;
 #endif
     }
@@ -1217,6 +1251,7 @@ void ReactiveInputManager::start()
     if(impl_->raw_registered > 0
        && !RegisterRawInputDevices(impl_->raw_devices, (UINT)impl_->raw_registered, sizeof(RAWINPUTDEVICE)))
     {
+        LOG_WARNING("[Reactive] Windows refused keyboard/mouse input (error %lu)", GetLastError());
         impl_->raw_registered = 0;
         delete impl_->watcher;
         impl_->watcher = nullptr;
@@ -1226,10 +1261,18 @@ void ReactiveInputManager::start()
     {
         QMutexLocker lock(&impl_->mutex);
         impl_->WipeLocked();
+#ifdef _WIN32
+        /* No keys until we know where focus is: it may be in a password field already. */
+        impl_->in_password_field.store(WantsKind(wanted, ReactiveSourceKind::Keyboard));
+#endif
         impl_->running.store(true);
     }
     if(WantsKind(wanted, ReactiveSourceKind::Keyboard))
     {
+#ifdef _WIN32
+        impl_->desktop_hook = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, nullptr,
+                                              &Impl::DesktopSwitched, 0, 0, WINEVENT_OUTOFCONTEXT);
+#endif
         Impl* watched = impl_;
         impl_->password_watch.Start([watched](bool in_field) { watched->SetInPasswordField(in_field); });
     }
@@ -1265,6 +1308,11 @@ void ReactiveInputManager::stop()
         RegisterRawInputDevices(impl_->raw_devices, (UINT)impl_->raw_registered, sizeof(RAWINPUTDEVICE));
     }
     impl_->raw_registered = 0;
+    if(impl_->desktop_hook)
+    {
+        UnhookWinEvent(impl_->desktop_hook);
+        impl_->desktop_hook = nullptr;
+    }
     delete impl_->watcher;
     impl_->watcher = nullptr;
     if(impl_->xinput_dll)
@@ -1312,13 +1360,15 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
     }
     if(!impl_->edge_frame_valid || impl_->edge_frame_key != frame_key)
     {
+        const unsigned long long now_ms = NowMs();
         impl_->edge_frame.clear();
         impl_->edge_frame.reserve(static_cast<size_t>(impl_->edge_count));
         for(int i = 0; i < impl_->edge_count; ++i)
         {
             const EdgeSlot& slot = impl_->edges[static_cast<size_t>((impl_->edge_head + i) % kEdgeCap)];
             OriginHit hit{};
-            if(!impl_->ResolvePacked(slot.packed, slot.vid, slot.pid, &hit))
+            if(now_ms - slot.ms > kEdgeMaxAgeMs
+               || !impl_->ResolvePacked(slot.packed, slot.vid, slot.pid, &hit))
             {
                 continue;
             }
@@ -1335,7 +1385,7 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
         impl_->edges.fill(EdgeSlot{});
         impl_->edge_head = 0;
         impl_->edge_count = 0;
-        if(NowMs() - impl_->last_press_ms.load() >= kDuplicatePressMs)
+        if(now_ms - impl_->last_press_ms.load() >= kDuplicatePressMs)
         {
             impl_->last_press_ms.store(0);
             impl_->last_press_vk.store(0);

@@ -138,7 +138,7 @@ inline void AlignFormCaptions(QFormLayout* form)
     form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 }
 
-/** Replace a legacy caption-row QSlider + value QLabel with EffectSliderRow
+/** Replace a caption-row QSlider + value QLabel with EffectSliderRow
     (spin over thin slider). Keeps the caption (and any trailing widgets). */
 inline EffectSliderRow* PromoteSliderLabelToEffectRow(QHBoxLayout* hbox,
                                                      QSlider* slider,

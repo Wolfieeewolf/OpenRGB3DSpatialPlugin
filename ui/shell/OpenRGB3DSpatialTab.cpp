@@ -659,7 +659,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     ui->mainSplitter->setCollapsible(0, false);
     ui->mainSplitter->setCollapsible(1, false);
     ui->mainSplitter->setCollapsible(2, false);
-    /* First layout pass — don't leave sides at the old 200px .ui minimum. */
+    /* First layout pass: the .ui minimum for the sides is too narrow. */
     QTimer::singleShot(0, this, [this, kLeftPanelStartWidth, kRightPanelStartWidth]() {
         if(!ui || !ui->mainSplitter)
         {
@@ -733,8 +733,6 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         connect(layer_play_, &QAbstractButton::clicked, this, &OpenRGB3DSpatialTab::LayerPlayClicked);
         const int at = std::max(0, ui->detailContentLayout->indexOf(ui->effectGlobalSettingsPanel));
         ui->detailContentLayout->insertWidget(at, layer_card_);
-        /* Placement replaces the old "Effect global settings" box: the gizmo's numbers on top,
-           then that panel's zone / anchor / bounds / shape / room output rows, untitled. */
         /* Zone and Spatial anchor: used by every effect and changed often, so they sit under the
            quick sliders, always in view. */
         QWidget* where_row = new QWidget(layer_card_);
@@ -781,8 +779,8 @@ void OpenRGB3DSpatialTab::bindUiPanels()
         layer_card_->body()->addWidget(layer_content_);
         placement_ = new EffectPlacementSection(layer_card_);
         layer_card_->body()->addWidget(placement_);
-        /* The old "Effect global settings" rows (zone, spatial anchor, bounds, shape, room
-           output) get their own tile under the box, on the same tab. */
+        /* Zone, spatial anchor, bounds, shape and room output get their own tile under the
+           box, on the same tab. */
         anchor_tile_ = new PluginCardSection(tr("Bounds and shape"), layer_card_);
         anchor_tile_->setHeaderToolTip(tr("Which span the effect samples, the shape of its box, and room output."));
         layer_card_->body()->addWidget(anchor_tile_);
@@ -2049,7 +2047,6 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
            (deleted, or the profile came from another PC) the profile uses its own copy. */
         nlohmann::json layout = profile_data["layout"];
         std::string room;
-        bool migrated_to_room = false;
         if(profile_data.contains("room") && profile_data["room"].is_string())
         {
             room = profile_data["room"].get<std::string>();
@@ -2067,16 +2064,6 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
                 room.clear();
             }
         }
-        else if(ListRooms().empty())
-        {
-            /* First profile from before rooms: its layout becomes the default room. */
-            room = DefaultRoomName();
-            migrated_to_room = WriteRoom(room, layout);
-            if(!migrated_to_room)
-            {
-                room.clear();
-            }
-        }
         pending_session_ = nullptr; /* the profile wins */
 
         if(!ApplyLayoutAndEffects(room, layout, profile_data["effects"]))
@@ -2087,11 +2074,6 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
         }
 
         ClearLayoutDirty();
-        if(migrated_to_room)
-        {
-            /* The profile doesn't name the room yet: saving it makes the link. */
-            SetLayoutDirty();
-        }
     }
     catch(const std::exception& e)
     {
@@ -2110,7 +2092,6 @@ nlohmann::json OpenRGB3DSpatialTab::OnProfileSave()
         payload["effects"] = BuildEffectProfileJson();
         if(!current_room_.empty())
         {
-            /* Version stays 1: older plugin builds ignore "room" and use the layout copy. */
             payload["room"] = current_room_;
             WriteRoom(current_room_, payload["layout"]);
         }

@@ -163,7 +163,7 @@ QWidget* CreateSettingsWidget(QWidget* parent,
     QVBoxLayout* vitals_layout = content_layout;
     if(HasChannel(channels, ChHealth) || HasChannel(channels, ChHunger) || HasChannel(channels, ChAir) || HasChannel(channels, ChDurability))
     {
-        if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Vitals")))
+        if(QVBoxLayout* body = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Vitals")))
         {
             vitals_layout = body;
             PluginCardSection::SetTabFor(body->parentWidget(), QObject::tr("Game"));
@@ -269,7 +269,7 @@ QWidget* CreateSettingsWidget(QWidget* parent,
     if(HasChannel(channels, ChDamage))
     {
         QVBoxLayout* damage_layout = content_layout;
-        if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Damage")))
+        if(QVBoxLayout* body = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Damage")))
         {
             damage_layout = body;
             PluginCardSection::SetTabFor(body->parentWidget(), QObject::tr("Game"));
@@ -287,7 +287,7 @@ QWidget* CreateSettingsWidget(QWidget* parent,
     if(HasChannel(channels, ChRoomAmbilight))
     {
         QVBoxLayout* room_layout = content_layout;
-        if(QVBoxLayout* body = EffectUiRows::AppendCollapsibleSectionBody(content_layout, QStringLiteral("Picture")))
+        if(QVBoxLayout* body = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Picture")))
         {
             room_layout = body;
         }
@@ -440,7 +440,7 @@ void ApplyFabricGameEffectChrome(SpatialEffect3D* effect)
     effect->SetControlGroupVisibility(effect->speed_slider, effect->speed_label, QStringLiteral("Speed:"), false);
     effect->SetControlGroupVisibility(effect->frequency_slider, effect->frequency_label, QStringLiteral("Frequency:"), false);
     effect->SetControlGroupVisibility(effect->detail_slider, effect->detail_label, QStringLiteral("Detail:"), false);
-    effect->SetControlGroupVisibility(effect->size_slider, effect->size_label, QStringLiteral("Size:"), false);
+    effect->SetControlGroupVisibility(effect->size_slider, effect->size_label, QStringLiteral("Pattern size:"), false);
 
     effect->SetControlGroupVisibility(effect->brightness_slider, effect->brightness_label, QStringLiteral("Brightness:"), true);
     effect->SetControlGroupVisibility(effect->intensity_slider, effect->intensity_label, QStringLiteral("Intensity:"), false);

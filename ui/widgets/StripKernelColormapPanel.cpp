@@ -50,6 +50,7 @@ StripKernelColormapPanel::StripKernelColormapPanel(QWidget* parent)
             &StripKernelColormapPanel::onKernelChanged);
     connect(ui->colorFromCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             &StripKernelColormapPanel::onColorFromChanged);
+    ui->unfoldCombo->setAccessibleName(tr("Layout"));
     connect(ui->unfoldCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             &StripKernelColormapPanel::onUnfoldChanged);
     if(repeats_row_)
@@ -135,7 +136,7 @@ int StripKernelColormapPanel::colorFrom() const
 
 void StripKernelColormapPanel::mirrorStateFromEffect(bool on, int kernel, float rep, int unfold, float dir_deg, int color_from)
 {
-    if(!on)
+    if(!on && !layout_always_used_)
     {
         rep = 1.0f;
         unfold = (int)StripPatternSurface::UnfoldMode::EffectPhaseOnly;
@@ -165,6 +166,12 @@ void StripKernelColormapPanel::mirrorStateFromEffect(bool on, int kernel, float 
     refreshSecondaryEnabled();
 }
 
+void StripKernelColormapPanel::setLayoutAlwaysUsed(bool always)
+{
+    layout_always_used_ = always;
+    refreshSecondaryEnabled();
+}
+
 void StripKernelColormapPanel::refreshSecondaryEnabled()
 {
     const bool on = useStripColormap();
@@ -184,16 +191,17 @@ void StripKernelColormapPanel::refreshSecondaryEnabled()
     ui->colorFromCaption->setVisible(on);
     ui->colorFromCombo->setVisible(on);
     ui->colorFromCombo->setEnabled(on);
-    ui->repeatsCaption->setVisible(on);
+    const bool layout = on || layout_always_used_;
+    ui->repeatsCaption->setVisible(layout);
     if(repeats_row_)
     {
-        repeats_row_->setVisible(on);
-        repeats_row_->setEnabled(on);
+        repeats_row_->setVisible(layout);
+        repeats_row_->setEnabled(layout);
     }
-    ui->unfoldCombo->setEnabled(true);
+    ui->unfoldCombo->setEnabled(layout);
     if(dir_row_)
     {
-        dir_row_->setEnabled(!disable_angle);
+        dir_row_->setEnabled(layout && !disable_angle);
     }
 }
 

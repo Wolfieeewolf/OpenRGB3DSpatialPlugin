@@ -15,12 +15,9 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
-static constexpr int kMinRepeatDeciHz = 1;
-static constexpr int kMaxRepeatDeciHz = 100;
 static QString FormatRepeatRate(int deci_hz)
 {
-    const int clamped = std::clamp(deci_hz, kMinRepeatDeciHz, kMaxRepeatDeciHz);
-    return QString::number(clamped / 10.0, 'f', 1) + QStringLiteral(" Hz");
+    return QString::number(deci_hz / 10.0, 'f', 1) + QStringLiteral(" Hz");
 }
 
 static QString FormatTravel(int pct)
@@ -108,6 +105,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         return;
     }
     const auto on_changed = [this]() { emit ParametersChanged(); };
+    connect(this, &SpatialEffect3D::ParametersChanged, this, [this]() { ShowCommonControl("detail", UseEffectStripColormap()); });
 
     EffectUiRows::AppendInfoLabel(
         layout,
@@ -115,7 +113,8 @@ void Reactive::SetupCustomUI(QWidget* parent)
                        "in any app, to know where to start a wave. Presses are never saved, logged or sent "
                        "anywhere, and nothing is read while the effect is stopped. Keys typed in password "
                        "fields are ignored (on Linux, in apps that support accessibility). Other private "
-                       "fields, such as card numbers, look like ordinary text boxes and cannot be detected."));
+                       "text, such as card numbers or a password typed in a terminal, looks like any "
+                       "other text and cannot be detected."));
 #if defined(__linux__)
     EffectUiRows::AppendInfoLabel(
         layout,
@@ -217,7 +216,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         kMaxRepeatDeciHz,
         repeat_rate_deci_hz_,
         QStringLiteral(
-            "How fast extra shells spawn while a key or button is held (0.1–10 Hz). "
+            "How fast extra shells spawn while a key or button is held (0.1–3 a second; faster would strobe). "
             "Each tick adds another independent shell; earlier ones keep finishing. "
             "Used for 2 pulses, 4 pulses, and Continual. Once ignores this."));
     rate_row->setObjectName(QStringLiteral("repeatRateRow"));
@@ -243,8 +242,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
     }
     spread_combo->setCurrentIndex(std::clamp(spread_mode_, 0, SPREAD_COUNT - 1));
     spread_combo->setToolTip(QStringLiteral(
-        "How distance is measured from the press. Each new pulse uses its own shell — "
-        "Axis/Cross no longer flash the whole mid-plane when a pulse starts.\n"
+        "How distance is measured from the press. Each new pulse uses its own shell.\n"
         "Shell: full 3D (sphere, cube, …).\n"
         "Plane: 2D ripple in XY, XZ, or YZ.\n"
         "Axis wall: thin wall traveling on X, Y, or Z.\n"

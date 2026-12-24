@@ -582,10 +582,10 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
                 t->led_positions = new_ptr->GenerateLEDPositions(grid_scale_mm);
                 ControllerLayout3D::MarkWorldPositionsDirty(t);
 
-                int list_row = TransformIndexToControllerListRow(static_cast<int>(i));
-                if(list_row >= 0)
+                const int scene_row = TransformIndexToControllerListRow(static_cast<int>(i));
+                if(scene_row >= 0)
                 {
-                    scene_controllers_.setTextAt(list_row,
+                    scene_controllers_.setTextAt(scene_row,
                                                  QString("[Custom] ") + QString::fromStdString(new_ptr->GetName()));
                 }
             }

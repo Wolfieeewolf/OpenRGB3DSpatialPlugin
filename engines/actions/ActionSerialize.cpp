@@ -839,11 +839,11 @@ struct ParsedPackEntry
     std::uintmax_t              size = 0;
     Pack                        pack;
 };
+} // namespace
 
-std::mutex g_parsed_packs_mu;
-std::unordered_map<std::string, ParsedPackEntry> g_parsed_packs;
-constexpr std::size_t kMaxParsedPacks = 512;
-}
+static std::mutex g_parsed_packs_mu;
+static std::unordered_map<std::string, ParsedPackEntry> g_parsed_packs;
+static constexpr std::size_t kMaxParsedPacks = 512;
 
 bool LoadFromFile(const filesystem::path& path, Pack* out, std::string* error)
 {

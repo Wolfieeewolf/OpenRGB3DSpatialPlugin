@@ -120,7 +120,7 @@ void OpenRGB3DSpatialTab::UpdateDisplayPlanesList()
         QListWidgetItem* item = new QListWidgetItem(DisplayPlaneListLabel(*plane), displayPlanesList());
         item->setData(Qt::UserRole, plane->GetId());
     }
-    
+
     if(desired_index >= 0 && desired_index < (int)display_planes.size())
     {
         displayPlanesList()->setCurrentRow(desired_index);
@@ -129,7 +129,7 @@ void OpenRGB3DSpatialTab::UpdateDisplayPlanesList()
     {
         displayPlanesList()->setCurrentRow(-1);
     }
-    
+
     displayPlanesList()->blockSignals(restore_signals);
 
     if(displayPlanesEmptyLabel())
@@ -319,7 +319,7 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
         std::string ref_point_name = full_name + " Reference";
         Vector3D plane_pos = plane->GetTransform().position;
         std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(
-            ref_point_name, 
+            ref_point_name,
             REF_POINT_MONITOR,
             plane_pos.x,
             plane_pos.y,
@@ -366,9 +366,9 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
             QSignalBlocker block(displayPlanesList());
             displayPlanesList()->setCurrentRow(current_display_plane_index);
         }
-        if(DisplayPlane3D* plane = GetSelectedDisplayPlane())
+        if(DisplayPlane3D* selected = GetSelectedDisplayPlane())
         {
-            SyncDisplayPlaneControls(plane);
+            SyncDisplayPlaneControls(selected);
         }
         RefreshDisplayPlaneDetails();
     });
@@ -476,7 +476,7 @@ void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
     current_display_plane_index = plane_index;
 
     int removed_plane_id = display_planes[current_display_plane_index]->GetId();
-    
+
     DisplayPlane3D* plane_to_remove = display_planes[current_display_plane_index].get();
     if(plane_to_remove)
     {
@@ -538,9 +538,9 @@ void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
     }
 
     display_planes.erase(display_planes.begin() + current_display_plane_index);
-    
+
     SetLayoutDirty();
-    
+
     if(current_display_plane_index >= (int)display_planes.size())
     {
         current_display_plane_index = (int)display_planes.size() - 1;
@@ -549,7 +549,7 @@ void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
     {
         current_display_plane_index = 0;
     }
-    
+
     RemoveDisplayPlaneControllerEntries(removed_plane_id);
     UpdateDisplayPlanesList();
     RefreshDisplayPlaneDetails();

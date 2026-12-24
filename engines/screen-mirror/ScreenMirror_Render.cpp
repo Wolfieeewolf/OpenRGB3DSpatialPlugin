@@ -456,25 +456,16 @@ std::vector<RGBColor> ScreenMirror::TakeLights(const LightSet& set, bool canvas)
         }
     }
 
-    Smooth& smooth = smooth_[canvas ? 1 : 0];
-    const float passed_ms = std::max(1.0f, std::chrono::duration<float, std::milli>(now - smooth.at).count());
-    const bool fresh = smooth_ms_ <= 0.1f || smooth.rgb.size() != count * 3u;
-    const float step = fresh ? 1.0f : passed_ms / (smooth_ms_ + passed_ms);
-    smooth.rgb.resize(count * 3u);
-    smooth.at = now;
-    std::vector<RGBColor> colors(count);
+    std::vector<float> rgb(count * 3u, 0.0f);
     for(std::size_t i = 0; i < count; ++i)
     {
-        float* const shown = &smooth.rgb[i * 3u];
         const float weight = rgbw[i * 4u + 3u];
-        for(std::size_t c = 0; c < 3; ++c)
+        for(std::size_t c = 0; c < 3 && weight > 0.01f; ++c)
         {
-            const float target = weight > 0.01f ? rgbw[i * 4u + c] / weight : 0.0f;
-            shown[c] = fresh ? target : shown[c] + step * (target - shown[c]);
+            rgb[i * 3u + c] = rgbw[i * 4u + c] / weight;
         }
-        colors[i] = ToRGBColor((int)std::lround(shown[0]), (int)std::lround(shown[1]), (int)std::lround(shown[2]));
     }
-    return colors;
+    return light_smoothing_[canvas ? 1 : 0].Next(rgb, smooth_ms_);
 }
 
 bool ScreenMirror::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,

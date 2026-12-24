@@ -357,18 +357,21 @@ void SpatialEffect3D::AskLights(const LightSet& set, float time, const GridConte
 
 std::vector<RGBColor> SpatialEffect3D::TakeLights(const LightSet& set, bool canvas)
 {
-    std::vector<RGBColor> colors(set.lights.size(), ToRGBColor(0, 0, 0));
+    std::vector<float> rgb(set.lights.size() * 3u, 0.0f);
     const QByteArray rgba = TakeLayerAtLights(canvas ? 1 : 0);
-    if(rgba.size() == (qsizetype)colors.size() * 4)
+    if(rgba.size() == (qsizetype)set.lights.size() * 4)
     {
         const uchar* from = reinterpret_cast<const uchar*>(rgba.constData());
-        for(RGBColor& color : colors)
+        for(std::size_t i = 0; i < rgb.size(); i += 3u, from += 4)
         {
-            color = ToRGBColor(from[0], from[1], from[2]);
-            from += 4;
+            rgb[i]      = from[0];
+            rgb[i + 1u] = from[1];
+            rgb[i + 2u] = from[2];
         }
     }
-    return colors;
+    /* Half way up the slider is a quick 1/8 s, the top a slow 1/2 s. */
+    const float amount = std::min(100u, GetSmoothing()) / 100.0f;
+    return light_smoothing_[canvas ? 1 : 0].Next(rgb, 500.0f * amount * amount);
 }
 
 void SpatialEffect3D::FillOverlayVolumeFrame(GpuRoomGridOverlayLayer& out, const GridContext3D& grid)

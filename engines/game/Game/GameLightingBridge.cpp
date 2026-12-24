@@ -19,8 +19,8 @@ static unsigned long long NowMs()
 }
 
 /** A different source may take the room only after the current one has been silent this long.
- *  Keep this short: sequential wrapper tests (and game intros) used to lose ~1.5s of FX while
- *  the UI stayed on the previous vendor. Dual-feed flicker only needs a brief sticky window. */
+ *  Short, so a game started right after another shows at once; two games sending together only
+ *  need a brief hold to stop flicker. */
 constexpr unsigned long long kSourceHandoverMs = 200;
 
 /** Frames closer together than this belong to one picture (NONE, then the new effect). */
@@ -225,8 +225,7 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
     std::memcpy(&hdr, data, sizeof(hdr));
 
     /* Session model: idle (empty snapshot) → one owner in-game → ClearSnapshot on
-     * pkt 13 → idle. Two games feeding at once used to wipe the snapshot on every
-     * source flip; the current source keeps the room while it is still sending, and
+     * pkt 13 → idle. The current source keeps the room while it is still sending, and
      * a different vendor/game only takes over after a short quiet window. Empty
      * snapshot = clean start (no arbitration). amBX-family sources count as one owner.
      * preferred_system: matching vendor may take over immediately; non-matching is

@@ -23,19 +23,20 @@
 #include <cstring>
 
 #ifdef __linux__
+static constexpr int kParecRate = 48000;
+
 namespace
 {
-constexpr int kParecRate = 48000;
-
 struct PulseSource
 {
     QString name;
     QString description;
     bool    monitor = false;
 };
+} // namespace
 
 /* Parses "pactl list sources" with the C locale so the field names are always English. */
-std::vector<PulseSource> ListPulseSources()
+static std::vector<PulseSource> ListPulseSources()
 {
     std::vector<PulseSource> sources;
 
@@ -94,7 +95,6 @@ std::vector<PulseSource> ListPulseSources()
     flush();
     return sources;
 }
-} // namespace
 
 QStringList AudioInputManager::listInputDevices()
 {

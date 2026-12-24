@@ -619,7 +619,7 @@ void AudioInputManager::computeSpectrum()
             chroma12.assign(kChromaBins, 0.0f);
         }
         float chroma_acc[kChromaBins] = {};
-        const int n2 = (int)mags.size();
+        const int bins = (int)mags.size();
         auto vocal_chroma_weight = [](float hz) -> float
         {
             if(hz < 80.0f)
@@ -648,9 +648,9 @@ void AudioInputManager::computeSpectrum()
             }
             return 0.0f;
         };
-        for(int i = 1; i < n2; ++i)
+        for(int i = 1; i < bins; ++i)
         {
-            const float hz = (float)i * f_max / (float)n2;
+            const float hz = (float)i * f_max / (float)bins;
             if(hz < 55.0f || hz > 5000.0f)
             {
                 continue;

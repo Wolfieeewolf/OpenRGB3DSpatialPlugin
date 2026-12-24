@@ -283,7 +283,7 @@ struct Pack
     int priority = 0;
     std::vector<std::string> devices;
     std::vector<Track> tracks;
-    /** Sorted by time. Optional in the file ("markers"); older builds ignore it. */
+    /** Sorted by time. Optional in the file ("markers"). */
     std::vector<Marker> markers;
 };
 

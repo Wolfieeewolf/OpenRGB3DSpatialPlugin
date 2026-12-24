@@ -10,10 +10,7 @@
 
 namespace Action
 {
-namespace
-{
-
-RGBColor ScaleI(RGBColor c, float intensity)
+static RGBColor ScaleI(RGBColor c, float intensity)
 {
     intensity = std::clamp(intensity, 0.0f, 1.0f);
     return ToRGBColor(
@@ -22,11 +19,11 @@ RGBColor ScaleI(RGBColor c, float intensity)
         (int)std::lround(RGBGetBValue(c) * intensity));
 }
 
-float ProjectOnUnitAxis(float x, float y, float z,
-                        float min_x, float max_x,
-                        float min_y, float max_y,
-                        float min_z, float max_z,
-                        float ux, float uy, float uz)
+static float ProjectOnUnitAxis(float x, float y, float z,
+                               float min_x, float max_x,
+                               float min_y, float max_y,
+                               float min_z, float max_z,
+                               float ux, float uy, float uz)
 {
     const float cx = 0.5f * (min_x + max_x);
     const float cy = 0.5f * (min_y + max_y);
@@ -48,10 +45,10 @@ float ProjectOnUnitAxis(float x, float y, float z,
 
 using clip_eval::WorldNorm;
 
-WorldNorm MakeNormSample(float x, float y, float z,
-                         float min_x, float max_x,
-                         float min_y, float max_y,
-                         float min_z, float max_z)
+static WorldNorm MakeNormSample(float x, float y, float z,
+                                float min_x, float max_x,
+                                float min_y, float max_y,
+                                float min_z, float max_z)
 {
     WorldNorm s;
     s.span_x = max_x - min_x;
@@ -89,7 +86,7 @@ WorldNorm MakeNormSample(float x, float y, float z,
     return s;
 }
 
-bool CurvesEqual(const std::vector<CurvePoint>& a, const std::vector<CurvePoint>& b)
+static bool CurvesEqual(const std::vector<CurvePoint>& a, const std::vector<CurvePoint>& b)
 {
     if(a.size() != b.size())
     {
@@ -104,8 +101,6 @@ bool CurvesEqual(const std::vector<CurvePoint>& a, const std::vector<CurvePoint>
     }
     return true;
 }
-
-} // namespace
 
 float SampleCurve(const std::vector<CurvePoint>& curve, float t)
 {

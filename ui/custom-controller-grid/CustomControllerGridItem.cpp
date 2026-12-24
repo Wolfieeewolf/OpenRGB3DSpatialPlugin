@@ -8,24 +8,22 @@
 #include <QStyleOptionGraphicsItem>
 #include <QtGlobal>
 #include <cmath>
-namespace
-{
-constexpr qreal kCellInsetRatio = 0.06;
-constexpr qreal kMinLabelCellPx = 7.0;
-constexpr qreal kLabelFillRatio = 0.82;
+static constexpr qreal kCellInsetRatio = 0.06;
+static constexpr qreal kMinLabelCellPx = 7.0;
+static constexpr qreal kLabelFillRatio = 0.82;
 using namespace CustomControllerGridLayoutMath;
-QPen CosmeticPen(const QColor& color, qreal width = 1.0, Qt::PenStyle style = Qt::SolidLine)
+static QPen CosmeticPen(const QColor& color, qreal width = 1.0, Qt::PenStyle style = Qt::SolidLine)
 {
     QPen pen(color, width);
     pen.setCosmetic(true);
     pen.setStyle(style);
     return pen;
 }
-void DrawFittedCellLabel(QPainter* painter,
-                         const QRectF& tile,
-                         const QString& label,
-                         const QColor& text_color,
-                         qreal px_per_scene_unit)
+static void DrawFittedCellLabel(QPainter* painter,
+                                const QRectF& tile,
+                                const QString& label,
+                                const QColor& text_color,
+                                qreal px_per_scene_unit)
 {
     if(label.isEmpty() || px_per_scene_unit < 1.0)
     {
@@ -61,11 +59,11 @@ void DrawFittedCellLabel(QPainter* painter,
                       Qt::AlignCenter, label);
     painter->restore();
 }
-void DrawHeaderLabel(QPainter* painter,
-                     const QRectF& rect,
-                     const QString& text,
-                     const QColor& color,
-                     qreal px_per_scene_unit)
+static void DrawHeaderLabel(QPainter* painter,
+                            const QRectF& rect,
+                            const QString& text,
+                            const QColor& color,
+                            qreal px_per_scene_unit)
 {
     if(text.isEmpty() || px_per_scene_unit < 0.5)
     {
@@ -96,11 +94,10 @@ void DrawHeaderLabel(QPainter* painter,
                       Qt::AlignCenter, text);
     painter->restore();
 }
-QString FormatMmLabel(float mm)
+static QString FormatMmLabel(float mm)
 {
     return QString::number(mm, 'f', (mm < 10.0f) ? 1 : 0);
 }
-} // namespace
 CustomControllerGridItem::CustomControllerGridItem(QGraphicsItem* parent)
     : QGraphicsItem(parent)
 {

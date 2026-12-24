@@ -8,6 +8,7 @@
 #include "SpatialShaderCatalog.h"
 
 #include <QList>
+#include <QPointer>
 #include <QString>
 #include <cstdint>
 #include <map>
@@ -15,7 +16,7 @@
 #include <vector>
 
 class QComboBox;
-class QLabel;
+class ShaderErrorLabel;
 class QSlider;
 
 struct ShaderFieldSpec
@@ -53,7 +54,6 @@ private slots:
 private:
     void LoadShaderBody();
     bool SyncUniforms(float time);
-    void ShowCompileError();
     /** All of the layer but the picture. */
     void FillFrame(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid);
 
@@ -68,9 +68,7 @@ private:
         PROJ_SIDE_RIGHT = 6,
         PROJ_CYLINDER_Y = 7,
         PROJ_RADIAL_XZ = 8,
-        PROJ_TRIPLANAR = 9,       /* UI: "Box unwrap" */
-        PROJ_CUBE_FACE = 10,      /* Deprecated alias of PROJ_TRIPLANAR — coerce on load */
-        PROJ_COUNT
+        PROJ_TRIPLANAR = 9        /* UI: "Box unwrap" */
     };
 
     void PopulateProjectionCombo();
@@ -82,7 +80,7 @@ private:
     QComboBox* projection_combo = nullptr;
     QSlider* contrast_slider = nullptr;
     QSlider* hue_slider = nullptr;
-    QLabel* compile_log_label = nullptr;
+    QPointer<ShaderErrorLabel> error_label;
 
     int projection_mode = 0;
     /** Header sliders for u_params[4..7] (SpatialShaderCatalog::LoadExtraParamSliders). */

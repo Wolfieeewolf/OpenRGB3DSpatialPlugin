@@ -30,6 +30,8 @@ public:
     int colorFrom() const;
 
     void mirrorStateFromEffect(bool on, int kernel, float rep, int unfold, float dir_deg, int color_from = 0);
+    /** The effect lays itself out by Repeats, Layout and Angle even with no pattern on (Shell Pattern). */
+    void setLayoutAlwaysUsed(bool always);
 
 signals:
     void colormapChanged();
@@ -50,6 +52,7 @@ private:
     Ui::StripKernelColormapPanel* ui = nullptr;
     EffectSliderRow* repeats_row_ = nullptr;
     EffectSliderRow* dir_row_ = nullptr;
+    bool layout_always_used_ = false;
 };
 
 #endif

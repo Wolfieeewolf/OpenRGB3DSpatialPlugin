@@ -29,6 +29,9 @@ SceneObjectSpacingPanel::SceneObjectSpacingPanel(QWidget* parent)
     style_spin(ui->spacingXSpin);
     style_spin(ui->spacingYSpin);
     style_spin(ui->spacingZSpin);
+    ui->spacingXSpin->setAccessibleName(tr("LED spacing X"));
+    ui->spacingYSpin->setAccessibleName(tr("LED spacing Y"));
+    ui->spacingZSpin->setAccessibleName(tr("LED spacing Z"));
     StackDoubleSpinOverThinSlider(ui->spacingXSpin);
     StackDoubleSpinOverThinSlider(ui->spacingYSpin);
     StackDoubleSpinOverThinSlider(ui->spacingZSpin);

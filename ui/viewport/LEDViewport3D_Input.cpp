@@ -17,7 +17,6 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#include "QtCompat.h"
 #include "LEDViewport3D.h"
 #include "LEDViewport3D_Internal.h"
 #include "ControllerDisplayUtils.h"
@@ -44,8 +43,8 @@ static void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event
     const int vp_h = std::max(1, (int)vp[3]);
     const double scale_x = (double)vp_w / (double)qw;
     const double scale_y = (double)vp_h / (double)qh;
-    out_win_x = vp[0] + (int)std::lround((double)MOUSE_EVENT_X(event) * scale_x);
-    const int y_from_top = (int)std::lround((double)MOUSE_EVENT_Y(event) * scale_y);
+    out_win_x = vp[0] + (int)std::lround(event->position().x() * scale_x);
+    const int y_from_top = (int)std::lround(event->position().y() * scale_y);
     out_win_y = vp[1] + vp_h - y_from_top;
 }
 
@@ -54,8 +53,8 @@ static void MapQtMouseToGlWindow(const QWidget* widget, const QMouseEvent* event
 void LEDViewport3D::mousePressEvent(QMouseEvent *event)
 {
     setFocus(Qt::MouseFocusReason);
-    last_mouse_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
-    click_start_pos = QPoint((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
+    last_mouse_pos = event->position().toPoint();
+    click_start_pos = event->position().toPoint();
 
     float modelview[16];
     float projection[16];
@@ -233,7 +232,7 @@ void LEDViewport3D::mousePressEvent(QMouseEvent *event)
 
 void LEDViewport3D::mouseMoveEvent(QMouseEvent *event)
 {
-    QPoint current_pos((int)MOUSE_EVENT_X(event), (int)MOUSE_EVENT_Y(event));
+    const QPoint current_pos = event->position().toPoint();
     QPoint delta = current_pos - last_mouse_pos;
 
     float modelview[16];
@@ -388,7 +387,7 @@ void LEDViewport3D::mouseReleaseEvent(QMouseEvent *event)
 
     if(dragging_grab && event->button() == Qt::LeftButton)
     {
-        const QPoint delta = MOUSE_EVENT_POS(event) - click_start_pos;
+        const QPoint delta = event->position().toPoint() - click_start_pos;
         const float distance = sqrtf((float)(delta.x() * delta.x() + delta.y() * delta.y()));
 
         if(distance < kViewportClickSlopQtPx)
@@ -411,7 +410,7 @@ void LEDViewport3D::mouseReleaseEvent(QMouseEvent *event)
     }
     if(dragging_room_turntable && event->button() == Qt::LeftButton)
     {
-        const QPoint delta = MOUSE_EVENT_POS(event) - click_start_pos;
+        const QPoint delta = event->position().toPoint() - click_start_pos;
         const float distance = sqrtf((float)(delta.x() * delta.x() + delta.y() * delta.y()));
         if(distance < kViewportClickSlopQtPx)
         {
@@ -432,7 +431,7 @@ void LEDViewport3D::mouseReleaseEvent(QMouseEvent *event)
     {
         dragging_rotate = false;
         dragging_pan = false;
-        const QPoint delta = MOUSE_EVENT_POS(event) - click_start_pos;
+        const QPoint delta = event->position().toPoint() - click_start_pos;
         const float distance = sqrtf((float)(delta.x() * delta.x() + delta.y() * delta.y()));
         if(distance < kViewportClickSlopQtPx && hasViewportSelectionForContextMenu())
         {

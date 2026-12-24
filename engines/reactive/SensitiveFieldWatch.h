@@ -15,7 +15,8 @@
      macOS:   not needed; the system blocks key reading in secure fields itself.
 
    Payment-card and other sensitive fields are ordinary text fields to the system, so they
-   cannot be told apart. Start() and Stop() are called on the GUI thread. */
+   cannot be told apart. On Windows the callback always comes at least once: where focus is now,
+   or false when detection isn't available. Start() and Stop() are called on the GUI thread. */
 class SensitiveFieldWatch
 {
 public:

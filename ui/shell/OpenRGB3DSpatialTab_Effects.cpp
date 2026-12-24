@@ -205,12 +205,9 @@ QString OpenRGB3DSpatialTab::BlendModeHelp(BlendMode mode) const
     return QString();
 }
 
-namespace
-{
-float GridUnitsPerCm(const GridContext3D& grid)
+static float GridUnitsPerCm(const GridContext3D& grid)
 {
     return 10.0f / std::max(grid.grid_scale_mm, 0.001f);
-}
 }
 
 void OpenRGB3DSpatialTab::RefreshPlacement()
@@ -1042,10 +1039,8 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
     QTimer::singleShot(0, this, [this]() { RefreshLayerTabs(); });
 }
 
-namespace
-{
 /* The tiles on the card: sections not inside another (non-flat) section. */
-QList<PluginCardSection*> CardTiles(QWidget* root)
+static QList<PluginCardSection*> CardTiles(QWidget* root)
 {
     QList<PluginCardSection*> tiles;
     if(!root)
@@ -1076,7 +1071,7 @@ QList<PluginCardSection*> CardTiles(QWidget* root)
     return tiles;
 }
 
-QString TileTab(PluginCardSection* tile, const QString& first_tab)
+static QString TileTab(PluginCardSection* tile, const QString& first_tab)
 {
     for(QWidget* w = tile; w; w = w->parentWidget())
     {
@@ -1089,7 +1084,6 @@ QString TileTab(PluginCardSection* tile, const QString& first_tab)
         }
     }
     return first_tab;
-}
 }
 
 void OpenRGB3DSpatialTab::RefreshLayerTabs()
@@ -1700,8 +1694,7 @@ void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
         {
             const std::unique_ptr<EffectInstance3D>& inst = effect_stack[si];
             /* Screen Mirror: at least 60 updates a second (its own FPS setting can ask for more).
-               It used to force 240, running every layer, the overlay and the 3D view every 4 ms
-               although captures and LED hardware rarely pass 60. */
+               Captures and LED hardware rarely pass 60. */
             if(inst && inst->enabled && inst->effect_class_name == "ScreenMirror")
             {
                 if(target_fps < 60u)
@@ -2150,7 +2143,6 @@ void OpenRGB3DSpatialTab::deleteStackPresetClicked()
 }
 
 static constexpr int kEffectProfileVersion = 9;
-static constexpr int kMinSupportedEffectProfileVersion = 9;
 
 nlohmann::json OpenRGB3DSpatialTab::BuildEffectProfileJson() const
 {
@@ -2199,7 +2191,7 @@ bool OpenRGB3DSpatialTab::ApplyEffectProfileJson(const nlohmann::json& profile_j
             return false;
         }
         const int version = profile_json["version"].get<int>();
-        if(version < kMinSupportedEffectProfileVersion || version > kEffectProfileVersion)
+        if(version != kEffectProfileVersion)
         {
             LOG_ERROR("[OpenRGB3DSpatialPlugin] Effect profile unsupported version %d (need %d)",
                       version, kEffectProfileVersion);

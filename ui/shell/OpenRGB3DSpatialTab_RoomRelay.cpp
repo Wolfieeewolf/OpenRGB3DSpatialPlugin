@@ -30,26 +30,27 @@
 
 namespace
 {
-
 struct Relay
 {
     RoomLightScene::ShownLights lights; /* of its emitters */
     RelayReceivers receivers;
     std::uint64_t last_pass = 0;
 };
+} // namespace
 
-std::unordered_map<const SpatialEffect3D*, Relay>& Relays()
+static std::unordered_map<const SpatialEffect3D*, Relay>& Relays()
 {
     static std::unordered_map<const SpatialEffect3D*, Relay> relays;
     return relays;
 }
 
+namespace
+{
 struct ReceiverOut
 {
     LEDPosition3D* led = nullptr;
     float r = 0.0f, g = 0.0f, b = 0.0f;
 };
-
 } // namespace
 
 void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControllerInterface*>* touched)

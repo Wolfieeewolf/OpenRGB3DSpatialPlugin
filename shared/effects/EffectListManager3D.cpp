@@ -57,21 +57,6 @@ bool EffectListManager3D::IsEffectRegistered(const std::string& class_name) cons
     return effects.find(class_name) != effects.end();
 }
 
-std::vector<EffectRegistration3D> EffectListManager3D::GetAllEffects() const
-{
-    std::vector<EffectRegistration3D> result;
-    result.reserve(effect_order.size());
-    for(const std::string& name : effect_order)
-    {
-        const std::map<std::string, EffectRegistration3D>::const_iterator it = effects.find(name);
-        if(it != effects.end())
-        {
-            result.push_back(it->second);
-        }
-    }
-    return result;
-}
-
 EffectRegistration3D EffectListManager3D::GetEffectInfo(const std::string& class_name) const
 {
     const std::map<std::string, EffectRegistration3D>::const_iterator it = effects.find(class_name);

@@ -28,24 +28,24 @@ inline EffectLabeledComboRow* AppendLabeledComboHBoxRow(QVBoxLayout* layout, con
 
 inline QVBoxLayout* AppendAudioSectionBody(QVBoxLayout* layout, const QString& title)
 {
-    return EffectUiRows::AppendCollapsibleSectionBody(layout, title);
+    return EffectUiRows::AppendSectionBody(layout, title);
 }
 
-inline void AppendSliderHBoxRow(QVBoxLayout* layout,
-                                const QString& label_text,
-                                int slider_min,
-                                int slider_max,
-                                int slider_value,
-                                const QString& tooltip,
-                                int value_label_min_width,
-                                QObject* owner,
-                                const std::function<QString(int)>& format_value,
-                                const std::function<void(int)>& apply_value,
-                                const std::function<void()>& on_changed)
+inline EffectSliderRow* AppendSliderHBoxRow(QVBoxLayout* layout,
+                                            const QString& label_text,
+                                            int slider_min,
+                                            int slider_max,
+                                            int slider_value,
+                                            const QString& tooltip,
+                                            int value_label_min_width,
+                                            QObject* owner,
+                                            const std::function<QString(int)>& format_value,
+                                            const std::function<void(int)>& apply_value,
+                                            const std::function<void()>& on_changed)
 {
     if(!layout || !owner)
     {
-        return;
+        return nullptr;
     }
 
     EffectSliderRow* row = new EffectSliderRow();
@@ -54,6 +54,7 @@ inline void AppendSliderHBoxRow(QVBoxLayout* layout,
     row->configure(slider_min, slider_max, slider_value, tooltip);
     row->bindValueChanged(owner, apply_value, format_value, on_changed);
     layout->addWidget(row);
+    return row;
 }
 
 inline void AppendAudioSmoothingRow(QVBoxLayout* layout,
@@ -77,45 +78,46 @@ inline void AppendAudioSmoothingRow(QVBoxLayout* layout,
                         on_changed);
 }
 
+/** Its caption differs from effect to effect; SyncSettingsToHost finds it by this name. */
+inline constexpr const char* kFalloffRowName = "audioFalloffRow";
+
 inline void AppendAudioFalloffRow(QVBoxLayout* layout,
                                   AudioReactiveSettings3D& cfg,
                                   QObject* owner,
                                   const std::function<void()>& on_changed,
                                   const QString& label,
-                                  int slider_min,
-                                  int slider_max,
                                   const QString& tooltip)
 {
-    AppendSliderHBoxRow(layout,
-                        label,
-                        slider_min,
-                        slider_max,
-                        (int)(cfg.falloff * 100.0f),
-                        tooltip,
-                        36,
-                        owner,
-                        [](int v) { return QString::number(v / 100.0f, 'f', 1); },
-                        [&cfg](int v) { cfg.falloff = v / 100.0f; },
-                        on_changed);
+    EffectSliderRow* row = AppendSliderHBoxRow(layout,
+                                               label,
+                                               20,
+                                               500,
+                                               (int)(cfg.falloff * 100.0f),
+                                               tooltip,
+                                               36,
+                                               owner,
+                                               [](int v) { return QString::number(v / 100.0f, 'f', 1); },
+                                               [&cfg](int v) { cfg.falloff = v / 100.0f; },
+                                               on_changed);
+    if(row)
+    {
+        row->setObjectName(QLatin1String(kFalloffRowName));
+    }
 }
 
 inline void AppendAudioPeakBoostRow(QVBoxLayout* layout,
                                     AudioReactiveSettings3D& cfg,
                                     QObject* owner,
-                                    const std::function<void()>& on_changed,
-                                    const QString& tooltip = QString())
+                                    const std::function<void()>& on_changed)
 {
-    const QString tip = tooltip.isEmpty()
-                            ? QStringLiteral(
-                                  "How strongly this effect reacts to its band. "
-                                  "Does not change microphone/loopback level — use Input gain on the Audio panel.")
-                            : tooltip;
     AppendSliderHBoxRow(layout,
                         QStringLiteral("Effect sensitivity:"),
                         25,
                         500,
                         (int)(cfg.peak_boost * 100.0f),
-                        tip,
+                        QStringLiteral(
+                            "How strongly this effect reacts to its band. "
+                            "Does not change microphone/loopback level — use Input gain on the Audio panel."),
                         44,
                         owner,
                         [](int v) {
@@ -227,13 +229,16 @@ inline void AppendRegisterRoleRow(QVBoxLayout* layout,
                          cfg.register_role = combo->currentData().toInt();
                          ApplyAudioRegisterRole(cfg);
                          NormalizeAudioReactiveSettings(cfg);
+                         /* Read first: each slider pushes the other along, and with it the setting. */
+                         const int low_hz = cfg.low_hz;
+                         const int high_hz = cfg.high_hz;
                          if(low_slider)
                          {
-                             low_slider->setValue(cfg.low_hz);
+                             low_slider->setValue(low_hz);
                          }
                          if(high_slider)
                          {
-                             high_slider->setValue(cfg.high_hz);
+                             high_slider->setValue(high_hz);
                          }
                          if(on_changed)
                          {
@@ -242,62 +247,29 @@ inline void AppendRegisterRoleRow(QVBoxLayout* layout,
                      });
 }
 
-struct AudioFrequencyBandUiOptions
+inline void AppendStandardFrequencyBandSection(QVBoxLayout* layout,
+                                               AudioReactiveSettings3D& cfg,
+                                               QObject* owner,
+                                               const std::function<void()>& on_changed)
 {
-    bool include_hz_sliders = true;
-    bool include_role = true;
-};
-
-struct AudioFrequencyBandContext
-{
-    QSlider* low_hz_slider = nullptr;
-    QSlider* high_hz_slider = nullptr;
-};
-
-inline AudioFrequencyBandContext AppendStandardFrequencyBandSection(
-    QVBoxLayout* layout,
-    AudioReactiveSettings3D& cfg,
-    QObject* owner,
-    const std::function<void()>& on_changed,
-    const AudioFrequencyBandUiOptions& opts = {})
-{
-    AudioFrequencyBandContext ctx;
     AppendAudioSectionBody(layout, QStringLiteral("Listen"));
     QWidget* hz_box = new QWidget();
     QVBoxLayout* hz_layout = new QVBoxLayout(hz_box);
     hz_layout->setContentsMargins(0, 0, 0, 0);
     hz_layout->setSpacing(0);
-    if(opts.include_hz_sliders)
-    {
-        AppendFrequencyBandRows(hz_layout,
-                                cfg,
-                                owner,
-                                on_changed,
-                                &ctx.low_hz_slider,
-                                &ctx.high_hz_slider);
-    }
-    if(opts.include_role)
-    {
-        AppendRegisterRoleRow(layout, cfg, owner, ctx.low_hz_slider, ctx.high_hz_slider, on_changed);
-    }
-    if(opts.include_hz_sliders)
-    {
-        layout->addWidget(hz_box);
-    }
-    return ctx;
+    QSlider* low_hz_slider = nullptr;
+    QSlider* high_hz_slider = nullptr;
+    AppendFrequencyBandRows(hz_layout, cfg, owner, on_changed, &low_hz_slider, &high_hz_slider);
+    AppendRegisterRoleRow(layout, cfg, owner, low_hz_slider, high_hz_slider, on_changed);
+    layout->addWidget(hz_box);
 }
 
 struct AudioResponseUiOptions
 {
     bool use_onset_smoothing_label = false;
-    bool include_smoothing = true;
     bool include_falloff = false;
-    bool include_peak_boost = true;
-    QString falloff_label = QStringLiteral("Edge / thickness:");
-    int falloff_slider_min = 20;
-    int falloff_slider_max = 800;
+    QString falloff_label;
     QString falloff_tooltip;
-    QString peak_boost_tooltip;
 };
 
 inline void AppendStandardResponseSection(QVBoxLayout* layout,
@@ -307,21 +279,18 @@ inline void AppendStandardResponseSection(QVBoxLayout* layout,
                                           const AudioResponseUiOptions& opts = {})
 {
     AppendAudioSectionBody(layout, QStringLiteral("Feel"));
-    if(opts.include_smoothing)
-    {
-        const QString smooth_label =
-            opts.use_onset_smoothing_label ? QStringLiteral("Trigger lag:")
-                                           : QStringLiteral("Motion lag:");
-        const QString smooth_tip =
-            opts.use_onset_smoothing_label
-                ? QStringLiteral(
-                      "How sticky the beat detector is (higher = fewer false triggers). "
-                      "Different from Decay on the Audio Input panel.")
-                : QStringLiteral(
-                      "How quickly this effect follows the band (higher = calmer). "
-                      "Different from Decay on the Audio Input panel.");
-        AppendAudioSmoothingRow(layout, cfg, owner, on_changed, smooth_label, smooth_tip, 99);
-    }
+    const QString smooth_label =
+        opts.use_onset_smoothing_label ? QStringLiteral("Trigger lag:")
+                                       : QStringLiteral("Motion lag:");
+    const QString smooth_tip =
+        opts.use_onset_smoothing_label
+            ? QStringLiteral(
+                  "How sticky the beat detector is (higher = fewer false triggers). "
+                  "Different from Decay on the Audio Input panel.")
+            : QStringLiteral(
+                  "How quickly this effect follows the band (higher = calmer). "
+                  "Different from Decay on the Audio Input panel.");
+    AppendAudioSmoothingRow(layout, cfg, owner, on_changed, smooth_label, smooth_tip, 99);
     if(opts.include_falloff)
     {
         AppendAudioFalloffRow(layout,
@@ -329,23 +298,10 @@ inline void AppendStandardResponseSection(QVBoxLayout* layout,
                               owner,
                               on_changed,
                               opts.falloff_label,
-                              opts.falloff_slider_min,
-                              opts.falloff_slider_max,
                               opts.falloff_tooltip);
     }
-    if(opts.include_peak_boost)
-    {
-        AppendAudioPeakBoostRow(layout, cfg, owner, on_changed, opts.peak_boost_tooltip);
-    }
+    AppendAudioPeakBoostRow(layout, cfg, owner, on_changed);
 }
-
-struct AudioBeatUiOptions
-{
-    bool include_pulse_color = true;
-    bool include_shell_falloff = false;
-    bool include_spread_fade = true;
-    QString shell_falloff_tooltip;
-};
 
 inline void AppendBeatWaveMotionRows(QVBoxLayout* layout,
                                      AudioReactiveSettings3D& cfg,
@@ -362,7 +318,7 @@ inline void AppendBeatWaveMotionRows(QVBoxLayout* layout,
                             "reaches the room edge sooner."),
                         36,
                         owner,
-                        [](int v) { return QString::number(v / 100.0f, 'f', 1); },
+                        [](int v) { return QString::number(v) + QStringLiteral("%"); },
                         [&cfg](int v) {
                             cfg.wave_spread = v / 100.0f;
                             NormalizeAudioReactiveSettings(cfg);
@@ -378,7 +334,7 @@ inline void AppendBeatWaveMotionRows(QVBoxLayout* layout,
                             "Higher = faster falloff to black."),
                         36,
                         owner,
-                        [](int v) { return QString::number(v / 100.0f, 'f', 1); },
+                        [](int v) { return QString::number(v) + QStringLiteral("%"); },
                         [&cfg](int v) {
                             cfg.wave_decay = v / 100.0f;
                             NormalizeAudioReactiveSettings(cfg);
@@ -460,8 +416,8 @@ inline void AppendAudioPulseColorModeRow(QVBoxLayout* layout,
     combo->addItem(QStringLiteral("Follow notes (ColorChord)"),
                    static_cast<int>(AudioPulseColorMode::FollowNotes));
     combo->setToolTip(QStringLiteral(
-        "How colors are chosen. Enable the effect Rainbow checkbox for a full spatial rainbow. "
-        "Follow notes maps pitch-classes to HSV hue (ColorChord)."));
+        "What picks a pulse's color. With Colors on Rainbow the hues run through the room. "
+        "Follow notes: each note has its own hue, or its own place in your colors."));
     int idx = combo->findData(cfg.pulse_color_mode);
     if(idx < 0)
     {
@@ -483,35 +439,18 @@ inline void AppendAudioPulseColorModeRow(QVBoxLayout* layout,
 inline void AppendStandardBeatWaveSection(QVBoxLayout* layout,
                                           AudioReactiveSettings3D& cfg,
                                           QObject* owner,
-                                          const std::function<void()>& on_changed,
-                                          const AudioBeatUiOptions& opts = {})
+                                          const std::function<void()>& on_changed)
 {
     AppendAudioSectionBody(layout, QStringLiteral("Wave"));
     AppendAudioBeatWaveModeRow(layout, cfg, owner, on_changed);
-    if(opts.include_spread_fade)
-    {
-        AppendBeatWaveMotionRows(layout, cfg, owner, on_changed);
-    }
-    if(opts.include_pulse_color)
-    {
-        AppendAudioPulseColorModeRow(layout, cfg, owner, on_changed);
-    }
-    if(opts.include_shell_falloff)
-    {
-        const QString tip =
-            opts.shell_falloff_tooltip.isEmpty()
-                ? QStringLiteral(
-                      "Width of each outward-moving ring (lower = thinner ring, more space between beats).")
-                : opts.shell_falloff_tooltip;
-        AppendAudioFalloffRow(layout,
-                              cfg,
-                              owner,
-                              on_changed,
-                              QStringLiteral("Shell thickness:"),
-                              20,
-                              800,
-                              tip);
-    }
+    AppendBeatWaveMotionRows(layout, cfg, owner, on_changed);
+    AppendAudioFalloffRow(layout,
+                          cfg,
+                          owner,
+                          on_changed,
+                          QStringLiteral("Shell thickness:"),
+                          QStringLiteral(
+                              "Width of each outward-moving ring (lower = thinner ring, more space between beats)."));
 }
 
 inline void SyncSettingsToHost(QWidget* host, AudioReactiveSettings3D& cfg)
@@ -547,23 +486,9 @@ inline void SyncSettingsToHost(QWidget* host, AudioReactiveSettings3D& cfg)
     EffectUiSync::setComboDataByCaption(host, QStringLiteral("Beat wave:"), cfg.beat_wave_mode);
     EffectUiSync::setComboDataByCaption(host, QStringLiteral("Pulse color:"), cfg.pulse_color_mode);
 
-    for(QWidget* child : host->findChildren<QWidget*>())
+    for(EffectSliderRow* row : host->findChildren<EffectSliderRow*>(QLatin1String(kFalloffRowName)))
     {
-        EffectSliderRow* row = dynamic_cast<EffectSliderRow*>(child);
-        if(!row)
-        {
-            continue;
-        }
-        const QString cap = row->captionText();
-        if(cap.startsWith(QStringLiteral("Falloff:"))
-           || cap.startsWith(QStringLiteral("Edge"))
-           || cap.startsWith(QStringLiteral("Fill edge:"))
-           || cap.startsWith(QStringLiteral("Bar edge:"))
-           || cap == QStringLiteral("Shell thickness:"))
-        {
-            row->syncSliderValue((int)(cfg.falloff * 100.0f),
-                                 [](int v) { return QString::number(v / 100.0f, 'f', 1); });
-        }
+        row->syncSliderValue((int)(cfg.falloff * 100.0f), [](int v) { return QString::number(v / 100.0f, 'f', 1); });
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "FolderVolumeEffect.h"
+#include "ShaderErrorLabel.h"
 #include "SpatialShaderCatalog.h"
 #include "SpatialPatternKernels/SpatialPatternKernels.h"
 #include "AudioReactiveCommon.h"
@@ -143,13 +144,9 @@ bool FolderVolumeEffect::HasPulses() const
 
 int FolderVolumeEffect::FinishMode() const
 {
-    if(spec_.finish_rgb || (spec_.finish_surface && ComboIndex("style") > 0))
+    if(spec_.finish_rgb || (spec_.finish_surface && ComboIndex("style") > 0 && GetColorSource() == ColorSourceLook))
     {
         return GpuRoomGridOverlayLayer::FinishRgb; /* the look paints its own colours */
-    }
-    if(spec_.finish_hsv)
-    {
-        return GpuRoomGridOverlayLayer::FinishHsv;
     }
     if(spec_.finish_surface)
     {
@@ -166,10 +163,6 @@ int FolderVolumeEffect::FinishMode() const
     if(spec_.finish_audio)
     {
         return GpuRoomGridOverlayLayer::FinishAudio;
-    }
-    if(spec_.finish_spiral)
-    {
-        return GpuRoomGridOverlayLayer::FinishSpiral;
     }
     return GetRainbowMode() || GetFinishPaletteColors().empty() ? GpuRoomGridOverlayLayer::FinishScalarRainbow
                                                                 : GpuRoomGridOverlayLayer::FinishScalarPalette;
@@ -278,8 +271,9 @@ void FolderVolumeEffect::FillPulseColors(GpuRoomGridOverlayLayer& out, int stops
     else if(mode == AudioPulseColorMode::FollowNotes && !GetRainbowMode())
     {
         from = sparkle ? FromNoteHue : FromOne;
-        spots[0] = audio_note_hue;
-        hues = true;
+        /* The note is a hue, or a place in the user's own colours. */
+        hues = GetColorSource() != ColorSourceCustom;
+        spots[0] = hues ? audio_note_hue : 1.0f - std::fabs(2.0f * audio_note_hue - 1.0f);
     }
     const bool classic = audio_settings.beat_wave_mode == static_cast<int>(AudioBeatWaveMode::ClassicWave);
     out.own[0][1] = (float)from;
@@ -359,7 +353,7 @@ void FolderVolumeEffect::PrepareMedia(float size)
     if(display_frame.isNull())
     {
         volume_field_.SetMedia(QImage(), false);
-        volume_field_.Prepare(GetMotionSeconds(time_sec), vp, 13);
+        PrepareLook(vp, 13);
         return;
     }
 
@@ -425,7 +419,7 @@ void FolderVolumeEffect::PrepareMedia(float size)
         vp[11] = std::clamp(0.16f + 1.15f * size_m, 0.12f, 1.65f) / tm; /* radius */
         vp[12] = (tile_repeat_enabled ? 2.0f : 0.0f) + propagation;
     }
-    volume_field_.Prepare(GetMotionSeconds(time_sec), vp, 13);
+    PrepareLook(vp, 13);
 }
 
 /** Which of `count` bands, spread evenly for the ear from f_min to f_max, a frequency is in. */
@@ -463,9 +457,21 @@ void FolderVolumeEffect::PrepareAudioLevels(float dt)
         audio_smoothed = keep * audio_smoothed + (1.0f - keep) * amplitude;
 
         const float band_keep = std::min(keep, 0.95f);
-        const float low  = audio ? std::clamp(audio->getBandSlowEnergyHz(40.0f, 180.0f), 0.0f, 1.0f) : 0.0f;
-        const float mid  = audio ? std::clamp(audio->getBandSlowEnergyHz(200.0f, 2000.0f), 0.0f, 1.0f) : 0.0f;
-        const float high = audio ? std::clamp(audio->getBandSlowEnergyHz(2500.0f, 12000.0f), 0.0f, 1.0f) : 0.0f;
+        /* Bass, middle and treble: thirds of the range the look listens to. Note Sparkle listens to high notes
+           only and still breathes with the bass. */
+        float from[4] = {40.0f, 200.0f, 2500.0f, 12000.0f};
+        if(spec_.audio_preset != "high_sparkle")
+        {
+            const float bottom = std::max(20.0f, (float)audio_settings.low_hz);
+            const float third  = std::cbrt(std::max(1.0f, (float)audio_settings.high_hz / bottom));
+            for(int i = 0; i < 4; ++i)
+            {
+                from[i] = bottom * std::pow(third, (float)i);
+            }
+        }
+        const float low  = audio ? std::clamp(audio->getBandSlowEnergyHz(from[0], from[1]), 0.0f, 1.0f) : 0.0f;
+        const float mid  = audio ? std::clamp(audio->getBandSlowEnergyHz(from[1], from[2]), 0.0f, 1.0f) : 0.0f;
+        const float high = audio ? std::clamp(audio->getBandSlowEnergyHz(from[2], from[3]), 0.0f, 1.0f) : 0.0f;
         audio_band_lo  = band_keep * audio_band_lo + (1.0f - band_keep) * low;
         audio_band_mid = band_keep * audio_band_mid + (1.0f - band_keep) * mid;
         audio_band_hi  = band_keep * audio_band_hi + (1.0f - band_keep) * high;
@@ -545,7 +551,9 @@ void FolderVolumeEffect::PrepareAudioSpectrogram()
 {
     constexpr int kColumns = 64;
     constexpr int kRows = 72;
-    constexpr float kPushInterval = 1.0f / 60.0f;
+    const bool history = ComboIndex("display_mode") == 1;
+    /* Scroll speed 50 lets one row in 60 times a second. */
+    const float push_interval = (history ? 50.0f / std::max(5.0f, (float)SliderRaw("scroll_speed")) : 1.0f) / 60.0f;
     if(audio_spectrogram_history.size() != kRows)
     {
         audio_spectrogram_history.assign(kRows, std::vector<float>(kColumns, 0.0f));
@@ -556,7 +564,7 @@ void FolderVolumeEffect::PrepareAudioSpectrogram()
 
     AudioInputManager* const audio = AudioInputManager::instance();
     const bool jumped_back = time_sec < audio_last_spectrogram_push;
-    if(audio && audio->isRunning() && (jumped_back || time_sec - audio_last_spectrogram_push >= kPushInterval))
+    if(audio && audio->isRunning() && (jumped_back || time_sec - audio_last_spectrogram_push >= push_interval))
     {
         audio_last_spectrogram_push = time_sec;
         const AudioInputManager::SpectrumSnapshot snap = audio->getSpectrumSnapshot(kColumns);
@@ -584,11 +592,9 @@ void FolderVolumeEffect::PrepareAudioSpectrogram()
         }
     }
 
-    audio_strip_scroll_cached = std::fmod(time_sec * (SliderRaw("scroll_speed") / 100.0f) + 1000.0f, 1.0f);
-    audio_bar_edge_cached = std::max(0.02f, audio_settings.falloff * 0.0015f);
+    audio_bar_edge_cached = 0.05f / std::clamp(audio_settings.falloff, 0.2f, 5.0f);
 
     const float boost = std::clamp(audio_settings.peak_boost, 0.25f, 4.0f);
-    const bool history = ComboIndex("display_mode") == 1;
     QImage picture(kColumns, history ? kRows : 1, QImage::Format_RGBA8888);
     for(int age = 0; age < picture.height(); ++age)
     {
@@ -759,9 +765,17 @@ void FolderVolumeEffect::PrepareGpuFields(std::uint64_t /*render_sequence*/, flo
     {
         count = FillParams(params, 24, detail, size);
     }
+    PrepareLook(params, count);
+}
+
+void FolderVolumeEffect::PrepareLook(const float* params, int count)
+{
     /* u_time contract (all engines): Speed-scaled seconds, = wall seconds at Speed 100. Ages (audio pulses)
        stay in wall seconds, in the params. */
-    volume_field_.Prepare(GetMotionSeconds(time_sec), params, count);
+    if(!volume_field_.Prepare(GetMotionSeconds(time_sec), params, count) && error_label)
+    {
+        error_label->ShowError(volume_field_.Error());
+    }
 }
 
 void FolderVolumeEffect::ResetAudio()

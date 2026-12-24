@@ -27,7 +27,7 @@ public:
     /** Stops a group box painting its own frame and title (a flat box still draws a top line
         in some themes). Its children paint as usual. For boxes a tile already frames. */
     static void HideGroupBoxFrame(QGroupBox* box);
-    /** Card rules for panels built the older way: captions on the left without a colon, and a
+    /** Card rules for panels from .ui forms: captions on the left without a colon, and a
         muted paragraph at the top of a tile becomes that tile's (i) help. Safe to run again. */
     static void TidyPanel(QWidget* root);
     /** For a dialog: when it is first shown, its tab widgets get the flat tabs, its titled boxes

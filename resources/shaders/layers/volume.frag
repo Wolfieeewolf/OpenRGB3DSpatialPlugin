@@ -76,11 +76,6 @@ void pulseColor(inout Finish f, vec3 samp)
 vec3 volumeColor(vec3 samp, vec2 band)
 {
     if(u_layer.finish == 0) return samp;
-    if(u_layer.finish == 1)
-    {
-        /* saturation, value, hue */
-        return (samp.y <= 1e-5) ? vec3(0.0) : hsv2rgb(samp.z * band.y + band.x + u_layer.hue_scroll / 360.0, samp.x, samp.y);
-    }
     Finish f = readFinish(samp);
     if(u_layer.finish == 7) pulseColor(f, samp);
     f.t = f.t * band.y + band.x;

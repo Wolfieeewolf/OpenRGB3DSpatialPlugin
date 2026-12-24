@@ -113,7 +113,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Global temporal smoothing hint (0 = off). Effects that support it blend frame-to-frame to reduce low-FPS stepping.</string>
+        <string>Ease the lights from one colour to the next (0 = off). Higher is calmer and slower to follow.</string>
        </property>
       </widget>
      </item>

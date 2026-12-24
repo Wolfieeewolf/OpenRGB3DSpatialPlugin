@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ShaderField.h"
+#include "ShaderErrorLabel.h"
 #include "SpatialShaderCatalog.h"
 #include "PluginUiUtils.h"
 #include "OpenRGB3DSpatialPlugin.h"
@@ -126,19 +127,9 @@ void ShaderField::LoadShaderBody()
 
 void ShaderField::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time_sec, const GridContext3D& /*grid*/)
 {
-    if(!SyncUniforms(time_sec))
+    if(!SyncUniforms(time_sec) && error_label)
     {
-        ShowCompileError();
-    }
-}
-
-void ShaderField::ShowCompileError()
-{
-    if(compile_log_label)
-    {
-        const QString error = field_.Error();
-        compile_log_label->setVisible(!error.isEmpty());
-        compile_log_label->setText(error.left(280));
+        error_label->ShowError(field_.Error());
     }
 }
 
@@ -174,10 +165,6 @@ EffectInfo3D ShaderField::GetEffectInfo() const
 
 int ShaderField::NormalizeProjectionMode(int mode)
 {
-    if(mode == PROJ_CUBE_FACE)
-    {
-        return PROJ_TRIPLANAR;
-    }
     return std::clamp(mode, 0, static_cast<int>(PROJ_TRIPLANAR));
 }
 

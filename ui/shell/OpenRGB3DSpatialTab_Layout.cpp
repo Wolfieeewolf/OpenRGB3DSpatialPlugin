@@ -18,7 +18,6 @@
 #include <unordered_set>
 
 static constexpr int kLayoutVersion = 7;
-static constexpr int kMinSupportedLayoutVersion = 7;
 
 static void DestroyPluginOwnedController(RGBControllerInterface* controller)
 {
@@ -52,7 +51,7 @@ static std::string ValidateLayoutDocument(const nlohmann::json& j)
         return "layout missing version";
     }
     const int version = j["version"].get<int>();
-    if(version < kMinSupportedLayoutVersion || version > kLayoutVersion)
+    if(version != kLayoutVersion)
     {
         return "layout version must be 7";
     }
@@ -443,11 +442,12 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
         viewport->SetRotateSnapEnabled(rotate_snap_enabled);
     }
 
-    grid_scale_mm = std::min(grid_json["scale_mm"].get<float>(), kSavedRoomMaxMm);
-    if(grid_scale_mm < 0.001f)
+    const float saved_scale_mm = grid_json["scale_mm"].get<float>();
+    if(saved_scale_mm < 0.001f)
     {
         throw std::runtime_error("layout grid.scale_mm must be greater than zero");
     }
+    grid_scale_mm = std::min(saved_scale_mm, kSavedRoomMaxMm);
     /* Older layouts used scale_mm as the grid spacing too. */
     grid_line_mm = grid_json.value("line_spacing_mm", grid_scale_mm);
     if(viewport)

@@ -211,12 +211,9 @@ ApplyStats ApplyPackFrame(const Pack& pack,
     return ApplyPackFrame(pack, local_ms, controllers, transforms, force_hw_update, zone_manager, nullptr);
 }
 
-namespace
-{
-
-bool LayerZoneIncludesTransform(int layer_zone_index,
-                                int transform_index,
-                                ZoneManager3D* zone_manager)
+static bool LayerZoneIncludesTransform(int layer_zone_index,
+                                       int transform_index,
+                                       ZoneManager3D* zone_manager)
 {
     if(layer_zone_index == -1)
     {
@@ -236,8 +233,6 @@ bool LayerZoneIncludesTransform(int layer_zone_index,
     }
     return true;
 }
-
-} // namespace
 
 ApplyStats ApplyPackFrame(const Pack& pack,
                           int local_ms,

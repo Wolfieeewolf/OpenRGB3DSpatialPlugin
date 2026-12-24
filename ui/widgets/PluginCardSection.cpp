@@ -16,15 +16,13 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-namespace
-{
-constexpr int kTileInset = 10;   /* left / right padding inside a tile */
-constexpr qreal kTileRadius = PluginTheme::kTileRadius;
-constexpr int kTileGap = 6;      /* space under a tile, so tiles never touch */
+static constexpr int kTileInset = 10;   /* left / right padding inside a tile */
+static constexpr qreal kTileRadius = PluginTheme::kTileRadius;
+static constexpr int kTileGap = 6;      /* space under a tile, so tiles never touch */
 
-/* Card rules for panels built the older way: captions on the left without a colon, and a muted
+/* Card rules for panels from .ui forms: captions on the left without a colon, and a muted
    paragraph at the top of a tile becomes that tile's (i) help. Safe to run again. */
-void TidyCaption(QLabel* label)
+static void TidyCaption(QLabel* label)
 {
     if(!label)
     {
@@ -36,7 +34,6 @@ void TidyCaption(QLabel* label)
     {
         label->setText(text.left(text.size() - 1).trimmed());
     }
-}
 }
 
 /* The header row: painted (title, dot, summary), with Reset at its right end while hovered. */

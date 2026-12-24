@@ -31,16 +31,16 @@
 #include <cstring>
 #include <mutex>
 
+static const QString kPortalService   = QStringLiteral("org.freedesktop.portal.Desktop");
+static const QString kPortalPath      = QStringLiteral("/org/freedesktop/portal/desktop");
+static const QString kScreenCastIface = QStringLiteral("org.freedesktop.portal.ScreenCast");
+static const QString kRequestIface    = QStringLiteral("org.freedesktop.portal.Request");
+
+static constexpr uint kSourceMonitor  = 1;
+static constexpr uint kPersistUntilRevoked = 2;
+
 namespace
 {
-const QString kPortalService   = QStringLiteral("org.freedesktop.portal.Desktop");
-const QString kPortalPath      = QStringLiteral("/org/freedesktop/portal/desktop");
-const QString kScreenCastIface = QStringLiteral("org.freedesktop.portal.ScreenCast");
-const QString kRequestIface    = QStringLiteral("org.freedesktop.portal.Request");
-
-constexpr uint kSourceMonitor  = 1;
-constexpr uint kPersistUntilRevoked = 2;
-
 /* libpipewire entry points, resolved at runtime. */
 struct PipeWireApi
 {
@@ -65,15 +65,16 @@ struct PipeWireApi
     decltype(&pw_stream_dequeue_buffer)   stream_dequeue_buffer = nullptr;
     decltype(&pw_stream_queue_buffer)     stream_queue_buffer = nullptr;
 };
+} // namespace
 
 template<typename T>
-bool Resolve(void* lib, const char* name, T& out)
+static bool Resolve(void* lib, const char* name, T& out)
 {
     out = reinterpret_cast<T>(dlsym(lib, name));
     return out != nullptr;
 }
 
-const PipeWireApi& PipeWire()
+static const PipeWireApi& PipeWire()
 {
     static PipeWireApi api = []() {
         PipeWireApi a;
@@ -115,7 +116,7 @@ const PipeWireApi& PipeWire()
 }
 
 /* Reads the (ii) struct the portal uses for stream position and size. */
-bool ReadIntPair(const QVariant& value, int& a, int& b)
+static bool ReadIntPair(const QVariant& value, int& a, int& b)
 {
     if(!value.canConvert<QDBusArgument>())
     {
@@ -127,7 +128,6 @@ bool ReadIntPair(const QVariant& value, int& a, int& b)
     arg.endStructure();
     return true;
 }
-} // namespace
 
 struct WaylandScreenCast::Stream
 {

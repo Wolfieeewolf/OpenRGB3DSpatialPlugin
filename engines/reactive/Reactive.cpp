@@ -11,15 +11,11 @@
 #include <cmath>
 #include <unordered_set>
 
-namespace
-{
-constexpr int kMaxWaves = 32;
-constexpr float kMinLifetime = 0.20f;
-constexpr float kMaxLifetime = 1.05f;
-constexpr int kMinRepeatDeciHz = 1;
-constexpr int kMaxRepeatDeciHz = 100;
+static constexpr int kMaxWaves = 32;
+static constexpr float kMinLifetime = 0.20f;
+static constexpr float kMaxLifetime = 1.05f;
 
-float TravelRadius(float travel01, float spacing, float spread, float zone_diag)
+static float TravelRadius(float travel01, float spacing, float spread, float zone_diag)
 {
     const float one = std::max(spacing * 1.15f, 1.0e-4f);
     const float nearby = spacing * 3.5f;
@@ -40,13 +36,13 @@ float TravelRadius(float travel01, float spacing, float spread, float zone_diag)
     return device + (room - device) * u;
 }
 
-float WaveLifetimeSec(float speed01)
+static float WaveLifetimeSec(float speed01)
 {
     const float speed_k = std::clamp(speed01, 0.0f, 1.0f);
     return kMinLifetime + (kMaxLifetime - kMinLifetime) * (1.0f - speed_k);
 }
 
-void NormalizeWaveMetrics(float& spread, float& spacing, float zone_diag)
+static void NormalizeWaveMetrics(float& spread, float& spacing, float zone_diag)
 {
     if(spread < 1.0e-4f)
     {
@@ -58,7 +54,7 @@ void NormalizeWaveMetrics(float& spread, float& spacing, float zone_diag)
     }
 }
 
-float WaveExpandSpeed(float spacing, float spread, float zone_diag, float speed01)
+static float WaveExpandSpeed(float spacing, float spread, float zone_diag, float speed01)
 {
     NormalizeWaveMetrics(spread, spacing, zone_diag);
     const float pace = std::max(WaveLifetimeSec(speed01), 1.0e-3f);
@@ -71,19 +67,22 @@ float WaveExpandSpeed(float spacing, float spread, float zone_diag, float speed0
     return local_expand + (snap_expand - local_expand) * b;
 }
 
+namespace
+{
 struct WaveKinematics
 {
     float expand = 0.0f;
     float lifetime = 0.0f;
     float travel = 0.0f;
 };
+} // namespace
 
-WaveKinematics ComputeWaveKinematics(float spacing,
-                                     float spread,
-                                     float zone_diag,
-                                     float speed01,
-                                     int travel_pct,
-                                     int look_mode)
+static WaveKinematics ComputeWaveKinematics(float spacing,
+                                            float spread,
+                                            float zone_diag,
+                                            float speed01,
+                                            int travel_pct,
+                                            int look_mode)
 {
     NormalizeWaveMetrics(spread, spacing, zone_diag);
     WaveKinematics k;
@@ -111,12 +110,12 @@ WaveKinematics ComputeWaveKinematics(float spacing,
     return k;
 }
 
-float WaveTravelLifetime(float spacing, float spread, float zone_diag, float speed01, int travel_pct, int look_mode)
+static float WaveTravelLifetime(float spacing, float spread, float zone_diag, float speed01, int travel_pct, int look_mode)
 {
     return ComputeWaveKinematics(spacing, spread, zone_diag, speed01, travel_pct, look_mode).lifetime;
 }
 
-float RingSigma(float width01, float spacing, float spread, float zone_diag)
+static float RingSigma(float width01, float spacing, float spread, float zone_diag)
 {
     const float t = std::clamp(width01, 0.0f, 1.0f);
     const float thin = spacing * 0.035f;
@@ -127,6 +126,8 @@ float RingSigma(float width01, float spacing, float spread, float zone_diag)
     return thin + (std::max(thick, thin) - thin) * (t * t);
 }
 
+namespace
+{
 /** Everything about one wave at one instant that is the same everywhere in the room. */
 struct WaveFrame
 {
@@ -143,21 +144,22 @@ struct WaveFrame
     float glow_sigma = 1.0e-4f;
     float travel = 1.0e-4f;
 };
+} // namespace
 
-WaveFrame ComputeWaveFrame(float spread_in,
-                           float spacing_in,
-                           float birth_time,
-                           float strength,
-                           float time,
-                           float speed01,
-                           int look_mode,
-                           int travel_pct,
-                           int ring_width_pct,
-                           int accel_pct,
-                           int distance_fade_pct,
-                           int press_glow_pct,
-                           int press_glow_deci_sec,
-                           float zone_diag)
+static WaveFrame ComputeWaveFrame(float spread_in,
+                                  float spacing_in,
+                                  float birth_time,
+                                  float strength,
+                                  float time,
+                                  float speed01,
+                                  int look_mode,
+                                  int travel_pct,
+                                  int ring_width_pct,
+                                  int accel_pct,
+                                  int distance_fade_pct,
+                                  int press_glow_pct,
+                                  int press_glow_deci_sec,
+                                  float zone_diag)
 {
     WaveFrame f;
     f.age = std::max(0.0f, time - birth_time);
@@ -239,8 +241,6 @@ WaveFrame ComputeWaveFrame(float spread_in,
     }
     return f;
 }
-
-} // namespace
 
 const char* Reactive::TriggerName(int mode)
 {
@@ -395,6 +395,7 @@ EffectInfo3D Reactive::GetEffectInfo() const
     info.supports_height_bands = true;
     info.supports_strip_colormap = true;
     info.show_thickness_control = true;
+    info.show_detail_control = UseEffectStripColormap(); /* only the patterns have detail */
     return info;
 }
 
@@ -695,6 +696,7 @@ nlohmann::json Reactive::SaveSettings() const
 void Reactive::LoadSettings(const nlohmann::json& settings)
 {
     SpatialEffect3D::LoadSettings(settings);
+    ShowCommonControl("detail", UseEffectStripColormap());
     if(settings.contains("listen_keyboard"))
     {
         listen_keyboard_ = settings["listen_keyboard"].get<bool>();

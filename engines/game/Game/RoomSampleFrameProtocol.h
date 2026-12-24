@@ -2,7 +2,7 @@
 //
 // Room Ambilight: OpenGL-style cubemap from the eye, sampled per mapped LED by room direction
 // onto the existing controllers/grid.
-// Not equirect panorama. OpenRGB stays OpenGL — no Vulkan.
+// Not equirect panorama.
 
 #ifndef ROOMSAMPLEFRAMEPROTOCOL_H
 #define ROOMSAMPLEFRAMEPROTOCOL_H
@@ -34,7 +34,7 @@ constexpr std::uint32_t kSdkGetRoomConfig = 3; /* uint32 known config id -> uint
 constexpr std::uint32_t kSdkConfigOff = 0;       /* no Room Ambilight layer running: draw no pictures */
 constexpr std::uint32_t kSdkConfigUnchanged = 1; /* the mod's config id is current */
 constexpr std::uint32_t kSdkConfigFollows = 2;   /* ConfigHeader + important texel indices follow */
-/** Flag bits 0, 3, 5 and 6 are unused (reserved; old LZ4 / sky / flip flags). */
+/** Flag bits 0, 3, 5 and 6 are unused (reserved). */
 constexpr std::uint32_t kFlagEnabled = 1u << 1;
 /** Config file has important_cell_count in reserved[0..3] and that many uint32 flat indices after the header. */
 constexpr std::uint32_t kFlagImportantCells = 1u << 2;
