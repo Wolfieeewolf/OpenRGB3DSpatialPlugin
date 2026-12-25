@@ -66,10 +66,9 @@ void OpenRGB3DSpatialTab::SyncDisplayPlaneControls(DisplayPlane3D* plane)
     }
 
     const Transform3D& transform = plane->GetTransform();
-    const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-    const double pos_x_mm = static_cast<double>(GridUnitsToMM(transform.position.x, scale_mm));
-    const double pos_y_mm = static_cast<double>(GridUnitsToMM(transform.position.y, scale_mm));
-    const double pos_z_mm = static_cast<double>(GridUnitsToMM(transform.position.z, scale_mm));
+    const double pos_x_mm = static_cast<double>(GridUnitsToMM(transform.position.x, kWorldUnitMm));
+    const double pos_y_mm = static_cast<double>(GridUnitsToMM(transform.position.y, kWorldUnitMm));
+    const double pos_z_mm = static_cast<double>(GridUnitsToMM(transform.position.z, kWorldUnitMm));
 
     SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
 
@@ -304,13 +303,12 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
         plane->SetCaptureLabel(dialog.captureSourceLabel());
         plane->SetVisible(false);
 
-        const float scale = static_cast<float>(EffectiveGridScaleMm());
         const float room_height_units = roomHeightSpin()
-                                            ? MMToGridUnits(static_cast<float>(roomHeightSpin()->value()), scale)
-                                            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
+                                            ? MMToGridUnits(static_cast<float>(roomHeightSpin()->value()), kWorldUnitMm)
+                                            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, kWorldUnitMm);
         const float room_depth_units = roomDepthSpin()
-                                           ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), scale)
-                                           : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
+                                           ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), kWorldUnitMm)
+                                           : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, kWorldUnitMm);
 
         plane->GetTransform().position.x = 0.0f;
         plane->GetTransform().position.y = -room_height_units * 0.25f;

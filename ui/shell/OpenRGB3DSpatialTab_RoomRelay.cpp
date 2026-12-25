@@ -170,7 +170,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
 
     /* The room's blockers, once for every relay (the same ones the overlay uses). */
     SpatialLightingSceneProvider::instance()->SetControllers(&controller_transforms);
-    const RoomLightScene::Blockers& blockers = RoomLightScene::SharedBlockers(&controller_transforms, grid_scale_mm);
+    const RoomLightScene::Blockers& blockers = RoomLightScene::SharedBlockers(&controller_transforms, kWorldUnitMm);
 
     std::unordered_map<LEDPosition3D*, size_t> out_slot;
     std::vector<ReceiverOut> outs;
@@ -190,7 +190,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         }
         Relay& entry = models[relay];
         entry.last_pass = pass;
-        entry.lights.Update(controller_transforms, [&](int ti) { return emitter_set.count(ti) > 0; }, blockers, grid_scale_mm);
+        entry.lights.Update(controller_transforms, [&](int ti) { return emitter_set.count(ti) > 0; }, blockers, kWorldUnitMm);
 
         /* Receivers. */
         std::vector<RelayReceivers::Receiver> receivers;
@@ -222,7 +222,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         const float reach_mm = std::max(40.0f, lp.light_reach_mm);
         const float core_mm = std::clamp(lp.glow_radius_mm, 1.0f, reach_mm);
         RelayReceivers::Settings settings;
-        settings.reach = std::max(1e-3f, MMToGridUnits(reach_mm, grid_scale_mm));
+        settings.reach = std::max(1e-3f, MMToGridUnits(reach_mm, kWorldUnitMm));
         settings.core2 = std::clamp((core_mm / reach_mm) * (core_mm / reach_mm), 1e-5f, 1.0f);
         /* Room fill 0% = no light, 35% (default) = the overlay's exposure; Room exposure (grid
            settings) scales both the overlay and every relay. */
@@ -241,7 +241,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
             settings.room_center = room_center;
         }
 
-        const QByteArray lit = entry.receivers.Draw(entry.lights, receivers, blockers, grid_scale_mm, settings);
+        const QByteArray lit = entry.receivers.Draw(entry.lights, receivers, blockers, kWorldUnitMm, settings);
         if(lit.isEmpty())
         {
             continue; /* the shader is not ready: they keep what they show */

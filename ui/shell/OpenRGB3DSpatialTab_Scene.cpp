@@ -638,10 +638,9 @@ void OpenRGB3DSpatialTab::refPointSelected(int index, bool from_scene_controller
             return;
         }
         Vector3D pos = ref_point->GetPosition();
-        const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-        const double pos_x_mm = static_cast<double>(GridUnitsToMM(pos.x, scale_mm));
-        const double pos_y_mm = static_cast<double>(GridUnitsToMM(pos.y, scale_mm));
-        const double pos_z_mm = static_cast<double>(GridUnitsToMM(pos.z, scale_mm));
+        const double pos_x_mm = static_cast<double>(GridUnitsToMM(pos.x, kWorldUnitMm));
+        const double pos_y_mm = static_cast<double>(GridUnitsToMM(pos.y, kWorldUnitMm));
+        const double pos_z_mm = static_cast<double>(GridUnitsToMM(pos.z, kWorldUnitMm));
 
         SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
 
@@ -753,10 +752,9 @@ void OpenRGB3DSpatialTab::refPointPositionChanged(int index, float x, float y, f
     Vector3D pos = {x, y, z};
     ref_point->SetPosition(pos);
 
-    const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-    const double x_mm = static_cast<double>(GridUnitsToMM(x, scale_mm));
-    const double y_mm = static_cast<double>(GridUnitsToMM(y, scale_mm));
-    const double z_mm = static_cast<double>(GridUnitsToMM(z, scale_mm));
+    const double x_mm = static_cast<double>(GridUnitsToMM(x, kWorldUnitMm));
+    const double y_mm = static_cast<double>(GridUnitsToMM(y, kWorldUnitMm));
+    const double z_mm = static_cast<double>(GridUnitsToMM(z, kWorldUnitMm));
 
     SetScenePositionControlsMm(x_mm, y_mm, z_mm);
 
@@ -999,11 +997,11 @@ GridContext3D OpenRGB3DSpatialTab::MakeRoomGridWithMappedLightsAnchor()
                                                               manual_room_width,
                                                               manual_room_height,
                                                               manual_room_depth);
-    GridBounds bounds = ComputeGridBounds(room_settings, grid_scale_mm, controller_transforms);
+    GridBounds bounds = ComputeGridBounds(room_settings, kWorldUnitMm, controller_transforms);
     GridContext3D grid(bounds.min_x, bounds.max_x,
                        bounds.min_y, bounds.max_y,
                        bounds.min_z, bounds.max_z,
-                       grid_scale_mm);
+                       kWorldUnitMm);
     ApplyMappedLightsAnchorToGrid(grid);
     return grid;
 }

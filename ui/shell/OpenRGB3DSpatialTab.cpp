@@ -330,7 +330,7 @@ bool OpenRGB3DSpatialTab::GetActionRoomWorldBounds(Action::ApplySpatialContext* 
                                                               manual_room_width,
                                                               manual_room_height,
                                                               manual_room_depth);
-    GridBounds world_bounds = ComputeGridBounds(room_settings, grid_scale_mm, controller_transforms);
+    GridBounds world_bounds = ComputeGridBounds(room_settings, kWorldUnitMm, controller_transforms);
     out->has_world_bounds = (world_bounds.max_x > world_bounds.min_x)
         && (world_bounds.max_y > world_bounds.min_y)
         && (world_bounds.max_z > world_bounds.min_z);
@@ -441,11 +441,11 @@ void OpenRGB3DSpatialTab::ApplyActionPreviewFrame(const Action::Pack& pack,
                                                                   manual_room_width,
                                                                   manual_room_height,
                                                                   manual_room_depth);
-        GridBounds world_bounds = ComputeGridBounds(room_settings, grid_scale_mm, controller_transforms);
+        GridBounds world_bounds = ComputeGridBounds(room_settings, kWorldUnitMm, controller_transforms);
         GridContext3D room_grid(world_bounds.min_x, world_bounds.max_x,
                                 world_bounds.min_y, world_bounds.max_y,
                                 world_bounds.min_z, world_bounds.max_z,
-                                grid_scale_mm);
+                                kWorldUnitMm);
 
         ApplyMappedLightsAnchorToGrid(room_grid);
 
@@ -459,8 +459,8 @@ void OpenRGB3DSpatialTab::ApplyActionPreviewFrame(const Action::Pack& pack,
                                           spatial.layer_zone_index,
                                           nullptr,
                                           true,
-                                          grid_scale_mm,
-                                          grid_scale_mm,
+                                          kWorldUnitMm,
+                                          kWorldUnitMm,
                                           zone_room_grid,
                                           zone_world_grid)
                && zone_room_grid)
@@ -582,7 +582,7 @@ void OpenRGB3DSpatialTab::InitLedViewport()
     viewport->SetReferencePoints(&reference_points);
     viewport->SetDisplayPlanes(&display_planes);
     viewport->SetSceneProps(&scene_props_);
-    viewport->SetGridScaleMM(grid_scale_mm);
+    viewport->SetGridScaleMM(kWorldUnitMm);
     viewport->SetRoomDimensions(manual_room_width, manual_room_depth, manual_room_height, true);
     if(!viewport_overlay_)
     {
@@ -1970,9 +1970,10 @@ void OpenRGB3DSpatialTab::RestorePendingSession()
 bool OpenRGB3DSpatialTab::ApplyLayoutAndEffects(const std::string& room, const nlohmann::json& layout,
                                                 const nlohmann::json& effects)
 {
-    current_room_ = room;
+    current_room_.clear(); /* a layout that fails to load must never be saved over a room */
     cached_profile_layout_ = layout;
     LoadLayoutFromJSON(layout);
+    current_room_ = room;
     if(!ApplyEffectProfileJson(effects))
     {
         return false;
@@ -2060,7 +2061,7 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
             }
             else
             {
-                LOG_INFO("[OpenRGB3DSpatialPlugin] Room \"%s\" not found; using the profile's own layout", room.c_str());
+                LOG_INFO("[OpenRGB3DSpatialPlugin] No usable room \"%s\"; using the profile's own layout", room.c_str());
                 room.clear();
             }
         }
@@ -2078,6 +2079,7 @@ void OpenRGB3DSpatialTab::OnProfileLoad(const nlohmann::json& profile_data)
     catch(const std::exception& e)
     {
         LOG_ERROR("[OpenRGB3DSpatialPlugin] OnProfileLoad failed: %s", e.what());
+        emit roomsChanged();
     }
 }
 
@@ -2234,12 +2236,6 @@ void OpenRGB3DSpatialTab::SyncSpatialLightingSceneForUi()
     }
 }
 
-double OpenRGB3DSpatialTab::EffectiveGridScaleMm() const
-{
-    const double scale = (gridScaleSpin() != nullptr) ? gridScaleSpin()->value() : (double)grid_scale_mm;
-    return static_cast<double>(SafeGridScaleMm(static_cast<float>(scale)));
-}
-
 void OpenRGB3DSpatialTab::ScenePositionAxisLimitsMm(int axis, double& min_mm, double& max_mm) const
 {
     double width_mm  = manual_room_width;
@@ -2302,7 +2298,7 @@ void OpenRGB3DSpatialTab::ApplyScenePositionAbsoluteMm(int axis, double value_mm
         value_mm = 0.0;
     }
     ApplyPositionComponent(axis,
-                           MMToGridUnits(static_cast<float>(value_mm), static_cast<float>(EffectiveGridScaleMm())));
+                           MMToGridUnits(static_cast<float>(value_mm), kWorldUnitMm));
 }
 
 void OpenRGB3DSpatialTab::ApplyPositionComponent(int axis, double value)

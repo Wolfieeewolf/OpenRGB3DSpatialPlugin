@@ -112,6 +112,12 @@ bool OpenRGB3DSpatialTab::ReadRoom(const std::string& name, nlohmann::json& layo
     {
         return false;
     }
+    const std::string error = ValidateLayoutDocument(room["layout"]);
+    if(!error.empty())
+    {
+        LOG_WARNING("[OpenRGB3DSpatialPlugin] Room \"%s\" can't be opened: %s", name.c_str(), error.c_str());
+        return false;
+    }
     layout_out = room["layout"];
     return true;
 }
@@ -199,7 +205,17 @@ bool OpenRGB3DSpatialTab::SwitchToRoom(const std::string& name)
     }
     LoadCustomControllers();
     cached_profile_layout_ = layout;
-    LoadLayoutFromJSON(layout);
+    current_room_.clear(); /* a layout that fails to load must never be saved over a room */
+    try
+    {
+        LoadLayoutFromJSON(layout);
+    }
+    catch(const std::exception& e)
+    {
+        LOG_ERROR("[OpenRGB3DSpatialPlugin] Room \"%s\" is damaged: %s", name.c_str(), e.what());
+        SetLayoutDirty();
+        return false;
+    }
     current_room_ = name;
     /* The profile now points at another room: save the profile to keep that. */
     SetLayoutDirty();

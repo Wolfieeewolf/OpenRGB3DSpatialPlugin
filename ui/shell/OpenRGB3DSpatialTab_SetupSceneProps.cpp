@@ -68,10 +68,9 @@ void OpenRGB3DSpatialTab::SyncScenePropControls(SceneProp3D* prop)
 
 void OpenRGB3DSpatialTab::SetSceneTransformControls(const Transform3D& transform)
 {
-    const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-    SetScenePositionControlsMm(static_cast<double>(GridUnitsToMM(transform.position.x, scale_mm)),
-                               static_cast<double>(GridUnitsToMM(transform.position.y, scale_mm)),
-                               static_cast<double>(GridUnitsToMM(transform.position.z, scale_mm)));
+    SetScenePositionControlsMm(static_cast<double>(GridUnitsToMM(transform.position.x, kWorldUnitMm)),
+                               static_cast<double>(GridUnitsToMM(transform.position.y, kWorldUnitMm)),
+                               static_cast<double>(GridUnitsToMM(transform.position.z, kWorldUnitMm)));
 
     if(rotXSpin()) { QSignalBlocker block(rotXSpin()); rotXSpin()->setValue(transform.rotation.x); }
     if(rotXSlider()) { QSignalBlocker block(rotXSlider()); rotXSlider()->setValue((int)std::lround(transform.rotation.x)); }
@@ -324,14 +323,13 @@ void OpenRGB3DSpatialTab::addScenePropClicked()
         dialog.applyTo(prop.get());
         prop->SetVisible(false);
 
-        const float scale = static_cast<float>(EffectiveGridScaleMm());
         const float room_w = roomWidthSpin()
-            ? MMToGridUnits(static_cast<float>(roomWidthSpin()->value()), scale)
-            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
+            ? MMToGridUnits(static_cast<float>(roomWidthSpin()->value()), kWorldUnitMm)
+            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, kWorldUnitMm);
         const float room_d = roomDepthSpin()
-            ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), scale)
-            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, scale);
-        const float h_units = MMToGridUnits(prop->GetHeightMM(), scale);
+            ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), kWorldUnitMm)
+            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, kWorldUnitMm);
+        const float h_units = MMToGridUnits(prop->GetHeightMM(), kWorldUnitMm);
         prop->GetTransform().position.x = room_w * 0.5f;
         prop->GetTransform().position.y = h_units * 0.5f;
         prop->GetTransform().position.z = room_d * 0.5f;

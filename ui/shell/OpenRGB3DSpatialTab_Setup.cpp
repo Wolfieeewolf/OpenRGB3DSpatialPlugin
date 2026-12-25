@@ -287,7 +287,7 @@ void OpenRGB3DSpatialTab::GetSuggestedSpacingForAvailableRgb(int controller_inde
                                                            float& y_mm,
                                                            float& z_mm) const
 {
-    const float fallback_x = SafeGridScaleMm(grid_scale_mm);
+    const float fallback_x = kWorldUnitMm;
     x_mm                   = default_led_spacing_x_;
     y_mm                   = default_led_spacing_y_;
     z_mm                   = default_led_spacing_z_;
@@ -837,10 +837,9 @@ void OpenRGB3DSpatialTab::controllerSelected(int index)
             rotYSlider()->blockSignals(true);
             rotZSlider()->blockSignals(true);
 
-            const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-            const double pos_x_mm = static_cast<double>(GridUnitsToMM(ctrl->transform.position.x, scale_mm));
-            const double pos_y_mm = static_cast<double>(GridUnitsToMM(ctrl->transform.position.y, scale_mm));
-            const double pos_z_mm = static_cast<double>(GridUnitsToMM(ctrl->transform.position.z, scale_mm));
+            const double pos_x_mm = static_cast<double>(GridUnitsToMM(ctrl->transform.position.x, kWorldUnitMm));
+            const double pos_y_mm = static_cast<double>(GridUnitsToMM(ctrl->transform.position.y, kWorldUnitMm));
+            const double pos_z_mm = static_cast<double>(GridUnitsToMM(ctrl->transform.position.z, kWorldUnitMm));
             SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
             rotXSpin()->setValue(ctrl->transform.rotation.x);
             rotYSpin()->setValue(ctrl->transform.rotation.y);
@@ -1073,10 +1072,9 @@ void OpenRGB3DSpatialTab::controllerPositionChanged(int index, float x, float y,
         posYSlider()->blockSignals(true);
         posZSlider()->blockSignals(true);
 
-        const float scale_mm = static_cast<float>(EffectiveGridScaleMm());
-        const double x_mm = static_cast<double>(GridUnitsToMM(x, scale_mm));
-        const double y_mm = static_cast<double>(GridUnitsToMM(y, scale_mm));
-        const double z_mm = static_cast<double>(GridUnitsToMM(z, scale_mm));
+        const double x_mm = static_cast<double>(GridUnitsToMM(x, kWorldUnitMm));
+        const double y_mm = static_cast<double>(GridUnitsToMM(y, kWorldUnitMm));
+        const double z_mm = static_cast<double>(GridUnitsToMM(z, kWorldUnitMm));
         SetScenePositionControlsMm(x_mm, y_mm, z_mm);
 
         posXSpin()->blockSignals(false);
@@ -1257,7 +1255,7 @@ bool OpenRGB3DSpatialTab::AddCustomControllerToScene(int virtual_controller_inde
     ctrl_transform->led_spacing_mm_z = virtual_ctrl->GetSpacingZ();
     ctrl_transform->granularity = -1;
     ctrl_transform->item_idx = -1;
-    ctrl_transform->led_positions = virtual_ctrl->GenerateLEDPositions(grid_scale_mm);
+    ctrl_transform->led_positions = virtual_ctrl->GenerateLEDPositions(kWorldUnitMm);
     ControllerLayout3D::MarkWorldPositionsDirty(ctrl_transform.get());
     int hue = (controller_transforms.size() * 137) % 360;
     QColor color = QColor::fromHsv(hue, 200, 255);
@@ -1729,7 +1727,7 @@ void OpenRGB3DSpatialTab::AddControllerEntryToScene(int  ctrl_idx,
         ctrl_transform->led_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
             controller, custom_grid_x, custom_grid_y,
             ctrl_transform->led_spacing_mm_x, ctrl_transform->led_spacing_mm_y, ctrl_transform->led_spacing_mm_z,
-            grid_scale_mm);
+            kWorldUnitMm);
         name = QString("[Device] ") + ControllerDisplay::FormatRgbControllerTitle(controller);
     }
     else if(granularity == 1)
@@ -1742,7 +1740,7 @@ void OpenRGB3DSpatialTab::AddControllerEntryToScene(int  ctrl_idx,
         std::vector<LEDPosition3D> all_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
             controller, custom_grid_x, custom_grid_y,
             ctrl_transform->led_spacing_mm_x, ctrl_transform->led_spacing_mm_y, ctrl_transform->led_spacing_mm_z,
-            grid_scale_mm);
+            kWorldUnitMm);
         for(unsigned int i = 0; i < all_positions.size(); i++)
         {
             if(all_positions[i].zone_idx == (unsigned int)item_row)
@@ -1765,7 +1763,7 @@ void OpenRGB3DSpatialTab::AddControllerEntryToScene(int  ctrl_idx,
         std::vector<LEDPosition3D> all_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
             controller, custom_grid_x, custom_grid_y,
             ctrl_transform->led_spacing_mm_x, ctrl_transform->led_spacing_mm_y, ctrl_transform->led_spacing_mm_z,
-            grid_scale_mm);
+            kWorldUnitMm);
 
         for(unsigned int i = 0; i < all_positions.size(); i++)
         {

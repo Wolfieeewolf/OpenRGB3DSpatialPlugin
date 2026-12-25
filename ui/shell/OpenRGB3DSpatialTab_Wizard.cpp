@@ -343,19 +343,14 @@ static bool SetupWizardLooksLikeStrip(device_type type, const zone& z)
 SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool from_scene)
 {
     const nlohmann::json layout = from_scene ? BuildLayoutJson() : nlohmann::json::object();
-    float scale = static_cast<float>(EffectiveGridScaleMm());
-    if(layout.contains("grid") && layout["grid"].contains("scale_mm") && layout["grid"]["scale_mm"].is_number())
-    {
-        scale = SafeGridScaleMm(layout["grid"]["scale_mm"].get<float>());
-    }
-    auto to_mm = [scale](float units) { return GridUnitsToMM(units, scale); };
+    auto to_mm = [](float units) { return GridUnitsToMM(units, kWorldUnitMm); };
     auto list = [&layout](const char* key) {
         return (layout.contains(key) && layout[key].is_array()) ? layout[key] : nlohmann::json::array();
     };
 
     SetupWizardState start;
     start.room_name = CurrentRoom();
-    start.grid_scale_mm = static_cast<float>(EffectiveGridScaleMm());
+    start.grid_scale_mm = kWorldUnitMm;
     start.grid_cols = custom_grid_x;
     start.grid_rows = custom_grid_y;
     if(layout.contains("room") && layout["room"].is_object())
@@ -546,7 +541,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             device.part = std::max(device.part, (int)SetupWizardDevice::WHOLE);
         }
         device.layout = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-            controller, custom_grid_x, custom_grid_y, 10.0f, 10.0f, 10.0f, scale);
+            controller, custom_grid_x, custom_grid_y, 10.0f, 10.0f, 10.0f, kWorldUnitMm);
         device.whole_layout = device.layout;
         const SetupWizardDevice base = device;
         std::vector<SetupWizardDevice> parts; /* zones and LEDs placed on their own */
@@ -701,7 +696,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         }
         else
         {
-            device.layout = vc->GenerateLEDPositions(scale);
+            device.layout = vc->GenerateLEDPositions(kWorldUnitMm);
         }
         start.devices.push_back(device);
     }
@@ -783,9 +778,8 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
 std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const SetupWizardState& r)
 {
     std::vector<ControllerTransform*> placed;
-    const float scale = static_cast<float>(EffectiveGridScaleMm());
-    auto units = [scale](float x, float y, float z) {
-        return Vector3D{MMToGridUnits(x, scale), MMToGridUnits(y, scale), MMToGridUnits(z, scale)};
+    auto units = [](float x, float y, float z) {
+        return Vector3D{MMToGridUnits(x, kWorldUnitMm), MMToGridUnits(y, kWorldUnitMm), MMToGridUnits(z, kWorldUnitMm)};
     };
 
     /* "Add with wizard" only places its device: room, seat and screens stay as they are. */
@@ -950,7 +944,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
                 ct->led_positions = SetupWizardPartLeds(
                     controller,
                     ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(controller, custom_grid_x, custom_grid_y,
-                                                                            sx, sy, sz, grid_scale_mm),
+                                                                            sx, sy, sz, kWorldUnitMm),
                     device.part, item);
             }
         }
@@ -1149,7 +1143,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
                 t->led_spacing_mm_x = new_ptr->GetSpacingX();
                 t->led_spacing_mm_y = new_ptr->GetSpacingY();
                 t->led_spacing_mm_z = new_ptr->GetSpacingZ();
-                t->led_positions = new_ptr->GenerateLEDPositions(grid_scale_mm);
+                t->led_positions = new_ptr->GenerateLEDPositions(kWorldUnitMm);
                 const int row = TransformIndexToControllerListRow(i);
                 if(row >= 0)
                 {
@@ -1177,9 +1171,8 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
         transform_index = (int)controller_transforms.size() - 1;
     }
     ControllerTransform* ct = controller_transforms[transform_index].get();
-    const float scale = static_cast<float>(EffectiveGridScaleMm());
-    ct->transform.position = {MMToGridUnits((lo.x + hi.x) * 0.5f, scale), MMToGridUnits((lo.y + hi.y) * 0.5f, scale),
-                              MMToGridUnits((lo.z + hi.z) * 0.5f, scale)};
+    ct->transform.position = {MMToGridUnits((lo.x + hi.x) * 0.5f, kWorldUnitMm), MMToGridUnits((lo.y + hi.y) * 0.5f, kWorldUnitMm),
+                              MMToGridUnits((lo.z + hi.z) * 0.5f, kWorldUnitMm)};
     ct->transform.rotation = {layout == LAYER_Y ? 90.0f : 0.0f, layout == LAYER_X ? 90.0f : 0.0f, 0.0f};
     ControllerLayout3D::MarkWorldPositionsDirty(ct);
     ControllerLayout3D::UpdateWorldPositions(ct);

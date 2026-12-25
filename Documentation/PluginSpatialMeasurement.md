@@ -32,7 +32,7 @@ Rules:
 
 - **Convert at boundaries** (UI load/save, mm-labelled settings entering spatial code). Do not convert twice.
 - **Never** embed `* 10`, `/ 10`, `* 1000`, or `/ 1000` for spatial distance except inside `GridSpaceUtils`.
-- **`grid_scale_mm`** (default **10**) is global for the layout profile: mm per **one** grid unit. Changing it rescales the whole layout; treat it like changing unit size, not zoom.
+- **`grid_scale_mm`** is always **10**: mm per **one** grid unit (`OpenRGB3DSpatialTab::kWorldUnitMm`). A layout saved with another value (from before v0.4.0) is refused. The **Grid spacing** setting (`line_spacing_mm`) is something else: only the floor grid lines and the snap step.
 
 Percent sliders (`/ 100.0f`) are for **normalized parameters** (effect offset %, brightness, audio EQ) — not for mm.
 
@@ -68,7 +68,8 @@ Manual room dimensions in the UI are **always mm** (`GridSettingsPanel`: “Widt
 
 | Field | Unit | Meaning |
 |-------|------|---------|
-| `grid_scale_mm` | mm | Millimetres per one grid unit |
+| `grid_scale_mm` | mm | Millimetres per one grid unit, always 10 |
+| `line_spacing_mm` | mm | **Grid spacing**: floor grid lines and snap step; moves nothing |
 | `grid_x`, `grid_y`, `grid_z` | **unitless cell counts** | Default template size for **new** device/heuristic layouts only |
 
 `grid_x/y/z` are **not** mm and **not** room bounds. They size fallback 2D/3D device layout grids before spacing is applied. Room bounds come from manual mm or LED AABB (see §4).
@@ -202,8 +203,7 @@ These are intentional and **not** spatial distance conversions:
 1. Is this distance shown to the user in mm? → Store and label as mm; convert once with `MMToGridUnits`.
 2. Is this a position in the room? → Grid units in RoomGrid; never store raw mm on `Vector3D` position fields.
 3. Does the effect need a length in mm? → Read `grid.grid_scale_mm` or convert with `GridUnitsToMM`.
-4. Are you changing `grid_scale_mm`? → Regenerate LED layouts and re-check manual room bounds (existing UI already does this on scale change).
-5. Are you mixing `world_position` and `room_position`? → Prefer `room_position` for effect sampling; document if they must diverge later.
+4. Are you mixing `world_position` and `room_position`? → Prefer `room_position` for effect sampling; document if they must diverge later.
 6. Are you adding a game bridge? → Stop at RoomGrid + published config; see [`SpatialMeasurement.md`](SpatialMeasurement.md).
 
 ---

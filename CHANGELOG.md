@@ -40,6 +40,8 @@
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - Game wrapper cues swell and fade; none of them flash.
 - The tetrahedron volume shape shows on the room grid.
+- Rooms and profiles last saved before 0.4.0 can no longer be opened, and are left untouched. To keep one, open and
+  save it with 0.5.0 first.
 - Effects show only the settings the chosen mode uses, and settings that did nothing are gone or work now. Needs
   the newest looks from the presets.
 - **Smoothing** works the same in every effect and takes the same time on a slow or a busy computer.
@@ -66,7 +68,8 @@
   longer counts as "screen unlocked".
 - Locking the PC with Win+L (or a "run as administrator" prompt) left keys lit as if still held.
 - Reactive **Pulse rate** goes up to 3 a second; faster pulses were a strobe.
-- A layout with a grid scale of 0 is refused without keeping the 0.
+- With **Grid spacing** set to anything but 10 mm, positions shown and typed in mm were wrong, in the wizard too.
+- A room file that can't be opened is never saved over, and picking a damaged one can no longer crash OpenRGB.
 - A damaged room size in a saved layout could crash OpenRGB. The size is now held to 10 cm to 1 km.
 - Turning the plugin off and on in OpenRGB's settings no longer empties your layout and effects:
   they come back as they were, unsaved changes included.

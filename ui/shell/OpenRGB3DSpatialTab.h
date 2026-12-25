@@ -165,7 +165,6 @@ public:
     /** True when the scene has anything placed (the New room window offers to copy it). */
     bool LayoutHasItems() const;
 
-    double EffectiveGridScaleMm() const;
     void SetScenePositionControlsMm(double x_mm, double y_mm, double z_mm);
     void ApplyScenePositionAbsoluteMm(int axis, double value_mm);
     void ScenePositionAxisLimitsMm(int axis, double& min_mm, double& max_mm) const;
@@ -354,6 +353,8 @@ private:
     void LoadDevices();
     nlohmann::json BuildLayoutJson() const;
     void LoadLayoutFromJSON(const nlohmann::json& layout_json);
+    /** Why this layout can't be opened; empty when it can. */
+    static std::string ValidateLayoutDocument(const nlohmann::json& j);
     bool AppendLayoutControllerEntry(const nlohmann::json& controller_json,
                                      std::unordered_set<RGBControllerInterface*>& assigned_physical,
                                      std::unordered_map<RGBControllerInterface*, Vector3D>& physical_spacing_by_controller);
@@ -660,11 +661,8 @@ private:
     int                         custom_grid_x = 10;
     int                         custom_grid_y = 10;
     int                         custom_grid_z = 10;
-    float                       grid_scale_mm = 10.0f;   /* mm per world unit; always kWorldUnitMm once loaded */
     float                       grid_line_mm = 10.0f;    /* Grid spacing: floor grid lines and move snap */
-    static constexpr float      kWorldUnitMm = 10.0f;
-    /** Re-expresses every stored position in a new world unit, so nothing moves in the room. */
-    void ConvertWorldUnits(float new_unit_mm);
+    static constexpr float      kWorldUnitMm = DEFAULT_GRID_SCALE_MM; /* positions are kept in units of this size */
 
     float                       manual_room_width = 1000.0f;
     float                       manual_room_depth = 1000.0f;

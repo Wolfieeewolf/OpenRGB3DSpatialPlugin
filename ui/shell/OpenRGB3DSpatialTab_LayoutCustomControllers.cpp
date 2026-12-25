@@ -76,7 +76,7 @@ int OpenRGB3DSpatialTab::AddNewCustomController(std::unique_ptr<VirtualControlle
 void OpenRGB3DSpatialTab::createCustomControllerClicked()
 {
     CustomControllerDialog dialog(resource_manager, this);
-    dialog.SetLayoutGridScaleMm(grid_scale_mm);
+    dialog.SetLayoutGridScaleMm(kWorldUnitMm);
 
     if(dialog.exec() != QDialog::Accepted)
     {
@@ -467,7 +467,7 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
                                   virtual_ctrl->GetBrand(),
                                   virtual_ctrl->GetModel());
 
-    dialog.SetLayoutGridScaleMm(grid_scale_mm);
+    dialog.SetLayoutGridScaleMm(kWorldUnitMm);
     dialog.SetLightOutputLm(virtual_ctrl->GetLightOutputLm());
 
     if(dialog.exec() == QDialog::Accepted)
@@ -579,7 +579,7 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
                 t->led_spacing_mm_x = new_ptr->GetSpacingX();
                 t->led_spacing_mm_y = new_ptr->GetSpacingY();
                 t->led_spacing_mm_z = new_ptr->GetSpacingZ();
-                t->led_positions = new_ptr->GenerateLEDPositions(grid_scale_mm);
+                t->led_positions = new_ptr->GenerateLEDPositions(kWorldUnitMm);
                 ControllerLayout3D::MarkWorldPositionsDirty(t);
 
                 const int scene_row = TransformIndexToControllerListRow(static_cast<int>(i));

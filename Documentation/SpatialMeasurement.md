@@ -154,13 +154,12 @@ Wallpaper Engine–style displays can exceed the unique-texel budget. The publis
 ## 7. Calibration checklist
 
 1. Set **manual room size** to measured mm (W×H×D).
-2. Set **grid scale mm** (e.g. 10) once; don't change without relayout.
-3. Place **reference point** at your physical spot at **eye height** (in front of screens).
-4. Set effect **3D origin** to that reference (Minecraft effect UI).
-5. In game: stand at the same spot; face your screens.
-6. Tune Room Ambilight **Facing**, **Picture size** and **Read-back size** in the plugin as needed.
-7. Confirm published `room_to_world_scale` matches §4 (≈**0.01** for 10 mm grid, 1 block/m).
-8. Confirm mod version ≥ **0.12.0** and OpenRGB's SDK server is running (SDK Server tab → Start Server).
+2. Place **reference point** at your physical spot at **eye height** (in front of screens).
+3. Set effect **3D origin** to that reference (Minecraft effect UI).
+4. In game: stand at the same spot; face your screens.
+5. Tune Room Ambilight **Facing**, **Picture size** and **Read-back size** in the plugin as needed.
+6. Confirm published `room_to_world_scale` matches §4 (≈**0.01** for 10 mm grid, 1 block/m).
+7. Confirm mod version ≥ **0.12.0** and OpenRGB's SDK server is running (SDK Server tab → Start Server).
 
 ---
 
