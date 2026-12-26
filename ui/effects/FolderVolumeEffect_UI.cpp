@@ -257,43 +257,13 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return (float)pattern_index;
     }
-    if(name == "freq_scale")
-    {
-        return std::min(8.0f, detail * 0.8f / std::fmax(0.1f, size));
-    }
-    if(name == "spiral_freq")
-    {
-        return detail * 0.15f / std::fmax(0.1f, size);
-    }
     if(name == "detail_norm")
     {
         return std::max(0.05f, GetNormalizedDetail());
     }
-    if(name == "size_floor")
-    {
-        return std::max(0.2f, size);
-    }
-    if(name == "hue_time")
-    {
-        /* Frequency colour scroll — respect Speed stop and stratum speed_mul. */
-        if(GetSpeed() == 0)
-        {
-            return 0.0f;
-        }
-        return time_sec * GetColorCycleHz() * speed_mul;
-    }
     if(name == "plane")
     {
         return (float)GetPlane();
-    }
-    if(name == "freq_spin")
-    {
-        if(GetSpeed() == 0)
-        {
-            return 0.0f;
-        }
-        return time_sec * GetColorCycleHz() * speed_mul * 6.2831853f
-            * (progress / std::fmax(0.0001f, CalculateProgress(time_sec)));
     }
     if(name.rfind("sign ", 0) == 0)
     {
@@ -302,10 +272,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name.rfind("combo ", 0) == 0)
     {
         return (float)ComboIndex(name.substr(6));
-    }
-    if(name.rfind("div10 ", 0) == 0)
-    {
-        return SliderRaw(name.substr(6)) / 10.0f;
     }
     if(name.rfind("cent ", 0) == 0)
     {
@@ -319,21 +285,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return SliderRaw(name.substr(4)) * 0.017453292f;
     }
-    if(name == "flow_mul")
-    {
-        return spec_.flow.empty() ? 1.0f : spec_.flow[(size_t)std::clamp(pattern_index, 0, (int)spec_.flow.size() - 1)];
-    }
     if(name == "size_star")
     {
         return std::clamp(size, 0.35f, 2.5f);
-    }
-    if(name == "size_ring")
-    {
-        return std::clamp(size, 0.25f, 2.5f);
-    }
-    if(name == "size_depth")
-    {
-        return std::clamp(size, 0.15f, 2.5f);
     }
     if(name == "hue_scroll_s")
     {
@@ -360,10 +314,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return std::max(0.25f, tight_mul);
     }
-    if(name == "tight_inv")
-    {
-        return 1.0f / std::max(0.25f, tight_mul);
-    }
     if(name == "path_axis")
     {
         return (float)std::clamp(GetPathAxis(), 0, 2);
@@ -379,14 +329,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "atlas_sz")
     {
         return atlas_sz;
-    }
-    if(name == "atlas_ax")
-    {
-        return atlas_ax;
-    }
-    if(name == "atlas_az")
-    {
-        return atlas_az;
     }
     if(name == "room_ymin")
     {
@@ -412,63 +354,17 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return room_zmax;
     }
-    if(name == "cone_clock")
-    {
-        const float rate = std::max(0.2f, SliderRaw("cone_spot_motion") / 100.0f);
-        return time_sec * GetMotionHz() * speed_mul * rate;
-    }
-    if(name == "cone_scale")
-    {
-        const float raw = std::max(0.02f, SliderRaw("cone_spot_scale") / 1000.0f);
-        return std::max(1e-5f, raw * (0.5f + 0.5f * size));
-    }
-    if(name.rfind("milli ", 0) == 0)
-    {
-        return SliderRaw(name.substr(6)) / 1000.0f;
-    }
     if(name == "surface_mask")
     {
         return (float)std::max(1, GetSurfaceMask());
-    }
-    if(name == "sa_motion")
-    {
-        const int style = ComboIndex("style");
-        if(style > 0)
-        {
-            return 0.0f;
-        }
-        return (float)std::clamp(ComboIndex("motion"), 0, 6);
-    }
-    if(name == "sa_h_pct")
-    {
-        const float scale_n = std::max(0.2f, GetNormalizedScale());
-        return std::clamp(0.12f + 0.40f * std::min(scale_n, 1.75f), 0.08f, 0.98f);
-    }
-    if(name == "sa_sigma")
-    {
-        const float tm = std::max(0.25f, tight_mul);
-        return std::max((GetBandThickness() / 100.0f) * 0.5f, 0.02f) / tm;
-    }
-    if(name == "sa_freq")
-    {
-        const float d = std::max(0.05f, detail);
-        return std::clamp(0.28f + d * 0.22f, 0.22f, 3.0f);
     }
     if(name == "own_colors")
     {
         return GetColorSource() == ColorSourceLook ? 0.0f : 1.0f; /* Custom or Rainbow */
     }
-    if(name == "sa_feature")
-    {
-        return std::clamp(size, 0.45f, 3.0f);
-    }
     if(name == "gthickness")
     {
         return GetBandThickness() / 100.0f;
-    }
-    if(name == "wave_freq")
-    {
-        return std::clamp(0.2f + GetNormalizedFrequency() * 3.8f, 0.2f, 4.0f);
     }
     if(name.rfind("gcount ", 0) == 0)
     {
@@ -481,96 +377,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
             hi = parts[2].toInt();
         }
         return (float)std::clamp(GetInstanceCount(), lo, hi);
-    }
-    if(name == "hue_density")
-    {
-        return GetHueBandDensity();
-    }
-    if(name == "ball_sim")
-    {
-        return time_sec * GetMotionHz() * 2.8f * speed_mul;
-    }
-    if(name == "dna_radius")
-    {
-        const float size_m = std::max(0.25f, size);
-        return std::clamp((SliderRaw("dna_helix_radius_pct") / 100.0f) * (0.75f + 0.50f * size_m), 0.10f, 0.95f);
-    }
-    if(name == "dna_twists")
-    {
-        const float detail_n = std::max(0.05f, GetNormalizedDetail());
-        return std::clamp((SliderRaw("dna_helix_twists") / 100.0f) * (0.85f + 0.55f * detail_n) * (0.55f + 0.90f * GetNormalizedFrequency()), 0.4f, 28.0f);
-    }
-    if(name == "dna_thick")
-    {
-        const float size_m = std::max(0.25f, size);
-        return std::clamp((SliderRaw("dna_helix_thickness_pct") / 100.0f) * (0.55f + 0.55f * size_m), 0.012f, 0.52f);
-    }
-    if(name == "dna_rung")
-    {
-        return std::clamp(SliderRaw("dna_helix_rung_pct") / 100.0f, 0.0f, 1.0f);
-    }
-    if(name == "psize")
-    {
-        /* 0 slider = particles off. */
-        const float raw = SliderRaw("pf_size") / 100.0f;
-        if(raw < 0.005f)
-        {
-            return 0.0f;
-        }
-        return std::clamp(raw * size * 0.26f, 0.020f, 0.30f);
-    }
-    if(name == "pthick")
-    {
-        const float raw = SliderRaw("pf_thickness") / 100.0f;
-        if(raw < 0.005f)
-        {
-            return 0.0f;
-        }
-        return std::clamp(raw * 0.130f, 0.014f, 0.22f);
-    }
-    if(name == "bubble_thick")
-    {
-        /* 0 slider = no film (off). */
-        const float raw = SliderRaw("bubble_thickness") / 100.0f;
-        if(raw < 0.005f)
-        {
-            return 0.0f;
-        }
-        const float detail_s = std::max(0.05f, GetScaledDetail());
-        return std::clamp(raw * 0.11f / std::max(0.35f, detail_s), 0.010f, 0.14f);
-    }
-    if(name == "bubble_rise")
-    {
-        /* Rise rate only — Bubbles drives time with motion_clock (Speed already in clock). */
-        return std::clamp(SliderRaw("rise_speed") / 100.0f, 0.1f, 4.0f);
-    }
-    if(name == "bubble_interval")
-    {
-        return std::clamp(SliderRaw("spawn_interval") / 100.0f, 0.25f, 2.5f) / std::max(0.85f, 0.85f + 0.45f * GetNormalizedSpeed());
-    }
-    if(name == "bubble_radius")
-    {
-        return std::clamp(std::clamp(SliderRaw("max_radius") / 100.0f, 0.5f, 3.5f) * size * 0.28f, 0.06f, 0.72f);
-    }
-    if(name == "travel_freq")
-    {
-        return std::min(6.0f, std::max(0.02f, 0.15f + GetNormalizedFrequency() * 2.4f));
-    }
-    if(name == "harmonic_motion")
-    {
-        /* u_time already carries Speed (GetMotionSeconds); this is the Speed-100 rate × flow. */
-        const float flow = std::clamp(SliderRaw("harmonic_flow_amount") / 100.0f, 0.4f, 2.5f);
-        return std::clamp(MotionHzAtSpeed100() * flow, 0.0f, 2.5f);
-    }
-    if(name == "harmonic_freq")
-    {
-        const float detail_n = std::max(0.05f, GetNormalizedDetail());
-        const float size_m = std::max(0.25f, size);
-        return std::clamp((1.2f + GetNormalizedFrequency() * 22.0f + detail_n * 10.0f) * (0.65f + 0.55f * size_m), 0.6f, 32.0f);
-    }
-    if(name == "harmonic_density")
-    {
-        return std::clamp(0.85f + 0.65f * std::max(0.25f, size), 0.4f, 2.4f);
     }
     if(name.rfind("raw ", 0) == 0)
     {

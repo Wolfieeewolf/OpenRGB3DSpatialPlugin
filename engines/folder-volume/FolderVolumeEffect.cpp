@@ -647,9 +647,6 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     atlas_sx = std::max(0.25f, 2.0f * half.hw / med);
     atlas_sy = std::max(0.25f, 2.0f * half.hh / med);
     atlas_sz = std::max(0.25f, 2.0f * half.hd / med);
-    const float wide = std::max({half.hw, half.hd, 1e-4f});
-    atlas_ax = std::clamp(half.hw / wide, 0.15f, 1.0f);
-    atlas_az = std::clamp(half.hd / wide, 0.15f, 1.0f);
 
     const GpuField::Place place = VolumePlace(grid);
     const Vector3D low  = PlaceOf(place, {grid.min_x, grid.min_y, grid.min_z});

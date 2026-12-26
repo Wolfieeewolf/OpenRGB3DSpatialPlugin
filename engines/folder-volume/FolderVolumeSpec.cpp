@@ -227,10 +227,6 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         {
             spec.pattern_label = val;
         }
-        else if(key == QLatin1String("flow"))
-        {
-            spec.flow.push_back(val.toFloat());
-        }
         else if(key == QLatin1String("sample"))
         {
             spec.sample_room = val == QLatin1String("room");

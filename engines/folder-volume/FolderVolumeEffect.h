@@ -82,7 +82,6 @@ struct FolderVolumeSpec
         bool show_percent = false;
     };
     std::vector<Slider> sliders;
-    std::vector<float> flow;
     struct Pattern
     {
         QString name;
@@ -196,8 +195,6 @@ private:
     float atlas_sx = 2.0f;
     float atlas_sy = 2.0f;
     float atlas_sz = 2.0f;
-    float atlas_ax = 1.0f;
-    float atlas_az = 1.0f;
     float room_ymin = 0.0f;
     float room_ymax = 1.0f;
     float room_xmin = 0.0f;

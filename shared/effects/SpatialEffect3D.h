@@ -158,8 +158,6 @@ void ApplySpatialSamplingQuantization(float& x, float& y, float& z,
  *   Do not add constant floors (0.02/0.05/0.35) that keep animating at Speed 0.
  * Frequency 0–200: GetColorCycleHz() for hue/palette scroll (~0.11 Hz at 100).
  *   Frequency 0 stops hue cycling. GetNormalizedFrequency() for spatial density.
- * Detail + Frequency → GetHueBandDensity(): soft blends at low (≈1 wrap) up to
- *   LED-tight overlapping rainbow ("unicorn vomit") at high Detail/Frequency.
  * Size 0–200: GetNormalizedSize() is 1.0 at 100 (feature size, not occupancy).
  * Scale 1–200: occupancy only. 100 = fill the grid from the Spatial Anchor.
  *   Never mix Scale into Size/zoom/tile math.
@@ -358,9 +356,6 @@ public:
     void SetFrequency(unsigned int frequency);
     void SetDetail(unsigned int detail);
     float GetScaledDetail() const;
-    /** Spatial rainbow / ring density from Detail + Frequency.
-     *  ~1 at low (soft blend), ~12 at mid, up to ~56 at max (LED-tight overlapping bands). */
-    float GetHueBandDensity() const;
     unsigned int GetSmoothing() const { return effect_smoothing; }
     unsigned int GetSamplingResolution() const { return effect_sampling_resolution; }
     unsigned int CombineMediaSampling(unsigned int local_detail_percent) const;

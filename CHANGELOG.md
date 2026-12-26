@@ -20,7 +20,7 @@
   `surface-ambient.fs` from the presets.
 - Effects with many moving things can work each one out once a frame (`particleMain`), which costs the
   graphics card much less.
-- Bubbles, Particle Field and Starfield look the same on every computer, whichever graphics API
+- Bubbles and Particle Field look the same on every computer, whichever graphics API
   it uses. Compared with before they fall in other places.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
@@ -39,6 +39,17 @@
   **Traveling Light** (Wave Fronts) has four more front shapes: which way it runs through the room.
 
 ### Changed
+- **Grid Kit** is **Neon Grid** now, with sharper lasers, a clear hologram box and new modes: Laser Grid, Falling
+  Blocks and Light Runners. Its plasma orb, hyperspace and lightning are left to Plasma, Hyperspace and
+  Thunderstorm. Add the effect again where you used it.
+- **Space** is part of **Hyperspace** now: Black hole, Wormhole and Starry night, made new. Add Hyperspace where you
+  used Space.
+- **Depth Tone** is **Depth Layers** now: colour steps, shells, sheets of light, picture frames and fog, in any
+  direction. Add the effect again where you used it.
+- **Surface Ambient** covers the things on your desk as well as the walls, throws sparks and spray, and has Rain.
+  Soft glow takes the place of the plain motions.
+- **Color Wheel** has two new shapes, Corkscrew and Ball, and turns round the middle of your lights. Your own colours
+  meet without a hard edge.
 - **Hex Lattice, Breathing Sphere and DNA Helix** are brighter towards the edge of the effect. A fade
   you could not see or change is gone.
 - **Effects tune themselves to your setup.** Volume, Audio, Media and Shader Field effects fill the space round
@@ -93,8 +104,8 @@
   world no longer flashes as if you were hurt, and saving settings doesn't reconnect. Install both with this version.
 
 ### Fixed
-- Picking **Rainbow** gives a rainbow, and your own colours show, in every effect. Several looks (Grid Kit's
-  hologram, Plasma, Hex Lattice, Spiral and more) only showed a few shades.
+- Picking **Rainbow** gives a rainbow, and your own colours show, in every effect. Several looks (the
+  hologram box, Plasma, Hex Lattice, Spiral and more) only showed a few shades.
 - Some settings went back to their defaults when a profile loaded: speed, brightness, smoothing, pattern
   size, path, plane and the ticked surfaces.
 - Audio Paint Brush listens to the sound range you pick; it always used the same three bands.

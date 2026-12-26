@@ -24,6 +24,14 @@ vec3 paletteColor(int first, int count, float t)
     return mix(u_layer.palette[first + i0].rgb, u_layer.palette[first + i1].rgb, pos - float(i0));
 }
 vec3 samplePalette(float t) { return paletteColor(0, u_layer.palette_count, t); }
+/* Once round all the colours, from the last on to the first. */
+vec3 wheelColor(float t)
+{
+    int n = clamp(u_layer.palette_count, 1, 8);
+    float pos = fract(t) * float(n);
+    int i0 = min(int(floor(pos)), n - 1);
+    return mix(u_layer.palette[i0].rgb, u_layer.palette[(i0 + 1) % n].rgb, pos - float(i0));
+}
 
 vec3 hsv2rgb(float h, float s, float v)
 {
@@ -151,7 +159,8 @@ vec3 finishColor(Finish f)
     vec3 color;
     if(f.use_palette)
     {
-        color = samplePalette(f.scroll ? thereAndBack(f.t + 2.0 * scroll) : f.t);
+        if(u_layer.finish == 6) color = wheelColor(f.t + scroll);
+        else color = samplePalette(f.scroll ? thereAndBack(f.t + 2.0 * scroll) : f.t);
         if(rich) color = applyHueSat(color);
     }
     else

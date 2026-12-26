@@ -112,7 +112,7 @@ A box the user drew stays as it is. For looks that aim at lights, a Volume body 
 - `vfxLightsNear(p01)`: 1 at the lights, 0 away from them. Light that lands on things belongs there and on the walls, not in the air,
 - `u_lights_low.xyz`, `u_lights_high.xyz`: the box they fill, and `u_light_gap`, the usual gap between places (measured like `u_shape`): make nothing much thinner than that, or it slips between them.
 
-**Spatial Anchor:** Volume (incl. Grid Kit), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
+**Spatial Anchor:** Volume (incl. Neon Grid), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 
 **Shared VFX lib (`resources/shaders/effects/vfx.glsl`):** injected ahead of every Volume / particle / ribbon / strip / Shader Field body. Opt-in `vfx*` helpers — SDF primitives (sphere/box/torus/capsule/plane/octahedron/hex), smooth min/max, rotations, domain warp, ridge/fbm, curl, streak, pulse/once envelopes, heat/palette colours, `vfxCoreRim` / `vfxShell`, `vfxDetailWidth` (Detail 0..1 → calm soft → hologram sharp). Prefer core+rim over a single fat blob for showcase looks. Action particle/ribbon builtins use the lib. A `.fs` does not have to use any of it.
 
@@ -195,7 +195,7 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 | Engine | Stack Spatial Anchor | Notes |
 |--------|----------------------|-------|
-| Volume / Audio / Media (default) | Yes — origin-local UV | Incl. Grid Kit; hub at UV 0.5 |
+| Volume / Audio / Media (default) | Yes — origin-local UV | Incl. Neon Grid; hub at UV 0.5 |
 | Volume `sample: room` | Occupancy / Scale yes (origin hub); look UV = room shell | Surface Ambient |
 | Shader Field | Yes — origin-local UV | Position offset forced on |
 | Movie Sync | Yes | Action clips: own `origin_ref` |

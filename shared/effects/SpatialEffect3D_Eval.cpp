@@ -235,15 +235,6 @@ float SpatialEffect3D::GetScaledDetail() const
     return GetNormalizedDetail() * 8.0f;
 }
 
-float SpatialEffect3D::GetHueBandDensity() const
-{
-    /* Spatial hue/ring density from Detail + Frequency only (no time/flash).
-     * Both at 0 → 1.0 (soft single blend). High → many overlapping radial bands. */
-    const float d01 = std::clamp(effect_detail / 200.0f, 0.0f, 1.0f);
-    const float f01 = std::clamp(effect_frequency / 200.0f, 0.0f, 1.0f);
-    return 1.0f + d01 * 40.0f + f01 * 24.0f + d01 * f01 * 16.0f;
-}
-
 float SpatialEffect3D::CalculateProgress(float time) const
 {
     return time * GetMotionHz();
