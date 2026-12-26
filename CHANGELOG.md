@@ -39,6 +39,8 @@
 - **Minecraft Room Ambilight:** the room grid shows the game all around you. It used to guess from the lights
   you have, so places without lights showed the wrong part of the game. The lights are as they were.
 - A device that drops off USB no longer freezes every light and the 3D view for seconds: the others carry on.
+- **Logitech G560:** effects no longer make the speaker drop off USB, with its sound. Its light colours now change at most
+  15 times a second; all other devices keep their full speed.
 - A layer whose game or player is linked says **not started** on its card while nothing plays.
 - **Minecraft Room Ambilight** has a **Colour boost** (Colour tab, 60% to start with): the game's pale blue sky
   looked white on LEDs. 0% gives the game's exact colours.

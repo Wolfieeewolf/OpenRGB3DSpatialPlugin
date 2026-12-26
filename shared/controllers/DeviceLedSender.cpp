@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -138,6 +139,19 @@ static void UnwatchAll()
     }
 }
 
+/* The shortest time between two updates of a device, for devices that break when updated flat out.
+   Zero = as fast as the device takes them.
+   Logitech G560: its light chip restarts the whole speaker, sound included, when one write to its
+   lamps fails, and constant updates (about 23 a second) make that happen within a minute. */
+static std::chrono::milliseconds ShortestUpdateInterval(RGBControllerInterface* controller)
+{
+    if(controller->GetName().find("G560") != std::string::npos)
+    {
+        return std::chrono::milliseconds(67);
+    }
+    return std::chrono::milliseconds(0);
+}
+
 namespace
 {
 /* RGBController::SetColor takes the device's lock, which its own update thread holds for the whole
@@ -166,10 +180,14 @@ struct Sender
         std::vector<RGBColor> sent;
         std::vector<unsigned char> sent_valid;
         std::chrono::steady_clock::time_point last_full{};
+        const std::chrono::milliseconds interval = ShortestUpdateInterval(controller);
+        std::chrono::steady_clock::time_point next_update{};
         for(;;)
         {
             {
                 std::unique_lock<std::mutex> lock(mu);
+                /* Wait before taking the frame, so the newest colours go out. */
+                cv.wait_until(lock, next_update, [this] { return stop.load(); });
                 cv.wait(lock, [this] { return stop || has_frame; });
                 if(stop)
                 {
@@ -216,6 +234,7 @@ struct Sender
             {
                 continue;
             }
+            next_update = std::chrono::steady_clock::now() + interval;
             controller->UpdateLEDs();
         }
     }
