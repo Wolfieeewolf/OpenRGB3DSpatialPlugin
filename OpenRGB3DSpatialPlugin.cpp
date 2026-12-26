@@ -18,6 +18,7 @@
 #include <QSizePolicy>
 #include <QThread>
 #include <QtGlobal>
+#include <functional>
 #include <utility>
 
 OpenRGBPluginAPIInterface* OpenRGB3DSpatialPlugin::APIPointer = nullptr;
@@ -204,38 +205,34 @@ void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)
 
 void OpenRGB3DSpatialPlugin::ResourceManagerUpdated(unsigned int update_reason)
 {
-    /* OpenRGB's rule: release controllers on DETECTION_STARTED (they may be freed after).
-       DEVICE_LIST_UPDATED too: when a device is unplugged (or drops off USB) OpenRGB signals it
-       and then deletes that controller at once, with no rescan around it. The LED sender threads
-       stop here (before the delete) and start again once the scene has the new devices. */
-    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_STARTED
-       || update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED)
-    {
-        DeviceLedSender::Pause();
-        AmbxHapticsOutput::Pause();
-    }
+    const bool list_changed = update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED;
 
-    const bool list_settled = update_reason == RESOURCEMANAGER_UPDATE_REASON_DEVICE_LIST_UPDATED
-                           || update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE;
-    if(list_settled)
+    const std::function<void()> settled = [this]()
     {
         AmbxHapticsOutput::Resume();
-    }
-
-    if(!APIPointer || !ui)
-    {
-        if(list_settled)
+        if(!APIPointer || !ui)
         {
             DeviceLedSender::Resume();
+            return;
         }
-        return;
-    }
-
-    if(list_settled)
-    {
         QMetaObject::invokeMethod(ui, &OpenRGB3DSpatialTab::OnDeviceListChanged, Qt::QueuedConnection);
         /* Queued after the rebuild above, so senders only ever get the new devices. */
         QMetaObject::invokeMethod(ui, []() { DeviceLedSender::Resume(); }, Qt::QueuedConnection);
+    };
+
+    /* OpenRGB's rule: release controllers on DETECTION_STARTED (they may be freed after).
+       DEVICE_LIST_UPDATED too: when a device is unplugged (or drops off USB) OpenRGB signals it
+       and then deletes that controller at once, with no rescan around it. The LED sender threads
+       stop here (before the delete) and start again once the scene has the new devices. The new
+       list is already there then, so the scene does not wait for a write to the lost device. */
+    if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_STARTED || list_changed)
+    {
+        AmbxHapticsOutput::Pause();
+        DeviceLedSender::Pause(list_changed ? settled : std::function<void()>());
+    }
+    else if(update_reason == RESOURCEMANAGER_UPDATE_REASON_DETECTION_COMPLETE)
+    {
+        settled();
     }
 }
 

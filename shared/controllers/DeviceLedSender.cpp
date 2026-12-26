@@ -153,7 +153,7 @@ struct Sender
     std::vector<unsigned char> pending_set;
     std::vector<unsigned int> pending_list;
     bool has_frame = false;
-    bool stop = false;
+    std::atomic<bool> stop{false}; /* set under mu; read without it between two device calls */
 
     void Run()
     {
@@ -195,6 +195,10 @@ struct Sender
             bool changed = false;
             for(unsigned int led : list)
             {
+                if(stop)
+                {
+                    return; /* maybe unplugged: no further call that waits for it */
+                }
                 if(!full && sent_valid[led] && sent[led] == colors[led])
                 {
                     continue;
@@ -208,7 +212,7 @@ struct Sender
             {
                 last_full = now;
             }
-            if(!changed)
+            if(!changed || stop)
             {
                 continue;
             }
@@ -397,7 +401,7 @@ void FlushRemaining()
     }
 }
 
-void Pause()
+void Pause(const std::function<void()>& before_wait)
 {
     std::unordered_map<RGBControllerInterface*, std::unique_ptr<Sender>> taken;
     {
@@ -406,8 +410,12 @@ void Pause()
         g_output_paused.store(true);
         taken = TakeAllLocked();
     }
+    UnwatchAll(); /* OpenRGB may free the controllers after this returns */
+    if(before_wait)
+    {
+        before_wait();
+    }
     StopAndJoin(taken);
-    UnwatchAll(); /* OpenRGB may free the controllers after DETECTION_STARTED */
 }
 
 void Resume()

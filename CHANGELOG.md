@@ -38,7 +38,10 @@
   on **Walls count too** (this switch did nothing before).
 - **Minecraft Room Ambilight:** the room grid shows the game all around you. It used to guess from the lights
   you have, so places without lights showed the wrong part of the game. The lights are as they were.
+- A device that drops off USB no longer freezes every light and the 3D view for seconds: the others carry on.
 - A layer whose game or player is linked says **not started** on its card while nothing plays.
+- **Minecraft Room Ambilight** has a **Colour boost** (Colour tab, 60% to start with): the game's pale blue sky
+  looked white on LEDs. 0% gives the game's exact colours.
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
   room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.

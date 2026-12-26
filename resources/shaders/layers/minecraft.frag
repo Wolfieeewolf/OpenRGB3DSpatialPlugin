@@ -101,6 +101,16 @@ bool mcRoomSample(vec3 world, out vec3 rgb)
     return false;
 }
 
+/* Pale colours back to their full colour, as bright as before: an LED shows the game's pale blue sky as
+   white. Grey and white stay as they are. */
+vec3 mcBoost(vec3 c, float amount)
+{
+    float hi = max(c.r, max(c.g, c.b));
+    vec3 less = c - amount * min(c.r, min(c.g, c.b));
+    float less_hi = max(less.r, max(less.g, less.b));
+    return less_hi > 1e-4 ? less * (hi / less_hi) : c;
+}
+
 vec3 layerColor(vec3 world, vec3 p01)
 {
     int flags = int(u_mc[0].x + 0.5);
@@ -131,7 +141,7 @@ vec3 layerColor(vec3 world, vec3 p01)
     vec3 room;
     if(mcRoomSample(world, room))
     {
-        col = room;
+        col = mcBoost(room, u_mc[18].y);
     }
     float flash = u_mc[13].x;
     if(flash > 0.0)

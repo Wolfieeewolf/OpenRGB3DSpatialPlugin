@@ -44,8 +44,11 @@ void Flush(RGBControllerInterface* controller);
 void FlushRemaining();
 
 /* OpenRGB is about to rescan or remove devices: stop every sender and drop all pointers.
-   Nothing is sent until Resume(). Safe from any thread. */
-void Pause();
+   Nothing is sent until Resume(). Returns once no sender uses a device any more; that can take
+   seconds when one of them is gone and OpenRGB still tries to write to it. before_wait runs ahead
+   of that wait: a caller that already has the new device list queues its rebuild and Resume()
+   there, so the other devices carry on. Safe from any thread. */
+void Pause(const std::function<void()>& before_wait = {});
 
 /* Devices are settled again and the plugin's scene points at the new ones. */
 void Resume();

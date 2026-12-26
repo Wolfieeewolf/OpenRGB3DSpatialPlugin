@@ -407,7 +407,7 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
         }
         Set(out, 15, rs.effect_origin_x, rs.effect_origin_y, rs.effect_origin_z);
         Set(out, 16, std::clamp(rs.room_to_world_scale, 0.005f, 0.80f), (float)(for_lights ? rs.size_x : kGridEdge), 1.0f);
-        Set(out, 18, rs.heading_offset_deg, 0.0f, 0.0f);
+        Set(out, 18, rs.heading_offset_deg, s.room_ambilight_colour_boost, 0.0f);
     }
     if(out.atlas_rgba.empty())
     {

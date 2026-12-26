@@ -40,30 +40,31 @@ static void WireChildWidgetsToParametersChanged(QWidget* root, const std::functi
     }
 }
 
-static void AddSliderRow(QVBoxLayout* layout,
-                         QWidget* panel,
-                         const QString& caption,
-                         int min,
-                         int max,
-                         int value,
-                         const std::function<void(int)>& apply,
-                         const QString& unit = QString())
+static EffectSliderRow* AddSliderRow(QVBoxLayout* layout,
+                                     QWidget* panel,
+                                     const QString& caption,
+                                     int min,
+                                     int max,
+                                     int value,
+                                     const std::function<void(int)>& apply,
+                                     const QString& unit = QString())
 {
     EffectSliderRow* row = EffectUiRows::AppendSliderRow(layout, caption, min, max, value);
     row->spinBox()->setSuffix(unit);
     row->bindValueChanged(panel, apply, nullptr);
+    return row;
 }
 
-static void AddPctSlider(QVBoxLayout* layout, QWidget* panel, const QString& caption, float* v)
+static EffectSliderRow* AddPctSlider(QVBoxLayout* layout, QWidget* panel, const QString& caption, float* v)
 {
-    AddSliderRow(layout,
-                 panel,
-                 caption,
-                 0,
-                 100,
-                 (int)std::lround(std::clamp(*v, 0.0f, 1.0f) * 100.0f),
-                 [v](int x) { *v = std::clamp(x / 100.0f, 0.0f, 1.0f); },
-                 QStringLiteral("%"));
+    return AddSliderRow(layout,
+                        panel,
+                        caption,
+                        0,
+                        100,
+                        (int)std::lround(std::clamp(*v, 0.0f, 1.0f) * 100.0f),
+                        [v](int x) { *v = std::clamp(x / 100.0f, 0.0f, 1.0f); },
+                        QStringLiteral("%"));
 }
 
 static QComboBox* AddComboRow(QVBoxLayout* layout, const QString& caption)
@@ -201,6 +202,13 @@ static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, std::uint32_t
 
     if(HasChannel(channels, ChRoomAmbilight))
     {
+        QVBoxLayout* colour_layout = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Game colours"));
+        PluginCardSection::SetTabFor(colour_layout->parentWidget(), QObject::tr("Colour"));
+        AddPctSlider(colour_layout, panel, QStringLiteral("Colour boost"), &s.room_ambilight_colour_boost)
+            ->setToolTip(QStringLiteral(
+                "Gives pale colours their full colour back without making them darker. Minecraft's sky is a very pale "
+                "blue that LEDs show as white. 0% = exactly the game's colours; clouds and snow stay white."));
+
         QVBoxLayout* room_layout = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Picture"));
         QLabel* hint = new QLabel(
             QStringLiteral("Set this effect's origin to a reference point at your eye height."), panel);

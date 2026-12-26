@@ -33,6 +33,8 @@ struct Settings
     int room_ambilight_six_view_size = 512;
     /** Read-back size: each picture is averaged down to this on the GPU before it is copied. */
     int room_ambilight_six_view_read = 256;
+    /** How far pale colours go back to their full colour, 0..1. They stay as bright; white stays white. */
+    float room_ambilight_colour_boost = 0.6f;
     float damage_flash_strength = 1.0f;
     bool health_per_heart_strip = false;
     bool health_per_heart_indexed = false;
