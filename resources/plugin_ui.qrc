@@ -16,7 +16,8 @@
         <file>shaders/effects/relay.frag</file>
         <file>shaders/effects/screen.glsl</file>
         <file>shaders/effects/script.glsl</file>
-        <file>shaders/effects/strip.glsl</file>
+        <file>shaders/effects/kernel.glsl</file>
+        <file>shaders/effects/pattern_color.glsl</file>
         <file>shaders/effects/vfx.glsl</file>
         <file>shaders/effects/volume.glsl</file>
         <file>shaders/effects/actions/arc.glsl</file>

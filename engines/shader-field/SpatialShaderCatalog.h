@@ -3,9 +3,13 @@
 #ifndef SPATIALSHADERCATALOG_H
 #define SPATIALSHADERCATALOG_H
 
+#include "RGBController.h"
+
 #include <QList>
 #include <QString>
 #include <QStringList>
+
+#include <vector>
 
 /** The look files in the effects folder: `key: value` header lines, then the shader. */
 namespace SpatialShaderCatalog
@@ -42,6 +46,8 @@ struct SliderLine
     QString tip;
 };
 bool ReadSliderLine(const QString& text, SliderLine* out);
+/** A `colors:` line: RRGGBB, with spaces between. */
+std::vector<RGBColor> ReadColors(const QString& text);
 
 /** One on-screen slider for a header param beyond the four engine params. */
 struct ExtraParamSlider

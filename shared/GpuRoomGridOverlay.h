@@ -127,20 +127,17 @@ struct GpuRoomGridOverlayLayer
     int palette_count = 0;
     float palette[kMaxPalette][3] = {};
 
-    /** Colors and patterns: the strip pattern supplies the colour and the effect value stays
-     *  the brightness mask.
-     *  The width is how many samples the strip and the ramp have. */
-    static constexpr int kPatternWidth = 512;
+    /** Colors and patterns: the pattern's kernel gives the colour, the effect's own value stays the shape. */
     bool pattern_on = false;
-    int pattern_unfold = 0;          /* StripPatternSurface::UnfoldMode */
-    float pattern_dir_deg = 0.0f;
-    float pattern_feature = 1.0f;    /* Size: zoom of the strip axes */
-    float pattern_phase_s01 = 0.0f;  /* EffectPhaseOnly: one strip position for every point */
-    /** 0 = LUT is kernel palette (index by strip k); 1 = LUT is effect colours (index by s01), strip k = shade. */
-    int pattern_color_from = 0;
+    int pattern_color_from = 0;      /* 0 the pattern's own colours, 1 the effect's */
     int pattern_material_rich = 1;
-    float pattern_strip[kPatternWidth] = {};   /* baked kernel strip, 0..1 */
-    float pattern_lut[kPatternWidth][3] = {};  /* palette / effect ramp, RGB 0..1 */
+    int pattern_palette_count = 0;
+    float pattern_palette[kMaxPalette][3] = {};
+    /** Room grid: the pattern in the effect's box, laid out like a volume atlas (red: how strong, green: colour). */
+    std::vector<unsigned char> pattern_rgba;
+    int pattern_n = 0;
+    /** Lights only: the same shader, to be run right at the lights. */
+    std::shared_ptr<EffectGpu::Job> pattern_first;
 
     /** Where in the look a point of the room is, and what is outside it. */
     enum Place : int

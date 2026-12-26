@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialShaderCatalog.h"
+#include "HexColor.h"
 #include "OpenRGB3DSpatialPlugin.h"
 #include "PluginSettingsPaths.h"
 
@@ -75,6 +76,18 @@ QString UserShadersFolderPath()
         return QString();
     }
     return FilePaths::ToQString(PluginSettingsPaths::ShaderFieldDir(OpenRGB3DSpatialPlugin::APIPointer));
+}
+
+std::vector<RGBColor> ReadColors(const QString& text)
+{
+    std::vector<RGBColor> colors;
+    for(const QString& word : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+    {
+        bool ok = false;
+        const unsigned int rgb = word.toUInt(&ok, 16);
+        colors.push_back(ok ? ColorFromHexValue(rgb) : 0);
+    }
+    return colors;
 }
 
 bool ReadSliderLine(const QString& text, SliderLine* out)

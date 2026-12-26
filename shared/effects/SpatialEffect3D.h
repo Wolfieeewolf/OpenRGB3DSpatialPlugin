@@ -28,6 +28,7 @@
 #include "RoomSpatialLightingUi.h"
 #include "EffectStratumBlend.h"
 #include "gpu/GpuField.h"
+#include "StripPatternSurface.h"
 #include <nlohmann/json.hpp>
 
 namespace EffectLayer { class Lights; }
@@ -404,8 +405,10 @@ public:
         return effect_strip_cmap_on && effect_strip_cmap_color_from_ != 0;
     }
 
-    /** Once-per-frame: rebuild 1D strip-colormap atlas when Apply as = Pattern is on. */
-    void PrepareStripColormapAssist(float time_sec);
+    /** Once a frame: the pattern's kernel, while "Pattern" is what colours the effect. */
+    void PreparePattern(float time_sec, const GridContext3D& grid);
+    /** Room grid: the pattern as a picture of the effect's box, for a layer with pattern_on. */
+    void AddPatternPicture(struct GpuRoomGridOverlayLayer& layer, bool exact);
 
     float GetRotationYaw() const { return effect_rotation_yaw; }
     float GetRotationPitch() const { return effect_rotation_pitch; }
@@ -678,15 +681,12 @@ protected:
     bool effect_strip_cmap_on = false;
     int effect_strip_cmap_kernel = 0;
     float effect_strip_cmap_rep = 4.0f;
-    int effect_strip_cmap_unfold = 0;
+    int effect_strip_cmap_unfold = StripPatternSurface::AroundWalls;
     float effect_strip_cmap_dir = 0.0f;
     int effect_strip_cmap_color_from_ = 0; /* 0 Pattern palette, 1 Effect colors */
     StripKernelColormapPanel* effect_strip_cmap_panel = nullptr;
-    GpuField strip_cmap_field_{GpuField::Kind::Strip};
-    std::vector<float> strip_cmap_values_; /* the baked kernel strip, 0..1; empty: not there yet */
-    bool strip_cmap_exact_ = false;        /* they belong to these params, not to the frame before */
-    float strip_cmap_params_[4] = {};
-    float strip_cmap_time_ = 0.0f;
+    GpuField pattern_field_{GpuField::Kind::Volume};
+    int pattern_field_kernel_ = -1; /* the one in it */
 
     RGBColor GetRainbowColor(float hue) const;
     RGBColor GetColorAtPosition(float position) const;
@@ -713,10 +713,9 @@ protected:
     static float ColorCycleHzAtFrequency100();
     /** Frequency-scaled seconds for hue/palette scroll: wall seconds at Frequency 100, 0 at 0. */
     float GetColorCycleSeconds(float time) const { return time * GetColorCycleHz() / ColorCycleHzAtFrequency100(); }
-    /** Colors and patterns, for every engine: the pattern's colour, laid out by position (unfold mode +
-     *  effect box + Size) with the kernel's own animation. The effect is the shape, the pattern is the
+    /** Colors and patterns: which colours a pattern gives. The effect is the shape, the pattern is the
      *  colour. Leaves pattern_on false when no pattern is active. */
-    void FillOverlayPattern(struct GpuRoomGridOverlayLayer& out, float time) const;
+    void FillOverlayPattern(struct GpuRoomGridOverlayLayer& out) const;
     /** Height bands, for the kinds of layer that have them (layers/bands.glsl). */
     void FillOverlayBands(struct GpuRoomGridOverlayLayer& out, float time) const;
     /** Frequency slider → hue/palette cycle rate. Frequency 100 ≈ 0.11 Hz. */
@@ -726,9 +725,12 @@ protected:
 
     /** World-space delta from origin → volume-local (inverse rotation + unshear). */
     Vector3D VolumeWorldDeltaToLocal(float dx, float dy, float dz) const;
+    /** The box's proportions, and where the lights and the room's corners are in it, for a field's shader. */
+    void DescribeRoom(GpuField& field, const GridContext3D& grid) const;
     /** From the room to 0..1 in the effect's box (rotation, shear, half-extents). The box's shape, and so
      *  what is outside it, is up to layer.glsl. */
     GpuField::Place VolumePlace(const GridContext3D& grid) const;
+    static Vector3D PlaceOf(const GpuField::Place& place, const Vector3D& p);
     /** From the room to 0..1 in the room: front-left floor is 0. */
     static GpuField::Place RoomPlace(const GridContext3D& grid);
 

@@ -25,15 +25,14 @@ struct Values
         int   place, volume_tools, volume_shape, atlas_n;
         int   rainbow, depth_shade, material_rich, palette_count;
         float brightness, hue_scroll, hue_shift, sat_mul;
-        int   pat_on, pat_mode, pat_color_from, pat_rich;
-        float pat_dir, pat_feature, pat_phase, pad;
+        int   pat_on, pat_color_from, pat_rich, pat_count;
         float origin[4];
         float half_ext[4];
         float room_min[4];
         float room_max[4];
         float shear[4];
         float rot[3][4];
-        float palette[GpuRoomGridOverlayLayer::kMaxPalette][4];
+        float palette[2 * GpuRoomGridOverlayLayer::kMaxPalette][4]; /* the effect's, then the pattern's */
     };
     struct Screen
     {
@@ -63,9 +62,6 @@ struct Values
 };
 Values ValuesOf(const GpuRoomGridOverlayLayer& layer);
 
-/** Colors and patterns: a picture kPatternWidth wide and 2 high, four floats per texel. */
-std::vector<float> PatternTexels(const GpuRoomGridOverlayLayer& layer);
-
 /** One set of lights, coloured by an effect's layer. */
 class Lights
 {
@@ -94,6 +90,7 @@ private:
     int               asked_ = 0; /* how many lights */
     QByteArray        ready_;     /* nothing to wait for: these */
     EffectGpu::Output output_;
+    EffectGpu::Output pattern_;   /* pattern_first */
 };
 }
 

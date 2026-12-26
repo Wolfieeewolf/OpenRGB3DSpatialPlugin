@@ -138,6 +138,7 @@ static void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
         {
             continue;
         }
+        slot.effect->AddPatternPicture(layer, prepared_grids[effect_idx]->IsPreview());
         layer.blend_mode = (int)slot.blend_mode;
         gpu_layers.push_back(std::move(layer));
     }
@@ -210,7 +211,7 @@ static std::vector<const GridContext3D*> PrepareLayers(const std::vector<RenderE
         grids[i] = grid ? grid.get() : &room;
         own.push_back(std::move(grid));
         effect->PrepareGpuFields(effect_time, *grids[i]);
-        effect->PrepareStripColormapAssist(effect_time);
+        effect->PreparePattern(effect_time, *grids[i]);
     }
     return grids;
 }

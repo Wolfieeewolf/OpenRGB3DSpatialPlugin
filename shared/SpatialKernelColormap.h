@@ -10,21 +10,6 @@
 #include <algorithm>
 #include <cmath>
 
-/** Freq/detail scaling for strip-colormap prepare. */
-inline void StripColormapClockScale(float freq_norm,
-                                    float detail_norm,
-                                    float kernel_rep,
-                                    float phase01,
-                                    float time_sec,
-                                    float& phase_eff,
-                                    float& time_eff,
-                                    float& kernel_rep_eff)
-{
-    kernel_rep_eff = std::max(1.0f, kernel_rep * (0.65f + 0.70f * detail_norm));
-    phase_eff = phase01 * (0.70f + 0.55f * freq_norm);
-    time_eff = time_sec * (0.55f + 0.90f * freq_norm);
-}
-
 inline void StripColormapSaveCanonical(nlohmann::json& j,
                                       bool on,
                                       int kern,

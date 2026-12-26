@@ -14,15 +14,16 @@ vec3 rainbowHue(float hue_deg)
     return vec3(1.0, 0.0, x);
 }
 
-vec3 samplePalette(float t)
+/* Place t on `count` colours, the first of them at `first`. */
+vec3 paletteColor(int first, int count, float t)
 {
-    int n = clamp(u_layer.palette_count, 1, 8);
+    int n = clamp(count, 1, 8);
     float pos = clamp(t, 0.0, 1.0) * float(n - 1);
     int i0 = int(floor(pos));
     int i1 = min(i0 + 1, n - 1);
-    float f = pos - float(i0);
-    return mix(u_layer.palette[i0].rgb, u_layer.palette[i1].rgb, f);
+    return mix(u_layer.palette[first + i0].rgb, u_layer.palette[first + i1].rgb, pos - float(i0));
 }
+vec3 samplePalette(float t) { return paletteColor(0, u_layer.palette_count, t); }
 
 vec3 hsv2rgb(float h, float s, float v)
 {

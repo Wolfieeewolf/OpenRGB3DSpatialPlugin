@@ -1,6 +1,6 @@
 # Shader conversion playbook (1D / 2D / 3D)
 
-Room-scale 3D LED effects are rare compared to WLED matrix (2D) and 8³ LED cubes. This plugin’s edge is **Spatial Anchor + the real `volumeMain` at every LED + the same look on the room grid + strip kernels unfolded into the room** — not copying cube demos.
+Room-scale 3D LED effects are rare compared to WLED matrix (2D) and 8³ LED cubes. This plugin’s edge is **Spatial Anchor + the real `volumeMain` at every LED + the same look on the room grid + pattern kernels at full size in the room** — not copying cube demos.
 
 **Engine contracts (authoring rules):** [effects-engines.md](effects-engines.md) — read that first when adding or converting an effect.
 
@@ -8,7 +8,7 @@ Room-scale 3D LED effects are rare compared to WLED matrix (2D) and 8³ LED cube
 
 | Lane | Entry point | Engine |
 |------|-------------|--------|
-| **1D** | `evalStripKernelSigned(kid, s01, phase, repeats, time)` | Patterns — `effects/patterns/*.kernel` |
+| **Pattern** | a few lines that set `k` (-1 dark .. 1 bright) and `tone` (place on the colours) | Patterns — `effects/patterns/*.kernel` |
 | **2D** | `spatialMain(out, frag_coord)` + `u_time` / `u_resolution` / `u_params[0..3]` | Shader Field — `effects/shader-field/*.fs` |
 | **3D** | `volumeMain(out, p01)` soft field | Volume — AppData `effects/volume/<id>.fs` (or audio/media) via `engines/folder-volume` |
 
@@ -16,7 +16,7 @@ Also: **Media** / **Audio** (Volume host + texture or FFT), **Reactive** / **Amb
 
 ## Triage
 
-When porting external shaders, reject: `iChannel`, `iMouse`, raymarch, audio/webcam. Prefer soft plasma / noise / ripples / aurora for 2D; strip chase/comet for 1D; true density fields for 3D.
+When porting external shaders, reject: `iChannel`, `iMouse`, raymarch, audio/webcam. Prefer soft plasma / noise / ripples / aurora for 2D; chase or comet for a pattern; true density fields for 3D.
 
 ## Licences
 
@@ -33,7 +33,7 @@ Using an idea or technique from another shader is fine. Copying its code is not,
 
 **2D → 3D (only soft fields):** replace UV with a plane from `p01` (e.g. `p01.xz`); output intensity in R (optional palette in G). Install under AppData `effects/volume/` for **Volume** (or `effects/audio/` / `effects/media/`) with a FolderVolume `class:` header — not under the plugin `engines/` tree.
 
-**Strip → 1D:** drop a `effects/patterns/<name>.kernel` file. Set `index` so saved ids stay stable. The plugin composes `evalStripKernelSigned` from the folder.
+**Strip or matrix → pattern:** drop a `effects/patterns/<name>.kernel` file with `name:`, `index:` and `colors:`. Its lines run at every light with `s01` (along the way it runs), `t01` (up), `u01` (away from the wall), `q` (the place itself, for noise), `r` (how many repeats), `gap` (between two lights) and the clocks `ph` and `tsec`; the presets README lists them all. Use `vfxHash…` and `vfxNoise3` for random numbers.
 
 **Pattern labels:** a combo fed by `pattern:` lines in the effect `.fs` file. Order is the saved index. Text after `|` is the item tooltip.
 
@@ -54,7 +54,7 @@ Particle and ribbon Action bodies compile through the Volume field engine and al
 
 ## GPU vs CPU
 
-All light colours and the strip kernel bake run on the GPU through Qt's QRhi (Direct3D 11, Metal or Vulkan); the engine adds the `#version` line. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
+All light colours and the pattern kernels run on the GPU through Qt's QRhi (Direct3D 11, Metal or Vulkan); the engine adds the `#version` line. Author `.fs` bodies must not include `#version` or legacy GLSL (`texture2D`, `attribute`, `varying`, `gl_FragColor`). Do not use GLSL reserved words as identifiers (`layout`, `packed`, `flat`, `shared`, ...) — rename them (e.g. `place`, `pack_val`, `y_fall`).
 
 GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fail closed without the GPU: no parallel CPU formula for the same look). For random numbers use `vfxHash11` / `vfxHash21` / `vfxHash31` and `vfxNoise3`: a home-made `fract(sin(x) * 43758.5)` gives another pattern on each graphics API.
 

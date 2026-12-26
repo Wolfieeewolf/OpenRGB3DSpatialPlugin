@@ -86,7 +86,7 @@ void GpuField::SetBody(const QString& body, const QString& label)
         ready_ = false;
         return;
     }
-    const char* const last = kind_ == Kind::Volume ? "volume.glsl" : kind_ == Kind::Screen ? "screen.glsl" : "strip.glsl";
+    const char* const last = kind_ == Kind::Volume ? "volume.glsl" : "screen.glsl";
     /* #line: an error names the line in the author's own file. */
     const QByteArray common = EffectGpu::ShaderFile("points.glsl") + EffectGpu::ShaderFile("field.glsl");
     const QByteArray author = common + EffectGpu::ShaderFile("vfx.glsl") + "#line 1\n" + body.toUtf8() + '\n';
@@ -274,25 +274,4 @@ QByteArray GpuField::Picture(bool exact)
     const std::uint64_t key = (revision_ << 32) ^ ((std::uint64_t)size_.width() << 16) ^ (std::uint64_t)size_.height();
     const QByteArray rgba = picture_.Draw(job, key, exact);
     return rgba.size() == (qsizetype)size_.width() * size_.height() * 4 ? rgba : QByteArray();
-}
-
-bool GpuField::Values(std::vector<float>* out, bool exact)
-{
-    if(!ready_)
-    {
-        return false;
-    }
-    EffectGpu::Job job = MakeJob();
-    job.count = size_.width();
-    const QByteArray rgba = picture_.Draw(job, (revision_ << 32) ^ (std::uint64_t)job.count, exact);
-    if(rgba.size() != (qsizetype)job.count * 4)
-    {
-        return false;
-    }
-    out->resize((std::size_t)job.count);
-    for(int i = 0; i < job.count; ++i)
-    {
-        (*out)[(std::size_t)i] = (uchar)rgba[i * 4] / 255.0f;
-    }
-    return true;
 }

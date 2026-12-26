@@ -715,7 +715,7 @@ bool Reactive::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     out.kind = GpuRoomGridOverlayLayer::KindReactive;
     FillOverlayVolumeFrame(out, grid);
     out.rainbow = GetRainbowMode();
-    FillOverlayPattern(out, time_sec);
+    FillOverlayPattern(out);
     FillOverlayBands(out, time_sec);
     out.reactive_cycles = std::clamp(GetNormalizedSize(), 0.25f, 2.5f);
     out.hue_scroll_deg = GetColorCycleHz() * time_sec * 360.0f;

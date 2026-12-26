@@ -5,7 +5,6 @@
 #include "EffectUiRows.h"
 #include "MediaTextureAmbienceBlock.h"
 #include "ShaderErrorLabel.h"
-#include "StripKernelColormapPanel.h"
 #include "AudioReactiveUi.h"
 
 #include <QCheckBox>
@@ -91,6 +90,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             EffectLabeledComboRow* row = EffectUiRows::AppendComboRow(step_target, combo.label);
             QComboBox* box = row->combo();
             combo_boxes_[(size_t)step.index] = box;
+            box->setToolTip(combo.tip);
             for(int i = 0; i < (int)combo.options.size(); ++i)
             {
                 box->addItem(combo.options[(size_t)i].name);
@@ -128,6 +128,10 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             pattern_index = pattern_combo->currentIndex();
             connect(pattern_combo, &QComboBox::currentIndexChanged, this, [this](int index) {
                 pattern_index = std::clamp(index, 0, std::max(0, pattern_combo->count() - 1));
+                if(spec_.pattern_from_kernels)
+                {
+                    LoadLook();
+                }
                 ShowControlsForMode();
                 emit ParametersChanged();
             });
@@ -184,11 +188,6 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     error_label = new ShaderErrorLabel(panel);
     layout->addWidget(error_label);
     AddWidgetToParent(panel, parent);
-    if(effect_strip_cmap_panel && UsesParam("strip_unfold"))
-    {
-        effect_strip_cmap_panel->setLayoutAlwaysUsed(true);
-        SyncEffectStripColormapPanelFromModel();
-    }
     ShowControlsForMode();
 }
 
@@ -389,18 +388,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return atlas_az;
     }
-    if(name == "strip_unfold")
-    {
-        return (float)GetEffectStripColormapUnfold();
-    }
-    if(name == "strip_dir")
-    {
-        return GetEffectStripColormapDirectionDeg();
-    }
-    if(name == "strip_reps")
-    {
-        return std::max(1.0f, GetEffectStripColormapRepeats());
-    }
     if(name == "room_ymin")
     {
         return room_ymin;
@@ -442,19 +429,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "surface_mask")
     {
         return (float)std::max(1, GetSurfaceMask());
-    }
-    if(name == "shell_sigma")
-    {
-        const float band = std::max(GetBandThickness() / 100.0f, 0.03f);
-        const float size_m = std::clamp(size, 0.08f, 3.0f);
-        return std::clamp(band * (0.85f + 0.35f * size_m), 0.03f, 0.85f);
-    }
-    if(name == "shell_amp")
-    {
-        const float amp = SliderRaw("shellpattern_wave_amplitude") / 100.0f;
-        const float size_m = std::clamp(size, 0.08f, 3.0f);
-        const float size_boost = std::clamp(0.75f + 0.45f * size_m, 0.75f, 2.2f);
-        return std::clamp(amp * tight_mul * size_boost, 0.25f, 2.5f);
     }
     if(name == "sa_motion")
     {

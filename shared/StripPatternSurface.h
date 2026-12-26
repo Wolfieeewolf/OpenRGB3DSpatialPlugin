@@ -6,8 +6,8 @@
 namespace StripPatternSurface
 {
 
-/** How a pattern's strip is laid out in the effect's box: stripCoord01 in layers/layer.glsl. */
-enum class UnfoldMode : int
+/** How a pattern is laid out in the effect's box: kernelAt in effects/kernel.glsl. */
+enum UnfoldMode : int
 {
     AlongX = 0,
     AlongY,
@@ -18,6 +18,7 @@ enum class UnfoldMode : int
     Manhattan01,
     EffectPhaseOnly,
     StaticRoomPlane,
+    AroundWalls,
     COUNT
 };
 

@@ -92,6 +92,7 @@ struct FolderVolumeSpec
     {
         std::string key;
         QString label;
+        QString tip;
         int value = 0;
         std::vector<Pattern> options;
     };
@@ -153,6 +154,8 @@ private:
     /** Beats become waves. */
     bool HasPulses() const;
     int FinishMode() const;
+    /** The look's shader; with the chosen kernel in front for a look that plays them. */
+    void LoadLook();
     void FillLook(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec);
     void FillPulseColors(struct GpuRoomGridOverlayLayer& out, int stops) const;
 

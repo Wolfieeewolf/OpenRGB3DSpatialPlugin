@@ -260,11 +260,12 @@ void LEDViewport3D::uploadPendingOverlayLayers()
         }
         if(layer.pattern_on)
         {
-            renderer_.Upload(textures.pattern, ViewportRenderer::PixelFormat::Rgba32F,
-                             GpuRoomGridOverlayLayer::kPatternWidth, 2, EffectLayer::PatternTexels(layer).data());
+            renderer_.Upload(textures.pattern, ViewportRenderer::PixelFormat::Rgba8, layer.pattern_n,
+                             layer.pattern_n * layer.pattern_n, layer.pattern_rgba.data());
         }
         layer.atlas_rgba = std::vector<unsigned char>();
         layer.data_f32 = std::vector<float>();
+        layer.pattern_rgba = std::vector<unsigned char>();
         overlay_layers_.push_back(std::move(layer));
     }
     pending_overlay_layers_.clear();

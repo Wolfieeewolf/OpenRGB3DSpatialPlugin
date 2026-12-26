@@ -332,6 +332,34 @@ GpuField::Place SpatialEffect3D::VolumePlace(const GridContext3D& grid) const
     return place;
 }
 
+Vector3D SpatialEffect3D::PlaceOf(const GpuField::Place& place, const Vector3D& p)
+{
+    float at[3];
+    for(int axis = 0; axis < 3; ++axis)
+    {
+        const float* const row = place.rows[axis];
+        at[axis] = row[0] * p.x + row[1] * p.y + row[2] * p.z + row[3];
+    }
+    return {at[0], at[1], at[2]};
+}
+
+void SpatialEffect3D::DescribeRoom(GpuField& field, const GridContext3D& grid) const
+{
+    EffectGridAxisHalfExtents half{1.0f, 1.0f, 1.0f};
+    GetVolumeHalfExtents(grid, half.hw, half.hh, half.hd);
+    const float med = std::max(EffectGridMedianOfHalfExtents(half), 1e-4f);
+    field.SetProportions(std::max(0.25f, 2.0f * half.hw / med), std::max(0.25f, 2.0f * half.hh / med),
+                         std::max(0.25f, 2.0f * half.hd / med));
+    const GpuField::Place place = VolumePlace(grid);
+    std::vector<Vector3D> lights;
+    for(const Vector3D& spot : grid.light_spots)
+    {
+        lights.push_back(PlaceOf(place, spot));
+    }
+    field.SetLights(lights, PlaceOf(place, {grid.min_x, grid.min_y, grid.min_z}),
+                    PlaceOf(place, {grid.max_x, grid.max_y, grid.max_z}));
+}
+
 GpuField::Place SpatialEffect3D::RoomPlace(const GridContext3D& grid)
 {
     const float low[3]  = {grid.min_x, grid.min_y, grid.min_z};

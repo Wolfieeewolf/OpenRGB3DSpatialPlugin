@@ -29,6 +29,15 @@
 - Imported models are drawn whole, however big they are, in the 3D view and in the small preview.
 - What you select in the 3D view has a thicker outline, so it is easier to spot.
 
+### Patterns at full size
+- **Patterns** is an effect of its own: pick one of the 62 patterns and it plays over your walls: fire, falling
+  water, polar lights, a twister, night rockets and simple waves and stripes. Each has its own colours, or use
+  yours or the rainbow. All of them have new names, height and depth, and move smoothly. Needs the new `patterns.fs` and `.kernel` files from the presets.
+- **Pattern** under **Colours and patterns** uses the same full-size patterns. Before, each was squeezed into one
+  line of light and stretched over the room. New layout **Around the walls**, and it follows Speed.
+- **Wave** (Gradient wave), **Light Shapes** (Solid) and **Harmonic Pulse** (Multi color) have a **Layout** too, and
+  **Traveling Light** (Wave Fronts) has four more front shapes: which way it runs through the room.
+
 ### Changed
 - **Hex Lattice, Breathing Sphere and DNA Helix** are brighter towards the edge of the effect. A fade
   you could not see or change is gone.

@@ -11,8 +11,7 @@
 /**
  * One author's shader with its settings, for the whole effect engines family:
  * - Volume: volumeMain(out vec4, in vec3 p01), colours anywhere in a box;
- * - Screen: spatialMain(out vec4, in vec2 frag_coord), a flat picture;
- * - Strip: stripMain(out vec4, in float s01), values along a line.
+ * - Screen: spatialMain(out vec4, in vec2 frag_coord), a flat picture.
  * A body can also have particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d): worked out once a
  * frame for up to 64 things that move, for the main function to read back with particle(i, 0..3).
  * A Volume can have thousands (SetParticles): they are drawn into a volume of light, which the main function reads
@@ -25,8 +24,7 @@ public:
     enum class Kind
     {
         Volume,
-        Screen,
-        Strip
+        Screen
     };
     static constexpr int kMaxParams     = 64;
     static constexpr int kMaxVolumeEdge = 64;
@@ -47,7 +45,7 @@ public:
     void SetBody(const QString& body, const QString& label);
     /** Volume: cells along one edge of the room grid's box. */
     void SetEdge(int cells);
-    /** Screen: the picture's size. Strip: how many steps, and 1. */
+    /** Screen: the picture's size. */
     void SetSize(const QSize& size);
     /** Volume: the picture behind u_media; a null image is black. */
     void SetMedia(const QImage& image, bool repeat);
@@ -74,8 +72,6 @@ public:
      *  RGBA8; empty when there is none. */
     QByteArray Picture(bool exact);
     QSize PictureSize() const { return size_; }
-    /** Strip: the values (red) along the line. */
-    bool Values(std::vector<float>* out, bool exact);
 
 private:
     EffectGpu::Job MakeJob() const;

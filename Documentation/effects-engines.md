@@ -10,7 +10,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Audio** | `effects/audio/*.fs` | Authors — thin `.fs` on one FFT service |
 | **Media** | `effects/media/*.fs` | Authors — image/GIF/texture `.fs` (not sound/movies) |
 | **Shader Field** | `effects/shader-field/*.fs` | Authors — thin `.fs` |
-| **Patterns** | `effects/patterns/*.kernel` | Authors — strip kernels |
+| **Patterns** | `effects/patterns/*.kernel` | Authors — pattern kernels |
 | **Triggers / Actions** | `triggers/effects/*.action.json` | Action Editor → Save for Triggers |
 | **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on the GPU (without the GPU it paints nothing). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. |
 | **Reactive** | Player codec (no Effect Library folder) | HID input + waves |
@@ -37,7 +37,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 3. No parallel CPU formula beside a GPU `volumeMain` / field program for the same look (fail closed without the GPU).
 4. Prefer shared globals (`speed`, `brightness`, `size`, `scale`, ...) over one-off knobs when >=2 effects need the same control.
 5. Reject ports that need `iChannel`, `iMouse`, raymarch, webcam, or per-effect native hooks unless you are writing a programmed addon.
-6. **GPU standard:** every effect's light colours, the strip kernels, the Emitter + relay receivers, the 3D view and its room-grid overlay all run on Qt's QRhi (Direct3D 11, Metal or Vulkan). The engine adds the `#version` line and the uniforms. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
+6. **GPU standard:** every effect's light colours, the pattern kernels, the Emitter + relay receivers, the 3D view and its room-grid overlay all run on Qt's QRhi (Direct3D 11, Metal or Vulkan). The engine adds the `#version` line and the uniforms. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
 
 7. **Time and sliders:** `u_time` is **Speed-scaled seconds** in every engine (Shadertoy `iTime`; real seconds at Speed 100, frozen at Speed 0). Speed drives motion, Frequency drives hue cycling, **Size** is feature size, **Scale** is occupancy. Full slider and coordinate contract: wiki [Effect Controls](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Effect-Controls) and [Coordinate Spaces](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Coordinate-Spaces).
 8. **One layer for both:** an engine fills one layer, and the lights and the room grid draw it with the same shader (`resources/shaders/layers/`). No second formula for either.
@@ -108,6 +108,7 @@ A box the user drew stays as it is. For looks that aim at lights, a Volume body 
 
 - `u_light_count`, `u_lights[i].xyz`: up to 32 places (0..1 in the box) spread evenly over the lights; the count is 0 when none are known, so always have an answer for that,
 - `vfxLightPlace(r)`: one of them, picked with r = 0..1,
+- `vfxRun(layout, p01, turns, hue)`: which way a plain pattern runs through the room, for a **Layout** choice (round the walls, floor to ceiling, ...); it closes without a seam,
 - `vfxLightsNear(p01)`: 1 at the lights, 0 away from them. Light that lands on things belongs there and on the walls, not in the air,
 - `u_lights_low.xyz`, `u_lights_high.xyz`: the box they fill, and `u_light_gap`, the usual gap between places (measured like `u_shape`): make nothing much thinner than that, or it slips between them.
 
@@ -141,11 +142,11 @@ Do not hard-clip or soft-kill the field before `r ≈ √2` (that leaves a centr
 
 Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_time` (Speed-scaled seconds), `u_resolution`, `u_params[0..3]` (zoom / contrast / hue / detail). `param:` lines beyond the first four feed `u_params[4..7]`; a matching `slider: name min max default [pct] | Label | tooltip` line shows it as an on-screen slider saved with the effect. Do not put `#version` in the file.
 
-**Settings that only some modes use** (Volume/Audio/Media): name the chooser (the pattern's key or a `combo:`) and its entries, counted from 0, and the setting shows only while one of them is picked. On a slider the word goes before the first `|`, on a combo after its start value, on a global right behind its name: `slider: twinkle 0 100 40 pct @mode:0,3 | Twinkle:`, `combo: front_shape 0 @mode:9 | Front shape:`, `global: path@mode:0,1`.
+**Settings that only some modes use** (Volume/Audio/Media): name the chooser (the pattern's key or a `combo:`) and its entries, counted from 0, and the setting shows only while one of them is picked. On a slider the word goes before the first `|`, on a combo after its start value, on a global right behind its name: `slider: twinkle 0 100 40 pct @mode:0,3 | Twinkle:`, `combo: front_shape 0 @mode:9 | Front shape: | tooltip`, `global: path@mode:0,1`.
 
 ## Patterns engine
 
-**Runs:** strip colormap — each `effects/patterns/*.kernel` adds a 1D kernel that colours LEDs along their strip (Colours and patterns section of any effect that supports it). Set `index:` so saved ids stay stable. Not a library category of its own.
+**Runs:** one `effects/patterns/*.kernel` at every light, at full size in the room (`kernelAt` in [kernel.glsl](../resources/shaders/effects/kernel.glsl)). Two places use it: the **Patterns** effect in Volume, and **Pattern** under Colours and patterns, where the kernel colours any other effect. A look with `pattern_source: kernels` gets the list of kernels as its modes, and the chosen one in front of its body. Only the chosen kernel is compiled. Header: `name:`, `index:` (its place in the list) and `colors:` (its own colours, dark to bright).
 
 ## Media engine
 

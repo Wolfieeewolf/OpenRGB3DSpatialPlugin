@@ -26,6 +26,7 @@ const char* StripKernelColormapPanel::UnfoldLabel(int m)
     case 6: return "Manhattan";
     case 7: return "Effect animation only";
     case 8: return "Static room (angle)";
+    case 9: return "Around the walls";
     default: return "Along X";
     }
 }
@@ -89,7 +90,7 @@ void StripKernelColormapPanel::populateCombos()
         ui->kernelCombo->addItem(SpatialPatternKernelDisplayName(i));
     }
 
-    for(int i = 0; i < (int)StripPatternSurface::UnfoldMode::COUNT; i++)
+    for(int i = 0; i < StripPatternSurface::COUNT; i++)
     {
         ui->unfoldCombo->addItem(UnfoldLabel(i));
     }
@@ -112,7 +113,7 @@ float StripKernelColormapPanel::kernelRepeats() const
 
 int StripKernelColormapPanel::unfoldMode() const
 {
-    return std::clamp(ui->unfoldCombo->currentIndex(), 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1);
+    return std::clamp(ui->unfoldCombo->currentIndex(), 0, StripPatternSurface::COUNT - 1);
 }
 
 float StripKernelColormapPanel::directionDeg() const
@@ -127,12 +128,6 @@ int StripKernelColormapPanel::colorFrom() const
 
 void StripKernelColormapPanel::mirrorStateFromEffect(bool on, int kernel, float rep, int unfold, float dir_deg, int color_from)
 {
-    if(!on && !layout_always_used_)
-    {
-        rep = 1.0f;
-        unfold = (int)StripPatternSurface::UnfoldMode::EffectPhaseOnly;
-    }
-
     {
         QSignalBlocker b(ui->sourceCombo);
         ui->sourceCombo->setCurrentIndex(on ? 1 : 0);
@@ -148,17 +143,11 @@ void StripKernelColormapPanel::mirrorStateFromEffect(bool on, int kernel, float 
     {
         QSignalBlocker b(ui->unfoldCombo);
         ui->unfoldCombo->setCurrentIndex(
-            std::clamp(unfold, 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1));
+            std::clamp(unfold, 0, StripPatternSurface::COUNT - 1));
     }
     SyncEffectSliderValue(repeats_row_->slider(), (int)std::clamp(rep, 1.0f, 40.0f));
     const int d = (int)std::fmod(dir_deg + 360.0f, 360.0f);
     SyncEffectSliderValue(dir_row_->slider(), d);
-    refreshSecondaryEnabled();
-}
-
-void StripKernelColormapPanel::setLayoutAlwaysUsed(bool always)
-{
-    layout_always_used_ = always;
     refreshSecondaryEnabled();
 }
 
@@ -167,22 +156,21 @@ void StripKernelColormapPanel::refreshSecondaryEnabled()
     const bool on = useStripColormap();
     const int unfold_idx = ui->unfoldCombo->currentIndex();
     const bool disable_angle =
-        unfold_idx == (int)StripPatternSurface::UnfoldMode::EffectPhaseOnly ||
-        unfold_idx == (int)StripPatternSurface::UnfoldMode::AlongX ||
-        unfold_idx == (int)StripPatternSurface::UnfoldMode::AlongY ||
-        unfold_idx == (int)StripPatternSurface::UnfoldMode::AlongZ ||
-        unfold_idx == (int)StripPatternSurface::UnfoldMode::DiagonalXYZ ||
-        unfold_idx == (int)StripPatternSurface::UnfoldMode::Manhattan01;
+        unfold_idx == StripPatternSurface::EffectPhaseOnly ||
+        unfold_idx == StripPatternSurface::AlongX ||
+        unfold_idx == StripPatternSurface::AlongY ||
+        unfold_idx == StripPatternSurface::AlongZ ||
+        unfold_idx == StripPatternSurface::DiagonalXYZ ||
+        unfold_idx == StripPatternSurface::Manhattan01;
 
     ui->kernelCaption->setVisible(on);
     ui->kernelCombo->setVisible(on);
     ui->colorFromCaption->setVisible(on);
     ui->colorFromCombo->setVisible(on);
-    const bool layout = on || layout_always_used_;
-    ui->repeatsCaption->setVisible(layout);
-    repeats_row_->setVisible(layout);
-    ui->unfoldCombo->setEnabled(layout);
-    dir_row_->setEnabled(layout && !disable_angle);
+    ui->repeatsCaption->setVisible(on);
+    repeats_row_->setVisible(on);
+    ui->unfoldCombo->setEnabled(on);
+    dir_row_->setEnabled(on && !disable_angle);
 }
 
 void StripKernelColormapPanel::onLayoutChanged()

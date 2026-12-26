@@ -17,20 +17,9 @@ vec3 volumeSample(vec3 p01)
 #else
 vec3 volumeSample(vec3 p01)
 {
-    int n = u_layer.atlas_n;
-    float nf = float(max(n, 2));
-    float fx = clamp(p01.x, 0.0, 1.0) * (nf - 1.0);
-    float fy = clamp(p01.y, 0.0, 1.0) * (nf - 1.0);
-    float fz = clamp(p01.z, 0.0, 1.0) * (nf - 1.0);
-    int z0 = int(floor(fz));
-    int z1 = min(z0 + 1, n - 1);
-    float tz = fz - float(z0);
-    float u = (fx + 0.5) / nf;
-    float v0 = (float(z0) * nf + fy + 0.5) / (nf * nf);
-    float v1 = (float(z1) * nf + fy + 0.5) / (nf * nf);
-    vec3 c0 = textureLod(u_atlas, vec2(u, v0), 0.0).rgb;
-    vec3 c1 = textureLod(u_atlas, vec2(u, v1), 0.0).rgb;
-    return mix(c0, c1, tz);
+    vec2 near, far;
+    float into = boxSpots(u_layer.atlas_n, p01, near, far);
+    return mix(textureLod(u_atlas, near, 0.0).rgb, textureLod(u_atlas, far, 0.0).rgb, into);
 }
 #endif
 

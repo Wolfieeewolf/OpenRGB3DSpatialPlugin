@@ -255,3 +255,38 @@ float vfxLightsNear(vec3 p01)
     }
     return smoothstep(2.2 * gap, 1.1 * gap, sqrt(nearest));
 }
+/* Length along the four walls, going on round the corners, for the wall nearest to a place; `off` is how far
+   that wall is. Along the walls there is no seam, and a place in the middle of the room has one too. */
+float vfxAlongWalls(vec3 p01, out float off)
+{
+    vec2 s = u_shape.xz;
+    vec2 low = p01.xz * s;
+    vec2 high = s - low;
+    off = min(min(low.x, high.x), min(low.y, high.y));
+    if(off == low.y)  return low.x - off * (1.0 - 2.0 * p01.x);
+    if(off == high.x) return s.x + low.y - off * (1.0 - 2.0 * p01.z);
+    if(off == high.y) return s.x + s.y + high.x - off * (2.0 * p01.x - 1.0);
+    return 2.0 * s.x + s.y + high.y - off * (2.0 * p01.z - 1.0);
+}
+/* Which way a plain pattern runs through the room: 1 round the walls, 2 left to right, 3 floor to ceiling,
+   4 front to back, 5 round the middle, 6 corner to corner, 7 from the middle out. turns: repeats in one unit
+   of length (like u_shape); hue: loops of colour per repeat. x = repeats so far, y = place for vfxLoop01,
+   z = repeats once round (1, 5) or 97. Round the room both close without a seam. */
+vec3 vfxRun(int layout_id, vec3 p01, float turns, float hue)
+{
+    vec3 q = (p01 - 0.5) * u_shape.xyz;
+    if(layout_id == 1 || layout_id == 5)
+    {
+        float way = 2.0 * (u_shape.x + u_shape.z);
+        float off;
+        float at = layout_id == 1 ? vfxAlongWalls(p01, off) / way : atan(q.z, q.x) / 6.2831853;
+        float n = max(floor(turns * way + 0.5), 1.0);
+        return vec3(at * n, at * 2.0 * max(floor(0.5 * hue * n + 0.5), 1.0), n);
+    }
+    float along = q.x;
+    if(layout_id == 3) along = q.y;
+    else if(layout_id == 4) along = q.z;
+    else if(layout_id == 6) along = dot(q, normalize(u_shape.xyz));
+    else if(layout_id == 7) along = length(q);
+    return vec3(along * turns, along * turns * hue, 97.0);
+}

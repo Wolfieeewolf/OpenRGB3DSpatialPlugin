@@ -19,7 +19,7 @@ Each feature owns its tree.
 | FFT / beat `.fs` | `effects/audio/` | Audio |
 | Image / GIF `.fs` | `effects/media/` | Media |
 | Shadertoy-like `.fs` | `effects/shader-field/` | Shader Field |
-| Strip `.kernel` | `effects/patterns/` | Patterns |
+| Pattern `.kernel` | `effects/patterns/` | Patterns |
 | Action Editor Tools | `action-editor/toolbox/` | Action Editor → Tools |
 | Editor swatches / curves | `action-editor/{gradients,colors,curves}.json` | Action Editor (create-on-save) |
 | Trigger actions | `triggers/effects/` or `triggers/effects/<category>/` | Object Creator → Actions (Category filter) |

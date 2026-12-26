@@ -26,19 +26,16 @@ struct Layer
     float hue_shift;
     float sat_mul;
     int pat_on;
-    int pat_mode;        /* StripPatternSurface::UnfoldMode */
-    int pat_color_from;  /* 0 kernel palette, 1 effect colours */
+    int pat_color_from;  /* 0 the pattern's own colours, 1 the effect's */
     int pat_rich;
-    float pat_dir;       /* degrees */
-    float pat_feature;   /* Size: zoom of the strip axes */
-    float pat_phase;
+    int pat_count;
     vec4 origin;
     vec4 half_ext;
     vec4 room_min;
     vec4 room_max;
     vec4 shear;
     vec4 rot[3];         /* columns */
-    vec4 palette[8];
+    vec4 palette[16];    /* the effect's, then the pattern's */
 };
 /* One display plane of a Screen Mirror layer. */
 struct Screen
@@ -87,8 +84,8 @@ TEXTURE(2) sampler2D u_lights;  /* four numbers about each light: SpatialEffect3
 TEXTURE(2) sampler2D u_below;   /* the layers so far */
 #endif
 TEXTURE(3) sampler2D u_atlas;
-/* Colors and patterns (SpatialEffect3D::FillOverlayPattern), N x 2: row 0 = strip value,
-   row 1 = palette. */
+/* Colors and patterns (pattern_color.glsl): how strong and which colour. For the lights a list, for the
+   room grid the effect's box in slices. */
 TEXTURE(4) sampler2D u_pattern;
 
 #ifdef LIGHTS
@@ -154,63 +151,34 @@ bool worldToP01(vec3 world, out vec3 p01)
     return shapeNd(nrm, u_layer.volume_shape) <= 1.0;
 }
 
-/* Where along the pattern's strip a point is: StripPatternSurface::UnfoldMode. */
-float stripCoord01(vec3 l, int mode, float dir_deg)
+/* Reading a box kept as n slices of n x n, one above the other: the two spots to mix, and how much of the second. */
+float boxSpots(int n, vec3 p01, out vec2 near, out vec2 far)
 {
-    float s = 0.5;
-    if(mode == 0) s = 0.5 + 0.5 * tanh(l.x);
-    else if(mode == 1) s = 0.5 + 0.5 * tanh(l.y);
-    else if(mode == 2) s = 0.5 + 0.5 * tanh(l.z);
-    else if(mode == 3 || mode == 8)
-    {
-        float r = radians(dir_deg);
-        s = 0.5 + 0.35 * (cos(r) * l.x + sin(r) * l.z);
-    }
-    else if(mode == 4)
-    {
-        return fract(atan(l.z, l.x) / 6.2831853 + 1.0);
-    }
-    else if(mode == 5) s = 0.5 + 0.5 * tanh((l.x + l.y + l.z) / 3.0);
-    else if(mode == 6) s = (abs(l.x) + abs(l.y) + abs(l.z)) / 3.0;
-    return clamp(s, 0.0, 1.0);
+    float nf = float(max(n, 2));
+    vec3 cell = clamp(p01, 0.0, 1.0) * (nf - 1.0);
+    float slice = floor(cell.z);
+    float next = min(slice + 1.0, nf - 1.0);
+    near = vec2((cell.x + 0.5) / nf, (slice * nf + cell.y + 0.5) / (nf * nf));
+    far = vec2(near.x, (next * nf + cell.y + 0.5) / (nf * nf));
+    return cell.z - slice;
 }
 
-/* Pattern colour: strip k -> palette (Color from Pattern), or s01 -> effect ramp + k shade (Effect). */
+/* The pattern's colour, dimmed where the pattern is weak. */
 vec3 patternColor(vec3 world)
 {
-    vec3 l = worldToLayer(world) / (max(u_layer.half_ext.xyz, vec3(1e-4)) * max(u_layer.pat_feature, 0.05));
-    int mode = u_layer.pat_mode;
-    float s01 = (mode == 7) ? u_layer.pat_phase : stripCoord01(l, mode, u_layer.pat_dir);
-
-    int nw = max(textureSize(u_pattern, 0).x, 1);
-    float fx = clamp(s01, 0.0, 1.0) * float(nw - 1);
-    int x0 = int(floor(fx));
-    int x1 = min(x0 + 1, nw - 1);
-    float t = fx - float(x0);
-    float u = t * t * (3.0 - 2.0 * t);
-    float k01 = clamp(mix(texelFetch(u_pattern, ivec2(x0, 0), 0).r, texelFetch(u_pattern, ivec2(x1, 0), 0).r, u), 0.0, 1.0);
-
-    float lut_t = (u_layer.pat_color_from != 0) ? clamp(s01, 0.0, 1.0) : k01;
-    float px = fract(lut_t) * float(nw);
-    int p0 = int(floor(px)) % nw;
-    int p1 = (p0 + 1) % nw;
-    vec3 col = mix(texelFetch(u_pattern, ivec2(p0, 1), 0).rgb, texelFetch(u_pattern, ivec2(p1, 1), 0).rgb, px - floor(px));
-
-    if(u_layer.pat_color_from != 0)
-    {
-        float shade = k01;
-        if(u_layer.pat_rich == 0)
-        {
-            col *= mix(0.12, 1.0, shade);
-        }
-        else
-        {
-            float lum = mix(0.38, 1.0, pow(shade, 0.72));
-            float tip = mix(1.0, 1.28, shade * 0.35);
-            col = clamp(col * lum * tip, 0.0, 1.0);
-        }
-    }
-    return col;
+#ifdef LIGHTS
+    vec2 found = LIST(u_pattern, runPoint(u_run)).rg;
+#else
+    vec3 box01 = 0.5 + 0.5 * worldToLayer(world) / max(u_layer.half_ext.xyz, vec3(1e-4));
+    vec2 near, far;
+    float into = boxSpots(int(textureSize(u_pattern, 0).x), box01, near, far);
+    vec2 found = mix(textureLod(u_pattern, near, 0.0).rg, textureLod(u_pattern, far, 0.0).rg, into);
+#endif
+    vec3 color;
+    if(u_layer.pat_color_from == 0) color = paletteColor(8, u_layer.pat_count, found.g);
+    else color = finishColor(Finish(found.g, 1.0, 1.0, 0.0, 0.0, u_layer.palette_count > 0 && u_layer.rainbow == 0, true));
+    float weakest = u_layer.pat_rich != 0 ? 0.22 : 0.08;
+    return color * mix(weakest, 1.0, found.r);
 }
 
 vec3 blendRgb(vec3 base, vec3 over, int mode)

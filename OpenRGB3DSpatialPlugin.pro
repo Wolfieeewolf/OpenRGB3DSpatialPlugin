@@ -379,7 +379,6 @@ HEADERS += \
     engines/screen-mirror/ScreenMirrorCalibrationPattern.h \
     ui/widgets/ScreenMirrorMonitorPanel.h \
     shared/SpatialPatternKernels/SpatialPatternKernels.h \
-    shared/SpatialPatternKernels/SpatialPatternPalettes.h \
 
 SOURCES += \
     OpenRGB3DSpatialPlugin.cpp \
@@ -599,7 +598,6 @@ SOURCES += \
     engines/screen-mirror/ScreenMirror_Settings.cpp \
     ui/widgets/ScreenMirrorMonitorPanel.cpp \
     shared/SpatialPatternKernels/SpatialPatternKernels.cpp \
-    shared/SpatialPatternKernels/SpatialPatternPalettes.cpp \
     engines/audio/AudioInputManager.cpp \
     engines/audio/AudioReactiveCommon.cpp \
     engines/audio/AudioInputManager_Wasapi.cpp \

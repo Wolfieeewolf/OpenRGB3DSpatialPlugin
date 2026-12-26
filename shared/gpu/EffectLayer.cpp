@@ -8,7 +8,7 @@
 #include <cstring>
 #include <utility>
 
-static_assert(sizeof(EffectLayer::Values::Layer) == 352, "must match layer.glsl");
+static_assert(sizeof(EffectLayer::Values::Layer) == 464, "must match layer.glsl");
 static_assert(sizeof(EffectLayer::Values::Screen) == 1200, "must match layer.glsl");
 
 namespace EffectLayer
@@ -55,12 +55,9 @@ static Values::Layer LayerValues(const GpuRoomGridOverlayLayer& layer)
     b.hue_shift      = layer.hue_shift_deg;
     b.sat_mul        = layer.sat_mul;
     b.pat_on         = layer.pattern_on ? 1 : 0;
-    b.pat_mode       = layer.pattern_unfold;
     b.pat_color_from = layer.pattern_color_from;
     b.pat_rich       = layer.pattern_material_rich;
-    b.pat_dir        = layer.pattern_dir_deg;
-    b.pat_feature    = layer.pattern_feature;
-    b.pat_phase      = layer.pattern_phase_s01;
+    b.pat_count      = layer.pattern_palette_count;
     Copy3(b.origin, layer.origin);
     Copy3(b.half_ext, layer.half_ext);
     Copy3(b.room_min, layer.room_min);
@@ -71,6 +68,10 @@ static Values::Layer LayerValues(const GpuRoomGridOverlayLayer& layer)
     for(int i = 0; i < b.palette_count; ++i)
     {
         Copy3(b.palette[i], layer.palette[i]);
+    }
+    for(int i = 0; i < b.pat_count; ++i)
+    {
+        Copy3(b.palette[GpuRoomGridOverlayLayer::kMaxPalette + i], layer.pattern_palette[i]);
     }
     return b;
 }
@@ -118,19 +119,6 @@ Values ValuesOf(const GpuRoomGridOverlayLayer& layer)
     v.grid_scale_mm   = layer.grid_scale_mm;
     v.grid_brightness = 1.0f;
     return v;
-}
-
-std::vector<float> PatternTexels(const GpuRoomGridOverlayLayer& layer)
-{
-    /* Row 0 = strip value, row 1 = palette. Floats keep full colour precision while blending. */
-    constexpr std::size_t n = GpuRoomGridOverlayLayer::kPatternWidth;
-    std::vector<float> texels(n * 2u * 4u, 0.0f);
-    for(std::size_t x = 0; x < n; ++x)
-    {
-        texels[x * 4u] = layer.pattern_strip[x];
-        std::copy(layer.pattern_lut[x], layer.pattern_lut[x] + 3, &texels[(n + x) * 4u]);
-    }
-    return texels;
 }
 
 static std::shared_ptr<EffectGpu::Shader> LightsShader(int kind)
@@ -182,6 +170,28 @@ static EffectGpu::InputRef PictureOf(const GpuRoomGridOverlayLayer& layer)
                        layer.atlas_rgba.data(), layer.atlas_rgba.size());
 }
 
+/** What a pattern is at the lights: a list, one texel each. Like all author's shaders, from a moment ago. */
+static EffectGpu::InputRef PatternAtLights(const GpuRoomGridOverlayLayer& layer, const EffectGpu::InputRef& points, int count,
+                                           EffectGpu::Output& output)
+{
+    if(!layer.pattern_first)
+    {
+        return nullptr;
+    }
+    EffectGpu::Job job = *layer.pattern_first;
+    job.inputs[0] = points;
+    job.count     = count;
+    const std::uint64_t key = (std::uint64_t)reinterpret_cast<std::uintptr_t>(job.shader.get()) * 31u + (std::uint64_t)count;
+    QByteArray found = output.Draw(job, key, false);
+    if(found.size() != (qsizetype)count * 4)
+    {
+        return nullptr;
+    }
+    const int rows = (count + EffectGpu::kRow - 1) / EffectGpu::kRow;
+    found.resize((qsizetype)rows * EffectGpu::kRow * 4, '\0');
+    return MakePicture(EffectGpu::kRow, rows, false, found.constData(), (std::size_t)found.size());
+}
+
 const EffectGpu::InputRef& Lights::List::Update(const std::vector<float>& now, int per_entry)
 {
     if(now.empty())
@@ -214,18 +224,17 @@ void Lights::Ask(const GpuRoomGridOverlayLayer& layer, const std::vector<float>&
     {
         return;
     }
-    const Values values = ValuesOf(layer);
     EffectGpu::Job job;
     job.shader = shader;
-    job.values = QByteArray(reinterpret_cast<const char*>(&values), (qsizetype)sizeof(values));
     job.count  = count;
     job.inputs = {points_.Update(points, 3), about_.Update(about, 4), PictureOf(layer), nullptr, layer.lights_list};
+    Values values = ValuesOf(layer);
     if(layer.pattern_on)
     {
-        const std::vector<float> pattern = PatternTexels(layer);
-        job.inputs[3] = MakePicture(GpuRoomGridOverlayLayer::kPatternWidth, 2, true, pattern.data(),
-                                    pattern.size() * sizeof(float));
+        job.inputs[3]       = PatternAtLights(layer, job.inputs[0], count, pattern_);
+        values.layer.pat_on = job.inputs[3] ? 1 : 0;
     }
+    job.values = QByteArray(reinterpret_cast<const char*>(&values), (qsizetype)sizeof(values));
     if(layer.kind != GpuRoomGridOverlayLayer::KindMinecraft)
     {
         job.inputs.pop_back(); /* its shader is the only one with a list */

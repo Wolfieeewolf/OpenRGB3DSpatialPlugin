@@ -2,7 +2,6 @@
 
 #include "FolderVolumeEffect.h"
 #include "EffectListManager3D.h"
-#include "HexColor.h"
 #include "OpenRGB3DSpatialPlugin.h"
 #include "PlayerEngines.h"
 #include "PluginSettingsPaths.h"
@@ -15,13 +14,6 @@
 #include <QString>
 #include <algorithm>
 #include <utility>
-
-static RGBColor ColorFromHex(const QString& text)
-{
-    bool ok = false;
-    const unsigned int rgb = text.toUInt(&ok, 16);
-    return ok ? ColorFromHexValue(rgb) : 0;
-}
 
 /** `@chooser:0,2,5` on a control: it shows only while the chooser is on one of those entries. */
 static void ReadWhen(const QString& word, const QString& control, FolderVolumeSpec& spec)
@@ -139,7 +131,7 @@ static void ReadSlider(const QString& value, FolderVolumeSpec& spec)
     spec.sliders.push_back(std::move(slider));
 }
 
-/** `key start @chooser:entries | Label`. */
+/** `key start @chooser:entries | Label | tip`. */
 static void ReadCombo(const QString& value, FolderVolumeSpec& spec)
 {
     const QStringList words = value.section(QLatin1Char('|'), 0, 0).split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -151,9 +143,10 @@ static void ReadCombo(const QString& value, FolderVolumeSpec& spec)
     {
         ReadWhen(word, words[0], spec);
     }
-    const QString label = value.section(QLatin1Char('|'), 1).trimmed();
+    const QString label = value.section(QLatin1Char('|'), 1, 1).trimmed();
     spec.steps.push_back({2, (int)spec.combos.size()});
-    spec.combos.push_back({words[0].toStdString(), label.isEmpty() ? words[0] : label, words.value(1).toInt(), {}});
+    spec.combos.push_back({words[0].toStdString(), label.isEmpty() ? words[0] : label, value.section(QLatin1Char('|'), 2).trimmed(),
+                           words.value(1).toInt(), {}});
 }
 
 static void AddPattern(const QString& name, const QString& tip, FolderVolumeSpec& spec)
@@ -196,10 +189,7 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         }
         else if(key == QLatin1String("colors"))
         {
-            for(const QString& color : val.split(QLatin1Char(' '), Qt::SkipEmptyParts))
-            {
-                spec.colors.push_back(ColorFromHex(color));
-            }
+            spec.colors = SpatialShaderCatalog::ReadColors(val);
         }
         else if(key == QLatin1String("slider"))
         {

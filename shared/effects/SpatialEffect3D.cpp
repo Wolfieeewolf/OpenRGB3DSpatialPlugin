@@ -6,15 +6,12 @@
 #include "Colors.h"
 #include "EffectStratumBlend.h"
 #include "SpatialKernelColormap.h"
-#include "SpatialPatternKernels/SpatialPatternPalettes.h"
 #include "StripPatternSurface.h"
 #include "gpu/EffectLayer.h"
 #include "Geometry3DUtils.h"
 #include <cstring>
 #include <algorithm>
 #include <cmath>
-
-static_assert(GpuRoomGridOverlayLayer::kPatternWidth <= EffectGpu::kRow, "the strip is one row of points");
 
 SpatialEffect3D::SpatialEffect3D(QWidget* parent) : QWidget(parent)
 {
@@ -27,7 +24,7 @@ void SpatialEffect3D::LoadEffectStripColormapSettings(const nlohmann::json& sett
     effect_strip_cmap_on = false;
     effect_strip_cmap_kernel = 0;
     effect_strip_cmap_rep = 4.0f;
-    effect_strip_cmap_unfold = 0;
+    effect_strip_cmap_unfold = StripPatternSurface::AroundWalls;
     effect_strip_cmap_dir = 0.0f;
     effect_strip_cmap_color_from_ = 0;
 
@@ -62,108 +59,64 @@ void SpatialEffect3D::SaveEffectStratumSettings(nlohmann::json& j) const
     EffectStratumBlend::SaveBandTuningJson(j, effect_stratum_layout_mode, effect_stratum_tuning_);
 }
 
-void SpatialEffect3D::PrepareStripColormapAssist(float time_sec)
+void SpatialEffect3D::PreparePattern(float time_sec, const GridContext3D& grid)
 {
     if(!UseEffectStripColormap())
     {
         return;
     }
-
-    if(strip_cmap_field_.PictureSize().height() != 1) /* first time */
+    const int kernel = SpatialPatternKernelClamp(GetEffectStripColormapKernel());
+    if(pattern_field_kernel_ != kernel)
     {
-        strip_cmap_field_.SetBody(SpatialPatternKernelShader(), QStringLiteral("strip patterns"));
-        strip_cmap_field_.SetSize(QSize(GpuRoomGridOverlayLayer::kPatternWidth, 1));
+        pattern_field_kernel_ = kernel;
+        pattern_field_.SetEdge(48);
+        pattern_field_.SetBody(SpatialPatternKernelShader(kernel)
+                                   + QString::fromUtf8(EffectGpu::ShaderFile("pattern_color.glsl")),
+                               QString::fromLatin1(SpatialPatternKernelId(kernel)));
     }
+    DescribeRoom(pattern_field_, grid);
 
-    const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
+    const int layout = GetEffectStripColormapUnfold();
     const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);
-    float phase_eff = 0.0f;
-    float time_eff = 0.0f;
-    float kernel_rep_eff = 1.0f;
-    const float phase01_frame = std::fmod(time_sec * (0.12f + 0.18f * freq_norm) + 1000.0f, 1.0f);
-    StripColormapClockScale(freq_norm, detail_norm, GetEffectStripColormapRepeats(),
-                            phase01_frame, time_sec, phase_eff, time_eff, kernel_rep_eff);
+    const float repeats = GetEffectStripColormapRepeats() * (0.65f + 0.70f * detail_norm) / std::max(0.35f, GetNormalizedSize());
+    const float params[3] = {(float)layout, GetEffectStripColormapDirectionDeg(), std::max(1.0f, repeats)};
+    const bool still = layout == StripPatternSurface::StaticRoomPlane;
+    const float rate = 1.3f + 1.3f * std::clamp(GetNormalizedFrequency(), 0.0f, 1.0f);
+    pattern_field_.Prepare(still ? 0.0f : GetMotionSeconds(time_sec) * rate, params, 3);
+}
 
-    if(GetEffectStripColormapUnfold() == (int)StripPatternSurface::UnfoldMode::StaticRoomPlane)
-    {
-        phase_eff = 0.0f;
-        time_eff = 0.0f;
-    }
-
-    const float vp[4] = {
-        (float)SpatialPatternKernelClamp(GetEffectStripColormapKernel()),
-        phase_eff,
-        kernel_rep_eff,
-        time_eff
-    };
-    /* While the pattern moves, last frame's strip is close enough. Once it stands still, after a pause
-       or a jump, and for a still preview, it has to be this very one; then it is kept. */
-    const bool still = std::equal(vp, vp + 4, strip_cmap_params_);
-    const float passed = time_sec - strip_cmap_time_;
-    strip_cmap_time_ = time_sec;
-    if(still && strip_cmap_exact_)
+void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out) const
+{
+    out.pattern_on = UseEffectStripColormap() && pattern_field_.IsReady();
+    if(!out.pattern_on)
     {
         return;
     }
-    std::copy(vp, vp + 4, strip_cmap_params_);
-    strip_cmap_exact_ = still || passed <= 0.0f || passed > 0.25f;
-    if(!strip_cmap_field_.Prepare(time_sec, vp, 4) || !strip_cmap_field_.Values(&strip_cmap_values_, strip_cmap_exact_))
+    out.pattern_color_from = GetEffectStripColormapColorFrom();
+    out.pattern_material_rich = GetMaterialRich();
+    out.pattern_palette_count = 0;
+    for(const RGBColor color : SpatialPatternKernelColors(GetEffectStripColormapKernel()))
     {
-        strip_cmap_values_.clear();
-        strip_cmap_exact_ = false;
+        if(out.pattern_palette_count < GpuRoomGridOverlayLayer::kMaxPalette)
+        {
+            float* const to = out.pattern_palette[out.pattern_palette_count++];
+            to[0] = (float)RGBGetRValue(color) / 255.0f;
+            to[1] = (float)RGBGetGValue(color) / 255.0f;
+            to[2] = (float)RGBGetBValue(color) / 255.0f;
+        }
     }
 }
 
-void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float time) const
+void SpatialEffect3D::AddPatternPicture(GpuRoomGridOverlayLayer& layer, bool exact)
 {
-    out.pattern_on = false;
-    if(!UseEffectStripColormap())
+    if(!layer.pattern_on)
     {
         return;
     }
-    constexpr int n = GpuRoomGridOverlayLayer::kPatternWidth;
-    if(strip_cmap_values_.size() != (std::size_t)n)
-    {
-        return;
-    }
-    std::copy(strip_cmap_values_.begin(), strip_cmap_values_.end(), out.pattern_strip);
-    const int kernel = GetEffectStripColormapKernel();
-    const float cycle_sec = GetColorCycleSeconds(time);
-    out.pattern_color_from = GetEffectStripColormapColorFrom();
-    out.pattern_material_rich = GetMaterialRich();
-    for(int i = 0; i < n; ++i)
-    {
-        const float t = (float)i / (float)n;
-        RGBColor c;
-        if(UseEffectStripColormapEffectColors())
-        {
-            c = GetRainbowMode() ? GetRainbowColor(t * 360.0f) : GetColorAtPosition(t);
-            c = PreviewColorWithHueSat(c, GetColorHueShiftDeg(), GetColorSatMul());
-        }
-        else
-        {
-            /* Entry i = palette position i/n (the palette wraps, so never sample 1.0). */
-            c = SampleKernelPatternPalette(kernel, t, cycle_sec);
-        }
-        out.pattern_lut[i][0] = (float)RGBGetRValue(c) / 255.0f;
-        out.pattern_lut[i][1] = (float)RGBGetGValue(c) / 255.0f;
-        out.pattern_lut[i][2] = (float)RGBGetBValue(c) / 255.0f;
-    }
-    out.pattern_unfold = GetEffectStripColormapUnfold();
-    out.pattern_dir_deg = GetEffectStripColormapDirectionDeg();
-    out.pattern_feature = std::max(0.05f, GetNormalizedSize());
-
-    /* EffectPhaseOnly uses one strip position for the whole room. The kernels follow Speed, like every engine. */
-    const float freq_norm = std::clamp(0.35f + GetNormalizedFrequency() * 1.2f, 0.25f, 2.5f);
-    const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);
-    float phase_eff = 0.0f;
-    float time_eff = 0.0f;
-    float rep_eff = 1.0f;
-    StripColormapClockScale(freq_norm, detail_norm, GetEffectStripColormapRepeats(), 0.0f,
-                            GetMotionSeconds(time), phase_eff, time_eff, rep_eff);
-    const float phase = phase_eff + time_eff * 0.12f;
-    out.pattern_phase_s01 = phase - std::floor(phase);
-    out.pattern_on = true;
+    const QByteArray picture = pattern_field_.Picture(exact);
+    layer.pattern_on = !picture.isEmpty();
+    layer.pattern_rgba.assign(picture.cbegin(), picture.cend());
+    layer.pattern_n = pattern_field_.PictureSize().width();
 }
 
 void SpatialEffect3D::FillOverlayBands(GpuRoomGridOverlayLayer& out, float time) const
@@ -243,6 +196,10 @@ void SpatialEffect3D::AskLights(const LightSet& set, float time, const GridConte
     if(FillLightsLayer(layer, grid, time))
     {
         layer.brightness = 1.0f; /* PostProcessColorGrid sees to it */
+        if(layer.pattern_on)
+        {
+            layer.pattern_first = pattern_field_.AtPoints(VolumePlace(grid));
+        }
         const std::vector<float> about = DescribeLights(set, grid, time);
         if(!UseLightsGrid() || !about.empty())
         {
