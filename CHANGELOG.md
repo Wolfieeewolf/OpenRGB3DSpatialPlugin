@@ -46,7 +46,7 @@
   looked white on LEDs. 0% gives the game's exact colours.
 - **Minecraft Room Ambilight** puts the game in your room at its real size, 1 block = 1 metre: walls, ground and
   torches light up where they are, air stays dark, and the sky and far view show at the ceiling instead of in
-  front of your face. **Real distance** sets how much; 0% is the old way. Needs Minecraft mod 0.13.0.
+  front of your face. **Real distance** sets how much; 0% is the old way. Needs the new Minecraft mod.
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
   room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.
@@ -68,7 +68,8 @@
 - **Fit layout** in the custom layout editor works on all layers together.
 - Effect files described by JSON in the Action Editor toolbox and action packs older than version 5 are no longer read.
 - Spelling: "Colour" everywhere.
-- Browser extension 0.4.2 knows HBO Max. Minecraft mod 0.12.2: **Cancel** in its settings really cancels, joining a
+- Minecraft mod 0.14.0 is for Minecraft 26.4.1 and works with its new Vulkan graphics as well as OpenGL.
+- Browser extension 0.4.2 knows HBO Max. Minecraft mod: **Cancel** in its settings really cancels, joining a
   world no longer flashes as if you were hurt, and saving settings doesn't reconnect. Install both with this version.
 
 ### Fixed

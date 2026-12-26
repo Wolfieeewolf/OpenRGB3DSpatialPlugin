@@ -2,6 +2,7 @@
 
 package me.wolfi.openrgb;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -14,7 +15,6 @@ import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
@@ -23,12 +23,13 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
@@ -50,7 +51,7 @@ final class SixViewCapture
     /** The last shrink: colour, with the distance in alpha (colour_and_distance.fsh). */
     private static final RenderPipeline COLOUR_AND_DISTANCE = RenderPipeline.builder()
             .withLocation(Identifier.fromNamespaceAndPath("openrgb-minecraft-sender", "pipeline/colour_and_distance"))
-            .withVertexShader("core/screenquad")
+            .withVertexShader("core/screentriangle")
             .withFragmentShader(Identifier.fromNamespaceAndPath("openrgb-minecraft-sender", "core/colour_and_distance"))
             .withBindGroupLayout(BindGroupLayout.builder()
                     .withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -287,10 +288,12 @@ final class SixViewCapture
             {
                 final GpuTextureView dst = chainViews.get(i);
                 final boolean last = i == chainViews.size() - 1;
-                try(RenderPass pass = encoder.createRenderPass(() -> "OpenRGB six-view shrink", dst, Optional.empty()))
+                try(RenderPass pass = encoder.createRenderPass(() -> "OpenRGB six-view shrink",
+                        RenderPassLayouts.COLOR_ONLY, dst, Optional.empty()))
                 {
                     RenderSystem.bindDefaultUniforms(pass);
-                    pass.setPipeline(RenderSystem.getCompiledPipeline(last ? COLOUR_AND_DISTANCE : RenderPipelines.TRACY_BLIT));
+                    pass.setPipeline(RenderSystem.getCompiledPipeline(last ? COLOUR_AND_DISTANCE : RenderPipelines.TRACY_BLIT,
+                            pass.activeSubpass()));
                     pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                     if(last)
                     {
@@ -305,13 +308,14 @@ final class SixViewCapture
             slotDone[face] = false;
             slotPending[face] = true;
             final int copyGeneration = generation;
-            encoder.copyTextureToBuffer(readFrom, readBuffers[face], 0L, () ->
+            encoder.copyTextureToBuffer(readFrom, readBuffers[face], 0L, 0);
+            RenderSystem.queueFencedTask(() ->
             {
                 if(copyGeneration == generation)
                 {
                     slotDone[face] = true;
                 }
-            }, 0);
+            });
         }
         finally
         {

@@ -107,7 +107,7 @@ public class OpenRGBConfigScreen extends Screen
         statusTab = status;
         for(AbstractWidget wdg : settingsWidgets)
         {
-            wdg.visible = !status;
+            wdg.setVisible(!status);
             wdg.active = !status;
         }
         statusButton.active = !status;
@@ -115,9 +115,9 @@ public class OpenRGBConfigScreen extends Screen
     }
 
     @Override
-    public void extractRenderState(final GuiGraphicsExtractor g, final int mouseX, final int mouseY, final float a)
+    public void extractRenderState(final GuiGraphicsExtractor g)
     {
-        super.extractRenderState(g, mouseX, mouseY, a);
+        super.extractRenderState(g);
         g.centeredText(font, title, width / 2, 8, TEXT);
         if(statusTab)
         {
