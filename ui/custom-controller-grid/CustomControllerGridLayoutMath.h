@@ -4,7 +4,6 @@
 #define CUSTOMCONTROLLERGRIDLAYOUTMATH_H
 
 #include <QVector>
-#include <QtGlobal>
 #include <algorithm>
 #include <cmath>
 
@@ -261,28 +260,6 @@ inline int RowResizeIndexAtScenePos(const QVector<float>& row_heights_mm,
     }
 
     return best_row;
-}
-
-inline int ColumnBorderIndexAtScenePos(const QVector<float>& column_widths_mm,
-                                       const QVector<float>& row_heights_mm,
-                                       int grid_width,
-                                       const QPointF& scene_pos,
-                                       qreal hit_slop_scene,
-                                       float mm_per_unit)
-{
-    return ColumnResizeIndexAtScenePos(
-        column_widths_mm, row_heights_mm, grid_width, scene_pos, hit_slop_scene, mm_per_unit);
-}
-
-inline int RowBorderIndexAtScenePos(const QVector<float>& row_heights_mm,
-                                    const QVector<float>& column_widths_mm,
-                                    int grid_height,
-                                    const QPointF& scene_pos,
-                                    qreal hit_slop_scene,
-                                    float mm_per_unit)
-{
-    return RowResizeIndexAtScenePos(
-        row_heights_mm, column_widths_mm, grid_height, scene_pos, hit_slop_scene, mm_per_unit);
 }
 
 inline int ColumnHeaderIndexAtScenePos(const QVector<float>& column_widths_mm,

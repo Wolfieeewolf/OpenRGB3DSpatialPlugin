@@ -84,7 +84,6 @@ function Find-Cmake {
     $neededGen = switch ($productLine) {
         "18" { "Visual Studio 18 2026" }
         "17" { "Visual Studio 17 2022" }
-        "16" { "Visual Studio 16 2019" }
         default { $null }
     }
 
@@ -143,8 +142,6 @@ if ($hasNinja -and $hasCl) {
     $vsGenerator = switch ("$productLine") {
         "18" { "Visual Studio 18 2026" }
         "17" { "Visual Studio 17 2022" }
-        "16" { "Visual Studio 16 2019" }
-        "15" { "Visual Studio 15 2017" }
         default { "Visual Studio 17 2022" }
     }
     $generatorArgs = @("-G", $vsGenerator, "-A", "x64")

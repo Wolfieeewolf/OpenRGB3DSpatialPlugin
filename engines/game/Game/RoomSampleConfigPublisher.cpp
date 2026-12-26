@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#endif
-
 #include "RoomSampleConfigPublisher.h"
 #include "RoomSampleFrameProtocol.h"
 #include "Minecraft/MinecraftGameSettings.h"
@@ -338,23 +332,21 @@ void PublishIfNeeded(const GridContext3D& grid,
         g_config_bytes.swap(bytes);
     }
 
+    LOG_INFO("[3DSpatial] room config published (pictures %u px, config id %u, scale %.4f, "
+             "room spans %.1f/%.1f/%.1f, layout LEDs %zu, mapped LED texels %zu)",
+             six_size,
+             hdr.config_id,
+             hdr.room_to_world_scale,
+             span_x,
+             span_y,
+             span_z,
+             led_xyz.size() / 3u,
+             mapped_texels);
+    if(led_xyz.size() / 3u > mapped_texels)
     {
-        LOG_INFO("[3DSpatial] room config published (pictures %u px, config id %u, scale %.4f, "
-                 "room spans %.1f/%.1f/%.1f, layout LEDs %zu, mapped LED texels %zu)",
-                 six_size,
-                 hdr.config_id,
-                 hdr.room_to_world_scale,
-                 span_x,
-                 span_y,
-                 span_z,
-                 led_xyz.size() / 3u,
-                 mapped_texels);
-        if(led_xyz.size() / 3u > mapped_texels)
-        {
-            LOG_INFO("[3DSpatial] room config: layout LEDs exceed unique mapped texels — "
-                     "dense wallpaper rows share neighbours (cap %u)",
-                     RoomSampleFrameProtocol::kMaxImportantCells);
-        }
+        LOG_INFO("[3DSpatial] room config: layout LEDs exceed unique mapped texels — "
+                 "dense wallpaper rows share neighbours (cap %u)",
+                 RoomSampleFrameProtocol::kMaxImportantCells);
     }
 
     last_hash = hash;
@@ -391,6 +383,5 @@ bool GetLastPublishedConfig(RoomSampleFrameProtocol::ConfigHeader& out)
     out = g_last_config;
     return (out.flags & RoomSampleFrameProtocol::kFlagEnabled) != 0;
 }
-
 
 }

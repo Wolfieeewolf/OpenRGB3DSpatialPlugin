@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <vector>
 
 namespace GameLightingFormat
 {
@@ -119,6 +118,61 @@ inline bool IsMagic(const char* data, std::size_t size)
 {
     return size >= 4 && data[0] == kMagic[0] && data[1] == kMagic[1] && data[2] == kMagic[2] &&
            data[3] == kMagic[3];
+}
+
+/** amBX payload: fan, rumble and speed for 9 cells, then (when the game names them) 9 waveform ids. */
+inline constexpr std::size_t kAmbxAuxLevels = 27;
+inline constexpr std::size_t kAmbxAuxWaves = 9;
+
+/** Length of the frame at the start of `data`, or 0 when there is no whole, valid one. Frames follow
+ *  each other in one packet, so more may come after it. */
+inline std::size_t FrameSize(const char* data, std::size_t size)
+{
+    if(!data || size < kDeviceGridHeaderSize || !IsMagic(data, size))
+    {
+        return 0;
+    }
+    DeviceGridHeader hdr{};
+    std::memcpy(&hdr, data, sizeof(hdr));
+    std::size_t need = 0;
+    switch((FrameType)hdr.frame_type)
+    {
+        case FrameType::DeviceGrid:
+            if(hdr.device_id >= kDeviceCount || hdr.rows == 0 || hdr.cols == 0 || hdr.rows > kMaxGridRows ||
+               hdr.cols > kMaxGridCols)
+            {
+                return 0;
+            }
+            need = kDeviceGridHeaderSize + (std::size_t)hdr.rows * hdr.cols * 3u;
+            break;
+        case FrameType::AmbxAux:
+        {
+            if(hdr.rows != 1 || hdr.cols != 9)
+            {
+                return 0;
+            }
+            need = kDeviceGridHeaderSize + kAmbxAuxLevels;
+            const bool more = size > need && !IsMagic(data + need, size - need);
+            need += more ? kAmbxAuxWaves : 0u;
+            break;
+        }
+        case FrameType::SemanticCue:
+        {
+            if(size < kSemanticCueHeaderSize)
+            {
+                return 0;
+            }
+            SemanticCueHeader cue{};
+            std::memcpy(&cue, data, sizeof(cue));
+            if(cue.active_count > kMaxSemanticCueActives)
+            {
+                return 0;
+            }
+            need = kSemanticCueHeaderSize + (std::size_t)cue.active_count * kSemanticCueActiveEntrySize;
+            break;
+        }
+    }
+    return size >= need ? need : 0;
 }
 
 inline const char* DeviceName(DeviceId id)

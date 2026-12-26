@@ -36,8 +36,6 @@ public:
     QDoubleSpinBox* roomWidthSpin() const;
     QDoubleSpinBox* roomHeightSpin() const;
     QDoubleSpinBox* roomDepthSpin() const;
-    QCheckBox*      roomGridOverlayCheckbox() const;
-    QCheckBox*      roomGuideLabelsCheckbox() const;
 
 private slots:
     void onGridScaleChanged(double value);
@@ -48,9 +46,7 @@ private slots:
     void onOverlayModeChanged(int index);
     void onRealLightReachChanged(int mm);
     void onRoomExposureChanged(int pct);
-    void onRoomWidthChanged(double value);
-    void onRoomHeightChanged(double value);
-    void onRoomDepthChanged(double value);
+    void onRoomSizeChanged();
 
 private:
     Ui::GridSettingsPanel* ui;

@@ -90,7 +90,7 @@ public:
 
     std::vector<LEDPosition3D> GenerateLEDPositions(float grid_scale_mm = 10.0f);
 
-    bool RebindControllerPointers(std::vector<RGBControllerInterface*>& controllers);
+    bool RebindControllerPointers(const std::vector<RGBControllerInterface*>& controllers);
 
     json ToJson() const;
     json ToPortablePresetJson() const;
@@ -104,7 +104,7 @@ public:
     static std::string InferCategoryFromDevice(RGBControllerInterface* controller);
     static std::string InferBrandFromDevice(RGBControllerInterface* controller);
     static std::string InferModelFromDevice(RGBControllerInterface* controller);
-    static std::unique_ptr<VirtualController3D> FromJson(const json& j, std::vector<RGBControllerInterface*>& controllers);
+    static std::unique_ptr<VirtualController3D> FromJson(const json& j, const std::vector<RGBControllerInterface*>& controllers);
 
 private:
     void EnsureGridSizeArrays();

@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "TriggerBinding.h"
+#include "JsonFile.h"
 #include "Action.h"
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 #include <random>
 #include <system_error>
 
 namespace Trigger
 {
-
 
 static std::string RandomHex(size_t bytes)
 {
@@ -28,7 +27,6 @@ static std::string RandomHex(size_t bytes)
     }
     return out;
 }
-
 
 std::string MakeBindingId()
 {
@@ -61,10 +59,6 @@ nlohmann::json ToJson(const Document& doc)
 
 bool FromJson(const nlohmann::json& j, Document* out, std::string* error)
 {
-    if(!out)
-    {
-        return false;
-    }
     if(!j.is_object())
     {
         if(error) { *error = "bindings root must be an object"; }
@@ -120,67 +114,32 @@ bool FromJson(const nlohmann::json& j, Document* out, std::string* error)
 
 bool LoadFromFile(const filesystem::path& path, Document* out, std::string* error)
 {
-    std::ifstream in(path, std::ios::binary);
-    if(!in)
-    {
-        if(error) { *error = "failed to open bindings file"; }
-        return false;
-    }
-    in.seekg(0, std::ios::end);
-    const std::streamoff len = in.tellg();
-    if(len < 0 || (std::size_t)len > Action::kMaxPackJsonBytes)
-    {
-        if(error) { *error = "bindings file too large or unreadable"; }
-        return false;
-    }
-    in.seekg(0, std::ios::beg);
-    std::string text((std::size_t)len, '\0');
-    if(len > 0 && !in.read(&text[0], len))
-    {
-        if(error) { *error = "failed to read bindings file"; }
-        return false;
-    }
     nlohmann::json j;
+    if(!JsonFile::Read(path, &j, error))
+    {
+        return false;
+    }
     try
     {
-        j = nlohmann::json::parse(text);
+        return FromJson(j, out, error);
     }
-    catch(const std::exception& ex)
+    catch(const nlohmann::json::exception& ex)
     {
-        if(error) { *error = std::string("json parse failed: ") + ex.what(); }
+        if(error)
+        {
+            *error = ex.what();
+        }
         return false;
     }
-    return FromJson(j, out, error);
 }
 
 bool SaveToFile(const filesystem::path& path, const Document& doc, std::string* error)
 {
-    std::error_code ec;
-    filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if(!out)
-    {
-        if(error) { *error = "failed to write bindings file"; }
-        return false;
-    }
-    try
-    {
-        out << ToJson(doc).dump(2);
-    }
-    catch(const std::exception& ex)
-    {
-        if(error) { *error = std::string("json write failed: ") + ex.what(); }
-        return false;
-    }
-    return static_cast<bool>(out);
+    return JsonFile::Write(path, ToJson(doc), error);
 }
 
 bool LoadOrEmpty(const filesystem::path& path, Document* out, std::string* error)
 {
-    if(!out)
-    {
-        return false;
-    }
     std::error_code ec;
     if(!filesystem::exists(path, ec) || !filesystem::is_regular_file(path, ec))
     {
@@ -192,10 +151,6 @@ bool LoadOrEmpty(const filesystem::path& path, Document* out, std::string* error
 
 void LoadCatalog(const filesystem::path& dir, std::vector<Binding>* out, std::vector<std::string>* warnings)
 {
-    if(!out)
-    {
-        return;
-    }
     out->clear();
     std::error_code ec;
     if(!filesystem::exists(dir, ec) || !filesystem::is_directory(dir, ec))
@@ -210,7 +165,7 @@ void LoadCatalog(const filesystem::path& dir, std::vector<Binding>* out, std::ve
         {
             break;
         }
-        if(ent.is_regular_file())
+        if(ent.is_regular_file(ec))
         {
             files.push_back(ent.path());
         }
@@ -218,18 +173,14 @@ void LoadCatalog(const filesystem::path& dir, std::vector<Binding>* out, std::ve
     std::sort(files.begin(), files.end());
     for(const filesystem::path& path : files)
     {
-        if(path.extension() != ".json")
-        {
-            continue;
-        }
-        /* User bindings file lives beside optional catalog drops — never treat it as catalog. */
-        if(path.filename() == "triggers.json")
+        /* The user's own bindings live beside optional catalog files. */
+        if(path.extension() != ".json" || path.filename() == "triggers.json")
         {
             continue;
         }
         Document doc;
         std::string err;
-        const std::string name = path.filename().string();
+        const std::string name = path.filename().u8string();
         if(!LoadFromFile(path, &doc, &err))
         {
             if(warnings)
@@ -240,16 +191,7 @@ void LoadCatalog(const filesystem::path& dir, std::vector<Binding>* out, std::ve
         }
         for(Binding b : doc.bindings)
         {
-            bool duplicate = false;
-            for(const Binding& have : *out)
-            {
-                if(have.id == b.id)
-                {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if(duplicate)
+            if(std::any_of(out->begin(), out->end(), [&b](const Binding& have) { return have.id == b.id; }))
             {
                 if(warnings)
                 {

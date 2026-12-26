@@ -5,13 +5,13 @@
    {"name": "...", "layout": {...}}, where layout is BuildLayoutJson(). */
 
 #include "OpenRGB3DSpatialTab.h"
+#include "JsonFile.h"
 #include "PluginLog.h"
 #include "PluginSettingsPaths.h"
 #include "SetupWizardDialog.h"
 
 #include <algorithm>
 #include <cctype>
-#include <fstream>
 
 /* File name for a room: letters, digits, space, '-', '_' kept; anything else becomes '_'. */
 static std::string RoomFileStem(const std::string& name)
@@ -37,35 +37,28 @@ static std::string RoomFileStem(const std::string& name)
 static filesystem::path RoomFile(OpenRGBPluginAPIInterface* rm, const std::string& name)
 {
     const std::string leaf = RoomFileStem(name) + ".json";
-    if(!rm || name.empty() || !PluginSettingsPaths::IsSafePathLeaf(leaf))
+    if(!rm || name.empty() || !FilePaths::IsLeaf(leaf))
     {
         return filesystem::path();
     }
     return PluginSettingsPaths::RoomsDir(rm) / leaf;
 }
 
-static bool ReadJsonFile(const filesystem::path& path, nlohmann::json& out)
+static bool ReadRoomFile(const filesystem::path& path, nlohmann::json* out)
 {
-    try
+    std::string error;
+    if(!JsonFile::Read(path, out, &error))
     {
-        std::ifstream file(path.string());
-        if(!file.is_open())
-        {
-            return false;
-        }
-        out = nlohmann::json::parse(file);
-        return out.is_object();
-    }
-    catch(const std::exception& e)
-    {
-        LOG_WARNING("[OpenRGB3DSpatialPlugin] Could not read room file %s: %s", path.string().c_str(), e.what());
+        LOG_WARNING("[OpenRGB3DSpatialPlugin] Could not read room file %s: %s", FilePaths::ToUtf8(path).c_str(),
+                    error.c_str());
         return false;
     }
+    return out->is_object();
 }
 
 std::vector<std::string> OpenRGB3DSpatialTab::ListRooms() const
 {
-    if(room_names_valid_ || !resource_manager)
+    if(room_names_valid_)
     {
         return room_names_;
     }
@@ -80,7 +73,7 @@ std::vector<std::string> OpenRGB3DSpatialTab::ListRooms() const
     for(const filesystem::directory_entry& entry : filesystem::directory_iterator(dir, ec))
     {
         nlohmann::json room;
-        if(entry.is_regular_file() && entry.path().extension() == ".json" && ReadJsonFile(entry.path(), room)
+        if(entry.is_regular_file() && entry.path().extension() == ".json" && ReadRoomFile(entry.path(), &room)
            && room.contains("name") && room["name"].is_string() && room.contains("layout") && room["layout"].is_object())
         {
             room_names_.push_back(room["name"].get<std::string>());
@@ -108,7 +101,7 @@ bool OpenRGB3DSpatialTab::ReadRoom(const std::string& name, nlohmann::json& layo
 {
     const filesystem::path path = RoomFile(resource_manager, name);
     nlohmann::json room;
-    if(path.empty() || !ReadJsonFile(path, room) || !room.contains("layout") || !room["layout"].is_object())
+    if(path.empty() || !ReadRoomFile(path, &room) || !room.contains("layout") || !room["layout"].is_object())
     {
         return false;
     }
@@ -129,43 +122,14 @@ bool OpenRGB3DSpatialTab::WriteRoom(const std::string& name, const nlohmann::jso
     {
         return false;
     }
-    std::error_code ec;
-    filesystem::create_directories(path.parent_path(), ec);
-    filesystem::path temp = path;
-    temp += ".tmp";
     room_names_valid_ = false;
-    try
+    std::string error;
+    if(!JsonFile::Write(path, {{"name", name}, {"layout", layout}}, &error))
     {
-        nlohmann::json room;
-        room["name"] = name;
-        room["layout"] = layout;
-        {
-            std::ofstream file(temp.string(), std::ios::trunc);
-            if(!file.is_open())
-            {
-                return false;
-            }
-            file << room.dump(2);
-            if(!file.good())
-            {
-                return false;
-            }
-        }
-        /* Write then rename, so a crash never leaves half a room file. */
-        filesystem::rename(temp, path, ec);
-        if(ec)
-        {
-            filesystem::remove(path, ec);
-            ec.clear();
-            filesystem::rename(temp, path, ec);
-        }
-        return !ec;
-    }
-    catch(const std::exception& e)
-    {
-        LOG_ERROR("[OpenRGB3DSpatialPlugin] Could not save room %s: %s", name.c_str(), e.what());
+        LOG_ERROR("[OpenRGB3DSpatialPlugin] Could not save room %s: %s", name.c_str(), error.c_str());
         return false;
     }
+    return true;
 }
 
 bool OpenRGB3DSpatialTab::DeleteRoom(const std::string& name) const
@@ -204,7 +168,6 @@ bool OpenRGB3DSpatialTab::SwitchToRoom(const std::string& name)
         stopEffectClicked();
     }
     LoadCustomControllers();
-    cached_profile_layout_ = layout;
     current_room_.clear(); /* a layout that fails to load must never be saved over a room */
     try
     {

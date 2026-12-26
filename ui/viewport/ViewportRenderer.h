@@ -22,7 +22,7 @@ class QRhiResource;
 class QRhiTexture;
 
 /** The only place in the 3D view that talks to the graphics API, through QRhi (Direct3D, Metal or
- *  OpenGL).
+ *  Vulkan).
  *
  *  Scene code says what to draw between BeginFrame and EndFrame; EndFrame sends it all to the
  *  GPU in that order. Meshes and textures know the graphics device they were made on: when Qt
@@ -95,24 +95,17 @@ public:
         int count_ = 0;
     };
 
-    /** A picture. On OpenGL each upload goes into the next of three GPU textures: refilling the one
-     *  the GPU may still be reading made the driver wait (tens of ms while a game keeps the GPU
-     *  busy). Other APIs sort that out themselves and use one. */
+    /** A picture. */
     class Texture
     {
     public:
-        bool IsValid() const { return slots_[current_].object.Get() != nullptr; }
+        bool IsValid() const { return object_.Get() != nullptr; }
 
     private:
         friend class ViewportRenderer;
-        struct Slot
-        {
-            GpuObject object;
-            QSize size;
-            PixelFormat format = PixelFormat::Rgba8;
-        };
-        Slot slots_[3];
-        int current_ = 0;
+        GpuObject object_;
+        QSize size_;
+        PixelFormat format_ = PixelFormat::Rgba8;
     };
 
     ViewportRenderer();
@@ -168,9 +161,9 @@ private:
     std::size_t AddFrameVertices(const std::vector<float>& vertices);
     void Run(QRhiCommandBuffer* commands, const Call& call, QSize target_size);
     void Keep(GpuObject& object, QRhiResource* resource);
-    /** The next slot of `texture`, ready to be filled; nullptr when the driver refuses. */
-    QRhiTexture* NextSlot(Texture& texture, PixelFormat format, QSize size, bool is_target);
-    static QRhiTexture* CurrentTexture(const Texture& texture);
+    /** `texture`, ready to be filled; nullptr when the driver refuses. */
+    QRhiTexture* Prepare(Texture& texture, PixelFormat format, QSize size, bool is_target);
+    static QRhiTexture* TextureOf(const Texture& texture);
 
     std::shared_ptr<Gpu>       gpu_;
     std::vector<Call>          fills_;

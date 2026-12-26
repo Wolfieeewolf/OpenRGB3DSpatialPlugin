@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ViewportMath.h"
-#include "LEDPosition3D.h"
+#include "viewport/ViewportRay.h"
 
 #include <QMatrix4x4>
 #include <QVector4D>
@@ -13,7 +13,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-static ViewportVec3 Normalize(const ViewportVec3& v)
+static Vector3D Normalize(const Vector3D& v)
 {
     const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     if(len < 1e-8f)
@@ -21,20 +21,6 @@ static ViewportVec3 Normalize(const ViewportVec3& v)
         return {0.0f, 0.0f, 0.0f};
     }
     return {v.x / len, v.y / len, v.z / len};
-}
-
-static ViewportVec3 Cross(const ViewportVec3& a, const ViewportVec3& b)
-{
-    return {
-        a.y * b.z - a.z * b.y,
-        a.z * b.x - a.x * b.z,
-        a.x * b.y - a.y * b.x,
-    };
-}
-
-static float Dot(const ViewportVec3& a, const ViewportVec3& b)
-{
-    return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 namespace ViewportMath
@@ -80,11 +66,11 @@ ViewportMat4 Perspective(float fovy_degrees, float aspect, float near_plane, flo
     return out;
 }
 
-ViewportMat4 LookAt(const ViewportVec3& eye, const ViewportVec3& center, const ViewportVec3& up)
+ViewportMat4 LookAt(const Vector3D& eye, const Vector3D& center, const Vector3D& up)
 {
-    const ViewportVec3 f = Normalize({center.x - eye.x, center.y - eye.y, center.z - eye.z});
-    ViewportVec3 s = Normalize(Cross(f, up));
-    ViewportVec3 u = Cross(s, f);
+    const Vector3D f = Normalize({center.x - eye.x, center.y - eye.y, center.z - eye.z});
+    Vector3D s = Normalize(ViewportRay::Cross(f, up));
+    Vector3D u = ViewportRay::Cross(s, f);
 
     ViewportMat4 out = Identity();
     out.m[0] = s.x;
@@ -96,9 +82,9 @@ ViewportMat4 LookAt(const ViewportVec3& eye, const ViewportVec3& center, const V
     out.m[2] = -f.x;
     out.m[6] = -f.y;
     out.m[10] = -f.z;
-    out.m[12] = -Dot(s, eye);
-    out.m[13] = -Dot(u, eye);
-    out.m[14] = Dot(f, eye);
+    out.m[12] = -ViewportRay::Dot(s, eye);
+    out.m[13] = -ViewportRay::Dot(u, eye);
+    out.m[14] = ViewportRay::Dot(f, eye);
     return out;
 }
 
@@ -122,9 +108,8 @@ ViewportMat4 Scale(float x, float y, float z)
 
 static ViewportMat4 RotationAxis(float degrees, float ax, float ay, float az)
 {
-    /* Column-major Rodrigues — same sense as glRotatef / Geometry3D::ComputeRotationMatrix.
-     * (Earlier sin cross-terms were transposed, so RotationX(+θ) drew as Rx(−θ) while
-     * effects still sampled Rx(+θ) — controllers looked depth-flipped vs the room wipe.) */
+    /* Column-major Rodrigues. It has to turn the same way as Geometry3D::ComputeRotationMatrix, or
+       the view shows a device turned the other way than the effects sample it. */
     const float rad = degrees * (float)M_PI / 180.0f;
     const float c = std::cos(rad);
     const float s = std::sin(rad);
@@ -167,7 +152,6 @@ ViewportMat4 FromTransform3D(const Transform3D& transform)
     const ViewportMat4 s = Scale(transform.scale.x, transform.scale.y, transform.scale.z);
     return Multiply(t, Multiply(rx, Multiply(ry, Multiply(rz, s))));
 }
-
 
 bool ProjectWorldToWindow(const ViewportMat4& modelview,
                           const ViewportMat4& projection,

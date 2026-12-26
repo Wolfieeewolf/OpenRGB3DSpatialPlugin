@@ -2,8 +2,6 @@
 #include "CustomControllerLayoutGrid.h"
 #include "CustomControllerGridItem.h"
 #include "CustomControllerGridLayoutMath.h"
-#include "CustomControllerGridScene.h"
-#include "GridSpaceUtils.h"
 #include <QHelpEvent>
 #include <QContextMenuEvent>
 #include <QFocusEvent>
@@ -44,20 +42,15 @@ CustomControllerLayoutGrid::CustomControllerLayoutGrid(QWidget* parent)
     setBackgroundBrush(palette().window());
     setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
     setOptimizationFlags(QGraphicsView::DontSavePainterState | QGraphicsView::DontAdjustForAntialiasing);
-    scene_ = new CustomControllerGridScene(this);
-    setScene(scene_);
+    setScene(new QGraphicsScene(this));
     grid_item_ = new CustomControllerGridItem();
-    scene_->addItem(grid_item_);
+    scene()->addItem(grid_item_);
     rubber_band_overlay_ = new QRubberBand(QRubberBand::Rectangle, viewport());
     rubber_band_overlay_->hide();
 }
 void CustomControllerLayoutGrid::SyncSceneRect()
 {
-    if(scene_ && grid_item_)
-    {
-        const QRectF bounds = grid_item_->boundingRect();
-        scene_->SetSceneSizeMm(bounds.width(), bounds.height());
-    }
+    scene()->setSceneRect(grid_item_->boundingRect());
 }
 qreal CustomControllerLayoutGrid::HitSlopScene() const
 {
@@ -66,41 +59,35 @@ qreal CustomControllerLayoutGrid::HitSlopScene() const
         view_to_scene.map(QPointF(kResizeHitSlopPx, 0.0)) - view_to_scene.map(QPointF(0.0, 0.0));
     qreal slop = std::abs(slop_scene.x());
 
-    if(grid_item_)
+    const QVector<float> widths  = grid_item_->ColumnWidthsMm();
+    const QVector<float> heights = grid_item_->RowHeightsMm();
+    float min_mm = CustomControllerGridLayoutMath::kDefaultCellSizeMm;
+    for(float w : widths)
     {
-        const QVector<float> widths  = grid_item_->ColumnWidthsMm();
-        const QVector<float> heights = grid_item_->RowHeightsMm();
-        float min_mm = CustomControllerGridLayoutMath::kDefaultCellSizeMm;
-        for(float w : widths)
+        if(w > 0.0f)
         {
-            if(w > 0.0f)
-            {
-                min_mm = std::min(min_mm, w);
-            }
+            min_mm = std::min(min_mm, w);
         }
-        for(float h : heights)
-        {
-            if(h > 0.0f)
-            {
-                min_mm = std::min(min_mm, h);
-            }
-        }
-        const qreal min_cell_scene = MmToScene(min_mm, MmPerSceneUnit());
-        slop = std::min(slop, min_cell_scene * 0.2);
     }
+    for(float h : heights)
+    {
+        if(h > 0.0f)
+        {
+            min_mm = std::min(min_mm, h);
+        }
+    }
+    const qreal min_cell_scene = MmToScene(min_mm, MmPerSceneUnit());
+    slop = std::min(slop, min_cell_scene * 0.2);
 
     return std::max(0.02, slop);
 }
 float CustomControllerLayoutGrid::MmPerSceneUnit() const
 {
-    return grid_item_ ? grid_item_->MmPerSceneUnit() : DEFAULT_GRID_SCALE_MM;
+    return grid_item_->MmPerSceneUnit();
 }
 void CustomControllerLayoutGrid::SetMmPerSceneUnit(float mm_per_unit)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetMmPerSceneUnit(mm_per_unit);
-    }
+    grid_item_->SetMmPerSceneUnit(mm_per_unit);
     SyncSceneRect();
     if(isVisible())
     {
@@ -118,10 +105,7 @@ void CustomControllerLayoutGrid::ShowResizeSizeTooltip(const QPoint& view_pos, c
 }
 void CustomControllerLayoutGrid::SetGridSize(int width, int height)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetGridSize(width, height);
-    }
+    grid_item_->SetGridSize(width, height);
     SyncSceneRect();
     if(width != last_grid_w_ || height != last_grid_h_)
     {
@@ -133,33 +117,21 @@ void CustomControllerLayoutGrid::SetGridSize(int width, int height)
 }
 void CustomControllerLayoutGrid::SetColumnWidthsMm(const QVector<float>& widths_mm)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetColumnWidthsMm(widths_mm);
-    }
+    grid_item_->SetColumnWidthsMm(widths_mm);
     SyncSceneRect();
 }
 void CustomControllerLayoutGrid::SetRowHeightsMm(const QVector<float>& heights_mm)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetRowHeightsMm(heights_mm);
-    }
+    grid_item_->SetRowHeightsMm(heights_mm);
     SyncSceneRect();
 }
 void CustomControllerLayoutGrid::SetCells(const QVector<CustomControllerGridCellVisual>& cells)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetCells(cells);
-    }
+    grid_item_->SetCells(cells);
 }
 void CustomControllerLayoutGrid::SetCellAt(int column, int row, const CustomControllerGridCellVisual& visual)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetCellAt(column, row, visual);
-    }
+    grid_item_->SetCellAt(column, row, visual);
 }
 void CustomControllerLayoutGrid::SetSelectedCells(const std::set<std::pair<int, int>>& cells)
 {
@@ -180,21 +152,12 @@ std::set<std::pair<int, int>> CustomControllerLayoutGrid::SelectedCells() const
 }
 void CustomControllerLayoutGrid::SetSelectionColor(const QColor& color)
 {
-    if(grid_item_)
-    {
-        grid_item_->SetSelectionColor(color);
-    }
+    grid_item_->SetSelectionColor(color);
 }
 void CustomControllerLayoutGrid::SetAnchorCell(int column, int row)
 {
     anchor_col_ = column;
     anchor_row_ = row;
-}
-void CustomControllerLayoutGrid::ClearSelection()
-{
-    selected_cells_.clear();
-    ApplySelectionToItem();
-    emit selectionChanged();
 }
 void CustomControllerLayoutGrid::SelectCellAt(int column, int row)
 {
@@ -202,10 +165,6 @@ void CustomControllerLayoutGrid::SelectCellAt(int column, int row)
 }
 void CustomControllerLayoutGrid::FitGridInView()
 {
-    if(!grid_item_)
-    {
-        return;
-    }
     const QRectF bounds = grid_item_->boundingRect();
     const qreal grid_w = bounds.width();
     const qreal grid_h = bounds.height();
@@ -244,10 +203,6 @@ void CustomControllerLayoutGrid::FitGridInView()
 }
 bool CustomControllerLayoutGrid::CellAtViewPos(const QPoint& view_pos, int* column, int* row) const
 {
-    if(!grid_item_)
-    {
-        return false;
-    }
     return grid_item_->CellAtScenePos(mapToScene(view_pos), column, row);
 }
 bool CustomControllerLayoutGrid::HeaderAtViewPos(const QPoint& view_pos, int* column_header, int* row_header) const
@@ -259,10 +214,6 @@ bool CustomControllerLayoutGrid::HeaderAtViewPos(const QPoint& view_pos, int* co
     if(row_header)
     {
         *row_header = -1;
-    }
-    if(!grid_item_)
-    {
-        return false;
     }
     const QPointF scene_pos   = mapToScene(view_pos);
     const int     col_hdr_idx = grid_item_->ColumnHeaderIndexAtScenePos(scene_pos);
@@ -283,15 +234,12 @@ bool CustomControllerLayoutGrid::InteractionInProgress() const
     return left_button_pressed_
            || cell_drag_active_
            || resize_mode_ != ResizeMode::None
-           || QWidget::mouseGrabber() == this;
+   ;
 }
 
 void CustomControllerLayoutGrid::ApplySelectionToItem()
 {
-    if(grid_item_)
-    {
-        grid_item_->SetSelectedCells(selected_cells_);
-    }
+    grid_item_->SetSelectedCells(selected_cells_);
 }
 void CustomControllerLayoutGrid::SelectSingleCell(int column, int row)
 {
@@ -318,12 +266,9 @@ void CustomControllerLayoutGrid::ToggleCellInSelection(int column, int row)
     ApplySelectionToItem();
     emit selectionChanged();
 }
-void CustomControllerLayoutGrid::SelectRect(int col_a, int row_a, int col_b, int row_b, bool replace)
+void CustomControllerLayoutGrid::SelectRect(int col_a, int row_a, int col_b, int row_b)
 {
-    if(replace)
-    {
-        selected_cells_.clear();
-    }
+    selected_cells_.clear();
     const int min_col = std::min(col_a, col_b);
     const int max_col = std::max(col_a, col_b);
     const int min_row = std::min(row_a, row_b);
@@ -338,22 +283,25 @@ void CustomControllerLayoutGrid::SelectRect(int col_a, int row_a, int col_b, int
     ApplySelectionToItem();
     emit selectionChanged();
 }
-void CustomControllerLayoutGrid::FinishRubberBandSelection(bool add_to_selection)
+void CustomControllerLayoutGrid::FinishRubberBandSelection(const QRect& band, bool add_to_selection)
 {
-    if(!grid_item_ || rubber_band_rect_.isNull())
+    const QRectF area = mapToScene(band).boundingRect();
+    if(!add_to_selection)
     {
-        return;
+        selected_cells_.clear();
     }
-    int col_a = -1;
-    int row_a = -1;
-    int col_b = -1;
-    int row_b = -1;
-    if(!grid_item_->CellAtScenePos(mapToScene(rubber_band_rect_.topLeft()), &col_a, &row_a)
-       || !grid_item_->CellAtScenePos(mapToScene(rubber_band_rect_.bottomRight()), &col_b, &row_b))
+    for(int row = 0; row < grid_item_->GridHeight(); row++)
     {
-        return;
+        for(int col = 0; col < grid_item_->GridWidth(); col++)
+        {
+            if(grid_item_->CellRectScene(col, row).intersects(area))
+            {
+                selected_cells_.insert(std::make_pair(col, row));
+            }
+        }
     }
-    SelectRect(col_a, row_a, col_b, row_b, !add_to_selection);
+    ApplySelectionToItem();
+    emit selectionChanged();
 }
 void CustomControllerLayoutGrid::EndGridLineResize(bool emit_ended)
 {
@@ -381,39 +329,29 @@ void CustomControllerLayoutGrid::EndPointerGesture()
     pressed_cell_row_    = -1;
     pressed_header_col_  = -1;
     pressed_header_row_  = -1;
-    if(rubber_band_overlay_)
-    {
-        rubber_band_overlay_->hide();
-    }
+    rubber_band_overlay_->hide();
     ReleasePointer();
     unsetCursor();
 }
 
 void CustomControllerLayoutGrid::GrabPointer()
 {
-    QWidget* target = viewport() ? viewport() : static_cast<QWidget*>(this);
-    if(QWidget::mouseGrabber() != target)
+    if(QWidget::mouseGrabber() != viewport())
     {
-        target->grabMouse();
+        viewport()->grabMouse();
     }
 }
 
 void CustomControllerLayoutGrid::ReleasePointer()
 {
-    QWidget* grabbed = QWidget::mouseGrabber();
-    if(grabbed && (grabbed == this || grabbed == viewport()))
+    if(QWidget::mouseGrabber() == viewport())
     {
-        grabbed->releaseMouse();
+        viewport()->releaseMouse();
     }
 }
 
 void CustomControllerLayoutGrid::ShowDragGhost(const QPoint& view_pos)
 {
-    if(!viewport() || !grid_item_)
-    {
-        return;
-    }
-
     CustomControllerGridCellVisual visual;
     if(!grid_item_->CellVisualAt(pressed_cell_col_, pressed_cell_row_, &visual))
     {
@@ -425,10 +363,6 @@ void CustomControllerLayoutGrid::ShowDragGhost(const QPoint& view_pos)
         drag_ghost_ = new QLabel(viewport());
         drag_ghost_->setAttribute(Qt::WA_TransparentForMouseEvents);
         drag_ghost_->setAlignment(Qt::AlignCenter);
-    }
-    else if(drag_ghost_->parentWidget() != viewport())
-    {
-        drag_ghost_->setParent(viewport());
     }
 
     const QColor fill = visual.fill.isValid() ? visual.fill : QColor(80, 80, 80);
@@ -465,7 +399,7 @@ void CustomControllerLayoutGrid::ShowDragGhost(const QPoint& view_pos)
 
 void CustomControllerLayoutGrid::MoveDragGhost(const QPoint& view_pos)
 {
-    if(!drag_ghost_ || drag_ghost_->isHidden() || !viewport())
+    if(!drag_ghost_ || drag_ghost_->isHidden())
     {
         return;
     }
@@ -487,14 +421,6 @@ void CustomControllerLayoutGrid::HideDragGhost()
     }
 }
 
-void CustomControllerLayoutGrid::PreviewCellDragHover(int column, int row)
-{
-    if(grid_item_)
-    {
-        grid_item_->SetDragHoverCell(column, row);
-    }
-}
-
 void CustomControllerLayoutGrid::EndCellContentDrag(bool commit_drop, int drop_col, int drop_row)
 {
     const int from_col = pressed_cell_col_;
@@ -502,10 +428,7 @@ void CustomControllerLayoutGrid::EndCellContentDrag(bool commit_drop, int drop_c
     cell_drag_active_    = false;
     cell_drag_hover_col_ = -1;
     cell_drag_hover_row_ = -1;
-    if(grid_item_)
-    {
-        grid_item_->SetDragHoverCell(-1, -1);
-    }
+    grid_item_->SetDragHoverCell(-1, -1);
     HideDragGhost();
     ReleasePointer();
     unsetCursor();
@@ -534,7 +457,7 @@ void CustomControllerLayoutGrid::SetReadOnly(bool read_only)
 
 void CustomControllerLayoutGrid::UpdateResizeCursor(const QPoint& view_pos)
 {
-    if(!grid_item_ || read_only_)
+    if(read_only_)
     {
         unsetCursor();
         return;
@@ -557,12 +480,12 @@ void CustomControllerLayoutGrid::UpdateResizeCursor(const QPoint& view_pos)
 
     const QPointF scene_pos = mapToScene(view_pos);
     const qreal slop        = HitSlopScene();
-    if(grid_item_->ColumnBorderIndexAtScenePos(scene_pos, slop) >= 0)
+    if(grid_item_->ColumnResizeIndexAtScenePos(scene_pos, slop) >= 0)
     {
         setCursor(Qt::SplitHCursor);
         return;
     }
-    if(grid_item_->RowBorderIndexAtScenePos(scene_pos, slop) >= 0)
+    if(grid_item_->RowResizeIndexAtScenePos(scene_pos, slop) >= 0)
     {
         setCursor(Qt::SplitVCursor);
         return;
@@ -579,7 +502,7 @@ void CustomControllerLayoutGrid::UpdateHoverTooltip(const QPoint& view_pos)
 {
     int col = -1;
     int row = -1;
-    if(!CellAtViewPos(view_pos, &col, &row) || !grid_item_)
+    if(!CellAtViewPos(view_pos, &col, &row))
     {
         QToolTip::hideText();
         return;
@@ -604,15 +527,12 @@ void CustomControllerLayoutGrid::wheelEvent(QWheelEvent* event)
         ? (event->modifiers() & Qt::ControlModifier ? 1.25 : 1.08)
         : (event->modifiers() & Qt::ControlModifier ? 0.8 : 0.93);
     scale(factor, factor);
-    if(grid_item_)
-    {
-        grid_item_->update();
-    }
+    grid_item_->update();
     event->accept();
 }
 void CustomControllerLayoutGrid::mousePressEvent(QMouseEvent* event)
 {
-    if(event->button() == Qt::LeftButton && grid_item_)
+    if(event->button() == Qt::LeftButton)
     {
         if(left_button_pressed_ || cell_drag_active_ || resize_mode_ != ResizeMode::None)
         {
@@ -664,6 +584,7 @@ void CustomControllerLayoutGrid::mousePressEvent(QMouseEvent* event)
         {
             pressed_header_col_  = col_header;
             pressed_header_row_  = row_header;
+            rubber_band_origin_  = event->pos();
             left_button_pressed_ = true;
             event->accept();
             return;
@@ -676,10 +597,7 @@ void CustomControllerLayoutGrid::mousePressEvent(QMouseEvent* event)
         cell_drag_active_    = false;
         pressed_cell_col_    = on_cell ? press_col : -1;
         pressed_cell_row_    = on_cell ? press_row : -1;
-        if(rubber_band_overlay_)
-        {
-            rubber_band_overlay_->hide();
-        }
+        rubber_band_overlay_->hide();
         event->accept();
         return;
     }
@@ -695,7 +613,7 @@ void CustomControllerLayoutGrid::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
-    if(left_button_pressed_ && resize_mode_ != ResizeMode::None && grid_item_)
+    if(left_button_pressed_ && resize_mode_ != ResizeMode::None)
     {
         const QPointF scene_pos = mapToScene(event->pos());
         if(resize_mode_ == ResizeMode::Column && resize_index_ >= 0)
@@ -743,7 +661,7 @@ void CustomControllerLayoutGrid::mouseMoveEvent(QMouseEvent* event)
         {
             cell_drag_hover_col_ = hover_col;
             cell_drag_hover_row_ = hover_row;
-            PreviewCellDragHover(hover_col, hover_row);
+            grid_item_->SetDragHoverCell(hover_col, hover_row);
         }
         MoveDragGhost(event->pos());
         event->accept();
@@ -767,7 +685,7 @@ void CustomControllerLayoutGrid::mouseMoveEvent(QMouseEvent* event)
             cell_drag_hover_row_ = pressed_cell_row_;
             GrabPointer();
             setCursor(Qt::ClosedHandCursor);
-            PreviewCellDragHover(pressed_cell_col_, pressed_cell_row_);
+            grid_item_->SetDragHoverCell(pressed_cell_col_, pressed_cell_row_);
             ShowDragGhost(event->pos());
             event->accept();
             return;
@@ -775,7 +693,7 @@ void CustomControllerLayoutGrid::mouseMoveEvent(QMouseEvent* event)
         rubber_band_active_ = true;
     }
 
-    if(rubber_band_active_ && rubber_band_overlay_)
+    if(rubber_band_active_)
     {
         rubber_band_overlay_->setGeometry(QRect(rubber_band_origin_, event->pos()).normalized());
         rubber_band_overlay_->show();
@@ -840,12 +758,9 @@ void CustomControllerLayoutGrid::mouseReleaseEvent(QMouseEvent* event)
         const bool has_cell = CellAtViewPos(event->pos(), &col, &row);
         if(rubber_band_active_)
         {
-            if(rubber_band_overlay_)
-            {
-                rubber_band_overlay_->hide();
-            }
-            rubber_band_rect_ = QRect(rubber_band_origin_, event->pos()).normalized();
-            FinishRubberBandSelection(event->modifiers() & Qt::ControlModifier);
+            rubber_band_overlay_->hide();
+            FinishRubberBandSelection(QRect(rubber_band_origin_, event->pos()).normalized(),
+                                      event->modifiers() & Qt::ControlModifier);
             rubber_band_active_ = false;
         }
         else if(has_cell)
@@ -857,7 +772,7 @@ void CustomControllerLayoutGrid::mouseReleaseEvent(QMouseEvent* event)
             else if(event->modifiers() & Qt::ShiftModifier
                     && anchor_col_ >= 0 && anchor_row_ >= 0)
             {
-                SelectRect(anchor_col_, anchor_row_, col, row, true);
+                SelectRect(anchor_col_, anchor_row_, col, row);
             }
             else
             {
@@ -927,24 +842,6 @@ void CustomControllerLayoutGrid::focusOutEvent(QFocusEvent* event)
 }
 void CustomControllerLayoutGrid::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    if(event->button() == Qt::LeftButton && grid_item_)
-    {
-        const QPointF scene_pos = mapToScene(event->pos());
-        const int col_header    = grid_item_->ColumnHeaderIndexAtScenePos(scene_pos);
-        const int row_header    = grid_item_->RowHeaderIndexAtScenePos(scene_pos);
-        if(col_header >= 0)
-        {
-            emit columnHeaderClicked(col_header);
-            event->accept();
-            return;
-        }
-        if(row_header >= 0)
-        {
-            emit rowHeaderClicked(row_header);
-            event->accept();
-            return;
-        }
-    }
     int col = -1;
     int row = -1;
     if(event->button() == Qt::LeftButton && CellAtViewPos(event->pos(), &col, &row))
@@ -975,16 +872,11 @@ void CustomControllerLayoutGrid::showEvent(QShowEvent* event)
 }
 void CustomControllerLayoutGrid::contextMenuEvent(QContextMenuEvent* event)
 {
-    if(event)
+    if(!read_only_)
     {
-        if(!read_only_)
-        {
-            emit contextMenuRequested(event->globalPos());
-        }
-        event->accept();
-        return;
+        emit contextMenuRequested(event->globalPos());
     }
-    QGraphicsView::contextMenuEvent(event);
+    event->accept();
 }
 bool CustomControllerLayoutGrid::event(QEvent* event)
 {
@@ -1006,7 +898,7 @@ bool CustomControllerLayoutGrid::event(QEvent* event)
         const QHelpEvent* help = static_cast<QHelpEvent*>(event);
         int col_header = -1;
         int row_header = -1;
-        if(HeaderAtViewPos(help->pos(), &col_header, &row_header) && grid_item_)
+        if(HeaderAtViewPos(help->pos(), &col_header, &row_header))
         {
             QString tip;
             if(col_header >= 0)
@@ -1029,7 +921,7 @@ bool CustomControllerLayoutGrid::event(QEvent* event)
         }
         int col = -1;
         int row = -1;
-        if(CellAtViewPos(help->pos(), &col, &row) && grid_item_)
+        if(CellAtViewPos(help->pos(), &col, &row))
         {
             const QString tip = grid_item_->TooltipAt(col, row);
             if(!tip.isEmpty())

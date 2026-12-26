@@ -10,9 +10,6 @@
 #include "viewport/ScenePropMeshPaths.h"
 #include "viewport/ViewportMath.h"
 
-#include <algorithm>
-#include <cfloat>
-#include <cmath>
 #include <vector>
 
 using Shape = ViewportRenderer::Shape;
@@ -28,60 +25,9 @@ static void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
 void LEDViewport3D::SetSceneProps(std::vector<std::unique_ptr<SceneProp3D>>* props)
 {
     scene_props_ = props;
-    if(!scene_props_)
+    if(!selectedSceneProp())
     {
         selected_scene_prop_idx_ = -1;
-    }
-    else if(selected_scene_prop_idx_ >= (int)scene_props_->size())
-    {
-        selected_scene_prop_idx_ = -1;
-    }
-    UpdateGizmoPosition();
-    update();
-}
-
-void LEDViewport3D::SelectSceneProp(int index)
-{
-    if(scene_props_ && index >= 0 && index < (int)scene_props_->size())
-    {
-        deselectRoomViewport();
-        gizmo.CancelDrag();
-        effect_volume_active_ = false;
-        effect_volume_grid_.reset();
-        selected_controller_indices.clear();
-        selected_controller_idx = -1;
-        selected_ref_point_idx = -1;
-        selected_display_plane_idx = -1;
-        selected_scene_prop_idx_ = index;
-        gizmo.SetTarget((*scene_props_)[(size_t)index].get());
-        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
-        UpdateGizmoPosition();
-    }
-    else
-    {
-        selected_scene_prop_idx_ = -1;
-        if(selected_controller_idx < 0 && selected_ref_point_idx < 0 && selected_display_plane_idx < 0)
-        {
-            gizmo.SetTarget(static_cast<SceneProp3D*>(nullptr));
-        }
-    }
-    update();
-}
-
-void LEDViewport3D::NotifyScenePropChanged()
-{
-    if(scene_props_ && selected_scene_prop_idx_ >= 0
-       && selected_scene_prop_idx_ < (int)scene_props_->size())
-    {
-        SceneProp3D* prop = (*scene_props_)[(size_t)selected_scene_prop_idx_].get();
-        if(prop)
-        {
-            const Transform3D& t = prop->GetTransform();
-            emit ScenePropPositionChanged(selected_scene_prop_idx_,
-                                          t.position.x, t.position.y, t.position.z);
-            emit ScenePropRotationChanged(selected_scene_prop_idx_,
-                                          t.rotation.x, t.rotation.y, t.rotation.z);
-        }
     }
     UpdateGizmoPosition();
     update();
@@ -152,7 +98,7 @@ void LEDViewport3D::DrawSceneProps()
             const filesystem::path abs =
                 ScenePropMeshPaths::Resolve(prop->GetMeshAsset());
             const MeshImport::TriangleMesh* mesh =
-                ScenePropMeshCache::instance()->GetOrLoad(abs.string());
+                ScenePropMeshCache::instance()->GetOrLoad(abs.u8string());
             if(!mesh || mesh->empty())
             {
                 continue;
@@ -245,92 +191,4 @@ void LEDViewport3D::DrawSceneProps()
         renderer_.Draw(Shape::Triangles, glass_faces, {Style::SeeThrough, selected ? 0.28f : 0.22f, 1.0f, &model});
         renderer_.Draw(Shape::Lines, edges, {Style::Solid, edge_alpha, edge_width, &model});
     }
-}
-
-int LEDViewport3D::PickSceneProp(const Ray3D& ray)
-{
-    if(!scene_props_)
-    {
-        return -1;
-    }
-
-    float closest = FLT_MAX;
-    int best = -1;
-
-    for(size_t i = 0; i < scene_props_->size(); ++i)
-    {
-        SceneProp3D* prop = (*scene_props_)[i].get();
-        if(!prop || !prop->IsVisible())
-        {
-            continue;
-        }
-        const float w = MMToGridUnits(prop->GetWidthMM(), grid_scale_mm);
-        const float h = MMToGridUnits(prop->GetHeightMM(), grid_scale_mm);
-        const float d = MMToGridUnits(prop->GetDepthMM(), grid_scale_mm);
-        if(w <= 0.0f || h <= 0.0f || d <= 0.0f)
-        {
-            continue;
-        }
-        const float hw = w * 0.5f;
-        const float hh = h * 0.5f;
-        const float hd = d * 0.5f;
-
-        Vector3D local_corners[8] = {
-            {-hw, -hh, -hd}, { hw, -hh, -hd}, { hw,  hh, -hd}, {-hw,  hh, -hd},
-            {-hw, -hh,  hd}, { hw, -hh,  hd}, { hw,  hh,  hd}, {-hw,  hh,  hd},
-        };
-        Vector3D world_min = TransformLocalToWorld(local_corners[0], prop->GetTransform());
-        Vector3D world_max = world_min;
-        for(int c = 1; c < 8; ++c)
-        {
-            Vector3D wc = TransformLocalToWorld(local_corners[c], prop->GetTransform());
-            world_min.x = std::min(world_min.x, wc.x);
-            world_min.y = std::min(world_min.y, wc.y);
-            world_min.z = std::min(world_min.z, wc.z);
-            world_max.x = std::max(world_max.x, wc.x);
-            world_max.y = std::max(world_max.y, wc.y);
-            world_max.z = std::max(world_max.z, wc.z);
-        }
-
-        Box3D box;
-        box.min[0] = world_min.x; box.min[1] = world_min.y; box.min[2] = world_min.z;
-        box.max[0] = world_max.x; box.max[1] = world_max.y; box.max[2] = world_max.z;
-
-        float tmin = 0.0f;
-        float tmax = FLT_MAX;
-        bool hit = true;
-        for(int axis = 0; axis < 3; ++axis)
-        {
-            const float o = ray.origin[axis];
-            const float dir = ray.direction[axis];
-            if(std::fabs(dir) < 1e-8f)
-            {
-                if(o < box.min[axis] || o > box.max[axis])
-                {
-                    hit = false;
-                    break;
-                }
-                continue;
-            }
-            float t1 = (box.min[axis] - o) / dir;
-            float t2 = (box.max[axis] - o) / dir;
-            if(t1 > t2)
-            {
-                std::swap(t1, t2);
-            }
-            tmin = std::max(tmin, t1);
-            tmax = std::min(tmax, t2);
-            if(tmin > tmax)
-            {
-                hit = false;
-                break;
-            }
-        }
-        if(hit && tmin >= 0.0f && tmin < closest)
-        {
-            closest = tmin;
-            best = (int)i;
-        }
-    }
-    return best;
 }

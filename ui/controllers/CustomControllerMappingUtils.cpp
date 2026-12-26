@@ -60,10 +60,6 @@ static void CollectNameMatches(const std::vector<RGBControllerInterface*>& contr
 
 static bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerInterface* controller)
 {
-    if(!controller)
-    {
-        return false;
-    }
     if(mapping.granularity == 0)
     {
         return true;
@@ -82,13 +78,9 @@ static bool MappingStructureValid(const GridLEDMapping& mapping, RGBControllerIn
 static bool ControllerSupportsMappings(RGBControllerInterface* controller,
                                 const std::vector<const GridLEDMapping*>& mappings)
 {
-    if(!controller)
-    {
-        return false;
-    }
     for(const GridLEDMapping* mapping : mappings)
     {
-        if(!mapping || !MappingStructureValid(*mapping, controller))
+        if(!MappingStructureValid(*mapping, controller))
         {
             return false;
         }
@@ -115,10 +107,6 @@ static unsigned int GroupMaxGlobalLedIndex(RGBControllerInterface* controller,
     unsigned int max_idx = 0;
     for(const GridLEDMapping* mapping : mappings)
     {
-        if(!mapping)
-        {
-            continue;
-        }
         max_idx = std::max(max_idx, MappingMaxGlobalLedIndex(*mapping, controller));
     }
     return max_idx;
@@ -186,7 +174,7 @@ static RGBControllerInterface* UniqueNetworkNameMatch(const std::vector<RGBContr
     RGBControllerInterface* network_match = nullptr;
     for(RGBControllerInterface* controller : name_matches)
     {
-        if(!controller || !LooksLikeNetworkLocation(controller->GetLocation()))
+        if(!LooksLikeNetworkLocation(controller->GetLocation()))
         {
             continue;
         }
@@ -203,23 +191,14 @@ static std::string GroupStoredLocation(const std::vector<const GridLEDMapping*>&
 {
     for(const GridLEDMapping* mapping : mappings)
     {
-        if(mapping && IsPortableLocation(mapping->controller_location))
+        if(IsPortableLocation(mapping->controller_location))
         {
             return "1:1";
         }
     }
 
-    for(const GridLEDMapping* mapping : mappings)
-    {
-        if(mapping && !IsPortableLocation(mapping->controller_location))
-        {
-            return mapping->controller_location;
-        }
-    }
-
-    return "1:1";
+    return mappings.front()->controller_location;
 }
-
 
 bool IsControllerRegistered(RGBControllerInterface* controller, const std::vector<RGBControllerInterface*>& controllers)
 {
@@ -333,18 +312,15 @@ void SyncIdentity(GridLEDMapping& mapping)
     mapping.controller_location = mapping.controller->GetLocation();
 }
 
-void FinalizeMapping(GridLEDMapping& mapping)
-{
-    SyncIdentity(mapping);
-}
-
-bool RebindAll(std::vector<GridLEDMapping>& mappings, std::vector<RGBControllerInterface*>& controllers)
+bool RebindAll(std::vector<GridLEDMapping>& mappings, const std::vector<RGBControllerInterface*>& controllers)
 {
     bool changed = false;
 
     for(GridLEDMapping& mapping : mappings)
     {
-        if(mapping.controller && IsControllerRegistered(mapping.controller, controllers))
+        /* After a rescan another device can sit at the same address: the name has to match too. */
+        if(IsControllerRegistered(mapping.controller, controllers)
+           && StringsEqualCaseInsensitive(mapping.controller_name, mapping.controller->GetName()))
         {
             const std::string previous_location = mapping.controller_location;
             SyncIdentity(mapping);

@@ -2,6 +2,15 @@
 
 #include "ReactiveKeyMap.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#include <algorithm>
+
 namespace ReactiveKeyMap
 {
 /* Match OpenRGB RGBControllerKeyNames.cpp LED labels. Do not log these. */
@@ -39,7 +48,7 @@ static const char* kPadRight[] = { "D-Pad Right", "Right", "DPAD Right", nullptr
 static const char* kPadLt[] = { "LT", "Left Trigger", "L2", nullptr };
 static const char* kPadRt[] = { "RT", "Right Trigger", "R2", nullptr };
 
-const char* KeyboardNameForVk(unsigned int vk)
+static const char* KeyboardNameForVk(unsigned int vk)
 {
     switch(vk)
     {
@@ -147,6 +156,13 @@ const char* KeyboardNameForVk(unsigned int vk)
     case 0xA3: return "Key: Right Control";
     case 0xA4: return "Key: Left Alt";
     case 0xA5: return "Key: Right Alt";
+    case 0xAD: return "Key: Media Mute";
+    case 0xAE: return "Key: Media Volume -";
+    case 0xAF: return "Key: Media Volume +";
+    case 0xB0: return "Key: Media Next";
+    case 0xB1: return "Key: Media Previous";
+    case 0xB2: return "Key: Media Stop";
+    case 0xB3: return "Key: Media Play/Pause";
     case 0xBA: return "Key: ;";
     case 0xBB: return "Key: =";
     case 0xBC: return "Key: ,";
@@ -162,7 +178,7 @@ const char* KeyboardNameForVk(unsigned int vk)
     }
 }
 
-const char* KeypadPaddedNameForVk(unsigned int vk)
+static const char* KeypadPaddedNameForVk(unsigned int vk)
 {
     switch(vk)
     {
@@ -180,31 +196,31 @@ const char* KeypadPaddedNameForVk(unsigned int vk)
     }
 }
 
-int FillKeyboardLedNames(unsigned int vk,
-                         unsigned int make_code,
-                         bool extended,
-                         bool pause_prefix,
-                         const char** out,
-                         int cap)
+/** What the user's keyboard layout prints on a key ("Key: \xC3\x84"); empty when nothing or not known. */
+static std::string PrintedKeyName(unsigned int vk)
 {
-    if(!out || cap <= 0)
+#ifdef _WIN32
+    /* The top bit marks a dead key (accents). */
+    const wchar_t printed = static_cast<wchar_t>(MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) & 0x7FFFu);
+    char utf8[8] = {};
+    if(printed > L' ' && WideCharToMultiByte(CP_UTF8, 0, &printed, 1, utf8, sizeof(utf8) - 1, nullptr, nullptr) > 0)
     {
-        return 0;
+        return std::string("Key: ") + utf8;
     }
-    int n = 0;
-    auto add = [&](const char* name) {
-        if(!name || n >= cap)
+#else
+    (void)vk;
+#endif
+    return {};
+}
+
+std::vector<std::string> KeyboardLedNames(unsigned int vk, unsigned int make_code, bool extended, bool pause_prefix)
+{
+    std::vector<std::string> names;
+    const auto add = [&names](const std::string& name) {
+        if(!name.empty() && std::find(names.begin(), names.end(), name) == names.end())
         {
-            return;
+            names.push_back(name);
         }
-        for(int i = 0; i < n; ++i)
-        {
-            if(out[i] == name)
-            {
-                return;
-            }
-        }
-        out[n++] = name;
     };
 
     /* Scan code + E0 is the physical key. VKey is the OS mapping and can alias twins. */
@@ -220,9 +236,13 @@ int FillKeyboardLedNames(unsigned int vk,
         case 0x01: add("Key: Escape"); break;
         case 0x0E: add("Key: Backspace"); break;
         case 0x0F: add("Key: Tab"); break;
-        case 0x1C: add(extended ? "Key: Number Pad Enter" : "Key: Enter"); break;
+        case 0x1C:
+            add(extended ? "Key: Number Pad Enter" : "Key: Enter");
+            add(extended ? "" : "Key: Enter (ISO)");
+            break;
         case 0x1D: add(extended ? "Key: Right Control" : "Key: Left Control"); break;
         case 0x2A: add("Key: Left Shift"); break;
+        case 0x2B: add("Key: \\ (ANSI)"); break;
         case 0x36: add("Key: Right Shift"); break;
         case 0x37:
             if(extended)
@@ -264,7 +284,8 @@ int FillKeyboardLedNames(unsigned int vk,
         case 0x51: add(extended ? "Key: Page Down" : "Key: Number Pad 3"); break;
         case 0x52: add(extended ? "Key: Insert" : "Key: Number Pad 0"); break;
         case 0x53: add(extended ? "Key: Delete" : "Key: Number Pad ."); break;
-        case 0x35: add(extended ? "Key: Number Pad /" : "Key: /"); break;
+        case 0x35: add(extended ? "Key: Number Pad /" : ""); break;
+        case 0x56: add("Key: \\ (ISO)"); break;
         case 0x57: add("Key: F11"); break;
         case 0x58: add("Key: F12"); break;
         case 0x5B: add("Key: Left Windows"); break;
@@ -274,10 +295,15 @@ int FillKeyboardLedNames(unsigned int vk,
         }
     }
 
-    const int from_scan = n;
-    if(from_scan == 0)
+    const bool punctuation = make == 0x2B || make == 0x56; /* its label depends on the keyboard's language */
+    if(names.empty() || punctuation)
     {
-        add(KeyboardNameForVk(vk));
+        if((vk >= 0x30 && vk < 0x5B) || vk >= 0xBA) /* digits, letters, punctuation */
+        {
+            add(PrintedKeyName(vk));
+        }
+        const char* const us_name = KeyboardNameForVk(vk);
+        add(us_name ? us_name : "");
         switch(vk)
         {
         case 0x10: add("Key: Left Shift"); add("Key: Right Shift"); break;
@@ -286,27 +312,15 @@ int FillKeyboardLedNames(unsigned int vk,
         default: break;
         }
     }
-    add(KeypadPaddedNameForVk(vk));
+    const char* const padded = KeypadPaddedNameForVk(vk);
+    add(padded ? padded : "");
     if(vk == 0x2C)
     {
         add("Key: Print Screen");
         add("Key: PrtSc");
         add("Key: SysRq");
     }
-    return n;
-}
-
-const char* MousePrimaryName(unsigned int button)
-{
-    switch(button)
-    {
-    case 1: return "Left Click";
-    case 2: return "Right Click";
-    case 3: return "Middle Click";
-    case 4: return "Back";
-    case 5: return "Forward";
-    default: return nullptr;
-    }
+    return names;
 }
 
 const char* const* MouseAliasNames(unsigned int button)

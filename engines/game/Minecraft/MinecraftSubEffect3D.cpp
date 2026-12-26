@@ -1,37 +1,53 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MinecraftSubEffect3D.h"
+#include "EffectListManager3D.h"
 #include "MinecraftGame.h"
+#include "PlayerEngines.h"
 #include "Game/GameTelemetryBridge.h"
 #include "GpuRoomGridOverlay.h"
 
 #include <algorithm>
 #include <chrono>
 
-MinecraftSubEffect3D::MinecraftSubEffect3D(std::uint32_t channels, const char* effect_title, QWidget* parent)
-    : SpatialEffect3D(parent),
-      channels_(channels),
-      effect_title_(effect_title)
+void RegisterMinecraftEffects()
+{
+    struct Entry
+    {
+        const char* class_name;
+        const char* title;
+        std::uint32_t channel;
+    };
+    static const Entry kEntries[] = {
+        {"MinecraftHealth", "Health", MinecraftGame::ChHealth},
+        {"MinecraftHunger", "Hunger", MinecraftGame::ChHunger},
+        {"MinecraftAir", "Air", MinecraftGame::ChAir},
+        {"MinecraftDurability", "Durability", MinecraftGame::ChDurability},
+        {"MinecraftDamage", "Damage flash", MinecraftGame::ChDamage},
+        {"MinecraftRoomAmbilight", "Room Ambilight", MinecraftGame::ChRoomAmbilight},
+    };
+    for(const Entry& entry : kEntries)
+    {
+        EffectListManager3D::get()->RegisterEffect({
+            entry.class_name, entry.title, "Game", "minecraft", "Minecraft",
+            [entry]() { return new MinecraftSubEffect3D(entry.channel, entry.title); }});
+    }
+}
+
+MinecraftSubEffect3D::MinecraftSubEffect3D(std::uint32_t channels, const char* effect_title)
+    : channels_(channels)
+    , effect_title_(effect_title)
 {
     effect_intensity = 85;
     effect_sharpness = 0;
     effect_smoothing = 0;
 }
 
-EffectInfo3D MinecraftSubEffect3D::BaseMinecraftEffectInfo() const
+EffectInfo3D MinecraftSubEffect3D::GetEffectInfo() const
 {
     EffectInfo3D info{};
     info.effect_name = effect_title_;
-    info.effect_description = "";
     info.category = "Game";
-    info.is_reversible = false;
-    info.supports_random = false;
-    info.max_speed = 200;
-    info.min_speed = 0;
-    info.user_colors = 1;
-    info.has_custom_settings = true;
-    info.needs_3d_origin = true;
-    info.use_size_parameter = false;
     info.show_speed_control = false;
     info.show_brightness_control = true;
     info.show_frequency_control = false;
@@ -72,32 +88,16 @@ QString MinecraftSubEffect3D::CardStatusText(int& level) const
 void MinecraftSubEffect3D::SetupCustomUI(QWidget* parent)
 {
     QWidget* w = MinecraftGame::CreateEffectWidget(parent,
-                                                   QString::fromUtf8(effect_title_),
                                                    mc_settings_,
                                                    channels_,
                                                    [this]() { emit ParametersChanged(); });
     AddWidgetToParent(w, parent);
 }
 
-nlohmann::json MinecraftSubEffect3D::SaveMinecraftJson() const
-{
-    nlohmann::json mc;
-    MinecraftGame::SettingsToJson(mc_settings_, mc);
-    return mc;
-}
-
-void MinecraftSubEffect3D::LoadMinecraftJson(const nlohmann::json& settings)
-{
-    if(settings.is_object())
-    {
-        MinecraftGame::SettingsFromJson(settings, mc_settings_);
-    }
-}
-
 nlohmann::json MinecraftSubEffect3D::SaveSettings() const
 {
     nlohmann::json j = SpatialEffect3D::SaveSettings();
-    j["minecraft"] = SaveMinecraftJson();
+    MinecraftGame::SettingsToJson(mc_settings_, j["minecraft"]);
     return j;
 }
 
@@ -106,7 +106,7 @@ void MinecraftSubEffect3D::LoadSettings(const nlohmann::json& settings)
     SpatialEffect3D::LoadSettings(settings);
     if(settings.contains("minecraft") && settings["minecraft"].is_object())
     {
-        LoadMinecraftJson(settings["minecraft"]);
+        MinecraftGame::SettingsFromJson(settings["minecraft"], mc_settings_);
     }
 }
 
@@ -115,19 +115,10 @@ bool MinecraftSubEffect3D::IsPointOnActiveSurface(float, float, float, const Gri
     return true;
 }
 
-bool MinecraftSubEffect3D::RequiresWorldSpaceCoordinates() const
-{
-    return false;
-}
-
 bool MinecraftSubEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
                                                           const GridContext3D& grid,
                                                           float /*time_sec*/)
 {
-    if(!OverlayLayerAbiOk(out))
-    {
-        return false; /* caller built against another layout — skip, never overwrite */
-    }
     FillLayer(out, grid, false);
     return true;
 }

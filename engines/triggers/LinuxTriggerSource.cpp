@@ -26,7 +26,7 @@ LinuxLoginWatcher::LinuxLoginWatcher(LinuxTriggerSource* owner)
 {
 }
 
-QVariant UnwrapDBusVariant(const QVariant& value)
+static QVariant UnwrapDBusVariant(const QVariant& value)
 {
     if(value.canConvert<QDBusVariant>())
     {
@@ -141,13 +141,18 @@ void LinuxLoginWatcher::PollLockedHint()
         return;
     }
     const bool now_locked = UnwrapDBusVariant(reply.value()).toBool();
-    if(have_lock_ && now_locked == locked_)
-    {
-        return;
-    }
+    SetLocked(now_locked, have_lock_); /* how it is at the start is no event */
+}
+
+void LinuxLoginWatcher::SetLocked(bool locked, bool notify)
+{
+    const bool changed = !have_lock_ || locked != locked_;
     have_lock_ = true;
-    locked_ = now_locked;
-    owner_->NotifyLock(locked_);
+    locked_ = locked;
+    if(changed && notify && owner_)
+    {
+        owner_->NotifyLock(locked);
+    }
 }
 
 void LinuxLoginWatcher::onPrepareForSleep(bool sleeping)
@@ -168,13 +173,7 @@ void LinuxLoginWatcher::onSessionPropertiesChanged(const QString& interface,
     }
     if(changed.contains(QStringLiteral("LockedHint")))
     {
-        const bool now_locked = UnwrapDBusVariant(changed.value(QStringLiteral("LockedHint"))).toBool();
-        if(owner_ && (!have_lock_ || now_locked != locked_))
-        {
-            have_lock_ = true;
-            locked_ = now_locked;
-            owner_->NotifyLock(locked_);
-        }
+        SetLocked(UnwrapDBusVariant(changed.value(QStringLiteral("LockedHint"))).toBool(), true);
         return;
     }
     if(invalidated.contains(QStringLiteral("LockedHint")))

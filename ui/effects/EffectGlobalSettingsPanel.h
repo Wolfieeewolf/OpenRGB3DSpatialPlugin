@@ -32,7 +32,6 @@ public:
     QComboBox* boundsCombo() const;
     QLabel*   volumeShapeLabel() const;
     QComboBox* volumeShapeCombo() const;
-    QLabel*    roomOutputSectionLabel() const;
     QWidget*   roomOutputHost() const;
 
     /** Show/hide the Room output label and host together (grid row). */

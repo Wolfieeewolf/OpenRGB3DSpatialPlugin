@@ -12,30 +12,16 @@ namespace Action
 {
 using detail::LerpColor;
 
-
 float ClipSpanProgress(const Clip& clip, int local_ms)
 {
-    const float dur = (float)std::max(1, clip.end_ms - clip.start_ms);
-    float t = (float)(local_ms - clip.start_ms) / dur;
-    t = std::clamp(t, 0.0f, 1.0f);
-    if(clip.reverse)
-    {
-        t = 1.0f - t;
-    }
-    return t;
+    const float t = ClipFractionAt(clip, local_ms);
+    return clip.reverse ? 1.0f - t : t;
 }
 
 float ClipSweepProgress(const Clip& clip, int local_ms)
 {
-    const float dur = (float)std::max(1, clip.end_ms - clip.start_ms);
-    float t = (float)(local_ms - clip.start_ms) / dur;
-    t = std::clamp(t, 0.0f, 1.0f);
-    t = std::clamp(t * std::max(0.05f, clip.speed), 0.0f, 1.0f);
-    if(clip.reverse)
-    {
-        t = 1.0f - t;
-    }
-    return t;
+    const float t = std::min(ClipFractionAt(clip, local_ms) * std::max(0.05f, clip.speed), 1.0f);
+    return clip.reverse ? 1.0f - t : t;
 }
 
 static std::mutex g_gpu_anim_mu;
@@ -154,13 +140,8 @@ Direction OppositeDirection(Direction dir)
         case Direction::NegY: return Direction::PosY;
         case Direction::PosZ: return Direction::NegZ;
         case Direction::NegZ: return Direction::PosZ;
-        default:
-        {
-            const Direction unused = dir;
-            (void)unused;
-            return Direction::Left;
-        }
     }
+    return Direction::Left;
 }
 
 bool DirectionInvertsAxis(Direction dir)
@@ -182,13 +163,8 @@ bool DirectionInvertsAxis(Direction dir)
         case Direction::PosY:
         case Direction::PosZ:
             return false;
-        default:
-        {
-            const Direction unused = dir;
-            (void)unused;
-            return false;
-        }
     }
+    return false;
 }
 
 int DirectionPreferredAxis(Direction dir)
@@ -210,42 +186,8 @@ int DirectionPreferredAxis(Direction dir)
         case Direction::PosZ:
         case Direction::NegZ:
             return 2;
-        default:
-        {
-            const Direction unused = dir;
-            (void)unused;
-            return 0;
-        }
     }
-}
-
-const char* ClipBlendToString(ClipBlend blend)
-{
-    switch(blend)
-    {
-        case ClipBlend::Add:      return "add";
-        case ClipBlend::Screen:   return "screen";
-        case ClipBlend::Lighten:  return "lighten";
-        case ClipBlend::Multiply: return "multiply";
-        case ClipBlend::Darken:   return "darken";
-        case ClipBlend::Normal:
-        default:                  return "normal";
-    }
-}
-
-bool ClipBlendFromString(const std::string& s, ClipBlend* out)
-{
-    if(!out)
-    {
-        return false;
-    }
-    if(s == "normal")   { *out = ClipBlend::Normal;   return true; }
-    if(s == "add")      { *out = ClipBlend::Add;      return true; }
-    if(s == "screen")   { *out = ClipBlend::Screen;   return true; }
-    if(s == "lighten")  { *out = ClipBlend::Lighten;  return true; }
-    if(s == "multiply") { *out = ClipBlend::Multiply; return true; }
-    if(s == "darken")   { *out = ClipBlend::Darken;   return true; }
-    return false;
+    return 0;
 }
 
 void EnsureClipGradient(Clip* clip)
@@ -254,7 +196,7 @@ void EnsureClipGradient(Clip* clip)
     {
         return;
     }
-    if(EffectColorEnds(ClipFileId(*clip)))
+    if(script::ColorEnds(script::FileId(*clip)))
     {
         clip->gradient.push_back({0.0f, clip->color_from});
         clip->gradient.push_back({1.0f, clip->color_to});
@@ -269,7 +211,7 @@ RGBColor SampleGradient(const Clip& clip, float t)
     t = std::clamp(t, 0.0f, 1.0f);
     if(clip.gradient.empty())
     {
-        if(EffectColorEnds(ClipFileId(clip)))
+        if(script::ColorEnds(script::FileId(clip)))
         {
             return LerpColor(clip.color_from, clip.color_to, t);
         }
@@ -375,18 +317,8 @@ bool MapPlaybackTime(const Pack& pack, int elapsed_ms, bool event_active, int* o
             }
             *out_local_ms = elapsed_ms % pack.duration_ms;
             return true;
-        default:
-        {
-            const LoopMode unused = pack.loop;
-            (void)unused;
-            return false;
-        }
     }
-}
-
-bool EvaluateTrackColor(const Track& track, int local_ms, RGBColor* out_color, float* out_intensity)
-{
-    return EvaluateTrackColorAtLed(track, local_ms, 0, 1, out_color, out_intensity);
+    return false;
 }
 
 float ClipFractionAt(const Clip& clip, int local_ms)
@@ -572,19 +504,10 @@ const Clip* FindActiveClip(const Track& track, int local_ms)
     return nullptr;
 }
 
-bool EvaluateTrackColorAtLed(const Track& track,
-                             int local_ms,
-                             int led_index,
-                             int led_count,
-                             RGBColor* out_color,
-                             float* out_intensity)
+bool EvaluateTrackColor(const Track& track, int local_ms, RGBColor* out_color, float* out_intensity)
 {
     const Clip* top = FindActiveClip(track, local_ms);
-    if(!top)
-    {
-        return false;
-    }
-    return EvaluateClipAtLed(*top, local_ms, led_index, led_count, out_color, out_intensity);
+    return top && EvaluateClipAtLed(*top, local_ms, 0, 1, out_color, out_intensity);
 }
 
 } // namespace Action

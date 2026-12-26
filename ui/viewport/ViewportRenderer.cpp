@@ -4,7 +4,6 @@
 #include "gpu/GpuSupport.h"
 #include "PluginLog.h"
 
-
 #include <cstring>
 #include <set>
 
@@ -92,7 +91,6 @@ struct ViewportRenderer::Gpu
     QRhi*                                     rhi = nullptr;
     QRhiRenderPassDescriptor*                 pass = nullptr;
     int                                       samples = 1;
-    int                                       texture_turns = 1;
     std::unique_ptr<QRhiSampler>              smooth;
     std::unique_ptr<QRhiSampler>              exact;
     std::unique_ptr<QRhiTexture>              no_texture;
@@ -181,7 +179,6 @@ bool ViewportRenderer::Initialize(QRhi* rhi, QRhiRenderTarget* target)
         Release();
         std::shared_ptr<Gpu> gpu = std::make_shared<Gpu>();
         gpu->rhi = rhi;
-        gpu->texture_turns = rhi->backend() == QRhi::OpenGLES2 ? 3 : 1;
         if(!gpu->Create())
         {
             LOG_WARNING("[3DSpatial] The graphics driver refused what the 3D view needs");
@@ -242,20 +239,18 @@ void ViewportRenderer::Upload(Mesh& mesh, Shape shape, const std::vector<float>&
     }
 }
 
-QRhiTexture* ViewportRenderer::CurrentTexture(const Texture& texture)
+QRhiTexture* ViewportRenderer::TextureOf(const Texture& texture)
 {
-    return static_cast<QRhiTexture*>(texture.slots_[texture.current_].object.Get());
+    return static_cast<QRhiTexture*>(texture.object_.Get());
 }
 
-QRhiTexture* ViewportRenderer::NextSlot(Texture& texture, PixelFormat format, QSize size, bool is_target)
+QRhiTexture* ViewportRenderer::Prepare(Texture& texture, PixelFormat format, QSize size, bool is_target)
 {
-    texture.current_ = (texture.current_ + 1) % gpu_->texture_turns;
-    Texture::Slot& slot = texture.slots_[texture.current_];
-    if(slot.object.Get() && slot.size == size && slot.format == format)
+    if(texture.IsValid() && texture.size_ == size && texture.format_ == format)
     {
-        return CurrentTexture(texture);
+        return TextureOf(texture);
     }
-    slot.object.Reset();
+    texture.object_.Reset();
     const QRhiTexture::Format rhi_format = format == PixelFormat::Rgba8 ? QRhiTexture::RGBA8
                                            : format == PixelFormat::Rgba16F ? QRhiTexture::RGBA16F
                                                                             : QRhiTexture::RGBA32F;
@@ -265,10 +260,10 @@ QRhiTexture* ViewportRenderer::NextSlot(Texture& texture, PixelFormat format, QS
     {
         return nullptr;
     }
-    Keep(slot.object, made.release());
-    slot.size = size;
-    slot.format = format;
-    return CurrentTexture(texture);
+    Keep(texture.object_, made.release());
+    texture.size_ = size;
+    texture.format_ = format;
+    return TextureOf(texture);
 }
 
 void ViewportRenderer::Upload(Texture& texture, PixelFormat format, int width, int height, const void* pixels)
@@ -277,7 +272,7 @@ void ViewportRenderer::Upload(Texture& texture, PixelFormat format, int width, i
     {
         return;
     }
-    if(QRhiTexture* target = NextSlot(texture, format, QSize(width, height), false))
+    if(QRhiTexture* target = Prepare(texture, format, QSize(width, height), false))
     {
         const int pixel_bytes = format == PixelFormat::Rgba8 ? 4 : format == PixelFormat::Rgba16F ? 8 : 16;
         const QByteArray data(static_cast<const char*>(pixels), (qsizetype)width * height * pixel_bytes);
@@ -300,7 +295,7 @@ void ViewportRenderer::BeginFrame(const ViewportMat4& view_projection, QSize tar
     gpu_->fill_targets.clear();
     gpu_->frame_bindings.clear();
     gpu_->updates = gpu_->rhi->nextResourceUpdateBatch();
-    /* Direct3D and Metal count depth from 0 to 1, OpenGL from -1 to 1. */
+    /* Our matrices count depth from -1 to 1 with y up; each graphics API has its own way. */
     ViewportMat4 correction;
     std::memcpy(correction.m, gpu_->rhi->clipSpaceCorrMatrix().constData(), sizeof(correction.m));
     view_projection_ = ViewportMath::Multiply(correction, view_projection);
@@ -374,7 +369,7 @@ void ViewportRenderer::DrawPicture(const Texture& texture, const std::vector<flo
     Call& call = AddCall(ProgramPicture, look);
     call.first_float = AddFrameVertices(vertices);
     call.count = (int)(vertices.size() / (std::size_t)kPrograms[ProgramPicture].FloatsPerRecord());
-    call.textures[0] = CurrentTexture(texture);
+    call.textures[0] = TextureOf(texture);
 }
 
 void ViewportRenderer::FillGridColors(GridShader shader, Texture& colors, int width, int height,
@@ -391,13 +386,13 @@ void ViewportRenderer::FillGridColors(GridShader shader, Texture& colors, int wi
     call.count = 3;
     call.block = AddBlock(block, block_size);
     call.block_size = block_size;
-    call.target = NextSlot(colors, PixelFormat::Rgba16F, QSize(width, height), true);
+    call.target = Prepare(colors, PixelFormat::Rgba16F, QSize(width, height), true);
     int at = 0;
     for(const Texture* texture : textures)
     {
         if(texture && at < kMaxTextures)
         {
-            call.textures[at] = CurrentTexture(*texture);
+            call.textures[at] = TextureOf(*texture);
         }
         ++at;
     }
@@ -415,8 +410,8 @@ void ViewportRenderer::DrawGrid(const Texture& points, const Texture& colors, in
     }
     Call& call = AddCall(look.style == Style::Glow ? ProgramGridGlow : ProgramGridDot, look);
     call.count = count;
-    call.textures[0] = CurrentTexture(points);
-    call.textures[1] = CurrentTexture(colors);
+    call.textures[0] = TextureOf(points);
+    call.textures[1] = TextureOf(colors);
 }
 
 QRhiShaderResourceBindings* ViewportRenderer::Gpu::BindingsFor(const Call& call)
@@ -463,9 +458,8 @@ QRhiGraphicsPipeline* ViewportRenderer::Gpu::PipelineFor(const Call& call, QRhiS
     entry.tried = true;
 
     const ProgramInfo& info = kPrograms[call.program];
-    const QShader vertex = GpuSupport::Bake(rhi->backend(), QShader::VertexStage, ShaderName(info.vertex),
-                                            ShaderSource(info.vertex));
-    const QShader fragment = GpuSupport::Bake(rhi->backend(), QShader::FragmentStage, ShaderName(info.fragment),
+    const QShader vertex = GpuSupport::Bake(QShader::VertexStage, ShaderName(info.vertex), ShaderSource(info.vertex));
+    const QShader fragment = GpuSupport::Bake(QShader::FragmentStage, ShaderName(info.fragment),
                                               ShaderSource(info.fragment_head) + ShaderSource(info.fragment));
     if(!vertex.isValid() || !fragment.isValid())
     {

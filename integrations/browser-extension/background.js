@@ -48,7 +48,7 @@ function identify(pageUrl, s) {
   } else if (onHost(host, "paramountplus.com")) {
     out.service = "paramount";
     out.id = match(/\/video\/([^/?#]+)/);
-  } else if (onHost(host, "max.com")) {
+  } else if (onHost(host, "hbomax.com")) {
     out.service = "max";
     out.id = match(/\/video\/watch\/([^?#]+)/);
   } else if (onHost(host, "tv.apple.com")) {
@@ -72,7 +72,7 @@ function identify(pageUrl, s) {
     out.title = (s.pageTitle || "")
       .replace(/^Prime Video:\s*/i, "")
       .replace(/^Watch\s+/i, "")
-      .replace(/\s*[-|–]\s*(Watch on )?(Netflix|Crunchyroll|Disney\+|Stan|BINGE|YouTube|Paramount\+|Max|Apple TV\+?)\s*$/i, "")
+      .replace(/\s*[-|–]\s*(Watch on )?(Netflix|Crunchyroll|Disney\+|Stan|BINGE|YouTube|Paramount\+|(HBO )?Max|Apple TV\+?)\s*$/i, "")
       .trim();
     if (/^netflix$/i.test(out.title)) out.title = "";
   }
@@ -92,15 +92,11 @@ function badge(state, title) {
   }
   if (state === badgeState) return;
   badgeState = state;
-  const a = api.action || api.browserAction;
-  if (!a) return;
   const text = state === "ok" ? "▶" : state === "error" || state === "access" ? "!" : "";
-  Promise.resolve(a.setBadgeText({ text })).catch(() => {});
-  if (a.setBadgeBackgroundColor) {
-    const color = state === "error" ? "#c0392b" : state === "access" ? "#d68910" : "#2e9e4f";
-    Promise.resolve(a.setBadgeBackgroundColor({ color })).catch(() => {});
-  }
-  if (a.setTitle) Promise.resolve(a.setTitle({ title: "OpenRGB Movie Sync: " + title })).catch(() => {});
+  const color = state === "error" ? "#c0392b" : state === "access" ? "#d68910" : "#2e9e4f";
+  api.action.setBadgeText({ text }).catch(() => {});
+  api.action.setBadgeBackgroundColor({ color }).catch(() => {});
+  api.action.setTitle({ title: "OpenRGB Movie Sync: " + title }).catch(() => {});
 }
 
 /* ---------- site access ----------
@@ -115,8 +111,8 @@ const NEEDED = (() => {
 })();
 let needsAccess = false;
 function checkAccess() {
-  if (!api.permissions || !api.permissions.contains) return;
-  Promise.resolve(api.permissions.contains(NEEDED))
+  api.permissions
+    .contains(NEEDED)
     .then((ok) => {
       needsAccess = !ok;
       badgeState = null;
@@ -124,17 +120,12 @@ function checkAccess() {
     })
     .catch(() => {});
 }
-const actionApi = api.action || api.browserAction;
-if (actionApi && actionApi.onClicked) {
-  actionApi.onClicked.addListener(() => {
-    /* Called straight from the click (no await before it), as the browser requires. */
-    if (needsAccess && api.permissions && api.permissions.request) {
-      Promise.resolve(api.permissions.request(NEEDED)).then(checkAccess, checkAccess);
-    }
-  });
-}
-if (api.permissions && api.permissions.onAdded) api.permissions.onAdded.addListener(checkAccess);
-if (api.permissions && api.permissions.onRemoved) api.permissions.onRemoved.addListener(checkAccess);
+api.action.onClicked.addListener(() => {
+  /* Called straight from the click (no await before it), as the browser requires. */
+  if (needsAccess) api.permissions.request(NEEDED).then(checkAccess, checkAccess);
+});
+api.permissions.onAdded.addListener(checkAccess);
+api.permissions.onRemoved.addListener(checkAccess);
 checkAccess();
 
 /* ---------- sending: one request at a time, newest state wins, back off when OpenRGB is away ---------- */
@@ -149,14 +140,12 @@ async function pump() {
   const body = pending;
   pending = null;
   inFlight = true;
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeout = setTimeout(() => ctrl && ctrl.abort(), 1000);
   try {
     const r = await fetch(`http://127.0.0.1:${PORT}/v1/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: ctrl ? ctrl.signal : undefined,
+      signal: AbortSignal.timeout(1000),
     });
     failures = 0;
     if (body.stopped) badge("", "nothing playing");
@@ -168,7 +157,6 @@ async function pump() {
     badge("error", "OpenRGB not reachable on port " + PORT + " (is the Movie Sync effect running?)");
     if (!pending) pending = body; /* try the latest again after the back-off */
   } finally {
-    clearTimeout(timeout);
     inFlight = false;
     if (pending) setTimeout(pump, Math.max(0, retryAt - Date.now()));
   }
@@ -224,7 +212,7 @@ function artUrl(u) {
 }
 
 api.runtime.onMessage.addListener((msg, sender) => {
-  const tabId = sender && sender.tab ? sender.tab.id : -1;
+  const tabId = sender.tab ? sender.tab.id : -1;
   if (!msg || tabId < 0) return;
   if (msg.type === "movie-sync-page") {
     pages.set(tabId, msg.url);
@@ -255,7 +243,7 @@ api.runtime.onMessage.addListener((msg, sender) => {
     paused: !!msg.paused,
     rate: msg.rate || 1,
     ad: !!msg.ad,
-    artwork_url: artUrl(msg.artwork) || artUrl(pageArt.get(tabId)) || "",
+    artwork_url: artUrl(msg.artwork) || artUrl(pageArt.get(tabId)),
   };
   /* Title details (built and checked by content.js); kept small. Sent only when they change:
      reports without them carry this player's last ones for the same title. */
@@ -264,20 +252,18 @@ api.runtime.onMessage.addListener((msg, sender) => {
     if (text.length < 16000) state.meta = msg.meta;
   } else if (!("meta" in msg)) {
     const prev = players.get(key);
-    if (prev && prev.state && prev.state.meta && prev.state.id === state.id) state.meta = prev.state.meta;
+    if (prev && prev.state.meta && prev.state.id === state.id) state.meta = prev.state.meta;
   }
-  players.set(key, { tabId, state, at: Date.now(), audible: !!(sender.tab && sender.tab.audible), muted: !!msg.muted });
+  players.set(key, { tabId, state, at: Date.now(), audible: !!sender.tab.audible, muted: !!msg.muted });
   reselect();
   if (active === key) send(state);
 });
 
-api.tabs &&
-  api.tabs.onRemoved &&
-  api.tabs.onRemoved.addListener((tabId) => {
-    pages.delete(tabId);
-    pageArt.delete(tabId);
-    forget((k) => k.startsWith(tabId + ":"));
-  });
+api.tabs.onRemoved.addListener((tabId) => {
+  pages.delete(tabId);
+  pageArt.delete(tabId);
+  forget((k) => k.startsWith(tabId + ":"));
+});
 
 /* Nothing reported for a while (tab frozen, crashed, navigated away): stop, clear the badge.
    Also makes the badge right after the service worker restarts. */

@@ -37,5 +37,5 @@ void main()
     }
     vec3 c = clamp(toneMap(light, u_exposure) * receiver.w, 0.0, 1.0);
     /* To display values: eight bits of linear light would show steps where it is dark. */
-    frag_color = vec4(mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
+    frag_color = vec4(toDisplay(c), 1.0);
 }

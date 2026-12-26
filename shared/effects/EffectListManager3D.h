@@ -18,7 +18,7 @@ struct EffectRegistration3D
     std::string class_name;
     std::string ui_name;
     std::string category;
-    std::string game_id;
+    std::string game_id;    /* category "Game" only */
     std::string game_label;
     std::function<SpatialEffect3D*()> constructor;
     SpatialEffectSettingsLayout settings_layout = SpatialEffectSettingsLayout::Full;
@@ -29,14 +29,8 @@ class EffectListManager3D
 public:
     static EffectListManager3D* get();
 
-    void RegisterEffect(const std::string& class_name,
-                        const std::string& ui_name,
-                        const std::string& category,
-                        const std::string& game_id,
-                        const std::string& game_label,
-                        std::function<SpatialEffect3D*()> constructor,
-                        SpatialEffectSettingsLayout settings_layout =
-                            SpatialEffectSettingsLayout::Full);
+    /** An effect with the same class_name takes the place of the one before. */
+    void RegisterEffect(EffectRegistration3D reg);
 
     SpatialEffect3D* CreateEffect(const std::string& class_name);
 

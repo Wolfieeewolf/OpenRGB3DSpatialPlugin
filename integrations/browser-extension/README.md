@@ -1,7 +1,7 @@
 # OpenRGB 3D Spatial - Movie Sync browser extension
 
 Plays Movie Sync cue scripts in time with streaming services: Netflix, Prime Video,
-Crunchyroll, Disney+, Stan, Binge, YouTube, Paramount+, Max and Apple TV, and shows what is
+Crunchyroll, Disney+, Stan, Binge, YouTube, Paramount+, HBO Max and Apple TV, and shows what is
 playing (artwork, show, season, episode, synopsis, rating) in the Movie Sync panel.
 
 What it reads: which title is playing (the service's title / episode ID, name and details),

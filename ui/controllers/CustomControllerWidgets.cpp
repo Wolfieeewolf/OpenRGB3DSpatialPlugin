@@ -30,10 +30,7 @@ CustomControllerDeviceWidget::CustomControllerDeviceWidget(RGBControllerInterfac
 {
     ui->setupUi(this);
 
-    if(controller_)
-    {
-        device_name_text_ = ControllerDisplay::FormatRgbControllerTitle(controller_);
-    }
+    device_name_text_ = ControllerDisplay::FormatRgbControllerTitle(controller_);
 
     PluginUiApplyControllerCardChrome(ui->cardFrame, false);
 
@@ -50,13 +47,12 @@ CustomControllerDeviceWidget::CustomControllerDeviceWidget(RGBControllerInterfac
     ui->granularityCombo->addItem(tr("LED"));
     applyGranularityComboStyle(ui->granularityCombo);
     ui->granularityCombo->setToolTip(tr("What to add: whole device, one zone, or one LED"));
-    connect(ui->granularityCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(ui->granularityCombo, &QComboBox::currentIndexChanged, this,
             &CustomControllerDeviceWidget::granularityChanged);
 
     applyItemComboStyle(ui->itemCombo);
-    ui->itemCombo->setItemDelegate(new ColorComboDelegate(host_));
     ui->itemCombo->setToolTip(tr("Zone or LED to place on the grid"));
-    connect(ui->itemCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(ui->itemCombo, &QComboBox::currentIndexChanged, this,
             &CustomControllerDeviceWidget::itemChanged);
 
     ui->enableButton->setFont(OpenRGBPluginsFont::GetFont());
@@ -82,7 +78,7 @@ void CustomControllerDeviceWidget::resizeEvent(QResizeEvent* event)
 
 void CustomControllerDeviceWidget::updateNameLabelElide()
 {
-    if(!ui->nameLabel || device_name_text_.isEmpty())
+    if(device_name_text_.isEmpty())
     {
         return;
     }
@@ -102,25 +98,8 @@ void CustomControllerDeviceWidget::updateNameLabelElide()
     ui->nameLabel->setToolTip(elided != device_name_text_ ? device_name_text_ : QString());
 }
 
-void CustomControllerDeviceWidget::applyCompactComboStyle(QComboBox* combo)
-{
-    if(!combo)
-    {
-        return;
-    }
-
-    combo->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    combo->setMaximumHeight(QWIDGETSIZE_MAX);
-}
-
 void CustomControllerDeviceWidget::applyGranularityComboStyle(QComboBox* combo)
 {
-    applyCompactComboStyle(combo);
-    if(!combo)
-    {
-        return;
-    }
-
     combo->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
     /* The style knows its own arrow and padding: size to the longest item through it. */
@@ -130,12 +109,6 @@ void CustomControllerDeviceWidget::applyGranularityComboStyle(QComboBox* combo)
 
 void CustomControllerDeviceWidget::applyItemComboStyle(QComboBox* combo)
 {
-    applyCompactComboStyle(combo);
-    if(!combo)
-    {
-        return;
-    }
-
     combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     combo->setMinimumWidth(72);
 }
@@ -144,11 +117,6 @@ CustomControllerSourceRef CustomControllerDeviceWidget::currentSource() const
 {
     CustomControllerSourceRef ref;
     ref.controller_index = controller_index_;
-    if(!ui->granularityCombo)
-    {
-        return ref;
-    }
-
     ref.granularity = ui->granularityCombo->currentIndex();
     ref.item_idx    = 0;
 
@@ -157,7 +125,7 @@ CustomControllerSourceRef CustomControllerDeviceWidget::currentSource() const
         return ref;
     }
 
-    if(ui->itemCombo && ui->itemCombo->currentIndex() >= 0 && ui->itemCombo->currentData().isValid())
+    if(ui->itemCombo->currentData().isValid())
     {
         ref.item_idx = ui->itemCombo->currentData().toInt();
     }
@@ -172,11 +140,6 @@ CustomControllerSourceRef CustomControllerDeviceWidget::currentSource() const
 
 void CustomControllerDeviceWidget::rebuildItemCombo()
 {
-    if(!ui->itemCombo || !host_ || !controller_ || !ui->granularityCombo)
-    {
-        return;
-    }
-
     const int prev_data =
         ui->itemCombo->currentData().isValid() ? ui->itemCombo->currentData().toInt() : -9999;
     const int granularity = ui->granularityCombo->currentIndex();
@@ -220,11 +183,6 @@ void CustomControllerDeviceWidget::rebuildItemCombo()
 
 void CustomControllerDeviceWidget::updatePlusFromSource()
 {
-    if(!ui->enableButton || !host_)
-    {
-        return;
-    }
-
     const CustomControllerSourceRef ref = currentSource();
     const bool grid                  = ref.isValid() && host_->IsSourceItemOnGrid(ref);
 
@@ -236,11 +194,6 @@ void CustomControllerDeviceWidget::updatePlusFromSource()
 
 void CustomControllerDeviceWidget::updateEnableButtonState()
 {
-    if(!ui->enableButton || !host_)
-    {
-        return;
-    }
-
     const CustomControllerSourceRef ref = currentSource();
     const bool on_grid = ref.isValid() && host_->IsSourceItemOnGrid(ref);
     const bool available = ref.isValid() && host_->IsSourceItemAvailable(ref);
@@ -267,10 +220,7 @@ void CustomControllerDeviceWidget::setRowSelected(bool selected)
 
 void CustomControllerDeviceWidget::setPlusEnabled(bool enabled)
 {
-    if(ui->enableButton)
-    {
-        ui->enableButton->setEnabled(enabled);
-    }
+    ui->enableButton->setEnabled(enabled);
 }
 
 void CustomControllerDeviceWidget::nameClicked()
@@ -313,10 +263,6 @@ void CustomControllerDeviceWidget::notifySourceChanged()
 
 void CustomControllerDeviceWidget::updateEnableIcon()
 {
-    if(!ui->enableButton)
-    {
-        return;
-    }
     ui->enableButton->setText(
         ui->enableButton->isChecked() ? OpenRGBPluginsFont::icon(OpenRGBPluginsFont::math_minus)
                                     : OpenRGBPluginsFont::icon(OpenRGBPluginsFont::math_plus));
@@ -342,10 +288,6 @@ CustomControllerDeviceList::~CustomControllerDeviceList()
 void CustomControllerDeviceList::clearWidgets()
 {
     device_widgets_.clear();
-    if(!content_layout_)
-    {
-        return;
-    }
 
     while(QLayoutItem* item = content_layout_->takeAt(0))
     {
@@ -361,7 +303,7 @@ CustomControllerDeviceWidget* CustomControllerDeviceList::widgetForController(in
 {
     for(CustomControllerDeviceWidget* widget : device_widgets_)
     {
-        if(widget && widget->controllerIndex() == controller_index)
+        if(widget->controllerIndex() == controller_index)
         {
             return widget;
         }
@@ -374,7 +316,7 @@ void CustomControllerDeviceList::rebuild(OpenRGBPluginAPIInterface* resource_man
     const int previous_controller = selected_controller_index_;
     clearWidgets();
 
-    if(!resource_manager || !host)
+    if(!resource_manager)
     {
         selected_controller_index_ = -1;
         return;
@@ -460,10 +402,7 @@ void CustomControllerDeviceList::refreshFromHost(int only_controller_index)
     {
         for(CustomControllerDeviceWidget* widget : device_widgets_)
         {
-            if(widget)
-            {
-                widget->refreshFromHost();
-            }
+            widget->refreshFromHost();
         }
     }
 
@@ -475,10 +414,7 @@ void CustomControllerDeviceList::refreshEnableButtonsOnly()
 {
     for(CustomControllerDeviceWidget* widget : device_widgets_)
     {
-        if(widget)
-        {
-            widget->refreshEnableButtonsOnly();
-        }
+        widget->refreshEnableButtonsOnly();
     }
 }
 
@@ -501,11 +437,6 @@ void CustomControllerDeviceList::applySelection()
 {
     for(CustomControllerDeviceWidget* widget : device_widgets_)
     {
-        if(!widget)
-        {
-            continue;
-        }
         widget->setRowSelected(widget->controllerIndex() == selected_controller_index_);
     }
 }
-

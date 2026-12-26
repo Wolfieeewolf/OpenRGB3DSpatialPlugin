@@ -7,12 +7,66 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QHash>
-#include <QStringList>
 #include <QTextStream>
 #include <algorithm>
 
 namespace SpatialShaderCatalog
 {
+
+/** Header keys are lower case words, so no line of a shader can pass for one. */
+static bool IsHeaderKey(const QString& text)
+{
+    return !text.isEmpty() && std::all_of(text.cbegin(), text.cend(), [](QChar c) {
+        return (c >= QLatin1Char('a') && c <= QLatin1Char('z')) || c == QLatin1Char('_');
+    });
+}
+
+/** `# text`, but not `#define`. */
+static bool IsComment(const QString& line)
+{
+    return line == QLatin1String("#") || line.startsWith(QLatin1String("# "));
+}
+
+LookFile ReadLook(const QString& path)
+{
+    constexpr qint64 kMaxBytes = 512 * 1024;
+    LookFile look;
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly | QIODevice::Text) || file.size() > kMaxBytes)
+    {
+        return look;
+    }
+    QTextStream stream(&file);
+    QString line;
+    while(stream.readLineInto(&line))
+    {
+        const QString trimmed = line.trimmed();
+        if(trimmed.isEmpty() || IsComment(trimmed))
+        {
+            continue;
+        }
+        const QString key = trimmed.section(QLatin1Char(':'), 0, 0).trimmed();
+        if(!trimmed.contains(QLatin1Char(':')) || !IsHeaderKey(key))
+        {
+            look.body = line + QLatin1Char('\n') + stream.readAll();
+            break;
+        }
+        look.header.push_back({key, trimmed.section(QLatin1Char(':'), 1).trimmed()});
+    }
+    return look;
+}
+
+QString LoadEffectShader(const QString& id)
+{
+    /* A bare name, never a path. */
+    if(!OpenRGB3DSpatialPlugin::APIPointer || !FilePaths::IsLeaf(id.toStdString()))
+    {
+        return QString();
+    }
+    const QString root = FilePaths::ToQString(PluginSettingsPaths::EffectsDir(OpenRGB3DSpatialPlugin::APIPointer));
+    QDirIterator it(root, {id + QStringLiteral(".fs")}, QDir::Files, QDirIterator::Subdirectories);
+    return it.hasNext() ? ReadLook(it.next()).body : QString();
+}
 
 QString UserShadersFolderPath()
 {
@@ -20,180 +74,67 @@ QString UserShadersFolderPath()
     {
         return QString();
     }
-    PluginSettingsPaths::EnsureSpatialShadersFolder(OpenRGB3DSpatialPlugin::APIPointer);
-    return QString::fromStdString(
-        PluginSettingsPaths::ShaderFieldDir(OpenRGB3DSpatialPlugin::APIPointer).string());
+    return FilePaths::ToQString(PluginSettingsPaths::ShaderFieldDir(OpenRGB3DSpatialPlugin::APIPointer));
 }
 
-bool EnsureUserShadersFolder()
+bool ReadSliderLine(const QString& text, SliderLine* out)
 {
-    if(!OpenRGB3DSpatialPlugin::APIPointer)
+    const QStringList parts = text.split(QLatin1Char('|'));
+    const QStringList words = parts[0].split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if(words.size() < 4)
     {
         return false;
     }
-    PluginSettingsPaths::EnsureSpatialShadersFolder(OpenRGB3DSpatialPlugin::APIPointer);
+    out->key = words[0];
+    out->min = words[1].toInt();
+    out->max = std::max(out->min, words[2].toInt());
+    out->value = std::clamp(words[3].toInt(), out->min, out->max);
+    out->words = words.mid(4);
+    out->label = parts.value(1).trimmed();
+    out->tip = parts.mid(2).join(QLatin1Char('|')).trimmed();
     return true;
 }
 
-QString FindEffectShaderPath(const QString& id)
+QList<ExtraParamSlider> ExtraParamSliders(const LookFile& look)
 {
-    if(!OpenRGB3DSpatialPlugin::APIPointer || id.isEmpty())
-    {
-        return QString();
-    }
-    /* Fail closed: ids are bare stems under effects/, never path fragments. */
-    if(id.contains(QLatin1Char('/')) || id.contains(QLatin1Char('\\'))
-       || id.contains(QLatin1String("..")))
-    {
-        return QString();
-    }
-    PluginSettingsPaths::EnsurePluginDataLayout(OpenRGB3DSpatialPlugin::APIPointer);
-    const QString root = QString::fromStdString(
-        PluginSettingsPaths::EffectsDir(OpenRGB3DSpatialPlugin::APIPointer).string());
-    const QString file_name = id + QStringLiteral(".fs");
-    QDirIterator it(root, QStringList() << file_name, QDir::Files, QDirIterator::Subdirectories);
-    if(it.hasNext())
-    {
-        return it.next();
-    }
-    return QString();
-}
-
-
-static bool IsEffectShaderHeaderKey(const QString& key)
-{
-    return key == QStringLiteral("name") || key == QStringLiteral("description") || key == QStringLiteral("section")
-        || key == QStringLiteral("pattern") || key == QStringLiteral("index") || key == QStringLiteral("palette")
-        || key == QStringLiteral("class") || key == QStringLiteral("category") || key == QStringLiteral("finish")
-        || key == QStringLiteral("param") || key == QStringLiteral("pattern_key") || key == QStringLiteral("colors")
-        || key == QStringLiteral("supports_strip_colormap") || key == QStringLiteral("supports_height_bands")
-        || key == QStringLiteral("slider") || key == QStringLiteral("resolution") || key == QStringLiteral("rainbow")
-        || key == QStringLiteral("needs_frequency")
-        || key == QStringLiteral("user_colors") || key == QStringLiteral("pattern_label")
-        || key == QStringLiteral("combo") || key == QStringLiteral("option") || key == QStringLiteral("pattern_index")
-        || key == QStringLiteral("pattern_source") || key == QStringLiteral("sample")
-        || key == QStringLiteral("flow") || key == QStringLiteral("global") || key == QStringLiteral("media")
-        || key == QStringLiteral("drive") || key == QStringLiteral("audio_preset") || key == QStringLiteral("audio_media")
-        || key == QStringLiteral("shader") || key == QStringLiteral("media_layout")
-        || key == QStringLiteral("instances") || key == QStringLiteral("duration_ms")
-        || key == QStringLiteral("loop") || key == QStringLiteral("swatch");
-}
-
-
-QString LoadShaderBodyFromPath(const QString& path)
-{
-    if(path.isEmpty())
-    {
-        return QString();
-    }
-    QFile file(path);
-    if(!file.open(QIODevice::ReadOnly | QIODevice::Text))
-    {
-        return QString();
-    }
-    constexpr qint64 kMaxShaderBytes = 512 * 1024;
-    if(file.size() < 0 || file.size() > kMaxShaderBytes)
-    {
-        return QString();
-    }
-    QString body;
-    QTextStream stream(&file);
-    bool header = true;
-    while(!stream.atEnd())
-    {
-        const QString line = stream.readLine();
-        const QString trimmed = line.trimmed();
-        if(header)
-        {
-            if(trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
-            {
-                continue;
-            }
-            const int colon = trimmed.indexOf(QLatin1Char(':'));
-            if(colon > 0)
-            {
-                const QString key = trimmed.left(colon).trimmed();
-                if(IsEffectShaderHeaderKey(key))
-                {
-                    continue;
-                }
-            }
-            header = false;
-        }
-        body += line;
-        body += QLatin1Char('\n');
-    }
-    return body;
-}
-
-QList<ExtraParamSlider> LoadExtraParamSliders(const QString& path)
-{
-    QList<ExtraParamSlider> out;
-    QFile file(path);
-    if(path.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text))
-    {
-        return out;
-    }
     QStringList params;
     QHash<QString, ExtraParamSlider> sliders;
-    QTextStream stream(&file);
-    while(!stream.atEnd())
+    for(const LookFile::Line& line : look.header)
     {
-        const QString trimmed = stream.readLine().trimmed();
-        if(trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
+        SliderLine slider;
+        if(line.key == QLatin1String("param") && !line.value.isEmpty())
         {
-            continue;
+            params << line.value.split(QLatin1Char(' '), Qt::SkipEmptyParts).last();
         }
-        const int colon = trimmed.indexOf(QLatin1Char(':'));
-        if(colon <= 0 || !IsEffectShaderHeaderKey(trimmed.left(colon).trimmed()))
+        else if(line.key == QLatin1String("slider") && ReadSliderLine(line.value, &slider))
         {
-            break; /* end of header */
-        }
-        const QString key = trimmed.left(colon).trimmed();
-        const QStringList parts = trimmed.mid(colon + 1).split(QLatin1Char('|'));
-        const QStringList tok = parts.value(0).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if(key == QStringLiteral("param") && !tok.isEmpty())
-        {
-            params << tok.last();
-        }
-        else if(key == QStringLiteral("slider") && tok.size() >= 4)
-        {
-            /* slider: name min max default [pct|unit] | Label | tooltip */
             ExtraParamSlider s;
-            s.name = tok[0];
-            s.min = tok[1].toInt();
-            s.max = tok[2].toInt();
-            s.def = std::clamp(tok[3].toInt(), std::min(s.min, s.max), std::max(s.min, s.max));
-            s.pct = tok.contains(QStringLiteral("pct")) || tok.contains(QStringLiteral("unit"));
-            s.label = parts.value(1).trimmed();
-            if(s.label.isEmpty())
-            {
-                s.label = s.name;
-            }
+            s.name = slider.key;
+            s.label = slider.label.isEmpty() ? slider.key : slider.label;
             if(!s.label.endsWith(QLatin1Char(':')))
             {
                 s.label += QLatin1Char(':');
             }
-            s.tip = parts.value(2).trimmed();
+            s.tip = slider.tip;
+            s.min = slider.min;
+            s.max = slider.max;
+            s.def = slider.value;
+            s.pct = slider.words.contains(QLatin1String("pct")) || slider.words.contains(QLatin1String("unit"));
             sliders.insert(s.name, s);
         }
     }
-    for(int i = 4; i < params.size() && out.size() < 4; ++i)
+    QList<ExtraParamSlider> out;
+    for(const QString& param : params.mid(4, 4))
     {
-        ExtraParamSlider s = sliders.value(params[i]);
+        ExtraParamSlider s = sliders.value(param);
         if(s.name.isEmpty())
         {
-            s.name = params[i];
-            s.label = params[i] + QLatin1Char(':');
+            s.name = param;
+            s.label = param + QLatin1Char(':');
         }
         out << s;
     }
     return out;
-}
-
-QString LoadEffectShader(const QString& id)
-{
-    return LoadShaderBodyFromPath(FindEffectShaderPath(id));
 }
 
 } // namespace SpatialShaderCatalog

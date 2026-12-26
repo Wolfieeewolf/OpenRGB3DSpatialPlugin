@@ -3,14 +3,13 @@
 #ifndef SCENETRANSFORMPANEL_H
 #define SCENETRANSFORMPANEL_H
 
+#include "LEDPosition3D.h"
+
 #include <QWidget>
 
 #include <memory>
 
-class QSlider;
 class PositionAxisDragController;
-class QDoubleSpinBox;
-class QString;
 
 namespace Ui {
 class SceneTransformPanel;
@@ -27,22 +26,9 @@ public:
     ~SceneTransformPanel() override;
 
     void bindTab(OpenRGB3DSpatialTab* tab);
-    void setPositionControlsMm(double x_mm, double y_mm, double z_mm);
-
-    QDoubleSpinBox* posXSpin() const;
-    QDoubleSpinBox* posYSpin() const;
-    QDoubleSpinBox* posZSpin() const;
-    QSlider*        posXSlider() const;
-    QSlider*        posYSlider() const;
-    QSlider*        posZSlider() const;
-    QDoubleSpinBox* rotXSpin() const;
-    QDoubleSpinBox* rotYSpin() const;
-    QDoubleSpinBox* rotZSpin() const;
-    QSlider*        rotXSlider() const;
-    QSlider*        rotYSlider() const;
-    QSlider*        rotZSlider() const;
-
-    static void wireRotationRow(OpenRGB3DSpatialTab* tab, QSlider* sl, QDoubleSpinBox* sp, int axis);
+    /** Puts the numbers of the selected object in the controls, without moving anything. */
+    void showTransform(const Transform3D& transform);
+    void setControlsEnabled(bool enabled);
 
 private:
     Ui::SceneTransformPanel* ui;

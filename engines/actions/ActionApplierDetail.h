@@ -23,18 +23,10 @@ namespace applier_detail
 
 std::string ToLower(std::string s);
 
-bool TryGetGlobalLedIndex(RGBControllerInterface* controller,
-                          unsigned int zone_idx,
-                          unsigned int led_idx,
-                          unsigned int* global_idx);
-
-bool LedIndexInList(const std::vector<int>& indices, int value);
-
 bool PackIncludesController(const Pack& pack, RGBControllerInterface* c);
 
-bool LedMatchesTarget(const LEDPosition3D& led,
-                      RGBControllerInterface* fallback_controller,
-                      const Target& target);
+/** The LEDs of a device in the room that a track lights. */
+std::vector<LEDPosition3D*> MatchingLeds(ControllerTransform* transform, const Target& target);
 
 void ApplyToControllerAll(RGBControllerInterface* c,
                           RGBColor color,
@@ -106,9 +98,9 @@ public:
     void AddRoom(const ApplySpatialContext& room);
     /** `output` is this clip's own until Paint. */
     void Ask(EffectGpu::Output& output);
-    /** Blend the colours over what is there and give how many LEDs were painted. `overlay` (may be
+    /** Blend the colours over what is there. `overlay` (may be
      *  null) takes the room's points: three floats each, linear light, empty while nothing is lit. */
-    int Paint(std::unordered_set<RGBControllerInterface*>* touched, std::vector<float>* overlay);
+    void Paint(std::unordered_set<RGBControllerInterface*>* touched, std::vector<float>* overlay);
 
 private:
     enum class Source
@@ -143,7 +135,7 @@ void AppendRoomOverlay(const std::vector<float>& mix, const ApplySpatialContext&
 
 void BuildOrderedSequenceLeds(const Pack& pack,
                               const Track& track,
-                              std::vector<std::unique_ptr<ControllerTransform>>* transforms,
+                              const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
                               ZoneManager3D* zone_manager,
                               std::vector<std::pair<ControllerTransform*, LEDPosition3D*>>* ordered);
 

@@ -18,7 +18,6 @@ class RoomOutputDeviceCard : public QWidget
 public:
     explicit RoomOutputDeviceCard(const QString& title, QWidget* parent = nullptr);
 
-    void setTitle(const QString& title);
     void setAdded(bool added);
     void setInteractionEnabled(bool enabled);
 

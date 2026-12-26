@@ -2,14 +2,6 @@
 <ui version="4.0">
  <class>GameWrapperStatusCard</class>
  <widget class="QWidget" name="GameWrapperStatusCard">
-  <property name="geometry">
-   <rect>
-    <x>0</x>
-    <y>0</y>
-    <width>320</width>
-    <height>120</height>
-   </rect>
-  </property>
   <layout class="QVBoxLayout" name="outerLayout">
    <property name="leftMargin"><number>0</number></property>
    <property name="topMargin"><number>0</number></property>

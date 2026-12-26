@@ -2,36 +2,33 @@
 
 package me.wolfi.openrgb;
 
+import net.minecraft.world.phys.Vec3;
+
 /**
- * Damage direction for OpenRGB LEDs. Populated by a read-only mixin on
- * {@code ClientPacketListener.handleDamageEvent} — never cancels or changes vanilla damage handling.
+ * Where the last hit came from, for the damage event. Filled by a read-only mixin on
+ * {@code ClientPacketListener.handleDamageEvent}; it never cancels or changes the game's own handling.
  */
 public final class DamageTelemetryState
 {
-    public static volatile float lastDirX = 0.0f;
-    public static volatile float lastDirY = 0.0f;
-    public static volatile float lastDirZ = 1.0f;
-    public static volatile long lastPacketMs = 0L;
+    /** How long the health drop may follow the hit. */
+    private static final long MAX_AGE_MS = 450L;
+
+    private static volatile Vec3 direction = Vec3.ZERO;
+    private static volatile long hitMs = 0L;
 
     private DamageTelemetryState()
     {
     }
 
-    public static void setIncomingDirection(double x, double y, double z)
+    public static void setHitFrom(Vec3 source, Vec3 eye)
     {
-        double len = Math.sqrt(x * x + y * y + z * z);
-        if(len < 1e-6)
-        {
-            lastDirX = 0.0f;
-            lastDirY = 0.0f;
-            lastDirZ = 1.0f;
-        }
-        else
-        {
-            lastDirX = (float)(x / len);
-            lastDirY = (float)(y / len);
-            lastDirZ = (float)(z / len);
-        }
-        lastPacketMs = System.currentTimeMillis();
+        direction = source == null ? Vec3.ZERO : source.subtract(eye).normalize();
+        hitMs = System.currentTimeMillis();
+    }
+
+    /** From the player's eyes to what hit them; zero when nothing did. */
+    public static Vec3 recentDirection()
+    {
+        return System.currentTimeMillis() - hitMs <= MAX_AGE_MS ? direction : Vec3.ZERO;
     }
 }

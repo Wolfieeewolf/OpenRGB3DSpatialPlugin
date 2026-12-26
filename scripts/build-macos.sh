@@ -1,22 +1,17 @@
 #!/usr/bin/env bash
-# macOS pipeline build (OpenRGBEffectsPlugin layout). Qt6 only.
-# Usage: ./scripts/build-macos.sh qt6 arm|intel
+# macOS build for the release pipelines.
+# Usage: ./scripts/build-macos.sh arm|intel
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ "${1:-}" != "qt6" ]; then
-  echo "Only Qt6 pipeline builds are supported. Example: ./scripts/build-macos.sh qt6 arm"
-  exit 1
-fi
-
-if [ "${2:-}" = "arm" ]; then
+if [ "${1:-}" = "arm" ]; then
   ARCH=""
   BREW_PATH=/opt/homebrew
-elif [ "${2:-}" = "intel" ]; then
+elif [ "${1:-}" = "intel" ]; then
   ARCH="arch -x86_64"
   BREW_PATH=/usr/local
 else
-  echo "Specify arm or intel. Example: ./scripts/build-macos.sh qt6 arm"
+  echo "Specify arm or intel. Example: ./scripts/build-macos.sh arm"
   exit 1
 fi
 
@@ -36,7 +31,6 @@ rewrite() {
 
 rewrite QtCore
 rewrite QtGui
-rewrite QtOpenGL
 rewrite QtShaderTools
 rewrite QtWidgets
 

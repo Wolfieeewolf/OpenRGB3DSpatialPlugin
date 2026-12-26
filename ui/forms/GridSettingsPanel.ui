@@ -2,9 +2,6 @@
 <ui version="4.0">
  <class>GridSettingsPanel</class>
  <widget class="QWidget" name="GridSettingsPanel">
-  <property name="windowTitle">
-   <string>Grid Settings</string>
-  </property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <property name="spacing">
     <number>8</number>

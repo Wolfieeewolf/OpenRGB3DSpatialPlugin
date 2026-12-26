@@ -16,7 +16,7 @@ static bool AppendPackFromFile(const filesystem::path& path,
     {
         return false;
     }
-    const std::string name = path.filename().string();
+    const std::string name = path.filename().u8string();
     if(!IsActionFileName(name))
     {
         return false;
@@ -59,7 +59,6 @@ static void ScanDirFiles(const filesystem::path& dir,
     }
 }
 
-
 std::vector<ActionListEntry> ListActions(const filesystem::path& dir)
 {
     std::vector<ActionListEntry> out;
@@ -79,7 +78,7 @@ std::vector<ActionListEntry> ListActions(const filesystem::path& dir)
         {
             continue;
         }
-        const std::string category = entry.path().filename().string();
+        const std::string category = entry.path().filename().u8string();
         if(category.empty() || category[0] == '.' || category[0] == '_')
         {
             continue;
@@ -96,11 +95,6 @@ std::vector<ActionListEntry> ListActions(const filesystem::path& dir)
                   return a.name < b.name;
               });
     return out;
-}
-
-bool LoadActionByPath(const filesystem::path& path, Pack* out, std::string* error)
-{
-    return LoadFromFile(path, out, error);
 }
 
 bool LoadActionById(const filesystem::path& dir, const std::string& id, Pack* out, std::string* error)

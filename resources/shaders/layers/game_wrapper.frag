@@ -2,11 +2,9 @@
 /* Effect layer: the lighting a game sends through a wrapper (see layer.glsl). u_atlas has the pictures
    the game sent, one device's below the other's. What u_own holds is listed at
    GameWrapperCapture::FillLayer; what a light brings, at GameWrapperCapture::DescribeLights. */
-#define kWash 1
 #define kCue 2
 #define kAmbx 3
 #define kLightFx 4
-#define kDevices 5
 
 vec3 gwCell(int row0, int row, int col) { return texelFetch(u_atlas, ivec2(col, row0 + row), 0).rgb; }
 

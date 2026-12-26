@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#endif
-
 #include "GameTelemetryBridge.h"
 #include "RoomSampleFrameDecoder.h"
 #include "RoomSampleConfigPublisher.h"
@@ -74,7 +68,7 @@ static void ApplyPlayerPoseEvent(GameTelemetryBridge::TelemetrySnapshot& telemet
     }
     if(msg.contains("blocks_per_m") && msg["blocks_per_m"].is_number())
     {
-        telemetry.player_blocks_per_m = (std::max)(0.05f, msg["blocks_per_m"].get<float>());
+        telemetry.player_blocks_per_m = std::max(0.05f, msg["blocks_per_m"].get<float>());
         telemetry.has_player_blocks_per_m = true;
     }
 }
@@ -83,27 +77,17 @@ static void ApplyHealthStateEvent(GameTelemetryBridge::TelemetrySnapshot& teleme
 {
     telemetry.has_health_state = true;
     telemetry.health = msg.value("health", 100.0f);
-    telemetry.health_max = (std::max)(1.0f, msg.value("health_max", 100.0f));
-    const float hp_per_heart = (std::max)(0.01f, msg.value("hp_per_heart", 2.0f));
-    if(msg.contains("hearts") && msg["hearts"].is_number() && msg.contains("hearts_max") && msg["hearts_max"].is_number())
-    {
-        telemetry.hearts = msg.value("hearts", 0.0f);
-        telemetry.hearts_max = (std::max)(1e-3f, msg.value("hearts_max", 1.0f));
-    }
-    else
-    {
-        telemetry.hearts = telemetry.health / hp_per_heart;
-        telemetry.hearts_max = (std::max)(1e-3f, telemetry.health_max / hp_per_heart);
-    }
+    telemetry.health_max = std::max(1.0f, msg.value("health_max", 100.0f));
+    telemetry.hearts = msg.value("hearts", 10.0f);
+    telemetry.hearts_max = std::max(1e-3f, msg.value("hearts_max", 10.0f));
     telemetry.hunger = msg.value("hunger", 20.0f);
-    telemetry.hunger_max = (std::max)(1.0f, msg.value("hunger_max", 20.0f));
+    telemetry.hunger_max = std::max(1.0f, msg.value("hunger_max", 20.0f));
     telemetry.air = msg.value("air", 300.0f);
-    telemetry.air_max = (std::max)(1.0f, msg.value("air_max", 300.0f));
+    telemetry.air_max = std::max(1.0f, msg.value("air_max", 300.0f));
     telemetry.has_item_durability = msg.value("item_durability_valid", false);
     telemetry.item_durability = msg.value("item_durability", 0.0f);
-    telemetry.item_durability_max = (std::max)(1.0f, msg.value("item_durability_max", 1.0f));
+    telemetry.item_durability_max = std::max(1.0f, msg.value("item_durability_max", 1.0f));
 }
-
 
 std::mutex GameTelemetryBridge::stats_mutex;
 GameTelemetryBridge::Stats GameTelemetryBridge::stats;
@@ -146,7 +130,6 @@ GameTelemetryBridge::LiveRates GameTelemetryBridge::GetLiveRates()
     return r;
 }
 
-
 void GameTelemetryBridge::SetWanted(bool wanted)
 {
     g_bridge_wanted.store(wanted);
@@ -168,21 +151,9 @@ unsigned char* GameTelemetryBridge::HandleSdkCommand(unsigned int pkt_id, const 
             {
                 return nullptr;
             }
-            std::string source;
-            std::string type;
-            const bool valid = ProcessIncomingJson(reinterpret_cast<const char*>(data), in_size, source, type);
+            const bool valid = ProcessIncomingJson(data, in_size);
             std::lock_guard<std::mutex> guard(stats_mutex);
-            stats.packets_total++;
-            if(valid)
-            {
-                stats.packets_valid++;
-                stats.last_source = source;
-                stats.last_type = type;
-            }
-            else
-            {
-                stats.packets_error++;
-            }
+            (valid ? stats.packets_valid : stats.packets_error)++;
             return nullptr;
         }
         case RoomSampleFrameProtocol::kSdkRoomFrame:
@@ -223,62 +194,43 @@ unsigned char* GameTelemetryBridge::HandleSdkCommand(unsigned int pkt_id, const 
     }
 }
 
-bool GameTelemetryBridge::ProcessIncomingJson(const char* data, size_t size, std::string& out_source, std::string& out_type)
+bool GameTelemetryBridge::ProcessIncomingJson(const unsigned char* data, size_t size)
 {
-    if(data == nullptr || size == 0)
-    {
-        return false;
-    }
-
     try
     {
-        nlohmann::json msg = nlohmann::json::parse(data, data + size);
-        if(msg.is_object() &&
-           msg.contains("version") && msg["version"].is_number() &&
-           msg.contains("type") && msg["type"].is_string() &&
-           msg.contains("timestamp_ms") && msg["timestamp_ms"].is_number() &&
-           msg.contains("source") && msg["source"].is_string())
+        const nlohmann::json msg = nlohmann::json::parse(data, data + size);
+        if(msg.at("version").get<int>() != 1)
         {
-            int version = msg["version"].get<int>();
-            if(version == 1)
-            {
-                out_type = msg["type"].get<std::string>();
-                out_source = msg["source"].get<std::string>();
-
-                {
-                std::lock_guard<std::mutex> guard(stats_mutex);
-                telemetry.last_source = out_source;
-                telemetry.last_type = out_type;
-                telemetry.last_event_ms = NowMs();
-                if(out_type == "player_pose")
-                {
-                    ApplyPlayerPoseEvent(telemetry, msg);
-                }
-                else if(out_type == "damage_event")
-                {
-                    telemetry.has_damage_event = true;
-                    telemetry.damage_amount = msg.value("amount", 10.0f);
-                    telemetry.damage_dir_x = msg.value("dir_x", 0.0f);
-                    telemetry.damage_dir_y = msg.value("dir_y", 0.0f);
-                    telemetry.damage_dir_z = msg.value("dir_z", 0.0f);
-                    telemetry.damage_received_ms = NowMs();
-                }
-                else if(out_type == "health_state")
-                {
-                    ApplyHealthStateEvent(telemetry, msg);
-                }
-                }
-                return true;
-            }
+            return false;
         }
+        const std::string type = msg.at("type").get<std::string>();
+        std::lock_guard<std::mutex> guard(stats_mutex);
+        telemetry.last_event_ms = NowMs();
+        if(type == "player_pose")
+        {
+            ApplyPlayerPoseEvent(telemetry, msg);
+        }
+        else if(type == "damage_event")
+        {
+            telemetry.has_damage_event = true;
+            telemetry.damage_amount = msg.value("amount", 10.0f);
+            telemetry.damage_dir_x = msg.value("dir_x", 0.0f);
+            telemetry.damage_dir_y = msg.value("dir_y", 0.0f);
+            telemetry.damage_dir_z = msg.value("dir_z", 0.0f);
+            telemetry.damage_received_ms = NowMs();
+        }
+        else if(type == "health_state")
+        {
+            ApplyHealthStateEvent(telemetry, msg);
+        }
+        return true;
     }
     catch(const std::exception& ex)
     {
-        static unsigned long long last_parse_log_ms = 0;
+        static std::atomic<unsigned long long> last_log_ms{0};
         const unsigned long long now = NowMs();
-        if(now - last_parse_log_ms > 4000ULL)
+        if(now - last_log_ms.exchange(now) > 4000ULL)
         {
-            last_parse_log_ms = now;
             LOG_ERROR("[3DSpatial] game telemetry JSON error: %s (size %zu)", ex.what(), size);
         }
     }
@@ -301,15 +253,8 @@ void GameTelemetryBridge::ApplyRoomSampleFrame(const RoomSampleFrameProtocol::Fr
     {
         return;
     }
-    // Accept frames while the mod catches up after a settings change.
-    // Only reject when the cubemap dimensions disagree: a new config_id alone must not black out LEDs.
+    /* A frame for the previous config is fine while the mod catches up: only the size must agree. */
     if(hdr.size_x != cfg.size_x || hdr.size_y != cfg.size_y || hdr.size_z != cfg.size_z)
-    {
-        return;
-    }
-    std::size_t expect_bytes = 0;
-    if(!RoomSampleFrameProtocol::TryComputeRgbaBytes(hdr.size_x, hdr.size_y, hdr.size_z, expect_bytes)
-       || rgba.size() != flats.size() * 4u)
     {
         return;
     }
@@ -345,22 +290,13 @@ void GameTelemetryBridge::ApplyRoomSampleFrame(const RoomSampleFrameProtocol::Fr
     telemetry.room_sample.effect_origin_y = cfg.effect_origin_y;
     telemetry.room_sample.effect_origin_z = cfg.effect_origin_z;
     telemetry.room_sample.room_to_world_scale = cfg.room_to_world_scale;
-    telemetry.room_sample.heading_offset_deg = std::isfinite(cfg.heading_offset_deg) ? cfg.heading_offset_deg : 0.0f;
+    telemetry.room_sample.heading_offset_deg = cfg.heading_offset_deg;
     telemetry.room_sample.texel_flats = std::make_shared<const std::vector<std::uint32_t>>(std::move(flats));
     telemetry.room_sample.rgba = std::make_shared<const std::vector<unsigned char>>(std::move(rgba));
 }
 
-void GameTelemetryBridge::GetStats(unsigned int& packets_total,
-                             unsigned int& packets_valid,
-                             unsigned int& packets_error,
-                             std::string& last_source,
-                             std::string& last_type)
+GameTelemetryBridge::Stats GameTelemetryBridge::GetStats()
 {
     std::lock_guard<std::mutex> guard(stats_mutex);
-    packets_total = stats.packets_total;
-    packets_valid = stats.packets_valid;
-    packets_error = stats.packets_error;
-    last_source = stats.last_source;
-    last_type = stats.last_type;
+    return stats;
 }
-

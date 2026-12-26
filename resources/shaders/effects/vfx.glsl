@@ -23,12 +23,6 @@ float vfxHash31(vec3 p)
 {
     return vfxMix01((vfxKey(p.x) * 73856093u) ^ (vfxKey(p.y) * 19349663u) ^ (vfxKey(p.z) * 83492791u));
 }
-vec2 vfxHash22(vec2 p)
-{
-    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
-}
 /* The same noise as a script's noise(): see ActionScript.cpp. */
 float vfxCorner(ivec3 c)
 {
@@ -103,10 +97,6 @@ float vfxCoreRim(float dist, float soft)
     float core = exp(-(dist * dist) / (s * s * 0.28));
     float rim = exp(-(dist * dist) / (s * s * 1.20)) * 0.42;
     return vfxSaturate(core + rim);
-}
-float vfxCoreRimDetail(float dist, float detail01)
-{
-    return vfxCoreRim(dist, vfxDetailWidth(detail01));
 }
 float vfxStreak(vec3 dlt, vec3 dir, float soft_along, float soft_side)
 {

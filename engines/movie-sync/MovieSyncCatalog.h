@@ -20,7 +20,6 @@ struct CatalogEffect
 
 struct Catalog
 {
-    int version = 1;
     std::vector<CatalogEffect> effects;
 };
 

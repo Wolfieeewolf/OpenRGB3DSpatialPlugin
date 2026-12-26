@@ -2,7 +2,6 @@
 
 #include "SpatialLightingSceneProvider.h"
 
-#include "ControllerLayout3D.h"
 #include "SpatialEffect3D.h"
 
 SpatialLightingSceneProvider* SpatialLightingSceneProvider::instance()

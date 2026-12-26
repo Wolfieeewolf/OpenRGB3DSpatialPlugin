@@ -68,7 +68,6 @@ EXTRA_CMAKE_ARGS=()
 # Bundled contrib/zlib on Apple Clang 17 / macOS 15 SDK breaks (fdopen #define vs _stdio.h).
 # Use the system zlib on Darwin; keep vendored zlib elsewhere.
 ASSIMP_BUILD_ZLIB=ON
-# (A quoted =~ pattern matches literally, so the old check never fired on CMake 4.)
 CMAKE_MAJOR="$(cmake --version | head -1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
 if [ "${CMAKE_MAJOR:-3}" -ge 4 ]; then
   EXTRA_CMAKE_ARGS+=(-DCMAKE_POLICY_VERSION_MINIMUM=3.10)

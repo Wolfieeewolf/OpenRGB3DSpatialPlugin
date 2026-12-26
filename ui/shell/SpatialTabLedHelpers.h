@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "OpenRGBPluginInterface.h"
 #include "ControllerLayout3D.h"
 #include "RGBController/RGBController.h"
 
 #include <memory>
 #include <vector>
+
+/** Whether OpenRGB still has this device: a pointer kept while a window was open may be to a deleted one. */
+bool IsConnected(OpenRGBPluginAPIInterface* api, const RGBControllerInterface* controller);
 
 bool TryGetObjectCreatorGlobalLedIndex(RGBControllerInterface* controller,
                                       unsigned int zone_idx,

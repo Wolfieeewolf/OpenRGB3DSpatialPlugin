@@ -2,6 +2,21 @@
 
 #include "EffectInstance3D.h"
 
+bool EffectInstance3D::CreateEffect()
+{
+    effect.reset(EffectListManager3D::get()->CreateEffect(effect_class_name));
+    if(!effect)
+    {
+        return false;
+    }
+    if(!saved_settings.empty())
+    {
+        effect->ApplySavedSettings(saved_settings);
+    }
+    effect->SetVolumeToolsUnlocked(volume_tools_unlocked);
+    return true;
+}
+
 nlohmann::json EffectInstance3D::ToJson() const
 {
     nlohmann::json j;
@@ -11,7 +26,6 @@ nlohmann::json EffectInstance3D::ToJson() const
     j["blend_mode"] = (int)blend_mode;
     j["enabled"] = enabled;
     j["volume_tools_unlocked"] = volume_tools_unlocked;
-    j["id"] = id;
 
     if(!effect_class_name.empty())
     {
@@ -21,9 +35,9 @@ nlohmann::json EffectInstance3D::ToJson() const
         {
             j["effect_settings"] = effect->SaveSettings();
         }
-        else if(saved_settings)
+        else if(!saved_settings.is_null())
         {
-            j["effect_settings"] = *saved_settings;
+            j["effect_settings"] = saved_settings;
         }
     }
 
@@ -63,17 +77,12 @@ std::unique_ptr<EffectInstance3D> EffectInstance3D::FromJson(const nlohmann::jso
         instance->volume_tools_unlocked = j["volume_tools_unlocked"].get<bool>();
     }
 
-    if(j.contains("id") && j["id"].is_number_integer())
-    {
-        instance->id = j["id"].get<int>();
-    }
-
     if(j.contains("effect_type") && j["effect_type"].is_string())
     {
         instance->effect_class_name = j["effect_type"].get<std::string>();
         if(j.contains("effect_settings"))
         {
-            instance->saved_settings = std::make_unique<nlohmann::json>(j["effect_settings"]);
+            instance->saved_settings = j["effect_settings"];
         }
     }
 

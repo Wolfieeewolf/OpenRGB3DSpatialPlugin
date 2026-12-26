@@ -57,17 +57,8 @@ void ReferencePointDialog::loadFrom(const VirtualReferencePoint3D& point)
 {
     ui->nameEdit->setText(QString::fromStdString(point.GetName()));
     const int type_index = static_cast<int>(point.GetType());
-    if(type_index >= 0 && type_index < ui->typeCombo->count())
-    {
-        ui->typeCombo->setCurrentIndex(type_index);
-    }
-
-    const RGBColor c = point.GetDisplayColor();
-    color_rgb_ = static_cast<unsigned int>(c);
-    PluginUiSetRgbSwatchButton(ui->colorButton,
-                               RGBGetRValue(c),
-                               RGBGetGValue(c),
-                               RGBGetBValue(c));
+    ui->typeCombo->setCurrentIndex(type_index);
+    setDefaultColor(point.GetDisplayColor());
 }
 
 QString ReferencePointDialog::name() const
@@ -77,12 +68,7 @@ QString ReferencePointDialog::name() const
 
 ReferencePointType ReferencePointDialog::type() const
 {
-    const int index = ui->typeCombo->currentIndex();
-    if(index < 0)
-    {
-        return REF_POINT_USER;
-    }
-    return static_cast<ReferencePointType>(index);
+    return static_cast<ReferencePointType>(ui->typeCombo->currentIndex());
 }
 
 unsigned int ReferencePointDialog::displayColorRgb() const
@@ -95,12 +81,11 @@ void ReferencePointDialog::onColorButtonClicked()
     const QColor current((color_rgb_ & 0xFF),
                          (color_rgb_ >> 8) & 0xFF,
                          (color_rgb_ >> 16) & 0xFF);
-    const QColor chosen = QColorDialog::getColor(current, this, tr("Reference Point Color"));
+    const QColor chosen = QColorDialog::getColor(current, this, tr("Reference Point Colour"));
     if(!chosen.isValid())
     {
         return;
     }
 
-    color_rgb_ = ToRGBColor(chosen.red(), chosen.green(), chosen.blue());
-    PluginUiSetRgbSwatchButton(ui->colorButton, chosen.red(), chosen.green(), chosen.blue());
+    setDefaultColor(ToRGBColor(chosen.red(), chosen.green(), chosen.blue()));
 }

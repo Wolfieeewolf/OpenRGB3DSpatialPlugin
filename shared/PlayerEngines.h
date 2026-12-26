@@ -3,12 +3,15 @@
 #ifndef PLAYER_ENGINES_H
 #define PLAYER_ENGINES_H
 
-/** Register Reactive, Screen Mirror, Movie Sync, and per-file Shader Field effects. Call once from Load(). */
+/** Puts every effect in the list, the look files' too. Call once from Load(). */
 void RegisterPlayerEngines();
 
 void RegisterReactiveEngine();
 void RegisterScreenMirrorEngine();
 void RegisterMovieSyncEngine();
 void RegisterShaderFieldEffects();
+void RegisterFolderVolumeEffects();
+void RegisterMinecraftEffects();
+void RegisterGameWrapperEngine();
 
 #endif

@@ -39,6 +39,9 @@ private:
     QRect plotRect() const;
     void sortPoints();
     void ensureEndpoints();
+    bool canRemove(int index) const; /* the first and last points stay */
+    void removePoint(int index);
+    void addPoint(float pos, float value);
     void showContextMenu(const QPoint& pos);
 
     std::vector<Action::CurvePoint> points_;

@@ -2,9 +2,6 @@
 <ui version="4.0">
  <class>ControllerListPanel</class>
  <widget class="QGroupBox" name="ControllerListPanel">
-  <property name="title">
-   <string/>
-  </property>
   <property name="flat">
    <bool>true</bool>
   </property>

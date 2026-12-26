@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "SensitiveFieldWatch.h"
+#include "TypingPrivacyGuard.h"
 #include "PluginLog.h"
 
 #include <utility>
@@ -21,24 +21,75 @@
 
 #pragma comment(lib, "ole32.lib")
 #elif defined(__linux__)
-#include "SensitiveFieldWatchLinux.h"
+#include "TypingPrivacyGuardLinux.h"
 
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusReply>
-#include <QDBusVariant>
 #endif
 
 #ifdef _WIN32
 
 namespace
 {
+/* What Impl and its thread share. Once stopped, nothing is reported any more. */
+class FocusReport
+{
+public:
+    explicit FocusReport(TypingPrivacyGuard::Callback on_change)
+        : on_change_(std::move(on_change))
+    {
+    }
+
+    void Moved(bool is_password)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        focus_moved_ = true;
+        if(!stopped_)
+        {
+            on_change_(is_password);
+        }
+    }
+
+    /* Where focus was when we started; ignored once it has moved since. */
+    void First(bool is_password)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(!stopped_ && !focus_moved_)
+        {
+            on_change_(is_password);
+        }
+    }
+
+    void Stop()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopped_ = true;
+        }
+        wake_.notify_all();
+    }
+
+    void WaitForStop()
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        wake_.wait(lock, [this]() { return stopped_; });
+    }
+
+private:
+    std::mutex                          mutex_;
+    std::condition_variable             wake_;
+    bool                                stopped_ = false;
+    bool                                focus_moved_ = false;
+    const TypingPrivacyGuard::Callback on_change_;
+};
+
 /* Called on a UI Automation thread whenever focus moves anywhere on the desktop. */
 class FocusHandler : public IUIAutomationFocusChangedEventHandler
 {
 public:
-    explicit FocusHandler(SensitiveFieldWatch::Callback on_change)
-        : on_change_(std::move(on_change))
+    explicit FocusHandler(std::shared_ptr<FocusReport> report)
+        : report_(std::move(report))
     {
     }
 
@@ -80,135 +131,107 @@ public:
         {
             sender->get_CachedIsPassword(&is_password);
         }
-        std::lock_guard<std::mutex> lock(mutex_);
-        focus_moved_ = true;
-        on_change_(is_password != FALSE);
+        report_->Moved(is_password != FALSE);
         return S_OK;
     }
 
-    /* Where focus was when we started; ignored once it has moved since. */
-    void ReportFirst(bool is_password)
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if(!focus_moved_)
-        {
-            on_change_(is_password);
-        }
-    }
-
 private:
-    std::atomic<ULONG> refs_{1};
-    std::mutex mutex_;
-    bool focus_moved_ = false;
-    SensitiveFieldWatch::Callback on_change_;
+    std::atomic<ULONG>           refs_{1};
+    std::shared_ptr<FocusReport> report_;
 };
 } // namespace
 
 /* UI Automation wants its own multithreaded COM apartment, away from the GUI thread. */
-class SensitiveFieldWatch::Impl
+static void WatchFocus(const std::shared_ptr<FocusReport>& report)
+{
+    if(FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
+    {
+        LOG_WARNING("[Reactive] Password-field detection unavailable (COM did not start)");
+        report->First(false);
+        return;
+    }
+    IUIAutomation* automation = nullptr;
+    IUIAutomationCacheRequest* cache = nullptr;
+    FocusHandler* handler = nullptr;
+    if(SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                  __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation))) &&
+       SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
+       SUCCEEDED(cache->AddProperty(UIA_IsPasswordPropertyId)))
+    {
+        /* Every move from here on, then where focus is right now: no move is missed between. */
+        handler = new FocusHandler(report);
+        const bool watching = SUCCEEDED(automation->AddFocusChangedEventHandler(cache, handler));
+        if(!watching)
+        {
+            LOG_WARNING("[Reactive] Password-field detection unavailable (UI Automation refused focus events)");
+        }
+        BOOL is_password = FALSE;
+        IUIAutomationElement* focused = nullptr;
+        if(watching && SUCCEEDED(automation->GetFocusedElementBuildCache(cache, &focused)) && focused)
+        {
+            focused->get_CachedIsPassword(&is_password);
+            focused->Release();
+        }
+        report->First(is_password != FALSE);
+        if(!watching)
+        {
+            handler->Release();
+            handler = nullptr;
+        }
+    }
+    else
+    {
+        LOG_WARNING("[Reactive] Password-field detection unavailable (UI Automation not available)");
+        report->First(false);
+    }
+
+    report->WaitForStop();
+
+    if(handler)
+    {
+        automation->RemoveFocusChangedEventHandler(handler);
+        handler->Release();
+    }
+    if(cache)
+    {
+        cache->Release();
+    }
+    if(automation)
+    {
+        automation->Release();
+    }
+    CoUninitialize();
+}
+
+class TypingPrivacyGuard::Impl
 {
 public:
-    void Start(Callback on_change)
-    {
-        Stop();
-        stop_requested_ = false;
-        thread_ = std::thread([this, on_change = std::move(on_change)]() { Run(on_change); });
-    }
-
-    void Stop()
-    {
-        if(!thread_.joinable())
-        {
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stop_requested_ = true;
-        }
-        wake_.notify_all();
-        /* UI Automation asks our own windows about focus while the thread shuts down. A plain join
-           would leave those questions unanswered and freeze both threads, so answer them here. */
-        HANDLE finished = thread_.native_handle();
-        DWORD  index = 0;
-        CoWaitForMultipleHandles(0, INFINITE, 1, &finished, &index);
-        thread_.join();
-    }
-
     ~Impl()
     {
         Stop();
     }
 
-private:
-    void Run(const Callback& on_change)
+    void Start(Callback on_change)
     {
-        if(FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
-        {
-            LOG_WARNING("[Reactive] Password-field detection unavailable (COM did not start)");
-            on_change(false);
-            return;
-        }
-        IUIAutomation* automation = nullptr;
-        IUIAutomationCacheRequest* cache = nullptr;
-        FocusHandler* handler = nullptr;
-        if(SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
-                                      __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation))) &&
-           SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
-           SUCCEEDED(cache->AddProperty(UIA_IsPasswordPropertyId)))
-        {
-            /* Every move from here on, then where focus is right now: no move is missed between. */
-            handler = new FocusHandler(on_change);
-            const bool watching = SUCCEEDED(automation->AddFocusChangedEventHandler(cache, handler));
-            if(!watching)
-            {
-                LOG_WARNING("[Reactive] Password-field detection unavailable (UI Automation refused focus events)");
-            }
-            BOOL is_password = FALSE;
-            IUIAutomationElement* focused = nullptr;
-            if(watching && SUCCEEDED(automation->GetFocusedElementBuildCache(cache, &focused)) && focused)
-            {
-                focused->get_CachedIsPassword(&is_password);
-                focused->Release();
-            }
-            handler->ReportFirst(is_password != FALSE);
-            if(!watching)
-            {
-                handler->Release();
-                handler = nullptr;
-            }
-        }
-        else
-        {
-            LOG_WARNING("[Reactive] Password-field detection unavailable (UI Automation not available)");
-            on_change(false);
-        }
-
-        {
-            std::unique_lock<std::mutex> lock(mutex_);
-            wake_.wait(lock, [this]() { return stop_requested_; });
-        }
-
-        if(handler)
-        {
-            automation->RemoveFocusChangedEventHandler(handler);
-            handler->Release();
-        }
-        if(cache)
-        {
-            cache->Release();
-        }
-        if(automation)
-        {
-            automation->Release();
-        }
-        CoUninitialize();
-        on_change(false);
+        Stop();
+        report_ = std::make_shared<FocusReport>(std::move(on_change));
+        /* Nobody waits for this thread: letting go of UI Automation asks every open program, ours too,
+           and one that hangs would freeze OpenRGB. The C++ runtime keeps the plugin loaded until the
+           thread has ended. */
+        std::thread(WatchFocus, report_).detach();
     }
 
-    std::thread             thread_;
-    std::mutex              mutex_;
-    std::condition_variable wake_;
-    bool                    stop_requested_ = false;
+    void Stop()
+    {
+        if(report_)
+        {
+            report_->Stop();
+            report_.reset();
+        }
+    }
+
+private:
+    std::shared_ptr<FocusReport> report_;
 };
 
 #elif defined(__linux__)
@@ -328,7 +351,7 @@ void AtspiFocusWatcher::Report(bool in_password_field)
     }
 }
 
-class SensitiveFieldWatch::Impl
+class TypingPrivacyGuard::Impl
 {
 public:
     void Start(Callback on_change)
@@ -352,7 +375,7 @@ private:
 
 #else
 
-class SensitiveFieldWatch::Impl
+class TypingPrivacyGuard::Impl
 {
 public:
     void Start(Callback) {}
@@ -361,19 +384,19 @@ public:
 
 #endif
 
-SensitiveFieldWatch::SensitiveFieldWatch()
+TypingPrivacyGuard::TypingPrivacyGuard()
     : impl_(std::make_unique<Impl>())
 {
 }
 
-SensitiveFieldWatch::~SensitiveFieldWatch() = default;
+TypingPrivacyGuard::~TypingPrivacyGuard() = default;
 
-void SensitiveFieldWatch::Start(Callback on_change)
+void TypingPrivacyGuard::Start(Callback on_change)
 {
     impl_->Start(std::move(on_change));
 }
 
-void SensitiveFieldWatch::Stop()
+void TypingPrivacyGuard::Stop()
 {
     impl_->Stop();
 }

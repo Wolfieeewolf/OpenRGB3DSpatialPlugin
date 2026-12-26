@@ -12,10 +12,6 @@
 
 void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
 {
-    QVBoxLayout* host_l = host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
-    if(!host_l || preferred_system_tile_)
-        return;
-
     PluginCard* games = new PluginCard(host);
     games->setTitle(QStringLiteral("Your games"));
     games->setSubtitle(QStringLiteral("How a game reaches your lights"));
@@ -29,7 +25,7 @@ void GameWrapperCaptureEffect3D::MountSetupTab(QWidget* host)
     how->setWordWrap(true);
     PluginTheme::MuteLabel(how);
     games->body()->addWidget(how);
-    host_l->addWidget(games);
+    host->layout()->addWidget(games);
 
     MountPreferredSystemTile(host);
 }

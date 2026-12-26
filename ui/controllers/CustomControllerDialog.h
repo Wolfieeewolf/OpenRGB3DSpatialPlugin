@@ -8,7 +8,6 @@
 #include <QDialog>
 #include <QHideEvent>
 #include <QShowEvent>
-#include <QStyledItemDelegate>
 #include <map>
 #include <set>
 #include <functional>
@@ -17,25 +16,22 @@
 #include <vector>
 #include "CustomControllerSourceRef.h"
 #include "OpenRGBPluginInterface.h"
-#include "LEDPosition3D.h"
 #include "MatrixWiringOrder.h"
 #include "CustomControllerClipboard.h"
 #include "CustomControllerHistory.h"
 #include "CustomControllerTypes.h"
 #include "custom-controller-grid/CustomControllerGridCell.h"
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
 class CustomControllerDeviceList;
-class QModelIndex;
-class QPainter;
 class QPushButton;
-class QSize;
+class QShortcut;
 class QSpinBox;
-class QStyleOptionViewItem;
 class QTabWidget;
 class QTimer;
 class CustomControllerLayoutGrid;
@@ -44,19 +40,6 @@ class CustomControllerPreviewDialog;
 namespace Ui {
 class CustomControllerDialog;
 }
-
-class ColorComboDelegate : public QStyledItemDelegate
-{
-    Q_OBJECT
-
-public:
-    explicit ColorComboDelegate(QObject *parent = nullptr);
-
-    void paint(QPainter *painter, const QStyleOptionViewItem &option,
-               const QModelIndex &index) const override;
-    QSize sizeHint(const QStyleOptionViewItem &option,
-                   const QModelIndex &index) const override;
-};
 
 class CustomControllerDialog : public QDialog
 {
@@ -165,15 +148,15 @@ private:
     /* Basic hides layers, blockers, clipboard and viewport-only tools so beginners see a plain
        grid; Advanced shows everything. Hiding never removes data. */
     void ApplyEditorMode(bool advanced);
-    class QCheckBox* advanced_check_ = nullptr;
+    QCheckBox* advanced_check_ = nullptr;
     bool editor_mode_checked_ = false;
     /* View only until Allow editing is pressed (existing layouts open this way), so a stray
        click or scroll can't change anything. */
     void SetEditable(bool editable);
-    class QPushButton* edit_button_ = nullptr;
+    QPushButton* edit_button_ = nullptr;
     bool start_locked_ = false;
     bool editable_ = true;
-    std::vector<class QShortcut*> edit_shortcuts_;
+    std::vector<QShortcut*> edit_shortcuts_;
     CustomControllerHistorySnapshot CaptureHistorySnapshot() const;
     void ApplyHistorySnapshot(const CustomControllerHistorySnapshot& snapshot);
     void RecordUndoPoint();
@@ -215,10 +198,11 @@ private:
     std::set<std::pair<int, int>> SelectedGridCells() const;
     bool IsMatrixHoleCell(int x, int y) const;
     bool IsLightBlockerCell(int x, int y, int layer) const;
-    void TransformLightBlockerCells(const std::function<void(int& x, int& y, int& z)>& transform_fn);
+    /** Moves every LED, light blocker and hole to another column / row, on all layers. */
+    void MoveAllCells(const std::function<void(int& x, int& y)>& move);
+    void FinishGridTransform();
     void TrimLightBlockerCells(int max_width, int max_height, int max_depth);
     size_t LightBlockersOutside(int max_width, int max_height, int max_depth) const;
-    void TransformMatrixHoleCells(const std::function<void(int& x, int& y, int& z)>& transform_fn);
     void TrimMatrixHoleCells(int max_width, int max_height, int max_depth);
     void EnsureDialogGridSizeArrays() const;
     void EnsureLayerNamesArray() const;
@@ -234,6 +218,7 @@ private:
         MatrixWiringOrder wiring = MatrixWiringOrder::HorizontalTopLeftZigzag;
     };
     PlaceLayoutChoice PromptPlaceLayoutChoice(bool has_openrgb_matrix) const;
+    void PlaceLedAt(RGBControllerInterface* controller, unsigned int zone_idx, unsigned int led_idx, int x, int y);
     bool EnsureGridFitsFrom(int start_x, int start_y, int span_w, int span_h);
     bool PlaceOpenRgbMatrixMaps(RGBControllerInterface* controller, int granularity, int item_idx, int start_x, int start_y);
     bool PlaceLinearWiringLayout(RGBControllerInterface* controller,
@@ -275,7 +260,6 @@ private:
     QString GetMappingCellLabel(const std::vector<GridLEDMapping>& cell_mappings) const;
     static QColor RGBToQColor(unsigned int rgb_value);
     void InferMappingGranularity();
-    void WarnIfMappingCollisions() const;
     void PopulatePresetCategoryCombo();
     void SetPresetMetaFields(const std::string& category,
                              const std::string& brand,
@@ -289,7 +273,7 @@ private:
     QComboBox*      category_combo_ = nullptr;
     QLineEdit*      brand_edit_ = nullptr;
     QLineEdit*      model_edit_ = nullptr;
-    class QDoubleSpinBox* light_output_spin_ = nullptr;
+    QDoubleSpinBox* light_output_spin_ = nullptr;
     CustomControllerDeviceList* device_list;
     QSpinBox*       width_spin;
     QSpinBox*       height_spin;

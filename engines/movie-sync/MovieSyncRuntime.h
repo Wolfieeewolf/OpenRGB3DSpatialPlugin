@@ -1,63 +1,51 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "Action.h"
-#include "ActionPlayer.h"
+#include "ActionPlays.h"
 #include "filesystem.h"
-#include <functional>
+
 #include <string>
-#include <vector>
 
 namespace MovieSync
 {
 
 struct Catalog;
 
-/** Plays catalog packs for Script API pulse/level edges (same model as Triggers). */
+/** Plays the catalog's looks: `pulse` once, `level` until it is let go. */
 class CueRuntime
 {
 public:
-    using ApplyFn = std::function<void(const Action::Pack& pack, int local_ms, bool force_hw)>;
-    using PrepareFn = std::function<void()>;
+    /** Why the last look did not play. */
+    enum class Problem
+    {
+        None,
+        Unknown,        /**< not in the catalog */
+        Photosensitive, /**< not allowed */
+        Broken,         /**< its file does not load; Detail() says why */
+    };
 
     void SetMovieEffectsDir(const filesystem::path& dir) { movie_effects_dir_ = dir; }
     void SetCatalog(const Catalog* catalog) { catalog_ = catalog; }
     /** Switching it off also stops photosensitive looks that are already running. */
     void SetAllowPhotosensitive(bool allow);
-    void SetApplyCallbacks(PrepareFn prepare, ApplyFn apply)
-    {
-        prepare_ = std::move(prepare);
-        apply_ = std::move(apply);
-    }
 
     void OnEffect(const std::string& effect_id, const std::string& edge, bool active);
-    void StopAll();
-    bool Tick(int dt_ms);
-    bool IsPlaying() const { return !plays_.empty(); }
-    const std::string& lastError() const { return last_error_; }
-    const std::string& lastWarning() const { return last_warning_; }
+
+    Action::Plays& plays() { return plays_; }
+    bool IsPlaying() const { return plays_.IsPlaying(); }
+    Problem LastProblem() const { return problem_; }
+    const std::string& Detail() const { return detail_; }
 
 private:
-    struct ActivePlay
-    {
-        std::string effect_id;
-        Action::Pack pack;
-        Action::Player player;
-        bool event_active = true;
-        bool level = false;
-    };
-
-    void ApplyPlays(bool force_hw);
+    Problem Start(const std::string& effect_id, bool level);
+    bool Photosensitive(const std::string& effect_id) const;
 
     filesystem::path movie_effects_dir_;
     const Catalog* catalog_ = nullptr;
     bool allow_photosensitive_ = false;
-    std::vector<ActivePlay> plays_;
-    PrepareFn prepare_;
-    ApplyFn apply_;
-    bool prepared_ = false;
-    std::string last_error_;
-    std::string last_warning_;
+    Action::Plays plays_;
+    Problem problem_ = Problem::None;
+    std::string detail_;
 };
 
 } // namespace MovieSync

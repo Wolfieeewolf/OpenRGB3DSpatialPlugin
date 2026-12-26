@@ -15,8 +15,6 @@ public:
     explicit PluginStatusChip(QWidget* parent = nullptr);
 
     void setStatus(const QString& text, PluginTheme::Status status);
-    QString text() const { return text_; }
-    PluginTheme::Status status() const { return status_; }
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;

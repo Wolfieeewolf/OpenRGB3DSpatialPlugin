@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "JsonFile.h"
 #include "PluginCardSection.h"
 #include "DeviceLedSender.h"
 #include "EffectGlobalSettingsPanel.h"
@@ -15,7 +16,6 @@
 #include "PluginUiUtils.h"
 #include "EffectVolume3D.h"
 #include "LEDViewport3D.h"
-#include "ControllerLayout3D.h"
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "EffectLayerDelegate.h"
 #include "PluginCard.h"
@@ -28,7 +28,7 @@
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
-#include <QPointer>
+#include <QScopedValueRollback>
 #include <QElapsedTimer>
 #include "Game/GameLightingBridge.h"
 #include "Game/GameTelemetryBridge.h"
@@ -36,104 +36,77 @@
 #include <QSignalBlocker>
 #include <QTimer>
 #include <algorithm>
-#include <fstream>
 #include <system_error>
 #include <QComboBox>
 #include <QVariant>
+#include <QListWidget>
+#include <QVBoxLayout>
 
 namespace
 {
+/** Nothing of the panel shows until its controls are all built. */
 struct DeferEffectPanelMapping
 {
-    QPointer<QScrollArea> scroll;
-    QPointer<QWidget> viewport;
-    QPointer<QWidget> content;
-    QPointer<QWidget> panel;
-    bool applied_dont_show_on_screen = false;
+    QScrollArea* scroll;
+    QWidget*     panel;
 
-    DeferEffectPanelMapping(QScrollArea* sa, QWidget* detail, QWidget* controls)
-        : scroll(sa)
-        , viewport(sa ? sa->viewport() : nullptr)
-        , content(detail)
+    DeferEffectPanelMapping(QScrollArea* scroll_area, QWidget* controls)
+        : scroll(scroll_area)
         , panel(controls)
     {
-        if(panel && !panel->testAttribute(Qt::WA_DontShowOnScreen))
-        {
-            panel->setAttribute(Qt::WA_DontShowOnScreen, true);
-            applied_dont_show_on_screen = true;
-        }
-        if(scroll)
-        {
-            scroll->setUpdatesEnabled(false);
-        }
-        if(viewport)
-        {
-            viewport->setUpdatesEnabled(false);
-        }
-        if(content)
-        {
-            content->setUpdatesEnabled(false);
-        }
-        if(panel)
-        {
-            panel->setUpdatesEnabled(false);
-        }
+        panel->setAttribute(Qt::WA_DontShowOnScreen, true);
+        scroll->setUpdatesEnabled(false);
     }
 
     ~DeferEffectPanelMapping()
     {
-        if(panel)
-        {
-            panel->setUpdatesEnabled(true);
-        }
-        if(content)
-        {
-            content->setUpdatesEnabled(true);
-        }
-        if(viewport)
-        {
-            viewport->setUpdatesEnabled(true);
-        }
-        if(scroll)
-        {
-            scroll->setUpdatesEnabled(true);
-        }
-        if(applied_dont_show_on_screen && panel)
-        {
-            panel->setAttribute(Qt::WA_DontShowOnScreen, false);
-        }
-        if(panel)
-        {
-            panel->update();
-        }
-        if(scroll)
-        {
-            scroll->update();
-        }
+        panel->setAttribute(Qt::WA_DontShowOnScreen, false);
+        scroll->setUpdatesEnabled(true);
     }
+
+    DeferEffectPanelMapping(const DeferEffectPanelMapping&) = delete;
+    DeferEffectPanelMapping& operator=(const DeferEffectPanelMapping&) = delete;
 };
+}
+
+/** Picks the entry holding `data` without telling anyone. */
+static void ShowChoice(QComboBox* combo, int data)
+{
+    const int index = combo->findData(data);
+    if(index >= 0)
+    {
+        const QSignalBlocker block(combo);
+        combo->setCurrentIndex(index);
+    }
+}
+
+void OpenRGB3DSpatialTab::UpdateAudioPanelVisibility()
+{
+    const bool show = std::any_of(effect_stack.begin(), effect_stack.end(), [](const std::unique_ptr<EffectInstance3D>& layer) {
+        return EffectListManager3D::get()->GetEffectInfo(layer->effect_class_name).category == "Audio";
+    });
+    ui->audioInputPanel->setVisible(show);
+}
+
+void OpenRGB3DSpatialTab::ShowLayers(int row)
+{
+    UpdateEffectStackList();
+    {
+        const QSignalBlocker block(effectStackList());
+        effectStackList()->setCurrentRow(row);
+    }
+    effectStackSelectionChanged(row);
 }
 
 void OpenRGB3DSpatialTab::removeEffectFromStackClicked()
 {
-    if(!effectStackList())
+    const int row = effectStackList()->currentRow();
+    if(!SelectedLayer())
     {
         return;
     }
-    int current_row = effectStackList()->currentRow();
-
-    if(current_row < 0 || current_row >= (int)effect_stack.size())
-    {
-        return;
-    }
-
-    if(effectStackList()->currentRow() == current_row)
-    {
-        LoadStackEffectControls(nullptr);
-    }
-
-    effect_stack.erase(effect_stack.begin() + current_row);
-
+    LoadStackEffectControls(nullptr);
+    effect_stack.erase(effect_stack.begin() + row);
     if(effect_stack.empty())
     {
         /* The user emptied the stack: do not bring hidden layers back on save. */
@@ -142,35 +115,11 @@ void OpenRGB3DSpatialTab::removeEffectFromStackClicked()
         {
             stopEffectClicked();
         }
-        if(effectConfigGroup())
-        {
-            effectConfigGroup()->setVisible(false);
-        }
     }
-
-    UpdateEffectStackList();
-
-    if(effect_stack.empty())
-    {
-        /* UpdateEffectStackList blocks signals while clearing, so currentRow(-1)
-           alone may not emit — always run the empty-selection path to drop the
-           volume highlight and black out the grid. */
-        if(effectStackList())
-        {
-            QSignalBlocker blocker(effectStackList());
-            effectStackList()->setCurrentRow(-1);
-        }
-        effectStackSelectionChanged(-1);
-    }
-    else
-    {
-        int new_row = std::min(current_row, (int)effect_stack.size() - 1);
-        effectStackList()->setCurrentRow(new_row);
-        effectStackSelectionChanged(new_row);
-    }
-
+    ShowLayers(std::min(row, (int)effect_stack.size() - 1));
     SetLayoutDirty();
-
+    SyncScreenCaptureSession();
+    SyncReactiveInputSession();
     ClearLayersInView();
     RefreshEffectDisplay();
 }
@@ -212,25 +161,21 @@ static float GridUnitsPerCm(const GridContext3D& grid)
 
 void OpenRGB3DSpatialTab::RefreshPlacement()
 {
-    if(!placement_ || !effectStackList())
+    const EffectInstance3D* instance = SelectedLayer();
+    if(!instance)
     {
         return;
     }
     const int row = effectStackList()->currentRow();
-    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row])
-    {
-        return;
-    }
-    const EffectInstance3D* instance = effect_stack[(size_t)row].get();
     const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
     const float cm = 1.0f / GridUnitsPerCm(grid);
 
     Vector3D centre{grid.center_x, grid.center_y, grid.center_z};
     Vector3D half{grid.width * 0.5f, grid.height * 0.5f, grid.depth * 0.5f};
     Rotation3D rot{0.0f, 0.0f, 0.0f};
-    const EffectVolume3D* volume = viewport ? viewport->ActiveEffectVolume() : nullptr;
+    const EffectVolume3D* volume = viewport->ActiveEffectVolume();
     EffectVolume3D hidden_box;
-    if(!instance->enabled && !volume && instance->effect)
+    if(!instance->enabled && !volume)
     {
         /* A layer that is off has no box in the 3D view: read it from the effect. */
         hidden_box = EffectVolume3D::FromEffect(*instance->effect, grid, row);
@@ -259,26 +204,23 @@ void OpenRGB3DSpatialTab::RefreshPlacement()
 
 void OpenRGB3DSpatialTab::PlacementBoxEdited()
 {
-    if(!placement_ || !viewport || !effectStackList())
+    EffectInstance3D* layer = SelectedLayer();
+    if(!layer)
     {
         return;
     }
     const int row = effectStackList()->currentRow();
-    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row] || !effect_stack[(size_t)row]->effect)
-    {
-        return;
-    }
     /* Read before placing: placing reseeds the box and refreshes these fields. */
     const EffectPlacementSection::Box box = placement_->box();
-    if(!effect_stack[(size_t)row]->volume_tools_unlocked)
+    if(!layer->volume_tools_unlocked)
     {
         stackLayerVolumeToolsUnlockedToggled(row, true);
     }
     const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
-    if(!effect_stack[(size_t)row]->enabled && !viewport->ActiveEffectVolume())
+    if(!layer->enabled && !viewport->ActiveEffectVolume())
     {
         /* Placing a layer that is off: show its box while it is being moved. */
-        viewport->SelectEffectVolume(EffectVolume3D::FromEffect(*effect_stack[(size_t)row]->effect, grid, row), grid);
+        viewport->SelectEffectVolume(EffectVolume3D::FromEffect(*layer->effect, grid, row), grid);
     }
     EffectVolume3D* volume = viewport->ActiveEffectVolume();
     if(!volume || volume->stack_index != row)
@@ -296,41 +238,28 @@ void OpenRGB3DSpatialTab::PlacementBoxEdited()
 
 void OpenRGB3DSpatialTab::PlacementFillRoom()
 {
-    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
-    if(row >= 0 && row < (int)effect_stack.size())
-    {
-        stackLayerVolumeToolsUnlockedToggled(row, false);
-    }
+    stackLayerVolumeToolsUnlockedToggled(effectStackList()->currentRow(), false);
 }
 
 void OpenRGB3DSpatialTab::PlacementPlaceBox()
 {
-    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
-    if(row >= 0 && row < (int)effect_stack.size())
-    {
-        stackLayerVolumeToolsUnlockedToggled(row, true);
-    }
-    RefreshPlacement();
+    stackLayerVolumeToolsUnlockedToggled(effectStackList()->currentRow(), true);
 }
 
 void OpenRGB3DSpatialTab::PlacementFitToZone()
 {
-    if(!placement_ || !effectStackList())
-    {
-        return;
-    }
-    const int row = effectStackList()->currentRow();
-    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row])
+    const EffectInstance3D* layer = SelectedLayer();
+    if(!layer)
     {
         return;
     }
     const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
-    std::unique_ptr<GridContext3D> zone_room;
-    std::unique_ptr<GridContext3D> zone_world;
-    if(effect_stack[(size_t)row]->zone_index == -1
-       || !TryMakeZoneGridContextPair(zone_manager.get(), controller_transforms, effect_stack[(size_t)row]->zone_index,
-                                      nullptr, true, grid.grid_scale_mm, grid.grid_scale_mm, zone_room, zone_world)
-       || !zone_room)
+    const int zone_index = layer->zone_index;
+    const std::unique_ptr<GridContext3D> zone = zone_index == -1
+        ? nullptr
+        : MakeZoneGrid(zone_manager.get(), controller_transforms, zone_index, ControllersUnderVirtuals(controller_transforms),
+                       grid.grid_scale_mm);
+    if(!zone)
     {
         /* All controllers (or no LEDs found): that's the whole room. */
         PlacementFillRoom();
@@ -338,30 +267,25 @@ void OpenRGB3DSpatialTab::PlacementFitToZone()
     }
     const float cm = 1.0f / GridUnitsPerCm(grid);
     EffectPlacementSection::Box box;
-    box.x_cm = (zone_room->center_x - grid.min_x) * cm;
-    box.y_cm = (zone_room->center_y - grid.min_y) * cm;
-    box.z_cm = (zone_room->center_z - grid.min_z) * cm;
+    box.x_cm = (zone->center_x - grid.min_x) * cm;
+    box.y_cm = (zone->center_y - grid.min_y) * cm;
+    box.z_cm = (zone->center_z - grid.min_z) * cm;
     /* A strip has no thickness: keep the box at least 10 cm deep on every side. */
-    box.w_cm = std::max(10.0f, zone_room->width * cm);
-    box.h_cm = std::max(10.0f, zone_room->height * cm);
-    box.d_cm = std::max(10.0f, zone_room->depth * cm);
+    box.w_cm = std::max(10.0f, zone->width * cm);
+    box.h_cm = std::max(10.0f, zone->height * cm);
+    box.d_cm = std::max(10.0f, zone->depth * cm);
     placement_->setBox(box, false);
     PlacementBoxEdited();
 }
 
 void OpenRGB3DSpatialTab::RefreshLayerCard()
 {
-    if(!layer_card_)
-    {
-        return;
-    }
-    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
-    if(row < 0 || row >= (int)effect_stack.size() || !effect_stack[(size_t)row])
+    const EffectInstance3D* instance = SelectedLayer();
+    if(!instance)
     {
         layer_card_->hide();
         return;
     }
-    EffectInstance3D* instance = effect_stack[(size_t)row].get();
     const EffectRegistration3D reg = EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name);
     const QString category = QString::fromStdString(reg.category);
     layer_card_->setIcon(PluginTheme::MakeIcon(PluginTheme::IconForCategory(category), palette(), 20));
@@ -400,20 +324,19 @@ void OpenRGB3DSpatialTab::RefreshLayerCard()
 
 void OpenRGB3DSpatialTab::LayerPlayClicked()
 {
-    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
-    if(row < 0 || row >= (int)effect_stack.size())
+    const EffectInstance3D* layer = SelectedLayer();
+    if(!layer)
     {
         return;
     }
-    const bool on = effect_stack[(size_t)row]->enabled;
-    if(effect_running && on)
+    if(effect_running && layer->enabled)
     {
         stopEffectClicked();
         return;
     }
-    if(!on)
+    if(!layer->enabled)
     {
-        effectStackToggleClicked(row);
+        effectStackToggleClicked(effectStackList()->currentRow());
     }
     if(!effect_running)
     {
@@ -421,53 +344,41 @@ void OpenRGB3DSpatialTab::LayerPlayClicked()
     }
 }
 
-bool OpenRGB3DSpatialTab::OpenLayerIsOn() const
-{
-    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
-    return row < 0 || row >= (int)effect_stack.size() || effect_stack[(size_t)row]->enabled;
-}
-
 void OpenRGB3DSpatialTab::SyncLayerBoxInView()
 {
-    if(!viewport)
-    {
-        return;
-    }
-    const int row = effectStackList() ? effectStackList()->currentRow() : -1;
-    EffectInstance3D* instance = row >= 0 && row < (int)effect_stack.size() ? effect_stack[(size_t)row].get() : nullptr;
-    if(!instance || !instance->enabled || !instance->volume_tools_unlocked || !instance->effect)
+    EffectInstance3D* layer = SelectedLayer();
+    if(!layer || !layer->volume_tools_unlocked)
     {
         viewport->ClearEffectVolumeSelection();
         return;
     }
     const GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
-    viewport->SelectEffectVolume(EffectVolume3D::SeedUnlocked(*instance->effect, grid, row), grid);
+    const EffectVolume3D box = EffectVolume3D::SeedUnlocked(*layer->effect, grid, effectStackList()->currentRow());
+    if(layer->enabled)
+    {
+        viewport->SelectEffectVolume(box, grid);
+    }
+    else
+    {
+        viewport->ClearEffectVolumeSelection();
+    }
 }
 
 void OpenRGB3DSpatialTab::ClearLayersInView()
 {
     /* A refresh keeps the last picture when no remaining layer can draw one, so a layer that
        was just turned off or removed would stay in the 3D view. */
-    if(viewport)
-    {
-        viewport->ClearGpuRoomGridOverlayLayers();
-    }
+    viewport->ClearGpuRoomGridOverlayLayers();
 }
 
 void OpenRGB3DSpatialTab::effectStackToggleClicked(int row)
 {
-    if(!effectStackList() || row < 0 || row >= (int)effect_stack.size())
+    if(row < 0 || row >= (int)effect_stack.size())
     {
         return;
     }
     effect_stack[(size_t)row]->enabled = !effect_stack[(size_t)row]->enabled;
-    const int selected = effectStackList()->currentRow();
     UpdateEffectStackList();
-    if(selected >= 0)
-    {
-        QSignalBlocker blocker(effectStackList());
-        effectStackList()->setCurrentRow(selected);
-    }
     SetLayoutDirty();
 
     /* Show the change at once, on the lights and in the 3D view. */
@@ -480,7 +391,7 @@ void OpenRGB3DSpatialTab::effectStackToggleClicked(int row)
     }
     ClearLayersInView();
     RefreshEffectDisplay();
-    if(row == selected)
+    if(row == effectStackList()->currentRow())
     {
         SyncLayerBoxInView();
         RefreshPlacement();
@@ -489,7 +400,7 @@ void OpenRGB3DSpatialTab::effectStackToggleClicked(int row)
 
 void OpenRGB3DSpatialTab::effectStackBlendClicked(int row, const QPoint& global_pos)
 {
-    if(!effectStackList() || row < 0 || row >= (int)effect_stack.size())
+    if(row < 0 || row >= (int)effect_stack.size())
     {
         return;
     }
@@ -509,37 +420,20 @@ void OpenRGB3DSpatialTab::effectStackBlendClicked(int row, const QPoint& global_
         return;
     }
     effect_stack[(size_t)row]->blend_mode = (BlendMode)chosen->data().toInt();
-    const int selected = effectStackList()->currentRow();
     UpdateEffectStackList();
-    if(selected >= 0)
-    {
-        QSignalBlocker blocker(effectStackList());
-        effectStackList()->setCurrentRow(selected);
-    }
+    RefreshEffectDisplay();
     SetLayoutDirty();
 }
 
 void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
 {
     QListWidget* list = effectStackList();
-    if(!list)
-    {
-        return;
-    }
-    QListWidgetItem* item = list->itemAt(pos);
-    if(!item)
-    {
-        return;
-    }
-    const int row = list->row(item);
+    const int row = list->indexAt(pos).row();
     if(row < 0 || row >= (int)effect_stack.size())
     {
         return;
     }
-    if(list->currentRow() != row)
-    {
-        list->setCurrentRow(row);
-    }
+    list->setCurrentRow(row);
     EffectInstance3D* instance = effect_stack[(size_t)row].get();
 
     QMenu menu(list);
@@ -570,6 +464,10 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     QAction* remove = menu.addAction(tr("Remove layer"));
     const QPoint global_pos = list->viewport()->mapToGlobal(pos);
     QAction* chosen = menu.exec(global_pos);
+    if(!chosen || row >= (int)effect_stack.size() || effect_stack[(size_t)row].get() != instance)
+    {
+        return;   /* a profile may have loaded while the menu was open */
+    }
     if(chosen == toggle)
     {
         effectStackToggleClicked(row);
@@ -581,9 +479,6 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     else if(chosen == gizmo)
     {
         stackLayerVolumeToolsUnlockedToggled(row, !instance->volume_tools_unlocked);
-        UpdateEffectStackList();
-        QSignalBlocker blocker(list);
-        list->setCurrentRow(row);
     }
     else if(chosen == move_up || chosen == move_down)
     {
@@ -593,17 +488,9 @@ void OpenRGB3DSpatialTab::effectStackContextMenu(const QPoint& pos)
     {
         removeEffectFromStackClicked();
     }
-    else if(chosen && chosen->parent() == zone_menu && chosen->data().toInt() != instance->zone_index)
+    else
     {
-        instance->zone_index = chosen->data().toInt();
-        UpdateEffectStackList();
-        {
-            QSignalBlocker blocker(list);
-            list->setCurrentRow(row);
-        }
-        last_stack_selection_index = -1;
-        effectStackSelectionChanged(row);
-        SetLayoutDirty();
+        effectZoneCombo()->setCurrentIndex(effectZoneCombo()->findData(chosen->data()));
     }
 }
 
@@ -620,133 +507,32 @@ void OpenRGB3DSpatialTab::effectStackRowsMoved(int from, int to)
     /* Rebuild after the view has finished its own move. */
     QTimer::singleShot(0, this, [this, to]()
     {
-        UpdateEffectStackList();
-        if(effectStackList())
-        {
-            QSignalBlocker blocker(effectStackList());
-            effectStackList()->setCurrentRow(to);
-        }
-        last_stack_selection_index = -1;
-        effectStackSelectionChanged(to);
+        ShowLayers(std::min(to, (int)effect_stack.size() - 1));
+        RefreshEffectDisplay();
         SetLayoutDirty();
     });
 }
 
-void OpenRGB3DSpatialTab::effectStackSelectionChanged(int index)
+void OpenRGB3DSpatialTab::effectStackSelectionChanged(int)
 {
-    if(!effectStackList())
+    EffectInstance3D* layer = SelectedLayer();
+    effectConfigGroup()->setVisible(layer != nullptr);
+    effectZoneCombo()->setEnabled(layer != nullptr);
+    if(layer)
     {
-        return;
+        ApplyStackOriginComboToEffect(layer->effect.get());   /* before a box is made around it */
     }
-    if(index < 0 || index >= (int)effect_stack.size())
-    {
-        last_stack_selection_index = -1;
-        if(effectConfigGroup())
-        {
-            effectConfigGroup()->setVisible(false);
-        }
-        if(effectZoneCombo())
-        {
-            effectZoneCombo()->setEnabled(false);
-        }
-        LoadStackEffectControls(nullptr);
-
-        current_effect_ui = nullptr;
-        if(effectZoneCombo())
-        {
-            QSignalBlocker blocker(effectZoneCombo());
-            effectZoneCombo()->setCurrentIndex(0);
-        }
-        UpdateAudioPanelVisibility();
-        if(viewport)
-        {
-            viewport->ClearEffectVolumeSelection();
-        }
-        return;
-    }
-
-    if(effectConfigGroup())
-    {
-        effectConfigGroup()->setVisible(true);
-    }
-    if(effectZoneCombo())
-    {
-        effectZoneCombo()->setEnabled(true);
-    }
-
-    EffectInstance3D* instance = effect_stack[index].get();
-    if(!instance)
-    {
-        return;
-    }
-    last_stack_selection_index = index;
-
-    LoadStackEffectControls(instance);
-
-    if(effectZoneCombo())
-    {
-        QSignalBlocker blocker(effectZoneCombo());
-        int zone_combo_index = effectZoneCombo()->findData(instance->zone_index);
-        if(zone_combo_index >= 0)
-        {
-            effectZoneCombo()->setCurrentIndex(zone_combo_index);
-        }
-    }
-
+    SyncLayerBoxInView();
+    LoadStackEffectControls(layer);
+    ShowChoice(effectZoneCombo(), layer ? layer->zone_index : -1);
     UpdateAudioPanelVisibility();
-
-    if(viewport && instance->effect)
+    if(!layer)
     {
-        /* Stack Spatial Anchor must land on the effect before SeedUnlocked, or the
-           volume bakes Room box center until the user toggles the combo. */
-        ApplyStackOriginComboToEffect(instance->effect.get());
-        GridContext3D grid = MakeRoomGridWithMappedLightsAnchor();
-        instance->effect->SetVolumeToolsUnlocked(instance->volume_tools_unlocked);
-        if(instance->volume_tools_unlocked)
-        {
-            const bool seed_fresh = !instance->effect->HasVolumeWorldOrigin();
-            EffectVolume3D volume = EffectVolume3D::SeedUnlocked(*instance->effect, grid, index);
-            if(seed_fresh)
-            {
-                if(instance->saved_settings)
-                {
-                    *instance->saved_settings = instance->effect->SaveSettings();
-                }
-                else
-                {
-                    instance->saved_settings =
-                        std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
-                }
-                if(current_effect_ui && current_effect_ui != instance->effect.get())
-                {
-                    stack_settings_updating = true;
-                    current_effect_ui->ApplySavedSettings(*instance->saved_settings);
-                    current_effect_ui->SetVolumeToolsUnlocked(true);
-                    stack_settings_updating = false;
-                }
-            }
-            if(instance->enabled)
-            {
-                viewport->SelectEffectVolume(volume, grid);
-            }
-            else
-            {
-                viewport->ClearEffectVolumeSelection();
-            }
-        }
-        else
-        {
-            viewport->ClearEffectVolumeSelection();
-        }
+        return;
     }
-    else if(viewport)
-    {
-        viewport->ClearEffectVolumeSelection();
-    }
-    setStackLayerVolumeToolsChromeVisible(instance->volume_tools_unlocked);
+    setStackLayerVolumeToolsChromeVisible(layer->volume_tools_unlocked);
     RefreshPlacement();
-    /* Overlay preview must not wait for Start — bake atlas while idle.
-       Also defer one tick: the view may not be ready on first select. */
+    /* Again a moment later: the view may not be ready at the first one. */
     RefreshRoomGridOverlayPreview();
     QTimer::singleShot(0, this, [this]() { RefreshRoomGridOverlayPreview(); });
 }
@@ -757,45 +543,26 @@ void OpenRGB3DSpatialTab::stackLayerVolumeToolsUnlockedToggled(int stack_index, 
     {
         return;
     }
-    EffectInstance3D* instance = effect_stack[(size_t)stack_index].get();
-    if(!instance)
-    {
-        return;
-    }
-    instance->volume_tools_unlocked = unlocked;
-    if(instance->effect)
-    {
-        instance->effect->SetVolumeToolsUnlocked(unlocked);
-    }
-    SetLayoutDirty();
-    if(effectStackList() && effectStackList()->currentRow() == stack_index)
+    EffectInstance3D& layer = *effect_stack[(size_t)stack_index];
+    layer.volume_tools_unlocked = unlocked;
+    layer.effect->SetVolumeToolsUnlocked(unlocked);
+    if(&layer == SelectedLayer())
     {
         effectStackSelectionChanged(stack_index);
     }
-    if(viewport)
-    {
-        viewport->UpdateColors();
-        viewport->update();
-    }
+    RefreshEffectDisplay();
+    SetLayoutDirty();
 }
 
 void OpenRGB3DSpatialTab::viewportEffectVolumeChanged(int stack_index)
 {
-    if(!viewport || stack_index < 0 || stack_index >= (int)effect_stack.size())
+    if(stack_index < 0 || stack_index >= (int)effect_stack.size())
     {
         return;
     }
     EffectInstance3D* instance = effect_stack[(size_t)stack_index].get();
     EffectVolume3D* volume = viewport->ActiveEffectVolume();
-    if(!instance || !instance->effect || !volume)
-    {
-        return;
-    }
-    if(volume->stack_index != stack_index)
-    {
-        return;
-    }
-    if(!instance->volume_tools_unlocked)
+    if(!volume || volume->stack_index != stack_index || !instance->volume_tools_unlocked)
     {
         return;
     }
@@ -805,61 +572,21 @@ void OpenRGB3DSpatialTab::viewportEffectVolumeChanged(int stack_index)
     viewport->SetEffectVolumeGrid(grid);
 
     volume->ApplyToEffect(*instance->effect, grid);
-    instance->effect->SetVolumeToolsUnlocked(true);
 
-    const bool dragging = viewport->IsGizmoDragging();
-    /* While dragging the gizmo owns the transform — skip SaveSettings, FromEffect
-       round-trip (that stomped rotation mid-gesture), and full LED re-eval every move. */
-    if(!dragging)
+    /* While it is dragged the gizmo owns the box: reading it back from the effect would fight
+       the turn, and the lights follow at 30 Hz. */
+    if(!viewport->IsGizmoDragging())
     {
-        if(instance->saved_settings)
-        {
-            *instance->saved_settings = instance->effect->SaveSettings();
-        }
-        else
-        {
-            instance->saved_settings = std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
-        }
-
-        EffectVolume3D synced = EffectVolume3D::FromEffect(*instance->effect, grid, stack_index);
-        volume->transform = synced.transform;
-        volume->shear_xy = synced.shear_xy;
-        volume->shear_xz = synced.shear_xz;
-        volume->shear_yz = synced.shear_yz;
-        volume->shape = synced.shape;
-        volume->stack_index = synced.stack_index;
-
-        /* Guard panel LoadSettings so slider signals cannot nest ParametersChanged
-           back into this handler / RefreshEffectDisplay. */
-        stack_settings_updating = true;
-        if(current_effect_ui && current_effect_ui != instance->effect.get())
-        {
-            if(!instance->saved_settings)
-            {
-                instance->saved_settings = std::make_unique<nlohmann::json>(instance->effect->SaveSettings());
-            }
-            current_effect_ui->ApplySavedSettings(*instance->saved_settings);
-            current_effect_ui->SetVolumeToolsUnlocked(true);
-        }
-        stack_settings_updating = false;
-        viewport->SelectEffectVolume(*volume, grid);
-        SetLayoutDirty();
-
+        viewport->SelectEffectVolume(EffectVolume3D::FromEffect(*instance->effect, grid, stack_index), grid);
         volume_gizmo_led_refresh_.invalidate();
-        RefreshEffectDisplay();
+        LayerSettingsChanged(*instance);
         RefreshPlacement();
     }
     else
     {
-        /* ~30 Hz LED follow so rotate/move stay smooth; wireframe already tracks the gizmo. */
-        if(!volume_gizmo_led_refresh_.isValid())
+        if(!volume_gizmo_led_refresh_.isValid() || volume_gizmo_led_refresh_.elapsed() >= 33)
         {
             volume_gizmo_led_refresh_.start();
-            RefreshEffectDisplay();
-        }
-        else if(volume_gizmo_led_refresh_.elapsed() >= 33)
-        {
-            volume_gizmo_led_refresh_.restart();
             RefreshEffectDisplay();
             /* Keep the Placement numbers moving with the box. */
             RefreshPlacement();
@@ -874,7 +601,7 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     bool wants_game = false;
     for(const std::unique_ptr<EffectInstance3D>& inst : effect_stack)
     {
-        if(inst && inst->effect_class_name.rfind("Minecraft", 0) == 0)
+        if(inst->effect_class_name.rfind("Minecraft", 0) == 0)
         {
             wants_game = true;
             break;
@@ -882,10 +609,6 @@ void OpenRGB3DSpatialTab::UpdateEffectStackList()
     }
     GameTelemetryBridge::SetWanted(wants_game);
 
-    if(!effectStackList())
-    {
-        return;
-    }
     int current_row = effectStackList()->currentRow();
 
     bool restore_signals = effectStackList()->blockSignals(true);
@@ -926,9 +649,7 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
 {
     UpdateAudioPanelVisibility();
 
-    QScrollArea* detail_scroll = ui ? ui->effectsDetailScroll : nullptr;
-    QWidget* scroll_content = detail_scroll ? detail_scroll->widget() : nullptr;
-    DeferEffectPanelMapping mapping_guard(detail_scroll, scroll_content, effectControlsWidget());
+    const DeferEffectPanelMapping mapping_guard(ui->effectsDetailScroll, effectControlsWidget());
 
     if(current_effect_ui)
     {
@@ -936,7 +657,7 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
         current_effect_ui = nullptr;
     }
     QLayoutItem* layout_item;
-    while(effectControlsLayout() && (layout_item = effectControlsLayout()->takeAt(0)) != nullptr)
+    while((layout_item = effectControlsLayout()->takeAt(0)) != nullptr)
     {
         if(QWidget* w = layout_item->widget())
         {
@@ -950,82 +671,16 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
 
     if(!instance)
     {
-        if(effectControlsWidget())
-        {
-            effectControlsWidget()->setVisible(false);
-        }
+        effectControlsWidget()->setVisible(false);
         SyncStackRoomOutputPanel();
         RefreshLayerCard();
         return;
     }
 
-    if(instance->effect_class_name.empty())
-    {
-        if(effectControlsWidget())
-        {
-            effectControlsWidget()->setVisible(false);
-        }
-        return;
-    }
-
-    if(!instance->effect)
-    {
-        SpatialEffect3D* effect = EffectListManager3D::get()->CreateEffect(instance->effect_class_name);
-        if(!effect)
-        {
-            LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to create effect: %s", instance->effect_class_name.c_str());
-            ClearCustomEffectUI();
-            if(effectControlsWidget())
-            {
-                effectControlsWidget()->setVisible(false);
-            }
-            return;
-        }
-        instance->effect.reset(effect);
-
-        if(instance->effect_class_name == "ScreenMirror")
-        {
-            ScreenMirror* screen_mirror = dynamic_cast<ScreenMirror*>(effect);
-            if(screen_mirror && viewport)
-            {
-                connect(screen_mirror, &ScreenMirror::ScreenPreviewChanged,
-                        viewport, &LEDViewport3D::SetShowScreenPreview, Qt::UniqueConnection);
-                connect(screen_mirror, &ScreenMirror::CalibrationPatternChanged,
-                        viewport, &LEDViewport3D::SetShowCalibrationPattern, Qt::UniqueConnection);
-
-                QPointer<ScreenMirror> sm_ptr(screen_mirror);
-                viewport->SetPerPlanePreviewQuery(
-                    [sm_ptr](const std::string& name) -> bool {
-                        return sm_ptr ? sm_ptr->ShouldShowScreenPreview(name) : false;
-                    },
-                    [sm_ptr](const std::string& name) -> bool {
-                        return sm_ptr ? sm_ptr->ShouldShowCalibrationPattern(name) : false;
-                    });
-            }
-        }
-
-        if(instance->saved_settings && !instance->saved_settings->empty())
-        {
-            effect->ApplySavedSettings(*instance->saved_settings);
-        }
-    }
-
-    if(instance->effect)
-    {
-        if(!instance->saved_settings || instance->saved_settings->empty())
-        {
-            nlohmann::json current_settings = instance->effect->SaveSettings();
-            instance->saved_settings = std::make_unique<nlohmann::json>(current_settings);
-        }
-    }
-
     DisplayEffectInstanceDetails(instance);
 
-    if(effectControlsWidget())
-    {
-        effectControlsWidget()->setVisible(true);
-    }
-    if(layer_card_ && current_effect_ui)
+    effectControlsWidget()->setVisible(true);
+    if(current_effect_ui)
     {
         if(QWidget* quick = current_effect_ui->TakeQuickControls(layer_card_))
         {
@@ -1043,10 +698,6 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
 static QList<PluginCardSection*> CardTiles(QWidget* root)
 {
     QList<PluginCardSection*> tiles;
-    if(!root)
-    {
-        return tiles;
-    }
     for(PluginCardSection* section : root->findChildren<PluginCardSection*>())
     {
         if(section->isFlat())
@@ -1088,10 +739,6 @@ static QString TileTab(PluginCardSection* tile, const QString& first_tab)
 
 void OpenRGB3DSpatialTab::RefreshLayerTabs()
 {
-    if(!layer_tabs_ || !layer_content_ || !placement_)
-    {
-        return;
-    }
     PluginCardSection::TidyPanel(layer_card_);
     const QString first_tab = tr("Look");
     QStringList names;
@@ -1140,18 +787,11 @@ void OpenRGB3DSpatialTab::RefreshLayerTabs()
 
 void OpenRGB3DSpatialTab::ApplyLayerTab()
 {
-    if(!layer_tabs_ || !layer_content_ || !placement_)
-    {
-        return;
-    }
     const QString tab = layer_tabs_->tabText(layer_tabs_->currentIndex());
     const bool placement = (tab == tr("Placement"));
     layer_content_->setVisible(!placement);
     placement_->setTabHidden(!placement);
-    if(anchor_tile_)
-    {
-        anchor_tile_->setTabHidden(!placement);
-    }
+    anchor_tile_->setTabHidden(!placement);
     for(PluginCardSection* tile : CardTiles(layer_content_))
     {
         tile->setTabHidden(placement || TileTab(tile, tr("Look")) != tab);
@@ -1160,162 +800,53 @@ void OpenRGB3DSpatialTab::ApplyLayerTab()
 
 void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instance)
 {
-    if(!instance || !effectControlsWidget() || !effectControlsLayout())
-    {
-        return;
-    }
-
-    if(instance->effect_class_name.empty())
-    {
-        return;
-    }
-
-    const SpatialEffectSettingsLayout settings_layout = settingsLayoutForClass(instance->effect_class_name);
-    EffectSettingsUiMount mount = createEffectSettingsUi(effectControlsWidget(),
-                                                       effectControlsLayout(),
-                                                       instance->effect_class_name,
-                                                       settings_layout);
-    SpatialEffect3D* ui_effect = mount.effect;
+    const SpatialEffectSettingsLayout settings_layout =
+        EffectListManager3D::get()->GetEffectInfo(instance->effect_class_name).settings_layout;
+    SpatialEffect3D* ui_effect = EffectListManager3D::get()->CreateEffect(instance->effect_class_name);
     if(!ui_effect)
     {
         return;
     }
+    QWidget* container = new QWidget(effectControlsWidget());
+    QVBoxLayout* container_layout = new QVBoxLayout(container);
+    container_layout->setContentsMargins(0, 0, 0, 0);
+    container_layout->setSpacing(4);
+    ui_effect->MountSettingsUi(container, settings_layout);
+    effectControlsLayout()->addWidget(container);
 
     current_effect_ui = ui_effect;
     ui_effect->SetVolumeToolsUnlocked(instance->volume_tools_unlocked);
-    if(instance->effect)
+    if(ScreenMirror* screen_mirror = dynamic_cast<ScreenMirror*>(ui_effect))
     {
-        instance->effect->SetVolumeToolsUnlocked(instance->volume_tools_unlocked);
-    }
-
-    if(settings_layout == SpatialEffectSettingsLayout::CustomOnly)
-    {
-        configureScreenMirrorEffectUi(ui_effect);
+        connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
+        QTimer::singleShot(200, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
     }
 
     setStackLayerGlobalChromeVisible(settings_layout == SpatialEffectSettingsLayout::Full);
     if(instance->effect_class_name == "MovieSync")
     {
         setStackLayerGlobalChromeVisible(true);
-        if(EffectGlobalSettingsPanel* global_panel = effectGlobalSettingsPanel())
-        {
-            global_panel->setRoomOutputSectionVisible(false);
-        }
-        UpdateEffectOriginCombo();
+        effectGlobalSettingsPanel()->setRoomOutputSectionVisible(false);
     }
 
-    nlohmann::json settings;
-    if(instance->saved_settings && !instance->saved_settings->empty())
-    {
-        settings = *instance->saved_settings;
-    }
-    else if(instance->effect)
-    {
-        settings = instance->effect->SaveSettings();
-    }
-
-    if(!settings.is_null())
-    {
-        ui_effect->ApplySavedSettings(settings);
-    }
-
-    if(effectBoundsCombo())
-    {
-        QSignalBlocker b(effectBoundsCombo());
-        int idx = effectBoundsCombo()->findData(QVariant(ui_effect->GetEffectBoundsMode()));
-        if(idx >= 0)
-        {
-            effectBoundsCombo()->setCurrentIndex(idx);
-        }
-    }
-
-    if(effectVolumeShapeCombo())
-    {
-        QSignalBlocker b(effectVolumeShapeCombo());
-        int idx = effectVolumeShapeCombo()->findData(QVariant(ui_effect->GetVolumeShape()));
-        if(idx >= 0)
-        {
-            effectVolumeShapeCombo()->setCurrentIndex(idx);
-        }
-    }
-
-    if(effectOriginCombo() && instance->effect_class_name == "MovieSync")
-    {
-        int data = -1;
-        bool apply = true;
-        switch(ui_effect->GetReferenceMode())
-        {
-            case REF_MODE_TARGET_ZONE_CENTER: data = -2; break;
-            case REF_MODE_WORLD_ORIGIN:       data = -3; break;
-            case REF_MODE_LED_CENTROID:       data = -4; break;
-            case REF_MODE_ROOM_CENTER:        data = -1; break;
-            case REF_MODE_CUSTOM_POINT:
-            case REF_MODE_USER_POSITION:
-            default:
-                apply = false;
-                break;
-        }
-        if(apply)
-        {
-            QSignalBlocker b(effectOriginCombo());
-            const int idx = effectOriginCombo()->findData(QVariant(data));
-            if(idx >= 0)
-            {
-                effectOriginCombo()->setCurrentIndex(idx);
-            }
-        }
-    }
-
-    /* Stack Spatial Anchor is the playback source of truth — push it onto both the
-       panel effect and the live stack instance before any gizmo seed / first render. */
+    ui_effect->ApplySavedSettings(instance->effect->SaveSettings());
+    ShowChoice(effectBoundsCombo(), ui_effect->GetEffectBoundsMode());
+    ShowChoice(effectVolumeShapeCombo(), ui_effect->GetVolumeShape());
     ApplyStackOriginComboToEffect(ui_effect);
-    if(instance->effect)
+
+    connect(ui_effect, &SpatialEffect3D::ParametersChanged, this, [this, ui_effect]()
     {
-        ApplyStackOriginComboToEffect(instance->effect.get());
-    }
-
-    QPointer<SpatialEffect3D> captured_ui(ui_effect);
-    connect(ui_effect, &SpatialEffect3D::ParametersChanged, this,
-            [this, instance, captured_ui]()
-            {
-                if(!instance || captured_ui.isNull())
-                {
-                    return;
-                }
-                bool still_in_stack = false;
-                for(const std::unique_ptr<EffectInstance3D>& p : effect_stack)
-                {
-                    if(p.get() == instance)
-                    {
-                        still_in_stack = true;
-                        break;
-                    }
-                }
-                if(!still_in_stack)
-                {
-                    return;
-                }
-
-                if(stack_settings_updating)
-                {
-                    return;
-                }
-
-                stack_settings_updating = true;
-
-                nlohmann::json updated = captured_ui->SaveSettings();
-                instance->saved_settings = std::make_unique<nlohmann::json>(updated);
-                if(instance->effect)
-                {
-                    instance->effect->ApplySavedSettings(updated);
-                }
-                SetLayoutDirty();
-                RefreshEffectDisplay();
-                /* FPS slider only applied at Start before — re-arm the timer while playing. */
-                SyncEffectPlaybackTimer();
-
-                stack_settings_updating = false;
-            });
+        EffectInstance3D* layer = SelectedLayer();
+        if(!layer || ui_effect != current_effect_ui || stack_settings_updating)
+        {
+            return;
+        }
+        const QScopedValueRollback<bool> updating(stack_settings_updating, true);
+        layer->effect->ApplySavedSettings(ui_effect->SaveSettings());
+        SetLayoutDirty();
+        RefreshEffectDisplay();
+        SyncEffectPlaybackTimer();   /* its FPS setting */
+    });
 
     effectControlsWidget()->updateGeometry();
     effectControlsWidget()->update();
@@ -1324,115 +855,37 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
     SyncSpatialLightingSceneForUi();
 }
 
-void OpenRGB3DSpatialTab::configureScreenMirrorEffectUi(SpatialEffect3D* effect)
-{
-    if(!effect)
-    {
-        return;
-    }
-
-    ScreenMirror* screen_mirror = dynamic_cast<ScreenMirror*>(effect);
-    if(!screen_mirror)
-    {
-        return;
-    }
-
-    connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, screen_mirror,
-            &ScreenMirror::RefreshMonitorStatus, Qt::UniqueConnection);
-    QTimer::singleShot(200, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
-}
-
 void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
 {
-    if(effectZoneLabel())
-    {
-        effectZoneLabel()->setVisible(visible);
-    }
-    if(effectZoneCombo())
-    {
-        effectZoneCombo()->setVisible(visible);
-    }
-    if(originLabel())
-    {
-        originLabel()->setVisible(visible);
-    }
-    if(effectOriginCombo())
-    {
-        effectOriginCombo()->setVisible(visible);
-    }
-    if(effectBoundsLabel())
-    {
-        effectBoundsLabel()->setVisible(visible);
-    }
-    if(placement_)
-    {
-        placement_->setVolumeControlsVisible(visible);
-    }
-    if(effectBoundsCombo())
-    {
-        effectBoundsCombo()->setVisible(visible);
-    }
-    /* Volume shape is unlocked-volume chrome — applied separately. */
-    if(visible)
-    {
-        bool unlocked = false;
-        if(effectStackList())
-        {
-            const int row = effectStackList()->currentRow();
-            if(row >= 0 && row < (int)effect_stack.size() && effect_stack[(size_t)row])
-            {
-                unlocked = effect_stack[(size_t)row]->volume_tools_unlocked;
-            }
-        }
-        setStackLayerVolumeToolsChromeVisible(unlocked);
-    }
-    else
-    {
-        setStackLayerVolumeToolsChromeVisible(false);
-    }
-    if(EffectGlobalSettingsPanel* global_panel = effectGlobalSettingsPanel())
-    {
-        global_panel->setRoomOutputSectionVisible(
-            visible && current_effect_ui && current_effect_ui->GetEffectInfo().show_room_output_control);
-    }
+    effectZoneLabel()->setVisible(visible);
+    effectZoneCombo()->setVisible(visible);
+    originLabel()->setVisible(visible);
+    effectOriginCombo()->setVisible(visible);
+    effectBoundsLabel()->setVisible(visible);
+    placement_->setVolumeControlsVisible(visible);
+    effectBoundsCombo()->setVisible(visible);
+    const EffectInstance3D* layer = SelectedLayer();
+    setStackLayerVolumeToolsChromeVisible(visible && layer && layer->volume_tools_unlocked);
+    effectGlobalSettingsPanel()->setRoomOutputSectionVisible(
+        visible && current_effect_ui && current_effect_ui->GetEffectInfo().show_room_output_control);
 }
 
 void OpenRGB3DSpatialTab::setStackLayerVolumeToolsChromeVisible(bool unlocked)
 {
-    if(effectVolumeShapeLabel())
-    {
-        effectVolumeShapeLabel()->setVisible(unlocked);
-    }
-    if(effectVolumeShapeCombo())
-    {
-        effectVolumeShapeCombo()->setVisible(unlocked);
-    }
+    effectVolumeShapeLabel()->setVisible(unlocked);
+    effectVolumeShapeCombo()->setVisible(unlocked);
 }
 
 bool OpenRGB3DSpatialTab::PlaybackUsesScreenMirror() const
 {
-    for(size_t i = 0; i < effect_stack.size(); i++)
-    {
-        const std::unique_ptr<EffectInstance3D>& inst = effect_stack[i];
-        if(inst && inst->enabled && inst->effect_class_name == "ScreenMirror")
-        {
-            return true;
-        }
-    }
-
-    if(effect_stack.empty() && current_effect_ui)
-    {
-        return dynamic_cast<ScreenMirror*>(current_effect_ui) != nullptr;
-    }
-
-    return false;
+    return std::any_of(effect_stack.begin(), effect_stack.end(), [](const std::unique_ptr<EffectInstance3D>& layer) {
+        return layer->enabled && layer->effect_class_name == "ScreenMirror";
+    });
 }
 
 void OpenRGB3DSpatialTab::SyncScreenCaptureSession()
 {
-    ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
-    const bool want_capture = effect_running && PlaybackUsesScreenMirror();
-    capture_mgr.SetCaptureSessionActive(want_capture);
+    ScreenCaptureManager::Instance().SetCaptureSessionActive(effect_running && PlaybackUsesScreenMirror());
 }
 
 void OpenRGB3DSpatialTab::SyncReactiveInputSession()
@@ -1446,24 +899,15 @@ void OpenRGB3DSpatialTab::SyncReactiveInputSession()
     bool keyboard = false;
     bool mouse = false;
     bool gamepad = false;
-    auto collect = [&](const SpatialEffect3D* effect) {
-        if(const Reactive* reactive = dynamic_cast<const Reactive*>(effect))
+    for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
+    {
+        const Reactive* reactive = layer->enabled ? dynamic_cast<const Reactive*>(layer->effect.get()) : nullptr;
+        if(reactive)
         {
             keyboard = keyboard || reactive->SourceEnabled(ReactiveSourceKind::Keyboard);
             mouse = mouse || reactive->SourceEnabled(ReactiveSourceKind::Mouse);
             gamepad = gamepad || reactive->SourceEnabled(ReactiveSourceKind::Gamepad);
         }
-    };
-    for(const std::unique_ptr<EffectInstance3D>& inst : effect_stack)
-    {
-        if(inst && inst->enabled)
-        {
-            collect(inst->effect.get());
-        }
-    }
-    if(effect_stack.empty())
-    {
-        collect(current_effect_ui);
     }
     mgr->setWantedKinds(keyboard, mouse, gamepad);
 
@@ -1505,7 +949,7 @@ void OpenRGB3DSpatialTab::PlayWhenGameStarts()
     {
         wanted = std::any_of(effect_stack.begin(), effect_stack.end(),
                              [](const std::unique_ptr<EffectInstance3D>& layer)
-                             { return layer && layer->enabled && layer->effect_class_name == "GameWrapperCapture"; });
+                             { return layer->enabled && layer->effect_class_name == "GameWrapperCapture"; });
     }
     if(!wanted)
     {
@@ -1537,62 +981,18 @@ bool OpenRGB3DSpatialTab::StartEffectPlayback(bool interactive)
     /* Bake Mapped lights hub at play start - fixed ref while controllers move through the field. */
     RefreshMappedLightsAnchor();
 
-    bool stack_has_entries = false;
-    for(size_t i = 0; i < effect_stack.size(); i++)
-    {
-        EffectInstance3D* instance = effect_stack[i].get();
-        if(instance && !instance->effect_class_name.empty())
-        {
-            stack_has_entries = true;
-            break;
-        }
-    }
-
-    bool stack_ready = PrepareStackForPlayback();
-
-    if(stack_has_entries)
-    {
-        if(!stack_ready)
-        {
-            warn("No Enabled Effects", "Enable at least one effect in the stack before starting.");
-            resume_playback_pending_ = false;
-            return false;
-        }
-
-        bool has_valid_controller = false;
-        SetControllersToCustomMode(has_valid_controller);
-        if(!has_valid_controller)
-        {
-            warn("No Valid Controllers", "No controllers are available for effects.");
-            return false;
-        }
-
-        effect_running = true;
-        resume_playback_pending_ = false;
-        effect_time = 0.0f;
-        effect_elapsed.restart();
-        if(viewport)
-        {
-            viewport->SetEffectRenderOwnsScreenPreviewUploads(true);
-        }
-
-        SyncEffectPlaybackTimer();
-
-        UpdateStartStopAllButtons();
-        SyncScreenCaptureSession();
-        SyncReactiveInputSession();
-        return true;
-    }
-
-    if(!current_effect_ui)
+    if(effect_stack.empty())
     {
         warn("No Effects", "Add an effect to the stack before starting.");
         return false;
     }
-
-    bool has_valid_controller = false;
-    SetControllersToCustomMode(has_valid_controller);
-    if(!has_valid_controller)
+    if(!PrepareStackForPlayback())
+    {
+        warn("No Enabled Effects", "Enable at least one effect in the stack before starting.");
+        resume_playback_pending_ = false;
+        return false;
+    }
+    if(!SetControllersToCustomMode())
     {
         warn("No Valid Controllers", "No controllers are available for effects.");
         return false;
@@ -1602,13 +1002,10 @@ bool OpenRGB3DSpatialTab::StartEffectPlayback(bool interactive)
     resume_playback_pending_ = false;
     effect_time = 0.0f;
     effect_elapsed.restart();
-    if(viewport)
-    {
-        viewport->SetEffectRenderOwnsScreenPreviewUploads(true);
-    }
+    viewport->SetEffectRenderOwnsScreenPreviewUploads(true);
 
     SyncEffectPlaybackTimer();
-
+    UpdateStartStopAllButtons();
     SyncScreenCaptureSession();
     SyncReactiveInputSession();
     return true;
@@ -1619,16 +1016,10 @@ void OpenRGB3DSpatialTab::stopEffectClicked()
     const bool was_running = effect_running;
     effect_running = false;
     resume_playback_pending_ = false;
-    if(viewport)
-    {
-        viewport->SetEffectRenderOwnsScreenPreviewUploads(false);
-    }
+    viewport->SetEffectRenderOwnsScreenPreviewUploads(false);
     SyncScreenCaptureSession();
     SyncReactiveInputSession();
-    if(effect_timer && effect_timer->isActive())
-    {
-        effect_timer->stop();
-    }
+    effect_timer->stop();
     UpdateStartStopAllButtons();
     /* Black LEDs, then one still overlay picture. */
     if(was_running)
@@ -1637,96 +1028,34 @@ void OpenRGB3DSpatialTab::stopEffectClicked()
     }
     ShowDeviceColoursInView();
     RefreshRoomGridOverlayPreview();
-    if(viewport)
-    {
-        viewport->update();
-    }
-}
-
-void OpenRGB3DSpatialTab::startAllEffectsClicked()
-{
-    startEffectClicked();
-}
-
-void OpenRGB3DSpatialTab::stopAllEffectsClicked()
-{
-    stopEffectClicked();
+    viewport->update();
 }
 
 void OpenRGB3DSpatialTab::UpdateStartStopAllButtons()
 {
-    if(startAllEffectsButton())
-    {
-        startAllEffectsButton()->setEnabled(!effect_running);
-    }
-    if(stopAllEffectsButton())
-    {
-        stopAllEffectsButton()->setEnabled(effect_running);
-    }
+    startAllEffectsButton()->setEnabled(!effect_running);
+    stopAllEffectsButton()->setEnabled(effect_running);
     RefreshLayerCard();
 }
 
 void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
 {
-    if(!effect_timer || !effect_running)
+    if(!effect_running)
     {
         return;
     }
 
-    unsigned int target_fps = 30;
-    if(!effect_stack.empty())
+    unsigned int target_fps = 0;
+    for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
     {
-        unsigned int best = 0;
-        for(size_t i = 0; i < effect_stack.size(); i++)
+        target_fps = std::max(target_fps, layer->GetEffectiveTargetFPS());
+        /* Their picture changes with every frame of the screen or the game: at least 60. */
+        if(layer->enabled && (layer->effect_class_name == "ScreenMirror" || layer->effect_class_name == "MinecraftRoomAmbilight"))
         {
-            if(!effect_stack[i])
-            {
-                continue;
-            }
-            const unsigned int fps = effect_stack[i]->GetEffectiveTargetFPS();
-            if(fps > best)
-            {
-                best = fps;
-            }
-        }
-        target_fps = (best > 0) ? best : 30;
-        for(size_t si = 0; si < effect_stack.size(); si++)
-        {
-            const std::unique_ptr<EffectInstance3D>& inst = effect_stack[si];
-            /* Screen Mirror: at least 60 updates a second (its own FPS setting can ask for more).
-               Captures and LED hardware rarely pass 60. */
-            if(inst && inst->enabled && inst->effect_class_name == "ScreenMirror")
-            {
-                if(target_fps < 60u)
-                {
-                    target_fps = 60u;
-                }
-            }
-            /* Room Ambilight: LEDs follow the six game pictures (one per game frame), so run at
-               least 60 updates a second. */
-            if(inst && inst->enabled && inst->effect_class_name == "MinecraftRoomAmbilight")
-            {
-                if(target_fps < 60u)
-                {
-                    target_fps = 60u;
-                }
-            }
+            target_fps = std::max(target_fps, 60u);
         }
     }
-    else if(current_effect_ui)
-    {
-        target_fps = current_effect_ui->GetTargetFPS();
-        if(target_fps < 1)
-        {
-            target_fps = 30;
-        }
-        if(dynamic_cast<ScreenMirror*>(current_effect_ui) && target_fps < 60u)
-        {
-            target_fps = 60u;
-        }
-    }
-
-    target_fps = std::clamp(target_fps, 1u, 240u);
+    target_fps = target_fps == 0 ? 30 : std::min(target_fps, 240u);
     const int interval_ms = std::max(1, (int)(1000 / target_fps));
     if(effect_timer->isActive() && effect_timer->interval() == interval_ms)
     {
@@ -1753,14 +1082,8 @@ void OpenRGB3DSpatialTab::effectTimerTimeout()
     {
         ms = 1;
     }
-    /* Keep animation wall-clock accurate when a frame is late. Old 100 ms cap made
-       laggy playback also run in slow-motion (felt like ~10 FPS motion). */
-    float dt = static_cast<float>(ms) / 1000.0f;
-    if(dt > 0.25f)
-    {
-        dt = 0.25f;
-    }
-    effect_time += dt;
+    /* A late frame moves as far as the time that passed, or slow playback would be slow motion. */
+    effect_time += std::min((float)ms / 1000.0f, 0.25f);
 
     QElapsedTimer frame_timer;
     frame_timer.start();
@@ -1768,105 +1091,33 @@ void OpenRGB3DSpatialTab::effectTimerTimeout()
     GameTelemetryBridge::NoteLedFrameOutput((double)frame_timer.nsecsElapsed() / 1.0e6);
 }
 
-bool OpenRGB3DSpatialTab::RebuildEffectStackFromJson(const nlohmann::json& effects_array)
+void OpenRGB3DSpatialTab::RebuildEffectStackFromJson(const nlohmann::json& effects_array)
 {
     LoadStackEffectControls(nullptr);
     effect_stack.clear();
     unavailable_stack_layers_.clear();
 
-    if(!effects_array.is_array())
+    for(size_t i = 0; i < effects_array.size(); i++)
     {
-        return false;
-    }
-
-    bool loaded_any = false;
-    for(unsigned int i = 0; i < effects_array.size(); i++)
-    {
-        std::unique_ptr<EffectInstance3D> instance = EffectInstance3D::FromJson(effects_array[i]);
-        if(!instance)
+        std::unique_ptr<EffectInstance3D> layer = EffectInstance3D::FromJson(effects_array[i]);
+        if(layer->CreateEffect())
         {
+            effect_stack.push_back(std::move(layer));
             continue;
         }
-        if(!EffectListManager3D::get()->IsEffectRegistered(instance->effect_class_name))
-        {
-            LOG_WARNING("[OpenRGB3DSpatialPlugin] Stack layer not available (kept for saving): %s",
-                        instance->effect_class_name.c_str());
-            unavailable_stack_layers_.emplace_back((size_t)i, effects_array[i]);
-            continue;
-        }
-        effect_stack.push_back(std::move(instance));
-        loaded_any = true;
+        LOG_WARNING("[OpenRGB3DSpatialPlugin] Stack layer not available (kept for saving): %s",
+                    layer->effect_class_name.c_str());
+        unavailable_stack_layers_.emplace_back(i, effects_array[i]);
     }
-    return loaded_any;
-}
-
-void OpenRGB3DSpatialTab::ApplyLoadedStackSelection(int desired_index)
-{
-    if(desired_index < 0 || desired_index >= (int)effect_stack.size())
-    {
-        desired_index = effect_stack.empty() ? -1 : 0;
-    }
-
-    bool restore_stack_list_signals = false;
-    if(effectStackList())
-    {
-        restore_stack_list_signals = effectStackList()->blockSignals(true);
-    }
-    UpdateEffectStackList();
-
-    if(effectStackList())
-    {
-        effectStackList()->setCurrentRow(desired_index);
-    }
-
-    if(!effect_stack.empty() && desired_index >= 0 && desired_index < (int)effect_stack.size())
-    {
-        EffectInstance3D* instance = effect_stack[desired_index].get();
-        LoadStackEffectControls(instance);
-        if(effectZoneCombo())
-        {
-            QSignalBlocker zb(effectZoneCombo());
-            int zi = effectZoneCombo()->findData(instance->zone_index);
-            if(zi >= 0)
-            {
-                effectZoneCombo()->setCurrentIndex(zi);
-            }
-        }
-        UpdateAudioPanelVisibility();
-    }
-    else
-    {
-        ClearCustomEffectUI();
-    }
-
-    if(effectStackList())
-    {
-        effectStackList()->blockSignals(restore_stack_list_signals);
-    }
-}
-
-std::string OpenRGB3DSpatialTab::GetStackPresetsPath()
-{
-    if(!resource_manager)
-    {
-        return std::string();
-    }
-    PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
-    return PluginSettingsPaths::PluginRoot(resource_manager).string();
 }
 
 void OpenRGB3DSpatialTab::LoadStackPresets()
 {
     stack_presets.clear();
 
-    const std::string plugin_root = GetStackPresetsPath();
-    if(plugin_root.empty())
-    {
-        return;
-    }
-
-    const filesystem::path presets_path(plugin_root);
-    if(!filesystem::exists(presets_path))
+    const filesystem::path presets_path = PluginSettingsPaths::PluginRoot(resource_manager);
+    std::error_code exists_ec;
+    if(!filesystem::is_directory(presets_path, exists_ec))
     {
         return;
     }
@@ -1880,29 +1131,27 @@ void OpenRGB3DSpatialTab::LoadStackPresets()
             continue;
         }
 
-        std::ifstream file(entry.path().string());
-        if(!file.is_open())
+        nlohmann::json j;
+        std::string error;
+        if(JsonFile::Read(entry.path(), &j, &error))
         {
-            continue;
-        }
-
-        try
-        {
-            nlohmann::json j;
-            file >> j;
-            file.close();
-
-            std::unique_ptr<StackPreset3D> preset = StackPreset3D::FromJson(j);
-            if(preset)
+            try
             {
-                stack_presets.push_back(std::move(preset));
+                std::unique_ptr<StackPreset3D> preset = StackPreset3D::FromJson(j);
+                if(preset)
+                {
+                    stack_presets.push_back(std::move(preset));
+                }
+            }
+            catch(const std::exception& e)
+            {
+                error = e.what();
             }
         }
-        catch(const std::exception& e)
+        if(!error.empty())
         {
             LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to load stack preset: %s - %s",
-                      entry.path().string().c_str(),
-                      e.what());
+                      FilePaths::ToUtf8(entry.path()).c_str(), error.c_str());
         }
     }
 
@@ -1917,15 +1166,6 @@ void OpenRGB3DSpatialTab::LoadStackPresets()
 
 void OpenRGB3DSpatialTab::SaveStackPresets()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-
-    PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
-    std::error_code ec;
-    filesystem::create_directories(PluginSettingsPaths::PluginRoot(resource_manager), ec);
-
     for(unsigned int i = 0; i < stack_presets.size(); i++)
     {
         const filesystem::path file_path =
@@ -1936,44 +1176,17 @@ void OpenRGB3DSpatialTab::SaveStackPresets()
                       stack_presets[i]->name.c_str());
             continue;
         }
-        const std::string filename = file_path.string();
-
-        std::ofstream file(filename);
-        if(file.is_open())
+        std::string error;
+        if(!JsonFile::Write(file_path, stack_presets[i]->ToJson(), &error))
         {
-            try
-            {
-                nlohmann::json j = stack_presets[i]->ToJson();
-                file << j.dump(4);
-                if(file.fail() || file.bad())
-                {
-                    LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to write stack preset: %s", filename.c_str());
-                }
-                file.close();
-            }
-            catch(const std::exception& e)
-            {
-                LOG_ERROR("[OpenRGB3DSpatialPlugin] Exception while saving stack preset: %s - %s",
-                          filename.c_str(),
-                          e.what());
-                file.close();
-            }
-        }
-        else
-        {
-            LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to open stack preset file for writing: %s",
-                      filename.c_str());
+            LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to write stack preset: %s - %s",
+                      FilePaths::ToUtf8(file_path).c_str(), error.c_str());
         }
     }
 }
 
 void OpenRGB3DSpatialTab::UpdateStackPresetsList()
 {
-    if(!stackPresetsList())
-    {
-        return;
-    }
-
     int selected_row = stackPresetsList()->currentRow();
     stackPresetsList()->clear();
 
@@ -2008,7 +1221,7 @@ void OpenRGB3DSpatialTab::saveStackPresetClicked()
     }
 
     std::string preset_name = name.trimmed().toStdString();
-    if(!PluginSettingsPaths::IsSafePathLeaf(preset_name))
+    if(!FilePaths::IsLeaf(preset_name))
     {
         QMessageBox::warning(this, "Invalid Name",
                              "Preset name cannot contain path separators or '..'.");
@@ -2057,10 +1270,6 @@ void OpenRGB3DSpatialTab::saveStackPresetClicked()
 
 void OpenRGB3DSpatialTab::loadStackPresetClicked()
 {
-    if(!stackPresetsList())
-    {
-        return;
-    }
     int current_row = stackPresetsList()->currentRow();
 
     if(current_row < 0 || current_row >= (int)stack_presets.size())
@@ -2071,23 +1280,22 @@ void OpenRGB3DSpatialTab::loadStackPresetClicked()
     }
 
     StackPreset3D* preset = stack_presets[current_row].get();
-    if(!preset)
+    RebuildEffectStackFromJson(preset->ToJson()["effects"]);
+    ShowLayers(effect_stack.empty() ? -1 : 0);
+    if(effect_running)
     {
-        return;
-    }
-
-    nlohmann::json effects_array = nlohmann::json::array();
-    for(unsigned int i = 0; i < preset->effect_instances.size(); i++)
-    {
-        if(!preset->effect_instances[i])
+        if(PrepareStackForPlayback())
         {
-            continue;
+            SyncEffectPlaybackTimer();
+            SyncScreenCaptureSession();
         }
-        effects_array.push_back(preset->effect_instances[i]->ToJson());
+        else
+        {
+            stopEffectClicked();
+        }
     }
-
-    RebuildEffectStackFromJson(effects_array);
-    ApplyLoadedStackSelection(0);
+    ClearLayersInView();
+    RefreshEffectDisplay();
 
     SetLayoutDirty();
 
@@ -2098,10 +1306,6 @@ void OpenRGB3DSpatialTab::loadStackPresetClicked()
 
 void OpenRGB3DSpatialTab::deleteStackPresetClicked()
 {
-    if(!stackPresetsList())
-    {
-        return;
-    }
     int current_row = stackPresetsList()->currentRow();
 
     if(current_row < 0 || current_row >= (int)stack_presets.size())
@@ -2123,15 +1327,12 @@ void OpenRGB3DSpatialTab::deleteStackPresetClicked()
         return;
     }
 
-    if(resource_manager)
+    const filesystem::path file_path =
+        PluginSettingsPaths::StackPresetFile(resource_manager, preset->name);
+    if(!file_path.empty() && filesystem::exists(file_path))
     {
-        const filesystem::path file_path =
-            PluginSettingsPaths::StackPresetFile(resource_manager, preset->name);
-        if(!file_path.empty() && filesystem::exists(file_path))
-        {
-            std::error_code remove_ec;
-            filesystem::remove(file_path, remove_ec);
-        }
+        std::error_code remove_ec;
+        filesystem::remove(file_path, remove_ec);
     }
 
     stack_presets.erase(stack_presets.begin() + current_row);
@@ -2150,12 +1351,9 @@ nlohmann::json OpenRGB3DSpatialTab::BuildEffectProfileJson() const
     profile_json["version"] = kEffectProfileVersion;
 
     nlohmann::json stack_json = nlohmann::json::array();
-    for(size_t i = 0; i < effect_stack.size(); i++)
+    for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
     {
-        if(effect_stack[i])
-        {
-            stack_json.push_back(effect_stack[i]->ToJson());
-        }
+        stack_json.push_back(layer->ToJson());
     }
     /* Put layers whose effect is missing back at their saved positions, like OpenRGB keeps
        devices that are not currently connected. */
@@ -2166,12 +1364,9 @@ nlohmann::json OpenRGB3DSpatialTab::BuildEffectProfileJson() const
     }
     profile_json["stack"] = stack_json;
     profile_json["playing"] = effect_running || resume_playback_pending_;
-    profile_json["selected_stack_index"] = effectStackList() ? effectStackList()->currentRow() : -1;
+    profile_json["selected_stack_index"] = effectStackList()->currentRow();
 
-    if(effectOriginCombo())
-    {
-        profile_json["origin_item_data"] = effectOriginCombo()->currentData().toInt();
-    }
+    profile_json["origin_item_data"] = effectOriginCombo()->currentData().toInt();
 
     return profile_json;
 }
@@ -2206,9 +1401,8 @@ bool OpenRGB3DSpatialTab::ApplyEffectProfileJson(const nlohmann::json& profile_j
         RebuildEffectStackFromJson(profile_json["stack"]);
 
         /* Restore Spatial Anchor before selecting/seeding layers so Mapped lights
-           is already on the combo when LoadStackEffectControls / SeedUnlocked run. */
-        if(effectOriginCombo() && profile_json.contains("origin_item_data") &&
-           profile_json["origin_item_data"].is_number_integer())
+           is already on the combo when their controls and boxes are made. */
+        if(profile_json.contains("origin_item_data") && profile_json["origin_item_data"].is_number_integer())
         {
             const int ref_data = profile_json["origin_item_data"].get<int>();
             const int idx = effectOriginCombo()->findData(QVariant(ref_data));
@@ -2234,7 +1428,9 @@ bool OpenRGB3DSpatialTab::ApplyEffectProfileJson(const nlohmann::json& profile_j
             desired_index = effect_stack.empty() ? -1 : 0;
         }
 
-        ApplyLoadedStackSelection(desired_index);
+        ShowLayers(desired_index);
+        ClearLayersInView();
+        viewport->RefreshScreenPreviews();
 
         resume_playback_pending_ = profile_json.contains("playing")
             && profile_json["playing"].is_boolean()

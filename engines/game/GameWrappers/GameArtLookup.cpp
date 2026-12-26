@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameArtLookup.h"
+#include "Game/GameLightingBridge.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -296,31 +297,17 @@ static bool TryEpic(GameInfo& g)
 
 QString ExeFromSource(const QString& source)
 {
-    QString s = source.trimmed();
-    const int colon = s.indexOf(QLatin1Char(':'));
-    if(colon >= 0)
+    const QString s = source.trimmed();
+    const bool prefixed = GameLightingBridge::SystemOf(s.toStdString()) != "chroma";
+    const qsizetype colon = s.indexOf(QLatin1Char(':'));
+    if(prefixed && colon < 0)
     {
-        const QString prefix = s.left(colon);
-        if(prefix.compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0 ||
-           prefix.compare(QLatin1String("logi"), Qt::CaseInsensitive) == 0 ||
-           prefix.compare(QLatin1String("lfx"), Qt::CaseInsensitive) == 0 ||
-           prefix.compare(QLatin1String("cg"), Qt::CaseInsensitive) == 0 ||
-           prefix.compare(QLatin1String("msi"), Qt::CaseInsensitive) == 0)
-        {
-            s = s.mid(colon + 1);
-        }
+        return {}; /* plain "amBX": it names no exe */
     }
-    s = s.section(QRegularExpression(QStringLiteral("[/\\\\]")), -1);
-    if(s.isEmpty() || s.compare(QLatin1String("amBX"), Qt::CaseInsensitive) == 0 ||
-       s.compare(QLatin1String("logi"), Qt::CaseInsensitive) == 0 ||
-       s.compare(QLatin1String("lfx"), Qt::CaseInsensitive) == 0)
-    {
-        return {};
-    }
-    return s;
+    return QFileInfo(QDir::fromNativeSeparators(prefixed ? s.mid(colon + 1) : s)).fileName();
 }
 
-GameInfo LookupPath(const QString& full_exe_path)
+static GameInfo LookupPath(const QString& full_exe_path)
 {
     GameInfo g;
     g.exe_path = QDir::fromNativeSeparators(full_exe_path);

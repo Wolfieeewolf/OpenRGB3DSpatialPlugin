@@ -56,12 +56,6 @@ RoomOutputDeviceCard::RoomOutputDeviceCard(const QString& title, QWidget* parent
     updateNameLabelLayout();
 }
 
-void RoomOutputDeviceCard::setTitle(const QString& title)
-{
-    title_text_ = title;
-    updateNameLabelLayout();
-}
-
 void RoomOutputDeviceCard::setAdded(bool added)
 {
     added_ = added;

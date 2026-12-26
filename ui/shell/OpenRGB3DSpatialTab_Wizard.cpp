@@ -19,6 +19,7 @@
 #include "VirtualReferencePoint3D.h"
 #include <QColor>
 #include <QDialog>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QPushButton>
 #include <QTimer>
@@ -85,43 +86,29 @@ public:
     }
     ~WizardLights() { Restore(); }
 
-    void Show(int ctrl_idx, int zone_idx, int one_led)
+    void Show(RGBControllerInterface* device, int zone_idx, int one_led)
     {
-        if(ctrl_idx < 0)
+        if(!device)
         {
             Restore();
             return;
         }
-        if(!api_ || DeviceLedSender::IsPaused())
+        if(DeviceLedSender::IsPaused())
         {
             return;
         }
         /* Already showing this: writing every device again would only cost time. */
-        if(!saved_.empty() && shown_ctrl_ == ctrl_idx && shown_zone_ == zone_idx && shown_led_ == one_led)
+        if(!saved_.empty() && shown_device_ == device && shown_zone_ == zone_idx && shown_led_ == one_led)
         {
             return;
         }
-        shown_ctrl_ = ctrl_idx;
+        shown_device_ = device;
         shown_zone_ = zone_idx;
         shown_led_ = one_led;
-        shown_device_ = nullptr;
-        const std::vector<RGBControllerInterface*> controllers = Prepare();
-        for(size_t i = 0; i < controllers.size(); i++)
+        for(RGBControllerInterface* c : Prepare())
         {
-            RGBControllerInterface* c = controllers[i];
-            if(!c)
+            if(c == device)
             {
-                continue;
-            }
-            if((int)i == ctrl_idx)
-            {
-                shown_device_ = c;
-                shown_first_ = 0;
-                shown_lit_ = c->GetLEDCount();
-                if(zone_idx >= 0 && !DeviceLedSender::ZoneRange(c, (unsigned int)zone_idx, &shown_first_, &shown_lit_))
-                {
-                    shown_lit_ = 0;
-                }
                 continue;
             }
             const unsigned int count = c->GetLEDCount();
@@ -131,9 +118,15 @@ public:
             }
             c->UpdateLEDs();
         }
+        shown_first_ = 0;
+        shown_lit_ = device->GetLEDCount();
+        if(zone_idx >= 0 && !DeviceLedSender::ZoneRange(device, (unsigned int)zone_idx, &shown_first_, &shown_lit_))
+        {
+            shown_lit_ = 0;
+        }
         wave_clock_.restart();
         PaintShown();
-        if(one_led < 0 && shown_device_)
+        if(one_led < 0)
         {
             wave_.start();
         }
@@ -146,18 +139,14 @@ public:
     /* Check sweep: colour(controller, led) for every LED of every device, one frame. */
     template<typename F> void Paint(F colour)
     {
-        if(!api_ || DeviceLedSender::IsPaused())
+        if(DeviceLedSender::IsPaused())
         {
             return;
         }
-        shown_ctrl_ = -1;
+        shown_device_ = nullptr;
         wave_.stop();
         for(RGBControllerInterface* c : Prepare())
         {
-            if(!c)
-            {
-                continue;
-            }
             const unsigned int count = c->GetLEDCount();
             for(unsigned int led = 0; led < count; led++)
             {
@@ -169,18 +158,17 @@ public:
 
     void Restore()
     {
-        shown_ctrl_ = -1;
+        shown_device_ = nullptr;
         wave_.stop();
-        if(saved_.empty() || !api_ || DeviceLedSender::IsPaused())
+        if(saved_.empty() || DeviceLedSender::IsPaused())
         {
             saved_.clear();
             return;
         }
-        const std::vector<RGBControllerInterface*> live = api_->GetRGBControllers();
         for(const std::pair<RGBControllerInterface* const, Saved>& entry : saved_)
         {
             RGBControllerInterface* c = entry.first;
-            if(std::find(live.begin(), live.end(), c) == live.end())
+            if(!IsConnected(api_, c))
             {
                 continue; /* unplugged while the wizard was open */
             }
@@ -201,11 +189,11 @@ private:
     void PaintShown()
     {
         RGBControllerInterface* c = shown_device_;
-        if(!c)
+        if(!IsConnected(api_, c))
         {
             return;
         }
-        const float drift = wave_clock_.elapsed() / 1000.0f * 40.0f; /* degrees of hue a second */
+        const float seconds = wave_clock_.elapsed() / 1000.0f;
         const unsigned int count = c->GetLEDCount();
         for(unsigned int led = 0; led < count; led++)
         {
@@ -219,10 +207,7 @@ private:
                 }
                 else
                 {
-                    const float along = shown_lit_ > 1 ? 300.0f * pos / (shown_lit_ - 1) : 0.0f;
-                    const int hue = (int)std::fmod(std::fmod(along - drift, 360.0f) + 360.0f, 360.0f);
-                    const QColor q = QColor::fromHsv(hue, 255, 255);
-                    color = ToRGBColor(q.red(), q.green(), q.blue());
+                    color = SetupWizardRainbow((int)pos, (int)shown_lit_, seconds);
                 }
             }
             c->SetColor(led, color);
@@ -232,7 +217,7 @@ private:
 
     void Wave()
     {
-        if(shown_ctrl_ < 0 || DeviceLedSender::IsPaused())
+        if(!shown_device_ || DeviceLedSender::IsPaused())
         {
             wave_.stop();
             return;
@@ -246,7 +231,7 @@ private:
         const std::vector<RGBControllerInterface*> controllers = api_->GetRGBControllers();
         for(RGBControllerInterface* c : controllers)
         {
-            if(!c || saved_.find(c) != saved_.end())
+            if(saved_.find(c) != saved_.end())
             {
                 continue;
             }
@@ -270,10 +255,9 @@ private:
     };
     OpenRGBPluginAPIInterface*                    api_;
     std::map<RGBControllerInterface*, Saved>      saved_;
-    int shown_ctrl_ = -1; /* what Show last lit; -1 when nothing (or the sweep) is showing */
+    RGBControllerInterface* shown_device_ = nullptr; /* what Show last lit; null when nothing (or the sweep) is showing */
     int shown_zone_ = -1;
     int shown_led_ = -1;
-    RGBControllerInterface* shown_device_ = nullptr;
     unsigned int shown_first_ = 0;
     unsigned int shown_lit_ = 0;
     QTimer        wave_;
@@ -304,7 +288,6 @@ void OpenRGB3DSpatialTab::OpenSetupWizardForDevice(int ctrl_idx)
 {
     RunSetupWizard(ctrl_idx);
 }
-
 
 /* A line-shaped zone that is most likely an LED strip or light bar: an LED strip or light
    device, a zone whose length can be set (an addressable header with a strip on it), or a name
@@ -350,9 +333,6 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
 
     SetupWizardState start;
     start.room_name = CurrentRoom();
-    start.grid_scale_mm = kWorldUnitMm;
-    start.grid_cols = custom_grid_x;
-    start.grid_rows = custom_grid_y;
     if(layout.contains("room") && layout["room"].is_object())
     {
         const nlohmann::json& room = layout["room"];
@@ -367,7 +347,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         for(const nlohmann::json& point_json : list("reference_points"))
         {
             std::unique_ptr<VirtualReferencePoint3D> point = VirtualReferencePoint3D::FromJson(point_json);
-            if(point && point->GetType() == REF_POINT_USER)
+            if(point->GetType() == REF_POINT_USER)
             {
                 const Vector3D p = point->GetPosition();
                 start.seat_x_mm = to_mm(p.x);
@@ -432,8 +412,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
     /* Devices: every OpenRGB device, or just the one "Add with wizard" was pressed on. */
     start.devices_only = only_ctrl_idx >= 0;
     const std::vector<RGBControllerInterface*> controllers =
-        (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
-                                                           : std::vector<RGBControllerInterface*>();
+        DeviceLedSender::IsPaused() ? std::vector<RGBControllerInterface*>() : resource_manager->GetRGBControllers();
     const nlohmann::json saved_controllers = from_scene ? list("controllers") : nlohmann::json::array();
 
     /* Custom controllers in the scene own their devices' LEDs: those devices are not placed
@@ -441,7 +420,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
     auto scene_custom = [this, from_scene](const VirtualController3D* vc) -> ControllerTransform* {
         for(const std::unique_ptr<ControllerTransform>& ct : controller_transforms)
         {
-            if(from_scene && ct && vc && ct->virtual_controller == vc)
+            if(from_scene && ct->virtual_controller == vc)
             {
                 return ct.get();
             }
@@ -454,7 +433,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
         std::string names;
         for(const std::unique_ptr<VirtualController3D>& vc : virtual_controllers)
         {
-            if(!vc || !scene_custom(vc.get()))
+            if(!scene_custom(vc.get()))
             {
                 continue;
             }
@@ -483,12 +462,11 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
     for(int i = 0; i < (int)controllers.size(); i++)
     {
         RGBControllerInterface* controller = controllers[i];
-        if(!controller || (start.devices_only && i != only_ctrl_idx))
+        if(start.devices_only && i != only_ctrl_idx)
         {
             continue;
         }
         SetupWizardDevice device;
-        device.ctrl_idx = i;
         device.controller = controller;
         device.use = start.devices_only;
         device.name = ControllerDisplay::FormatRgbControllerTitle(controller).toStdString();
@@ -541,7 +519,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             device.part = std::max(device.part, (int)SetupWizardDevice::WHOLE);
         }
         device.layout = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-            controller, custom_grid_x, custom_grid_y, 10.0f, 10.0f, 10.0f, kWorldUnitMm);
+            controller, 10.0f, 10.0f, 10.0f, kWorldUnitMm);
         device.whole_layout = device.layout;
         const SetupWizardDevice base = device;
         std::vector<SetupWizardDevice> parts; /* zones and LEDs placed on their own */
@@ -574,10 +552,9 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             target->rot_x = t.rotation.x;
             target->rot_y = t.rotation.y;
             target->rot_z = t.rotation.z;
-            const float spacing_x = (saved.contains("led_spacing_mm") && saved["led_spacing_mm"].is_object())
-                                        ? saved["led_spacing_mm"].value("x", 10.0f) : 10.0f;
-            const float spacing_y = (saved.contains("led_spacing_mm") && saved["led_spacing_mm"].is_object())
-                                        ? saved["led_spacing_mm"].value("y", 10.0f) : 10.0f;
+            const nlohmann::json spacing = saved.value("led_spacing_mm", nlohmann::json::object());
+            const float spacing_x = spacing.value("x", 10.0f);
+            const float spacing_y = spacing.value("y", 10.0f);
             if(target->matrix_cols > 0 && spacing_x > 0.1f)
             {
                 target->width_mm = spacing_x * std::max(0, target->matrix_cols - 1);
@@ -585,7 +562,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
             }
             for(const std::unique_ptr<ControllerTransform>& ct : controller_transforms)
             {
-                if(ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == granularity
+                if(ct->controller == controller && !ct->virtual_controller && ct->granularity == granularity
                    && (granularity == 0 || ct->item_idx == item))
                 {
                     target->layout = ct->led_positions;
@@ -628,7 +605,6 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
                 continue;
             }
             SetupWizardZone strip_zone;
-            strip_zone.ctrl_idx = i;
             strip_zone.controller = controller;
             strip_zone.zone_idx = (int)z;
             strip_zone.led_count = (int)leds;
@@ -643,7 +619,7 @@ SetupWizardState OpenRGB3DSpatialTab::SetupWizardStart(int only_ctrl_idx, bool f
     for(int i = 0; i < (int)virtual_controllers.size() && !start.devices_only; i++)
     {
         VirtualController3D* vc = virtual_controllers[i].get();
-        if(!vc || vc->GetMappings().empty())
+        if(vc->GetMappings().empty())
         {
             continue;
         }
@@ -729,24 +705,26 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
         [](const QComboBox* combo) { return CaptureComboSourceLabel(combo); },
         this);
 
-    wizard.SetLight([this, &lights, &effects_paused](int ctrl_idx, int zone_idx, int led) {
-        if(ctrl_idx >= 0 && effect_running && !effects_paused)
+    wizard.SetLight([this, &lights, &effects_paused](RGBControllerInterface* device, int zone_idx, int led) {
+        if(device && effect_running && !effects_paused)
         {
             effects_paused = true;
-            stopAllEffectsClicked();
+            stopEffectClicked();
         }
-        lights.Show(ctrl_idx, zone_idx, led);
+        lights.Show(device, zone_idx, led);
     });
     wizard.SetPaint([this, &lights, &effects_paused](const SetupWizardDialog::Colour& colour) {
         if(effect_running && !effects_paused)
         {
             effects_paused = true;
-            stopAllEffectsClicked();
+            stopEffectClicked();
         }
         lights.Paint(colour);
     });
     PluginUiCenterOverParent(&wizard);
+    open_wizard_ = &wizard;
     bool accepted = wizard.exec() == QDialog::Accepted;
+    open_wizard_ = nullptr;
     {
         /* The units picked in the wizard are used next time too (and show on the Wizard settings page). */
         nlohmann::json settings = GetPluginSettings();
@@ -771,7 +749,7 @@ void OpenRGB3DSpatialTab::RunSetupWizard(int only_ctrl_idx, const std::string& n
     }
     if(effects_paused)
     {
-        startAllEffectsClicked();
+        startEffectClicked();
     }
 }
 
@@ -785,15 +763,15 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
     /* "Add with wizard" only places its device: room, seat and screens stay as they are. */
     if(!r.devices_only)
     {
-        if(roomWidthSpin())  roomWidthSpin()->setValue(r.width_mm);
-        if(roomDepthSpin())  roomDepthSpin()->setValue(r.depth_mm);
-        if(roomHeightSpin()) roomHeightSpin()->setValue(r.height_mm);
+        roomWidthSpin()->setValue(r.width_mm);
+        roomDepthSpin()->setValue(r.depth_mm);
+        roomHeightSpin()->setValue(r.height_mm);
 
         /* Your seat: move the first user point, or add one. */
         VirtualReferencePoint3D* seat = nullptr;
         for(const std::unique_ptr<VirtualReferencePoint3D>& point : reference_points)
         {
-            if(point && point->GetType() == REF_POINT_USER)
+            if(point->GetType() == REF_POINT_USER)
             {
                 seat = point.get();
                 break;
@@ -819,7 +797,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
             {
                 if(reference_points[i].get() == seat)
                 {
-                    AddControllerEntryToScene(-2, 0, i, 0.0f, 0.0f, 0.0f, false);
+                    ShowInScene({SceneObjectKind::ReferencePoint, i});
                     break;
                 }
             }
@@ -835,7 +813,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
             DisplayPlane3D* plane = nullptr;
             for(const std::unique_ptr<DisplayPlane3D>& existing : display_planes)
             {
-                if(existing && !screen.capture_id.empty() && existing->GetCaptureSourceId() == screen.capture_id)
+                if(!screen.capture_id.empty() && existing->GetCaptureSourceId() == screen.capture_id)
                 {
                     plane = existing.get();
                     break;
@@ -855,32 +833,23 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
             t.position = units(screen.x_mm, screen.y_mm, screen.z_mm);
             t.rotation.y = screen.yaw_deg;
 
-            const int ref_index = plane->GetReferencePointIndex();
-            VirtualReferencePoint3D* ref = (ref_index >= 0 && ref_index < (int)reference_points.size())
-                                               ? reference_points[ref_index].get() : nullptr;
-            if(!ref)
+            const SceneObject object{SceneObjectKind::DisplayPlane, FindDisplayPlaneIndexById(plane->GetId())};
+            if(ReferencePointOf(object) < 0)
             {
-                std::unique_ptr<VirtualReferencePoint3D> point = std::make_unique<VirtualReferencePoint3D>(
-                    plane->GetName() + " Reference", REF_POINT_MONITOR, t.position.x, t.position.y, t.position.z);
-                point->SetDisplayColor(0x00FF00);
-                point->SetVisible(false);
-                plane->SetReferencePointIndex((int)reference_points.size());
-                reference_points.push_back(std::move(point));
-                ref = reference_points.back().get();
+                plane->SetReferencePointIndex(
+                    AddReferencePoint(plane->GetName() + " Reference", REF_POINT_MONITOR, 0x00FF00));
             }
-            ref->SetPosition(t.position);
-            ref->SetRotation(t.rotation);
+            SyncReferencePointOf(object);
             if(!plane->IsVisible())
             {
-                AddControllerEntryToScene(-3, 0, plane->GetId(), 0.0f, 0.0f, 0.0f, false);
+                ShowInScene(object);
             }
         }
     }
 
     /* Devices: move the one already in the scene, or add it. */
     const std::vector<RGBControllerInterface*> controllers =
-        (resource_manager && !DeviceLedSender::IsPaused()) ? resource_manager->GetRGBControllers()
-                                                           : std::vector<RGBControllerInterface*>();
+        DeviceLedSender::IsPaused() ? std::vector<RGBControllerInterface*>() : resource_manager->GetRGBControllers();
     for(const SetupWizardDevice& device : r.devices)
     {
         if(!device.use)
@@ -897,7 +866,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
             }
             const VirtualController3D* vc = virtual_controllers[device.custom_idx].get();
             index = IndexWhere(controller_transforms, [vc](const std::unique_ptr<ControllerTransform>& ct) {
-                return ct && ct->virtual_controller == vc;
+                return ct->virtual_controller == vc;
             });
             if(index < 0)
             {
@@ -911,23 +880,24 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
         }
         else
         {
-            if(device.ctrl_idx < 0 || device.ctrl_idx >= (int)controllers.size() || !device.in_custom.empty())
+            RGBControllerInterface* controller = device.controller;
+            const int ctrl_idx = IndexWhere(controllers, [controller](const RGBControllerInterface* c) { return c == controller; });
+            if(ctrl_idx < 0)
             {
-                continue;
+                continue; /* unplugged while the wizard was open */
             }
-            RGBControllerInterface* controller = controllers[device.ctrl_idx];
             float sx = 0.0f, sy = 0.0f, sz = 0.0f;
             SetupWizardDeviceSpacing(device, &sx, &sy, &sz);
             /* The whole device, or the zone or LED this part places. */
             const int item = device.part == SetupWizardDevice::WHOLE ? 0 : device.item;
             index = IndexWhere(controller_transforms, [&](const std::unique_ptr<ControllerTransform>& ct) {
-                return ct && ct->controller == controller && !ct->virtual_controller && ct->granularity == device.part
+                return ct->controller == controller && !ct->virtual_controller && ct->granularity == device.part
                        && (device.part == SetupWizardDevice::WHOLE || ct->item_idx == item);
             });
             if(index < 0)
             {
                 const size_t before = controller_transforms.size();
-                AddControllerEntryToScene(device.ctrl_idx, device.part, item, sx, sy, sz, false);
+                AddControllerEntryToScene(ctrl_idx, device.part, item, sx, sy, sz);
                 if(controller_transforms.size() == before)
                 {
                     continue;
@@ -943,7 +913,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
                 ct->led_spacing_mm_z = sz;
                 ct->led_positions = SetupWizardPartLeds(
                     controller,
-                    ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(controller, custom_grid_x, custom_grid_y,
+                    ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(controller,
                                                                             sx, sy, sz, kWorldUnitMm),
                     device.part, item);
             }
@@ -966,23 +936,16 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
             }
         }
     }
-    if(viewport)
-    {
-        viewport->SetControllerTransforms(&controller_transforms);
-        viewport->update();
-    }
-
-    SetLayoutDirty();
+    selected_object_ = {};
     UpdateReferencePointsList();
     UpdateDisplayPlanesList();
-    NotifyDisplayPlaneChanged();
-    UpdateAvailableControllersList();
+    SceneListChanged();
     return placed;
 }
 
 void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
 {
-    if(!resource_manager || LayoutHasItems())
+    if(LayoutHasItems())
     {
         return;
     }
@@ -1026,11 +989,11 @@ void OpenRGB3DSpatialTab::MaybeOfferSetupWizard()
 ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip& strip, const SetupWizardZone& zone_info,
                                          const std::vector<RGBControllerInterface*>& controllers)
 {
-    if(zone_info.ctrl_idx < 0 || zone_info.ctrl_idx >= (int)controllers.size() || zone_info.led_count < 1)
+    RGBControllerInterface* controller = zone_info.controller;
+    if(std::find(controllers.begin(), controllers.end(), controller) == controllers.end())
     {
-        return nullptr;
+        return nullptr; /* unplugged while the wizard was open */
     }
-    RGBControllerInterface* controller = controllers[zone_info.ctrl_idx];
     const std::vector<Vector3D> leds = SetupWizardStripLeds(strip, zone_info.led_count);
 
     float pitch = 10.0f;
@@ -1097,7 +1060,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
         mapping.zone_idx = (unsigned int)zone_info.zone_idx;
         mapping.led_idx = (unsigned int)i;
         mapping.granularity = 2;
-        CustomControllerMapping::FinalizeMapping(mapping);
+        CustomControllerMapping::SyncIdentity(mapping);
         w = std::max(w, mapping.x + 1);
         h = std::max(h, mapping.y + 1);
         d = std::max(d, mapping.z + 1);
@@ -1105,8 +1068,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     }
 
     /* A reopened strip updates the custom controller it was made as; a new one gets its own. */
-    const int reopened = (strip.custom_idx >= 0 && strip.custom_idx < (int)virtual_controllers.size()
-                          && virtual_controllers[strip.custom_idx]) ? strip.custom_idx : -1;
+    const int reopened = (strip.custom_idx >= 0 && strip.custom_idx < (int)virtual_controllers.size()) ? strip.custom_idx : -1;
     const std::string name = PluginUiUniqueName(strip.name.empty() ? zone_info.name : strip.name,
                                                 [this, reopened](const std::string& n) { return CustomControllerNameTaken(n, reopened); });
 
@@ -1130,30 +1092,11 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
     int transform_index = -1;
     if(reopened >= 0)
     {
-        /* Swap it in place: the scene entries that showed the old one now show the new one. */
-        const VirtualController3D* old_ptr = virtual_controllers[reopened].get();
-        virtual_controllers[reopened] = std::move(virtual_ctrl);
-        VirtualController3D* new_ptr = virtual_controllers[reopened].get();
-        for(int i = 0; i < (int)controller_transforms.size(); i++)
-        {
-            ControllerTransform* t = controller_transforms[i].get();
-            if(t && t->virtual_controller == old_ptr)
-            {
-                t->virtual_controller = new_ptr;
-                t->led_spacing_mm_x = new_ptr->GetSpacingX();
-                t->led_spacing_mm_y = new_ptr->GetSpacingY();
-                t->led_spacing_mm_z = new_ptr->GetSpacingZ();
-                t->led_positions = new_ptr->GenerateLEDPositions(kWorldUnitMm);
-                const int row = TransformIndexToControllerListRow(i);
-                if(row >= 0)
-                {
-                    scene_controllers_.setTextAt(row, QString("[Custom] ") + QString::fromStdString(name));
-                }
-                transform_index = transform_index < 0 ? i : transform_index;
-            }
-        }
         index = reopened;
-        SaveCustomController(static_cast<unsigned int>(index));
+        ReplaceCustomController(index, std::move(virtual_ctrl));
+        transform_index = IndexWhere(controller_transforms, [this, index](const std::unique_ptr<ControllerTransform>& device) {
+            return device->virtual_controller == virtual_controllers[(size_t)index].get();
+        });
     }
     else
     {
@@ -1182,7 +1125,7 @@ ControllerTransform* OpenRGB3DSpatialTab::AddWizardStrip(const SetupWizardStrip&
 
 void OpenRGB3DSpatialTab::BuildWizardSettingsTab()
 {
-    if(!ui || !ui->settingsTabs || wizard_howto_box_)
+    if(wizard_howto_box_)
     {
         return;
     }
@@ -1226,7 +1169,7 @@ void OpenRGB3DSpatialTab::BuildWizardSettingsTab()
         settings[kSetupWizardHowToKey] = on;
         SetPluginSettings(settings);
     });
-    connect(wizard_units_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+    connect(wizard_units_combo_, &QComboBox::currentIndexChanged, this, [this](int) {
         nlohmann::json settings = GetPluginSettings();
         settings[kSetupWizardUnitsKey] = wizard_units_combo_->currentData().toInt();
         SetPluginSettings(settings);

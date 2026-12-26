@@ -10,97 +10,43 @@
 #include "GpuRoomGridOverlay.h"
 
 #include <QDir>
-#include <QFile>
-#include <QTextStream>
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
 
-static ShaderFieldSpec ReadShaderFieldSpec(const QString& path)
+static ShaderFieldSpec ReadShaderFieldSpec(const QFileInfo& file)
 {
     ShaderFieldSpec spec;
-    const QFileInfo fi(path);
-    spec.path = fi.absoluteFilePath();
-    spec.class_name = fi.completeBaseName().toStdString();
+    spec.path = file.absoluteFilePath();
+    spec.class_name = file.completeBaseName().toStdString();
     spec.ui_name = spec.class_name;
-
-    QFile file(path);
-    if(!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    for(const SpatialShaderCatalog::LookFile::Line& line : SpatialShaderCatalog::ReadLook(spec.path).header)
     {
-        return spec;
-    }
-    constexpr qint64 kMaxSpecBytes = 512 * 1024;
-    if(file.size() < 0 || file.size() > kMaxSpecBytes)
-    {
-        return spec;
-    }
-    QTextStream stream(&file);
-    while(!stream.atEnd())
-    {
-        const QString line = stream.readLine().trimmed();
-        if(line.isEmpty() || line.startsWith(QLatin1Char('#')))
+        if(line.key == QLatin1String("class") && !line.value.isEmpty())
         {
-            continue;
+            spec.class_name = line.value.toStdString();
         }
-        const int colon = line.indexOf(QLatin1Char(':'));
-        if(colon <= 0)
+        else if(line.key == QLatin1String("name") && !line.value.isEmpty())
         {
-            break;
-        }
-        const QString key = line.left(colon).trimmed();
-        const QString val = line.mid(colon + 1).trimmed();
-        if(key == QStringLiteral("class") && !val.isEmpty())
-        {
-            spec.class_name = val.toStdString();
-        }
-        else if(key == QStringLiteral("name") && !val.isEmpty())
-        {
-            spec.ui_name = val.toStdString();
-        }
-        else if(key == QStringLiteral("description") && !val.isEmpty())
-        {
-            spec.description = val.toStdString();
+            spec.ui_name = line.value.toStdString();
         }
     }
     return spec;
 }
 
-
 void RegisterShaderFieldEffects()
 {
-    if(!OpenRGB3DSpatialPlugin::APIPointer)
-    {
-        return;
-    }
-    SpatialShaderCatalog::EnsureUserShadersFolder();
     const QString root = SpatialShaderCatalog::UserShadersFolderPath();
     if(root.isEmpty())
     {
         return;
     }
-    QDir dir(root);
-    if(!dir.exists())
+    for(const QFileInfo& file : QDir(root).entryInfoList({QStringLiteral("*.fs")}, QDir::Files, QDir::Name))
     {
-        return;
-    }
-    const QFileInfoList files =
-        dir.entryInfoList(QStringList() << QStringLiteral("*.fs"), QDir::Files, QDir::Name);
-    for(const QFileInfo& fi : files)
-    {
-        ShaderFieldSpec spec = ReadShaderFieldSpec(fi.absoluteFilePath());
-        if(spec.class_name.empty())
-        {
-            continue;
-        }
-        const std::string class_name = spec.class_name;
-        const std::string ui_name = spec.ui_name.empty() ? class_name : spec.ui_name;
-        EffectListManager3D::get()->RegisterEffect(
-            class_name,
-            ui_name,
-            "Shader Field",
-            "",
-            "",
-            [spec]() { return new ShaderField(spec); });
+        const ShaderFieldSpec spec = ReadShaderFieldSpec(file);
+        EffectListManager3D::get()->RegisterEffect({
+            spec.class_name, spec.ui_name, "Shader Field", "", "",
+            [spec]() { return new ShaderField(spec); }});
     }
 }
 
@@ -115,17 +61,17 @@ ShaderField::ShaderField(ShaderFieldSpec spec, QWidget* parent)
 
 void ShaderField::LoadShaderBody()
 {
-    const QString body = SpatialShaderCatalog::LoadShaderBodyFromPath(spec_.path);
-    if(body.trimmed().isEmpty())
+    const SpatialShaderCatalog::LookFile look = SpatialShaderCatalog::ReadLook(spec_.path);
+    if(look.body.isEmpty())
     {
         return;
     }
     /* Specs only — user values in extra_raw_ survive a reload (missing ones use the default). */
-    extra_specs_ = SpatialShaderCatalog::LoadExtraParamSliders(spec_.path);
-    field_.SetBody(body, QFileInfo(spec_.path).fileName());
+    extra_specs_ = SpatialShaderCatalog::ExtraParamSliders(look);
+    field_.SetBody(look.body, QFileInfo(spec_.path).fileName());
 }
 
-void ShaderField::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time_sec, const GridContext3D& /*grid*/)
+void ShaderField::PrepareGpuFields(float time_sec, const GridContext3D& /*grid*/)
 {
     if(!SyncUniforms(time_sec) && error_label)
     {
@@ -136,30 +82,13 @@ void ShaderField::PrepareGpuFields(std::uint64_t /*render_sequence*/, float time
 EffectInfo3D ShaderField::GetEffectInfo() const
 {
     EffectInfo3D info{};
-    info.effect_name = spec_.ui_name.empty() ? "Shader Field" : spec_.ui_name.c_str();
-    info.effect_description =
-        spec_.description.empty()
-            ? "Projects a 2D GPU shader pattern onto your room. "
-              "Projection picks how it maps; Speed/Frequency/Size/Detail plus Contrast/Hue drive the look."
-            : spec_.description.c_str();
+    info.effect_name = spec_.ui_name.c_str();
     info.category = "Shader Field";
-    info.effect_type = SPATIAL_EFFECT_SHADER_FIELD;
-    info.is_reversible = false;
-    info.supports_random = false;
-    info.max_speed = 200;
-    info.min_speed = 0;
-    info.user_colors = 0;
-    info.has_custom_settings = true;
-    info.needs_3d_origin = true;
-    info.needs_frequency = true;
-    info.use_size_parameter = true;
     info.show_speed_control = true;
     info.show_brightness_control = true;
     info.show_frequency_control = true;
     info.show_size_control = true;
     info.show_color_controls = false;
-    info.supports_height_bands = false;
-    info.supports_strip_colormap = false;
     return info;
 }
 
@@ -210,9 +139,7 @@ nlohmann::json ShaderField::SaveSettings() const
 int ShaderField::ExtraRaw(const SpatialShaderCatalog::ExtraParamSlider& s) const
 {
     const std::map<std::string, int>::const_iterator it = extra_raw_.find(s.name.toStdString());
-    const int lo = std::min(s.min, s.max);
-    const int hi = std::max(s.min, s.max);
-    return std::clamp(it != extra_raw_.end() ? it->second : s.def, lo, hi);
+    return std::clamp(it != extra_raw_.end() ? it->second : s.def, s.min, s.max);
 }
 
 void ShaderField::LoadSettings(const nlohmann::json& settings)
@@ -221,7 +148,10 @@ void ShaderField::LoadSettings(const nlohmann::json& settings)
     if(settings.contains("projection_mode") && settings["projection_mode"].is_number_integer())
     {
         projection_mode = NormalizeProjectionMode(settings["projection_mode"].get<int>());
-        SyncProjectionComboToMode();
+        if(projection_combo)
+        {
+            SyncProjectionComboToMode();
+        }
     }
     if(settings.contains("shader_contrast") && settings["shader_contrast"].is_number())
     {
@@ -264,10 +194,6 @@ bool ShaderField::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
                                                  const GridContext3D& grid,
                                                  float /*time_sec*/)
 {
-    if(!OverlayLayerAbiOk(out))
-    {
-        return false; /* caller built against another layout — skip, never overwrite */
-    }
     /* A preview is drawn once, so it needs this very picture. */
     const QByteArray picture = field_.Picture(grid.IsPreview());
     if(picture.isEmpty())

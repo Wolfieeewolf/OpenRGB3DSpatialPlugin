@@ -16,7 +16,7 @@ Plugin side (see plugin doc for detail):
 
 | Layer | Storage | Rule |
 |--------|---------|------|
-| Manual room size | mm in UI / layout JSON | → grid via `MMToGridUnits` |
+| Room size | mm in UI / layout JSON | → grid via `MMToGridUnits` |
 | LED spacing | `spacing_mm_*` | mm between LEDs |
 | Grid pitch | `grid_scale_mm` | mm per grid unit |
 | Published room config bounds / origins | **grid units** | Same RoomGrid frame as effects |
@@ -36,7 +36,7 @@ Game side (this doc):
 
 ### RoomGrid (plugin — see PluginSpatialMeasurement.md)
 
-- **Origin:** front-left floor corner (`grid.min_x/y/z`, usually `0,0,0` for manual room).
+- **Origin:** front-left floor corner (`grid.min_x/y/z` = `0,0,0`).
 - **+X:** right (room width).
 - **+Y:** up (floor → ceiling).
 - **+Z:** toward back wall (depth).
@@ -114,7 +114,7 @@ If this chain is wrong anywhere, alignment drifts uniformly (scale) or along one
    - Cube dims: `size_x == size_y == face` (fixed `kCubemapFaceSizeMax` = 512: direction precision), `size_z == 6` (`kFlagCubemap`)
    - Important texel flats (LED-mapped uv/face indices), even-strided when over `kMaxImportantCells` (65536)
    - Six-view options, picture size, read-back size
-2. Mod fills **only** those important flats from the six game pictures and sends a **sparse** frame (`kFlagSparseLedTexels`, one SDK packet): `uint32 count` + `count × (uint32 flat, u8 r,g,b,a)`. Dense `face²×6×4` and LZ4 payloads are **not** used. Frame header reserved[0..11] carries live stats: game fps, pictures per second, ms per picture ×100, picture size (uint16 each), read-back KB/s (uint32).
+2. Mod fills **only** those important flats from the six game pictures and sends a **sparse** frame (`kFlagSparseLedTexels`, one SDK packet): `uint32 count` + `count × (uint32 flat, u8 r,g,b,a)`. Frame header reserved[0..11] carries live stats: game fps, pictures per second, ms per picture ×100, picture size (uint16 each), read-back KB/s (uint32).
 3. Plugin keeps the sparse list of colours; on the GPU each LED looks up the **nearest** texel for its room direction (`mcRoomSample`). The room grid gets the dense cube. Empty gaps (stride / dense wallpaper matrices) borrow the nearest filled neighbour before painting black.
 
 Flat index (face order +X, −X, +Y, −Y, +Z, −Z):
@@ -123,7 +123,7 @@ Flat index (face order +X, −X, +Y, −Y, +Z, −Z):
 flat = (u * face + v) * 6 + face
 ```
 
-**Contract:** Fabric mod ≥ **0.12.0** (OpenRGB SDK link), plugin accepts **sparse-only** frames. Do not reintroduce dense/LZ4 dual-format loaders.
+**Contract:** Fabric mod ≥ **0.12.0** (OpenRGB SDK link), plugin accepts **sparse-only** frames.
 
 ---
 
@@ -139,11 +139,11 @@ Straight ahead in the game is the room's −Z, unless **Facing** is set to a dis
 
 ### C. Bounds source
 
-Room config bounds use `grid.min/max` from layout (manual room or LED AABB). LED strips must sit in the same coordinate frame as the reference point.
+Room config bounds are the room size (`grid.min/max`), not where the lights are. LED strips must sit in the same coordinate frame as the reference point.
 
 ### D. Multiple spacing paths
 
-LED layout uses `spacing_mm_*` + `grid_scale_mm`. Room manual size uses `width_mm` etc. Both must use the **same** `grid_scale_mm` or grid units won't match physical mm.
+LED layout uses `spacing_mm_*` + `grid_scale_mm`. Room size uses `width_mm` etc. Both must use the **same** `grid_scale_mm` or grid units won't match physical mm.
 
 ### E. Black bands on dense LED matrices
 
@@ -153,7 +153,7 @@ Wallpaper Engine–style displays can exceed the unique-texel budget. The publis
 
 ## 7. Calibration checklist
 
-1. Set **manual room size** to measured mm (W×H×D).
+1. Set the **room size** to measured mm (W×H×D).
 2. Place **reference point** at your physical spot at **eye height** (in front of screens).
 3. Set effect **3D origin** to that reference (Minecraft effect UI).
 4. In game: stand at the same spot; face your screens.

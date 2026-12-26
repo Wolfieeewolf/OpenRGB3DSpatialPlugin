@@ -8,6 +8,7 @@
 #include <QDialog>
 #include <QString>
 
+class QFormLayout;
 class QLineEdit;
 class QDoubleSpinBox;
 class QPushButton;
@@ -26,7 +27,6 @@ public:
     explicit ScenePropDialog(QWidget* parent = nullptr);
 
     void setResourceManager(OpenRGBPluginAPIInterface* rm) { resource_manager_ = rm; }
-    void setRoomSizeMm(float width_mm, float height_mm, float depth_mm);
 
     void setCreateMode();
     void setEditMode();
@@ -45,7 +45,6 @@ public:
     unsigned int colorRgb() const;
     unsigned int glassColorRgb() const;
     ScenePropShape shape() const;
-    QString meshAssetRelative() const;
     ScenePropFaceKind meshBodyKind() const;
 
 public slots:
@@ -67,11 +66,9 @@ private:
     void collectFaceKinds(ScenePropFaceKind out[SceneProp3D::kFaceCount]) const;
 
     OpenRGBPluginAPIInterface* resource_manager_ = nullptr;
-    float room_width_mm_ = 1000.0f;
-    float room_height_mm_ = 1000.0f;
-    float room_depth_mm_ = 1000.0f;
 
     ScenePropPreviewWidget* preview_ = nullptr;
+    QFormLayout* form_ = nullptr;
     QComboBox* shape_combo_ = nullptr;
     QLineEdit* name_edit_ = nullptr;
     QDoubleSpinBox* width_spin_ = nullptr;

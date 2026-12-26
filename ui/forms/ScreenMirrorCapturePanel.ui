@@ -26,9 +26,6 @@
         <property name="wordWrap">
          <bool>true</bool>
         </property>
-        <property name="text">
-         <string/>
-        </property>
        </widget>
       </item>
       <item>
@@ -58,9 +55,6 @@
         </item>
         <item>
          <widget class="QComboBox" name="captureQualityCombo">
-          <property name="toolTip">
-           <string>Windows DXGI: capped sizes GPU-scale on D3D11 then CPU-read for LEDs (default 1080p). Native = full-res CPU readback. Never upscales. LED mapping stays CPU.</string>
-          </property>
          </widget>
         </item>
        </layout>
@@ -76,9 +70,6 @@
         </item>
         <item>
          <widget class="QComboBox" name="captureBackendCombo">
-          <property name="toolTip">
-           <string>Windows only. Auto prefers DXGI (SDR BGRA; HDR formats refuse and fall back). Holds the last DXGI frame on idle/empty updates — switches to GDI only after a sustained stall or access loss, then dwells before retrying DXGI (no flip-flop). DXGI-only / GDI-only lock one API. Linux X11 and macOS use QScreen::grabWindow (macOS needs Screen Recording permission). On Wayland the desktop asks once which monitors to share, then frames come through PipeWire.</string>
-          </property>
          </widget>
         </item>
        </layout>

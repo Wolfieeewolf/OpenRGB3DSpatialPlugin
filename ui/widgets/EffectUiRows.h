@@ -12,7 +12,6 @@
 #include "EffectSliderRow.h"
 
 #include <QVBoxLayout>
-#include <functional>
 
 namespace EffectUiRows
 {

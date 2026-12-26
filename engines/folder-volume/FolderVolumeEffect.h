@@ -29,7 +29,6 @@ struct FolderVolumeSpec
     std::string class_name;
     std::string ui_name;
     std::string category = "Volume";
-    std::string description;
     std::string shader_id;
     std::string pattern_key = "pattern_type";
     int pattern_index_default = 0;
@@ -38,7 +37,6 @@ struct FolderVolumeSpec
     bool finish_rgb = false;
     bool uses_media = false;
     bool rainbow = false;
-    bool needs_frequency = true;
     bool show_speed = false;
     bool show_brightness = false;
     bool show_frequency = false;
@@ -58,8 +56,6 @@ struct FolderVolumeSpec
     bool uses_audio = false;
     bool sample_room = false;
     int resolution = 0;
-    int user_colors = 0;
-    bool strip_colormap = false;
     bool height_bands = false;
     bool pattern_from_kernels = false;
     std::string audio_preset;
@@ -116,8 +112,6 @@ struct FolderVolumeSpec
     std::vector<Pattern> patterns;
 };
 
-void RegisterFolderVolumeEffects();
-
 class FolderVolumeEffect : public SpatialEffect3D
 {
     Q_OBJECT
@@ -128,7 +122,7 @@ public:
 
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
-    void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
+    void PrepareGpuFields(float time_sec, const GridContext3D& grid) override;
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
@@ -172,6 +166,7 @@ private:
     void PrepareLook(const float* params, int count);
     void ClearMovie();
     void LoadMediaFile(const QString& path);
+    void ShowMediaError();
     void PublishDisplayFrame(const QImage& src);
     void ApplyGifPlaybackSpeed();
     void BindMediaAmbienceBlock(class QVBoxLayout* layout);
@@ -191,7 +186,6 @@ private:
     float time_sec = 0.0f;
     float speed_mul = 1.0f;
     float tight_mul = 1.0f;
-    float phase_shift = 0.0f;
     float atlas_sx = 2.0f;
     float atlas_sy = 2.0f;
     float atlas_sz = 2.0f;
@@ -230,7 +224,7 @@ private:
         std::uint32_t color_slot = 0u;
     };
     static constexpr int kPulses = 5; /* as many as the shader draws */
-    AudioPulseTriggerState audio_pulse_trigger;
+    AudioBeatDetector audio_beat_detector;
     std::vector<AudioPulseEntry> audio_pulses;
     std::uint32_t audio_beats = 0u;
     float audio_beat_color = 0.0f; /* follows audio_beats, without jumps */
@@ -252,7 +246,6 @@ private:
     QString media_path;
     QMovie* movie = nullptr;
     QTimer* gif_frame_timer = nullptr;
-    bool media_is_gif = false;
     bool tile_repeat_enabled = false;
     QImage display_frame;
     QImage previous_display_frame; /* GIF: melts into display_frame */

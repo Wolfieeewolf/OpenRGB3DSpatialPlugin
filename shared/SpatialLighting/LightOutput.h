@@ -9,7 +9,6 @@
    Returned as a scale against a 5 lm strip LED (the look the room had before), used by the
    Real light overlay and Emitter + relay emitters. */
 
-#include "ControllerLayout3D.h"
 #include "LEDPosition3D.h"
 #include "RGBController.h"
 #include "VirtualController3D.h"

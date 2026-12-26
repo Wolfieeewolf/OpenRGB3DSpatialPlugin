@@ -53,7 +53,7 @@
      <item>
       <widget class="QLabel" name="colorCaption">
        <property name="text">
-        <string>Color:</string>
+        <string>Colour:</string>
        </property>
       </widget>
      </item>

@@ -1,785 +1,428 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "CaptureZonesWidget.h"
-#include "ui_CaptureZonesWidget.h"
-#include "DisplayPlane3D.h"
 #include "EffectDoubleSliderRow.h"
 #include "EffectSliderPromote.h"
-#include "ScreenCaptureManager.h"
 #include "ScreenMirrorCalibrationPattern.h"
 #include "ScreenMirror_Internal.h"
+#include "ui_CaptureZonesWidget.h"
 
-#include <QVBoxLayout>
+#include <QContextMenuEvent>
+#include <QDoubleSpinBox>
 #include <QGroupBox>
 #include <QKeyEvent>
 #include <QMenu>
-#include <QPainter>
 #include <QMouseEvent>
-#include <QDoubleSpinBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QTimer>
+#include <QVBoxLayout>
+
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
-#include <cmath>
-#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
 
-CaptureZone::CaptureZone()
-    : u_min(0.0f)
-    , u_max(1.0f)
-    , v_min(0.0f)
-    , v_max(1.0f)
-    , enabled(true)
-    , name("Zone")
-{}
-
-CaptureZone::CaptureZone(float u0, float u1, float v0, float v1)
-    : u_min(std::min(u0, u1))
-    , u_max(std::max(u0, u1))
-    , v_min(std::min(v0, v1))
-    , v_max(std::max(v0, v1))
-    , enabled(true)
-    , name("Zone")
-{}
-
+/** The picture with its zones drawn on top, to click, drag and resize. */
 class CaptureAreaPreviewWidget : public QWidget
 {
 public:
-    DisplayPlane3D* display_plane = nullptr;
-    std::vector<CaptureZone>* capture_zones = nullptr;
-    std::function<void()> valueChangedCallback;
-    bool* show_calibration_pattern_ptr = nullptr;
-    bool* show_screen_preview_ptr = nullptr;
-    float* black_bar_top_percent_ptr = nullptr;
-    float* black_bar_bottom_percent_ptr = nullptr;
-    float* black_bar_left_percent_ptr = nullptr;
-    float* black_bar_right_percent_ptr = nullptr;
-
-    CaptureAreaPreviewWidget(std::vector<CaptureZone>* zones,
-                             DisplayPlane3D* plane,
-                             bool* calibration_pattern,
-                             bool* screen_preview,
-                             float* black_bar_top_percent,
-                             float* black_bar_bottom_percent,
-                             float* black_bar_left_percent,
-                             float* black_bar_right_percent,
-                             QWidget* parent = nullptr)
+    CaptureAreaPreviewWidget(ScreenMirror::MonitorSettings& settings, const std::string& plane_name,
+                             std::function<void()> changed, QWidget* parent)
         : QWidget(parent)
-        , display_plane(plane)
-        , capture_zones(zones)
-        , show_calibration_pattern_ptr(calibration_pattern)
-        , show_screen_preview_ptr(screen_preview)
-        , black_bar_top_percent_ptr(black_bar_top_percent)
-        , black_bar_bottom_percent_ptr(black_bar_bottom_percent)
-        , black_bar_left_percent_ptr(black_bar_left_percent)
-        , black_bar_right_percent_ptr(black_bar_right_percent)
-        , selected_zone_index(-1)
-        , dragging(false)
-        , drag_handle(None)
-        , preview_last_frame_id_(std::numeric_limits<std::uint64_t>::max())
+        , settings_(settings)
+        , zones_(settings.capture_zones)
+        , plane_name_(plane_name)
+        , changed_(std::move(changed))
     {
         setMinimumHeight(200);
         setMaximumHeight(300);
-        setToolTip(QStringLiteral(
-            "Click a zone to select it. Drag corners to resize, drag the zone to move.\n"
-            "Add: + button, Insert / +, or right-click → Add zone.\n"
-            "Remove: − button, Delete / Backspace, or right-click → Remove zone "
-            "(at least one zone must remain)."));
+        setToolTip(tr("Click a zone to select it. Drag corners to resize, drag the zone to move.\n"
+                      "Add: + button, Insert / +, or right-click \u2192 Add zone.\n"
+                      "Remove: \u2212 button, Delete / Backspace, or right-click \u2192 Remove zone "
+                      "(at least one zone must remain)."));
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
-        setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-            ShowZoneContextMenu(pos);
-        });
 
-        refresh_timer = new QTimer(this);
-        connect(refresh_timer, &QTimer::timeout, this, [this]() {
-            const bool show_preview = show_screen_preview_ptr && *show_screen_preview_ptr &&
-                                    !(show_calibration_pattern_ptr && *show_calibration_pattern_ptr);
-            if(show_preview && display_plane)
+        QTimer* const timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [this]() {
+            const std::shared_ptr<CapturedFrame> frame = isVisible() ? LiveFrame() : nullptr;
+            const std::uint64_t frame_id = frame ? frame->frame_id : 0;
+            if(frame_id != shown_frame_id_)
             {
-                const std::string sid = display_plane->GetCaptureSourceId();
-                if(!sid.empty())
-                {
-                    ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
-                    if(capture_mgr.IsInitialized() && capture_mgr.IsCapturing(sid))
-                    {
-                        std::shared_ptr<CapturedFrame> fr = capture_mgr.GetLatestFrame(sid);
-                        if(fr && fr->valid && !fr->data.empty() && fr->frame_id == preview_last_frame_id_)
-                        {
-                            return;
-                        }
-                        if(fr && fr->valid && !fr->data.empty())
-                        {
-                            preview_last_frame_id_ = fr->frame_id;
-                        }
-                    }
-                }
+                shown_frame_id_ = frame_id;
+                update();
             }
-            update();
         });
-        refresh_timer->start(kScreenPreviewTimerMs);
+        timer->start(kScreenPreviewTimerMs);
     }
 
-    void SetDisplayPlane(DisplayPlane3D* plane)
-    {
-        display_plane = plane;
-        update();
-    }
-
-    void SetValueChangedCallback(std::function<void()> callback)
-    {
-        valueChangedCallback = callback;
-    }
+    bool CanAddZone() const { return zones_.size() < kMaxCaptureZonesPerMonitor; }
+    bool CanRemoveZone() const { return zones_.size() > 1; }
 
     void AddZone()
     {
-        if(!capture_zones)
+        if(!CanAddZone())
         {
             return;
         }
-        if(capture_zones->size() >= kMaxCaptureZonesPerMonitor)
-        {
-            return;
-        }
-        CaptureZone new_zone(0.4f, 0.6f, 0.4f, 0.6f);
-        new_zone.name = "Zone " + std::to_string(capture_zones->size() + 1);
-        capture_zones->push_back(new_zone);
-        selected_zone_index = (int)capture_zones->size() - 1;
-        if(valueChangedCallback)
-        {
-            valueChangedCallback();
-        }
+        CaptureZone zone(0.4f, 0.6f, 0.4f, 0.6f);
+        zone.name = "Zone " + std::to_string(zones_.size() + 1);
+        zones_.push_back(zone);
+        selected_ = (int)zones_.size() - 1;
+        changed_();
         update();
     }
 
-    bool CanRemoveZone() const
-    {
-        return capture_zones && capture_zones->size() > 1;
-    }
-
-    void RemoveSelectedZone()
+    /** The selected one, else the last. */
+    void RemoveZone()
     {
         if(!CanRemoveZone())
         {
             return;
         }
-        int idx = selected_zone_index;
-        if(idx < 0 || idx >= (int)capture_zones->size())
-        {
-            idx = (int)capture_zones->size() - 1;
-        }
-        capture_zones->erase(capture_zones->begin() + idx);
-        if(selected_zone_index >= (int)capture_zones->size())
-        {
-            selected_zone_index = (int)capture_zones->size() - 1;
-        }
-        if(valueChangedCallback)
-        {
-            valueChangedCallback();
-        }
+        const int last = (int)zones_.size() - 1;
+        zones_.erase(zones_.begin() + (HasSelection() ? selected_ : last));
+        selected_ = std::min(selected_, last - 1);
+        grip_ = Grip::None;
+        dragging_ = false;
+        changed_();
         update();
-    }
-
-    void ShowZoneContextMenu(const QPoint& local_pos)
-    {
-        if(!capture_zones)
-        {
-            return;
-        }
-        /* Select zone under cursor when opening the menu. */
-        int hit = -1;
-        for(size_t i = 0; i < capture_zones->size(); i++)
-        {
-            const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled)
-            {
-                continue;
-            }
-            const int zone_left = preview_rect.left() + (int)(preview_rect.width() * zone.u_min);
-            const int zone_right = preview_rect.left() + (int)(preview_rect.width() * zone.u_max);
-            const int zone_top = preview_rect.top() + (int)(preview_rect.height() * (1.0f - zone.v_max));
-            const int zone_bottom = preview_rect.top() + (int)(preview_rect.height() * (1.0f - zone.v_min));
-            if(QRect(zone_left, zone_top, zone_right - zone_left, zone_bottom - zone_top).contains(local_pos))
-            {
-                hit = (int)i;
-                break;
-            }
-        }
-        if(hit >= 0)
-        {
-            selected_zone_index = hit;
-            update();
-        }
-
-        QMenu menu(this);
-        QAction* add_act = menu.addAction(QStringLiteral("Add zone"));
-        add_act->setEnabled(capture_zones->size() < kMaxCaptureZonesPerMonitor);
-        QAction* remove_act = menu.addAction(QStringLiteral("Remove zone"));
-        remove_act->setEnabled(CanRemoveZone() && selected_zone_index >= 0);
-        QAction* chosen = menu.exec(mapToGlobal(local_pos));
-        if(chosen == add_act)
-        {
-            AddZone();
-        }
-        else if(chosen == remove_act)
-        {
-            RemoveSelectedZone();
-        }
     }
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        if(!capture_zones || !display_plane)
-        {
-            return;
-        }
-
+        const QRect picture = PictureRect();
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-
-        QRect widget_rect = this->rect().adjusted(2, 2, -2, -2);
-
-        float aspect_ratio = 16.0f / 9.0f;
-        float width_mm = display_plane->GetWidthMM();
-        float height_mm = display_plane->GetHeightMM();
-        if(height_mm > 0.0f)
-        {
-            aspect_ratio = width_mm / height_mm;
-        }
-
-        QRect rect = widget_rect;
-        float widget_aspect = (float)widget_rect.width() / (float)widget_rect.height();
-        if(widget_aspect > aspect_ratio)
-        {
-            int new_width = (int)(widget_rect.height() * aspect_ratio);
-            int x_offset = (widget_rect.width() - new_width) / 2;
-            rect = QRect(widget_rect.left() + x_offset, widget_rect.top(), new_width, widget_rect.height());
-        }
-        else
-        {
-            int new_height = (int)(widget_rect.width() / aspect_ratio);
-            int y_offset = (widget_rect.height() - new_height) / 2;
-            rect = QRect(widget_rect.left(), widget_rect.top() + y_offset, widget_rect.width(), new_height);
-        }
-
-        preview_rect = rect;
         painter.setPen(QPen(QColor(100, 100, 100), 2));
-        painter.setBrush(QBrush(QColor(30, 30, 30)));
-        painter.drawRect(rect);
+        painter.setBrush(QColor(30, 30, 30));
+        painter.drawRect(picture);
 
-        bool show_calibration = show_calibration_pattern_ptr && *show_calibration_pattern_ptr;
-        bool show_preview = show_screen_preview_ptr && *show_screen_preview_ptr && !show_calibration;
-
-        if(show_calibration)
+        if(settings_.show_calibration_pattern)
         {
-            static QImage cal_image;
-            static std::once_flag cal_init;
-            std::call_once(cal_init, []() {
-                std::vector<uint8_t> buf;
-                ScreenMirrorFillCalibrationPatternBuffer(buf);
-                cal_image = QImage(kScreenMirrorCalibrationPatternW, kScreenMirrorCalibrationPatternH, QImage::Format_RGBA8888);
-                if(!cal_image.isNull())
-                {
-                    for(int y = 0; y < kScreenMirrorCalibrationPatternH; y++)
-                    {
-                        memcpy(cal_image.scanLine(y),
-                               buf.data() + (size_t)y * (size_t)kScreenMirrorCalibrationPatternW * 4u,
-                               (size_t)kScreenMirrorCalibrationPatternW * 4u);
-                    }
-                }
-            });
-            if(!cal_image.isNull())
-            {
-                painter.drawImage(rect, cal_image);
-            }
+            painter.drawImage(picture, CalibrationImage());
         }
-        else if(show_preview && display_plane)
+        else if(const std::shared_ptr<CapturedFrame> frame = LiveFrame())
         {
-            std::string source_id = display_plane->GetCaptureSourceId();
-            if(!source_id.empty())
-            {
-                ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
-                if(capture_mgr.IsInitialized() && capture_mgr.IsCapturing(source_id))
-                {
-                    std::shared_ptr<CapturedFrame> frame = capture_mgr.GetLatestFrame(source_id);
-                    if(frame && frame->valid && !frame->data.empty())
-                    {
-                        const int stride = frame->width * 4;
-                        QImage wrapped((const uchar*)frame->data.data(), frame->width, frame->height, stride,
-                                       QImage::Format_RGBA8888);
-                        QImage image = wrapped.copy();
-                        if(!image.isNull())
-                        {
-                            painter.drawImage(rect, image);
-                            if(black_bar_top_percent_ptr && black_bar_bottom_percent_ptr &&
-                               black_bar_left_percent_ptr && black_bar_right_percent_ptr)
-                            {
-                                const float top_f =
-                                    std::clamp(*black_bar_top_percent_ptr, 0.0f, 49.0f) / 100.0f;
-                                const float bottom_f =
-                                    std::clamp(*black_bar_bottom_percent_ptr, 0.0f, 49.0f) / 100.0f;
-                                const float left_f =
-                                    std::clamp(*black_bar_left_percent_ptr, 0.0f, 49.0f) / 100.0f;
-                                const float right_f =
-                                    std::clamp(*black_bar_right_percent_ptr, 0.0f, 49.0f) / 100.0f;
-                                const int left = rect.left() + (int)(rect.width() * left_f);
-                                const int right = rect.left() + (int)(rect.width() * (1.0f - right_f));
-                                const int top = rect.top() + (int)(rect.height() * top_f);
-                                const int bottom = rect.top() + (int)(rect.height() * (1.0f - bottom_f));
-                                QRect bounds_rect(left, top, std::max(0, right - left), std::max(0, bottom - top));
-                                painter.setPen(QPen(QColor(255, 255, 0), 2, Qt::DashLine));
-                                painter.setBrush(Qt::NoBrush);
-                                painter.drawRect(bounds_rect);
-                            }
-                        }
-                    }
-                }
-            }
+            painter.drawImage(picture, QImage(frame->data.data(), frame->width, frame->height, frame->width * 4,
+                                              QImage::Format_RGBA8888));
+            painter.setPen(QPen(QColor(255, 255, 0), 2, Qt::DashLine));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(PartOf(picture, settings_.black_bar_left_percent / 100.0f,
+                                    1.0f - settings_.black_bar_right_percent / 100.0f,
+                                    settings_.black_bar_bottom_percent / 100.0f,
+                                    1.0f - settings_.black_bar_top_percent / 100.0f));
         }
 
-        const int handle_size = 10;
-        const int handle_half = handle_size / 2;
-        QColor zone_color(0, 200, 255, 120);
-        QColor zone_border(0, 200, 255, 255);
-        QColor selected_zone_color(0, 255, 200, 150);
-        QColor selected_zone_border(0, 255, 200, 255);
-        QColor handle_color(100, 200, 255, 255);
-        QColor handle_hover_color(150, 255, 255, 255);
-
-        for(size_t i = 0; i < capture_zones->size(); i++)
+        for(int i = 0; i < (int)zones_.size(); ++i)
         {
-            const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled)
+            if(!zones_[(size_t)i].enabled)
             {
                 continue;
             }
-
-            bool is_selected = ((int)i == selected_zone_index);
-            int zone_left = rect.left() + (int)(rect.width() * zone.u_min);
-            int zone_right = rect.left() + (int)(rect.width() * zone.u_max);
-            int zone_top = rect.top() + (int)(rect.height() * (1.0f - zone.v_max));
-            int zone_bottom = rect.top() + (int)(rect.height() * (1.0f - zone.v_min));
-
-            QRect zone_rect(zone_left, zone_top, zone_right - zone_left, zone_bottom - zone_top);
-            painter.setPen(QPen(is_selected ? selected_zone_border : zone_border, is_selected ? 3 : 2));
-            painter.setBrush(QBrush(is_selected ? selected_zone_color : zone_color));
-            painter.drawRect(zone_rect);
-            if(is_selected)
+            const bool selected = i == selected_;
+            const QRect zone = ZoneRect(i);
+            painter.setPen(QPen(selected ? QColor(0, 255, 200) : QColor(0, 200, 255), selected ? 3 : 2));
+            painter.setBrush(selected ? QColor(0, 255, 200, 150) : QColor(0, 200, 255, 120));
+            painter.drawRect(zone);
+            if(!selected)
             {
-                QPoint corners[4] = {
-                    QPoint(zone_left, zone_top),
-                    QPoint(zone_right, zone_top),
-                    QPoint(zone_right, zone_bottom),
-                    QPoint(zone_left, zone_bottom)
-                };
-                for(int corner = 0; corner < 4; corner++)
-                {
-                    bool is_hover = (drag_handle == (CornerHandle)(TopLeft + corner) && (int)i == selected_zone_index);
-                    painter.setPen(QPen(is_hover ? QColor(255, 255, 255) : QColor(0, 150, 200), 2));
-                    painter.setBrush(QBrush(is_hover ? handle_hover_color : handle_color));
-                    painter.drawEllipse(corners[corner].x() - handle_half, corners[corner].y() - handle_half, handle_size, handle_size);
-                }
+                continue;
+            }
+            for(const Grip corner : kCorners)
+            {
+                const bool lit = grip_ == corner;
+                painter.setPen(QPen(lit ? QColor(255, 255, 255) : QColor(0, 150, 200), 2));
+                painter.setBrush(lit ? QColor(150, 255, 255) : QColor(100, 200, 255));
+                painter.drawEllipse(CornerRect(zone, corner));
             }
         }
     }
 
     void mousePressEvent(QMouseEvent* event) override
     {
-        if(!capture_zones || !display_plane)
-        {
-            return;
-        }
-
-        QPoint pos = event->pos();
-        const int handle_size = 10;
-        const int handle_half = handle_size / 2;
-
-        setFocus(Qt::MouseFocusReason);
-
         if(event->button() != Qt::LeftButton)
         {
             return;
         }
-
-        QRect calc_preview_rect = computePreviewRect();
-
-        for(size_t i = 0; i < capture_zones->size(); i++)
+        const QPoint pos = event->position().toPoint();
+        grip_ = Grip::None;
+        if(HasSelection())
         {
-            const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled)
-            {
-                continue;
-            }
-            int zone_left = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_min);
-            int zone_right = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_max);
-            int zone_top = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_max));
-            int zone_bottom = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_min));
-            QPoint corners[4] = {
-                QPoint(zone_left, zone_top),
-                QPoint(zone_right, zone_top),
-                QPoint(zone_right, zone_bottom),
-                QPoint(zone_left, zone_bottom)
-            };
-            for(int corner = 0; corner < 4; corner++)
-            {
-                QRect handle_rect(corners[corner].x() - handle_half, corners[corner].y() - handle_half, handle_size, handle_size);
-                if(handle_rect.contains(pos))
-                {
-                    selected_zone_index = (int)i;
-                    drag_handle = (CornerHandle)(TopLeft + corner);
-                    dragging = true;
-                    drag_start_pos = pos;
-                    drag_start_zone = (*capture_zones)[i];
-                    update();
-                    return;
-                }
-            }
+            grip_ = CornerAt(ZoneRect(selected_), pos);
         }
-
-        for(size_t i = 0; i < capture_zones->size(); i++)
+        if(grip_ == Grip::None)
         {
-            const CaptureZone& zone = (*capture_zones)[i];
-            if(!zone.enabled)
-            {
-                continue;
-            }
-            int zone_left = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_min);
-            int zone_right = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_max);
-            int zone_top = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_max));
-            int zone_bottom = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_min));
-            QRect zone_rect(zone_left, zone_top, zone_right - zone_left, zone_bottom - zone_top);
-            if(zone_rect.contains(pos))
-            {
-                selected_zone_index = (int)i;
-                dragging = true;
-                drag_handle = MoveZone;
-                drag_start_pos = pos;
-                drag_start_zone = (*capture_zones)[i];
-                update();
-                return;
-            }
+            selected_ = ZoneAt(pos);
+            grip_ = selected_ >= 0 ? Grip::Move : Grip::None;
         }
-
-        selected_zone_index = -1;
+        dragging_ = grip_ != Grip::None;
+        if(dragging_)
+        {
+            drag_from_ = InPicture(pos);
+            drag_zone_ = zones_[(size_t)selected_];
+        }
         update();
     }
 
     void mouseMoveEvent(QMouseEvent* event) override
     {
-        if(!capture_zones || !display_plane)
+        const QPoint pos = event->position().toPoint();
+        if(!dragging_)
         {
-            return;
-        }
-
-        QPoint pos = event->pos();
-        const int handle_size = 10;
-        const int handle_half = handle_size / 2;
-
-        QRect calc_preview_rect = computePreviewRect();
-        preview_rect = calc_preview_rect;
-
-        if(!dragging)
-        {
-            CornerHandle new_hover = None;
-            for(size_t i = 0; i < capture_zones->size(); i++)
+            const Grip over = HasSelection() ? CornerAt(ZoneRect(selected_), pos) : Grip::None;
+            if(over != grip_)
             {
-                const CaptureZone& zone = (*capture_zones)[i];
-                if(!zone.enabled || (int)i != selected_zone_index)
-                {
-                    continue;
-                }
-                int zone_left = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_min);
-                int zone_right = calc_preview_rect.left() + (int)(calc_preview_rect.width() * zone.u_max);
-                int zone_top = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_max));
-                int zone_bottom = calc_preview_rect.top() + (int)(calc_preview_rect.height() * (1.0f - zone.v_min));
-                QPoint corners[4] = {
-                    QPoint(zone_left, zone_top),
-                    QPoint(zone_right, zone_top),
-                    QPoint(zone_right, zone_bottom),
-                    QPoint(zone_left, zone_bottom)
-                };
-                for(int corner = 0; corner < 4; corner++)
-                {
-                    QRect handle_rect(corners[corner].x() - handle_half, corners[corner].y() - handle_half, handle_size, handle_size);
-                    if(handle_rect.contains(pos))
-                    {
-                        new_hover = (CornerHandle)(TopLeft + corner);
-                        break;
-                    }
-                }
-                if(new_hover != None)
-                {
-                    break;
-                }
-            }
-            if(new_hover != drag_handle)
-            {
-                drag_handle = new_hover;
+                grip_ = over;
                 update();
             }
             return;
         }
-
-        if(selected_zone_index < 0 || selected_zone_index >= (int)capture_zones->size())
+        if(!HasSelection())
         {
-            dragging = false;
+            dragging_ = false;
             return;
         }
 
-        CaptureZone& zone = (*capture_zones)[selected_zone_index];
-        if(calc_preview_rect.width() <= 0 || calc_preview_rect.height() <= 0)
+        constexpr float kMinSize = 0.01f;
+        const QPointF at = InPicture(pos);
+        const float du = (float)(at.x() - drag_from_.x());
+        const float dv = (float)(at.y() - drag_from_.y());
+        CaptureZone zone = drag_zone_;
+        if(grip_ == Grip::Move)
         {
-            return;
-        }
-
-        float normalized_x = (float)(pos.x() - calc_preview_rect.left()) / (float)calc_preview_rect.width();
-        float normalized_y = (float)(pos.y() - calc_preview_rect.top()) / (float)calc_preview_rect.height();
-        normalized_x = std::max(0.0f, std::min(1.0f, normalized_x));
-        normalized_y = std::max(0.0f, std::min(1.0f, normalized_y));
-        float v = 1.0f - normalized_y;
-
-        const float min_size = 0.01f;
-
-        if(drag_handle == MoveZone)
-        {
-            float delta_u = normalized_x - ((drag_start_zone.u_min + drag_start_zone.u_max) * 0.5f);
-            float delta_v = v - ((drag_start_zone.v_min + drag_start_zone.v_max) * 0.5f);
-            float new_u_min = drag_start_zone.u_min + delta_u;
-            float new_u_max = drag_start_zone.u_max + delta_u;
-            float new_v_min = drag_start_zone.v_min + delta_v;
-            float new_v_max = drag_start_zone.v_max + delta_v;
-            if(new_u_min < 0.0f) { new_u_max -= new_u_min; new_u_min = 0.0f; }
-            if(new_u_max > 1.0f) { new_u_min -= (new_u_max - 1.0f); new_u_max = 1.0f; }
-            if(new_v_min < 0.0f) { new_v_max -= new_v_min; new_v_min = 0.0f; }
-            if(new_v_max > 1.0f) { new_v_min -= (new_v_max - 1.0f); new_v_max = 1.0f; }
-            zone.u_min = std::max(0.0f, std::min(1.0f, new_u_min));
-            zone.u_max = std::max(0.0f, std::min(1.0f, new_u_max));
-            zone.v_min = std::max(0.0f, std::min(1.0f, new_v_min));
-            zone.v_max = std::max(0.0f, std::min(1.0f, new_v_max));
-            if(zone.u_min > zone.u_max) { float t = zone.u_min; zone.u_min = zone.u_max; zone.u_max = t; }
-            if(zone.v_min > zone.v_max) { float t = zone.v_min; zone.v_min = zone.v_max; zone.v_max = t; }
+            const float move_u = std::clamp(du, -zone.u_min, 1.0f - zone.u_max);
+            const float move_v = std::clamp(dv, -zone.v_min, 1.0f - zone.v_max);
+            zone.u_min += move_u;
+            zone.u_max += move_u;
+            zone.v_min += move_v;
+            zone.v_max += move_v;
         }
         else
         {
-            switch(drag_handle)
+            if(grip_ == Grip::TopLeft || grip_ == Grip::BottomLeft)
             {
-            case TopLeft:
-                zone.u_max = drag_start_zone.u_max;
-                zone.v_min = drag_start_zone.v_min;
-                zone.u_min = normalized_x;
-                zone.v_max = v;
-                break;
-            case TopRight:
-                zone.u_min = drag_start_zone.u_min;
-                zone.v_min = drag_start_zone.v_min;
-                zone.u_max = normalized_x;
-                zone.v_max = v;
-                break;
-            case BottomRight:
-                zone.u_min = drag_start_zone.u_min;
-                zone.v_max = drag_start_zone.v_max;
-                zone.u_max = normalized_x;
-                zone.v_min = v;
-                break;
-            case BottomLeft:
-                zone.u_max = drag_start_zone.u_max;
-                zone.v_max = drag_start_zone.v_max;
-                zone.u_min = normalized_x;
-                zone.v_min = v;
-                break;
-            default:
-                break;
+                zone.u_min = std::clamp(zone.u_min + du, 0.0f, std::max(0.0f, zone.u_max - kMinSize));
             }
-            zone.u_min = std::max(0.0f, std::min(1.0f, zone.u_min));
-            zone.u_max = std::max(0.0f, std::min(1.0f, zone.u_max));
-            zone.v_min = std::max(0.0f, std::min(1.0f, zone.v_min));
-            zone.v_max = std::max(0.0f, std::min(1.0f, zone.v_max));
-            if(zone.u_max - zone.u_min < min_size)
+            else
             {
-                if(drag_handle == TopLeft || drag_handle == BottomLeft)
-                {
-                    zone.u_min = zone.u_max - min_size;
-                }
-                else
-                {
-                    zone.u_max = zone.u_min + min_size;
-                }
+                zone.u_max = std::clamp(zone.u_max + du, std::min(1.0f, zone.u_min + kMinSize), 1.0f);
             }
-            if(zone.v_max - zone.v_min < min_size)
+            if(grip_ == Grip::BottomLeft || grip_ == Grip::BottomRight)
             {
-                if(drag_handle == TopLeft || drag_handle == TopRight)
-                {
-                    zone.v_max = zone.v_min + min_size;
-                }
-                else
-                {
-                    zone.v_min = zone.v_max - min_size;
-                }
+                zone.v_min = std::clamp(zone.v_min + dv, 0.0f, std::max(0.0f, zone.v_max - kMinSize));
             }
-            zone.u_min = std::max(0.0f, std::min(1.0f, zone.u_min));
-            zone.u_max = std::max(0.0f, std::min(1.0f, zone.u_max));
-            zone.v_min = std::max(0.0f, std::min(1.0f, zone.v_min));
-            zone.v_max = std::max(0.0f, std::min(1.0f, zone.v_max));
+            else
+            {
+                zone.v_max = std::clamp(zone.v_max + dv, std::min(1.0f, zone.v_min + kMinSize), 1.0f);
+            }
         }
-
-        if(valueChangedCallback)
-        {
-            valueChangedCallback();
-        }
+        zones_[(size_t)selected_] = zone;
+        changed_();
         update();
     }
 
     void mouseReleaseEvent(QMouseEvent*) override
     {
-        if(dragging && selected_zone_index >= 0 && selected_zone_index < (int)capture_zones->size())
-        {
-            drag_start_zone = (*capture_zones)[selected_zone_index];
-        }
-        dragging = false;
-        drag_handle = None;
+        dragging_ = false;
+        grip_ = Grip::None;
         update();
     }
 
     void keyPressEvent(QKeyEvent* event) override
     {
-        if(event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace)
+        switch(event->key())
         {
-            if(CanRemoveZone())
-            {
-                RemoveSelectedZone();
-                event->accept();
-                return;
-            }
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace:
+            RemoveZone();
+            return;
+        case Qt::Key_Insert:
+        case Qt::Key_Plus:
+        case Qt::Key_Equal:
+            AddZone();
+            return;
+        default:
+            QWidget::keyPressEvent(event);
         }
-        if(event->key() == Qt::Key_Insert || event->key() == Qt::Key_Plus ||
-           event->key() == Qt::Key_Equal)
+    }
+
+    /** Right-click, or the menu key. */
+    void contextMenuEvent(QContextMenuEvent* event) override
+    {
+        const bool by_mouse = event->reason() == QContextMenuEvent::Mouse;
+        if(by_mouse && ZoneAt(event->pos()) >= 0)
+        {
+            selected_ = ZoneAt(event->pos());
+            update();
+        }
+        QMenu menu(this);
+        QAction* const add = menu.addAction(tr("Add zone"));
+        add->setEnabled(CanAddZone());
+        QAction* const remove = menu.addAction(tr("Remove zone"));
+        remove->setEnabled(CanRemoveZone() && HasSelection());
+        QAction* const chosen = menu.exec(by_mouse ? event->globalPos() : mapToGlobal(PictureRect().center()));
+        if(chosen == add)
         {
             AddZone();
-            event->accept();
-            return;
         }
-        if(event->key() == Qt::Key_Menu ||
-           (event->key() == Qt::Key_F10 && event->modifiers() & Qt::ShiftModifier))
+        else if(chosen == remove)
         {
-            const QPoint anchor = (selected_zone_index >= 0 && capture_zones &&
-                                   selected_zone_index < (int)capture_zones->size())
-                                      ? QPoint(preview_rect.center())
-                                      : rect().center();
-            ShowZoneContextMenu(anchor);
-            event->accept();
-            return;
+            RemoveZone();
         }
-        QWidget::keyPressEvent(event);
     }
 
 private:
-    enum CornerHandle { None, TopLeft, TopRight, BottomRight, BottomLeft, MoveZone };
+    enum class Grip { None, TopLeft, TopRight, BottomRight, BottomLeft, Move };
+    static constexpr Grip kCorners[] = {Grip::TopLeft, Grip::TopRight, Grip::BottomRight, Grip::BottomLeft};
 
-    QRect computePreviewRect() const
+    bool HasSelection() const { return selected_ >= 0 && selected_ < (int)zones_.size(); }
+
+    /** What the display shows, when that is wanted. */
+    std::shared_ptr<CapturedFrame> LiveFrame() const
     {
-        QRect widget_rect = this->rect().adjusted(2, 2, -2, -2);
-        float aspect_ratio = 16.0f / 9.0f;
-        if(display_plane)
-        {
-            float width_mm = display_plane->GetWidthMM();
-            float height_mm = display_plane->GetHeightMM();
-            if(height_mm > 0.0f)
-            {
-                aspect_ratio = width_mm / height_mm;
-            }
-        }
-        float widget_aspect = (float)widget_rect.width() / (float)widget_rect.height();
-        if(widget_aspect > aspect_ratio)
-        {
-            int new_width = (int)(widget_rect.height() * aspect_ratio);
-            int x_offset = (widget_rect.width() - new_width) / 2;
-            return QRect(widget_rect.left() + x_offset, widget_rect.top(), new_width, widget_rect.height());
-        }
-        int new_height = (int)(widget_rect.width() / aspect_ratio);
-        int y_offset = (widget_rect.height() - new_height) / 2;
-        return QRect(widget_rect.left(), widget_rect.top() + y_offset, widget_rect.width(), new_height);
+        const DisplayPlane3D* const plane = settings_.show_screen_preview && !settings_.show_calibration_pattern
+            ? FindDisplayPlaneByName(plane_name_) : nullptr;
+        return plane && !plane->GetCaptureSourceId().empty()
+            ? ScreenCaptureManager::Instance().GetLatestFrame(plane->GetCaptureSourceId()) : nullptr;
     }
 
-    int selected_zone_index;
-    bool dragging;
-    CornerHandle drag_handle;
-    QPoint drag_start_pos;
-    CaptureZone drag_start_zone;
-    QRect preview_rect;
-    QTimer* refresh_timer = nullptr;
-    std::uint64_t preview_last_frame_id_;
+    static const QImage& CalibrationImage()
+    {
+        static std::vector<uint8_t> pixels;
+        static QImage image;
+        if(image.isNull())
+        {
+            ScreenMirrorFillCalibrationPatternBuffer(pixels);
+            image = QImage(pixels.data(), kScreenMirrorCalibrationPatternW, kScreenMirrorCalibrationPatternH,
+                           QImage::Format_RGBA8888);
+        }
+        return image;
+    }
+
+    /** The biggest rectangle of the display's shape that fits. */
+    QRect PictureRect() const
+    {
+        const DisplayPlane3D* const plane = FindDisplayPlaneByName(plane_name_);
+        const QSizeF shape = plane && plane->GetWidthMM() > 0.0f && plane->GetHeightMM() > 0.0f
+            ? QSizeF(plane->GetWidthMM(), plane->GetHeightMM()) : QSizeF(16.0, 9.0);
+        const QRect room = rect().adjusted(2, 2, -2, -2);
+        QRect picture(QPoint(), shape.scaled(room.size(), Qt::KeepAspectRatio).toSize());
+        picture.moveCenter(room.center());
+        return picture;
+    }
+
+    static QRect PartOf(const QRect& picture, float u_min, float u_max, float v_min, float v_max)
+    {
+        const int left = picture.left() + (int)(picture.width() * u_min);
+        const int top = picture.top() + (int)(picture.height() * (1.0f - v_max));
+        return QRect(left, top, picture.left() + (int)(picture.width() * u_max) - left,
+                     picture.top() + (int)(picture.height() * (1.0f - v_min)) - top);
+    }
+
+    QRect ZoneRect(int index) const
+    {
+        const CaptureZone& zone = zones_[(size_t)index];
+        return PartOf(PictureRect(), zone.u_min, zone.u_max, zone.v_min, zone.v_max);
+    }
+
+    /** 0..1 in the picture, v up. */
+    QPointF InPicture(const QPoint& pos) const
+    {
+        const QRect picture = PictureRect();
+        return QPointF(std::clamp((double)(pos.x() - picture.left()) / std::max(1, picture.width()), 0.0, 1.0),
+                       1.0 - std::clamp((double)(pos.y() - picture.top()) / std::max(1, picture.height()), 0.0, 1.0));
+    }
+
+    static QRect CornerRect(const QRect& zone, Grip corner)
+    {
+        constexpr int kSize = 10;
+        const bool right = corner == Grip::TopRight || corner == Grip::BottomRight;
+        const bool bottom = corner == Grip::BottomLeft || corner == Grip::BottomRight;
+        return QRect(zone.left() + (right ? zone.width() : 0) - kSize / 2,
+                     zone.top() + (bottom ? zone.height() : 0) - kSize / 2, kSize, kSize);
+    }
+
+    static Grip CornerAt(const QRect& zone, const QPoint& pos)
+    {
+        for(const Grip corner : kCorners)
+        {
+            if(CornerRect(zone, corner).contains(pos))
+            {
+                return corner;
+            }
+        }
+        return Grip::None;
+    }
+
+    /** The one on top there, or -1. */
+    int ZoneAt(const QPoint& pos) const
+    {
+        for(int i = (int)zones_.size() - 1; i >= 0; --i)
+        {
+            if(zones_[(size_t)i].enabled && ZoneRect(i).contains(pos))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    ScreenMirror::MonitorSettings& settings_;
+    std::vector<CaptureZone>& zones_;
+    std::string plane_name_;
+    std::function<void()> changed_;
+    std::uint64_t shown_frame_id_ = 0;
+    int selected_ = -1;
+    bool dragging_ = false;
+    Grip grip_ = Grip::None; /* held, or under the mouse */
+    QPointF drag_from_;
+    CaptureZone drag_zone_;
 };
 
-CaptureZonesWidget::CaptureZonesWidget(
-    std::vector<CaptureZone>* zones,
-    DisplayPlane3D* plane,
-    bool* show_calibration_pattern,
-    bool* show_screen_preview,
-    float* black_bar_top_percent,
-    float* black_bar_bottom_percent,
-    float* black_bar_left_percent,
-    float* black_bar_right_percent,
-    float propagation_speed,
-    float wave_time_to_edge_sec,
-    QWidget* parent)
+CaptureZonesWidget::CaptureZonesWidget(ScreenMirror::MonitorSettings& settings, const std::string& plane_name, QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::CaptureZonesWidget)
 {
     ui->setupUi(this);
 
-    ui->propagationSpeedSlider->setValue((int)std::lround(propagation_speed));
-
+    ui->propagationSpeedSlider->setValue((int)std::lround(settings.propagation_speed_mm_per_ms));
     propagation_row_ = PromoteSliderLabelToEffectRow(ui->propagationLayout, ui->propagationSpeedSlider,
-                                                       ui->propagationSpeedLabel, QStringLiteral("%"));
-
+                                                     ui->propagationSpeedLabel, QStringLiteral("%"));
     wave_time_row_ = new EffectDoubleSliderRow(ui->waveTimeRow);
-    wave_time_row_->configure(0.0,
-                              10.0,
-                              std::clamp((double)wave_time_to_edge_sec, 0.0, 10.0),
-                              /*decimals=*/1,
-                              /*single_step=*/0.1,
-                              tr("Primary wave speed: seconds for the wave to reach the farthest LED from the falloff origin. "
-                                 "0 = Off (instant mirror). When set above 0, Alt. speed is cleared and hidden — the two are never combined."));
+    wave_time_row_->configure(0.0, 10.0, (double)settings.wave_time_to_edge_sec, 1, 0.1,
+                              tr("Seconds for the wave to reach the farthest LED from the display's centre. "
+                                 "0 = Off (instant mirror). Above 0, Alt. speed is cleared and hidden: the two are "
+                                 "never combined."));
     wave_time_row_->setSuffix(QStringLiteral(" s"));
     ui->waveTimeLayout->addWidget(wave_time_row_, 1);
     AlignFormCaptions(ui->waveForm);
-    syncWaveIntensityVisibility();
+    connect(PropagationSpeedSlider(), &QSlider::valueChanged, this, &CaptureZonesWidget::valueChanged);
+    connect(WaveTimeSpin(), &QDoubleSpinBox::valueChanged, this, [this]() {
+        SyncWaveRows();
+        emit valueChanged();
+    });
 
-    QVBoxLayout* preview_layout = new QVBoxLayout(ui->previewHost);
+    QVBoxLayout* const preview_layout = new QVBoxLayout(ui->previewHost);
     preview_layout->setContentsMargins(0, 0, 0, 0);
-    preview_widget = new CaptureAreaPreviewWidget(
-        zones, plane, show_calibration_pattern, show_screen_preview,
-        black_bar_top_percent, black_bar_bottom_percent,
-        black_bar_left_percent, black_bar_right_percent, ui->previewHost);
-    preview_widget->SetValueChangedCallback([this]() {
-        onInternalChange();
-        syncZoneButtonStates();
-    });
-    preview_layout->addWidget(preview_widget);
+    preview_ = new CaptureAreaPreviewWidget(settings, plane_name, [this]() {
+        SyncZoneButtons();
+        emit valueChanged();
+    }, ui->previewHost);
+    preview_layout->addWidget(preview_);
+    ui->addZoneButton->setAccessibleName(tr("Add capture zone"));
+    ui->removeZoneButton->setAccessibleName(tr("Remove selected capture zone"));
+    connect(ui->addZoneButton, &QPushButton::clicked, preview_, &CaptureAreaPreviewWidget::AddZone);
+    connect(ui->removeZoneButton, &QPushButton::clicked, preview_, &CaptureAreaPreviewWidget::RemoveZone);
 
-    ui->addZoneButton->setAccessibleName(QStringLiteral("Add capture zone"));
-    ui->removeZoneButton->setAccessibleName(QStringLiteral("Remove selected capture zone"));
-    connect(ui->addZoneButton, &QPushButton::clicked, this, [this]() {
-        if(preview_widget)
-        {
-            preview_widget->AddZone();
-        }
-        syncZoneButtonStates();
-    });
-    connect(ui->removeZoneButton, &QPushButton::clicked, this, [this]() {
-        if(preview_widget)
-        {
-            preview_widget->RemoveSelectedZone();
-        }
-        syncZoneButtonStates();
-    });
-    syncZoneButtonStates();
-
-    wireSliderConnections();
+    Refresh();
 }
 
 CaptureZonesWidget::~CaptureZonesWidget()
@@ -787,99 +430,31 @@ CaptureZonesWidget::~CaptureZonesWidget()
     delete ui;
 }
 
-void CaptureZonesWidget::wireSliderConnections()
+QSlider* CaptureZonesWidget::PropagationSpeedSlider() const { return propagation_row_->slider(); }
+QDoubleSpinBox* CaptureZonesWidget::WaveTimeSpin() const { return wave_time_row_->spinBox(); }
+QGroupBox* CaptureZonesWidget::WaveGroup() const { return ui->waveGroup; }
+QGroupBox* CaptureZonesWidget::ZonesGroup() const { return ui->zonesGroup; }
+
+void CaptureZonesWidget::Refresh()
 {
-    if(propagation_row_)
-    {
-        connect(propagation_row_->slider(), &QSlider::valueChanged, this, [this](int) {
-            onInternalChange();
-        });
-    }
-    if(wave_time_row_ && wave_time_row_->spinBox())
-    {
-        connect(wave_time_row_->spinBox(), QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-                [this](double) {
-                    syncWaveIntensityVisibility();
-                    onInternalChange();
-                });
-    }
+    SyncWaveRows();
+    SyncZoneButtons();
+    preview_->update();
 }
 
-void CaptureZonesWidget::SetDisplayPlane(DisplayPlane3D* plane)
+void CaptureZonesWidget::SyncZoneButtons()
 {
-    if(preview_widget)
-    {
-        preview_widget->SetDisplayPlane(plane);
-    }
+    ui->addZoneButton->setEnabled(preview_->CanAddZone());
+    ui->removeZoneButton->setEnabled(preview_->CanRemoveZone());
 }
 
-void CaptureZonesWidget::SetCaptureZones(std::vector<CaptureZone>* zones)
+void CaptureZonesWidget::SyncWaveRows()
 {
-    if(preview_widget)
+    const bool by_time = WaveTimeSpin()->value() > 0.0;
+    if(by_time)
     {
-        preview_widget->capture_zones = zones;
+        SyncEffectSliderValue(PropagationSpeedSlider(), 0);
     }
-    syncZoneButtonStates();
-}
-
-void CaptureZonesWidget::onInternalChange()
-{
-    emit valueChanged();
-}
-
-void CaptureZonesWidget::syncZoneButtonStates()
-{
-    if(!ui)
-    {
-        return;
-    }
-    const bool can_remove = preview_widget && preview_widget->CanRemoveZone();
-    if(ui->removeZoneButton)
-    {
-        ui->removeZoneButton->setEnabled(can_remove);
-    }
-    if(ui->addZoneButton && preview_widget && preview_widget->capture_zones)
-    {
-        ui->addZoneButton->setEnabled(
-            preview_widget->capture_zones->size() < kMaxCaptureZonesPerMonitor);
-    }
-}
-
-QPushButton* CaptureZonesWidget::getAddZoneButton() const { return ui->addZoneButton; }
-QPushButton* CaptureZonesWidget::getRemoveZoneButton() const { return ui->removeZoneButton; }
-QWidget* CaptureZonesWidget::getPreviewWidget() const { return preview_widget; }
-QSlider* CaptureZonesWidget::getPropagationSpeedSlider() const
-{
-    return propagation_row_ ? propagation_row_->slider() : nullptr;
-}
-QDoubleSpinBox* CaptureZonesWidget::getWaveTimeToEdgeSpin() const
-{
-    return wave_time_row_ ? wave_time_row_->spinBox() : nullptr;
-}
-
-QGroupBox* CaptureZonesWidget::getWaveGroup() const { return ui->waveGroup; }
-QGroupBox* CaptureZonesWidget::getZonesGroup() const { return ui->zonesGroup; }
-
-void CaptureZonesWidget::syncWaveIntensityVisibility()
-{
-    if(!ui)
-    {
-        return;
-    }
-    QDoubleSpinBox* tte = getWaveTimeToEdgeSpin();
-    const bool tte_on = tte && tte->value() > 0.0;
-    if(tte_on && propagation_row_ && propagation_row_->slider()
-       && propagation_row_->slider()->value() != 0)
-    {
-        const QSignalBlocker block(propagation_row_->slider());
-        propagation_row_->slider()->setValue(0);
-    }
-    if(ui->propagationCaption)
-    {
-        ui->propagationCaption->setVisible(!tte_on);
-    }
-    if(ui->propagationRow)
-    {
-        ui->propagationRow->setVisible(!tte_on);
-    }
+    ui->propagationCaption->setVisible(!by_time);
+    ui->propagationRow->setVisible(!by_time);
 }

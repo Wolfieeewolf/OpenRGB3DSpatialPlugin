@@ -96,7 +96,7 @@
       <set>Qt::AlignRight|Qt::AlignVCenter</set>
      </property>
      <property name="toolTip">
-      <string>Hard occupancy bound for this layer (tight fit). Box, sphere, cylinder, cone, or tetrahedron. Resize with the viewport gizmo; custom meshes come later.</string>
+      <string>Hard occupancy bound for this layer (tight fit). Box, sphere, cylinder, cone, or tetrahedron. Resize with the viewport gizmo.</string>
      </property>
     </widget>
    </item>

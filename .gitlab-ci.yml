@@ -55,7 +55,7 @@ variables:
   script:
     - export $(dpkg-architecture)
     - chmod +x scripts/build-plugin.sh
-    - ./scripts/build-plugin.sh qt6
+    - ./scripts/build-plugin.sh
   artifacts:
     name: "${CI_PROJECT_NAME}_Linux_amd64_${CI_COMMIT_SHORT_SHA}"
     paths:
@@ -70,7 +70,7 @@ variables:
   stage: build
   script:
     - chmod +x scripts/build-macos.sh
-    - ./scripts/build-macos.sh qt6 arm
+    - ./scripts/build-macos.sh arm
   artifacts:
     name: "${CI_PROJECT_NAME}_MacOS_${CI_COMMIT_SHORT_SHA}"
     paths:

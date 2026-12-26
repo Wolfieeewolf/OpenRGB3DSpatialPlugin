@@ -19,7 +19,6 @@ public:
     ~EffectLabeledComboRow() override;
 
     void setCaptionText(const QString& text);
-    QString captionText() const;
     QLabel* captionLabel() const;
 
     QComboBox* combo() const;

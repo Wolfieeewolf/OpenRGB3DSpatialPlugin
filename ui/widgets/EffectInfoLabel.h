@@ -19,7 +19,6 @@ public:
 
     void setText(const QString& text);
     void setAlignment(Qt::Alignment alignment);
-
     QLabel* label() const;
 
 private:

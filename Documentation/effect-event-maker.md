@@ -1,6 +1,6 @@
 # Effect / Event Maker (design)
 
-Status: **production path** - Actions authoring + Triggers (Manual + Windows + Linux + macOS). Pack format version **5** (v4 loads and auto-upgrades on open); bindings format version **1** only.
+Status: **production path** - Actions authoring + Triggers (Manual + Windows + Linux + macOS). Pack format version **5**, bindings format version **1**; other versions are refused.
 
 Captures the agreed direction: plugin-wide user-authored Actions bound to event catalogs (games, OS, manual, later media).
 
@@ -43,7 +43,7 @@ Optional later: import **baked** channel data. Primary authoring stays in-plugin
 - Pack `devices` lists scene controllers in scope (empty = whole scene).
 - Catalog categories: **Basic** | **Pixel** | **Volume** (toolbar and right-click share `ActionCatalog`).
 - Adding effects: the **Effects** menu (by category) - click an effect, then click a row to place it (Shift+click places several, Esc cancels) - or drag it straight out of the menu onto a row. Right-click a row for Add effect. **Colours**, **Gradients** and **Curves** menus work the same way: drag onto the timeline or a clip, or click to apply to the selected clip; right-click an item for its own tools (change a quick-pick colour, replace / delete / reset a gradient preset).
-- Authoring entry points: **Object Creator** -> Zone / Actions / **Triggers** (removed from the Run left column).
+- Authoring entry points: **Object Creator** -> Zone / Actions / **Triggers**.
 - Triggers file: `{PluginRoot}/triggers/triggers.json` (format `openrgb3d.triggers` v1).
 - Event sources shown only for this OS/build: **Manual** always; **Windows** / **Linux** / **macOS** OS catalogs on their platforms. Game/app bridges later.
 - Spatial sampling:
@@ -51,7 +51,7 @@ Optional later: import **baked** channel data. Primary authoring stays in-plugin
   - **Travel** (`axis_space`): Device / Room / Sequence  -  coordinate frame for direction and wipes.
   - **Origin** (`origin_ref`): layout reference point name, or empty = room center.
   - Preset directions or custom yaw/pitch; Left/Right (+/-X), Down/Up (+/-Y), Forward/Back (+/-Z).
-- Storage: `{PluginRoot}/triggers/effects/*.action.json` (Triggers) or `{PluginRoot}/movie-sync/effects/<category>/` (Movie Sync). Format `openrgb3d.action` v5 (v4 accepted and rewritten on load).
+- Storage: `{PluginRoot}/triggers/effects/*.action.json` (Triggers) or `{PluginRoot}/movie-sync/effects/<category>/` (Movie Sync). Format `openrgb3d.action` v5.
 - Libraries start **empty**  -  install looks from [OpenRGB3DSpatialPresets](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets), or author/Import in the Action Editor.
 
 ### Editing in the Action Editor
@@ -65,6 +65,8 @@ Optional later: import **baked** channel data. Primary authoring stays in-plugin
 | Snapping | Clip edges stick to other clips, the playhead, markers and the pack ends; a dashed line shows the snap. Toggle with the magnet button, or hold Alt to place freely. The playhead snaps while scrubbing. |
 | Markers | Press **M** to drop a marker at the playhead (tap along while playing to mark the beats or cues). **[** and **]** jump between markers. Right-click the ruler to add, rename, delete or clear markers. Right-click a clip for **Fit between markers**. Markers are saved in the pack (`markers`) and only help authoring - playback ignores them. |
 | Save | Ctrl+S or **Save**. |
+| Move and copy clips | Drag a clip to move it, its ends to resize it; Ctrl+drag leaves the original and moves a copy. Escape during a drag puts everything back. |
+| Select clips | Click, Ctrl+click to add or remove one, drag over empty space for a box, Ctrl+A for all. Ctrl+C / X / V / D copy, cut, paste and duplicate; Delete removes. |
 
 ### Event edges
 
@@ -77,9 +79,9 @@ Optional later: import **baked** channel data. Primary authoring stays in-plugin
 
 | Category | Types |
 |----------|--------|
-| Basic | `solid`, `fade`, `pulse`, `wipe`, `chase`, `twinkle`, `alternating`, `strobe`, `spin`, `candle`, `dissolve`, `wave` |
-| Pixel | `colorwash`, `plasma`, `snow`, `fire`, `balls`, `bars`, `scanner` |
-| Volume | `spherewipe`, `orbit`, `ripple`, `meteor`, `noise3d`, `burst`, `field_ripple` / `field_strata` / `field_burst` (GPU field), `spark_burst` / `particle_rain` / `particle_fireflies` / `particle_swarm` (GPGPU particles), `neon_ribbon` / `ribbon_helix` / `neon_cables` (GPGPU ribbons), `plasma` / `fire` / `snow` / `colorwash` (built-in GPU when no toolbox `shader:`) |
+| Basic | `solid`, `fade`, `pulse`, `wipe`, `chase`, `twinkle`, `alternating`, `strobe`, `spin`, `candle`, `dissolve`, `wave`, `blink`, `cycle`, `colorwash`, `plane_sweep`, `solid_flash` |
+| Pixel | `plasma`, `snow`, `fire`, `balls`, `bars`, `scanner`, `sparse_spark` |
+| Volume | `spherewipe`, `orbit`, `ripple`, `meteor`, `noise3d`, `burst`, `fill`, `comet`, `confetti`, ... and the GPU families: `field_*` (a `shader:`), `particle_*` / `spark_burst` (`particles:`), `neon_*` / `ribbon_helix` / `helix` / `laser_sweep` (`ribbons:`) |
 | Media | `media_image`, `media_gif`, `media_text`  -  still/GIF/marquee mapped onto track UV (PixelScreen / xLights matrix style) |
 
 **Tools** (Basic / Pixel / Volume / Media) are **not** bundled  -  they load from `action-editor/toolbox/` after you install the presets pack. Editor chrome only: solid colors, gradients, and intensity/period curves in `ActionCatalog`.
@@ -102,11 +104,11 @@ Stack Spatial Anchor and Action `origin_ref` both read the **same layout referen
 
 ### Action volume-field engine (Roomscape sample)
 
-World tools may declare `shader: <id>` (or `field:`) to bind a Volume-style `.fs` body (`volumeMain`). The Action applier prepares the program once per pack frame, then **evaluates `volumeMain` at each LED’s exact room-normalized XYZ** (true-GPU fail-closed, no CPU dual). `.fx` `field_*` / `field_paint()` sample the same GPU path. Bodies resolve from the toolbox tree (`<id>.fs` next to tools) or `effects/**/<id>.fs`.
+World tools may declare `shader: <id>` (or `field:`) to bind a Volume-style `.fs` body (`volumeMain`). The Action applier prepares the program once per pack frame, then **evaluates `volumeMain` at each LED’s exact room-normalized XYZ** (without the GPU the clip paints nothing). `.fx` `field_*` / `field_paint()` sample the same GPU path. Bodies resolve from the toolbox tree (`<id>.fs` next to tools) or `effects/**/<id>.fs`.
 
-World tools may declare `particles: burst` (also `rain` / `fireflies` / `meteors` / `embers` / `swarm`) for a room particle field. Particle motion lives in GLSL `volumeMain` (GPGPU); LED apply runs that shader at each LED. GL required — if unavailable the clip paints nothing (fail closed).
+World tools may declare `particles: burst` (also `rain` / `fireflies` / `meteors` / `embers` / `swarm`) for a room particle field. Particle motion lives in GLSL `volumeMain` (GPGPU); LED apply runs that shader at each LED. Without the GPU the clip paints nothing.
 
-World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a room ribbon/tube. Curve sampling lives in GLSL `volumeMain`; same true point-eval / fail-closed rules. Ideas from reference VFX only — no vendored demos.
+World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a room ribbon/tube. Curve sampling lives in GLSL `volumeMain`; the same rules apply.
 
 **Script VFX functions:** `.fx` scripts can call the VFX vocabulary that `.fs` bodies get from `resources/shaders/effects/vfx.glsl`. Each has the same maths on the CPU interpreter and the GPU translation, so a script looks the same either way:
 
@@ -123,11 +125,9 @@ World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a
 
 Colour still comes from the clip's gradient (`paint`), so these shape the light and the user's palette stays in charge.
 
-**Thumbs:** timeline thumbs of field, particle, ribbon, and built-in GPU clips are drawn by the same GPU fields as the lights — deferred, cached, fail closed to black (no gradient / CPU fake).
+**Thumbs:** timeline thumbs of field, particle, ribbon, and built-in GPU clips are drawn by the same GPU fields as the lights, a few at a time, and kept.
 
 **Clocks / progress:** once fades and envelopes use `ClipSpanProgress`; script `progress` uses `ClipSweepProgress`; forever / `while_active` ambient time uses `GpuAnimMs` / `GpuAnimMsOr` (continuous player elapsed — not wrapping `local_ms`).
-
-**Clear-on-idle:** every path that empties the action player (Stop, uncheck, level-off, natural end, Movie Sync / Triggers stop) must call `ClearActionPreview` — not only the timer-finish path.
 
 **Toolbox headers:** same-engine sibling `.fx` tools share one header skeleton (icons / knobs / paint). If an `.fx` has `shader:` and a `pulse` knob, the paired `.fs` must read size via `param: size` / `u_params[2]`. UI copy stays human-readable (no raw ids / placeholder junk).
 
@@ -135,13 +135,13 @@ Colour still comes from the clip's gradient (`paint`), so these shape the light 
 
 - **`loop: once`**: drive the look with span/sweep `progress` (0→1; speed may finish early but must not wrap), fade to **black** before the end, then the player clears LEDs. No `fract` on progress. Helpers: `ClipSpanProgress` (envelope / once fade), `ClipSweepProgress` (script `progress`).
 - **`loop: forever` / `while_active`**: animate from continuous `u_time` / script `time_ms` only (`GpuAnimMs` / `GpuAnimMsOr`), never wrapping `progress` or `local_ms`, which flashes at the pack seam.
-- Every path that empties the player (Stop, uncheck, level-off, natural end) calls `ClearActionPreview`.
+- Every path that empties the player (Stop, uncheck, level-off, natural end, Movie Sync / Triggers stop) calls `ClearActionPreview`.
 
 **Placement (world / field / particle / ribbon):** clip `origin_ref` (layout reference point name, or empty = room center), `origin_offset_x/y/z` (% of half-room), and `effect_size` (0.05–2.0). Scripts can read `ox` / `oy` / `oz` / `effect_size`. Sample normalize uses `play_bounds` (track LED AABB vs full room box).
 
 ## Pack file schema (v5)
 
-Extension: `.action.json` (JSON, UTF-8). Version field required (`4` or `5`). Saves write `5`. Loading a `4` pack fills missing `play_bounds` (RoomBox on All/scene_zone, TrackLights on device/media) and rewrites the file as `5`. Versions outside that range are rejected.
+Extension: `.action.json` (JSON, UTF-8). `version` must be `5`. A clip without `play_bounds` gets its row's default (table below).
 
 Hand-authored packs: pack identity -> playback -> tracks -> clip type / timing / brightness / colour / motion. `//` and `/* */` comments are accepted on load; saving from the in-app editor drops comments but keeps this field order. Templates and stock looks live in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets). Folder map: [content-library.md](content-library.md).
 
@@ -161,7 +161,7 @@ Hand-authored packs: pack identity -> playback -> tracks -> clip type / timing /
       "target": { "kind": "scene_zone", "scene_zone_name": "Desk" },
       "clips": [
         {
-          "type": "ripple",
+          "effect": "ripple",
           "start_ms": 0,
           "end_ms": 2500,
           "direction": "right",
@@ -200,23 +200,13 @@ Hand-authored packs: pack identity -> playback -> tracks -> clip type / timing /
 | `priority` | Higher wins when multiple packs want the same LEDs |
 | `devices` | Optional scene controller names; empty = all |
 | `markers` | Optional `[{ "ms", "label" }]` timing markers for authoring (sorted; playback ignores them) |
-| `target.kind` | `all` \| `device` \| `zone` (OpenRGB HW zone) \| `leds` \| `scene_zone` (left-panel ZoneManager3D) |
+| `target.kind` | `all` \| `device` \| `zone` (OpenRGB HW zone) \| `leds` \| `scene_zone` (a zone of the plugin's own, `ZoneManager3D`) |
 | `target.scene_zone_name` | Required for `scene_zone` |
 | `target.flatten_leds` | Optional; synthetic All LEDs row under a scene zone |
-| `clips[].type` | See table above |
+| `clips[].effect` | See table above |
 | `axis_space` | `device` \| `room` \| `sequence`  -  travel frame; default Room on All/scene_zone, else Device |
-| `play_bounds` | `track_lights` \| `room_box`  -  UV/world canvas; default RoomBox on All/scene_zone, else TrackLights |
+| `play_bounds` | `track_lights` \| `room_box`  -  UV/world canvas; default by row, see below |
 | `origin_ref` | Layout reference point name; empty -> the row's default centre (below) |
-
-**One centre per clip.** The row decides the default and a picked `origin_ref` always wins:
-
-| Row | `play_bounds` for new clips | Default centre | Offsets / size are a % of |
-| --- | --- | --- | --- |
-| All (this pack) | `room_box` | Room anchor | The room |
-| Scene zone | `track_lights` | Middle of the zone's lights | The zone |
-| Device / zone / LEDs | `track_lights` | Middle of the row's lights (Device frame: the device's own frame) | The row's lights |
-
-A scene zone is its own little room: a pulse on a "PC case" zone grows from the middle of the case across every controller in it. Packs saved before this keep their stored `play_bounds`. The Placement section shows the clip's centre in words.
 | `axis_mode` | `preset` \| `custom` |
 | `axis_yaw_deg` / `axis_pitch_deg` | Custom unit axis in the chosen travel frame |
 | `intensity_curve` | Optional `{pos,value}` envelope over **clip length** (0...1) |
@@ -226,9 +216,21 @@ A scene zone is its own little room: a pulse on a "PC case" zone grows from the 
 | `blend` | Optional: `normal` (default) \| `add` \| `screen` \| `lighten` \| `multiply` \| `darken`. How the clip combines with tracks listed above it. `add`/`screen` let flashes and hits brighten a background instead of covering it; `add` eases into full brightness instead of clipping flat |
 | `trail_ms` | Optional 0...10000 afterglow: lights the clip touched fade out over this time in real time (squared falloff, brightest wins) |
 | `layer` | Optional lane inside the track (default 0). Lanes paint in order, each over the ones before it, using each clip's `blend`; `normal` plays the effect as-is |
-
 | `motion` | Optional keyframes, sorted by `at` (fraction of the clip, 0...1): `{ "at", "offset_x", "offset_y", "offset_z", "size", "yaw_deg", "pitch_deg" }` (same units as the clip's own fields, at most 64). Between keys the clip glides (smoothstep); before the first and after the last it holds. When present they replace the clip's static offsets, size and yaw / pitch during playback |
 | `motion_linear` | Optional: constant-speed moves between keys instead of easing |
+| `media_path` | Image/GIF file for `media_image` / `media_gif` |
+| `media_text` | Marquee string for `media_text` |
+| `media_scroll` | Scroll media across Device/Room UV (direction + speed + period) |
+
+**One centre per clip.** The row decides the default and a picked `origin_ref` always wins:
+
+| Row | `play_bounds` for new clips | Default centre | Offsets / size are a % of |
+| --- | --- | --- | --- |
+| All (this pack) | `room_box` | Room anchor | The room |
+| Scene zone | `track_lights` | Middle of the zone's lights | The zone |
+| Device / zone / LEDs | `track_lights` | Middle of the row's lights (Device frame: the device's own frame) | The row's lights |
+
+A scene zone is its own little room: a pulse on a "PC case" zone grows from the middle of the case across every controller in it. The Placement section shows the clip's centre in words.
 
 **Motion in the editor.** The Motion section records a key at the playhead from the current Offset, Size, Yaw and Pitch. Once a clip has keys, those fields show the moving values at the playhead and changing one sets a key there (auto-key, like a video editor); keys can also be edited in the table, and show as diamonds along the clip that you can drag to retime (the clip's thumbnail follows the motion).
 
@@ -238,16 +240,13 @@ Tracks may also carry `layers` (an array of `{ "name", "muted" }`, one per lane,
 
 **Layer lanes in the editor.** Any number of effects can play on one row at once, each in its own lane, like effect layers in xLights or Vixen. An effect dropped, pasted, moved (one or a whole selection) or stretched over another one on its lane goes onto a new lane on top, so every stacked effect keeps a lane of its own and nothing hides behind anything else; the row opens to show its lanes when that happens. With the lanes open you can aim a drop at a lane, and it stays there when nothing else plays on that lane then. Folded, a row with up to three lanes shows them as thin stripes; with more, its effects draw full height with the top lane in front and a "+N" badge on each effect that others overlap, plus a "N layers" button; unfolded, the row grows to one lane per layer, with a name and **M** (mute) / **S** (solo) buttons in the gutter. Drag the bottom edge of an open row in the gutter to make its lanes taller or shorter. The row menu adds a layer, folds or shows the lanes, renames a layer, and removes empty layers.
 
-**Playback.** Previews and runtimes tick at about 60 fps. Each controller is flushed as often as it keeps up with (at most every 12 ms), so a slow device no longer holds back the rest. When several trigger or Movie Sync cues play at once they share one frame: they blend in priority order (each clip's `blend` applies across cues too) instead of the later cue blanking the earlier one, and controllers are flushed once per frame.
+**Playback.** Previews and runtimes tick at about 60 fps. Each controller is flushed as often as it keeps up with (at most every 12 ms), so a slow device does not hold back the rest. When several trigger or Movie Sync cues play at once they share one frame: they blend in priority order (each clip's `blend` applies across cues too) instead of the later cue blanking the earlier one, and controllers are flushed once per frame.
 
 **Room FX.** The top row of the timeline, **Room FX (over everything)**, holds effects that play over the whole show after every other row has painted, using each clip's `blend`: a solid colour on `multiply` grades or dims everything, an `add` flash punches over the lot, a slow `darken` pulls the room down for a moment. It has its own layer lanes like any row. In a pack file it is a track whose target is `{ "kind": "all", "room_fx": true }`.
 
-**Colour mixing.** Stacked layers, tracks and cues blend in linear light at full float precision, the way real light adds, and only the finished mix is turned into the 8-bit colour sent to the device. Dim fades stay smooth however many layers sit on a light, `add` of two half-bright lights gives a natural brighter light instead of clipping to full, and GPU field effects keep their fine levels until the final write. `lighten`, `darken` and `multiply` look the same as before.
+**Colour mixing.** Stacked layers, tracks and cues blend in linear light at full float precision, the way real light adds, and only the finished mix is turned into the 8-bit colour sent to the device. Dim fades stay smooth however many layers sit on a light, `add` of two half-bright lights gives a natural brighter light instead of clipping to full, and GPU field effects keep their fine levels until the final write.
 
 **Grid overlay.** With the room grid overlay on, **Effect field** shows every room-space clip that is playing (field effects, 3D shaders and effect scripts alike) sampled through the room with the same mapping the LEDs use, stacked in lane and track order with each clip's own `blend`, exactly as the lights mix them; any number of layers show. Device-space and sequence clips have no room-wide shape, so they only show in **Real light**, which lights the room from what every LED is actually showing.
-| `media_path` | Image/GIF file for `media_image` / `media_gif` |
-| `media_text` | Marquee string for `media_text` |
-| `media_scroll` | Scroll media across Device/Room UV (direction + speed + period) |
 
 ## Triggers (v1)
 
@@ -332,6 +331,9 @@ Minecraft bindings, media cues, WinRT toasts, Discord.
 
 - `engines/actions/Action.*`  -  types, playback map, track color
 - `engines/actions/ActionSerialize.cpp`  -  load/save JSON (`openrgb3d.action`, `.action.json`)
+- `engines/actions/ActionPlays.*`  -  the packs that are playing (triggers, Movie Sync)
+- `engines/actions/ActionApplier*.cpp`, `ActionClipBatch.cpp`  -  clips to light colours
+- `engines/actions/ActionScript.*`  -  `.fx` scripts
 - `engines/actions/ActionLibrary.*`  -  scan `triggers/effects/` (no bundled seed content)
 - `ui/actions/ActionCatalog.h`  -  Action Editor Tools (`action-editor/toolbox/`)
 - `ui/actions/ActionsPanel.*`  -  Object Creator -> Actions

@@ -10,9 +10,8 @@
 /* A strip drawn on a flat, to-scale grid of the room seen from one side: from above, or one
    wall seen from inside the room. The strip's corners are room points, so switching the view
    shows the same strip from another side; a strip can run along the floor, up a wall and over
-   the ceiling. Click to add a corner (at the same depth as the last one), drag a corner to move
-   it in this view's two directions, right-click a corner to remove it. Where you sit and the
-   screens show faintly to trace against. Colours come from the palette only. */
+   the ceiling. Click to put the chosen corner there, or drag any corner; it moves in this view's
+   two directions and keeps its depth. Where you sit and the screens show faintly to trace against. Colours come from the palette only. */
 class SetupWizardStripPath : public QWidget
 {
     Q_OBJECT

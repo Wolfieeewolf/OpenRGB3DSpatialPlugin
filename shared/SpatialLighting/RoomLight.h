@@ -18,7 +18,6 @@
 #include "RGBController.h"
 #include "LEDPosition3D.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>

@@ -9,7 +9,7 @@ OpenRGB's SDK server, which OpenRGB runs and configures.
 | Movie Sync Script API (HTTP + JSON) | `127.0.0.1:27180` | Movie Sync browser extension | `engines/movie-sync/MovieSyncListener.cpp` |
 | Movie Sync Script API (OpenRGB SDK, plugin packet 10) | OpenRGB's SDK server, default `127.0.0.1:6742` | VLC scripts (presets repo, `movie-sync/vlc/openrgb_sdk.lua`) | `OnSDKCommand` → `MovieSync::ScriptListener::HandleSdkRequest` |
 | Game telemetry and Room Ambilight (OpenRGB SDK, plugin packets 1–3) | OpenRGB's SDK server, default `127.0.0.1:6742` | Minecraft Fabric mod | `OnSDKCommand` → `engines/game/Game/GameTelemetryBridge.cpp` |
-| Game-wrapper GW01 push/poll (OpenRGB SDK, packets 11–12) | OpenRGB's SDK server, default `127.0.0.1:6742` | Chroma / amBX shims, `ambx_play` | `OnSDKCommand` → `GameWrapperSdk` → `GameLightingBridge` |
+| Game-wrapper GW01 push/poll (OpenRGB SDK, packets 11–13) | OpenRGB's SDK server, default `127.0.0.1:6742` | Chroma / amBX shims, `ambx_play` | `OnSDKCommand` → `GameWrapperSdk` → `GameLightingBridge` |
 
 Change a message here and in its sender in the same commit (they live in this repository for
 that reason: `integrations/browser-extension`, `integrations/minecraft`).
@@ -105,7 +105,7 @@ change. The plugin follows the newest report; reports older than 5 s count as go
 | Field | Meaning |
 |---|---|
 | `source` | `"extension"` |
-| `service` | `netflix`, `prime`, `crunchyroll`, `disney`, `stan`, `binge`, `youtube`, `paramount`, `max`, `appletv` (else the site's host) |
+| `service` | `netflix`, `prime`, `crunchyroll`, `disney`, `stan`, `binge`, `youtube`, `paramount`, `max` (HBO Max), `appletv` (else the site's host) |
 | `id` | the service's title / episode ID (Netflix episode ID, Prime `amzn1.dv.gti...`, Crunchyroll `GE...ENUS`, ...); `""` if unknown |
 | `title`, `episode` | names as the site shows them (used to match a cue file when there is no ID) |
 | `position_ms`, `duration_ms` | playback position and length (clamped to 0..48 h) |
@@ -145,10 +145,11 @@ the plugin returns one. Plugin packet ids (`kSdk*` in
 | 10 | Movie Sync request: `METHOD /path`, a newline, then the JSON body (if any) | always: uint32 HTTP-style status, then the JSON answer |
 | 11 | GW poll: optional `uint32 known_revision` (`GameWrapperSdkProtocol`) | `GwGetFrameReplyHeader` (+ raw GW01 datagrams when status = frame) |
 | 12 | GW push: concatenated raw GW01 datagrams (DeviceGrid / AmbxAux) | `GwPushFrameReply` (`status`, `frames_accepted`) |
+| 13 | GW end: `GwEndSessionRequest` (the source name; empty = every source); its frames are dropped | `GwEndSessionReply` |
 
 While no game effect is in the stack the plugin drops packets 1 and 2 and answers 3 with "off".
 
-Packets **11–12** are the game-wrapper path (Chroma / amBX shims, `ambx_play`). Emitters push **12** into `GameLightingBridge::IngestFrame`; no UDP path. USB Philips amBX / MadCatz Cyborg stay thin hardware drivers — Spatial remaps onto them; they are not a second software bus.
+Packets **11–13** are the game-wrapper path (Chroma / amBX shims, `ambx_play`). Emitters push **12** into `GameLightingBridge::IngestFrame`; a game that closes sends **13**. USB Philips amBX / MadCatz Cyborg stay thin hardware drivers — Spatial remaps onto them; they are not a second software bus.
 
 Packet 10 carries the same requests and answers as the HTTP Script API (§1), without the
 web-page checks (only local SDK clients reach it). It is answered while a Movie Sync effect
@@ -160,7 +161,7 @@ the plugin as too old.
 Telemetry JSON. Every message has:
 
 ```json
-{ "version": 1, "type": "player_pose", "timestamp_ms": 1795789115857, "source": "minecraft" }
+{ "version": 1, "type": "player_pose", "timestamp_ms": 1795789115857, "source": "minecraft-fabric" }
 ```
 
 Messages with another `version`, or missing one of those fields, are ignored.
@@ -169,7 +170,7 @@ Messages with another `version`, or missing one of those fields, are ignored.
 |---|---|
 | `player_pose` | `x`, `y`, `z` (position), `fx`, `fy`, `fz` (forward), `ux`, `uy`, `uz` (up), optional `blocks_per_m` |
 | `health_state` | `health`, `health_max`, `hp_per_heart`, optional `hearts`, `hearts_max`; `hunger`, `hunger_max`; `air`, `air_max`; `item_durability_valid`, `item_durability`, `item_durability_max` |
-| `damage_event` | `amount`, `dir_x`, `dir_y`, `dir_z` (where the hit came from) |
+| `damage_event` | `amount`, `dir_x`, `dir_y`, `dir_z` (from the player's eyes to what hit them, in game axes; all 0 when nothing did, such as a fall) |
 
 Room Ambilight config (plugin → mod, the 128-byte `ConfigHeader`; layout in
 `engines/game/Game/RoomSampleFrameProtocol.h`): besides the room box, origin and scale it

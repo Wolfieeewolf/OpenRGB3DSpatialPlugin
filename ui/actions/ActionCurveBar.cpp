@@ -20,7 +20,8 @@ ActionCurveBar::ActionCurveBar(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setToolTip(QStringLiteral(
         "Drag points to adjust · double-click empty space to add a point · double-click a point to remove.\n"
-        "Select a point then press Delete / Backspace to remove it. Right-click for the context menu."));
+        "Keys: Left / Right pick a point, Up / Down change it, Shift+Left / Right move it, Insert adds one, "
+        "Delete removes it. Right-click for the menu."));
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         showContextMenu(pos);
     });
@@ -29,11 +30,14 @@ ActionCurveBar::ActionCurveBar(QWidget* parent)
 
 void ActionCurveBar::setPoints(std::vector<Action::CurvePoint> points)
 {
+    const size_t count = points_.size();
     points_ = std::move(points);
     drag_index_ = -1;
-    selected_index_ = -1;
     ensureEndpoints();
-    sortPoints();
+    if(points_.size() != count)
+    {
+        selected_index_ = -1;
+    }
     update();
 }
 
@@ -183,17 +187,12 @@ void ActionCurveBar::mousePressEvent(QMouseEvent* event)
     }
     setFocus(Qt::MouseFocusReason);
     drag_index_ = hitTestPoint(event->position().toPoint());
+    selected_index_ = drag_index_;
     if(drag_index_ >= 0)
     {
-        selected_index_ = drag_index_;
         setCursor(Qt::ClosedHandCursor);
-        update();
     }
-    else
-    {
-        selected_index_ = -1;
-        update();
-    }
+    update();
 }
 
 void ActionCurveBar::mouseMoveEvent(QMouseEvent* event)
@@ -202,10 +201,6 @@ void ActionCurveBar::mouseMoveEvent(QMouseEvent* event)
     if(drag_index_ < 0 || !(event->buttons() & Qt::LeftButton))
     {
         setCursor(hitTestPoint(pt) >= 0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
-        return;
-    }
-    if(drag_index_ >= (int)points_.size())
-    {
         return;
     }
     Action::CurvePoint& cp = points_[(size_t)drag_index_];
@@ -221,10 +216,7 @@ void ActionCurveBar::mouseMoveEvent(QMouseEvent* event)
     }
     else
     {
-        cp.pos = xToPos(pt.x());
-        const float lo = points_[(size_t)drag_index_ - 1].pos + 0.01f;
-        const float hi = points_[(size_t)drag_index_ + 1].pos - 0.01f;
-        cp.pos = std::clamp(cp.pos, lo, hi);
+        cp.pos = std::clamp(xToPos(pt.x()), points_[(size_t)drag_index_ - 1].pos, points_[(size_t)drag_index_ + 1].pos);
     }
     update();
 }
@@ -236,19 +228,38 @@ void ActionCurveBar::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     const bool was = drag_index_ >= 0;
-    if(was)
-    {
-        selected_index_ = drag_index_;
-    }
     drag_index_ = -1;
     unsetCursor();
     if(was)
     {
-        sortPoints();
-        ensureEndpoints();
         emit pointsChanged();
         update();
     }
+}
+
+bool ActionCurveBar::canRemove(int index) const
+{
+    return index > 0 && index < (int)points_.size() - 1;
+}
+
+void ActionCurveBar::removePoint(int index)
+{
+    if(canRemove(index))
+    {
+        points_.erase(points_.begin() + index);
+        selected_index_ = -1;
+        emit pointsChanged();
+        update();
+    }
+}
+
+void ActionCurveBar::addPoint(float pos, float value)
+{
+    const std::vector<Action::CurvePoint>::iterator at =
+        std::find_if(points_.begin() + 1, points_.end() - 1, [pos](const Action::CurvePoint& p) { return p.pos > pos; });
+    selected_index_ = (int)(points_.insert(at, {pos, value}) - points_.begin());
+    emit pointsChanged();
+    update();
 }
 
 void ActionCurveBar::mouseDoubleClickEvent(QMouseEvent* event)
@@ -259,41 +270,59 @@ void ActionCurveBar::mouseDoubleClickEvent(QMouseEvent* event)
     }
     const QPoint pt = event->position().toPoint();
     const int hit = hitTestPoint(pt);
-    if(hit > 0 && hit < (int)points_.size() - 1)
+    if(hit >= 0)
     {
-        points_.erase(points_.begin() + hit);
-        selected_index_ = -1;
-        emit pointsChanged();
-        update();
-        return;
+        drag_index_ = -1;
+        removePoint(hit);
     }
-    if(hit < 0 && plotRect().contains(pt))
+    else if(plotRect().contains(pt))
     {
-        points_.push_back({xToPos(pt.x()), yToValue(pt.y())});
-        sortPoints();
-        ensureEndpoints();
-        emit pointsChanged();
-        update();
+        addPoint(xToPos(pt.x()), yToValue(pt.y()));
     }
 }
 
 void ActionCurveBar::keyPressEvent(QKeyEvent* event)
 {
-    if(event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace)
+    const int last = (int)points_.size() - 1;
+    const int key = event->key();
+    const bool sideways = key == Qt::Key_Left || key == Qt::Key_Right;
+    const float step = key == Qt::Key_Left || key == Qt::Key_Down ? -1.0f : 1.0f;
+    if(key == Qt::Key_Delete || key == Qt::Key_Backspace)
     {
-        if(selected_index_ > 0 && selected_index_ < (int)points_.size() - 1)
-        {
-            points_.erase(points_.begin() + selected_index_);
-            selected_index_ = -1;
-            sortPoints();
-            ensureEndpoints();
-            emit pointsChanged();
-            update();
-            event->accept();
-            return;
-        }
+        removePoint(selected_index_);
     }
-    QWidget::keyPressEvent(event);
+    else if(key == Qt::Key_Insert)
+    {
+        /* Halfway to the next point, on the line. */
+        const int from = std::clamp(selected_index_, 0, last - 1);
+        const Action::CurvePoint a = points_[(size_t)from];
+        const Action::CurvePoint b = points_[(size_t)from + 1];
+        addPoint((a.pos + b.pos) * 0.5f, (a.value + b.value) * 0.5f);
+    }
+    else if(sideways && !(event->modifiers() & Qt::ShiftModifier))
+    {
+        selected_index_ = std::clamp(selected_index_ + (int)step, 0, last);
+        update();
+    }
+    else if(selected_index_ >= 0 && (sideways || key == Qt::Key_Up || key == Qt::Key_Down))
+    {
+        Action::CurvePoint& point = points_[(size_t)selected_index_];
+        if(!sideways)
+        {
+            point.value = std::clamp(point.value + step * 0.05f, 0.0f, 1.0f);
+        }
+        else if(canRemove(selected_index_))
+        {
+            point.pos = std::clamp(point.pos + step * 0.01f, points_[(size_t)selected_index_ - 1].pos,
+                                   points_[(size_t)selected_index_ + 1].pos);
+        }
+        emit pointsChanged();
+        update();
+    }
+    else
+    {
+        QWidget::keyPressEvent(event);
+    }
 }
 
 void ActionCurveBar::showContextMenu(const QPoint& pos)
@@ -305,21 +334,14 @@ void ActionCurveBar::showContextMenu(const QPoint& pos)
         update();
     }
     QMenu menu(this);
-    const bool can_remove = selected_index_ > 0
-                          && selected_index_ < (int)points_.size() - 1;
     QAction* remove_act = menu.addAction(QStringLiteral("Remove point\tDel"));
-    remove_act->setEnabled(can_remove);
+    remove_act->setEnabled(canRemove(selected_index_));
     menu.addSeparator();
     QAction* reset_act = menu.addAction(QStringLiteral("Reset to flat"));
     QAction* chosen = menu.exec(mapToGlobal(pos));
-    if(chosen == remove_act && can_remove)
+    if(chosen == remove_act)
     {
-        points_.erase(points_.begin() + selected_index_);
-        selected_index_ = -1;
-        sortPoints();
-        ensureEndpoints();
-        emit pointsChanged();
-        update();
+        removePoint(selected_index_);
     }
     else if(chosen == reset_act)
     {

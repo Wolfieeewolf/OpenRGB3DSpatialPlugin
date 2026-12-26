@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameWrapperCaptureEffect3D.h"
-#include "EffectSliderPromote.h"
+#include "EffectListManager3D.h"
 #include "Game/AmbxHapticsOutput.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 #include "GpuRoomGridOverlay.h"
+#include "PlayerEngines.h"
 
 #include <QSignalBlocker>
 #include <algorithm>
@@ -14,8 +15,12 @@
 #include <string>
 #include <vector>
 
-REGISTER_EFFECT_3D(GameWrapperCaptureEffect3D);
-
+void RegisterGameWrapperEngine()
+{
+    EffectListManager3D::get()->RegisterEffect({
+        "GameWrapperCapture", "Game wrapper capture", "Game", "wrappers", "Game Wrappers",
+        []() { return new GameWrapperCaptureEffect3D; }});
+}
 
 static bool IsValidSpatialTarget(int value)
 {
@@ -71,7 +76,6 @@ static void PickFromJson(const nlohmann::json& d, GameWrapperCapture::LightPick&
             }
         }
     }
-    pick.targets &= GameWrapperCapture::kSpatialDestinationBits;
 }
 
 static nlohmann::json DeviceMapToJson(const GameWrapperCapture::DeviceMapArray& devices)
@@ -128,7 +132,6 @@ static void DeviceMapFromJson(const nlohmann::json& arr, GameWrapperCapture::Dev
     }
 }
 
-
 /* Constructor lives in ui/effects/GameWrapperCaptureEffect3D_UI.cpp — unique_ptr<Ui::…>
  * members need a complete type in any TU that defines ctor/dtor (MSVC incomplete-type). */
 
@@ -136,21 +139,7 @@ EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
 {
     EffectInfo3D info{};
     info.effect_name = "Game wrapper capture";
-    info.effect_description =
-        "Shows the lighting of amBX, Razer Chroma, Logitech, Alienware LightFX and Corsair iCUE games "
-        "on your own lights. Copy our file into the game's folder first.";
     info.category = "Game";
-    info.effect_type = SPATIAL_EFFECT_FOLDER_VOLUME;
-    info.is_reversible = false;
-    info.supports_random = false;
-    info.max_speed = 200;
-    info.min_speed = 0;
-    info.user_colors = 0;
-    info.has_custom_settings = true;
-    info.needs_3d_origin = true;
-    info.needs_direction = false;
-    info.needs_frequency = false;
-    info.use_size_parameter = false;
     info.show_speed_control = false;
     info.show_brightness_control = true;
     info.show_frequency_control = false;
@@ -162,27 +151,10 @@ EffectInfo3D GameWrapperCaptureEffect3D::GetEffectInfo() const
     return info;
 }
 
-void GameWrapperCaptureEffect3D::ApplyControlVisibility()
-{
-    SpatialEffect3D::ApplyControlVisibility();
-    if(speed_slider)
-    {
-        speed_slider->hide();
-    }
-    if(speed_label)
-    {
-        speed_label->hide();
-    }
-}
-
-/* 2: sharpness 0 means "no change" (it was 100). */
-static const int kSettingsVersion = 2;
-
 nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
 {
     nlohmann::json j = SpatialEffect3D::SaveSettings();
     nlohmann::json& g = j["game_wrapper_capture"];
-    g["version"] = kSettingsVersion;
     g["max_blend"] = capture_settings_.max_blend;
     g["active_game"] = capture_settings_.active_game;
     g["devices"] = DeviceMapToJson(capture_settings_.devices);
@@ -206,12 +178,7 @@ nlohmann::json GameWrapperCaptureEffect3D::SaveSettings() const
     nlohmann::json prefs = nlohmann::json::object();
     for(const std::pair<const std::string, std::string>& kv : capture_settings_.preferred_system)
     {
-        if(kv.first.empty() || kv.second.empty())
-            continue;
-        const std::string id = GameWrapperCapture::NormalizePreferredSystemId(kv.second);
-        if(id == "auto")
-            continue;
-        prefs[kv.first] = id;
+        prefs[kv.first] = kv.second;
     }
     g["preferred_system"] = prefs;
 
@@ -237,12 +204,6 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
         return;
     }
     const nlohmann::json& g = settings["game_wrapper_capture"];
-    if(g.value("version", 1) < 2 && effect_sharpness == 100)
-    {
-        /* Older layers were saved with 100 meaning "no change"; it is now the strongest setting. */
-        effect_sharpness = 0;
-        SyncEffectSliderValue(sharpness_slider, 0);
-    }
     capture_settings_.max_blend = g.value("max_blend", capture_settings_.max_blend);
     capture_settings_.active_game =
         GameWrapperCapture::NormalizeGameKey(g.value("active_game", capture_settings_.active_game));
@@ -345,14 +306,13 @@ void GameWrapperCaptureEffect3D::LoadSettings(const nlohmann::json& settings)
     }
     GameWrapperCapture::PublishPreferredSystems(capture_settings_);
 
-    if(max_blend_check_)
+    if(panel_ui_) /* only the effect in the settings card has controls */
     {
         QSignalBlocker block(max_blend_check_);
         max_blend_check_->setChecked(capture_settings_.max_blend);
+        RefreshProfileGamesCombo(); /* and the two-systems picker */
+        RefreshMapRowWidgets();
     }
-    RefreshProfileGamesCombo();
-    RefreshPreferredSystemCombo();
-    RefreshMapRowWidgets();
 }
 
 static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapperCapture::Settings& settings,
@@ -388,8 +348,7 @@ static const GameLightingBridge::LightingSnapshot& SnapshotForRender(GameWrapper
         cache.fading = GameLightingBridge::BlendFrames(cache.snap, (unsigned long long)now_ms);
         cache.faded_ms = now_ms;
     }
-    out_has_content = cache.snap.has_devices || cache.snap.has_ambx_aux ||
-                      cache.snap.semantic_cue.present;
+    out_has_content = cache.snap.HasContent();
     if(!out_has_content)
         return cache.snap;
 
@@ -407,10 +366,6 @@ bool GameWrapperCaptureEffect3D::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverl
                                                                 const GridContext3D& grid,
                                                                 float time_sec)
 {
-    if(!OverlayLayerAbiOk(out))
-    {
-        return false;
-    }
     /* A dark frame is a layer too: false would leave the last one showing. */
     out = GpuRoomGridOverlayLayer{};
     FillOverlayVolumeFrame(out, grid);

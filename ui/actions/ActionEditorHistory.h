@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <deque>
 #include <string>
+#include <utility>
 
 /* Undo / redo for the Action Editor. Each step is a whole-pack snapshot: packs are small, and
    a snapshot is always consistent, whatever mix of timeline drags and form edits made it.
@@ -36,25 +37,19 @@ public:
     {
         undo_.clear();
         redo_.clear();
-        current_   = std::move(initial);
+        current_ = std::move(initial);
         saved_key_ = current_.key;
-        has_current_ = true;
     }
 
-    /* Records a new state. Returns false when nothing changed since the last step. */
-    bool Commit(Snapshot next)
+    /* Records a new state, unless nothing changed since the last step. */
+    void Commit(Snapshot next)
     {
-        if(!has_current_)
-        {
-            Reset(std::move(next));
-            return true;
-        }
         if(next.key == current_.key)
         {
             /* Same pack: keep the newer selection so undo lands where the user last was. */
             current_.selected_track = next.selected_track;
             current_.selected_clip  = next.selected_clip;
-            return false;
+            return;
         }
         undo_.push_back(std::move(current_));
         if(undo_.size() > kLimit)
@@ -63,10 +58,8 @@ public:
         }
         current_ = std::move(next);
         redo_.clear();
-        return true;
     }
 
-    bool HasState() const { return has_current_; }
     bool CanUndo() const { return !undo_.empty(); }
     bool CanRedo() const { return !redo_.empty(); }
 
@@ -96,5 +89,4 @@ private:
     std::deque<Snapshot> redo_;
     Snapshot             current_;
     std::string          saved_key_;
-    bool                 has_current_ = false;
 };

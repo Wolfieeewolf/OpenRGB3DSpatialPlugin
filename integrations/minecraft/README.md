@@ -14,7 +14,6 @@ This is **alpha**, same as the plugin — get a path working, polish later. Nowh
 Current contract (mod **≥ 0.12.0**):
 
 - Link: OpenRGB SDK client, plugin-specific packets to the plugin ([`Documentation/LocalAPI.md`](../../Documentation/LocalAPI.md) §2); network work on the mod's own threads, never the game's
-
 - LED directions: cubemap texels `face × face × 6` (`kFlagCubemap`) published by the plugin
 - Frame payload: **sparse LED texels only** (`kFlagSparseLedTexels`), plus live stats in the frame header
 - Picture size and read-back size live in the **OpenRGB plugin** UI; Mod Menu toggles sending on/off and the vitals rate

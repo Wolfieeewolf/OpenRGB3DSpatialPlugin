@@ -81,54 +81,6 @@ inline void setCheckBox(QWidget* root, const char* name, bool checked)
     }
 }
 
-inline void setSliderByCaption(QWidget* root,
-                               const QString& caption,
-                               int value,
-                               const std::function<QString(int)>& format_value = nullptr)
-{
-    if(!root)
-    {
-        return;
-    }
-    for(QWidget* child : root->findChildren<QWidget*>())
-    {
-        EffectSliderRow* row = dynamic_cast<EffectSliderRow*>(child);
-        if(!row || row->captionText() != caption)
-        {
-            continue;
-        }
-        row->syncSliderValue(value, format_value);
-        return;
-    }
-}
-
-inline void setComboDataByCaption(QWidget* root, const QString& caption, int data_value)
-{
-    if(!root)
-    {
-        return;
-    }
-    for(QWidget* child : root->findChildren<QWidget*>())
-    {
-        EffectLabeledComboRow* row = dynamic_cast<EffectLabeledComboRow*>(child);
-        if(!row || row->captionText() != caption)
-        {
-            continue;
-        }
-        if(QComboBox* combo = row->combo())
-        {
-            int idx = combo->findData(data_value);
-            if(idx < 0)
-            {
-                idx = 0;
-            }
-            QSignalBlocker blocker(combo);
-            combo->setCurrentIndex(idx);
-        }
-        return;
-    }
-}
-
 } // namespace EffectUiSync
 
 #endif

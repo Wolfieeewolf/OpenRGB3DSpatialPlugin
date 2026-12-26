@@ -13,7 +13,6 @@ class EffectControlsHostPanel : public QWidget
 
 public:
     explicit EffectControlsHostPanel(QWidget* parent = nullptr);
-    ~EffectControlsHostPanel() override;
 
     QVBoxLayout* contentLayout() const;
 

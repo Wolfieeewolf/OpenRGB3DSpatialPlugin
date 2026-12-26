@@ -4,7 +4,6 @@
 #define CONTROLLERLAYOUT3D_H
 
 #include <vector>
-#include <memory>
 #include "RGBController.h"
 #include "LEDPosition3D.h"
 #include "MatrixWiringOrder.h"
@@ -15,21 +14,17 @@ class ControllerLayout3D
 {
 public:
     static std::vector<LEDPosition3D> GenerateCustomGridLayout(RGBControllerInterface* controller,
-                                                              int grid_x,
-                                                              int grid_y,
+                                                              int columns,
                                                               bool center_layout = true,
                                                               MatrixWiringOrder linear_order = MatrixWiringOrder::HorizontalTopLeftZigzag,
                                                               bool use_openrgb_matrix_maps = true);
+    /** A real device as it goes into the room: a strip breaks into rows of kDeviceColumns lights. */
+    static constexpr int kDeviceColumns = 10;
     static std::vector<LEDPosition3D> GenerateCustomGridLayoutWithSpacing(RGBControllerInterface* controller,
-                                                                          int grid_x,
-                                                                          int grid_y,
                                                                           float spacing_mm_x,
                                                                           float spacing_mm_y,
                                                                           float spacing_mm_z,
-                                                                          float grid_scale_mm,
-                                                                          bool center_layout = true,
-                                                                          MatrixWiringOrder linear_order = MatrixWiringOrder::HorizontalTopLeftZigzag,
-                                                                          bool use_openrgb_matrix_maps = true);
+                                                                          float grid_scale_mm);
     static Vector3D GetControllerCenterWorld(const ControllerTransform* ctrl_transform);
     /** LED AABB center in local layout space — same pivot UpdateWorldPositions / effects use. */
     static Vector3D GetLedLocalCenter(const ControllerTransform* ctrl_transform);
@@ -53,7 +48,6 @@ public:
     };
 
     static void BuildViewportStripDrawSamples(const ControllerTransform* ctrl_transform,
-                                              float grid_scale_mm,
                                               std::vector<ViewportStripDrawSample>& out_samples);
 };
 

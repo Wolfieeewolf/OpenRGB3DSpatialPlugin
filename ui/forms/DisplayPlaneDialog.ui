@@ -109,18 +109,12 @@
      </item>
      <item row="1" column="1" colspan="2">
       <widget class="QComboBox" name="captureCombo">
-       <property name="toolTip">
-        <string/>
-       </property>
       </widget>
      </item>
      <item row="1" column="3">
       <widget class="QPushButton" name="refreshCaptureButton">
        <property name="text">
         <string>Refresh</string>
-       </property>
-       <property name="toolTip">
-        <string/>
        </property>
       </widget>
      </item>

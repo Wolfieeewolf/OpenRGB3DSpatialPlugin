@@ -49,19 +49,16 @@ public:
     QPushButton*    deleteCustomControllerButton() const;
     QListWidget*    referencePointsList() const;
     QWidget*        refPointsEmptyLabel() const;
-    QPushButton*    createReferencePointButton() const;
     QPushButton*    editReferencePointButton() const;
     QPushButton*    removeRefPointButton() const;
     QListWidget*    displayPlanesList() const;
     QWidget*        displayPlanesEmptyLabel() const;
-    QPushButton*    createDisplayPlaneButton() const;
     QPushButton*    editDisplayPlaneButton() const;
     QPushButton*    removeDisplayPlaneButton() const;
     QComboBox*      displayPlaneCaptureCombo() const;
     QPushButton*    displayPlaneCaptureRefreshButton() const;
     QListWidget*    scenePropsList() const;
     QWidget*        scenePropsEmptyLabel() const;
-    QPushButton*    createScenePropButton() const;
     QPushButton*    editScenePropButton() const;
     QPushButton*    removeScenePropButton() const;
     ZonesPanel*     zonesPanel() const;
@@ -70,7 +67,6 @@ public:
 
 private slots:
     void onObjectTypeChanged(int index);
-    void onReferencePointListRowChanged(int list_row);
 
 private:
     enum ObjectTypeIndex
@@ -90,7 +86,6 @@ private:
 
     Ui::ObjectCreatorTabPanel* ui;
     OpenRGB3DSpatialTab*       host_tab_ = nullptr;
-    bool                       bound_ = false;
 
     QWidget*        scene_props_page_ = nullptr;
     QListWidget*    scene_props_list_ = nullptr;

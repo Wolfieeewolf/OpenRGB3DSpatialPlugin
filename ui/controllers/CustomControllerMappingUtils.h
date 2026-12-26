@@ -16,9 +16,8 @@ bool IsControllerRegistered(RGBControllerInterface* controller, const std::vecto
 
 void SyncIdentity(GridLEDMapping& mapping);
 
-void FinalizeMapping(GridLEDMapping& mapping);
 
-bool RebindAll(std::vector<GridLEDMapping>& mappings, std::vector<RGBControllerInterface*>& controllers);
+bool RebindAll(std::vector<GridLEDMapping>& mappings, const std::vector<RGBControllerInterface*>& controllers);
 
 int UnresolvedCount(const std::vector<GridLEDMapping>& mappings);
 

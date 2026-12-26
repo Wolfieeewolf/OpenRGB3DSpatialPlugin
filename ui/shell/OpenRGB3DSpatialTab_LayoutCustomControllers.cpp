@@ -1,31 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
-#include "ControllerDisplayUtils.h"
 #include "SpatialTabLedHelpers.h"
 #include "PluginSettingsPaths.h"
-#include "SpatialControllerCardList.h"
-#include "GridSpaceUtils.h"
-#include "ControllerLayout3D.h"
+#include "JsonFile.h"
 #include "VirtualController3D.h"
 #include "PluginLog.h"
 #include "CustomControllerDialog.h"
-#include "CustomControllerMappingUtils.h"
-#include "PluginUiUtils.h"
 #include <QDialog>
-#include <QMetaObject>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QSet>
-#include <fstream>
-#include <filesystem>
 #include <system_error>
 #include <algorithm>
-
-namespace filesystem = std::filesystem;
-
 
 /* Keep presets-style nesting when the source path sits under a controllers/ root. */
 static filesystem::path ControllerImportRelativePath(const filesystem::path& src)
@@ -51,12 +40,11 @@ static filesystem::path ControllerImportRelativePath(const filesystem::path& src
     return src.filename();
 }
 
-
 int OpenRGB3DSpatialTab::FindCustomController(const std::string& name, int skip_idx) const
 {
     for(size_t i = 0; i < virtual_controllers.size(); i++)
     {
-        if((int)i != skip_idx && virtual_controllers[i] && virtual_controllers[i]->GetName() == name)
+        if((int)i != skip_idx && virtual_controllers[i]->GetName() == name)
         {
             return (int)i;
         }
@@ -73,89 +61,10 @@ int OpenRGB3DSpatialTab::AddNewCustomController(std::unique_ptr<VirtualControlle
     return index;
 }
 
-void OpenRGB3DSpatialTab::createCustomControllerClicked()
+static std::unique_ptr<VirtualController3D> CustomControllerFromDialog(const CustomControllerDialog& dialog)
 {
-    CustomControllerDialog dialog(resource_manager, this);
-    dialog.SetLayoutGridScaleMm(kWorldUnitMm);
-
-    if(dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-
-    QString controller_name = dialog.GetControllerName();
-    std::string name_str = controller_name.toStdString();
-
-    const int existing_index = FindCustomController(name_str);
-    if(existing_index >= 0)
-    {
-        QMessageBox::StandardButton reply = QMessageBox::question(this, "Duplicate Name",
-            QString("A custom controller named '%1' already exists.\n\nReplace it?")
-                .arg(controller_name),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if(reply != QMessageBox::Yes)
-        {
-            SetObjectCreatorStatus(QString("Create cancelled. Use a different name and try again."), true);
-            return;
-        }
-        VirtualController3D* to_remove = virtual_controllers[existing_index].get();
-        std::vector<int> transform_indices_to_remove;
-        for(size_t ti = 0; ti < controller_transforms.size(); ti++)
-        {
-            if(controller_transforms[ti] && controller_transforms[ti]->virtual_controller == to_remove)
-            {
-                transform_indices_to_remove.push_back(static_cast<int>(ti));
-            }
-        }
-        std::vector<int> row_for_transform(controller_transforms.size(), -1);
-        int transform_count = 0;
-        for(int row = 0; row < scene_controllers_.count() && transform_count < (int)controller_transforms.size(); row++)
-        {
-            if(!scene_controllers_.hasUserRole(row))
-            {
-                row_for_transform[transform_count++] = row;
-            }
-        }
-        std::vector<int> rows_to_remove;
-        for(int ti : transform_indices_to_remove)
-        {
-            if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
-            {
-                rows_to_remove.push_back(row_for_transform[ti]);
-            }
-        }
-        std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
-        for(int row : rows_to_remove)
-        {
-            scene_controllers_.removeAt(row);
-        }
-        std::sort(transform_indices_to_remove.begin(), transform_indices_to_remove.end(), std::greater<int>());
-        for(int ti : transform_indices_to_remove)
-        {
-            RemoveControllerLinkedReferencePoint(ti);
-            controller_transforms.erase(controller_transforms.begin() + ti);
-        }
-        if(viewport)
-        {
-            viewport->SetControllerTransforms(&controller_transforms);
-            viewport->update();
-        }
-        virtual_controllers.erase(virtual_controllers.begin() + existing_index);
-        if(existing_index < (int)virtual_controller_json_files.size())
-        {
-            virtual_controller_json_files.erase(virtual_controller_json_files.begin() + existing_index);
-        }
-        if(customControllersList() && existing_index < customControllersList()->count())
-        {
-            delete customControllersList()->takeItem(existing_index);
-        }
-        UpdateAvailableControllersList();
-        UpdateAvailableItemCombo();
-        RefreshHiddenControllerStates();
-    }
-
-    std::unique_ptr<VirtualController3D> virtual_ctrl = std::make_unique<VirtualController3D>(
-        name_str,
+    std::unique_ptr<VirtualController3D> controller = std::make_unique<VirtualController3D>(
+        dialog.GetControllerName().toStdString(),
         dialog.GetGridWidth(),
         dialog.GetGridHeight(),
         dialog.GetGridDepth(),
@@ -168,46 +77,66 @@ void OpenRGB3DSpatialTab::createCustomControllerClicked()
         dialog.GetRowHeightsMm(),
         dialog.GetLayerDepthsMm(),
         dialog.GetLayerNames(),
-        dialog.GetLedsPerCluster()
-    );
-    virtual_ctrl->SetCategory(dialog.GetPresetCategory().toStdString());
-    virtual_ctrl->SetBrand(dialog.GetPresetBrand().toStdString());
-    virtual_ctrl->SetModel(dialog.GetPresetModel().toStdString());
-    virtual_ctrl->SetLightOutputLm(dialog.GetLightOutputLm());
+        dialog.GetLedsPerCluster());
+    controller->SetCategory(dialog.GetPresetCategory().toStdString());
+    controller->SetBrand(dialog.GetPresetBrand().toStdString());
+    controller->SetModel(dialog.GetPresetModel().toStdString());
+    controller->SetLightOutputLm(dialog.GetLightOutputLm());
+    return controller;
+}
 
-    const int new_index = AddNewCustomController(std::move(virtual_ctrl));
+bool OpenRGB3DSpatialTab::FreeCustomControllerName(const std::string& name, const VirtualController3D* keep)
+{
+    const int taken_by = FindCustomController(name, IndexOfVirtualController(keep));
+    if(taken_by < 0)
+    {
+        return true;
+    }
+    if(QMessageBox::question(this, tr("Duplicate Name"),
+                             tr("A custom controller named '%1' already exists.\n\nReplace it?")
+                                 .arg(QString::fromStdString(name)),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+    {
+        SetObjectCreatorStatus(tr("Cancelled. Use a different name and try again."), true);
+        return false;
+    }
+    RemoveVirtualControllerFromLibrary(taken_by);
+    return true;
+}
+
+VirtualController3D* OpenRGB3DSpatialTab::SelectedCustomController() const
+{
+    const int row = customControllersList()->currentRow();
+    return row >= 0 && row < (int)virtual_controllers.size() ? virtual_controllers[(size_t)row].get() : nullptr;
+}
+
+void OpenRGB3DSpatialTab::createCustomControllerClicked()
+{
+    CustomControllerDialog dialog(resource_manager, this);
+    dialog.SetLayoutGridScaleMm(kWorldUnitMm);
+    if(dialog.exec() != QDialog::Accepted
+       || !FreeCustomControllerName(dialog.GetControllerName().toStdString(), nullptr))
+    {
+        return;
+    }
+    const int index = AddNewCustomController(CustomControllerFromDialog(dialog));
     UpdateCustomControllersList();
     UpdateAvailableControllersList();
-    SelectAvailableControllerEntry(-1, new_index);
+    SelectAvailableControllerEntry(EntryCustomController, index);
 }
 
 void OpenRGB3DSpatialTab::exportCustomControllerClicked()
 {
-    if(virtual_controllers.empty())
+    const VirtualController3D* ctrl = SelectedCustomController();
+    if(!ctrl)
     {
-        QMessageBox::warning(this, "No Custom Controllers", "No custom controllers available to export");
         return;
     }
-
-    int list_row = customControllersList()->currentRow();
-    if(list_row < 0)
-    {
-        QMessageBox::warning(this, "No Selection", "Please select a custom controller from the list to export");
-        return;
-    }
-
-    if(list_row >= (int)virtual_controllers.size())
-    {
-        QMessageBox::warning(this, "Invalid Selection", "Selected custom controller does not exist");
-        return;
-    }
-
-    VirtualController3D* ctrl = virtual_controllers[list_row].get();
 
     const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
     const std::string relative = VirtualController3D::PresetLibraryRelativePath(
         ctrl->GetCategory(), ctrl->GetBrand(), ctrl->GetName());
-    const QString default_path = QString::fromStdString((controllers_dir / relative).string());
+    const QString default_path = FilePaths::ToQString(controllers_dir / FilePaths::FromUtf8(relative));
     QString filename = QFileDialog::getSaveFileName(this, tr("Export portable controller preset"),
                                                     default_path,
                                                     PluginSettingsPaths::kControllerLayoutJsonFilter);
@@ -218,53 +147,27 @@ void OpenRGB3DSpatialTab::exportCustomControllerClicked()
 
     nlohmann::json export_data = ctrl->ToPortablePresetJson();
 
-    std::ofstream file(filename.toStdString());
-    if(file.is_open())
-    {
-        try
-        {
-            file << export_data.dump(4);
-            if(file.fail() || file.bad())
-            {
-                file.close();
-                QMessageBox::critical(this, "Export Failed",
-                                    QString("Failed to write custom controller to:\n%1").arg(filename));
-                return;
-            }
-            file.close();
-            QMessageBox::information(
-                this,
-                tr("Export Successful"),
-                tr("Portable preset '%1' exported to:\n%2\n\n"
-                   "Uses controller_location \"1:1\" and OpenRGB device names — safe to share or submit to "
-                   "OpenRGB3DSpatialPresets.")
-                    .arg(QString::fromStdString(ctrl->GetName()), filename));
-        }
-        catch(const std::exception& e)
-        {
-            file.close();
-            QMessageBox::critical(this, "Export Failed",
-                                QString("Exception while exporting custom controller:\n%1\n\nError: %2")
-                                .arg(filename, e.what()));
-        }
-    }
-    else
+    std::string error;
+    if(!JsonFile::Write(FilePaths::FromQString(filename), export_data, &error))
     {
         QMessageBox::critical(this, "Export Failed",
-                            QString("Failed to open file for writing:\n%1").arg(filename));
+                              QString("Failed to write custom controller to:\n%1\n\n%2")
+                                  .arg(filename, QString::fromStdString(error)));
+        return;
     }
+    QMessageBox::information(
+        this,
+        tr("Export Successful"),
+        tr("Portable preset '%1' exported to:\n%2\n\n"
+           "Uses controller_location \"1:1\" and OpenRGB device names — safe to share or submit to "
+           "OpenRGB3DSpatialPresets.")
+            .arg(QString::fromStdString(ctrl->GetName()), filename));
 }
 
 void OpenRGB3DSpatialTab::importCustomControllerClicked()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-
-    PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
     const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
-    const QString default_dir = QString::fromStdString(controllers_dir.string());
+    const QString default_dir = FilePaths::ToQString(controllers_dir);
 
     const QStringList sources = QFileDialog::getOpenFileNames(
         this,
@@ -297,30 +200,27 @@ void OpenRGB3DSpatialTab::importCustomControllerClicked()
             continue;
         }
 
-#ifdef _WIN32
-        const filesystem::path src_path(src_info.absoluteFilePath().toStdWString());
-#else
-        const filesystem::path src_path(src_info.absoluteFilePath().toStdString());
-#endif
+        const filesystem::path src_path = FilePaths::FromQString(src_info.absoluteFilePath());
         const filesystem::path relative = ControllerImportRelativePath(src_path);
         if(relative.empty()
-           || PluginSettingsPaths::PathHasDotDot(relative)
+           || FilePaths::HasDotDot(relative)
            || relative.is_absolute())
         {
             failed++;
             failed_names.append(src_info.fileName());
             continue;
         }
-        const std::string relative_key = relative.generic_string();
+        const std::string relative_key = relative.generic_u8string();
         const filesystem::path dest_path = controllers_dir / relative;
-        if(!PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, dest_path))
+        if(!FilePaths::StaysUnder(controllers_dir, dest_path))
         {
             failed++;
             failed_names.append(QString::fromStdString(relative_key));
             continue;
         }
 
-        if(filesystem::exists(dest_path))
+        std::error_code exists_ec;
+        if(filesystem::exists(dest_path, exists_ec) && !filesystem::equivalent(src_path, dest_path, exists_ec))
         {
             const QMessageBox::StandardButton reply = QMessageBox::question(
                 this,
@@ -336,27 +236,16 @@ void OpenRGB3DSpatialTab::importCustomControllerClicked()
             }
         }
 
-        std::error_code mkdir_ec;
-        filesystem::create_directories(dest_path.parent_path(), mkdir_ec);
-
-        if(QFile::exists(QString::fromStdString(dest_path.string())))
-        {
-            QFile::remove(QString::fromStdString(dest_path.string()));
-        }
-
-        if(!QFile::copy(src_q, QString::fromStdString(dest_path.string())))
+        /* Read before anything is replaced: a broken file must not take a good one's place. */
+        nlohmann::json layout_json;
+        std::error_code same_ec;
+        const bool already_there = filesystem::equivalent(src_path, dest_path, same_ec);
+        if(!JsonFile::Read(src_path, &layout_json) || !VirtualController3D::FromJson(layout_json, {})
+           || (!already_there && !JsonFile::Write(dest_path, layout_json))
+           || !LoadControllerFromJsonFile(dest_path, true))
         {
             failed++;
             failed_names.append(QString::fromStdString(relative_key));
-            continue;
-        }
-
-        if(!LoadControllerFromJsonFile(dest_path, true))
-        {
-            failed++;
-            failed_names.append(QString::fromStdString(relative_key));
-            std::error_code remove_ec;
-            filesystem::remove(dest_path, remove_ec);
             continue;
         }
 
@@ -388,11 +277,6 @@ void OpenRGB3DSpatialTab::importCustomControllerClicked()
         QSet<QString> missing_devices;
         for(const std::unique_ptr<VirtualController3D>& virtual_ctrl : virtual_controllers)
         {
-            if(!virtual_ctrl)
-            {
-                continue;
-            }
-
             for(const GridLEDMapping& mapping : virtual_ctrl->GetMappings())
             {
                 if(mapping.controller)
@@ -435,20 +319,11 @@ void OpenRGB3DSpatialTab::importCustomControllerClicked()
 
 void OpenRGB3DSpatialTab::editCustomControllerClicked()
 {
-    int list_row = customControllersList()->currentRow();
-    if(list_row < 0)
+    const VirtualController3D* virtual_ctrl = SelectedCustomController();
+    if(!virtual_ctrl)
     {
-        QMessageBox::warning(this, "No Selection", "Please select a custom controller from the list to edit");
         return;
     }
-
-    if(list_row >= (int)virtual_controllers.size())
-    {
-        QMessageBox::warning(this, "Invalid Selection", "Selected custom controller does not exist");
-        return;
-    }
-
-    VirtualController3D* virtual_ctrl = virtual_controllers[list_row].get();
 
     CustomControllerDialog dialog(resource_manager, this);
     dialog.setWindowTitle("Edit Custom 3D Controller");
@@ -470,253 +345,91 @@ void OpenRGB3DSpatialTab::editCustomControllerClicked()
     dialog.SetLayoutGridScaleMm(kWorldUnitMm);
     dialog.SetLightOutputLm(virtual_ctrl->GetLightOutputLm());
 
-    if(dialog.exec() == QDialog::Accepted)
+    if(dialog.exec() != QDialog::Accepted
+       || !FreeCustomControllerName(dialog.GetControllerName().toStdString(), virtual_ctrl))
     {
-        std::string new_name = dialog.GetControllerName().toStdString();
+        return;
+    }
+    const int index = IndexOfVirtualController(virtual_ctrl);
+    if(index < 0)
+    {
+        return;
+    }
+    ReplaceCustomController(index, CustomControllerFromDialog(dialog));
+    UpdateCustomControllersList();
+}
 
-        const int other_index = FindCustomController(new_name, list_row);
-        if(other_index >= 0)
+void OpenRGB3DSpatialTab::ReplaceCustomController(int index, std::unique_ptr<VirtualController3D> controller)
+{
+    std::unique_ptr<VirtualController3D>& place = virtual_controllers[(size_t)index];
+    place.swap(controller);
+    for(int i = 0; i < (int)controller_transforms.size(); i++)
+    {
+        ControllerTransform& device = *controller_transforms[(size_t)i];
+        if(device.virtual_controller == controller.get())
         {
-            QMessageBox::StandardButton reply = QMessageBox::question(this, "Duplicate Name",
-                QString("A custom controller named '%1' already exists.\n\nReplace it?")
-                    .arg(QString::fromStdString(new_name)),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if(reply != QMessageBox::Yes)
-            {
-                SetObjectCreatorStatus(QString("Edit cancelled. Use a different name and try again."), true);
-                return;
-            }
-            VirtualController3D* to_remove = virtual_controllers[other_index].get();
-            std::vector<int> transform_indices_to_remove;
-            for(size_t ti = 0; ti < controller_transforms.size(); ti++)
-            {
-                if(controller_transforms[ti] && controller_transforms[ti]->virtual_controller == to_remove)
-                {
-                    transform_indices_to_remove.push_back(static_cast<int>(ti));
-                }
-            }
-            std::vector<int> row_for_transform(controller_transforms.size(), -1);
-            int transform_count = 0;
-            for(int row = 0; row < scene_controllers_.count() && transform_count < (int)controller_transforms.size(); row++)
-            {
-                if(!scene_controllers_.hasUserRole(row))
-                {
-                    row_for_transform[transform_count++] = row;
-                }
-            }
-            std::vector<int> rows_to_remove;
-            for(int ti : transform_indices_to_remove)
-            {
-                if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
-                {
-                    rows_to_remove.push_back(row_for_transform[ti]);
-                }
-            }
-            std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
-            for(int row : rows_to_remove)
-            {
-                scene_controllers_.removeAt(row);
-            }
-            std::sort(transform_indices_to_remove.begin(), transform_indices_to_remove.end(), std::greater<int>());
-            for(int ti : transform_indices_to_remove)
-            {
-                RemoveControllerLinkedReferencePoint(ti);
-                controller_transforms.erase(controller_transforms.begin() + ti);
-            }
-            if(viewport)
-            {
-                viewport->SetControllerTransforms(&controller_transforms);
-                viewport->update();
-            }
-            virtual_controllers.erase(virtual_controllers.begin() + other_index);
-            if(other_index < (int)virtual_controller_json_files.size())
-            {
-                virtual_controller_json_files.erase(virtual_controller_json_files.begin() + other_index);
-            }
-            if(customControllersList() && other_index < customControllersList()->count())
-            {
-                delete customControllersList()->takeItem(other_index);
-            }
-            if(other_index < list_row)
-            {
-                list_row--;
-            }
-            UpdateAvailableControllersList();
-            UpdateAvailableItemCombo();
-            RefreshHiddenControllerStates();
-        }
-
-        VirtualController3D* old_ptr = virtual_controllers[list_row].get();
-
-        virtual_controllers[list_row] = std::make_unique<VirtualController3D>(
-            new_name,
-            dialog.GetGridWidth(),
-            dialog.GetGridHeight(),
-            dialog.GetGridDepth(),
-            dialog.GetLEDMappings(),
-            dialog.GetSpacingX(),
-            dialog.GetSpacingY(),
-            dialog.GetSpacingZ(),
-            dialog.GetLightBlockers(),
-            dialog.GetColumnWidthsMm(),
-            dialog.GetRowHeightsMm(),
-            dialog.GetLayerDepthsMm(),
-            dialog.GetLayerNames(),
-            dialog.GetLedsPerCluster()
-        );
-        virtual_controllers[list_row]->SetCategory(dialog.GetPresetCategory().toStdString());
-        virtual_controllers[list_row]->SetBrand(dialog.GetPresetBrand().toStdString());
-        virtual_controllers[list_row]->SetModel(dialog.GetPresetModel().toStdString());
-        virtual_controllers[list_row]->SetLightOutputLm(dialog.GetLightOutputLm());
-
-        VirtualController3D* new_ptr = virtual_controllers[list_row].get();
-        for(size_t i = 0; i < controller_transforms.size(); i++)
-        {
-            ControllerTransform* t = controller_transforms[i].get();
-            if(t && t->virtual_controller == old_ptr)
-            {
-                t->virtual_controller = new_ptr;
-                t->led_spacing_mm_x = new_ptr->GetSpacingX();
-                t->led_spacing_mm_y = new_ptr->GetSpacingY();
-                t->led_spacing_mm_z = new_ptr->GetSpacingZ();
-                t->led_positions = new_ptr->GenerateLEDPositions(kWorldUnitMm);
-                ControllerLayout3D::MarkWorldPositionsDirty(t);
-
-                const int scene_row = TransformIndexToControllerListRow(static_cast<int>(i));
-                if(scene_row >= 0)
-                {
-                    scene_controllers_.setTextAt(scene_row,
-                                                 QString("[Custom] ") + QString::fromStdString(new_ptr->GetName()));
-                }
-            }
-        }
-
-        SaveCustomController(static_cast<unsigned int>(list_row));
-        UpdateAvailableControllersList();
-
-        if(viewport)
-        {
-            viewport->SetControllerTransforms(&controller_transforms);
-            viewport->update();
+            device.virtual_controller = place.get();
+            RegenerateLEDPositions(device);
+            SyncControllerLinkedReferencePoint(i);
         }
     }
+    SaveCustomController((unsigned int)index);
+    SceneListChanged();
+    viewport->update();
 }
 
 void OpenRGB3DSpatialTab::deleteCustomControllerClicked()
 {
-    if(!customControllersList())
+    const VirtualController3D* to_delete = SelectedCustomController();
+    if(!to_delete)
     {
         return;
     }
-    int list_row = customControllersList()->currentRow();
-    if(list_row < 0)
+    const QString name = QString::fromStdString(to_delete->GetName());
+    const bool in_scene = std::any_of(controller_transforms.begin(), controller_transforms.end(),
+                                      [to_delete](const std::unique_ptr<ControllerTransform>& device) {
+                                          return device->virtual_controller == to_delete;
+                                      });
+    if(QMessageBox::question(this, tr("Delete Custom Controller"),
+                             (in_scene ? tr("Custom controller '%1' is in the 3D scene.\n\nRemove it from the scene and "
+                                            "delete it from the library?")
+                                       : tr("Delete custom controller '%1' from the library?")).arg(name),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
     {
-        QMessageBox::warning(this, "No Selection", "Please select a custom controller from the list to delete.");
         return;
     }
-    if(list_row >= (int)virtual_controllers.size())
-    {
-        QMessageBox::warning(this, "Invalid Selection", "Selected custom controller does not exist.");
-        return;
-    }
-
-    VirtualController3D* to_delete = virtual_controllers[list_row].get();
-    std::string name = to_delete->GetName();
-
-    std::vector<int> transform_indices_to_remove;
-    for(size_t ti = 0; ti < controller_transforms.size(); ti++)
-    {
-        if(controller_transforms[ti] && controller_transforms[ti]->virtual_controller == to_delete)
-        {
-            transform_indices_to_remove.push_back(static_cast<int>(ti));
-        }
-    }
-
-    if(!transform_indices_to_remove.empty())
-    {
-        QMessageBox::StandardButton reply = QMessageBox::question(this, "Controller in 3D Scene",
-            QString("Custom controller '%1' is in the 3D scene.\n\nRemove it from the scene and delete from library?")
-                .arg(QString::fromStdString(name)),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if(reply != QMessageBox::Yes)
-        {
-            return;
-        }
-
-        std::vector<int> row_for_transform(controller_transforms.size(), -1);
-        int transform_count = 0;
-        for(int row = 0; row < scene_controllers_.count() && transform_count < (int)controller_transforms.size(); row++)
-        {
-            if(!scene_controllers_.hasUserRole(row))
-            {
-                row_for_transform[transform_count++] = row;
-            }
-        }
-        std::vector<int> rows_to_remove;
-        for(int ti : transform_indices_to_remove)
-        {
-            if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
-            {
-                rows_to_remove.push_back(row_for_transform[ti]);
-            }
-        }
-        std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
-        for(int row : rows_to_remove)
-        {
-            scene_controllers_.removeAt(row);
-        }
-        std::sort(transform_indices_to_remove.begin(), transform_indices_to_remove.end(), std::greater<int>());
-        for(int ti : transform_indices_to_remove)
-        {
-            RemoveControllerLinkedReferencePoint(ti);
-            controller_transforms.erase(controller_transforms.begin() + ti);
-        }
-        if(viewport)
-        {
-            viewport->SetControllerTransforms(&controller_transforms);
-            viewport->update();
-        }
-        UpdateAvailableControllersList();
-        UpdateAvailableItemCombo();
-        RefreshHiddenControllerStates();
-        SetLayoutDirty();
-    }
-    else
-    {
-        QMessageBox::StandardButton reply = QMessageBox::question(this, "Delete Custom Controller",
-            QString("Delete custom controller '%1' from library?").arg(QString::fromStdString(name)),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if(reply != QMessageBox::Yes)
-        {
-            return;
-        }
-    }
-
-    if(list_row < (int)virtual_controller_json_files.size())
-    {
-        const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
-        const filesystem::path json_path = controllers_dir / virtual_controller_json_files[list_row];
-        if(!PluginSettingsPaths::PathHasDotDot(json_path)
-           && PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, json_path))
-        {
-            std::error_code remove_ec;
-            filesystem::remove(json_path, remove_ec);
-        }
-    }
-
-    virtual_controllers.erase(virtual_controllers.begin() + list_row);
-    if(list_row < (int)virtual_controller_json_files.size())
-    {
-        virtual_controller_json_files.erase(virtual_controller_json_files.begin() + list_row);
-    }
-    if(customControllersList())
-    {
-        delete customControllersList()->takeItem(list_row);
-    }
+    RemoveVirtualControllerFromLibrary(IndexOfVirtualController(to_delete));
     UpdateCustomControllersList();
     UpdateAvailableControllersList();
-    SetObjectCreatorStatus(QString("Custom controller '%1' deleted.").arg(QString::fromStdString(name)));
-    QMessageBox::information(this, "Deleted", QString("Custom controller '%1' removed from library.").arg(QString::fromStdString(name)));
+    SetObjectCreatorStatus(tr("Custom controller '%1' deleted.").arg(name));
+}
+
+void OpenRGB3DSpatialTab::RemoveVirtualControllerFromScene(const VirtualController3D* controller)
+{
+    bool removed = false;
+    for(int i = (int)controller_transforms.size() - 1; i >= 0; i--)
+    {
+        if(controller_transforms[(size_t)i]->virtual_controller == controller)
+        {
+            EraseDevice(i);
+            removed = true;
+        }
+    }
+    if(removed)
+    {
+        SceneListChanged();
+    }
+}
+
+void OpenRGB3DSpatialTab::DeleteCustomControllerFile(const std::string& relative_key)
+{
+    const filesystem::path dir = PluginSettingsPaths::ControllersDir(resource_manager);
+    const filesystem::path file = dir / FilePaths::FromUtf8(relative_key);
+    if(!relative_key.empty() && !FilePaths::HasDotDot(file) && FilePaths::StaysUnder(dir, file))
+    {
+        std::error_code failed;
+        filesystem::remove(file, failed);
+    }
 }
 
 void OpenRGB3DSpatialTab::RemoveVirtualControllerFromLibrary(int index)
@@ -725,81 +438,15 @@ void OpenRGB3DSpatialTab::RemoveVirtualControllerFromLibrary(int index)
     {
         return;
     }
-
-    VirtualController3D* to_remove = virtual_controllers[index].get();
-    std::vector<int> transform_indices_to_remove;
-    for(size_t ti = 0; ti < controller_transforms.size(); ti++)
-    {
-        if(controller_transforms[ti] && controller_transforms[ti]->virtual_controller == to_remove)
-        {
-            transform_indices_to_remove.push_back(static_cast<int>(ti));
-        }
-    }
-
-    if(!transform_indices_to_remove.empty())
-    {
-        std::vector<int> row_for_transform(controller_transforms.size(), -1);
-        int transform_count = 0;
-        for(int row = 0; row < scene_controllers_.count() && transform_count < (int)controller_transforms.size(); row++)
-        {
-            if(!scene_controllers_.hasUserRole(row))
-            {
-                row_for_transform[transform_count++] = row;
-            }
-        }
-        std::vector<int> rows_to_remove;
-        for(int ti : transform_indices_to_remove)
-        {
-            if(ti >= 0 && ti < (int)row_for_transform.size() && row_for_transform[ti] >= 0)
-            {
-                rows_to_remove.push_back(row_for_transform[ti]);
-            }
-        }
-        std::sort(rows_to_remove.begin(), rows_to_remove.end(), std::greater<int>());
-        for(int row : rows_to_remove)
-        {
-            scene_controllers_.removeAt(row);
-        }
-        std::sort(transform_indices_to_remove.begin(), transform_indices_to_remove.end(), std::greater<int>());
-        for(int ti : transform_indices_to_remove)
-        {
-            RemoveControllerLinkedReferencePoint(ti);
-            controller_transforms.erase(controller_transforms.begin() + ti);
-        }
-        if(viewport)
-        {
-            viewport->SetControllerTransforms(&controller_transforms);
-            viewport->update();
-        }
-    }
-
-    if(index < (int)virtual_controller_json_files.size())
-    {
-        const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
-        const filesystem::path target = controllers_dir / virtual_controller_json_files[index];
-        if(!PluginSettingsPaths::PathHasDotDot(target)
-           && PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, target))
-        {
-            std::error_code remove_ec;
-            filesystem::remove(target, remove_ec);
-        }
-    }
-
+    RemoveVirtualControllerFromScene(virtual_controllers[(size_t)index].get());
+    DeleteCustomControllerFile(virtual_controller_json_files[(size_t)index]);
     virtual_controllers.erase(virtual_controllers.begin() + index);
-    if(index < (int)virtual_controller_json_files.size())
-    {
-        virtual_controller_json_files.erase(virtual_controller_json_files.begin() + index);
-    }
+    virtual_controller_json_files.erase(virtual_controller_json_files.begin() + index);
 }
 
 bool OpenRGB3DSpatialTab::LoadControllerFromJsonFile(const filesystem::path& json_path,
                                                      bool replace_if_same_filename)
 {
-    if(!resource_manager)
-    {
-        return false;
-    }
-
     if(!filesystem::exists(json_path) || json_path.extension() != ".json")
     {
         return false;
@@ -807,79 +454,55 @@ bool OpenRGB3DSpatialTab::LoadControllerFromJsonFile(const filesystem::path& jso
 
     /* Keep presets-style nesting (controllers/brand/device/<name>.json) on later save/delete. */
     const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
-    if(!PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, json_path))
+    if(!FilePaths::StaysUnder(controllers_dir, json_path))
     {
         return false;
     }
     std::error_code rel_ec;
     filesystem::path relative = filesystem::relative(json_path, controllers_dir, rel_ec);
-    if(rel_ec || relative.empty() || PluginSettingsPaths::PathHasDotDot(relative))
+    if(rel_ec || relative.empty() || FilePaths::HasDotDot(relative))
     {
         relative = json_path.filename();
     }
-    if(PluginSettingsPaths::PathHasDotDot(relative) || relative.is_absolute())
+    if(FilePaths::HasDotDot(relative) || relative.is_absolute())
     {
         return false;
     }
-    const std::string relative_key = relative.generic_string();
+    const std::string relative_key = relative.generic_u8string();
 
-    int existing_index = -1;
-    for(size_t i = 0; i < virtual_controller_json_files.size(); ++i)
+    const std::vector<std::string>::const_iterator known =
+        std::find(virtual_controller_json_files.begin(), virtual_controller_json_files.end(), relative_key);
+    const bool is_known = known != virtual_controller_json_files.end();
+    if(is_known && !replace_if_same_filename)
     {
-        if(virtual_controller_json_files[i] == relative_key)
-        {
-            existing_index = static_cast<int>(i);
-            break;
-        }
-    }
-
-    if(existing_index >= 0)
-    {
-        if(!replace_if_same_filename)
-        {
-            return true;
-        }
-        RemoveVirtualControllerFromLibrary(existing_index);
-    }
-
-    std::ifstream file(json_path.string());
-    if(!file.is_open())
-    {
-        return false;
-    }
-
-    try
-    {
-        nlohmann::json ctrl_json;
-        file >> ctrl_json;
-        file.close();
-
-        std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-        std::unique_ptr<VirtualController3D> virtual_ctrl = VirtualController3D::FromJson(ctrl_json, controllers);
-        if(!virtual_ctrl)
-        {
-            LOG_WARNING("[OpenRGB3DSpatialPlugin] Failed to create controller from: %s", relative_key.c_str());
-            return false;
-        }
-
-        virtual_controllers.push_back(std::move(virtual_ctrl));
-        virtual_controller_json_files.push_back(relative_key);
         return true;
     }
-    catch(const std::exception& e)
+
+    nlohmann::json ctrl_json;
+    std::string error;
+    if(!JsonFile::Read(json_path, &ctrl_json, &error))
     {
-        LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to load controller %s: %s", relative_key.c_str(), e.what());
+        LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to load controller %s: %s", relative_key.c_str(), error.c_str());
         return false;
     }
+    std::unique_ptr<VirtualController3D> loaded = VirtualController3D::FromJson(ctrl_json, resource_manager->GetRGBControllers());
+    if(!loaded)
+    {
+        LOG_WARNING("[OpenRGB3DSpatialPlugin] Not a controller layout: %s", relative_key.c_str());
+        return false;
+    }
+    if(is_known)
+    {
+        ReplaceCustomController((int)(known - virtual_controller_json_files.begin()), std::move(loaded));
+        return true;
+    }
+    virtual_controllers.push_back(std::move(loaded));
+    virtual_controller_json_files.push_back(relative_key);
+    return true;
 }
 
 int OpenRGB3DSpatialTab::IndexOfVirtualController(const VirtualController3D* controller) const
 {
-    if(!controller)
-    {
-        return -1;
-    }
-
     for(unsigned int i = 0; i < virtual_controllers.size(); i++)
     {
         if(virtual_controllers[i].get() == controller)
@@ -892,95 +515,49 @@ int OpenRGB3DSpatialTab::IndexOfVirtualController(const VirtualController3D* con
 
 bool OpenRGB3DSpatialTab::SaveCustomController(unsigned int index)
 {
-    if(!resource_manager || index >= virtual_controllers.size() || !virtual_controllers[index])
+    if(index >= virtual_controllers.size())
     {
         return false;
     }
 
-    PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
     const filesystem::path controllers_dir = PluginSettingsPaths::ControllersDir(resource_manager);
-
-    if(virtual_controller_json_files.size() < virtual_controllers.size())
-    {
-        virtual_controller_json_files.resize(virtual_controllers.size());
-    }
 
     VirtualController3D* ctrl = virtual_controllers[index].get();
     const std::string relative_key = VirtualController3D::PresetLibraryRelativePath(
         ctrl->GetCategory(), ctrl->GetBrand(), ctrl->GetName());
-    const filesystem::path relative(relative_key);
-    if(relative.empty() || relative.is_absolute() || PluginSettingsPaths::PathHasDotDot(relative))
+    const filesystem::path relative = FilePaths::FromUtf8(relative_key);
+    if(relative.empty() || relative.is_absolute() || FilePaths::HasDotDot(relative))
     {
         LOG_ERROR("[OpenRGB3DSpatialPlugin] Refusing unsafe controller relative path: %s",
                   relative_key.c_str());
         return false;
     }
     const filesystem::path filepath = controllers_dir / relative;
-    if(!PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, filepath))
+    if(!FilePaths::StaysUnder(controllers_dir, filepath))
     {
         LOG_ERROR("[OpenRGB3DSpatialPlugin] Controller save escaped controllers dir: %s",
                   relative_key.c_str());
         return false;
     }
 
-    std::error_code ec;
-    filesystem::create_directories(filepath.parent_path(), ec);
-
-    if(index < virtual_controller_json_files.size()
-       && !virtual_controller_json_files[index].empty()
-       && virtual_controller_json_files[index] != relative_key)
+    if(virtual_controller_json_files[index] != relative_key)
     {
-        const filesystem::path old_path = controllers_dir / virtual_controller_json_files[index];
-        if(!PluginSettingsPaths::PathHasDotDot(old_path)
-           && PluginSettingsPaths::PathStaysUnderRoot(controllers_dir, old_path))
-        {
-            std::error_code remove_ec;
-            filesystem::remove(old_path, remove_ec);
-        }
+        DeleteCustomControllerFile(virtual_controller_json_files[index]);
     }
-
     virtual_controller_json_files[index] = relative_key;
 
-    std::ofstream file(filepath.string());
-    if(!file.is_open())
+    std::string error;
+    if(!JsonFile::Write(filepath, virtual_controllers[index]->ToJson(), &error))
     {
-        LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to open controller file for writing: %s",
-                  filepath.string().c_str());
+        LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to write controller: %s - %s",
+                  FilePaths::ToUtf8(filepath).c_str(), error.c_str());
         return false;
     }
-
-    try
-    {
-        nlohmann::json ctrl_json = virtual_controllers[index]->ToJson();
-        file << ctrl_json.dump(4);
-        file.close();
-
-        if(file.fail() || file.bad())
-        {
-            LOG_ERROR("[OpenRGB3DSpatialPlugin] Failed to write controller: %s", filepath.string().c_str());
-            return false;
-        }
-    }
-    catch(const std::exception& e)
-    {
-        LOG_ERROR("[OpenRGB3DSpatialPlugin] Exception while saving controller: %s - %s",
-                  filepath.string().c_str(),
-                  e.what());
-        file.close();
-        return false;
-    }
-
     return true;
 }
 
 void OpenRGB3DSpatialTab::LoadCustomControllers()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-
-    PluginSettingsPaths::EnsurePluginDataLayout(resource_manager);
     const filesystem::path dir_path = PluginSettingsPaths::ControllersDir(resource_manager);
     if(filesystem::exists(dir_path))
     {
@@ -1012,55 +589,30 @@ void OpenRGB3DSpatialTab::LoadCustomControllers()
     RebindCustomControllerDeviceMappings();
 }
 
-void OpenRGB3DSpatialTab::OnOpenRgbDetectionEnded(void* context)
-{
-    OpenRGB3DSpatialTab* tab = static_cast<OpenRGB3DSpatialTab*>(context);
-    if(!tab)
-    {
-        return;
-    }
-
-    QMetaObject::invokeMethod(tab,
-                              [tab]() { tab->RebindCustomControllerDeviceMappings(); },
-                              Qt::QueuedConnection);
-}
-
 void OpenRGB3DSpatialTab::RebindCustomControllerDeviceMappings()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-
     std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
     for(unsigned int i = 0; i < virtual_controllers.size(); i++)
     {
         VirtualController3D* virtual_ctrl = virtual_controllers[i].get();
-        if(virtual_ctrl && virtual_ctrl->RebindControllerPointers(controllers))
+        if(virtual_ctrl->RebindControllerPointers(controllers))
         {
             SaveCustomController(i);
         }
     }
 
-    for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
+    for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
     {
-        ControllerTransform* transform = transform_ptr.get();
-        if(!transform || !transform->virtual_controller)
+        if(device->virtual_controller)
         {
-            continue;
+            RegenerateLEDPositions(*device);
         }
-        RegenerateLEDPositions(transform);
-        ControllerLayout3D::MarkWorldPositionsDirty(transform);
-        ControllerLayout3D::UpdateWorldPositions(transform);
     }
 
     RefreshHiddenControllerStates();
 
-    if(viewport)
-    {
-        viewport->SetControllerTransforms(&controller_transforms);
-        viewport->update();
-    }
+    viewport->SetControllerTransforms(&controller_transforms);
+    viewport->update();
 }
 
 bool OpenRGB3DSpatialTab::CustomControllerHasUndetectedDevices(const VirtualController3D* virtual_ctrl) const
@@ -1101,12 +653,7 @@ void OpenRGB3DSpatialTab::MarkControllerLedsUsed(RGBControllerInterface* control
 
     for(unsigned int i = 0; i < controller_transforms.size(); i++)
     {
-        ControllerTransform* ct = controller_transforms[i].get();
-        if(!ct)
-        {
-            continue;
-        }
-
+        const ControllerTransform* ct = controller_transforms[i].get();
         if(ct->controller == controller)
         {
             for(unsigned int j = 0; j < ct->led_positions.size(); j++)
@@ -1133,10 +680,6 @@ void OpenRGB3DSpatialTab::MarkControllerLedsUsed(RGBControllerInterface* control
     for(unsigned int i = 0; i < virtual_controllers.size(); i++)
     {
         const VirtualController3D* virtual_ctrl = virtual_controllers[i].get();
-        if(!virtual_ctrl)
-        {
-            continue;
-        }
 
         const std::vector<GridLEDMapping>& mappings = virtual_ctrl->GetMappings();
         for(unsigned int j = 0; j < mappings.size(); j++)
@@ -1272,4 +815,3 @@ int OpenRGB3DSpatialTab::GetUnassignedLEDCount(RGBControllerInterface* controlle
     }
     return free_count;
 }
-

@@ -6,6 +6,7 @@
 #include "viewport/MeshGeometry.h"
 #include "viewport/ViewportMath.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -19,13 +20,12 @@ using MeshGeometry::AppendUVSphere;
 using Shape = ViewportRenderer::Shape;
 using Style = ViewportRenderer::Style;
 
-static ViewportMat4 ModelFromPosRot(const Vector3D& pos, const Rotation3D& rot)
+static constexpr float kPi = 3.14159265f;
+
+float LEDViewport3D::ReferencePointRadius(const VirtualReferencePoint3D* point) const
 {
-    Transform3D xf{};
-    xf.position = pos;
-    xf.rotation = rot;
-    xf.scale = {1.0f, 1.0f, 1.0f};
-    return ViewportMath::FromTransform3D(xf);
+    const float real_mm = (point->GetType() == REF_POINT_USER) ? 100.0f : 25.0f;
+    return std::max(MMToGridUnits(real_mm, grid_scale_mm), ViewHeightAt(point->GetPosition()) * 0.008f);
 }
 
 void LEDViewport3D::DrawLightBlockerLayers()
@@ -59,11 +59,6 @@ void LEDViewport3D::DrawLightBlockerLayers()
         }
 
         const Vector3D led_center = ControllerLayout3D::GetLedLocalCenter(ctrl);
-        const Vector3D center_offset = {
-            -led_center.x,
-            -led_center.y,
-            -led_center.z,
-        };
 
         const bool is_primary = ((int)i == selected_controller_idx);
         const bool is_selected = IsControllerSelected((int)i);
@@ -72,7 +67,7 @@ void LEDViewport3D::DrawLightBlockerLayers()
 
         const ViewportMat4 model = ViewportMath::Multiply(
             ViewportMath::FromTransform3D(ctrl->transform),
-            ViewportMath::Translation(center_offset.x, center_offset.y, center_offset.z));
+            ViewportMath::Translation(-led_center.x, -led_center.y, -led_center.z));
 
         std::vector<float> fills;
         std::vector<float> borders;
@@ -115,16 +110,17 @@ void LEDViewport3D::DrawUserFigure()
         }
 
         const bool is_selected = ((int)idx == selected_ref_point_idx);
-        const Vector3D pos = ref_point->GetPosition();
-        const Rotation3D rot = ref_point->GetRotation();
         const RGBColor color = ref_point->GetDisplayColor();
 
         const float r = RGBGetRValue(color) / 255.0f;
         const float g = RGBGetGValue(color) / 255.0f;
         const float b = RGBGetBValue(color) / 255.0f;
-        const ViewportMat4 model = ModelFromPosRot(pos, rot);
-
+        /* Drawn 0.4 across, then sized. */
         const float head_radius = 0.4f;
+        Transform3D placed = ref_point->GetTransform();
+        const float size = ReferencePointRadius(ref_point) / head_radius;
+        placed.scale = {size, size, size};
+        const ViewportMat4 model = ViewportMath::FromTransform3D(placed);
         const int segments = 20;
 
         std::vector<float> lines;
@@ -133,8 +129,8 @@ void LEDViewport3D::DrawUserFigure()
         {
             const float t0 = (float)i / 10.0f;
             const float t1 = (float)(i + 1) / 10.0f;
-            const float a0 = (float)M_PI + t0 * (float)M_PI;
-            const float a1 = (float)M_PI + t1 * (float)M_PI;
+            const float a0 = kPi + t0 * kPi;
+            const float a1 = kPi + t1 * kPi;
             PushPosColor(lines, 0.25f * std::cos(a0), -0.05f + 0.25f * std::sin(a0), 0.0f, r, g, b);
             PushPosColor(lines, 0.25f * std::cos(a1), -0.05f + 0.25f * std::sin(a1), 0.0f, r, g, b);
         }
@@ -165,7 +161,6 @@ void LEDViewport3D::DrawReferencePoints()
         return;
     }
 
-    const float sphere_radius = 0.3f;
     const int segments = 16;
     const int rings = 12;
 
@@ -178,14 +173,15 @@ void LEDViewport3D::DrawReferencePoints()
         }
 
         const bool is_selected = ((int)idx == selected_ref_point_idx);
-        const Vector3D pos = ref_point->GetPosition();
-        const Rotation3D rot = ref_point->GetRotation();
         const RGBColor color = ref_point->GetDisplayColor();
 
         const float r = RGBGetRValue(color) / 255.0f;
         const float g = RGBGetGValue(color) / 255.0f;
         const float b = RGBGetBValue(color) / 255.0f;
-        const ViewportMat4 model = ModelFromPosRot(pos, rot);
+        Transform3D placed = ref_point->GetTransform();
+        placed.scale = {1.0f, 1.0f, 1.0f};
+        const ViewportMat4 model = ViewportMath::FromTransform3D(placed);
+        const float sphere_radius = ReferencePointRadius(ref_point);
 
         std::vector<float> sphere;
         AppendUVSphere(sphere, sphere_radius, segments, rings, r, g, b);
@@ -211,4 +207,3 @@ void LEDViewport3D::DrawReferencePoints()
         }
     }
 }
-

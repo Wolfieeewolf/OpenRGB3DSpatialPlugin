@@ -27,122 +27,42 @@ bool IsAmbxCubeGrid(const GameLightingBridge::DeviceSample& sample)
     return sample.has_grid && sample.grid_rows == 9 && sample.grid_cols == 3;
 }
 
-static bool SourceStartsWithCi(const std::string& source, const char* prefix, std::size_t n)
-{
-    const std::string key = NormalizeGameKey(source);
-    if(key.size() < n)
-    {
-        return false;
-    }
-    for(std::size_t i = 0; i < n; ++i)
-    {
-        if(std::tolower(static_cast<unsigned char>(key[i])) !=
-           static_cast<unsigned char>(prefix[i]))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool IsAmbxSource(const std::string& source)
-{
-    return SourceStartsWithCi(source, "ambx", 4);
-}
-
-static bool IsLightFxSource(const std::string& source)
-{
-    return SourceStartsWithCi(source, "lfx:", 4);
-}
-
-static bool IsLogitechSource(const std::string& source)
-{
-    return SourceStartsWithCi(source, "logi:", 5);
-}
-
-static bool IsIcueSource(const std::string& source)
-{
-    return SourceStartsWithCi(source, "cg:", 3);
-}
-
-static bool IsMsiSource(const std::string& source)
-{
-    return SourceStartsWithCi(source, "msi:", 4);
-}
-
 const char* VendorSystemLabel(const std::string& source)
 {
-    if(source.empty())
+    switch(DetectFeedMode(source))
     {
-        return "";
+        case FeedMode::Ambx:
+            return "amBX";
+        case FeedMode::Logitech:
+            return "Logitech Lightsync";
+        case FeedMode::LightFx:
+            return "LightFX";
+        case FeedMode::Icue:
+            return "iCUE";
+        case FeedMode::Msi:
+            return "MSI Ambient Link";
+        case FeedMode::Razer:
+            return "Razer Chroma";
+        case FeedMode::Hub:
+            break;
     }
-    if(IsAmbxSource(source))
-    {
-        return "amBX";
-    }
-    if(IsLogitechSource(source))
-    {
-        return "Logitech Lightsync";
-    }
-    if(IsLightFxSource(source))
-    {
-        return "LightFX";
-    }
-    if(IsIcueSource(source))
-    {
-        return "iCUE";
-    }
-    if(IsMsiSource(source))
-    {
-        return "MSI Ambient Link";
-    }
-    return "Razer Chroma";
+    return "";
 }
 
 std::string PreferredGameKey(const std::string& source)
 {
-    std::string s = NormalizeGameKey(source);
-    if(s.empty())
-    {
-        return {};
-    }
-    for(char& c : s)
-    {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    const std::string::size_type colon = s.find(':');
-    if(colon != std::string::npos)
-    {
-        s.erase(0, colon + 1);
-    }
-    if(s.size() > 4 && s.compare(s.size() - 4, 4, ".exe") == 0)
-    {
-        s.erase(s.size() - 4);
-    }
-    /* Drop hash-truncation suffix from long GW01 names (…#abcd). */
-    const std::string::size_type hash = s.rfind('#');
-    if(hash != std::string::npos && s.size() - hash == 5)
-    {
-        s.erase(hash);
-    }
-    return s;
-}
-
-static bool IsKnownPreferredSystemId(const std::string& id)
-{
-    return id == "auto" || id == "chroma" || id == "ambx" || id == "logitech" || id == "lightfx" ||
-           id == "icue" || id == "msi";
+    return GameLightingBridge::GameOf(NormalizeGameKey(source));
 }
 
 std::string NormalizePreferredSystemId(const std::string& id)
 {
-    std::string s = id;
-    for(char& c : s)
+    for(const char* known : {"chroma", "ambx", "logitech", "lightfx", "icue", "msi"})
     {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if(id == known)
+        {
+            return id;
+        }
     }
-    if(IsKnownPreferredSystemId(s))
-        return s;
     return "auto";
 }
 
@@ -159,40 +79,15 @@ std::string PreferredSystemForGame(const Settings& settings, const std::string& 
         return "auto";
     }
     const std::map<std::string, std::string>::const_iterator it = settings.preferred_system.find(key);
-    if(it == settings.preferred_system.end())
-    {
-        return "auto";
-    }
-    return NormalizePreferredSystemId(it->second);
+    return it != settings.preferred_system.end() ? it->second : "auto";
 }
 
 FeedMode DetectFeedMode(const std::string& source)
 {
-    if(source.empty())
-    {
-        return FeedMode::Hub;
-    }
-    if(IsAmbxSource(source))
-    {
-        return FeedMode::Ambx;
-    }
-    if(IsLogitechSource(source))
-    {
-        return FeedMode::Logitech;
-    }
-    if(IsLightFxSource(source))
-    {
-        return FeedMode::LightFx;
-    }
-    if(IsIcueSource(source))
-    {
-        return FeedMode::Icue;
-    }
-    if(IsMsiSource(source))
-    {
-        return FeedMode::Msi;
-    }
-    return FeedMode::Razer;
+    static const std::map<std::string, FeedMode> kModes = {
+        {"ambx", FeedMode::Ambx},       {"logitech", FeedMode::Logitech}, {"chroma", FeedMode::Razer},
+        {"lightfx", FeedMode::LightFx}, {"icue", FeedMode::Icue},         {"msi", FeedMode::Msi}};
+    return source.empty() ? FeedMode::Hub : kModes.at(GameLightingBridge::SystemOf(source));
 }
 
 bool IsSemanticWashMode(FeedMode mode)
@@ -650,7 +545,7 @@ static std::array<float, 3> LinkColor(const GameLightingBridge::DeviceSample& sa
 }
 
 /* The numbers for game_wrapper.frag, in `own`:
-     0  mode (kWash..kDevices there), sources, brightest wins (or the first), the spatial anchor's height 0..1
+     0  mode (1 colour washes, 2 a game moment, 3 amBX, 4 LightFX, 5 per device), sources, brightest wins (or the first), the spatial anchor's height 0..1
      1  a game moment's colour and strength
      2  where it shows, sweeping, how far the sweep is, the sparkle's clock (-1: no sparkle)
    then three for each source:
@@ -676,8 +571,7 @@ void FillLayer(GpuRoomGridOverlayLayer& layer, const GameLightingBridge::Lightin
     {
         const unsigned long long now_ms = (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        const float age_sec = snap.received_ms > 0 && now_ms >= snap.received_ms
-            ? (float)(now_ms - snap.received_ms) / 1000.0f : 0.0f;
+        const float age_sec = (float)(now_ms - snap.semantic_cue.winner_since_ms) / 1000.0f;
         cue = CgCueMap::Evaluate(snap, age_sec, time_sec, look);
     }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Action.h"
 #include "ActionBuiltinGpu.h"
-#include "ActionClipEval.h"
+#include "ActionDetail.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
 
@@ -10,15 +10,6 @@
 
 namespace Action
 {
-static RGBColor ScaleI(RGBColor c, float intensity)
-{
-    intensity = std::clamp(intensity, 0.0f, 1.0f);
-    return ToRGBColor(
-        (int)std::lround(RGBGetRValue(c) * intensity),
-        (int)std::lround(RGBGetGValue(c) * intensity),
-        (int)std::lround(RGBGetBValue(c) * intensity));
-}
-
 static float ProjectOnUnitAxis(float x, float y, float z,
                                float min_x, float max_x,
                                float min_y, float max_y,
@@ -43,7 +34,16 @@ static float ProjectOnUnitAxis(float x, float y, float z,
     return std::clamp((t - t_min) / span, 0.0f, 1.0f);
 }
 
-using clip_eval::WorldNorm;
+struct WorldNorm
+{
+    float nx = 0.5f;
+    float ny = 0.5f;
+    float nz = 0.5f;
+    float radius = 0.0f;
+    float span_x = 0.0f;
+    float span_y = 0.0f;
+    float span_z = 0.0f;
+};
 
 static WorldNorm MakeNormSample(float x, float y, float z,
                                 float min_x, float max_x,
@@ -70,19 +70,6 @@ static WorldNorm MakeNormSample(float x, float y, float z,
     if(s.span_z > eps) { max_d2 += 0.25f; }
     const float d2 = dx * dx + dy * dy + dz * dz;
     s.radius = (max_d2 > 1e-8f) ? std::sqrt(d2 / max_d2) : 0.0f;
-
-    if(s.span_y > eps)
-    {
-        s.height = s.ny;
-    }
-    else if(s.span_z > eps)
-    {
-        s.height = s.nz;
-    }
-    else
-    {
-        s.height = s.nx;
-    }
     return s;
 }
 
@@ -143,7 +130,7 @@ void ApplyBuiltinIntensityCurve(Clip* clip, const char* preset_id)
     }
     const std::string id(preset_id);
     clip->intensity_curve.clear();
-    if(id == "triangle" || id == "seesaw")
+    if(id == "triangle")
     {
         clip->intensity_curve = {{0.0f, 0.0f}, {0.5f, 1.0f}, {1.0f, 0.0f}};
     }
@@ -206,7 +193,7 @@ void ApplyBuiltinPeriodCurve(Clip* clip, const char* preset_id)
     }
     const std::string id(preset_id);
     clip->period_curve.clear();
-    if(id == "square" || id == "blink")
+    if(id == "square")
     {
         // Hard on for first half, off for second (blink / strobe).
         clip->period_curve = {
@@ -225,7 +212,7 @@ void ApplyBuiltinPeriodCurve(Clip* clip, const char* preset_id)
             {0.0f, 1.0f}, {0.74f, 1.0f}, {0.75f, 0.0f}, {1.0f, 0.0f}
         };
     }
-    else if(id == "triangle" || id == "seesaw")
+    else if(id == "triangle")
     {
         clip->period_curve = {{0.0f, 0.0f}, {0.5f, 1.0f}, {1.0f, 0.0f}};
     }
@@ -555,9 +542,6 @@ ClipOrigin01 ResolveClipOrigin01(const Clip& clip,
     return out;
 }
 
-using clip_eval::WorldCtx;
-
-
 bool EvaluateClipAtWorld(const Clip& clip,
                           int local_ms,
                           float x, float y, float z,
@@ -585,37 +569,17 @@ bool EvaluateClipAtWorld(const Clip& clip,
         return EvaluateMediaAtUv(clip, local_ms, at.u, at.v, out_color, out_intensity, at.column, at.aspect);
     }
 
-    WorldCtx ctx;
-    ctx.clip = &clip;
-    ctx.local_ms = local_ms;
-    ctx.progress = ClipSweepProgress(clip, local_ms);
-    ctx.twinkle_seed = twinkle_seed;
-    ctx.x = x;
-    ctx.y = y;
-    ctx.z = z;
-    ctx.min_x = min_x;
-    ctx.max_x = max_x;
-    ctx.min_y = min_y;
-    ctx.max_y = max_y;
-    ctx.min_z = min_z;
-    ctx.max_z = max_z;
-    ctx.s = MakeNormSample(x, y, z, min_x, max_x, min_y, max_y, min_z, max_z);
-    ApplyClipUvTransform(clip, &ctx.s.nx, &ctx.s.ny);
-    ctx.s.height = ctx.s.ny;
-    ctx.dx = ctx.s.nx - 0.5f;
-    ctx.dy = ctx.s.ny - 0.5f;
-    ctx.dz = ctx.s.nz - 0.5f;
-    ctx.intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-    ctx.color = clip.color;
+    WorldNorm s = MakeNormSample(x, y, z, min_x, max_x, min_y, max_y, min_z, max_z);
+    ApplyClipUvTransform(clip, &s.nx, &s.ny);
 
     script::LedView led;
     led.clip = &clip;
     led.local_ms = local_ms;
-    led.progress = ctx.progress;
-    led.axis = ctx.s.nx;
+    led.progress = ClipSweepProgress(clip, local_ms);
+    led.axis = s.nx;
     led.seed = twinkle_seed;
-    led.intensity = ctx.intensity;
-    led.color = ctx.color;
+    led.intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
+    led.color = clip.color;
     led.x = x;
     led.y = y;
     led.z = z;
@@ -625,50 +589,18 @@ bool EvaluateClipAtWorld(const Clip& clip,
     led.max_y = max_y;
     led.min_z = min_z;
     led.max_z = max_z;
-    led.nx = ctx.s.nx;
-    led.ny = ctx.s.ny;
-    led.nz = ctx.s.nz;
-    led.radius = ctx.s.radius;
-    led.height = ctx.s.height;
-    led.span_x = ctx.s.span_x;
-    led.span_y = ctx.s.span_y;
-    led.span_z = ctx.s.span_z;
-    led.dx = ctx.dx;
-    led.dy = ctx.dy;
-    led.dz = ctx.dz;
-    const std::string id = script::FileId(clip);
-    led.turned_off = false;
-    if(!script::Run(id, &led))
-    {
-        if(led.turned_off)
-        {
-            return false;
-        }
-        if(script::Has(id))
-        {
-            return false;
-        }
-        Clip sample = clip;
-        EnsureClipGradient(&sample);
-        led.color = sample.gradient.empty() ? sample.color : SampleGradient(sample, ctx.progress);
-        led.intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-    }
-    ctx.color = led.color;
-    ctx.intensity = led.intensity;
-
-    // Span progress for intensity curves (speed wrap must not re-fire envelopes mid-clip).
-    ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms),
-                          ClipPeriodProgress(clip, local_ms), &ctx.intensity);
-
-    if(out_color)
-    {
-        *out_color = ScaleI(ctx.color, ctx.intensity);
-    }
-    if(out_intensity)
-    {
-        *out_intensity = ctx.intensity;
-    }
-    return true;
+    led.nx = s.nx;
+    led.ny = s.ny;
+    led.nz = s.nz;
+    led.radius = s.radius;
+    led.height = s.ny;
+    led.span_x = s.span_x;
+    led.span_y = s.span_y;
+    led.span_z = s.span_z;
+    led.dx = s.nx - 0.5f;
+    led.dy = s.ny - 0.5f;
+    led.dz = s.nz - 0.5f;
+    return EvaluateScript(&led, out_color, out_intensity);
 }
 
 void BuildScriptInputAtWorld(const Clip& clip,
@@ -685,7 +617,6 @@ void BuildScriptInputAtWorld(const Clip& clip,
     }
     WorldNorm s = MakeNormSample(x, y, z, min_x, max_x, min_y, max_y, min_z, max_z);
     ApplyClipUvTransform(clip, &s.nx, &s.ny);
-    s.height = s.ny;
     float* v = out->v;
     v[0] = s.nx;
     v[1] = (float)seed;
@@ -696,7 +627,7 @@ void BuildScriptInputAtWorld(const Clip& clip,
     v[6] = s.ny;
     v[7] = s.nz;
     v[8] = s.radius;
-    v[9] = s.height;
+    v[9] = s.ny; /* height */
     v[10] = s.span_x;
     v[11] = s.span_y;
     v[12] = s.span_z;

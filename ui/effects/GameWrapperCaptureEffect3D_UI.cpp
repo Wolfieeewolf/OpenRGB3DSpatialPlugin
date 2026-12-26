@@ -10,7 +10,6 @@
 #include "GameWrapperSessionMonitor.h"
 #include "Game/GameLightingFormat.h"
 #include "PluginCard.h"
-#include "PluginStatusChip.h"
 #include "PluginTabBar.h"
 #include "PluginTheme.h"
 #include "PluginUiUtils.h"
@@ -62,11 +61,6 @@ static QString GameLabel(const std::string& key)
                                         QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(key)));
 }
 
-static QVBoxLayout* HostLayout(QWidget* host)
-{
-    return host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
-}
-
 GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
     : SpatialEffect3D(parent)
 {
@@ -78,8 +72,7 @@ GameWrapperCaptureEffect3D::GameWrapperCaptureEffect3D(QWidget* parent)
 
 GameWrapperCaptureEffect3D::~GameWrapperCaptureEffect3D()
 {
-    if(session_monitor_)
-        session_monitor_->stop();
+    session_monitor_->stop();
     AmbxHapticsOutput::RemoveUser();
 }
 
@@ -107,12 +100,9 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     PluginUiFitStackToPage(tabs_->findChild<QStackedWidget*>(QStringLiteral("qt_tabwidget_stackedwidget")));
     status_card_ = panel_ui_->statusCard;
     /* Signal quality belongs with what the game is doing: under the Live view. */
-    if(status_card_ && panel_ui_->livePageLayout)
-    {
-        live_stack_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-        panel_ui_->livePageLayout->insertWidget(1, status_card_);
-        panel_ui_->livePageLayout->addStretch(1);
-    }
+    live_stack_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    panel_ui_->livePageLayout->insertWidget(1, status_card_);
+    panel_ui_->livePageLayout->addStretch(1);
     PluginTheme::MuteLabel(panel_ui_->liveIdleLabel);
 
     /* Live: amBX radars, LightFX positions, or the wash + channel cards */
@@ -174,8 +164,6 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
         emit ParametersChanged();
     };
     QObject::connect(map_ui_->copyButton, &QPushButton::clicked, root, [this, persist]() {
-        if(!profile_games_combo_)
-            return;
         const QString key = profile_games_combo_->currentData().toString();
         if(key.isEmpty())
             return;
@@ -200,7 +188,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
             [this, copy_action]() { copy_action->setEnabled(map_ui_->copyButton->isEnabled()); });
     profile_ctx->addAction(QStringLiteral("Reset this game's map"), map_ui_->resetButton, &QPushButton::click);
     profile_ctx->addAction(QStringLiteral("Starting points…"), template_btn_, [this]() {
-        if(template_btn_ && template_btn_->isVisible() && template_menu_)
+        if(template_btn_->isVisible())
             template_btn_->showMenu();
     });
     profile_card->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -209,7 +197,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
                          profile_ctx->popup(profile_card->mapToGlobal(p));
                      });
 
-    connect(profile_games_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(profile_games_combo_, &QComboBox::currentIndexChanged, this,
             &GameWrapperCaptureEffect3D::RefreshCopyButton);
     RefreshProfileGamesCombo();
 
@@ -229,13 +217,8 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
 
 void GameWrapperCaptureEffect3D::RefreshDestButtonFor(std::uint8_t channel)
 {
-    if(channel >= GameLightingFormat::kDeviceCount)
-    {
-        return;
-    }
     ChannelRow& row = channel_rows_[channel];
-    if(row.row)
-        row.row->setSubtitle(TargetsSummary(capture_settings_.devices[channel]));
+    row.row->setSubtitle(TargetsSummary(capture_settings_.devices[channel]));
 }
 
 GameWrapperCapture::LightPick& GameWrapperCaptureEffect3D::PickFor(std::uint8_t channel, int slot)
@@ -259,10 +242,6 @@ static QStringList PickIds(const GameWrapperCapture::LightPick& pick)
 
 void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, std::uint8_t channel, int slot)
 {
-    if(!picker)
-    {
-        return;
-    }
     QObject::connect(picker, &GameWrapperLightPicker::SelectionChanged, this, [this, picker, channel, slot]() {
         GameWrapperCapture::DeviceMapping& mapping = capture_settings_.devices[channel];
         const bool was_empty = !mapping.HasAnyDestination();
@@ -275,7 +254,6 @@ void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, s
             else if(id.startsWith(QStringLiteral("t:")))
                 pick.SetTarget(static_cast<GameWrapperCapture::TargetDevice>(id.mid(2).toInt()), true);
         }
-        pick.targets &= GameWrapperCapture::kSpatialDestinationBits;
         mapping.chosen = true;
         /* The first light picked turns the channel on. */
         if(was_empty && mapping.HasAnyDestination())
@@ -295,10 +273,6 @@ void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, s
 
 void GameWrapperCaptureEffect3D::RebuildDestMenu(std::uint8_t channel)
 {
-    if(channel >= GameLightingFormat::kDeviceCount)
-    {
-        return;
-    }
     ChannelRow& row = channel_rows_[channel];
 
     QVector<GameWrapperLightOption> lights;
@@ -309,7 +283,7 @@ void GameWrapperCaptureEffect3D::RebuildDestMenu(std::uint8_t channel)
     {
         QStringList labels;
         for(std::size_t ti = 0; ti < list->size(); ++ti)
-            labels << ControllerDisplay::FormatControllerTransformLabel((*list)[ti].get(), static_cast<int>(ti));
+            labels << ControllerDisplay::PlacedDeviceName(*(*list)[ti]);
         const QStringList names = GameWrapperCaptureUi::LightNames(labels);
         for(std::size_t ti = 0; ti < list->size(); ++ti)
         {
@@ -349,17 +323,9 @@ void GameWrapperCaptureEffect3D::RebuildDestMenu(std::uint8_t channel)
 
 void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
 {
-    if(active_game_label_)
-    {
-        active_game_label_->setText(capture_settings_.active_game.empty()
-                                        ? QStringLiteral("No game playing")
-                                        : QStringLiteral("Map for %1")
-                                              .arg(GameLabel(capture_settings_.active_game)));
-    }
-    if(!profile_games_combo_)
-    {
-        return;
-    }
+    active_game_label_->setText(capture_settings_.active_game.empty()
+                                    ? QStringLiteral("No game playing")
+                                    : QStringLiteral("Map for %1").arg(GameLabel(capture_settings_.active_game)));
     const QString previous = profile_games_combo_->currentData().toString();
     QSignalBlocker block(profile_games_combo_);
     profile_games_combo_->clear();
@@ -383,8 +349,6 @@ void GameWrapperCaptureEffect3D::RefreshProfileGamesCombo()
 /** Copy needs a saved game picked that is not the one playing. */
 void GameWrapperCaptureEffect3D::RefreshCopyButton()
 {
-    if(!map_ui_ || !profile_games_combo_)
-        return;
     const QString key = profile_games_combo_->currentData().toString();
     profile_games_combo_->setEnabled(profile_games_combo_->count() > 0);
     map_ui_->copyButton->setEnabled(!key.isEmpty() && key.toStdString() != capture_settings_.active_game);
@@ -392,10 +356,6 @@ void GameWrapperCaptureEffect3D::RefreshCopyButton()
 
 void GameWrapperCaptureEffect3D::MountPreferredSystemTile(QWidget* host)
 {
-    QVBoxLayout* host_l = HostLayout(host);
-    if(!host_l || preferred_system_tile_)
-        return;
-
     preferred_system_tile_ = new PluginCard(host);
     preferred_system_tile_->setTitle(QStringLiteral("Game with two systems"));
     preferred_system_tile_->setSubtitle(QStringLiteral("This game can light the room two ways; pick one"));
@@ -422,17 +382,16 @@ void GameWrapperCaptureEffect3D::MountPreferredSystemTile(QWidget* host)
     for(const Opt& o : kOpts)
         preferred_system_combo_->addItem(QString::fromUtf8(o.label), QString::fromUtf8(o.id));
     preferred_system_tile_->body()->addWidget(preferred_system_combo_);
-    host_l->addWidget(preferred_system_tile_);
+    host->layout()->addWidget(preferred_system_tile_);
 
-    connect(preferred_system_combo_, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        if(preferred_system_combo_)
-            ApplyPreferredSystemId(preferred_system_combo_->currentData().toString());
+    connect(preferred_system_combo_, &QComboBox::activated, this, [this](int) {
+        ApplyPreferredSystemId(preferred_system_combo_->currentData().toString());
     });
 
     QShortcut* sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")), host);
     sc->setContext(Qt::WidgetWithChildrenShortcut);
     connect(sc, &QShortcut::activated, this, [this]() {
-        if(preferred_system_combo_ && preferred_system_combo_->isVisible())
+        if(preferred_system_combo_->isVisible())
             preferred_system_combo_->setFocus(Qt::ShortcutFocusReason);
     });
 
@@ -457,8 +416,6 @@ void GameWrapperCaptureEffect3D::ApplyPreferredSystemId(const QString& system_id
 
 void GameWrapperCaptureEffect3D::RefreshPreferredSystemCombo()
 {
-    if(!preferred_system_combo_)
-        return;
     const std::string key = GameWrapperCapture::PreferredGameKey(capture_settings_.active_game);
     const QString id = QString::fromStdString(
         GameWrapperCapture::PreferredSystemForGame(capture_settings_,
@@ -470,13 +427,10 @@ void GameWrapperCaptureEffect3D::RefreshPreferredSystemCombo()
     const std::map<std::string, std::set<int>>::const_iterator seen = systems_seen_.find(key);
     const bool show = !key.empty() && ((seen != systems_seen_.end() && seen->second.size() > 1) ||
                                        capture_settings_.preferred_system.count(key) > 0);
-    if(preferred_system_tile_)
-    {
-        preferred_system_tile_->setVisible(show);
-        preferred_system_tile_->setSubtitle(
-            show ? QStringLiteral("%1 can light the room two ways; pick one").arg(QString::fromStdString(key))
-                 : QString());
-    }
+    preferred_system_tile_->setVisible(show);
+    preferred_system_tile_->setSubtitle(
+        show ? QStringLiteral("%1 can light the room two ways; pick one").arg(QString::fromStdString(key))
+             : QString());
 }
 
 void GameWrapperCaptureEffect3D::RefreshMapRowWidgets()
@@ -484,11 +438,8 @@ void GameWrapperCaptureEffect3D::RefreshMapRowWidgets()
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
         ChannelRow& row = channel_rows_[i];
-        if(row.enable)
-        {
-            QSignalBlocker block(row.enable);
-            row.enable->setChecked(capture_settings_.devices[i].enabled);
-        }
+        QSignalBlocker block(row.enable);
+        row.enable->setChecked(capture_settings_.devices[i].enabled);
         RebuildDestMenu(i);
     }
 }
@@ -502,17 +453,14 @@ void GameWrapperCaptureEffect3D::ApplyFeedMode(GameWrapperCapture::FeedMode mode
     const bool cube = GameWrapperCapture::IsCubeMode(mode);
     const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
 
-    if(live_stack_)
-        live_stack_->setCurrentIndex(hub ? kLiveIdle : cube ? kLiveAmbx : kLiveMap);
+    live_stack_->setCurrentIndex(hub ? kLiveIdle : cube ? kLiveAmbx : kLiveMap);
     const bool lightfx = mode == GameWrapperCapture::FeedMode::LightFx;
-    if(ambx_live_card_)
-        ambx_live_card_->setVisible(!lightfx);
-    if(lightfx_live_card_)
-        lightfx_live_card_->setVisible(lightfx);
+    ambx_live_card_->setVisible(!lightfx);
+    lightfx_live_card_->setVisible(lightfx);
     if(panel_ui_ && panel_ui_->washLiveHost)
         panel_ui_->washLiveHost->setVisible(semantic);
     /* A game starting brings Live forward; a game ending leaves the tab alone. */
-    if(tabs_ && feed_mode_ready_ && !hub && was_hub)
+    if(feed_mode_ready_ && !hub && was_hub)
         tabs_->setCurrentIndex(kTabLive);
 
     ApplySemanticWashCopy(mode);
@@ -529,17 +477,12 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
     const bool semantic = GameWrapperCapture::IsSemanticWashMode(mode);
     const bool mapped = !GameWrapperCapture::IsCubeMode(mode);
 
-    if(setup_picker_)
-    {
-        QSignalBlocker block(setup_picker_);
-        const int idx = setup_picker_->findData((int)mode);
-        if(idx >= 0)
-            setup_picker_->setCurrentIndex(idx);
-    }
-    if(lights_stack_)
-        lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
-    if(template_btn_)
-        template_btn_->setVisible(mapped);
+    QSignalBlocker block(setup_picker_);
+    const int idx = setup_picker_->findData((int)mode);
+    if(idx >= 0)
+        setup_picker_->setCurrentIndex(idx);
+    lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
+    template_btn_->setVisible(mapped);
     RebuildAmbxPinRows(); /* amBX and LightFX name their places differently */
 
     const size_t kb_ch = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);
@@ -548,8 +491,6 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
         ChannelRow& ch = channel_rows_[i];
-        if(!ch.row)
-            continue;
         /* Only the devices this system's games send their own lighting for. */
         const GameLightingFormat::DeviceId channel = static_cast<GameLightingFormat::DeviceId>(i);
         ch.row->setVisible(GameWrapperCapture::ChannelSentBy(mode, channel));
@@ -559,33 +500,24 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
         {
             ch.row->setTitle(QString::fromUtf8(wash_copy.channel_title));
             ch.row->setSubtitle(QString::fromUtf8(wash_copy.channel_subtitle));
-            if(ch.enable)
-            {
-                ch.enable->setAccessibleName(QString::fromUtf8(wash_copy.enable_a11y));
-                ch.enable->setToolTip(QString::fromUtf8(wash_copy.enable_tip));
-            }
+            ch.enable->setAccessibleName(QString::fromUtf8(wash_copy.enable_a11y));
+            ch.enable->setToolTip(QString::fromUtf8(wash_copy.enable_tip));
         }
         else if(!semantic && i == kb_ch)
         {
             ch.row->setTitle(QString::fromUtf8(
                 GameLightingFormat::DeviceName(GameLightingFormat::DeviceId::Keyboard)));
-            if(ch.enable)
-            {
-                ch.enable->setAccessibleName(QStringLiteral("Show the game's keyboard channel"));
-                ch.enable->setToolTip(QStringLiteral("Show what the game sends on this channel."));
-            }
+            ch.enable->setAccessibleName(QStringLiteral("Show the game's keyboard channel"));
+            ch.enable->setToolTip(QStringLiteral("Show what the game sends on this channel."));
         }
     }
 
     RebuildTemplateMenu();
-    if(tabs_)
-        PlaceChannelCards(tabs_->currentIndex());
+    PlaceChannelCards(tabs_->currentIndex());
 }
 
 void GameWrapperCaptureEffect3D::MountSetupPicker(QVBoxLayout* lights_layout)
 {
-    if(!lights_layout || setup_picker_)
-        return;
     QWidget* row = new QWidget(lights_layout->parentWidget());
     QHBoxLayout* l = new QHBoxLayout(row);
     l->setContentsMargins(0, 0, 0, 4);
@@ -604,7 +536,7 @@ void GameWrapperCaptureEffect3D::MountSetupPicker(QVBoxLayout* lights_layout)
         setup_picker_->addItem(QString::fromUtf8(s.first), (int)s.second);
     l->addWidget(setup_picker_, 1);
     lights_layout->insertWidget(0, row);
-    connect(setup_picker_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    connect(setup_picker_, &QComboBox::currentIndexChanged, this, [this](int idx) {
         if(idx >= 0)
             ApplyLightsMode((GameWrapperCapture::FeedMode)setup_picker_->itemData(idx).toInt());
     });
@@ -612,8 +544,6 @@ void GameWrapperCaptureEffect3D::MountSetupPicker(QVBoxLayout* lights_layout)
 
 void GameWrapperCaptureEffect3D::PlaceChannelCards(int tab_index)
 {
-    if(!panel_ui_ || !panel_ui_->channelsHost)
-        return;
     QWidget* cards = panel_ui_->channelsHost;
     QVBoxLayout* want = tab_index == kTabLights ? panel_ui_->lightsMapLayout : panel_ui_->liveMapLayout;
     if(cards->parentWidget() == want->parentWidget())
@@ -624,10 +554,6 @@ void GameWrapperCaptureEffect3D::PlaceChannelCards(int tab_index)
 
 void GameWrapperCaptureEffect3D::RebuildTemplateMenu()
 {
-    if(!template_menu_)
-    {
-        return;
-    }
     template_menu_->clear();
     const bool logi = lights_mode_ == GameWrapperCapture::FeedMode::Logitech;
     const bool razer = lights_mode_ == GameWrapperCapture::FeedMode::Razer;

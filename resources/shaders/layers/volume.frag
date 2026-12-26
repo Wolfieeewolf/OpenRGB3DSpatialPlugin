@@ -55,7 +55,7 @@ float edgeShade(vec3 world)
     return 1.0 - EDGE_FADE * smoothstep(0.0, 1.0, max(out01.x, out01.y));
 }
 
-/* Audio looks: "Pulse color". */
+/* Audio looks: "Pulse colour". */
 void pulseColor(inout Finish f, vec3 samp)
 {
     int from = PULSE_FROM;

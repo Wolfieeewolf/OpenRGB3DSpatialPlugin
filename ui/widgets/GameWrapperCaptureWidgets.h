@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
 /** Channel average colour — painted (no setStyleSheet; follows host palette border). */
@@ -106,43 +105,20 @@ public:
         }
         const int rows = sample.has_grid ? (int)sample.grid_rows : 1;
         const int cols = sample.has_grid ? (int)sample.grid_cols : 1;
-        const int cells = std::max(0, rows * cols);
-        bool changed = (rows != rows_) || (cols != cols_) || (sample.active != active_);
-        if((int)rgb_.size() != cells * 3)
+        rgb_.resize((size_t)(rows * cols) * 3u);
+        if(sample.has_grid)
         {
-            rgb_.assign((size_t)std::max(0, cells * 3), 0);
-            changed = true;
+            std::copy_n(sample.grid_rgb.data(), rgb_.size(), rgb_.data());
         }
-        if(cells > 0)
+        else
         {
-            if(sample.has_grid)
-            {
-                const size_t nbytes = (size_t)cells * 3u;
-                if(std::memcmp(rgb_.data(), sample.grid_rgb.data(), nbytes) != 0)
-                {
-                    std::memcpy(rgb_.data(), sample.grid_rgb.data(), nbytes);
-                    changed = true;
-                }
-            }
-            else
-            {
-                const std::uint8_t flat[3] = {(std::uint8_t)std::lround(std::clamp(sample.r, 0.0f, 1.0f) * 255.0f),
-                                             (std::uint8_t)std::lround(std::clamp(sample.g, 0.0f, 1.0f) * 255.0f),
-                                             (std::uint8_t)std::lround(std::clamp(sample.b, 0.0f, 1.0f) * 255.0f)};
-                if(rgb_[0] != flat[0] || rgb_[1] != flat[1] || rgb_[2] != flat[2])
-                {
-                    rgb_[0] = flat[0];
-                    rgb_[1] = flat[1];
-                    rgb_[2] = flat[2];
-                    changed = true;
-                }
-            }
+            rgb_[0] = (std::uint8_t)std::lround(std::clamp(sample.r, 0.0f, 1.0f) * 255.0f);
+            rgb_[1] = (std::uint8_t)std::lround(std::clamp(sample.g, 0.0f, 1.0f) * 255.0f);
+            rgb_[2] = (std::uint8_t)std::lround(std::clamp(sample.b, 0.0f, 1.0f) * 255.0f);
         }
         rows_ = rows;
         cols_ = cols;
-        active_ = sample.active;
-        (void)changed;
-        /* Always repaint so a stuck wash cannot outlive the bridge sample. */
+        active_ = true;
         update();
     }
 
@@ -558,7 +534,6 @@ private:
     std::uint8_t rgb_[9][3] = {};
 };
 
-/** amBX AmbxAux waveform id → short label (0 = none). */
 /** Plain name of an amBX rumble waveform (AmbxWaveform.h ids); empty when the game named none. */
 inline const char* AmbxWaveformLabel(std::uint8_t wave)
 {
@@ -911,6 +886,5 @@ private:
     float left_ = 0.f;
     float right_ = 0.f;
 };
-
 
 #endif

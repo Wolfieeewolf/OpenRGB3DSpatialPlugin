@@ -4,8 +4,6 @@
 #define GEOMETRY3DUTILS_H
 
 #include "LEDPosition3D.h"
-#include "DisplayPlane3D.h"
-#include "GridSpaceUtils.h"
 #include <algorithm>
 #include <cmath>
 

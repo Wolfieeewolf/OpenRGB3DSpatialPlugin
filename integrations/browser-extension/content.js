@@ -102,14 +102,14 @@
   }
 
   /* Prime's permanent title ID, from the playback request it made for this title (watched as
-     it happens: the resource timing buffer fills up and stops recording on long sessions). */
-  /* Prime also fetches playback info for the next episode (to start it seamlessly) and for
+     it happens: the resource timing buffer fills up and stops recording on long sessions).
+     Prime also fetches playback info for the next episode (to start it seamlessly) and for
      the muted trailer behind the player, so the last request is often not what is playing.
      Every request is remembered with its time; the ID is chosen when the main video starts a
      new source: the newest request made before that moment. */
   let primeId = "";
   const primeReqs = [];
-  if (isPrime && typeof PerformanceObserver !== "undefined") {
+  if (isPrime) {
     const takePrime = (r) => {
       if (!/GetVodPlaybackResources|\/playback\//i.test(r.name)) return;
       const m = r.name.match(/titleId=(amzn1\.dv\.gti\.[0-9a-f-]+)/i);
@@ -186,7 +186,7 @@
     );
     return found;
   };
-  let artwork = { url: "", key: "", at: 0 };
+  let artwork = { url: "", key: "", at: 0, tries: 0 };
 
   /* ---------- What the title is: show, season, episode, synopsis, rating, artwork, and the
      intro / recap / end-credits times. Each service keeps these somewhere else. ---------- */
@@ -442,7 +442,6 @@
       muted: v.muted || v.volume === 0,
       rate: v.playbackRate,
       ad: siteAd() || (otherPlaying && v.paused),
-      sentAt: now,
     };
     /* On change at once; otherwise 4 times a second while playing, once a second while paused. */
     const key = [msg.netflixId, msg.paused, msg.ad, msg.rate, msg.siteTitle, Math.round(msg.durationMs / 1000)].join("|");

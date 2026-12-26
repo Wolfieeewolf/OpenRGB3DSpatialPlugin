@@ -55,7 +55,7 @@ rest of the plugin gets the same look through shared helpers:
 | Chip button | `ui/widgets/PluginChipButton` | A button in the same pill shape, for beside a status chip (Start / Stop on the effect's card). |
 | Library row | `EffectLibraryRowDelegate` in `ui/effects/EffectLibraryPanel` | One line per effect: category icon, name and a + that adds it. |
 | Layer row | `ui/effects/EffectLayerDelegate` | One row per stack layer: drag handle, ON / OFF button, the effect's name with its zone under it, a button showing the blend mode, and a − that removes the layer. |
-| Shared control list | Effects tab (step 2) | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
+| Shared control list | Effects tab | Brightness, Speed, Smoothing and the other shared controls, each defined once. An engine lists the ones it uses plus its own. |
 
 ## Sizes
 
@@ -109,5 +109,4 @@ so every tab is equally compact.
   the same as the 3D gizmo's tool: picking Turn switches the gizmo to rotate, and W / E / R switch
   the buttons. The numbers follow the box while you drag it. The mouse wheel only changes a slider or
   field you clicked into. Skew is only on the gizmo. Under it, **Bounds and shape** holds target
-  bounds, volume shape and room output. This replaced the "Effect global settings" box, its Effect
-  row, Advanced → Effect geometry and the Scale slider; their saved values still load.
+  bounds, volume shape and room output.

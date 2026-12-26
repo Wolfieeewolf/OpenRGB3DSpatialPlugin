@@ -3,178 +3,167 @@
 #ifndef AUDIOINPUTMANAGER_H
 #define AUDIOINPUTMANAGER_H
 
-#include <QObject>
+#include <QByteArray>
 #include <QMutex>
-#include <QMutexLocker>
-#include <QRecursiveMutex>
-#include <QTimer>
+#include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QByteArray>
-#include <atomic>
+#include <QTimer>
+#include <array>
+#include <cstdint>
+#include <memory>
 #include <vector>
 
 class QProcess;
 
+/** Listens to one audio device and works out how loud each range of notes is. Everything but
+ *  FeedPCM16 and SetSampleRate runs on the UI thread. */
 class AudioInputManager : public QObject
 {
     Q_OBJECT
 public:
-    static AudioInputManager* instance();
-
-    QStringList listInputDevices();
-    void setDeviceByIndex(int index);
-
-    void start();
-    void stop();
-    bool isRunning() const { return running; }
-
-    void setGain(float g);
-    void setSmoothing(float s);
-    float getSmoothing() const { return ema_smoothing; }
-    void setBandsCount(int bands);
-    void setFFTSize(int n);
-    int  getFFTSize() const { return fft_size; }
-    int  getBandsCount() const;
-    void setSampleRate(int sr)
-    {
-        if(sr > 0)
-        {
-            sample_rate_hz = sr;
-        }
-    }
-    int  getSampleRate() const { return sample_rate_hz; }
-
-    void setAutoLevelEnabled(bool enabled);
-    void resetAutoLevel();
-    void resetAnalyzerTuning();
-
-    void FeedPCM16(const int16_t* samples, int count);
-
-    void getBands(std::vector<float>& out) const;
-    float getOnsetLevel() const;
-    float getBandOnsetLevel(float low_hz, float high_hz) const;
-    float getBandTransientEnergyHz(float low_hz, float high_hz) const;
-    float getBandSlowEnergyHz(float low_hz, float high_hz) const;
-
+    static constexpr int kBands = 16;
+    static constexpr int kFftSize = 512;
     static constexpr int kChromaBins = 12;
-    static constexpr int kMaxNotePeaks = 8;
 
+    /** A note that sounds: `mean` is its place in the octave, 0..12 from C. */
     struct NotePeak
     {
         float mean = 0.0f;
         float amp = 0.0f;
     };
 
-    std::vector<NotePeak> getActiveNotes() const;
-    float getNoteEnergyInHz(float low_hz, float high_hz) const;
-    float getDominantNoteHue01() const;
-    float getNoteDrive01() const;
+    struct FrequencyRange
+    {
+        float low = 0.0f;
+        float high = 0.0f;
+    };
 
-    int getEqBandCount() const;
-    static float AnalysisBandCenterHz(int band_index, int bands_count, int sample_rate_hz, int fft_size);
-    static void AnalysisBandHzRange(int band_index,
-                                    int bands_count,
-                                    int sample_rate_hz,
-                                    int fft_size,
-                                    float& low_hz,
-                                    float& high_hz);
+    static AudioInputManager* instance();
+
+    /** Looks them up again. */
+    QStringList listInputDevices();
+    /** An entry of that list; goes on listening there when it was running. */
+    void setDeviceByIndex(int index);
+
+    void start();
+    void stop();
+    bool isRunning() const { return running; }
+
+    void setGain(float gain);
+    void setSmoothing(float smoothing);
 
     void setEqGain(int band_index, float gain);
     float getEqGain(int band_index) const;
     void resetEq();
 
-    struct SpectrumSnapshot
-    {
-        std::vector<float> bins;
-        std::vector<float> peaks;
-        float min_frequency_hz = 0.0f;
-        float max_frequency_hz = 0.0f;
-    };
+    /** What the bands cover together, and one of them. */
+    FrequencyRange getRange() const;
+    FrequencyRange getBandRange(int band_index) const;
 
-    SpectrumSnapshot getSpectrumSnapshot(int target_bins = 256) const;
+    /** All 0..1. */
+    std::vector<float> getBands() const;
+    std::vector<float> getSpectrum(int columns) const;
+    float getOnsetLevel() const;
+    float getBandOnsetLevel(float low_hz, float high_hz) const;
+    float getBandTransientEnergyHz(float low_hz, float high_hz) const;
+    float getBandSlowEnergyHz(float low_hz, float high_hz) const;
+
+    /** Loudest first. */
+    std::vector<NotePeak> getActiveNotes() const;
+    float getNoteEnergyInHz(float low_hz, float high_hz) const;
+    float getDominantNoteHue01() const;
+    float getNoteDrive01() const;
+
+    /** From the capture: one channel. */
+    void FeedPCM16(const int16_t* samples, int count);
+    void SetSampleRate(int rate);
 
 signals:
     void LevelUpdated(float level);
 
-private slots:
-    void onLevelTick();
-
 private:
-    explicit AudioInputManager(QObject* parent = nullptr);
+    static constexpr int kMaxNotePeaks = 8;
+    static constexpr int kSpectrumBins = 256;
+    static constexpr int kMags = kFftSize / 2;
 
-    void processBuffer(const char* data, int bytes);
-    void updateVisualizerBuckets(const std::vector<float>& mags, float min_hz, float max_hz);
+    typedef std::array<float, kBands> Bands;
+    typedef std::array<float, kMags> Mags;
 
-    mutable QMutex mutex;
-    int selected_index = -1;
+    /** All that is worked out from the sound; a new one is silence. */
+    struct Analysis
+    {
+        Analysis();
 
-    std::atomic<float> current_level{0.0f};
-    float ema_smoothing = 0.8f;
-    float gain = 1.0f;
-    bool auto_level_enabled = true;
-    float auto_level_peak = 0.0025f;
-    float auto_level_floor = 0.0006f;
-    float auto_level_min_peak = 0.0006f;
-    float auto_level_min_range = 0.01f;
-    float auto_level_peak_decay = 0.995f;
-    float auto_level_floor_decay = 0.9995f;
-    float auto_level_floor_rise = 0.05f;
+        float level = 0.0f;
+        float level_peak;
+        float level_floor;
 
-    float band_peak_decay = 0.994f;
-    float bass_peak_decay = 0.998f;
-    float activity_peak_decay = 0.992f;
+        std::vector<float> samples;
+        Mags  mags{};
+        Bands bands{};
+        Bands frame{};     /**< before smoothing */
+        Bands slow{};
+        Bands flux{};
+        Bands transient{};
+        Bands peak;
+        Bands noise_floor{};
+        Bands activity_peak;
 
-    bool running = false;
+        std::array<float, kSpectrumBins> spectrum{};
+        std::array<float, kSpectrumBins> spectrum_peak{};
+
+        float onset = 0.0f;
+        float onset_mean = 0.08f;
+
+        std::array<float, kChromaBins> chroma{};
+        float chroma_peak = 0.05f;
+        std::vector<NotePeak> notes;
+        float note_drive = 0.0f;
+        float note_hue = 0.0f;
+    };
+
+    AudioInputManager();
+
+    FrequencyRange RangeLocked() const;
+    void AddLevelLocked(double rms);
+    void AnalyzeLocked();
+    void AnalyzeBandsLocked(const Mags& mags);
+    void AnalyzeSpectrumLocked(const Mags& mags);
+    void AnalyzeOnsetLocked(const Mags& mags);
+    void AnalyzeNotesLocked(const Mags& mags);
+    void TrackNotesLocked(const std::vector<NotePeak>& heard);
+    /** How loud `values` is in a range, less what spills over from beside it, with the notes there. */
+    float BandMeasureLocked(const Bands& values, float low_hz, float high_hz) const;
+    float NoteEnergyLocked(float low_hz, float high_hz) const;
+
+    struct Device
+    {
+        QString id;
+        bool loopback = false; /**< what an output plays */
+    };
+    void StartCapture(const Device& device);
+    void StopCapture();
 
     QTimer level_timer;
+    std::vector<Device> devices;
+    int selected_index = -1;
+    bool running = false;
 
-    int fft_size = 512;
-    int sample_rate_hz = 48000;
-    std::vector<float> sample_buffer;
-    std::vector<float> window;
-    mutable QRecursiveMutex bands_mutex;
-    std::vector<float> bands16;
-    float onset_level = 0.0f;
-    float onset_flux_mean = 0.08f;
-    std::vector<float> chroma12;
-    float chroma_peak = 0.05f;
-    NotePeak note_peaks[kMaxNotePeaks]{};
-    int note_peak_count = 0;
-    float note_drive = 0.0f;
-    float dominant_note_hue01 = 0.0f;
-    std::vector<float> prev_mags;
-    std::vector<float> prev_band_frame;
-    std::vector<float> band_slow;
-    std::vector<float> band_flux;
-    std::vector<float> band_transient;
-    int bands_count = 8;
-    std::vector<float> band_peak_smoothed;
-    std::vector<float> band_noise_floor;
-    std::vector<float> band_peak_activity;
-    std::vector<float> eq_gain;
-    void ensureEqGainSizeLocked();
-
-    std::vector<float> visualizer_bins;
-    std::vector<float> visualizer_peaks;
-    float visualizer_min_hz = 0.0f;
-    float visualizer_max_hz = 0.0f;
-    float visualizer_peak_decay = 0.92f;
-    float visualizer_floor = 1e-4f;
-
-    void ensureWindow();
-    void computeSpectrum();
+    /* The capture thread writes, the UI thread reads. */
+    mutable QMutex mutex;
+    int   sample_rate = 48000;
+    float gain = 1.0f;
+    float smoothing = 0.8f;
+    Bands eq_gain;
+    Analysis now;
 
 #ifdef _WIN32
     class WasapiCapturer;
-    WasapiCapturer* capturer = nullptr;
-    QStringList device_names;
-    std::vector<QString> device_ids;
-    std::vector<bool> device_is_loopback;
+    std::shared_ptr<WasapiCapturer> capturer;
 #elif defined(__linux__)
-    /* PulseAudio / PipeWire source names; "parec" streams the chosen one as 16-bit mono. */
+    /* "parec" streams a PulseAudio or PipeWire source as 16-bit mono. */
     QProcess* parec = nullptr;
-    QStringList device_ids;
     QByteArray parec_pending;
     void readParec();
 #endif

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 
-
 static float ClampOffsetPercent(float v)
 {
     return std::clamp(v, -100.0f, 100.0f);
@@ -28,7 +27,6 @@ static Vector3D CoverHalfExtentsFromOrigin(const Vector3D& origin, const GridCon
         std::max(1e-4f, std::max(origin.z - grid.min_z, grid.max_z - origin.z))
     };
 }
-
 
 Vector3D EffectVolume3D::HalfExtentsFromEffect(const SpatialEffect3D& effect,
                                                const GridContext3D& grid)

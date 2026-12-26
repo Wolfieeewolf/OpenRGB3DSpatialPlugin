@@ -128,13 +128,6 @@ final class OpenRGBSdkLink
         LockSupport.unpark(sender);
     }
 
-    /** Settings changed (host / port): connect again. */
-    void settingsChanged()
-    {
-        reconnect = true;
-        LockSupport.unpark(sender);
-    }
-
     /** Any thread: one telemetry event (JSON). Dropped while not linked. */
     void sendTelemetry(String json)
     {
@@ -231,7 +224,7 @@ final class OpenRGBSdkLink
             }
             catch(IOException e)
             {
-                QuietCatch.debug(LOGGER, "OpenRGB SDK link lost", e);
+                LOGGER.debug("OpenRGB SDK link lost", e);
                 if(state == State.CONNECTED)
                 {
                     LOGGER.info("OpenRGB SDK link closed: {}", e.toString());
@@ -352,7 +345,7 @@ final class OpenRGBSdkLink
         }
         else if(!configAnswered && now - lastConfigAskNs > 2_000_000_000L)
         {
-            configAnswered = true; /* no answer in 2 s (older plugin?): ask again */
+            configAnswered = true; /* no answer in 2 s: ask again */
         }
         if(wrote)
         {
@@ -431,7 +424,7 @@ final class OpenRGBSdkLink
         }
         catch(IOException e)
         {
-            QuietCatch.debug(LOGGER, "OpenRGB SDK reader ended", e);
+            LOGGER.debug("OpenRGB SDK reader ended", e);
         }
         try
         {

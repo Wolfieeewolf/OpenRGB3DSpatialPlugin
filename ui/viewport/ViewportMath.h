@@ -3,7 +3,9 @@
 #ifndef VIEWPORTMATH_H
 #define VIEWPORTMATH_H
 
-/** Column-major 4x4 matrices (OpenGL convention). */
+#include "LEDPosition3D.h"
+
+/** Column-major 4x4 matrices. */
 struct ViewportMat4
 {
     float m[16] = {
@@ -12,13 +14,6 @@ struct ViewportMat4
         0.0f, 0.0f, 1.0f, 0.0f,
         0.0f, 0.0f, 0.0f, 1.0f,
     };
-};
-
-struct ViewportVec3
-{
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
 };
 
 /** Full frame for paint + pick: view = camera only; scene = view × room turntable. */
@@ -30,8 +25,6 @@ struct ViewportFrame
     int viewport[4] = {0, 0, 1, 1};
 };
 
-struct Transform3D;
-
 namespace ViewportMath
 {
 constexpr float kCameraFovyDegrees = 45.0f;
@@ -41,9 +34,9 @@ constexpr float kCameraFar = 100000.0f;
 ViewportMat4 Identity();
 ViewportMat4 Multiply(const ViewportMat4& a, const ViewportMat4& b);
 
-/** Vertical FOV in degrees, OpenGL perspective (right-handed, clip Z). */
+/** Vertical FOV in degrees; right-handed, depth from -1 to 1 (ViewportRenderer adapts it for Direct3D and Metal). */
 ViewportMat4 Perspective(float fovy_degrees, float aspect, float near_plane, float far_plane);
-ViewportMat4 LookAt(const ViewportVec3& eye, const ViewportVec3& center, const ViewportVec3& up);
+ViewportMat4 LookAt(const Vector3D& eye, const Vector3D& center, const Vector3D& up);
 ViewportMat4 Translation(float x, float y, float z);
 ViewportMat4 Scale(float x, float y, float z);
 ViewportMat4 RotationX(float degrees);
@@ -52,7 +45,7 @@ ViewportMat4 RotationZ(float degrees);
 /** Matches LEDViewport3D transform order: translate, rotate X/Y/Z, scale. */
 ViewportMat4 FromTransform3D(const Transform3D& transform);
 
-/** Window coords: origin bottom-left (OpenGL convention). */
+/** Window coords: origin bottom-left. */
 bool ProjectWorldToWindow(const ViewportMat4& modelview,
                           const ViewportMat4& projection,
                           const int viewport[4],

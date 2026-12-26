@@ -97,7 +97,7 @@ void GameWrapperLightPicker::AddRow(const QString& id)
     rows_layout_->addWidget(row);
     combos_.push_back(combo);
 
-    connect(combo, QOverload<int>::of(&QComboBox::activated), this, [this, combo](int) {
+    connect(combo, &QComboBox::activated, this, [this, combo](int) {
         combo->setToolTip(combo->currentText());
         emit SelectionChanged();
     });

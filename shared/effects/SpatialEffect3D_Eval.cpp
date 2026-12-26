@@ -33,7 +33,7 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
 {
     position = std::clamp(position, 0.0f, 1.0f);
 
-    if(rainbow_mode)
+    if(GetRainbowMode())
     {
         return GetRainbowColor(position * 360.0f);
     }
@@ -79,25 +79,14 @@ Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
 {
     switch(reference_mode)
     {
-        case REF_MODE_USER_POSITION:
-            return global_reference_point;
         case REF_MODE_CUSTOM_POINT:
             return custom_reference_point;
         case REF_MODE_TARGET_ZONE_CENTER:
-            if(grid.has_anchor_override)
-            {
-                return {grid.anchor_override_x, grid.anchor_override_y, grid.anchor_override_z};
-            }
-            return {grid.center_x, grid.center_y, grid.center_z};
+            return grid.zone_centre;
         case REF_MODE_WORLD_ORIGIN:
             return {0.0f, 0.0f, 0.0f};
         case REF_MODE_LED_CENTROID:
-            /* Baked controller-centre hub on the grid (RefreshMappedLightsAnchor). */
-            if(grid.has_led_centroid)
-            {
-                return {grid.led_centroid_x, grid.led_centroid_y, grid.led_centroid_z};
-            }
-            return {grid.center_x, grid.center_y, grid.center_z};
+            return grid.mapped_lights;
         case REF_MODE_ROOM_CENTER:
         default:
             return {grid.center_x, grid.center_y, grid.center_z};
@@ -163,22 +152,7 @@ float SpatialEffect3D::GetNormalizedSize() const
 float SpatialEffect3D::GetNormalizedScale() const
 {
     /* Occupancy in the room/layout. 100 = fill the grid from the Spatial Anchor. */
-    float normalized = effect_scale / 100.0f;
-
-    if(scale_inverted)
-    {
-        if(normalized <= 1.0f)
-        {
-            normalized = 1.0f - normalized;
-        }
-        else
-        {
-            float extra = normalized - 1.0f;
-            normalized = std::max(0.0f, 1.0f - extra);
-        }
-    }
-
-    return std::max(0.0f, normalized);
+    return effect_scale / 100.0f;
 }
 
 unsigned int SpatialEffect3D::CombineMediaSampling(unsigned int local_detail_percent) const
@@ -252,29 +226,6 @@ float SpatialEffect3D::GetColorCycleHz() const
     return std::max(0.02f, GetNormalizedFrequency()) * 0.28f;
 }
 
-bool SpatialEffect3D::RequiresWorldSpaceCoordinates() const
-{
-    if(GetSpatialRoomMode() == SpatialRoom::SpatialRoomMode::EmissiveRelay)
-    {
-        return false;
-    }
-    return true;
-}
-
-bool SpatialEffect3D::UseZoneGrid() const
-{
-    return (effect_bounds_mode == (int)BOUNDS_MODE_TARGET_ZONE);
-}
-
-bool SpatialEffect3D::UseWorldGridBounds() const
-{
-    if(effect_bounds_mode == (int)BOUNDS_MODE_TARGET_ZONE)
-    {
-        return RequiresWorldSpaceCoordinates();
-    }
-    return RequiresWorldSpaceGridBounds();
-}
-
 float SpatialEffect3D::GetScaledDetail() const
 {
     return GetNormalizedDetail() * 8.0f;
@@ -296,69 +247,29 @@ float SpatialEffect3D::CalculateProgress(float time) const
 
 RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
 {
-    float intensity_normalized = effect_intensity / 200.0f;
-    float intensity_mul = std::pow(intensity_normalized, 0.7f) * 1.7f;
-    float brightness_mul = effect_brightness / 100.0f;
-    float factor = intensity_mul * brightness_mul;
+    const float factor = std::pow(effect_intensity / 200.0f, 0.7f) * 1.7f * (effect_brightness / 100.0f);
     if(factor <= 0.0f)
     {
         return 0x00000000;
     }
-
-    unsigned char r = RGBGetRValue(color);
-    unsigned char g = RGBGetGValue(color);
-    unsigned char b = RGBGetBValue(color);
-    int rr = (int)(r * factor);
-    if(rr > 255)
-    {
-        rr = 255;
-    }
-    int gg = (int)(g * factor);
-    if(gg > 255)
-    {
-        gg = 255;
-    }
-    int bb = (int)(b * factor);
-    if(bb > 255)
-    {
-        bb = 255;
-    }
+    int r = std::min(255, (int)(RGBGetRValue(color) * factor));
+    int g = std::min(255, (int)(RGBGetGValue(color) * factor));
+    int b = std::min(255, (int)(RGBGetBValue(color) * factor));
 
     if(effect_sharpness != 0)
     {
-        // 0 = passthrough. Higher = crisper / more contrast.
-        // Old values below 100 darkened everything — that side of the scale is removed.
+        /* 0 leaves it as it is, higher is more contrast. */
         const float gamma = std::pow(2.0f, effect_sharpness / 100.0f);
-        float rf = (float)rr;
-        float gf = (float)gg;
-        float bf = (float)bb;
-        float lum = 0.299f * rf + 0.587f * gf + 0.114f * bf;
+        const float lum = 0.299f * r + 0.587f * g + 0.114f * b;
         if(lum > 0.25f)
         {
-            float lum_new = std::pow(lum / 255.0f, gamma) * 255.0f;
-            float scale = lum_new / lum;
-            rf = std::clamp(rf * scale, 0.0f, 255.0f);
-            gf = std::clamp(gf * scale, 0.0f, 255.0f);
-            bf = std::clamp(bf * scale, 0.0f, 255.0f);
-            rr = (int)(rf + 0.5f);
-            gg = (int)(gf + 0.5f);
-            bb = (int)(bf + 0.5f);
-            if(rr > 255)
-            {
-                rr = 255;
-            }
-            if(gg > 255)
-            {
-                gg = 255;
-            }
-            if(bb > 255)
-            {
-                bb = 255;
-            }
+            const float scale = std::pow(lum / 255.0f, gamma) * 255.0f / lum;
+            r = std::min(255, (int)(r * scale + 0.5f));
+            g = std::min(255, (int)(g * scale + 0.5f));
+            b = std::min(255, (int)(b * scale + 0.5f));
         }
     }
-
-    return ToRGBColor(rr, gg, bb);
+    return ToRGBColor(r, g, b);
 }
 
 Vector3D SpatialEffect3D::VolumeWorldDeltaToLocal(float dx, float dy, float dz) const
@@ -390,11 +301,7 @@ void SpatialEffect3D::GetVolumeHalfExtents(const GridContext3D& grid, float& hx,
     const float cover_x = std::max(1e-4f, std::max(origin.x - grid.min_x, grid.max_x - origin.x));
     const float cover_y = std::max(1e-4f, std::max(origin.y - grid.min_y, grid.max_y - origin.y));
     const float cover_z = std::max(1e-4f, std::max(origin.z - grid.min_z, grid.max_z - origin.z));
-    /* Volume tools treat Scale as absolute occupancy. scale_inverted is a pattern
-       semantic and must not fight the gizmo OBB. */
-    const float scale_pct = effect_volume_tools_unlocked
-        ? std::max(0.01f, effect_scale / 100.0f)
-        : std::max(0.01f, GetNormalizedScale());
+    const float scale_pct = GetNormalizedScale();
     hx = std::max(1e-4f, cover_x * scale_pct * ((float)effect_scale_x / 100.0f));
     hy = std::max(1e-4f, cover_y * scale_pct * ((float)effect_scale_y / 100.0f));
     hz = std::max(1e-4f, cover_z * scale_pct * ((float)effect_scale_z / 100.0f));

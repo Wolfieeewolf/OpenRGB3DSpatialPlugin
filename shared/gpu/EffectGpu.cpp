@@ -7,7 +7,6 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QHash>
-#include <QOffscreenSurface>
 #include <QThread>
 #include <QThreadPool>
 
@@ -51,7 +50,8 @@ struct Output::Slot
 using namespace EffectGpu;
 
 static constexpr int kHeaderBytes = 16; /* u_run */
-static constexpr int kMaxTries    = 5;  /* new devices in a row that didn't manage one frame */
+/* Without a device (its driver is being updated, say): how long until the next try. */
+static constexpr std::chrono::seconds kRetryAfter{2};
 
 struct Request
 {
@@ -67,11 +67,12 @@ static std::condition_variable g_done; /* the thread drew something */
 static std::vector<Request>    g_queue;
 static bool                    g_submitted = false; /* the queue holds a whole frame */
 static bool                    g_open      = false;
-static bool                    g_broken    = false; /* no graphics device: stay off */
 static bool                    g_skipped   = false; /* see TakeSkipped */
 static int                     g_frame_depth = 0;   /* window thread */
-static QRhi::Implementation    g_api = QRhi::Null;
 static QHash<QByteArray, std::weak_ptr<Shader>> g_shaders;
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+static std::unique_ptr<QVulkanInstance> g_vulkan;   /* made on the window thread */
+#endif
 
 /*---------------------------------------------------------*\
 | The drawing side: everything here lives on the thread.    |
@@ -79,8 +80,8 @@ static QHash<QByteArray, std::weak_ptr<Shader>> g_shaders;
 class EffectRenderer
 {
 public:
-    explicit EffectRenderer(QOffscreenSurface* surface) : surface_(surface) {}
-
+    /** Get the graphics device ready, so that the first effect needn't wait for it. */
+    void WarmUp();
     /** Draw them all and fill `pixels`; an empty one didn't work out. */
     void Draw(const std::vector<Request>& requests, std::vector<QByteArray>* pixels);
 
@@ -123,6 +124,7 @@ private:
 
     bool Start();
     void Drop();
+    void Fail();
     bool MakeTarget(Target* target, const QSize& size, bool floats = false);
     std::unique_ptr<QRhiShaderResourceBindings> Bind(const Kept& kept, QRhiTexture* table);
     bool FillBuffer(std::unique_ptr<QRhiBuffer>* buffer, const QByteArray& bytes, QRhiResourceUpdateBatch* updates);
@@ -136,8 +138,8 @@ private:
                 QRhiReadbackResult* colours, QRhiReadbackResult* over, std::vector<QRhiReadbackResult>* pictures);
     void Forget();
 
-    QOffscreenSurface*                               surface_;
-    int                                              failures_ = 0;
+    int                                              failures_ = 0; /* devices in a row that didn't draw a frame */
+    std::chrono::steady_clock::time_point            retry_at_;
     std::unique_ptr<QRhi>                            rhi_; /* before everything made with it */
     QShader                                          vertex_;
     std::unique_ptr<QRhiRenderPassDescriptor>        passes_[2]; /* colours, floats */
@@ -154,32 +156,21 @@ bool EffectRenderer::Start()
     {
         return true;
     }
-#ifdef Q_OS_WIN
-    if(g_api == QRhi::D3D11)
-    {
-        QRhiD3D11InitParams params;
-        rhi_.reset(QRhi::create(QRhi::D3D11, &params));
-    }
+#if defined(Q_OS_WIN)
+    QRhiD3D11InitParams params;
+#elif defined(Q_OS_MACOS)
+    QRhiMetalInitParams params;
+#else
+    QRhiVulkanInitParams params;
+    params.inst = g_vulkan.get();
 #endif
-#ifdef Q_OS_MACOS
-    if(g_api == QRhi::Metal)
-    {
-        QRhiMetalInitParams params;
-        rhi_.reset(QRhi::create(QRhi::Metal, &params));
-    }
-#endif
-    if(g_api == QRhi::OpenGLES2 && surface_)
-    {
-        QRhiGles2InitParams params;
-        params.fallbackSurface = surface_;
-        rhi_.reset(QRhi::create(QRhi::OpenGLES2, &params));
-    }
+    rhi_.reset(QRhi::create(GpuSupport::kApi, &params));
     if(!rhi_)
     {
         return false;
     }
     QFile file(QStringLiteral(":/shaders/viewport/fill.vert"));
-    vertex_ = GpuSupport::Bake(rhi_->backend(), QShader::VertexStage, QStringLiteral("fill.vert"),
+    vertex_ = GpuSupport::Bake(QShader::VertexStage, QStringLiteral("fill.vert"),
                                file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray());
     if(!vertex_.isValid())
     {
@@ -202,6 +193,23 @@ void EffectRenderer::Drop()
         sampler.reset();
     }
     rhi_.reset();
+}
+
+/** No frame came out of this device. The first time a new one is made at once: usually that is all. */
+void EffectRenderer::Fail()
+{
+    Drop();
+    ++failures_;
+    if(failures_ > 1)
+    {
+        retry_at_ = std::chrono::steady_clock::now() + kRetryAfter;
+    }
+    if(failures_ == 2)
+    {
+        LOG_WARNING("[3DSpatial] Effects: no graphics device to draw with, trying again until there is one");
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_skipped = true;
 }
 
 bool EffectRenderer::MakeTarget(Target* target, const QSize& size, bool floats)
@@ -575,23 +583,27 @@ void EffectRenderer::Forget()
     }
 }
 
+void EffectRenderer::WarmUp()
+{
+    if(!Start())
+    {
+        Drop(); /* Draw tries again */
+    }
+}
+
 void EffectRenderer::Draw(const std::vector<Request>& requests, std::vector<QByteArray>* pixels)
 {
     pixels->assign(requests.size(), QByteArray());
-    if(failures_ >= kMaxTries)
+    if(std::chrono::steady_clock::now() < retry_at_)
     {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_skipped = true;
         return;
     }
     QRhiCommandBuffer* commands = nullptr;
     if(!Start() || rhi_->beginOffscreenFrame(&commands) != QRhi::FrameOpSuccess)
     {
-        Drop();
-        if(++failures_ >= kMaxTries)
-        {
-            LOG_WARNING("[3DSpatial] GPU effects are off: no graphics device to draw them with");
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_broken = true;
-        }
+        Fail();
         return;
     }
     std::vector<Call>               calls(requests.size());
@@ -604,8 +616,7 @@ void EffectRenderer::Draw(const std::vector<Request>& requests, std::vector<QByt
     if(rhi_->endOffscreenFrame() != QRhi::FrameOpSuccess)
     {
         LOG_WARNING("[3DSpatial] Effects: the graphics device was lost, starting again");
-        Drop();
-        ++failures_;
+        Fail();
         return;
     }
     failures_ = 0;
@@ -636,17 +647,33 @@ void EffectRenderer::Draw(const std::vector<Request>& requests, std::vector<QByt
 /*---------------------------------------------------------*\
 | The thread                                                |
 \*---------------------------------------------------------*/
+/** Metal's temporary objects go when this does. */
+class DrawPool
+{
+#ifdef Q_OS_MACOS
+public:
+    DrawPool() : pool_(objc_autoreleasePoolPush()) {}
+    ~DrawPool() { objc_autoreleasePoolPop(pool_); }
+    DrawPool(const DrawPool&) = delete;
+    DrawPool& operator=(const DrawPool&) = delete;
+
+private:
+    void* pool_;
+#endif
+};
+
 class EffectThread : public QThread
 {
-public:
-    explicit EffectThread(QOffscreenSurface* surface) : surface_(surface) {}
-
 protected:
     void run() override
     {
-        EffectRenderer          renderer(surface_);
+        EffectRenderer          renderer;
         std::vector<Request>    requests;
         std::vector<QByteArray> pixels;
+        {
+            [[maybe_unused]] const DrawPool pool;
+            renderer.WarmUp();
+        }
         for(;;)
         {
             {
@@ -659,13 +686,10 @@ protected:
                 requests.swap(g_queue);
                 g_submitted = false;
             }
-#ifdef Q_OS_MACOS
-            void* const pool = objc_autoreleasePoolPush();
-#endif
-            renderer.Draw(requests, &pixels);
-#ifdef Q_OS_MACOS
-            objc_autoreleasePoolPop(pool);
-#endif
+            {
+                [[maybe_unused]] const DrawPool pool;
+                renderer.Draw(requests, &pixels);
+            }
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 for(std::size_t i = 0; i < requests.size(); ++i)
@@ -683,21 +707,17 @@ protected:
             requests.clear();
         }
     }
-
-private:
-    QOffscreenSurface* surface_;
 };
 
-static std::unique_ptr<QOffscreenSurface> g_surface; /* OpenGL needs one, made on the window thread */
-static std::unique_ptr<EffectThread>      g_thread;
-static std::unique_ptr<QThreadPool>       g_compilers;
+static std::unique_ptr<EffectThread> g_thread;
+static std::unique_ptr<QThreadPool>  g_compilers;
 
 static void Compile(const std::shared_ptr<Shader>& shader)
 {
     const QByteArray hash = QCryptographicHash::hash(shader->source, QCryptographicHash::Sha256).toHex().left(16);
     QString error;
-    const QShader code = GpuSupport::Bake(g_api, QShader::FragmentStage,
-                                          QStringLiteral("effect-") + QString::fromLatin1(hash), shader->source, &error);
+    const QShader code = GpuSupport::Bake(QShader::FragmentStage, QStringLiteral("effect-") + QString::fromLatin1(hash),
+                                          shader->source, &error);
     if(!code.isValid())
     {
         LOG_WARNING("[3DSpatial] Effect shader %s failed: %s", shader->label.toUtf8().constData(),
@@ -716,7 +736,7 @@ static State Need(const std::shared_ptr<Shader>& shader)
     {
         return State::Failed;
     }
-    if(!g_open || g_broken)
+    if(!g_open)
     {
         return State::Failed;
     }
@@ -735,23 +755,22 @@ Lifetime::Lifetime()
     {
         return; /* the plugin says so when it loads */
     }
-    switch(GpuSupport::WidgetApi())
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+    g_vulkan = std::make_unique<QVulkanInstance>();
+    g_vulkan->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+    if(!g_vulkan->create())
     {
-        case QRhiWidget::Api::Direct3D11: g_api = QRhi::D3D11;     break;
-        case QRhiWidget::Api::Metal:      g_api = QRhi::Metal;     break;
-        default:                          g_api = QRhi::OpenGLES2; break;
+        LOG_WARNING("[3DSpatial] GPU effects are off: no Vulkan driver (error %d)", (int)g_vulkan->errorCode());
+        g_vulkan.reset();
+        return;
     }
-    if(g_api == QRhi::OpenGLES2)
-    {
-        g_surface.reset(QRhiGles2InitParams::newFallbackSurface());
-    }
+#endif
     g_compilers = std::make_unique<QThreadPool>();
     g_compilers->setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 4, 1, 4));
-    g_thread = std::make_unique<EffectThread>(g_surface.get());
+    g_thread = std::make_unique<EffectThread>();
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        g_open   = true;
-        g_broken = false;
+        g_open = true;
     }
     g_thread->start();
 }
@@ -775,7 +794,9 @@ Lifetime::~Lifetime()
     /* A compile can't be stopped half way, and its code must not be unloaded under it. */
     g_compilers->clear();
     g_compilers.reset();
-    g_surface.reset();
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+    g_vulkan.reset();
+#endif
 }
 
 /** With g_mutex held. */
@@ -860,7 +881,7 @@ Output::~Output() = default;
 /** With g_mutex held. */
 static bool Queue(const std::shared_ptr<Output::Slot>& slot, const Job& job, std::uint64_t key)
 {
-    if(!g_open || g_broken)
+    if(!g_open)
     {
         return false;
     }

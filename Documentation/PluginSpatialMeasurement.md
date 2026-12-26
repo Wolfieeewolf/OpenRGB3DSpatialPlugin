@@ -49,14 +49,14 @@ All plugin spatial subsystems share **one architectural frame** called **RoomGri
 | **+Y** | Up (floor → ceiling) |
 | **+Z** | Toward the back wall (depth) |
 
-When **manual room size** is enabled, bounds are pinned to this box:
+The room is this box, always:
 
 ```
 min = (0, 0, 0)
 max = MMToGridUnits(width_mm, height_mm, depth_mm)
 ```
 
-Manual room dimensions in the UI are **always mm** (`GridSettingsPanel`: “Width (X, mm)”, etc.). Layout JSON stores them under `room.width`, `room.depth`, `room.height` as mm floats.
+The room size in the UI is **always mm** (`GridSettingsPanel`: “Width (X, mm)”, etc.). Layout JSON stores them under `room.width`, `room.depth`, `room.height` as mm floats.
 
 **Do not** re-map RoomGrid to Unity/Unreal/Minecraft axes inside plugin code. Game bridges convert *out* of RoomGrid at the telemetry boundary only.
 
@@ -64,15 +64,12 @@ Manual room dimensions in the UI are **always mm** (`GridSettingsPanel`: “Widt
 
 ## 3. What each subsystem stores
 
-### 3.1 Grid settings (`grid_scale_mm`, `grid_x/y/z`)
+### 3.1 Grid settings
 
 | Field | Unit | Meaning |
 |-------|------|---------|
 | `grid_scale_mm` | mm | Millimetres per one grid unit, always 10 |
 | `line_spacing_mm` | mm | **Grid spacing**: floor grid lines and snap step; moves nothing |
-| `grid_x`, `grid_y`, `grid_z` | **unitless cell counts** | Default template size for **new** device/heuristic layouts only |
-
-`grid_x/y/z` are **not** mm and **not** room bounds. They size fallback 2D/3D device layout grids before spacing is applied. Room bounds come from manual mm or LED AABB (see §4).
 
 ### 3.2 Controllers and LEDs
 
@@ -84,7 +81,6 @@ Manual room dimensions in the UI are **always mm** (`GridSettingsPanel`: “Widt
 | `led_spacing_mm_x/y/z` | mm | Distance between adjacent LEDs when generating layout |
 | `LEDPosition3D.local_position` | grid units | After spacing conversion |
 | `LEDPosition3D.world_position` | grid units | After transform (rotate/scale/translate) |
-| `LEDPosition3D.room_position` | grid units | Used for room-aligned bounds; today equals `world_position` after `UpdateWorldPositions` |
 
 **Physical controller layout path:** `GenerateCustomGridLayoutWithSpacing` multiplies cell indices by `MMToGridUnits(spacing_mm_*, grid_scale_mm)`.
 
@@ -119,15 +115,12 @@ Screen Mirror Reach/wave radiate from each plane’s **`transform.position`** (p
 
 ### 3.5 Effects and render frame
 
-Each frame builds two bounds contexts in `OpenRGB3DSpatialTab_EffectsRender.cpp`:
+Each frame builds one `GridContext3D` for the room in `OpenRGB3DSpatialTab_EffectsRender.cpp`. A layer gets a
+grid of its own (`MakeLayerGrid` in `shared/zones/ZoneGrid3D.cpp`) only when its bounds are its target, or its
+Spatial Anchor is the middle of its target. A relay's emitters share the box around them (`MakeEmitterGrid`).
 
-| Context | Bounds source | Used when |
-|---------|---------------|-----------|
-| `room_grid` | `ComputeRoomAlignedBounds` | Default for most room effects |
-| `world_grid` | `ComputeGridBounds` | Effects with “use world bounds” |
-
-Both carry the same `grid_scale_mm`. LED colours are sampled at **`room_position`** (grid units): all
-lights an effect shows go to `AskLights(set, time, grid)` together, their places in `LightSet::points`.
+LED colours are sampled at **`world_position`** (grid units): all lights an effect shows go to
+`AskLights(set, time, grid)` together, their places in `LightSet::points`.
 
 `GridContext3D` fields (`min_x`…`max_z`, `width`, `center_*`) are all **grid units**. Use `grid.grid_scale_mm` when an effect needs mm (e.g. reach, labels, UI feedback).
 
@@ -137,20 +130,16 @@ Parameters exposed as mm in UI (`glow_radius_mm`, `light_reach_mm`) convert with
 
 ### 3.7 Zones
 
-`ZoneGrid3D` can build per-zone `GridContext3D` pairs using the same `room_grid_scale_mm` / `world_grid_scale_mm` (both should equal layout `grid_scale_mm`). Zone centroids and anchors are grid units.
+`MakeZoneGrid` builds the box around the lights of a zone or device. A flat strip has no size on some
+axes, so whatever divides by a span has to allow for 0 (`axis01` in `layer.glsl` gives the middle). Zone
+centres are grid units.
 
 ---
 
-## 4. Room bounds: manual vs auto
+## 4. Room bounds
 
-| Mode | Bounds | Consistency rule |
-|------|--------|------------------|
-| **Manual room** (`use_manual_room_size`) | Fixed box from mm → grid | LEDs should be placed inside this box; reference point should match physical standing location in the same frame |
-| **Auto room** | AABB of all LED `world_position` / `room_position` | No mm room box; `grid_x/y/z` does not set bounds |
-
-**Note:** `room_position` currently equals `world_position` after `UpdateWorldPositions`. `ComputeRoomAlignedBounds` and `ComputeGridBounds` therefore match until room-aligned transforms are implemented.
-
-Default empty layout fallback: **1000 mm** per axis → grid units via `MMToGridUnits` (`DEFAULT_ROOM_SIZE_MM` in `GridSpaceUtils.h`).
+The bounds are the room size, not where the lights are. LEDs should be placed inside this box. Effects
+normalize against `grid.min/max`; a light outside it is only lit by an effect that reaches out there.
 
 ---
 
@@ -172,7 +161,7 @@ Default empty layout fallback: **1000 mm** per axis → grid units via `MMToGrid
                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Effects / Screen Mirror / Spatial lighting                 │
-│  sample at (room_x, room_y, room_z), use grid.min/max       │
+│  sample at world_position, use grid.min/max                 │
 └──────────────────────────┬──────────────────────────────────┘
                            │ GridUnitsToMM only when UI needs mm
                            ▼
@@ -203,8 +192,7 @@ These are intentional and **not** spatial distance conversions:
 1. Is this distance shown to the user in mm? → Store and label as mm; convert once with `MMToGridUnits`.
 2. Is this a position in the room? → Grid units in RoomGrid; never store raw mm on `Vector3D` position fields.
 3. Does the effect need a length in mm? → Read `grid.grid_scale_mm` or convert with `GridUnitsToMM`.
-4. Are you mixing `world_position` and `room_position`? → Prefer `room_position` for effect sampling; document if they must diverge later.
-6. Are you adding a game bridge? → Stop at RoomGrid + published config; see [`SpatialMeasurement.md`](SpatialMeasurement.md).
+4. Are you adding a game bridge? → Stop at RoomGrid + published config; see [`SpatialMeasurement.md`](SpatialMeasurement.md).
 
 ---
 
@@ -214,19 +202,11 @@ These are intentional and **not** spatial distance conversions:
 
 Calling `MMToGridUnits` on values already in grid units (e.g. controller `transform.position`) doubles scale error.
 
-### B. `grid_x/y/z` mistaken for room size
-
-Layout size spinboxes are **cell counts** for device templates, not room millimetres. Room size is the **Room size** group (mm) or LED AABB.
-
-### C. Spacing vs grid scale
+### B. Spacing vs grid scale
 
 LED spacing is in **mm between LEDs**. Grid scale is **mm per grid unit**. They combine only through `MMToGridUnits(spacing_mm, grid_scale_mm)`.
 
-### D. Manual room vs LED placement
-
-Manual room defines bounds independent of where LEDs sit. Effects normalize against `grid.min/max`; LEDs outside the box still render but may clip normalized coordinates.
-
-### E. Separate math in one effect
+### C. Separate math in one effect
 
 Effects should use `GridContext3D` bounds and `grid_scale_mm`. Avoid hard-coded “10 mm per unit” or `/ 10` in effect code — read from context.
 
@@ -237,7 +217,7 @@ Effects should use `GridContext3D` bounds and `grid_scale_mm`. Avoid hard-coded 
 | Concern | Primary files |
 |---------|----------------|
 | mm ↔ grid conversion | `shared/zones/GridSpaceUtils.h`, `shared/zones/GridSpaceUtils.cpp` |
-| Room bounds | `ComputeGridBounds`, `ComputeRoomAlignedBounds` |
+| Room bounds | `OpenRGB3DSpatialTab::RoomGrid`; a target's own: `shared/zones/ZoneGrid3D.cpp` |
 | LED layout + spacing | `shared/controllers/ControllerLayout3D.cpp`, `shared/controllers/VirtualController3D.cpp` |
 | World positions | `ControllerLayout3D::UpdateWorldPositions` |
 | Render grid context | `ui/shell/OpenRGB3DSpatialTab_EffectsRender.cpp` |
@@ -258,6 +238,6 @@ Effects should use `GridContext3D` bounds and `grid_scale_mm`. Avoid hard-coded 
 - Read room bounds and effect origin already in **RoomGrid grid units**
 - Read `grid_scale_mm` for mm semantics
 - Apply **one** external scale (`room_to_world_scale`) at the mod boundary
-- Keep the Room Ambilight colour path as **sparse LED cubemap texels** (no dense volume grid, no LZ4 dual loader)
+- Keep the Room Ambilight colour path as **sparse LED cubemap texels**
 
 If plugin-internal distances disagree (viewport vs effect vs spacing), fix here first — game alignment cannot be stable otherwise.

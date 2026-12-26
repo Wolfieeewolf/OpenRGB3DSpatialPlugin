@@ -3,7 +3,7 @@
 #ifndef LEDVIEWPORT3D_H
 #define LEDVIEWPORT3D_H
 
-#include <QPointF>
+#include <QBasicTimer>
 #include <QRhiWidget>
 #include <QString>
 #include <QTimer>
@@ -14,12 +14,12 @@
 #include <cstdint>
 #include <functional>
 
+#include "SceneObject.h"
 #include "LEDPosition3D.h"
 #include "GridSpaceUtils.h"
 #include "ControllerLayout3D.h"
 #include "Gizmo3D.h"
 #include "EffectVolume3D.h"
-#include "SpatialEffectTypes.h"
 #include "SpatialLighting/RoomLightScene.h"
 #include "VirtualController3D.h"
 #include "DisplayPlane3D.h"
@@ -28,55 +28,47 @@
 #include "viewport/ViewportRenderer.h"
 #include "GpuRoomGridOverlay.h"
 
-class QFocusEvent;
 class QHideEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QResizeEvent;
 class QShowEvent;
-class QShortcut;
 class QWheelEvent;
 class QWidget;
 class ViewportLabels;
+class VirtualReferencePoint3D;
 
 class LEDViewport3D : public QRhiWidget
 {
     Q_OBJECT
-    friend class ViewportOverlay;   /* its Frame / Reset view / Snap buttons run the same key actions */
 
 public:
     explicit LEDViewport3D(QWidget *parent = nullptr);
-    ~LEDViewport3D();
 
     void SetControllerTransforms(std::vector<std::unique_ptr<ControllerTransform>>* transforms);
     void SelectController(int index);
-    void SelectReferencePoint(int index);
     void UpdateColors();
     void SetViewportPaintingEnabled(bool enabled);
     bool IsViewportPaintingEnabled() const { return viewport_paint_enabled_; }
     bool FocusSelectionInView();
-    void SetGridDimensions(int x, int y, int z);
     void SetGridSnapEnabled(bool enabled);
     bool IsGridSnapEnabled() const { return grid_snap_enabled; }
     void SetRotateSnapEnabled(bool enabled);
     bool IsRotateSnapEnabled() const { return rotate_snap_enabled_; }
-    void SetRoomDimensions(float width, float depth, float height, bool use_manual);
+    /** In mm. `room` false: a stage for a device on its own, without walls. */
+    void SetRoomDimensions(float width, float depth, float height, bool room = true);
     void SetGridScaleMM(float mm_per_unit);
     void SetReferencePoints(std::vector<std::unique_ptr<VirtualReferencePoint3D>>* ref_points);
     void SetDisplayPlanes(std::vector<std::unique_ptr<DisplayPlane3D>>* planes);
-    void SelectDisplayPlane(int index);
     void SetSceneProps(std::vector<std::unique_ptr<SceneProp3D>>* props);
-    void SelectSceneProp(int index);
-    void NotifyDisplayPlaneChanged();
-    void NotifyScenePropChanged();
-    void SetShowScreenPreview(bool show);
-    /** When true, effect frames redraw the view; stop the independent preview timer. */
+    /** When true, effect frames redraw the view, so the screens need no timer of their own. */
     void SetEffectRenderOwnsScreenPreviewUploads(bool owns);
-    void SetScreenPreviewTickCallback(std::function<void()> cb) { screen_preview_tick_cb = std::move(cb); }
-    void SetShowCalibrationPattern(bool show) { show_calibration_pattern = show; update(); }
 
-    using PerPlaneFlagQuery = std::function<bool(const std::string& plane_name)>;
-    void SetPerPlanePreviewQuery(PerPlaneFlagQuery preview_query, PerPlaneFlagQuery calibration_pattern_query);
+    /** Whether a screen shows its captured picture, or the test picture. */
+    using ScreenPreviewQuery = std::function<bool(const std::string& screen, bool test_picture)>;
+    void SetScreenPreviewQuery(ScreenPreviewQuery query) { screen_preview_query_ = std::move(query); }
+    /** What the query answers may have changed. */
+    void RefreshScreenPreviews();
 
     void SetShowRoomGuideLabels(bool show) { show_room_guide_labels_ = show; update(); }
     bool GetShowRoomGuideLabels() const { return show_room_guide_labels_; }
@@ -125,27 +117,25 @@ public:
     void SetGridLineSpacingMM(float mm);
     /** Grid line spacing in grid units. */
     float GridStepUnits() const;
-    static void DefaultCamera(float& distance, float& yaw, float& pitch,
-                              float& target_x, float& target_y, float& target_z);
-    float ledPreviewPointSizeGl() const;
+    float ledPreviewPointSize() const;
 
     void UpdateGizmoPosition();
-    void NotifyControllerTransformChanged();
     bool IsGizmoDragging() const;
     /** Gizmo tool, as GizmoMode (move / rotate / scale ...): the card's Move / Size / Turn
         buttons set it, and GizmoModeChanged tells the card when W / E / R change it. */
     void SetGizmoMode(int mode);
     int GizmoModeValue() const;
+    static QString GizmoModeName(int mode);
 
     void AddControllerToSelection(int index);
     void RemoveControllerFromSelection(int index);
     void ClearSelection();
     bool IsControllerSelected(int index) const;
     const std::vector<int>& GetSelectedControllers() const { return selected_controller_indices; }
-    int                     GetSelectedControllerIndex() const { return selected_controller_idx; }
-    int                     GetSelectedReferencePointIndex() const { return selected_ref_point_idx; }
-    int                     GetSelectedDisplayPlaneIndex() const { return selected_display_plane_idx; }
-    int                     GetSelectedScenePropIndex() const { return selected_scene_prop_idx_; }
+    /** What the gizmo moves; the last one of a group of devices. */
+    SceneObject SelectedObject() const;
+    /** Select just this, without telling the panels. */
+    void SelectObject(const SceneObject& object);
     bool                    IsRoomViewportSelected() const { return room_viewport_selected_; }
 
     /** Stack effect volume box (gizmo target). Clears other scene-object selection. */
@@ -160,28 +150,20 @@ public:
 
     void update();
 
-    /** Register W/E/R/Q/F/Home/etc. on shortcut_scope (dialog or tab column); call once after embed. */
-    void installViewportKeyboardShortcuts(QWidget* shortcut_scope = nullptr);
-    void emitGizmoDragCompleted();
+    /** W, E, R, Q, F, Home and the rest, anywhere in `scope` (a dialog or the tab's column). Call once. */
+    void installViewportKeyboardShortcuts(QWidget* scope);
 
 signals:
-    void ControllerSelected(int index);
-    void ControllerPositionChanged(int index, float x, float y, float z);
-    void ControllerRotationChanged(int index, float x, float y, float z);
+    /** A click changed what is selected: ask SelectedObject(). */
+    void SceneObjectSelected();
+    /** A gizmo drag of the selected object ended. */
+    void SceneObjectMoved();
     void ControllerDeleteRequested(int index);
-    void ReferencePointSelected(int index);
-    void ReferencePointPositionChanged(int index, float x, float y, float z);
-    void DisplayPlaneSelected(int index);
-    void ScenePropSelected(int index);
-    void ScenePropPositionChanged(int index, float x, float y, float z);
-    void ScenePropRotationChanged(int index, float x, float y, float z);
-    void DisplayPlanePositionChanged(int index, float x, float y, float z);
-    void DisplayPlaneRotationChanged(int index, float x, float y, float z);
     void RoomViewportSelected(bool selected);
     /** Emitted when the effect-volume gizmo finishes a drag (stack index). */
     void EffectVolumeChanged(int stack_index);
     void GizmoModeChanged(int mode);
-    /** Each step of a gizmo drag (any object). Panels refresh their numbers from the selection. */
+    /** Each step of a gizmo drag (any object but an effect volume). Panels refresh their numbers from the selection. */
     void GizmoDragMoved();
     /** Grid snap turned on or off (Q, the tool strip, or Grid Settings). */
     void GridSnapChanged(bool enabled);
@@ -189,6 +171,7 @@ signals:
     void ViewportPaintingResumed();
 
 protected:
+    void timerEvent(QTimerEvent* event) override;
     void initialize(QRhiCommandBuffer* commands) override;
     void render(QRhiCommandBuffer* commands) override;
     void releaseResources() override;
@@ -203,67 +186,65 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
-    void focusInEvent(QFocusEvent *event) override;
 
 private:
-    void focusSelectionFromKeyboard();
-    void resetCameraFromKeyboard();
-    void clearCameraDragState();
+    static constexpr float kMostPitchDegrees = 89.0f;
+
+    /** What is selected, or null. A device inside a custom controller doesn't count. */
+    ControllerTransform*     selectedController() const;
+    VirtualReferencePoint3D* selectedReferencePoint() const;
+    DisplayPlane3D*          selectedDisplayPlane() const;
+    SceneProp3D*             selectedSceneProp() const;
+
+    void pressLeft(QMouseEvent* event);
+    /** Select what the ray hits and tell the panels. False when it hits nothing. */
+    bool pickObject(const Ray3D& ray, bool add_to_selection);
+    /** Clear the selection and tell the panels. */
+    void selectNothing();
+    /** Clear every selection but the room's, ready for a new one. */
     void clearSceneObjectSelection();
-    void resetRoomPreviewSpin();
-    void clampRoomTurntablePitch();
-    void applyViewportClickPick(int gl_win_x, int gl_win_y);
-    void showGizmoModeFeedback();
     void selectRoomViewport();
     void deselectRoomViewport();
-    bool hasRoomPreviewRotation() const;
-    void getRoomVolumeAabb(Vector3D& box_min, Vector3D& box_max) const;
-    void getRoomTurntablePivot(float& pivot_x, float& pivot_y, float& pivot_z) const;
-    ViewportMat4 roomTurntableMatrix() const;
-    bool buildPickRay(int win_x, int win_y, Ray3D& ray);
-    bool pickRoomVolume(const Ray3D& ray);
-    void DrawRoomViewportSelection();
-    void applyGizmoMoveMode();
-    void applyGizmoRotateMode();
-    void applyGizmoScaleMode();
-    void applyGizmoSkewMode();
-    void applyGizmoFreeroamMode();
-    void toggleGridSnapFromKeyboard();
-    void tryDeleteSelectedFromKeyboard();
+    bool pickRoomVolume(const Ray3D& ray) const;
+    void clearCameraDragState();
+    /** A gizmo drag did something: a step of it, and its end. */
+    void gizmoMoved();
+    void emitGizmoDragCompleted();
+    void showGizmoModeFeedback();
+    void askToRemoveSelectedController();
     void showSelectionContextMenu(const QPoint& global_pos);
-    bool hasViewportSelectionForContextMenu() const;
-    bool viewportCanFrameSelection() const;
-    bool hasDeletableControllerSelection() const;
-    GridExtents GetRoomExtents() const;
+    bool canFrameSelection() const;
+
+    void zoomBy(float factor);
+    /** Look at a place from the usual corner, far enough away to see `span` around it. */
+    void lookAt(const Vector3D& at, float span);
+    ViewportMat4 roomTurntableMatrix() const;
+    void DrawRoomViewportSelection();
+    Vector3D GetRoomExtents() const;
     void DrawGrid();
     void DrawRoomFloor();
     void DrawRoomWalls();
     void DrawReferencePoints();
     void DrawEffectVolume();
     void drawGizmo();
-    /** Longest half-extent of the active gizmo target in grid units (0 = screen-constant). */
-    float selectedObjectGizmoRadius() const;
-    void syncGizmoScreenScale();
+    /** The selected object's half size, in grid units. Nothing for a reference point. */
+    Vector3D selectedHalfSize() const;
+    void syncGizmoSize();
+    /** How much of the room the view shows, top to bottom, at that point's distance. */
+    float ViewHeightAt(const Vector3D& point) const;
+    /** A reference point's marker: as large as a head for the user, and never too small to see. */
+    float ReferencePointRadius(const VirtualReferencePoint3D* point) const;
     void DrawAxes();
     /** Put the wall names, turn readout and tool name where the camera now sees them. */
     void refreshLabels();
-    int viewportFramebufferWidth(int logical_w) const;
-    int viewportFramebufferHeight(int logical_h) const;
+    /** The camera as it is now: the drawing, the labels and picking all use it. */
     ViewportFrame BuildViewportFrame() const;
-    void syncPickMatricesFromFrame(const ViewportFrame& frame);
-    /** Rebuild pick caches from CPU matrices. */
-    void computePickMatricesFallback();
-    /** Camera view only (no room turntable) — pan/orbit axes. */
-    void loadPickMatrices(float modelview[16], float projection[16], int viewport[4]);
-    /** Same modelview used to draw controllers/planes/gizmo (view * turntable). */
-    void loadScenePickMatrices(float modelview[16], float projection[16], int viewport[4]);
-    void loadPickViewport(int viewport[4]);
     void drawScene();
     struct ControllerDrawCache;
     void collectLedVertices(ControllerTransform* ctrl, const ControllerDrawCache& cache);
     ControllerDrawCache& controllerDrawCache(ControllerTransform* ctrl, int selection_state);
-    void RebuildFloorGridCache(const GridExtents& extents);
-    void RebuildRoomShellCache(const GridExtents& extents);
+    void RebuildFloorGridCache(const Vector3D& extents);
+    void RebuildRoomShellCache(const Vector3D& extents);
     void DrawControllers();
     void DrawUserFigure();
     void DrawRoomBoundary();
@@ -279,63 +260,51 @@ private:
     void DrawLightBlockerLayers();
     void UpdateScreenPictures();
     void SyncScreenPreviewTimer();
-    bool AnyDisplayPlaneWantsScreenPreview() const;
-    bool PlaneWantsScreenPreview(DisplayPlane3D* plane) const;
-    bool PlaneWantsCalibrationPattern(DisplayPlane3D* plane) const;
+    bool AnyScreenShowsPreview() const;
+    bool ScreenShows(const DisplayPlane3D& screen, bool test_picture) const;
 
-    int PickController(const Ray3D& ray);
-    int PickReferencePoint(const Ray3D& ray);
-    int PickDisplayPlane(const Ray3D& ray);
-    int PickSceneProp(const Ray3D& ray);
-    bool RayBoxIntersect(const Ray3D& ray,
-                        const Vector3D& box_min, const Vector3D& box_max, float& distance);
-    bool RaySphereIntersect(const Ray3D& ray,
-                           const Vector3D& sphere_center, float sphere_radius, float& distance);
+    int PickController(const Ray3D& ray) const;
+    int PickReferencePoint(const Ray3D& ray) const;
+    int PickDisplayPlane(const Ray3D& ray) const;
+    int PickSceneProp(const Ray3D& ray) const;
 
-    void CalculateControllerBounds(const ControllerTransform* ctrl, Vector3D& min_bounds, Vector3D& max_bounds) const;
-    Vector3D GetControllerCenter(const ControllerTransform* ctrl) const;
-    Vector3D GetControllerSize(const ControllerTransform* ctrl) const;
+    /** The box around a device's lights and light blockers, in its own space. */
+    Bounds3D ControllerBounds(const ControllerTransform* ctrl) const;
 
-    Vector3D TransformLocalToWorld(const Vector3D& local_pos, const Transform3D& transform);
+    std::vector<std::unique_ptr<ControllerTransform>>*     controller_transforms = nullptr;
+    std::vector<std::unique_ptr<VirtualReferencePoint3D>>* reference_points = nullptr;
+    std::vector<std::unique_ptr<DisplayPlane3D>>*          display_planes = nullptr;
+    std::vector<std::unique_ptr<SceneProp3D>>*             scene_props_ = nullptr;
+    int                             selected_controller_idx = -1;
+    std::vector<int>                selected_controller_indices;
+    int                             selected_ref_point_idx = -1;
+    int                             selected_display_plane_idx = -1;
+    int                             selected_scene_prop_idx_ = -1;
+    bool                            effect_volume_active_ = false;
+    EffectVolume3D                  effect_volume_{};
+    std::unique_ptr<GridContext3D>  effect_volume_grid_;
+    bool                            room_viewport_selected_ = false;
 
-    std::vector<std::unique_ptr<ControllerTransform>>*  controller_transforms;
-    int                                                  selected_controller_idx;
-    std::vector<int>                                     selected_controller_indices;
-
-    int     grid_x;
-    int     grid_y;
-    int     grid_z;
-    bool    grid_snap_enabled;
+    bool    grid_snap_enabled = false;
     bool    rotate_snap_enabled_ = false;
-    float   grid_scale_mm;
+    float   grid_scale_mm = DEFAULT_GRID_SCALE_MM;
     float   grid_line_mm_ = 10.0f;   /* floor grid line spacing and snap step, in mm */
 
-    float   room_width;
-    float   room_depth;
-    float   room_height;
-    bool    use_manual_room_dimensions;
+    float   room_width = DEFAULT_ROOM_SIZE_MM;
+    float   room_depth = DEFAULT_ROOM_SIZE_MM;
+    float   room_height = DEFAULT_ROOM_SIZE_MM;
+    bool    has_room_walls_ = true;
 
-    std::vector<std::unique_ptr<VirtualReferencePoint3D>>* reference_points;
-    std::vector<std::unique_ptr<DisplayPlane3D>>* display_planes;
-    std::vector<std::unique_ptr<SceneProp3D>>* scene_props_ = nullptr;
-    int                                     selected_display_plane_idx;
-    int                                     selected_scene_prop_idx_ = -1;
-    int                                     selected_ref_point_idx;
-    bool                                    effect_volume_active_ = false;
-    EffectVolume3D                          effect_volume_{};
-    std::unique_ptr<GridContext3D>          effect_volume_grid_;
-    bool                                    show_screen_preview;
-    bool                                    effect_render_owns_preview_uploads_ = false;
-    bool                                    show_calibration_pattern;
-    bool                                    show_room_guide_labels_ = true;
-    bool                                    show_room_grid_overlay;
-    float                                   room_grid_brightness;
-    float                                   room_grid_point_size;
-    int                                     room_grid_step;
-    bool                                    room_grid_overlay_use_bounds;
-    float                                   room_grid_overlay_min_x, room_grid_overlay_max_x;
-    float                                   room_grid_overlay_min_y, room_grid_overlay_max_y;
-    float                                   room_grid_overlay_min_z, room_grid_overlay_max_z;
+    bool    effect_render_owns_preview_uploads_ = false;
+    bool    show_room_guide_labels_ = true;
+    bool    show_room_grid_overlay = false;
+    float   room_grid_brightness = 1.0f;
+    float   room_grid_point_size = 3.0f;
+    int     room_grid_step = 4;
+    bool    room_grid_overlay_use_bounds = false;
+    float   room_grid_overlay_min_x = 0.0f, room_grid_overlay_max_x = 0.0f;
+    float   room_grid_overlay_min_y = 0.0f, room_grid_overlay_max_y = 0.0f;
+    float   room_grid_overlay_min_z = 0.0f, room_grid_overlay_max_z = 0.0f;
     /** The newest frame of each captured screen shown on a display plane. */
     struct ScreenPicture
     {
@@ -343,39 +312,27 @@ private:
         std::uint64_t frame_id = 0;
     };
     std::map<std::string, ScreenPicture>    screen_pictures_;
-    QTimer*                                 screen_preview_refresh_timer;
-    std::function<void()>                   screen_preview_tick_cb;
+    QBasicTimer                             screen_preview_timer_;
+    ScreenPreviewQuery                      screen_preview_query_;
 
-    PerPlaneFlagQuery                       per_plane_preview_query;
-    PerPlaneFlagQuery                       per_plane_calibration_pattern_query;
+    float   camera_distance = 20.0f;
+    float   camera_yaw = 45.0f;
+    float   camera_pitch = 30.0f;
+    float   camera_target_x = 0.0f;
+    float   camera_target_y = 0.0f;
+    float   camera_target_z = 0.0f;
 
-    float   camera_distance;
-    float   camera_yaw;
-    float   camera_pitch;
-    float   camera_target_x;
-    float   camera_target_y;
-    float   camera_target_z;
-
-    bool    dragging_rotate;
-    bool    dragging_pan;
-    bool    dragging_grab;
-    bool    dragging_room_turntable;
-    bool    room_viewport_selected_;
-    float   room_turntable_yaw_deg;
-    float   room_turntable_pitch_deg;
-    /** Captured while drawing: picking must match the drawn pixels. */
-    bool    pick_matrices_valid_ = false;
-    float   pick_view_modelview_[16] = {};
-    float   pick_scene_modelview_[16] = {};
-    float   pick_projection_[16] = {};
-    int     pick_viewport_[4] = {0, 0, 1, 1};
+    bool    dragging_rotate = false;
+    bool    dragging_pan = false;
+    bool    dragging_grab = false;
+    bool    dragging_room_turntable = false;
+    float   room_turntable_yaw_deg = 0.0f;
+    float   room_turntable_pitch_deg = 0.0f;
     QPoint  last_mouse_pos;
     QPoint  click_start_pos;
 
     Gizmo3D gizmo;
-    GizmoAxis last_gizmo_hover_axis;
     QTimer  gizmo_mode_feedback_timer_;
-    bool    viewport_keyboard_shortcuts_installed_ = false;
     bool    viewport_paint_enabled_ = false;
     /* UpdateColors (the effect loop, every frame) redraws at most this often; the last frame is
        always drawn. Interaction redraws (update()) are not limited. */
@@ -421,7 +378,6 @@ private:
     ViewportRenderer::Texture   real_light_shapes_;
     unsigned int                real_light_shapes_revision_ = 0; /* what real_light_shapes_ holds */
     ViewportRenderer::Texture   real_light_colors_;
-    /** Cluster every lit LED into at most a few hundred lights; returns the light count. */
 
     ViewportRenderer::Mesh floor_fill_mesh_;
     ViewportRenderer::Mesh floor_grid_mesh_;
@@ -435,8 +391,7 @@ private:
     {
         std::uint64_t key = 0;
         int selection_state = -1;
-        Vector3D min_bounds{};
-        Vector3D max_bounds{};
+        Bounds3D box;
         std::vector<ControllerLayout3D::ViewportStripDrawSample> strip_samples;
         ViewportRenderer::Mesh faces;
         ViewportRenderer::Mesh edges;
@@ -456,8 +411,8 @@ private:
     float     room_boundary_cached_max_y_ = -1.0f;
     float     room_boundary_cached_max_z_ = -1.0f;
 
-    float   cached_floor_grid_max_x;
-    float   cached_floor_grid_max_z;
+    float   cached_floor_grid_max_x = -1.0f;
+    float   cached_floor_grid_max_z = -1.0f;
     std::vector<float> led_vertices_;   /* one device at a time, kept to reuse its memory */
 };
 

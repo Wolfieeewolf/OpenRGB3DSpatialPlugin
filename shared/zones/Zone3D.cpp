@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Zone3D.h"
+#include "ListIndex.h"
 #include <algorithm>
 
 Zone3D::Zone3D(const std::string& name)
     : zone_name(name)
 {
-}
-
-Zone3D::~Zone3D() = default;
-
-void Zone3D::SetName(const std::string& name)
-{
-    zone_name = name;
 }
 
 void Zone3D::AddController(int controller_idx)
@@ -21,6 +15,11 @@ void Zone3D::AddController(int controller_idx)
     {
         controller_indices.push_back(controller_idx);
     }
+}
+
+void Zone3D::ControllerErased(int controller_idx)
+{
+    EraseListIndex(controller_indices, controller_idx);
 }
 
 void Zone3D::ClearControllers()
@@ -47,9 +46,9 @@ nlohmann::json Zone3D::ToJSON() const
     return json;
 }
 
-Zone3D* Zone3D::FromJSON(const nlohmann::json& json)
+std::unique_ptr<Zone3D> Zone3D::FromJSON(const nlohmann::json& json)
 {
-    Zone3D* zone = new Zone3D(json.value("name", "Unnamed Zone"));
+    std::unique_ptr<Zone3D> zone = std::make_unique<Zone3D>(json.value("name", "Unnamed Zone"));
 
     if(json.contains("controllers") && json["controllers"].is_array())
     {

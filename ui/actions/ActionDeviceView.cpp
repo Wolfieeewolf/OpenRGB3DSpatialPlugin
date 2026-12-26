@@ -3,6 +3,7 @@
 #include "ActionApplier.h"
 #include "ActionApplierDetail.h"
 #include "ControllerLayout3D.h"
+#include "DeviceLedSender.h"
 #include "LEDViewport3D.h"
 #include "VirtualController3D.h"
 #include "ZoneManager3D.h"
@@ -36,14 +37,14 @@ RowLights CollectRowLights(const Target& target,
                            ZoneManager3D* zone_manager)
 {
     RowLights out;
-    if(!transforms)
+    if(DeviceLedSender::IsPaused()) /* OpenRGB may be freeing the devices */
     {
         return out;
     }
     for(int i = 0; i < (int)transforms->size(); ++i)
     {
         ControllerTransform* t = (*transforms)[(size_t)i].get();
-        if(!t || t->hidden_by_virtual)
+        if(t->hidden_by_virtual || t->IsWaiting())
         {
             continue;
         }
@@ -51,7 +52,7 @@ RowLights CollectRowLights(const Target& target,
         group.transform = t;
         if(target.kind == TargetKind::SceneZone)
         {
-            if(!TransformInSceneZone(t, i, target, zone_manager))
+            if(!TransformInSceneZone(i, target, zone_manager))
             {
                 continue;
             }
@@ -77,15 +78,11 @@ RowLights CollectRowLights(const Target& target,
             const bool whole = target.device_name.empty()
                 || (t->virtual_controller && NameMatches(t->virtual_controller->GetName(), target.device_name))
                 || (t->controller && ControllerMatchesDevice(t->controller, target.device_name));
-            for(const LEDPosition3D& led : t->led_positions)
+            for(const LEDPosition3D* led : applier_detail::MatchingLeds(t, target))
             {
-                if(!whole && !(led.controller && ControllerMatchesDevice(led.controller, target.device_name)))
+                if(whole || (led->controller && ControllerMatchesDevice(led->controller, target.device_name)))
                 {
-                    continue;
-                }
-                if(applier_detail::LedMatchesTarget(led, t->controller, target))
-                {
-                    group.leds.push_back(&led);
+                    group.leds.push_back(led);
                 }
             }
         }
@@ -105,7 +102,7 @@ RGBColor ShownColor(const LEDPosition3D& led)
         return led.preview_color;
     }
     unsigned int global = 0;
-    if(applier_detail::TryGetGlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
+    if(DeviceLedSender::GlobalLedIndex(led.controller, led.zone_idx, led.led_idx, &global))
     {
         return led.controller->GetColor(global);
     }
@@ -136,12 +133,10 @@ static size_t LightsSignature(const RowLights& lights, bool with_transforms)
     {
         h = HashMix(h, (size_t)g.transform);
         h = HashMix(h, g.leds.size());
-        if(!g.leds.empty())
-        {
-            h = HashMix(h, (size_t)g.leds.front());
-            h = HashMix(h, (size_t)g.leds.back());
-        }
-        if(with_transforms && !g.leds.empty())
+        h = HashMix(h, (size_t)g.leds.front()->controller); /* a new one after a rescan */
+        h = HashMix(h, (size_t)g.leds.front());
+        h = HashMix(h, (size_t)g.leds.back());
+        if(with_transforms)
         {
             /* Layout edits (spacing, LED count) move local positions without touching the transform. */
             const Vector3D& a = g.leds.front()->local_position;
@@ -151,7 +146,7 @@ static size_t LightsSignature(const RowLights& lights, bool with_transforms)
                 h = HashFloat(h, f);
             }
         }
-        if(with_transforms && g.transform)
+        if(with_transforms)
         {
             const Transform3D& x = g.transform->transform;
             const float v[9] = {x.position.x, x.position.y, x.position.z,
@@ -168,7 +163,7 @@ static size_t LightsSignature(const RowLights& lights, bool with_transforms)
 
 static QString LedLabel(RGBControllerInterface* c, unsigned int global)
 {
-    if(!c || global >= c->GetLEDCount())
+    if(global >= c->GetLEDCount())
     {
         return QString();
     }
@@ -197,7 +192,7 @@ static QString ZoneTitle(RGBControllerInterface* c, unsigned int z)
 
 static QString DeviceTitle(const ControllerTransform* t, RGBControllerInterface* c)
 {
-    if(t && t->virtual_controller)
+    if(t->virtual_controller)
     {
         return QString::fromStdString(t->virtual_controller->GetName());
     }
@@ -240,11 +235,6 @@ ActionDeviceMatrixView::ActionDeviceMatrixView(const Action::Target& target,
     setMouseTracking(true);
 }
 
-void ActionDeviceMatrixView::refresh()
-{
-    update();
-}
-
 void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
 {
     sections_.clear();
@@ -256,7 +246,7 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
 
     for(const RowLights::Group& g : lights.groups)
     {
-        if(g.transform && g.transform->virtual_controller)
+        if(g.transform->virtual_controller)
         {
             loose.push_back(&g);
             continue;
@@ -264,7 +254,7 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
         for(const LEDPosition3D* led : g.leds)
         {
             RGBControllerInterface* c = led->controller ? led->controller
-                                                         : (g.transform ? g.transform->controller : nullptr);
+                                                         : g.transform->controller;
             if(!c || led->zone_idx >= c->GetZoneCount())
             {
                 continue;
@@ -412,9 +402,8 @@ void ActionDeviceMatrixView::rebuildLayout(const RowLights& lights)
     }
 }
 
-QRectF ActionDeviceMatrixView::cellRect(const Section& s, const Cell& c, float top) const
+QRectF ActionDeviceMatrixView::cellRect(const Cell& c, float top) const
 {
-    (void)s;
     const float gap = std::max(1.0f, cell_px_ * 0.10f);
     return QRectF(origin_x_ + c.col * cell_px_ + gap * 0.5f,
                   top + c.row * cell_px_ + gap * 0.5f,
@@ -448,7 +437,8 @@ void ActionDeviceMatrixView::paintEvent(QPaintEvent* /*event*/)
     {
         for(Cell& c : s.cells)
         {
-            std::map<std::tuple<RGBControllerInterface*, unsigned int, unsigned int>, const LEDPosition3D*>::iterator it = by_key.find(std::make_tuple(c.controller, c.zone_idx, c.led_idx));
+            const std::map<std::tuple<RGBControllerInterface*, unsigned int, unsigned int>, const LEDPosition3D*>::const_iterator it =
+                by_key.find(std::make_tuple(c.controller, c.zone_idx, c.led_idx));
             c.led = it == by_key.end() ? nullptr : it->second;
         }
     }
@@ -531,7 +521,7 @@ void ActionDeviceMatrixView::paintEvent(QPaintEvent* /*event*/)
             {
                 continue;
             }
-            const QRectF r = cellRect(s, c, y);
+            const QRectF r = cellRect(c, y);
             const float glow = cell_px_ * 1.05f;
             QRadialGradient grad(r.center(), glow);
             QColor inner = col;
@@ -550,7 +540,7 @@ void ActionDeviceMatrixView::paintEvent(QPaintEvent* /*event*/)
         for(size_t ci = 0; ci < s.cells.size(); ++ci)
         {
             const Cell& c = s.cells[ci];
-            const QRectF r = cellRect(s, c, y);
+            const QRectF r = cellRect(c, y);
             QColor fill(32, 33, 39);
             QColor edge(60, 62, 71);
             bool lit = false;
@@ -604,7 +594,7 @@ void ActionDeviceMatrixView::mouseMoveEvent(QMouseEvent* event)
         const Section& s = sections_[si];
         for(size_t ci = 0; ci < s.cells.size(); ++ci)
         {
-            if(cellRect(s, s.cells[ci], section_tops_[si]).contains(pos))
+            if(cellRect(s.cells[ci], section_tops_[si]).contains(pos))
             {
                 hs = (int)si;
                 hc = (int)ci;
@@ -622,7 +612,7 @@ void ActionDeviceMatrixView::mouseMoveEvent(QMouseEvent* event)
     {
         const Cell& c = sections_[(size_t)hs].cells[(size_t)hc];
         QString name = c.label;
-        if(name.isEmpty() && c.controller && c.zone_idx < c.controller->GetZoneCount())
+        if(name.isEmpty() && c.led && !DeviceLedSender::IsPaused() && c.controller && c.zone_idx < c.controller->GetZoneCount())
         {
             name = LedLabel(c.controller, c.controller->GetZoneStartIndex(c.zone_idx) + c.led_idx);
         }
@@ -681,30 +671,19 @@ ActionDevice3DView::ActionDevice3DView(const Action::Target& target,
     viewport_->SetReferencePoints(nullptr);
     viewport_->SetDisplayPlanes(nullptr);
     viewport_->SetSceneProps(nullptr);
-    viewport_->SetRoomDimensions(0.0f, 0.0f, 0.0f, false);
     viewport_->SetGridSnapEnabled(false);
     viewport_->SetControllerTransforms(&copies_);
     viewport_->SetViewportPaintingEnabled(false);
     layout->addWidget(viewport_);
 
     /* A look-only copy: picking a light must not leave a move gizmo behind. */
-    connect(viewport_, &LEDViewport3D::ControllerSelected, this, [this](int index) {
-        if(index >= 0)
-        {
-            QTimer::singleShot(0, viewport_, [this]() {
-                viewport_->ClearSelection();
-                viewport_->update();
-            });
-        }
-    });
+    connect(viewport_, &LEDViewport3D::SceneObjectSelected, viewport_, &LEDViewport3D::ClearSelection,
+            Qt::QueuedConnection);
 }
 
 ActionDevice3DView::~ActionDevice3DView()
 {
-    if(viewport_)
-    {
-        viewport_->SetControllerTransforms(nullptr);
-    }
+    viewport_->SetControllerTransforms(nullptr);
 }
 
 void ActionDevice3DView::setActive(bool active)
@@ -792,7 +771,8 @@ void ActionDevice3DView::rebuild(const RowLights& lights)
             ControllerLayout3D::UpdateWorldPositions(c.get());
         }
     }
-    viewport_->SetGridDimensions(grid_x_, grid_y_, grid_z_);
+    viewport_->SetRoomDimensions(GridUnitsToMM((float)grid_x_, DEFAULT_GRID_SCALE_MM), GridUnitsToMM((float)grid_z_, DEFAULT_GRID_SCALE_MM),
+                                 GridUnitsToMM((float)grid_y_, DEFAULT_GRID_SCALE_MM), false);
     viewport_->SetControllerTransforms(&copies_);
     if(!framed_ && any)
     {
@@ -929,7 +909,7 @@ void ActionDeviceViewWindow::tick()
     }
     else
     {
-        flat_->refresh();
+        flat_->update();
         n = flat_->lightCount();
     }
     if(n == 0)

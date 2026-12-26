@@ -31,7 +31,6 @@ public:
     ~ZoneControllerPickerDialog() override;
 
     void setPromptText(const QString& text);
-    void setWindowTitleText(const QString& title);
     void setEntries(const std::vector<Entry>& entries);
 
     std::vector<bool> checkedStates() const;

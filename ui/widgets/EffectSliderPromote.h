@@ -12,15 +12,12 @@
 #include <QLabel>
 #include <QObject>
 #include <QSignalBlocker>
-#include <QSizePolicy>
 #include <QSlider>
 #include <QSpinBox>
 #include <QString>
-#include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
-#include <cmath>
 #include <initializer_list>
 #include <vector>
 

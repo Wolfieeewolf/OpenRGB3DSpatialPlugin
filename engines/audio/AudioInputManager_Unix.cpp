@@ -19,7 +19,6 @@
 #include <QProcessEnvironment>
 #endif
 
-#include <algorithm>
 #include <cstring>
 
 #ifdef __linux__
@@ -99,7 +98,7 @@ static std::vector<PulseSource> ListPulseSources()
 QStringList AudioInputManager::listInputDevices()
 {
     QStringList names;
-    device_ids.clear();
+    devices.clear();
 
     const std::vector<PulseSource> sources = ListPulseSources();
     if(sources.empty())
@@ -109,7 +108,7 @@ QStringList AudioInputManager::listInputDevices()
 
     /* Loopback first, like Windows; the first entry follows whatever output is current. */
     names << QStringLiteral("Default output (Loopback)");
-    device_ids << QStringLiteral("@DEFAULT_MONITOR@");
+    devices.push_back({QStringLiteral("@DEFAULT_MONITOR@"), true});
     for(const PulseSource& source : sources)
     {
         if(source.monitor)
@@ -120,17 +119,17 @@ QStringList AudioInputManager::listInputDevices()
                 label = label.mid(11);
             }
             names << label + QStringLiteral(" (Loopback)");
-            device_ids << source.name;
+            devices.push_back({source.name, source.monitor});
         }
     }
     names << QStringLiteral("Default input");
-    device_ids << QStringLiteral("@DEFAULT_SOURCE@");
+    devices.push_back({QStringLiteral("@DEFAULT_SOURCE@"), false});
     for(const PulseSource& source : sources)
     {
         if(!source.monitor)
         {
             names << source.description;
-            device_ids << source.name;
+            devices.push_back({source.name, source.monitor});
         }
     }
     return names;
@@ -138,10 +137,6 @@ QStringList AudioInputManager::listInputDevices()
 
 void AudioInputManager::readParec()
 {
-    if(!parec)
-    {
-        return;
-    }
     parec_pending.append(parec->readAllStandardOutput());
     /* An odd trailing byte waits for its other half. */
     const qsizetype whole = parec_pending.size() - parec_pending.size() % (qsizetype)sizeof(int16_t);
@@ -155,13 +150,8 @@ void AudioInputManager::readParec()
     FeedPCM16(samples.data(), (int)samples.size());
 }
 
-void AudioInputManager::start()
+void AudioInputManager::StartCapture(const Device& device)
 {
-    QMutexLocker lock(&mutex);
-    if(running) return;
-    if(selected_index < 0 || selected_index >= device_ids.size()) return;
-
-    parec_pending.clear();
     parec = new QProcess(this);
     parec->setProcessChannelMode(QProcess::SeparateChannels);
     connect(parec, &QProcess::readyReadStandardOutput, this, [this]() { readParec(); });
@@ -171,28 +161,33 @@ void AudioInputManager::start()
             LOG_WARNING("[Audio] \"parec\" not found: install pulseaudio-utils (or libpulse on Arch) for audio effects");
         }
     });
-    connect(parec, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+    connect(parec, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus) {
-                if(running)
-                {
-                    LOG_WARNING("[Audio] parec stopped (exit %d): %s", code,
-                                parec ? parec->readAllStandardError().trimmed().constData() : "");
-                }
+                LOG_WARNING("[Audio] parec stopped (exit %d): %s", code,
+                            parec->readAllStandardError().trimmed().constData());
+                QMutexLocker lock(&mutex);
+                now = Analysis();
             });
 
-    setSampleRate(kParecRate);
+    SetSampleRate(kParecRate);
     parec->start(QStringLiteral("parec"),
-                 {QStringLiteral("--device=") + device_ids[selected_index],
+                 {QStringLiteral("--device=") + device.id,
                   QStringLiteral("--format=s16le"),
                   QStringLiteral("--rate=%1").arg(kParecRate),
                   QStringLiteral("--channels=1"),
                   QStringLiteral("--latency-msec=20"),
                   QStringLiteral("--client-name=OpenRGB 3D Spatial"),
                   QStringLiteral("--stream-name=Audio effects")});
+}
 
-    running = true;
-    resetAutoLevel();
-    level_timer.start();
+void AudioInputManager::StopCapture()
+{
+    parec->disconnect(this);
+    parec->kill();
+    parec->waitForFinished(1000);
+    delete parec;
+    parec = nullptr;
+    parec_pending.clear();
 }
 
 #else // macOS
@@ -202,45 +197,14 @@ QStringList AudioInputManager::listInputDevices()
     return QStringList();
 }
 
-void AudioInputManager::start()
+void AudioInputManager::StartCapture(const Device&)
+{
+}
+
+void AudioInputManager::StopCapture()
 {
 }
 
 #endif
-
-void AudioInputManager::stop()
-{
-    QMutexLocker lock(&mutex);
-    if(!running) return;
-
-    level_timer.stop();
-    running = false;
-
-#ifdef __linux__
-    if(parec)
-    {
-        QProcess* process = parec;
-        parec = nullptr;
-        process->disconnect(this);
-        process->kill();
-        process->waitForFinished(1000);
-        delete process;
-    }
-    parec_pending.clear();
-#endif
-
-    current_level.store(0.0f);
-    resetAutoLevel();
-    {
-        QMutexLocker bl(&bands_mutex);
-        std::fill(bands16.begin(), bands16.end(), 0.0f);
-        note_peak_count = 0;
-        note_drive = 0.0f;
-        for(int i = 0; i < kMaxNotePeaks; ++i)
-            note_peaks[i] = {};
-        if((int)chroma12.size() == kChromaBins)
-            std::fill(chroma12.begin(), chroma12.end(), 0.0f);
-    }
-}
 
 #endif // !_WIN32

@@ -4,22 +4,47 @@
 #define SCREENMIRROR_H
 
 #include "SpatialEffect3D.h"
+#include "ScreenCaptureManager.h"
+
+#include <QPointer>
+
+#include <algorithm>
 #include <chrono>
-#include <map>
-#include <unordered_map>
 #include <deque>
+#include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
-#include "ScreenCaptureManager.h"
-#include "ui/screen/CaptureZonesWidget.h"
 
+class CaptureZonesWidget;
 class DisplayPlane3D;
+class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
+class QGroupBox;
+class QLabel;
+class QSlider;
 class QStackedWidget;
-struct CapturedFrame;
-
+class QVBoxLayout;
 class ScreenMirrorMonitorPanel;
+
+/** A part of the screen lights may show: 0..1, v up. */
+struct CaptureZone
+{
+    CaptureZone() = default;
+    CaptureZone(float u0, float u1, float v0, float v1)
+        : u_min(std::min(u0, u1)), u_max(std::max(u0, u1)), v_min(std::min(v0, v1)), v_max(std::max(v0, v1))
+    {
+    }
+
+    float u_min = 0.0f;
+    float u_max = 1.0f;
+    float v_min = 0.0f;
+    float v_max = 1.0f;
+    bool enabled = true;
+    std::string name = "Zone";
+};
 
 class ScreenMirror : public SpatialEffect3D
 {
@@ -29,219 +54,120 @@ class ScreenMirror : public SpatialEffect3D
 
 public:
     explicit ScreenMirror(QWidget* parent = nullptr);
-    ~ScreenMirror();
 
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
     QString CardStatusText(int& level) const override;
-    void PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid) override;
+    void PrepareGpuFields(float time_sec, const GridContext3D& grid) override;
     void AskLights(const LightSet& set, float time, const GridContext3D& grid, bool canvas) override;
     std::vector<RGBColor> TakeLights(const LightSet& set, bool canvas) override;
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
     bool UsesSpatialSamplingQuantization() const override { return false; }
-    bool RequiresWorldSpaceCoordinates() const override { return true; }
-    bool RequiresWorldSpaceGridBounds() const override { return true; }
 
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
 
     void RefreshMonitorStatus();
 
-    using CaptureZone = ::CaptureZone;
-
-signals:
-    void ScreenPreviewChanged(bool enabled);
-    void CalibrationPatternChanged(bool enabled);
-
-public:
     bool ShouldShowCalibrationPattern(const std::string& plane_name) const;
     bool ShouldShowScreenPreview(const std::string& plane_name) const;
 
     struct MonitorSettings
     {
-        bool enabled;
+        bool enabled = false;
 
-        float scale;
-        bool scale_inverted;
+        float scale = 0.55f;
+        bool scale_inverted = true;
 
-        float smoothing_time_ms;
-        float brightness_multiplier;
-        float brightness_threshold;
-        float white_rolloff;
-        float vibrance;
-        float led_output_gain_r;
-        float led_output_gain_g;
-        float led_output_gain_b;
-        float black_bar_top_percent;
-        float black_bar_bottom_percent;
-        float black_bar_left_percent;
-        float black_bar_right_percent;
-        bool black_bar_link_vertical;
-        bool black_bar_link_horizontal;
+        float smoothing_time_ms = 0.0f;
+        float brightness_multiplier = 1.0f;
+        float brightness_threshold = 0.0f;
+        float white_rolloff = 0.0f;
+        float vibrance = 1.0f;
+        float led_output_gain_r = 1.0f;
+        float led_output_gain_g = 1.0f;
+        float led_output_gain_b = 1.0f;
+        float black_bar_top_percent = 0.0f;
+        float black_bar_bottom_percent = 0.0f;
+        float black_bar_left_percent = 0.0f;
+        float black_bar_right_percent = 0.0f;
+        bool black_bar_link_vertical = true;
+        bool black_bar_link_horizontal = true;
 
-        float edge_softness;
-        float propagation_speed_mm_per_ms;
-        float wave_time_to_edge_sec;
-        float falloff_curve_exponent;
+        float edge_softness = 25.0f;
+        float propagation_speed_mm_per_ms = 0.0f;
+        float wave_time_to_edge_sec = 0.0f;
+        float falloff_curve_exponent = 1.0f;
 
-        bool show_calibration_pattern;
-        bool show_screen_preview;
+        bool show_calibration_pattern = false;
+        bool show_screen_preview = false;
 
-        std::vector<CaptureZone> capture_zones;
+        std::vector<CaptureZone> capture_zones = {CaptureZone()};
 
-        QGroupBox* group_box;
-        QSlider* scale_slider;
-        QLabel* scale_label;
-        QCheckBox* scale_invert_check;
-        QSlider* smoothing_time_slider;
-        QLabel* smoothing_time_label;
-        QSlider* brightness_slider;
-        QLabel* brightness_label;
-        QSlider* brightness_threshold_slider;
-        QLabel* brightness_threshold_label;
-        QSlider* white_rolloff_slider;
-        QLabel* white_rolloff_label;
-        QSlider* vibrance_slider;
-        QLabel* vibrance_label;
-        QSlider* led_output_gain_r_slider;
-        QLabel* led_output_gain_r_label;
-        QSlider* led_output_gain_g_slider;
-        QLabel* led_output_gain_g_label;
-        QSlider* led_output_gain_b_slider;
-        QLabel* led_output_gain_b_label;
-        QSlider* black_bar_top_slider;
-        QLabel* black_bar_top_label;
-        QSlider* black_bar_bottom_slider;
-        QLabel* black_bar_bottom_label;
-        QSlider* black_bar_left_slider;
-        QLabel* black_bar_left_label;
-        QSlider* black_bar_right_slider;
-        QLabel* black_bar_right_label;
-        QCheckBox* black_bar_link_vertical_check;
-        QCheckBox* black_bar_link_horizontal_check;
-        QSlider* softness_slider;
-        QLabel* softness_label;
-        QSlider* propagation_speed_slider;
-        QDoubleSpinBox* wave_time_to_edge_spin;
-        QSlider* falloff_curve_slider;
-        QLabel* falloff_curve_label;
-        QComboBox* capture_combo;
-        QPushButton* capture_refresh_button;
-        QCheckBox* calibration_pattern_check;
-        QCheckBox* screen_preview_check;
-        QWidget* capture_area_preview;
-        QPushButton* add_zone_button;
-        QPushButton* remove_zone_button;
-        CaptureZonesWidget* capture_zones_widget;
-
-        MonitorSettings()
-            : enabled(false)
-            , scale(0.55f)
-            , scale_inverted(true)
-            , smoothing_time_ms(0.0f)
-            , brightness_multiplier(1.0f)
-            , brightness_threshold(0.0f)
-            , white_rolloff(0.0f)
-            , vibrance(1.0f)
-            , led_output_gain_r(1.0f)
-            , led_output_gain_g(1.0f)
-            , led_output_gain_b(1.0f)
-            , black_bar_top_percent(0.0f)
-            , black_bar_bottom_percent(0.0f)
-            , black_bar_left_percent(0.0f)
-            , black_bar_right_percent(0.0f)
-            , black_bar_link_vertical(true)
-            , black_bar_link_horizontal(true)
-            , edge_softness(25.0f)
-            , propagation_speed_mm_per_ms(0.0f)
-            , wave_time_to_edge_sec(0.0f)
-            , falloff_curve_exponent(1.0f)
-            , show_calibration_pattern(false)
-            , show_screen_preview(false)
-            , group_box(nullptr)
-            , scale_slider(nullptr)
-            , scale_label(nullptr)
-            , scale_invert_check(nullptr)
-            , smoothing_time_slider(nullptr)
-            , smoothing_time_label(nullptr)
-            , brightness_slider(nullptr)
-            , brightness_label(nullptr)
-            , brightness_threshold_slider(nullptr)
-            , brightness_threshold_label(nullptr)
-            , white_rolloff_slider(nullptr)
-            , white_rolloff_label(nullptr)
-            , vibrance_slider(nullptr)
-            , vibrance_label(nullptr)
-            , led_output_gain_r_slider(nullptr)
-            , led_output_gain_r_label(nullptr)
-            , led_output_gain_g_slider(nullptr)
-            , led_output_gain_g_label(nullptr)
-            , led_output_gain_b_slider(nullptr)
-            , led_output_gain_b_label(nullptr)
-            , black_bar_top_slider(nullptr)
-            , black_bar_top_label(nullptr)
-            , black_bar_bottom_slider(nullptr)
-            , black_bar_bottom_label(nullptr)
-            , black_bar_left_slider(nullptr)
-            , black_bar_left_label(nullptr)
-            , black_bar_right_slider(nullptr)
-            , black_bar_right_label(nullptr)
-            , black_bar_link_vertical_check(nullptr)
-            , black_bar_link_horizontal_check(nullptr)
-            , softness_slider(nullptr)
-            , softness_label(nullptr)
-            , propagation_speed_slider(nullptr)
-            , wave_time_to_edge_spin(nullptr)
-            , falloff_curve_slider(nullptr)
-            , falloff_curve_label(nullptr)
-            , capture_combo(nullptr)
-            , capture_refresh_button(nullptr)
-            , calibration_pattern_check(nullptr)
-            , screen_preview_check(nullptr)
-            , capture_area_preview(nullptr)
-            , add_zone_button(nullptr)
-            , remove_zone_button(nullptr)
-            , capture_zones_widget(nullptr)
+        /** The controls of its page, while there is one. The sliders: kSliderSettings. */
+        struct Widgets
         {
-            capture_zones.push_back(CaptureZone(0.0f, 1.0f, 0.0f, 1.0f));
-        }
+            QPointer<QGroupBox> group_box;
+            QPointer<QComboBox> capture_combo;
+            QPointer<QSlider> scale;
+            QPointer<QCheckBox> scale_invert;
+            QPointer<QSlider> smoothing;
+            QPointer<QSlider> brightness;
+            QPointer<QSlider> brightness_threshold;
+            QPointer<QSlider> white_rolloff;
+            QPointer<QSlider> vibrance;
+            QPointer<QSlider> gain_r;
+            QPointer<QSlider> gain_g;
+            QPointer<QSlider> gain_b;
+            QPointer<QSlider> black_bar_top;
+            QPointer<QSlider> black_bar_bottom;
+            QPointer<QSlider> black_bar_left;
+            QPointer<QSlider> black_bar_right;
+            QPointer<QCheckBox> black_bar_link_vertical;
+            QPointer<QCheckBox> black_bar_link_horizontal;
+            QPointer<QSlider> softness;
+            QPointer<QSlider> propagation_speed;
+            QPointer<QDoubleSpinBox> wave_time_to_edge;
+            QPointer<QSlider> falloff_curve;
+            QPointer<QCheckBox> calibration_pattern;
+            QPointer<QCheckBox> screen_preview;
+            QPointer<CaptureZonesWidget> zones;
+        };
+        Widgets widgets;
+
+        /** Whether it lights anything: a page without a picture to show is switched off. */
+        bool IsOn() const;
     };
 
 private slots:
     void OnParameterChanged();
-    void OnScreenPreviewChanged();
-    void OnCalibrationPatternChanged();
 
 private:
-    void RefreshFrameCacheForRenderSequence(const GridContext3D& grid);
+    void RefreshFrameCache(const GridContext3D& grid);
     void CreateMonitorSettingsUI(DisplayPlane3D* plane, MonitorSettings& settings);
     void EnsureMonitorPicker();
-    void SyncMonitorPickerLabels();
+    void SyncMonitorPicker();
+    void UpdateStatusText();
     void ShowMonitorSettingsPage(const std::string& plane_name);
     void SyncMonitorSettingsToUI(MonitorSettings& msettings);
     void SelectCaptureQualityCombo(int quality);
 
-    int                 capture_quality;
-    QComboBox*          capture_quality_combo;
-    int                 capture_backend_mode;
-    QComboBox*          capture_backend_combo;
+    int capture_quality = 5;
+    int capture_backend_mode = 0;
+    QPointer<QComboBox> capture_quality_combo;
+    QPointer<QComboBox> capture_backend_combo;
+    QPointer<QLabel> monitor_status_label;
+    QPointer<QLabel> no_planes_label;
+    QPointer<QVBoxLayout> monitors_layout;
+    QPointer<QComboBox> monitor_select_combo;
+    QPointer<QStackedWidget> monitor_stack;
+    std::map<std::string, MonitorSettings> monitor_settings; /* by display plane name; entries stay put */
+    bool in_parameter_change_ = false;
 
-    QLabel*             monitor_status_label;
-    QLabel*             monitor_help_label;
-    QGroupBox*          monitors_container;
-    QVBoxLayout*        monitors_layout;
-    QComboBox*          monitor_select_combo;
-    QStackedWidget*     monitor_stack;
-    std::map<std::string, MonitorSettings> monitor_settings;
-
-    bool                        in_parameter_change_;
-
-    uint64_t                                                             frame_cache_refresh_ms_;
-    uint64_t                                                             frame_cache_last_render_seq_;
-    std::unordered_map<std::string, std::shared_ptr<CapturedFrame>>      frame_cache_;
-    std::vector<DisplayPlane3D*>                                         frame_cache_planes_;
+    std::uint64_t frame_cache_sequence_ = 0;
+    std::unordered_map<std::string, std::shared_ptr<CapturedFrame>> frame_cache_; /* by capture source */
 
     /** One light's wave of light: what it would have shown lately, newest last. */
     struct Seen
@@ -261,7 +187,6 @@ private:
     };
     std::map<std::pair<std::string, bool>, ScreenAtLights> screens_at_lights_; /* by screen, and canvas or not */
 
-
     struct SampleMonitor
     {
         DisplayPlane3D* plane;
@@ -274,9 +199,8 @@ private:
     };
     ScreenAtLights& AtLights(const SampleMonitor& monitor, bool canvas);
     std::vector<SampleMonitor> sample_tick_;
-    float tick_scale_mm_;
-    float smooth_ms_;
-
+    float tick_scale_mm_ = 10.0f;
+    float smooth_ms_ = 0.0f;
 };
 
 #endif

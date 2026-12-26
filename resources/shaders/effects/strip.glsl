@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 /* After stripMain(out vec4 out_color, in float s01): u_width even steps along the strip. */
 void main()
 {

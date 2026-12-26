@@ -150,7 +150,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Spatial detail (higher = more pattern/color detail across space)</string>
+        <string>Spatial detail (higher = more pattern/colour detail across space)</string>
        </property>
       </widget>
      </item>

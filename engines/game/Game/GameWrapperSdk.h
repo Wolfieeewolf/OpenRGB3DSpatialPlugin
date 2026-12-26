@@ -3,12 +3,12 @@
 #ifndef GAMEWRAPPERSDK_H
 #define GAMEWRAPPERSDK_H
 
-/** OpenRGB SDK handlers for live GW01 snapshot tap (capture tools). */
+/** The game wrappers' packets, from OpenRGB's SDK server. */
 namespace GameWrapperSdk
 {
 
 /**
- * Handle plugin-specific SDK packets for game-wrapper capture.
+ * Takes frames from the wrappers, hands them to their tools, and ends a game.
  * Returns new[] buffer for OpenRGB to free, or nullptr. Sets *size.
  */
 unsigned char* HandleSdkCommand(unsigned int pkt_id, const unsigned char* data, unsigned int* size);

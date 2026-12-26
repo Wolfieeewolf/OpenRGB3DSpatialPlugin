@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
+#include "ListIndex.h"
+#include "ZoneGrid3D.h"
 #include "ViewportOverlay.h"
 #include "ControllerDisplayUtils.h"
 #include "GridSpaceUtils.h"
@@ -14,32 +16,11 @@
 #include "ui_OpenRGB3DSpatialTab.h"
 #include "PluginLog.h"
 #include <QSizePolicy>
+#include <QComboBox>
+#include <QLabel>
+#include <QListWidget>
+#include <algorithm>
 #include <exception>
-
-static QString BuildZoneDialogControllerName(const ControllerTransform* ctrl, size_t index)
-{
-    if(!ctrl)
-    {
-        return QString("Controller %1").arg(index);
-    }
-
-    if(ctrl->virtual_controller)
-    {
-        return QString("[Custom] ") + QString::fromStdString(ctrl->virtual_controller->GetName());
-    }
-
-    if(ctrl->controller)
-    {
-        QString name = ControllerDisplay::FormatRgbControllerTitle(ctrl->controller);
-        if(ctrl->granularity == 1 && ctrl->item_idx >= 0 && ctrl->item_idx < (int)ctrl->controller->GetZoneCount())
-        {
-            name += " - " + QString::fromStdString(ctrl->controller->GetZoneName((unsigned int)ctrl->item_idx));
-        }
-        return name;
-    }
-
-    return QString("Controller %1").arg(index);
-}
 
 static std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries(
     const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
@@ -50,7 +31,7 @@ static std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries
     for(size_t i = 0; i < controller_transforms.size(); i++)
     {
         ZoneControllerPickerDialog::Entry entry;
-        entry.label = BuildZoneDialogControllerName(controller_transforms[i].get(), i);
+        entry.label = ControllerDisplay::PlacedDeviceName(*controller_transforms[i]);
         if(zone_for_edit)
         {
             entry.checked = zone_for_edit->ContainsController((int)i);
@@ -60,15 +41,39 @@ static std::vector<ZoneControllerPickerDialog::Entry> BuildZoneControllerEntries
     return entries;
 }
 
+static std::vector<const ControllerTransform*> DevicesListed(
+    const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms)
+{
+    std::vector<const ControllerTransform*> devices;
+    for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
+    {
+        devices.push_back(device.get());
+    }
+    return devices;
+}
+
+/* Puts the ticked devices in the zone. listed: the devices the form showed; some may have been
+   removed from the scene while it was open. */
+static void SetZoneDevices(Zone3D* zone, const std::vector<bool>& checked,
+                           const std::vector<const ControllerTransform*>& listed,
+                           const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms)
+{
+    zone->ClearControllers();
+    for(size_t i = 0; i < controller_transforms.size(); i++)
+    {
+        const std::vector<const ControllerTransform*>::const_iterator at =
+            std::find(listed.begin(), listed.end(), controller_transforms[i].get());
+        if(at != listed.end() && checked[(size_t)(at - listed.begin())])
+        {
+            zone->AddController((int)i);
+        }
+    }
+}
+
 void OpenRGB3DSpatialTab::createZoneClicked()
 {
-    if(!zone_manager)
-    {
-        return;
-    }
-    UpdateDeviceList();
     ZoneControllerPickerDialog* form = new ZoneControllerPickerDialog(this);
-    form->setWindowTitleText(tr("New zone"));
+    form->setWindowTitle(tr("New zone"));
     form->setPromptText(tr("Controllers in this zone:"));
     form->setEntries(BuildZoneControllerEntries(controller_transforms, nullptr));
     form->addNameField(QString(), [this](const QString& name) {
@@ -76,28 +81,17 @@ void OpenRGB3DSpatialTab::createZoneClicked()
         {
             return tr("Give the zone a name.");
         }
-        if(zone_manager && zone_manager->ZoneExists(name.toStdString()))
+        if(zone_manager->GetZoneByName(name.toStdString()))
         {
             return tr("A zone with this name already exists.");
         }
         return QString();
     });
-    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showZoneSection(); }, [this](QDialog* d) {
+    const std::vector<const ControllerTransform*> listed = DevicesListed(controller_transforms);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showZoneSection(); }, [this, listed](QDialog* d) {
         ZoneControllerPickerDialog* dialog = static_cast<ZoneControllerPickerDialog*>(d);
-        const std::string name = dialog->name().toStdString();
-        if(!zone_manager || name.empty() || zone_manager->ZoneExists(name))
-        {
-            return;
-        }
-        Zone3D* zone = zone_manager->CreateZone(name);
-        const std::vector<bool> checked = dialog->checkedStates();
-        for(size_t i = 0; i < checked.size() && i < controller_transforms.size(); i++)
-        {
-            if(checked[i])
-            {
-                zone->AddController((int)i);
-            }
-        }
+        SetZoneDevices(zone_manager->CreateZone(dialog->name().toStdString()), dialog->checkedStates(), listed,
+                       controller_transforms);
         UpdateZonesList();
         SetLayoutDirty();
     });
@@ -105,31 +99,21 @@ void OpenRGB3DSpatialTab::createZoneClicked()
 
 void OpenRGB3DSpatialTab::editZoneClicked()
 {
-    QListWidget* list = zonesList();
-    if(!list || !zone_manager)
-    {
-        return;
-    }
-    UpdateDeviceList();
-    const int selected_idx = list->currentRow();
-    if(selected_idx < 0 || selected_idx >= zone_manager->GetZoneCount())
-    {
-        return;
-    }
-    Zone3D* zone = zone_manager->GetZone(selected_idx);
+    Zone3D* zone = zone_manager->GetZone(zonesList()->currentRow());
     if(!zone)
     {
         return;
     }
 
     ZoneControllerPickerDialog* form = new ZoneControllerPickerDialog(this);
-    form->setWindowTitleText(tr("Edit zone: %1").arg(QString::fromStdString(zone->GetName())));
+    form->setWindowTitle(tr("Edit zone: %1").arg(QString::fromStdString(zone->GetName())));
     form->setPromptText(tr("Controllers in this zone:"));
     form->setEntries(BuildZoneControllerEntries(controller_transforms, zone));
-    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showZoneSection(); }, [this, zone](QDialog* d) {
+    const std::vector<const ControllerTransform*> listed = DevicesListed(controller_transforms);
+    OpenObjectEditor(form, [this]() { ui->objectCreatorTabPanel->showZoneSection(); }, [this, zone, listed](QDialog* d) {
         /* The zone may have been deleted while the form was open. */
         bool still_there = false;
-        for(int i = 0; zone_manager && i < zone_manager->GetZoneCount(); i++)
+        for(int i = 0; i < zone_manager->GetZoneCount(); i++)
         {
             still_there = still_there || zone_manager->GetZone(i) == zone;
         }
@@ -137,15 +121,7 @@ void OpenRGB3DSpatialTab::editZoneClicked()
         {
             return;
         }
-        const std::vector<bool> checked = static_cast<ZoneControllerPickerDialog*>(d)->checkedStates();
-        zone->ClearControllers();
-        for(size_t i = 0; i < checked.size() && i < controller_transforms.size(); i++)
-        {
-            if(checked[i])
-            {
-                zone->AddController((int)i);
-            }
-        }
+        SetZoneDevices(zone, static_cast<ZoneControllerPickerDialog*>(d)->checkedStates(), listed, controller_transforms);
         UpdateZonesList();
         SetLayoutDirty();
     });
@@ -153,141 +129,68 @@ void OpenRGB3DSpatialTab::editZoneClicked()
 
 void OpenRGB3DSpatialTab::deleteZoneClicked()
 {
-    QListWidget* list = zonesList();
-    if(!list || !zone_manager)
-    {
-        return;
-    }
-    int selected_idx = list->currentRow();
-    if(selected_idx < 0 || selected_idx >= zone_manager->GetZoneCount())
-    {
-        return;
-    }
-
-    Zone3D* zone = zone_manager->GetZone(selected_idx);
-    if(!zone)
+    const int row = zonesList()->currentRow();
+    const Zone3D* zone = zone_manager->GetZone(row);
+    if(!zone
+       || QMessageBox::question(this, tr("Delete zone"),
+                                tr("Delete the zone '%1'?").arg(QString::fromStdString(zone->GetName())),
+                                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
     {
         return;
     }
 
-    QString zone_name = QString::fromStdString(zone->GetName());
-
-    QMessageBox::StandardButton reply = QMessageBox::question(
-        this, "Delete Zone",
-        QString("Are you sure you want to delete zone '%1'?").arg(zone_name),
-        QMessageBox::Yes | QMessageBox::No
-    );
-
-    if(reply == QMessageBox::Yes)
+    zone_manager->DeleteZone(row);
+    for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
     {
-        zone_manager->DeleteZone(selected_idx);
-        UpdateZonesList();
-        SetLayoutDirty();
+        if(layer->zone_index >= 0)
+        {
+            layer->zone_index = IndexAfterErase(layer->zone_index, row);
+        }
     }
+    UpdateZonesList();
+    UpdateEffectStackList();
+    effectStackSelectionChanged(effectStackList()->currentRow());
+    SetLayoutDirty();
 }
 
 void OpenRGB3DSpatialTab::zoneSelected(int index)
 {
-    if(!zone_manager)
-    {
-        return;
-    }
-    bool has_selection = (index >= 0 && index < zone_manager->GetZoneCount());
-    if(QPushButton* edit_btn = editZoneButton())
-    {
-        edit_btn->setEnabled(has_selection);
-    }
-    if(QPushButton* delete_btn = deleteZoneButton())
-    {
-        delete_btn->setEnabled(has_selection);
-    }
+    editZoneButton()->setEnabled(index >= 0);
+    deleteZoneButton()->setEnabled(index >= 0);
 }
 
 void OpenRGB3DSpatialTab::UpdateZonesList()
 {
     QListWidget* list = zonesList();
-    if(!list || !zone_manager)
+    const int row = std::max(0, list->currentRow());
     {
-        return;
-    }
-
-    int selected_row = list->currentRow();
-    list->clear();
-
-    for(int i = 0; i < zone_manager->GetZoneCount(); i++)
-    {
-        Zone3D* zone = zone_manager->GetZone(i);
-        if(zone)
+        const QSignalBlocker block(list);
+        list->clear();
+        for(int i = 0; i < zone_manager->GetZoneCount(); i++)
         {
-            QString item_text = QString("%1 (%2 controllers)")
-                                .arg(QString::fromStdString(zone->GetName()))
-                                .arg(zone->GetControllerCount());
-            list->addItem(item_text);
+            const Zone3D* zone = zone_manager->GetZone(i);
+            list->addItem(tr("%1 (%2 controllers)").arg(QString::fromStdString(zone->GetName())).arg(zone->GetControllerCount()));
         }
+        list->setCurrentRow(std::min(row, list->count() - 1));
     }
-
+    zoneSelected(list->currentRow());
     UpdateEffectZoneCombo();
-
-    if(selected_row >= 0 && selected_row < list->count())
-    {
-        list->setCurrentRow(selected_row);
-    }
-    else if(list->count() > 0)
-    {
-        list->setCurrentRow(0);
-    }
-    else
-    {
-        zoneSelected(-1);
-    }
 }
 
 void OpenRGB3DSpatialTab::PopulateZoneTargetCombo(QComboBox* combo, int saved_value)
 {
-    if(!combo)
-    {
-        return;
-    }
-
-    bool restore_signals = combo->blockSignals(true);
+    const QSignalBlocker block(combo);
     combo->clear();
-
-    combo->addItem("All Controllers", QVariant(-1));
-
-    if(zone_manager)
+    combo->addItem(tr("All controllers"), -1);
+    for(int i = 0; i < zone_manager->GetZoneCount(); i++)
     {
-        for(int i = 0; i < zone_manager->GetZoneCount(); i++)
-        {
-            Zone3D* zone = zone_manager->GetZone(i);
-            if(zone)
-            {
-                QString zone_name = QString("[Zone] ") + QString::fromStdString(zone->GetName());
-                combo->addItem(zone_name, QVariant(i));
-            }
-        }
+        combo->addItem(tr("[Zone] %1").arg(QString::fromStdString(zone_manager->GetZone(i)->GetName())), i);
     }
-
-    for(unsigned int i = 0; i < controller_transforms.size(); i++)
+    for(size_t i = 0; i < controller_transforms.size(); i++)
     {
-        ControllerTransform* transform = controller_transforms[i].get();
-        const bool is_virtual = transform && !transform->controller && transform->virtual_controller;
-        const int value = -(int)(i + 1000);
-        combo->addItem((is_virtual ? "[Virtual] " : "[Controller] ") + ZoneTargetLabel(value), QVariant(value));
+        combo->addItem(ControllerDisplay::PlacedDeviceEntry(*controller_transforms[i]), kDeviceTargetBase - (int)i);
     }
-
-    int restore_index = combo->findData(saved_value);
-    if(restore_index < 0)
-    {
-        restore_index = combo->findData(-1);
-    }
-
-    if(restore_index < 0)
-    {
-        restore_index = 0;
-    }
-
-    combo->setCurrentIndex(restore_index);
-    combo->blockSignals(restore_signals);
+    combo->setCurrentIndex(std::max(0, combo->findData(saved_value)));
 }
 
 QString OpenRGB3DSpatialTab::ZoneTargetLabel(int value) const
@@ -298,34 +201,17 @@ QString OpenRGB3DSpatialTab::ZoneTargetLabel(int value) const
     }
     if(value >= 0)
     {
-        Zone3D* zone = zone_manager ? zone_manager->GetZone(value) : nullptr;
+        const Zone3D* zone = zone_manager->GetZone(value);
         return zone ? QString::fromStdString(zone->GetName()) : tr("Zone %1").arg(value);
     }
-    const int i = -value - 1000;
-    QString base_name;
-    if(i >= 0 && i < (int)controller_transforms.size())
-    {
-        ControllerTransform* transform = controller_transforms[(size_t)i].get();
-        if(transform && transform->controller)
-        {
-            base_name = ControllerDisplay::FormatRgbControllerTitle(transform->controller);
-        }
-        if(transform && transform->virtual_controller && base_name.isEmpty())
-        {
-            base_name = QString::fromStdString(transform->virtual_controller->GetName());
-        }
-    }
-    return base_name.isEmpty() ? tr("Controller %1").arg(i) : base_name;
+    const int i = kDeviceTargetBase - value;
+    return i < (int)controller_transforms.size() ? ControllerDisplay::PlacedDeviceName(*controller_transforms[(size_t)i])
+                                                 : tr("Controller %1").arg(i);
 }
 
 int OpenRGB3DSpatialTab::ResolveZoneTargetSelection(const QComboBox* combo) const
 {
-    if(!combo)
-    {
-        return -1;
-    }
-
-    QVariant data = combo->currentData();
+    const QVariant data = combo->currentData();
     return data.isValid() ? data.toInt() : -1;
 }
 
@@ -336,11 +222,6 @@ void OpenRGB3DSpatialTab::UpdateEffectZoneCombo()
 
 void OpenRGB3DSpatialTab::addRefPointClicked()
 {
-    if(!referencePointsList())
-    {
-        return;
-    }
-
     ReferencePointDialog* form = new ReferencePointDialog(this);
     form->setCreateMode();
     form->setDefaultColor(0x00808080);
@@ -353,68 +234,18 @@ void OpenRGB3DSpatialTab::addRefPointClicked()
             name = "Reference Point " + std::to_string(reference_points.size() + 1);
         }
 
-        const ReferencePointType type = dialog.type();
-
-        std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(name, type, 0.0f, 0.0f, 0.0f);
-        ref_point->SetDisplayColor(static_cast<RGBColor>(dialog.displayColorRgb()));
-        ref_point->SetVisible(false);
-
-        reference_points.push_back(std::move(ref_point));
-
-        const int ref_index = (int)reference_points.size() - 1;
-        UpdateAvailableControllersList();
-        SelectAvailableControllerEntry(-2, ref_index);
+        const int ref_index = AddReferencePoint(name, dialog.type(), static_cast<RGBColor>(dialog.displayColorRgb()));
         UpdateReferencePointsList();
+        UpdateAvailableControllersList();
+        SelectAvailableControllerEntry(EntryReferencePoint, ref_index);
+        SelectSceneObject({SceneObjectKind::ReferencePoint, ref_index});
         SetLayoutDirty();
-
-        const int list_row = FindReferencePointListRow(ref_index);
-        if(list_row >= 0)
-        {
-            referencePointsList()->setCurrentRow(list_row);
-        }
     });
 }
 
-void OpenRGB3DSpatialTab::editReferencePointClicked()
+void OpenRGB3DSpatialTab::EditReferencePoint(int ref_index)
 {
-    if(!referencePointsList())
-    {
-        return;
-    }
-
-    const int ref_index = ReferencePointIndexFromListRow(referencePointsList()->currentRow());
-    if(ref_index < 0)
-    {
-        QMessageBox::warning(this, tr("No Selection"), tr("Please select a reference point from the list to edit."));
-        return;
-    }
-
-    EditReferencePointAtIndex(ref_index);
-}
-
-void OpenRGB3DSpatialTab::referencePointsListSelectionChanged(int row)
-{
-    Q_UNUSED(row);
-    const bool has_selection = (ReferencePointIndexFromListRow(referencePointsList() ? referencePointsList()->currentRow() : -1) >= 0);
-    if(editReferencePointButton())
-    {
-        editReferencePointButton()->setEnabled(has_selection);
-    }
-}
-
-bool OpenRGB3DSpatialTab::EditReferencePointAtIndex(int ref_index)
-{
-    if(ref_index < 0 || ref_index >= (int)reference_points.size())
-    {
-        return false;
-    }
-
-    VirtualReferencePoint3D* ref_point = reference_points[ref_index].get();
-    if(!ref_point)
-    {
-        return false;
-    }
-
+    VirtualReferencePoint3D* ref_point = reference_points[(size_t)ref_index].get();
     ReferencePointDialog* form = new ReferencePointDialog(this);
     form->setEditMode();
     form->loadFrom(*ref_point);
@@ -445,412 +276,72 @@ bool OpenRGB3DSpatialTab::EditReferencePointAtIndex(int ref_index)
         ref_point->SetType(dialog.type());
         ref_point->SetDisplayColor(static_cast<RGBColor>(dialog.displayColorRgb()));
 
+        const SceneObject object{SceneObjectKind::ReferencePoint, ref_index};
+        scene_controllers_.setTextAt(SceneRowOf(object), SceneEntryText(object));
         SetLayoutDirty();
         UpdateReferencePointsList();
         UpdateAvailableControllersList();
-        if(viewport)
-        {
-            viewport->update();
-        }
-
-        const int list_row = FindReferencePointListRow(ref_index);
-        if(referencePointsList() && list_row >= 0)
-        {
-            referencePointsList()->setCurrentRow(list_row);
-        }
+        SelectSceneObject(object);
     });
-    return true;
 }
 
 void OpenRGB3DSpatialTab::removeRefPointClicked()
 {
-    if(!referencePointsList())
+    if(selected_object_.kind == SceneObjectKind::ReferencePoint)
     {
-        return;
-    }
-    int index = ReferencePointIndexFromListRow(referencePointsList()->currentRow());
-    if(index < 0 || index >= (int)reference_points.size())
-    {
-        return;
-    }
-
-    for(size_t i = 0; i < display_planes.size(); i++)
-    {
-        if(!display_planes[i])
-        {
-            continue;
-        }
-        int ref_idx = display_planes[i]->GetReferencePointIndex();
-        if(ref_idx == index)
-        {
-            display_planes[i]->SetReferencePointIndex(-1);
-        }
-        else if(ref_idx > index)
-        {
-            display_planes[i]->SetReferencePointIndex(ref_idx - 1);
-        }
-    }
-
-    RemoveReferencePointControllerEntries(index);
-
-    reference_points.erase(reference_points.begin() + index);
-    UpdateReferencePointsList();
-    SetLayoutDirty();
-    if(viewport)
-    {
-        viewport->update();
-    }
-    UpdateAvailableControllersList();
-}
-
-void OpenRGB3DSpatialTab::refPointSelected(int index, bool from_scene_controller_list)
-{
-    if(!from_scene_controller_list && index >= 0)
-    {
-        const int scene_row = FindSceneRowForReferencePoint(index);
-        if(scene_row >= 0)
-        {
-            sceneControllerCardsSelectionChanged(scene_row);
-            ShowSceneObjectEditPanel(scene_row, false);
-            return;
-        }
-    }
-
-    if(index >= 0 && IsDeviceLinkedReferencePoint(index))
-    {
-        for(size_t ti = 0; ti < controller_transforms.size(); ti++)
-        {
-            ControllerTransform* transform = controller_transforms[ti].get();
-            if(transform && transform->linked_reference_point_index == index)
-            {
-                controllerSelected(static_cast<int>(ti));
-                return;
-            }
-        }
-        index = -1;
-    }
-
-    if(displayPlanesList())
-    {
-        QSignalBlocker block(*displayPlanesList());
-        displayPlanesList()->clearSelection();
-    }
-    current_display_plane_index = -1;
-    RefreshDisplayPlaneDetails();
-    if(viewport)
-    {
-        viewport->SelectDisplayPlane(-1);
-    }
-
-    bool has_selection = (index >= 0 && index < (int)reference_points.size());
-    if(editReferencePointButton())
-    {
-        editReferencePointButton()->setEnabled(has_selection);
-    }
-    if(removeRefPointButton())
-    {
-        removeRefPointButton()->setEnabled(has_selection);
-    }
-
-    if(!has_selection)
-    {
-        if(posXSpin())
-        {
-            posXSpin()->setEnabled(false);
-        }
-        if(posYSpin())
-        {
-            posYSpin()->setEnabled(false);
-        }
-        if(posZSpin())
-        {
-            posZSpin()->setEnabled(false);
-        }
-        if(posXSlider())
-        {
-            posXSlider()->setEnabled(false);
-        }
-        if(posYSlider())
-        {
-            posYSlider()->setEnabled(false);
-        }
-        if(posZSlider())
-        {
-            posZSlider()->setEnabled(false);
-        }
-        if(rotXSlider())
-        {
-            rotXSlider()->setEnabled(false);
-        }
-        if(rotYSlider())
-        {
-            rotYSlider()->setEnabled(false);
-        }
-        if(rotZSlider())
-        {
-            rotZSlider()->setEnabled(false);
-        }
-        if(rotXSpin())
-        {
-            rotXSpin()->setEnabled(false);
-        }
-        if(rotYSpin())
-        {
-            rotYSpin()->setEnabled(false);
-        }
-        if(rotZSpin())
-        {
-            rotZSpin()->setEnabled(false);
-        }
-        if(viewport)
-        {
-            viewport->SelectReferencePoint(-1);
-        }
-        MaybeHideSceneObjectEditOnDeselect();
-        return;
-    }
-
-    if(has_selection)
-    {
-        if(referencePointsList())
-        {
-            const int list_row = FindReferencePointListRow(index);
-            referencePointsList()->blockSignals(true);
-            if(list_row >= 0)
-            {
-                referencePointsList()->setCurrentRow(list_row);
-            }
-            referencePointsList()->blockSignals(false);
-        }
-
-        if(!from_scene_controller_list)
-        {
-            scene_controllers_.clearSelection();
-        }
-
-        VirtualReferencePoint3D* ref_point = reference_points[index].get();
-        if(!ref_point)
-        {
-            if(viewport)
-            {
-                viewport->SelectReferencePoint(-1);
-            }
-            return;
-        }
-        Vector3D pos = ref_point->GetPosition();
-        const double pos_x_mm = static_cast<double>(GridUnitsToMM(pos.x, kWorldUnitMm));
-        const double pos_y_mm = static_cast<double>(GridUnitsToMM(pos.y, kWorldUnitMm));
-        const double pos_z_mm = static_cast<double>(GridUnitsToMM(pos.z, kWorldUnitMm));
-
-        SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
-
-        if(posXSpin())
-        {
-            posXSpin()->setEnabled(true);
-        }
-        if(posYSpin())
-        {
-            posYSpin()->setEnabled(true);
-        }
-        if(posZSpin())
-        {
-            posZSpin()->setEnabled(true);
-        }
-        if(posXSlider())
-        {
-            posXSlider()->setEnabled(true);
-        }
-        if(posYSlider())
-        {
-            posYSlider()->setEnabled(true);
-        }
-        if(posZSlider())
-        {
-            posZSlider()->setEnabled(true);
-        }
-        rotXSlider()->setEnabled(true);
-        rotYSlider()->setEnabled(true);
-        rotZSlider()->setEnabled(true);
-        rotXSpin()->setEnabled(true);
-        rotYSpin()->setEnabled(true);
-        rotZSpin()->setEnabled(true);
-
-        Rotation3D rot = ref_point->GetRotation();
-
-        rotXSlider()->blockSignals(true);
-        rotYSlider()->blockSignals(true);
-        rotZSlider()->blockSignals(true);
-        rotXSpin()->blockSignals(true);
-        rotYSpin()->blockSignals(true);
-        rotZSpin()->blockSignals(true);
-
-        rotXSlider()->setValue((int)rot.x);
-        rotYSlider()->setValue((int)rot.y);
-        rotZSlider()->setValue((int)rot.z);
-        rotXSpin()->setValue(rot.x);
-        rotYSpin()->setValue(rot.y);
-        rotZSpin()->setValue(rot.z);
-
-        rotXSlider()->blockSignals(false);
-        rotYSlider()->blockSignals(false);
-        rotZSlider()->blockSignals(false);
-        rotXSpin()->blockSignals(false);
-        rotYSpin()->blockSignals(false);
-        rotZSpin()->blockSignals(false);
-
-        if(viewport)
-        {
-            viewport->SelectReferencePoint(index);
-        }
-    }
-}
-
-void OpenRGB3DSpatialTab::refPointPositionChanged(int index, float x, float y, float z)
-{
-    if(index < 0 || index >= (int)reference_points.size())
-    {
-        return;
-    }
-    if(!posXSlider() || !posXSpin())
-    {
-        return;
-    }
-    VirtualReferencePoint3D* ref_point = reference_points[index].get();
-    if(!ref_point)
-    {
-        return;
-    }
-
-    if(IsDeviceLinkedReferencePoint(index))
-    {
-        for(size_t ti = 0; ti < controller_transforms.size(); ti++)
-        {
-            ControllerTransform* transform = controller_transforms[ti].get();
-            if(transform && transform->linked_reference_point_index == index)
-            {
-                SyncControllerLinkedReferencePoint(static_cast<int>(ti));
-                break;
-            }
-        }
-        for(size_t pi = 0; pi < display_planes.size(); pi++)
-        {
-            DisplayPlane3D* plane = display_planes[pi].get();
-            if(plane && plane->GetReferencePointIndex() == index)
-            {
-                const Transform3D& pt = plane->GetTransform();
-                ref_point->SetPosition({pt.position.x, pt.position.y, pt.position.z});
-                break;
-            }
-        }
-        if(viewport)
-        {
-            viewport->update();
-        }
-        return;
-    }
-
-    Vector3D pos = {x, y, z};
-    ref_point->SetPosition(pos);
-
-    const double x_mm = static_cast<double>(GridUnitsToMM(x, kWorldUnitMm));
-    const double y_mm = static_cast<double>(GridUnitsToMM(y, kWorldUnitMm));
-    const double z_mm = static_cast<double>(GridUnitsToMM(z, kWorldUnitMm));
-
-    SetScenePositionControlsMm(x_mm, y_mm, z_mm);
-
-    SetLayoutDirty();
-
-    if(viewport)
-    {
-        viewport->UpdateGizmoPosition();
-        viewport->update();
+        EraseReferencePoint(selected_object_.index);
+        SceneListChanged();
     }
 }
 
 void OpenRGB3DSpatialTab::UpdateReferencePointsList()
 {
-    if(!referencePointsList())
+    QListWidget* list = referencePointsList();
     {
-        return;
-    }
-    const int selected_ref_index = ReferencePointIndexFromListRow(referencePointsList()->currentRow());
-    referencePointsList()->clear();
-    for(size_t i = 0; i < reference_points.size(); i++)
-    {
-        const std::unique_ptr<VirtualReferencePoint3D>& ref_point = reference_points[i];
-        if(!ref_point || IsDeviceLinkedReferencePoint(static_cast<int>(i)))
+        const QSignalBlocker block(list);
+        list->clear();
+        for(int i = 0; i < (int)reference_points.size(); i++)
         {
-            continue;
+            if(OwnerOfReferencePoint(i).kind != SceneObjectKind::None)
+            {
+                continue;
+            }
+            QListWidgetItem* item = new QListWidgetItem(QString::fromStdString(reference_points[i]->GetName()), list);
+            item->setData(Qt::UserRole, i);
         }
-
-        QString item_text = QString::fromStdString(ref_point->GetName());
-        QListWidgetItem* item = new QListWidgetItem(item_text);
-        item->setData(Qt::UserRole, static_cast<int>(i));
-        referencePointsList()->addItem(item);
     }
-
-    if(refPointsEmptyLabel())
-    {
-        refPointsEmptyLabel()->setVisible(referencePointsList()->count() == 0);
-    }
-
-    const int restored_row = FindReferencePointListRow(selected_ref_index);
-    if(restored_row >= 0)
-    {
-        referencePointsList()->setCurrentRow(restored_row);
-    }
-    else if(referencePointsList()->count() == 0)
-    {
-        refPointSelected(-1);
-    }
-
+    refPointsEmptyLabel()->setVisible(list->count() == 0);
+    RefreshSceneObjectControls();
     UpdateEffectOriginCombo();
 }
 
 void OpenRGB3DSpatialTab::MergePluginUiIntoSettings(nlohmann::json& settings) const
 {
-    if(viewport)
-    {
-        settings["RoomGrid"]["Show"]       = viewport->GetShowRoomGridOverlay();
-        settings["RoomGrid"]["Brightness"] = viewport->GetRoomGridBrightness();
-        settings["RoomGrid"]["PointSize"]  = viewport->GetRoomGridPointSize();
-        settings["RoomGrid"]["Step"]       = viewport->GetRoomGridStep();
-        settings["RoomGrid"]["Mode"]       = viewport->GetRoomGridOverlayMode();
-        settings["RoomGrid"]["RealLightReachMm"] = viewport->GetRealLightReachMm();
-        settings["RoomGrid"]["RoomExposure"] = viewport->GetRoomExposure();
+    settings["RoomGrid"]["Show"]       = viewport->GetShowRoomGridOverlay();
+    settings["RoomGrid"]["Brightness"] = viewport->GetRoomGridBrightness();
+    settings["RoomGrid"]["PointSize"]  = viewport->GetRoomGridPointSize();
+    settings["RoomGrid"]["Step"]       = viewport->GetRoomGridStep();
+    settings["RoomGrid"]["Mode"]       = viewport->GetRoomGridOverlayMode();
+    settings["RoomGrid"]["RealLightReachMm"] = viewport->GetRealLightReachMm();
+    settings["RoomGrid"]["RoomExposure"] = viewport->GetRoomExposure();
 
-        settings["Viewport"]["ShowRoomGuideLabels"] = viewport->GetShowRoomGuideLabels();
-        if(viewport_overlay_)
-        {
-            settings["Viewport"]["ShowToolStrip"] = viewport_overlay_->toolStripVisible();
-            settings["Viewport"]["ShowViewButtons"] = viewport_overlay_->viewButtonsVisible();
-            settings["Viewport"]["ShowMouseHint"] = viewport_overlay_->hintVisible();
-        }
-    }
+    settings["Viewport"]["ShowRoomGuideLabels"] = viewport->GetShowRoomGuideLabels();
+    settings["Viewport"]["ShowToolStrip"] = viewport_overlay_->toolStripVisible();
+    settings["Viewport"]["ShowViewButtons"] = viewport_overlay_->viewButtonsVisible();
+    settings["Viewport"]["ShowMouseHint"] = viewport_overlay_->hintVisible();
 
     settings["LEDSpacing"]["X"] = default_led_spacing_x_;
     settings["LEDSpacing"]["Y"] = default_led_spacing_y_;
     settings["LEDSpacing"]["Z"] = default_led_spacing_z_;
 
-    if(ui && ui->leftModeTabs)
-    {
-        settings["Ui"]["LeftModeTab"] = ui->leftModeTabs->currentIndex();
-    }
+    settings["Ui"]["LeftModeTab"] = ui->leftModeTabs->currentIndex();
 
-    if(ui && ui->availableControllersPanel)
-    {
-        settings["Ui"]["ShowUndetectedAvailableControllers"] =
-            ui->availableControllersPanel->showUndetectedControllers();
-    }
+    settings["Ui"]["ShowUndetectedAvailableControllers"] =
+        ui->availableControllersPanel->showUndetectedControllers();
 }
 
 void OpenRGB3DSpatialTab::SavePluginUiSettings()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-
     try
     {
         nlohmann::json settings = GetPluginSettings();
@@ -865,43 +356,30 @@ void OpenRGB3DSpatialTab::SavePluginUiSettings()
 
 void OpenRGB3DSpatialTab::BindSettingsPanels()
 {
-    if(!ui)
-    {
-        return;
-    }
+    profile_unsaved_banner_ = new QLabel(this);
+    profile_unsaved_banner_->setObjectName(QStringLiteral("profileUnsavedBanner"));
+    profile_unsaved_banner_->setWordWrap(false);
+    profile_unsaved_banner_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    profile_unsaved_banner_->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+    profile_unsaved_banner_->setText(
+        tr("Unsaved Spatial changes \u2014 save your OpenRGB profile."));
+    profile_unsaved_banner_->setToolTip(
+        tr("Save in OpenRGB using File \u2192 Profiles, or layout and effect changes will be lost."));
+    profile_unsaved_banner_->setVisible(false);
+    profile_unsaved_banner_->setAutoFillBackground(true);
+    profile_unsaved_banner_->setMargin(6);
 
-    if(!profile_unsaved_banner_ && ui->rootVerticalLayout)
-    {
-        profile_unsaved_banner_ = new QLabel(this);
-        profile_unsaved_banner_->setObjectName(QStringLiteral("profileUnsavedBanner"));
-        profile_unsaved_banner_->setWordWrap(false);
-        profile_unsaved_banner_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        profile_unsaved_banner_->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
-        profile_unsaved_banner_->setText(
-            tr("Unsaved Spatial changes \u2014 save your OpenRGB profile."));
-        profile_unsaved_banner_->setToolTip(
-            tr("Save in OpenRGB using File \u2192 Profiles, or layout and effect changes will be lost."));
-        profile_unsaved_banner_->setVisible(false);
-        profile_unsaved_banner_->setAutoFillBackground(true);
-        profile_unsaved_banner_->setMargin(6);
+    const QColor base = PluginUiPaletteColor(this, QPalette::Base);
+    const QColor mid  = PluginUiPaletteColor(this, QPalette::Mid);
+    const QColor warn = PluginUiBlendColors(base, mid, 0.55f);
+    QPalette pal      = profile_unsaved_banner_->palette();
+    pal.setColor(QPalette::Window, warn);
+    pal.setColor(QPalette::WindowText, PluginUiReadableTextOn(warn, this));
+    profile_unsaved_banner_->setPalette(pal);
 
-        const QColor base = PluginUiPaletteColor(this, QPalette::Base);
-        const QColor mid  = PluginUiPaletteColor(this, QPalette::Mid);
-        const QColor warn = PluginUiBlendColors(base, mid, 0.55f);
-        QPalette pal      = profile_unsaved_banner_->palette();
-        pal.setColor(QPalette::Window, warn);
-        pal.setColor(QPalette::WindowText, PluginUiReadableTextOn(warn, this));
-        profile_unsaved_banner_->setPalette(pal);
+    ui->rootVerticalLayout->insertWidget(0, profile_unsaved_banner_);
 
-        ui->rootVerticalLayout->insertWidget(0, profile_unsaved_banner_);
-    }
-
-    InitSceneObjectEditTab();
-
-    if(ui->sceneObjectEditHostPanel)
-    {
-        ui->sceneObjectEditHostPanel->bindTab(this);
-    }
+    ui->sceneObjectEditHostPanel->bindTab(this);
     ui->gridSettingsPanel->bindTab(this);
     ui->objectCreatorTabPanel->bindTab(this);
 }
@@ -924,7 +402,7 @@ void OpenRGB3DSpatialTab::ClearLayoutDirty()
 void OpenRGB3DSpatialTab::RefreshMappedLightsAnchor()
 {
     Vector3D centre{};
-    if(TryComputeLedCentroid(controller_transforms, true, &centre))
+    if(TryComputeLedCentroid(controller_transforms, &centre))
     {
         mapped_lights_anchor_ = centre;
         mapped_lights_anchor_valid_ = true;
@@ -933,23 +411,9 @@ void OpenRGB3DSpatialTab::RefreshMappedLightsAnchor()
     mapped_lights_anchor_valid_ = false;
 }
 
-void OpenRGB3DSpatialTab::ApplyMappedLightsAnchorToGrid(GridContext3D& grid)
-{
-    if(!mapped_lights_anchor_valid_)
-    {
-        RefreshMappedLightsAnchor();
-    }
-    if(mapped_lights_anchor_valid_)
-    {
-        grid.SetLedCentroid(mapped_lights_anchor_.x,
-                            mapped_lights_anchor_.y,
-                            mapped_lights_anchor_.z);
-    }
-}
-
 OpenRGB3DSpatialTab::StackOrigin OpenRGB3DSpatialTab::ChosenStackOrigin() const
 {
-    const int chosen = effectOriginCombo() && effectOriginCombo()->currentIndex() >= 0
+    const int chosen = effectOriginCombo()->currentIndex() >= 0
                            ? effectOriginCombo()->currentData().toInt()
                            : -1;
     StackOrigin origin;
@@ -965,7 +429,7 @@ OpenRGB3DSpatialTab::StackOrigin OpenRGB3DSpatialTab::ChosenStackOrigin() const
     {
         origin.mode = REF_MODE_LED_CENTROID;
     }
-    else if(chosen >= 0 && chosen < (int)reference_points.size() && reference_points[(size_t)chosen])
+    else if(chosen >= 0 && chosen < (int)reference_points.size())
     {
         origin.mode  = REF_MODE_CUSTOM_POINT;
         origin.point = reference_points[(size_t)chosen]->GetPosition();
@@ -991,18 +455,25 @@ void OpenRGB3DSpatialTab::ApplyStackOriginComboToEffect(SpatialEffect3D* effect)
     }
 }
 
+GridContext3D OpenRGB3DSpatialTab::RoomGrid() const
+{
+    return GridContext3D(0.0f, MMToGridUnits(manual_room_width, kWorldUnitMm),
+                         0.0f, MMToGridUnits(manual_room_height, kWorldUnitMm),
+                         0.0f, MMToGridUnits(manual_room_depth, kWorldUnitMm),
+                         kWorldUnitMm);
+}
+
 GridContext3D OpenRGB3DSpatialTab::MakeRoomGridWithMappedLightsAnchor()
 {
-    ManualRoomSettings room_settings = MakeManualRoomSettings(true,
-                                                              manual_room_width,
-                                                              manual_room_height,
-                                                              manual_room_depth);
-    GridBounds bounds = ComputeGridBounds(room_settings, kWorldUnitMm, controller_transforms);
-    GridContext3D grid(bounds.min_x, bounds.max_x,
-                       bounds.min_y, bounds.max_y,
-                       bounds.min_z, bounds.max_z,
-                       kWorldUnitMm);
-    ApplyMappedLightsAnchorToGrid(grid);
+    GridContext3D grid = RoomGrid();
+    if(!mapped_lights_anchor_valid_)
+    {
+        RefreshMappedLightsAnchor();
+    }
+    if(mapped_lights_anchor_valid_)
+    {
+        grid.mapped_lights = mapped_lights_anchor_;
+    }
     return grid;
 }
 

@@ -49,7 +49,7 @@ private:
     void* device_notify_hid_ = nullptr;
     bool started_ = false;
     bool app_foreground_ = false;
-    int last_battery_pct_ = -1;
+    bool display_off_ = false;
     bool emitted_battery_low_ = false;
     bool emitted_battery_critical_ = false;
 };

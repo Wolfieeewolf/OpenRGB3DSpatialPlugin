@@ -33,7 +33,7 @@
      <item>
       <widget class="QComboBox" name="sourceCombo">
        <property name="toolTip">
-        <string>Effect Colors = Look/Custom/Rainbow on the lit shape. Pattern = kernel motion/layout (Color from chooses palette vs effect colours).</string>
+        <string>Effect Colours = Look/Custom/Rainbow on the lit shape. Pattern = kernel motion/layout (Colour from chooses palette vs effect colours).</string>
        </property>
        <property name="accessibleName">
         <string>Apply as</string>
@@ -70,7 +70,7 @@
       <item row="1" column="0">
        <widget class="QLabel" name="colorFromCaption">
         <property name="text">
-         <string>Color from:</string>
+         <string>Colour from:</string>
         </property>
        </widget>
       </item>
@@ -80,7 +80,7 @@
          <string>Pattern = kernel palette. Effect = Look/Custom/Rainbow with Hue/Sat and Flat/Rich; the pattern supplies motion and shade.</string>
         </property>
         <property name="accessibleName">
-         <string>Pattern color from</string>
+         <string>Pattern colour from</string>
         </property>
        </widget>
       </item>

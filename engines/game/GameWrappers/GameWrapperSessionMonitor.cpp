@@ -142,7 +142,7 @@ void GameWrapperSessionMonitor::gameEnded(const QString& name)
 {
     if(std::none_of(games_.begin(), games_.end(), [&name](const Game& game) { return game.name == name; }))
     {
-        GameLightingBridge::ClearSnapshot(name.toUtf8().constData());
+        GameLightingBridge::ClearSnapshot(name.toStdString());
     }
 }
 

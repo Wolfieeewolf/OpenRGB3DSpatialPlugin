@@ -89,7 +89,7 @@
             <enum>Qt::Horizontal</enum>
            </property>
            <property name="toolTip">
-            <string>Shown only while Travel time is Off. 0–4%: instant mirror. 5–100%: delayed sampling (higher % = slower). Cleared automatically when Travel time is on — use Travel time for new setups.</string>
+            <string>Shown only while Travel time is Off. 0–4%: no delay. 5–100%: the picture reaches far lights later (higher % = slower).</string>
            </property>
           </widget>
          </item>

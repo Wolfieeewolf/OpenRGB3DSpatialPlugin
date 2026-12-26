@@ -23,20 +23,6 @@ std::string ToLower(std::string s)
     return s;
 }
 
-bool TryGetGlobalLedIndex(RGBControllerInterface* controller,
-                          unsigned int zone_idx,
-                          unsigned int led_idx,
-                          unsigned int* global_idx)
-{
-    /* Cached zone layout: OpenRGB's zone getters take the device lock on every call. */
-    return DeviceLedSender::GlobalLedIndex(controller, zone_idx, led_idx, global_idx);
-}
-
-bool LedIndexInList(const std::vector<int>& indices, int value)
-{
-    return std::find(indices.begin(), indices.end(), value) != indices.end();
-}
-
 bool PackIncludesController(const Pack& pack, RGBControllerInterface* c)
 {
     if(!c)
@@ -57,66 +43,63 @@ bool PackIncludesController(const Pack& pack, RGBControllerInterface* c)
     return false;
 }
 
-bool LedMatchesTarget(const LEDPosition3D& led,
-                      RGBControllerInterface* fallback_controller,
-                      const Target& target)
+/** By name, never by index: timeline rows often hold a shortened or "Zone N" label. */
+static bool ZoneMatches(RGBControllerInterface* controller, unsigned int zone, const std::string& name)
 {
-    RGBControllerInterface* mapping = led.controller ? led.controller : fallback_controller;
-    if(!mapping)
+    if(name.empty())
     {
-        return false;
+        return true;
     }
+    const auto alike = [&name](const std::string& other) { return NameMatches(other, name) || NameMatches(name, other); };
+    if(zone < controller->GetZoneCount()
+       && (alike(controller->GetZoneName(zone)) || alike(controller->GetZoneDisplayName(zone))))
+    {
+        return true;
+    }
+    /* "LEDs" is what the timeline calls the only strip of a device. */
+    return alike("Zone " + std::to_string(zone)) || (name == "LEDs" && controller->GetZoneCount() <= 1);
+}
 
-    switch(target.kind)
+std::vector<LEDPosition3D*> MatchingLeds(ControllerTransform* transform, const Target& target)
+{
+    std::vector<LEDPosition3D*> leds;
+    leds.reserve(transform->led_positions.size());
+    /* A zone's LEDs follow each other, and asking OpenRGB for a name takes the device's lock. */
+    RGBControllerInterface* asked = nullptr;
+    unsigned int asked_zone = 0;
+    bool in_zone = false;
+    for(LEDPosition3D& led : transform->led_positions)
     {
-        case TargetKind::All:
-        case TargetKind::Device:
-        case TargetKind::SceneZone:
-            return true;
-        case TargetKind::Zone:
+        RGBControllerInterface* const controller = led.controller ? led.controller : transform->controller;
+        if(!controller)
         {
-            if(target.zone_name.empty())
-            {
-                return true;
-            }
-            // Match THIS LED's zone by name — do not FindZoneIndex then compare indices.
-            // Timeline rows often store display / "Zone N" labels; FindZoneIndex can miss
-            // those or return the wrong first substring hit, which made Zone tracks no-ops.
-            const unsigned int z = led.zone_idx;
-            if(z < mapping->GetZoneCount())
-            {
-                const std::string zn = mapping->GetZoneName(z);
-                const std::string zd = mapping->GetZoneDisplayName(z);
-                if(NameMatches(zn, target.zone_name) || NameMatches(zd, target.zone_name)
-                   || NameMatches(target.zone_name, zn) || NameMatches(target.zone_name, zd))
-                {
-                    return true;
-                }
-            }
-            const std::string synthetic = "Zone " + std::to_string(z);
-            if(NameMatches(synthetic, target.zone_name) || NameMatches(target.zone_name, synthetic))
-            {
-                return true;
-            }
-            // Null-rgb timeline buckets used a generic "LEDs" label for the only strip.
-            return target.zone_name == "LEDs" && mapping->GetZoneCount() <= 1;
+            continue;
         }
-        case TargetKind::Leds:
+        if(target.kind == TargetKind::Zone)
         {
-            unsigned int global_idx = 0;
-            if(!TryGetGlobalLedIndex(mapping, led.zone_idx, led.led_idx, &global_idx))
+            if(controller != asked || led.zone_idx != asked_zone)
             {
-                return false;
+                asked = controller;
+                asked_zone = led.zone_idx;
+                in_zone = ZoneMatches(controller, led.zone_idx, target.zone_name);
             }
-            return LedIndexInList(target.led_indices, (int)global_idx);
+            if(!in_zone)
+            {
+                continue;
+            }
         }
-        default:
+        else if(target.kind == TargetKind::Leds)
         {
-            const TargetKind unused = target.kind;
-            (void)unused;
-            return false;
+            unsigned int index = 0;
+            if(!DeviceLedSender::GlobalLedIndex(controller, led.zone_idx, led.led_idx, &index)
+               || std::find(target.led_indices.begin(), target.led_indices.end(), (int)index) == target.led_indices.end())
+            {
+                continue;
+            }
         }
+        leds.push_back(&led);
     }
+    return leds;
 }
 
 } // namespace applier_detail
@@ -161,12 +144,10 @@ bool TransformMatchesDevice(ControllerTransform* transform, const std::string& d
     return false;
 }
 
-bool TransformInSceneZone(ControllerTransform* transform,
-                          int transform_index,
+bool TransformInSceneZone(int transform_index,
                           const Target& target,
                           ZoneManager3D* zone_manager)
 {
-    (void)transform;
     if(target.kind != TargetKind::SceneZone || !zone_manager || target.scene_zone_name.empty())
     {
         return false;
@@ -194,14 +175,9 @@ bool TrackAppliesToTransform(const Pack& pack,
         case TargetKind::Leds:
             return TransformMatchesDevice(transform, track.target.device_name);
         case TargetKind::SceneZone:
-            return TransformInSceneZone(transform, transform_index, track.target, zone_manager);
-        default:
-        {
-            const TargetKind unused = track.target.kind;
-            (void)unused;
-            return false;
-        }
+            return TransformInSceneZone(transform_index, track.target, zone_manager);
     }
+    return false;
 }
 
 bool ControllerMatchesDevice(RGBControllerInterface* c, const std::string& device_name)

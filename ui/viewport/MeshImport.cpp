@@ -15,28 +15,6 @@ namespace MeshImport
 {
 static constexpr float kEps = 1e-5f;
 
-static std::string LowerExtension(const std::string& path)
-{
-    std::string ext;
-    const size_t slash = path.find_last_of("/\\");
-    const size_t dot = path.find_last_of('.');
-    if(dot == std::string::npos || (slash != std::string::npos && dot < slash))
-    {
-        return ext;
-    }
-    ext = path.substr(dot + 1);
-    for(char& c : ext)
-    {
-        c = (char)std::tolower((unsigned char)c);
-    }
-    return ext;
-}
-
-static bool ExtEquals(const std::string& ext, const char* needle)
-{
-    return ext == needle;
-}
-
 static void AppendMeshTriangles(const aiMesh* mesh, const aiMatrix4x4& xform, TriangleMesh* out)
 {
     if(!mesh || !out || !mesh->HasPositions() || mesh->mNumFaces == 0)
@@ -121,25 +99,11 @@ static void RecomputeAabb(TriangleMesh* mesh)
     mesh->aabb_max[0] = max_x; mesh->aabb_max[1] = max_y; mesh->aabb_max[2] = max_z;
 }
 
-bool IsBlockedExtension(const std::string& path_or_ext)
+bool IsBlockedExtension(const std::string& path)
 {
-    std::string ext = LowerExtension(path_or_ext);
-    if(ext.empty())
-    {
-        ext = path_or_ext;
-        for(char& c : ext)
-        {
-            c = (char)std::tolower((unsigned char)c);
-        }
-        if(!ext.empty() && ext.front() == '.')
-        {
-            ext.erase(ext.begin());
-        }
-    }
-    return ExtEquals(ext, "blend")
-        || ExtEquals(ext, "blend1")
-        || ExtEquals(ext, "ifc")
-        || ExtEquals(ext, "ifczip");
+    std::string ext = path.substr(std::min(path.size(), path.find_last_of('.')));
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return ext == ".blend" || ext == ".blend1" || ext == ".ifc" || ext == ".ifczip";
 }
 
 std::string OpenFileFilter()
@@ -154,20 +118,13 @@ std::string OpenFileFilter()
 
 bool LoadTriangleMesh(const std::string& path, TriangleMesh* out, std::string* error_out)
 {
-    if(!out)
-    {
-        return false;
-    }
     out->positions.clear();
 
     if(IsBlockedExtension(path))
     {
         if(error_out)
         {
-            *error_out =
-                "Native Blender (.blend) and IFC files are not supported — "
-                "Assimp's importers for these can hang or crash. "
-                "Export from Blender as glTF (.glb), FBX, or OBJ and import that.";
+            *error_out = "Blender and IFC files can't be read";
         }
         return false;
     }

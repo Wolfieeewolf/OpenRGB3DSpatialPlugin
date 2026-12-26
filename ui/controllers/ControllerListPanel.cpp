@@ -7,7 +7,6 @@
 #include "SpatialControllerCardWidget.h"
 #include "ui_ControllerListPanel.h"
 
-#include <QBoxLayout>
 #include <QCheckBox>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -60,10 +59,7 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
             "Only unassigned devices and remaining zones/LEDs are listed."));
         ui->cardListHolder->setMinimumHeight(120);
         ui->bottomRowHost->setVisible(true);
-        if(ui->showUndetectedCheckBox)
-        {
-            ui->showUndetectedCheckBox->setVisible(true);
-        }
+        ui->showUndetectedCheckBox->setVisible(true);
     }
     else
     {
@@ -72,10 +68,7 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
             "Press − to remove from the scene. The pencil opens position, rotation and LED gap for that object."));
         ui->cardListHolder->setMinimumHeight(120);
         ui->bottomRowHost->setVisible(false);
-        if(ui->showUndetectedCheckBox)
-        {
-            ui->showUndetectedCheckBox->setVisible(false);
-        }
+        ui->showUndetectedCheckBox->setVisible(false);
     }
 
     PluginUiApplyMutedSecondaryLabel(ui->helpLabel->label());
@@ -83,34 +76,22 @@ void ControllerListPanel::bindTab(OpenRGB3DSpatialTab* tab, Mode mode)
     ui->verticalLayout->setStretchFactor(ui->cardListHolder, 1);
     ui->cardListHolder->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 
-    QWidget* holder = ui->cardListHolder;
-    QBoxLayout* holder_lay = qobject_cast<QBoxLayout*>(holder->layout());
-    if(!holder_lay)
-    {
-        return;
-    }
-
-    const SpatialControllerCardWidget::Mode card_mode = (mode == Mode::Available) ? SpatialControllerCardWidget::Mode::Available
-                                                     : SpatialControllerCardWidget::Mode::InScene;
-    card_list_ = new SpatialControllerCardList(card_mode, holder);
+    card_list_ = new SpatialControllerCardList(ui->cardListHolder);
     card_list_->setMinimumHeight(ui->cardListHolder->minimumHeight());
     card_list_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    holder_lay->addWidget(card_list_, 1);
+    ui->cardListHolder->layout()->addWidget(card_list_);
 
     if(mode == Mode::Available)
     {
         connect(ui->clearAllFromSceneButton, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::clearAllClicked);
-        if(ui->showUndetectedCheckBox)
-        {
-            connect(ui->showUndetectedCheckBox, &QCheckBox::toggled, tab, [tab](bool) {
-                tab->UpdateAvailableControllersList();
-                tab->SavePluginUiSettings();
-            });
-        }
+        connect(ui->showUndetectedCheckBox, &QCheckBox::toggled, tab, [tab](bool) {
+            tab->UpdateAvailableControllersList();
+            tab->SavePluginUiSettings();
+        });
     }
     else
     {
         connect(card_list_, &SpatialControllerCardList::sceneSelectionChanged, tab,
-                &OpenRGB3DSpatialTab::sceneControllerCardsSelectionChanged);
+                &OpenRGB3DSpatialTab::sceneCardSelected);
     }
 }

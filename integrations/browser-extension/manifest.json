@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OpenRGB 3D Spatial - Movie Sync",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Plays OpenRGB 3D Spatial Movie Sync cues in time with Netflix, Prime Video, Crunchyroll and more. Talks only to OpenRGB on this PC.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -41,8 +41,8 @@
         "https://www.binge.com.au/*",
         "https://www.youtube.com/*",
         "https://www.paramountplus.com/*",
-        "https://play.max.com/*",
-        "https://www.max.com/*",
+        "https://play.hbomax.com/*",
+        "https://www.hbomax.com/*",
         "https://tv.apple.com/*"
       ],
       "js": [

@@ -38,22 +38,21 @@ private slots:
     void onStop();
     void onHoldToggled(bool checked);
     void onTick();
-    void onItemChanged(class QListWidgetItem* item);
+    void onItemChanged(QListWidgetItem* item);
 
 private:
     void reloadDocument();
     void saveDocument();
     void populateList();
     void setStatus(const QString& text);
-    void clearPreviewIfIdle();
+    void addBindingRow(const Trigger::Binding& b, const QString& pack_name, bool catalog);
+    /** Starts or stops the clock and the preview to match what plays now. */
+    void playsChanged();
     /** Add (empty id) or edit form for a binding, shown in the Object Creator edit tile. */
     void openBindingEditor(const std::string& binding_id);
-    filesystem::path bindingsPath() const;
     filesystem::path triggerEffectsDir() const;
-    filesystem::path triggersDir() const;
     void syncRuntime();
     bool catalogEnabled(const std::string& id) const;
-    bool isCatalogItem(const QListWidgetItem* item) const;
 
     Ui::TriggersPanel* ui = nullptr;
     OpenRGB3DSpatialTab* tab_ = nullptr;
@@ -62,6 +61,6 @@ private:
     Trigger::TriggerSourceRegistry registry_;
     Trigger::TriggerRuntime runtime_;
     Trigger::Document user_;
+    /** Shipped triggers (triggers/), off until ticked. */
     std::vector<Trigger::Binding> catalog_;
-    bool bound_ = false;
 };

@@ -11,32 +11,11 @@
 #include "viewport/ViewportLabels.h"
 #include "viewport/ViewportMath.h"
 
-#ifdef near
-#undef near
-#endif
-#ifdef far
-#undef far
-#endif
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 using MeshGeometry::PushPosColor;
 using Shape = ViewportRenderer::Shape;
 using Style = ViewportRenderer::Style;
 
-static const char* GizmoModeLabel(GizmoMode mode)
-{
-    switch(mode)
-    {
-        case GIZMO_MODE_ROTATE:   return "Rotate";
-        case GIZMO_MODE_SCALE:    return "Scale";
-        case GIZMO_MODE_SKEW:     return "Skew";
-        case GIZMO_MODE_FREEROAM: return "Freeroam";
-        default:                  return "Move";
-    }
-}
+static constexpr float kPi = 3.14159265f;
 
 static void PushLine(std::vector<float>& out, float x0, float y0, float z0, float x1, float y1, float z1,
                      float r, float g, float b)
@@ -53,7 +32,6 @@ void LEDViewport3D::render(QRhiCommandBuffer* commands)
         return;
     }
     const ViewportFrame frame = BuildViewportFrame();
-    syncPickMatricesFromFrame(frame);
     renderer_.BeginFrame(ViewportMath::Multiply(frame.projection, frame.scene), renderTarget()->pixelSize());
     if(viewport_paint_enabled_ && width() >= 2 && height() >= 2)
     {
@@ -86,176 +64,68 @@ void LEDViewport3D::drawScene()
     DrawReferencePoints();
     DrawEffectVolume();
 
-    const bool has_controller_selected = (selected_controller_idx >= 0 && controller_transforms &&
-                                          selected_controller_idx < (int)controller_transforms->size());
-    const bool has_ref_point_selected = (selected_ref_point_idx >= 0 && reference_points &&
-                                         selected_ref_point_idx < (int)reference_points->size());
-    const bool has_display_plane_selected = (selected_display_plane_idx >= 0 && display_planes &&
-                                             selected_display_plane_idx < (int)display_planes->size());
-    const bool has_scene_prop_selected = (selected_scene_prop_idx_ >= 0 && scene_props_ &&
-                                          selected_scene_prop_idx_ < (int)scene_props_->size());
-
-    if(has_controller_selected || has_ref_point_selected || has_display_plane_selected
-       || has_scene_prop_selected || effect_volume_active_)
+    if(gizmo.IsActive())
     {
-        syncGizmoScreenScale();
+        syncGizmoSize();
         drawGizmo();
     }
 }
 
-float LEDViewport3D::selectedObjectGizmoRadius() const
+Vector3D LEDViewport3D::selectedHalfSize() const
 {
-    /* Blend median + max so long thin runs aren't tiny, without matching full length. */
-    auto characteristic = [](float a, float b, float c) {
-        float med = a;
-        float mx = a;
-        if(b > mx)
-        {
-            mx = b;
-        }
-        if(c > mx)
-        {
-            mx = c;
-        }
-        float x = a, y = b, z = c;
-        if(x > y)
-        {
-            std::swap(x, y);
-        }
-        if(y > z)
-        {
-            std::swap(y, z);
-        }
-        if(x > y)
-        {
-            std::swap(x, y);
-        }
-        med = y;
-        return 0.65f * med + 0.35f * mx;
-    };
-
     if(effect_volume_active_)
     {
         const Vector3D& p = effect_volume_.transform.position;
         const Vector3D& s = effect_volume_.transform.scale;
-        float hx = std::fabs(s.x);
-        float hy = std::fabs(s.y);
-        float hz = std::fabs(s.z);
-        /* Prefer the volume∩grid box so cover-from-origin domains don't inflate the gizmo. */
-        if(effect_volume_grid_)
+        if(!effect_volume_grid_)
         {
-            const GridContext3D& g = *effect_volume_grid_;
-            const float x0 = std::max(p.x - hx, g.min_x);
-            const float x1 = std::min(p.x + hx, g.max_x);
-            const float y0 = std::max(p.y - hy, g.min_y);
-            const float y1 = std::min(p.y + hy, g.max_y);
-            const float z0 = std::max(p.z - hz, g.min_z);
-            const float z1 = std::min(p.z + hz, g.max_z);
-            hx = 0.5f * std::max(0.0f, x1 - x0);
-            hy = 0.5f * std::max(0.0f, y1 - y0);
-            hz = 0.5f * std::max(0.0f, z1 - z0);
+            return s;
         }
-        return characteristic(hx, hy, hz);
+        /* Only the part of it inside the room. */
+        const GridContext3D& g = *effect_volume_grid_;
+        return {0.5f * std::max(0.0f, std::min(p.x + s.x, g.max_x) - std::max(p.x - s.x, g.min_x)),
+                0.5f * std::max(0.0f, std::min(p.y + s.y, g.max_y) - std::max(p.y - s.y, g.min_y)),
+                0.5f * std::max(0.0f, std::min(p.z + s.z, g.max_z) - std::max(p.z - s.z, g.min_z))};
     }
-
-    if(selected_scene_prop_idx_ >= 0 && scene_props_ &&
-       selected_scene_prop_idx_ < (int)scene_props_->size())
+    if(const SceneProp3D* prop = selectedSceneProp())
     {
-        SceneProp3D* prop = (*scene_props_)[(size_t)selected_scene_prop_idx_].get();
-        if(prop)
-        {
-            const Transform3D& t = prop->GetTransform();
-            const float w = MMToGridUnits(prop->GetWidthMM(), grid_scale_mm) * std::max(t.scale.x, 0.001f);
-            const float h = MMToGridUnits(prop->GetHeightMM(), grid_scale_mm) * std::max(t.scale.y, 0.001f);
-            const float d = MMToGridUnits(prop->GetDepthMM(), grid_scale_mm) * std::max(t.scale.z, 0.001f);
-            return characteristic(0.5f * w, 0.5f * h, 0.5f * d);
-        }
+        const Vector3D& s = prop->GetTransform().scale;
+        return {0.5f * MMToGridUnits(prop->GetWidthMM(), grid_scale_mm) * s.x,
+                0.5f * MMToGridUnits(prop->GetHeightMM(), grid_scale_mm) * s.y,
+                0.5f * MMToGridUnits(prop->GetDepthMM(), grid_scale_mm) * s.z};
     }
-
-    if(selected_display_plane_idx >= 0 && display_planes &&
-       selected_display_plane_idx < (int)display_planes->size())
+    if(const DisplayPlane3D* plane = selectedDisplayPlane())
     {
-        DisplayPlane3D* plane = (*display_planes)[selected_display_plane_idx].get();
-        if(plane)
-        {
-            const float w = MMToGridUnits(plane->GetWidthMM(), grid_scale_mm);
-            const float h = MMToGridUnits(plane->GetHeightMM(), grid_scale_mm);
-            return 0.5f * std::max(w, h);
-        }
+        return {0.5f * MMToGridUnits(plane->GetWidthMM(), grid_scale_mm),
+                0.5f * MMToGridUnits(plane->GetHeightMM(), grid_scale_mm), 0.0f};
     }
-
-    if(selected_controller_idx >= 0 && controller_transforms &&
-       selected_controller_idx < (int)controller_transforms->size())
+    if(const ControllerTransform* ctrl = selectedController())
     {
-        ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
-        if(ctrl && !ctrl->hidden_by_virtual)
-        {
-            const Vector3D size = GetControllerSize(ctrl);
-            const float sx = size.x * std::max(ctrl->transform.scale.x, 0.001f);
-            const float sy = size.y * std::max(ctrl->transform.scale.y, 0.001f);
-            const float sz = size.z * std::max(ctrl->transform.scale.z, 0.001f);
-            return characteristic(0.5f * sx, 0.5f * sy, 0.5f * sz);
-        }
+        const Bounds3D box = ControllerBounds(ctrl);
+        const Vector3D& s = ctrl->transform.scale;
+        return {0.5f * (box.hi.x - box.lo.x) * s.x, 0.5f * (box.hi.y - box.lo.y) * s.y,
+                0.5f * (box.hi.z - box.lo.z) * s.z};
     }
-
-    /* Ref points and unknown targets stay screen-constant. */
-    return 0.0f;
+    return {0.0f, 0.0f, 0.0f};
 }
 
-void LEDViewport3D::syncGizmoScreenScale()
+void LEDViewport3D::syncGizmoSize()
 {
-    float gx = 0.0f;
-    float gy = 0.0f;
-    float gz = 0.0f;
-    gizmo.GetPosition(gx, gy, gz);
-
-    /* View-space |z| from the scene matrix used to draw the gizmo. */
-    float depth = camera_distance;
-    if(pick_matrices_valid_)
-    {
-        const float* mv = pick_scene_modelview_;
-        const float vz = mv[2] * gx + mv[6] * gy + mv[10] * gz + mv[14];
-        depth = std::fabs(vz);
-    }
-
-    if(!std::isfinite(depth) || depth < 0.01f)
-    {
-        depth = 0.01f;
-    }
-    if(depth > 5000.0f)
-    {
-        depth = 5000.0f;
-    }
-    float object_radius = selectedObjectGizmoRadius();
-    if(!std::isfinite(object_radius) || object_radius < 0.0f)
-    {
-        object_radius = 0.0f;
-    }
-    gizmo.SetObjectRadius(object_radius);
-    gizmo.SetScreenScale(depth, ViewportMath::kCameraFovyDegrees);
+    /* Mostly the middle side: a long thin run gets neither tiny handles nor ones as long as itself. */
+    const Vector3D half = selectedHalfSize();
+    const float longest = std::max({half.x, half.y, half.z});
+    const float middle = std::max(std::min(half.x, half.y), std::min(std::max(half.x, half.y), half.z));
+    gizmo.SetSize(0.65f * middle + 0.35f * longest, ViewHeightAt(gizmo.GetPosition()));
 }
 
 void LEDViewport3D::drawGizmo()
 {
-    if(!gizmo.IsActive())
-    {
-        return;
-    }
-
     GizmoDrawMesh mesh;
-    gizmo.buildDrawMesh(mesh);
-
-    float gx = 0.0f;
-    float gy = 0.0f;
-    float gz = 0.0f;
-    gizmo.GetPosition(gx, gy, gz);
-    const ViewportMat4 model = ViewportMath::Translation(gx, gy, gz);
-
-    renderer_.Draw(Shape::Triangles, mesh.triangle_interleaved, {Style::OnTop, 1.0f, 1.0f, &model});
-    for(const GizmoDrawMesh::LineBatch& lines : mesh.line_batches)
-    {
-        renderer_.Draw(Shape::Lines, lines.interleaved, {Style::OnTop, 1.0f, lines.width, &model});
-    }
+    gizmo.BuildDrawMesh(mesh);
+    const Vector3D& at = gizmo.GetPosition();
+    const ViewportMat4 model = ViewportMath::Translation(at.x, at.y, at.z);
+    renderer_.Draw(Shape::Triangles, mesh.triangles, {Style::OnTop, 1.0f, 1.0f, &model});
+    renderer_.Draw(Shape::Lines, mesh.lines, {Style::OnTop, 1.0f, 3.0f, &model});
 }
 
 void LEDViewport3D::refreshLabels()
@@ -274,10 +144,10 @@ void LEDViewport3D::refreshLabels()
 
     if(show_room_guide_labels_)
     {
-        const GridExtents extents = GetRoomExtents();
-        const float max_x = extents.width_units;
-        const float max_y = extents.height_units;
-        const float max_z = extents.depth_units;
+        const Vector3D extents = GetRoomExtents();
+        const float max_x = extents.x;
+        const float max_y = extents.y;
+        const float max_z = extents.z;
         const float cx = max_x * 0.5f;
         const float cy = max_y * 0.5f;
         const float cz = max_z * 0.5f;
@@ -313,22 +183,19 @@ void LEDViewport3D::refreshLabels()
     {
         const char axis = (gizmo.GetSelectedAxis() == GIZMO_AXIS_X) ? 'X' :
                           (gizmo.GetSelectedAxis() == GIZMO_AXIS_Y) ? 'Y' : 'Z';
-        const QString text = QStringLiteral("Rotate %1: %2 deg%3")
+        const QString text = QStringLiteral("Turn %1: %2 deg%3")
                                  .arg(QString(QLatin1Char(axis)), QString::number(gizmo.GetRotateAccumDegrees(), 'f', 1),
                                       gizmo.IsRotateSnapActive() ? QStringLiteral(" | Snap 15 deg")
                                                                  : QStringLiteral(" | Hold Shift or enable Snap rotate"));
-        float gx = 0.0f;
-        float gy = 0.0f;
-        float gz = 0.0f;
-        gizmo.GetPosition(gx, gy, gz);
+        const Vector3D& at = gizmo.GetPosition();
         labels.push_back({text,
-                          QRectF(metrics.boundingRect(text)).translated(on_screen(gx, gy, gz) + QPointF(12.0, -12.0)),
+                          QRectF(metrics.boundingRect(text)).translated(on_screen(at.x, at.y, at.z) + QPointF(12.0, -12.0)),
                           QColor(255, 255, 255), false});
     }
 
     if(gizmo_mode_feedback_timer_.isActive() && !property("pluginToolStrip").toBool())
     {
-        const QString text = QStringLiteral("Gizmo: %1").arg(QString::fromLatin1(GizmoModeLabel(gizmo.GetMode())));
+        const QString text = GizmoModeName(gizmo.GetMode());
         const QRect size = metrics.boundingRect(text);
         labels.push_back({text, QRectF(12.0, 12.0, size.width() + 24.0, size.height() + 14.0),
                           QColor(245, 245, 245), true});
@@ -337,16 +204,16 @@ void LEDViewport3D::refreshLabels()
     labels_->SetLabels(std::move(labels));
 }
 
-float LEDViewport3D::ledPreviewPointSizeGl() const
+float LEDViewport3D::ledPreviewPointSize() const
 {
     float size = 220.0f / std::max(camera_distance, 4.0f);
     return std::max(4.0f, std::min(12.0f, size));
 }
 
-void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
+void LEDViewport3D::RebuildFloorGridCache(const Vector3D& extents)
 {
-    const float max_x = extents.width_units;
-    const float max_z = extents.depth_units;
+    const float max_x = extents.x;
+    const float max_z = extents.z;
     cached_floor_grid_max_x = max_x;
     cached_floor_grid_max_z = max_z;
 
@@ -434,9 +301,9 @@ void LEDViewport3D::RebuildFloorGridCache(const GridExtents& extents)
 
 void LEDViewport3D::DrawRoomFloor()
 {
-    const GridExtents extents = GetRoomExtents();
-    const float max_x = extents.width_units;
-    const float max_z = extents.depth_units;
+    const Vector3D extents = GetRoomExtents();
+    const float max_x = extents.x;
+    const float max_z = extents.z;
     if(cached_floor_grid_max_x != max_x || cached_floor_grid_max_z != max_z || !floor_fill_mesh_.IsValid())
     {
         RebuildFloorGridCache(extents);
@@ -447,15 +314,15 @@ void LEDViewport3D::DrawRoomFloor()
 
 void LEDViewport3D::DrawRoomWalls()
 {
-    if(!use_manual_room_dimensions)
+    if(!has_room_walls_)
     {
         return;
     }
 
-    const GridExtents extents = GetRoomExtents();
-    const float max_x = extents.width_units;
-    const float max_y = extents.height_units;
-    const float max_z = extents.depth_units;
+    const Vector3D extents = GetRoomExtents();
+    const float max_x = extents.x;
+    const float max_y = extents.y;
+    const float max_z = extents.z;
 
     if(room_boundary_cached_max_x_ != max_x || room_boundary_cached_max_y_ != max_y ||
        room_boundary_cached_max_z_ != max_z || !room_walls_mesh_.IsValid() || !room_boundary_mesh_.IsValid())
@@ -466,11 +333,11 @@ void LEDViewport3D::DrawRoomWalls()
     renderer_.Draw(room_walls_mesh_, {Style::SeeThrough, 0.14f});
 }
 
-void LEDViewport3D::RebuildRoomShellCache(const GridExtents& extents)
+void LEDViewport3D::RebuildRoomShellCache(const Vector3D& extents)
 {
-    const float max_x = extents.width_units;
-    const float max_y = extents.height_units;
-    const float max_z = extents.depth_units;
+    const float max_x = extents.x;
+    const float max_y = extents.y;
+    const float max_z = extents.z;
 
     const float wr = 0.34f;
     const float wg = 0.33f;
@@ -520,9 +387,9 @@ void LEDViewport3D::RebuildRoomShellCache(const GridExtents& extents)
 
 void LEDViewport3D::DrawGrid()
 {
-    const GridExtents extents = GetRoomExtents();
-    const float max_x = extents.width_units;
-    const float max_z = extents.depth_units;
+    const Vector3D extents = GetRoomExtents();
+    const float max_x = extents.x;
+    const float max_z = extents.z;
 
     if(cached_floor_grid_max_x != max_x || cached_floor_grid_max_z != max_z || !floor_grid_mesh_.IsValid())
     {
@@ -560,10 +427,10 @@ void LEDViewport3D::DrawAxes()
 
 void LEDViewport3D::DrawRoomViewportSelection()
 {
-    const GridExtents extents = GetRoomExtents();
-    const float max_x = extents.width_units;
-    const float max_y = extents.height_units;
-    const float max_z = extents.depth_units;
+    const Vector3D extents = GetRoomExtents();
+    const float max_x = extents.x;
+    const float max_y = extents.y;
+    const float max_z = extents.z;
     const float r = 0.92f;
     const float g = 0.78f;
     const float b = 0.28f;
@@ -611,8 +478,8 @@ void LEDViewport3D::DrawEffectVolume()
         {
             for(int i = 0; i < segs; ++i)
             {
-                const float a0 = 2.0f * (float)M_PI * ((float)i / (float)segs);
-                const float a1 = 2.0f * (float)M_PI * ((float)(i + 1) / (float)segs);
+                const float a0 = 2.0f * kPi * ((float)i / (float)segs);
+                const float a1 = 2.0f * kPi * ((float)(i + 1) / (float)segs);
                 const float c0 = std::cos(a0);
                 const float s0 = std::sin(a0);
                 const float c1 = std::cos(a1);
@@ -627,8 +494,8 @@ void LEDViewport3D::DrawEffectVolume()
         {
             for(int i = 0; i < segs; ++i)
             {
-                const float a0 = 2.0f * (float)M_PI * ((float)i / (float)segs);
-                const float a1 = 2.0f * (float)M_PI * ((float)(i + 1) / (float)segs);
+                const float a0 = 2.0f * kPi * ((float)i / (float)segs);
+                const float a1 = 2.0f * kPi * ((float)(i + 1) / (float)segs);
                 const float x0 = sx * std::cos(a0);
                 const float z0 = sz * std::sin(a0);
                 const float x1 = sx * std::cos(a1);
@@ -646,8 +513,8 @@ void LEDViewport3D::DrawEffectVolume()
         {
             for(int i = 0; i < segs; ++i)
             {
-                const float a0 = 2.0f * (float)M_PI * ((float)i / (float)segs);
-                const float a1 = 2.0f * (float)M_PI * ((float)(i + 1) / (float)segs);
+                const float a0 = 2.0f * kPi * ((float)i / (float)segs);
+                const float a1 = 2.0f * kPi * ((float)(i + 1) / (float)segs);
                 const float x0 = sx * std::cos(a0);
                 const float z0 = sz * std::sin(a0);
                 const float x1 = sx * std::cos(a1);
@@ -708,15 +575,15 @@ void LEDViewport3D::DrawEffectVolume()
 
 void LEDViewport3D::DrawRoomBoundary()
 {
-    if(!use_manual_room_dimensions)
+    if(!has_room_walls_)
     {
         return;
     }
 
-    const GridExtents extents = GetRoomExtents();
-    const float max_x = extents.width_units;
-    const float max_y = extents.height_units;
-    const float max_z = extents.depth_units;
+    const Vector3D extents = GetRoomExtents();
+    const float max_x = extents.x;
+    const float max_y = extents.y;
+    const float max_z = extents.z;
 
     if(room_boundary_cached_max_x_ != max_x || room_boundary_cached_max_y_ != max_y ||
        room_boundary_cached_max_z_ != max_z || !room_boundary_mesh_.IsValid())
@@ -726,4 +593,3 @@ void LEDViewport3D::DrawRoomBoundary()
 
     renderer_.Draw(room_boundary_mesh_, {Style::Solid});
 }
-

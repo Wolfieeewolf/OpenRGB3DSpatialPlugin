@@ -21,8 +21,7 @@ apt-get install -y -qq \
   libusb-1.0-0-dev \
   libhidapi-dev \
   libpipewire-0.3-dev \
-  libgl1-mesa-dev \
-  libglu1-mesa-dev \
+  libvulkan-dev \
   patchelf \
   python3 \
   python3-pip \

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
-#include "SpatialShaderCatalog.h"
 
-#include "StripKernelColormapPanel.h"
 #include "StratumBandPanel.h"
 #include "Colors.h"
 #include "EffectStratumBlend.h"
 #include "SpatialKernelColormap.h"
+#include "SpatialPatternKernels/SpatialPatternPalettes.h"
 #include "StripPatternSurface.h"
 #include "gpu/EffectLayer.h"
 #include "Geometry3DUtils.h"
@@ -19,107 +18,6 @@ static_assert(GpuRoomGridOverlayLayer::kPatternWidth <= EffectGpu::kRow, "the st
 
 SpatialEffect3D::SpatialEffect3D(QWidget* parent) : QWidget(parent)
 {
-    effect_speed = 0;
-    effect_brightness = 100;
-    effect_frequency = 0;
-    effect_detail = 0;
-    effect_size = 100;
-    effect_scale = 100;
-    scale_inverted = false;
-    effect_bounds_mode = (int)BOUNDS_MODE_GLOBAL;
-    effect_fps = 30;
-    rainbow_mode = false;
-    color_source_ = ColorSourceCustom;
-    material_rich_ = 1;
-    color_hue_shift_deg_ = 0.0f;
-    color_sat_mul_ = 1.0f;
-
-
-    effect_rotation_yaw = 0.0f;
-    effect_rotation_pitch = 0.0f;
-    effect_rotation_roll = 0.0f;
-    effect_axis_scale_rotation_yaw = 0.0f;
-    effect_axis_scale_rotation_pitch = 0.0f;
-    effect_axis_scale_rotation_roll = 0.0f;
-
-    /* Default room-fixed hub. Mapped lights (LED_CENTROID) = centre of controllers. */
-    reference_mode = REF_MODE_ROOM_CENTER;
-    global_reference_point = {0.0f, 0.0f, 0.0f};
-    custom_reference_point = {0.0f, 0.0f, 0.0f};
-    use_custom_reference = false;
-
-    colors.push_back(COLOR_RED);
-    colors.push_back(COLOR_BLUE);
-
-    effect_controls_group = nullptr;
-    custom_effect_settings_host = nullptr;
-    speed_slider = nullptr;
-    brightness_slider = nullptr;
-    frequency_slider = nullptr;
-    detail_slider = nullptr;
-    size_slider = nullptr;
-    fps_slider = nullptr;
-    speed_label = nullptr;
-    brightness_label = nullptr;
-    frequency_label = nullptr;
-    detail_label = nullptr;
-    size_label = nullptr;
-    fps_label = nullptr;
-
-    color_controls_group = nullptr;
-    color_pattern_settings_host = nullptr;
-    band_modulation_settings_host = nullptr;
-    color_source_combo = nullptr;
-    color_style_combo = nullptr;
-    reset_look_button = nullptr;
-    color_hue_row_ = nullptr;
-    color_sat_row_ = nullptr;
-    colour_block_widget_ = nullptr;
-    colour_section_caption_ = nullptr;
-    color_buttons_widget = nullptr;
-    color_buttons_layout = nullptr;
-    hue_palette_widget_ = nullptr;
-    hue_palette_layout_ = nullptr;
-    add_color_button = nullptr;
-    remove_color_button = nullptr;
-    hue_palette_buttons_.clear();
-
-    intensity_slider = nullptr;
-    intensity_label = nullptr;
-    sharpness_slider = nullptr;
-    sharpness_label = nullptr;
-    smoothing_slider = nullptr;
-    smoothing_label = nullptr;
-    sampling_resolution_slider = nullptr;
-    sampling_resolution_label = nullptr;
-    effect_intensity = 100;
-    effect_sharpness = 0;
-    effect_smoothing = 0;
-    effect_sampling_resolution = 100;
-    effect_edge_profile = 2;
-    effect_edge_thickness = 50;
-    effect_glow_level = 15;
-
-    effect_scale_x = 100;
-    effect_scale_y = 100;
-    effect_scale_z = 100;
-
-    effect_path_axis = 1;
-    effect_plane = 1;
-    effect_surface_mask = SURF_ALL;
-    effect_offset_x = 0;
-    effect_offset_y = 0;
-    effect_offset_z = 0;
-
-    surfaces_group = nullptr;
-    surfaces_section = nullptr;
-    output_shaping_section = nullptr;
-    colors_patterns_section = nullptr;
-    band_modulation_section = nullptr;
-    effect_specific_section = nullptr;
-    effect_advanced_section = nullptr;
-    path_axis_combo = nullptr;
-    plane_combo = nullptr;
 }
 
 SpatialEffect3D::~SpatialEffect3D() = default;
@@ -146,22 +44,8 @@ void SpatialEffect3D::LoadEffectStripColormapSettings(const nlohmann::json& sett
 
 void SpatialEffect3D::SaveEffectStripColormapSettings(nlohmann::json& j) const
 {
-    bool on = effect_strip_cmap_on;
-    int kern = effect_strip_cmap_kernel;
-    float rep = effect_strip_cmap_rep;
-    int unfold = effect_strip_cmap_unfold;
-    float dir = effect_strip_cmap_dir;
-    int color_from = effect_strip_cmap_color_from_;
-    if(effect_strip_cmap_panel)
-    {
-        on = effect_strip_cmap_panel->useStripColormap();
-        kern = effect_strip_cmap_panel->kernelId();
-        rep = effect_strip_cmap_panel->kernelRepeats();
-        unfold = effect_strip_cmap_panel->unfoldMode();
-        dir = effect_strip_cmap_panel->directionDeg();
-        color_from = effect_strip_cmap_panel->colorFrom();
-    }
-    StripColormapSaveCanonical(j, on, kern, rep, unfold, dir, color_from);
+    StripColormapSaveCanonical(j, effect_strip_cmap_on, effect_strip_cmap_kernel, effect_strip_cmap_rep,
+                               effect_strip_cmap_unfold, effect_strip_cmap_dir, effect_strip_cmap_color_from_);
 }
 
 void SpatialEffect3D::LoadEffectStratumSettings(const nlohmann::json& settings)
@@ -175,14 +59,7 @@ void SpatialEffect3D::LoadEffectStratumSettings(const nlohmann::json& settings)
 
 void SpatialEffect3D::SaveEffectStratumSettings(nlohmann::json& j) const
 {
-    int mode = effect_stratum_layout_mode;
-    EffectStratumBlend::BandTuningPct tuning = effect_stratum_tuning_;
-    if(effect_stratum_panel)
-    {
-        mode = effect_stratum_panel->layoutMode();
-        tuning = effect_stratum_panel->tuning();
-    }
-    EffectStratumBlend::SaveBandTuningJson(j, mode, tuning);
+    EffectStratumBlend::SaveBandTuningJson(j, effect_stratum_layout_mode, effect_stratum_tuning_);
 }
 
 void SpatialEffect3D::PrepareStripColormapAssist(float time_sec)
@@ -266,7 +143,7 @@ void SpatialEffect3D::FillOverlayPattern(GpuRoomGridOverlayLayer& out, float tim
         else
         {
             /* Entry i = palette position i/n (the palette wraps, so never sample 1.0). */
-            c = ResolveStripKernelFinalColor(kernel, t, cycle_sec);
+            c = SampleKernelPatternPalette(kernel, t, cycle_sec);
         }
         out.pattern_lut[i][0] = (float)RGBGetRValue(c) / 255.0f;
         out.pattern_lut[i][1] = (float)RGBGetGValue(c) / 255.0f;

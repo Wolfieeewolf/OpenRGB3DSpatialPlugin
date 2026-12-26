@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Room Ambilight: OpenGL-style cubemap from the eye, sampled per mapped LED by room direction
-// onto the existing controllers/grid.
-// Not equirect panorama.
+// Room Ambilight, as the Minecraft mod speaks it: a cube of six pictures around the player's eye. Each
+// LED takes the colour of the texel in its direction from the listening spot.
 
 #ifndef ROOMSAMPLEFRAMEPROTOCOL_H
 #define ROOMSAMPLEFRAMEPROTOCOL_H

@@ -3,14 +3,12 @@
 #include "PluginCardSection.h"
 #include "CustomControllerDialog.h"
 #include "CustomControllerDialog_Internal.h"
-#include "CustomControllerClipboard.h"
 #include "CustomControllerMappingUtils.h"
 #include "CustomControllerGridKeys.h"
 #include "ui_CustomControllerDialog.h"
 #include "CustomControllerDeviceList.h"
 #include "CustomControllerPreviewDialog.h"
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
-#include "custom-controller-grid/CustomControllerGridCell.h"
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
 #include "MatrixWiringOrder.h"
 #include "PluginUiUtils.h"
@@ -30,15 +28,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
-#include <QStyledItemDelegate>
 #include <QVector>
 #include <QTabWidget>
 #include <QTimer>
-#include <QIcon>
-#include <QPixmap>
 #include <QShortcut>
 #include <QFrame>
 #include <QInputDialog>
@@ -49,7 +43,6 @@
 #include <algorithm>
 #include <set>
 
-
 static QVBoxLayout* NewCustomControllerLayerTabLayout(QWidget* tab)
 {
     QVBoxLayout* layout = new QVBoxLayout(tab);
@@ -57,7 +50,6 @@ static QVBoxLayout* NewCustomControllerLayerTabLayout(QWidget* tab)
     layout->setSpacing(0);
     return layout;
 }
-
 
 CustomControllerDialog::CustomControllerDialog(OpenRGBPluginAPIInterface* rm, QWidget *parent)
     : QDialog(parent),
@@ -79,10 +71,7 @@ CustomControllerDialog::~CustomControllerDialog()
 {
     shutting_down_ = true;
 
-    if(color_refresh_timer)
-    {
-        color_refresh_timer->stop();
-    }
+    color_refresh_timer->stop();
 
     if(preview_dialog)
     {
@@ -95,52 +84,40 @@ CustomControllerDialog::~CustomControllerDialog()
 
     RestoreAllIdentifiedLeds();
 
-    if(layout_grid)
-    {
-        delete layout_grid;
-        layout_grid = nullptr;
-    }
-
+    delete layout_grid;
     delete ui;
-    ui = nullptr;
 }
 
 void CustomControllerDialog::showEvent(QShowEvent* event)
 {
     QDialog::showEvent(event);
 
-    if(resource_manager)
-    {
-        std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-        CustomControllerMapping::RebindAll(led_mappings, controllers);
-        UpdateGridDisplay();
-        UpdateCellInfo();
-    }
+    std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    CustomControllerMapping::RebindAll(led_mappings, controllers);
+    UpdateGridDisplay();
+    UpdateCellInfo();
 
     EnsureGridAnchorSelected();
     refreshDeviceList();
 
-    if(!editor_mode_checked_ && advanced_check_)
+    if(!editor_mode_checked_)
     {
         /* A layout that already uses layers or blockers opens in Advanced (not saved as the
            user's choice), so nothing it holds is hidden. */
         editor_mode_checked_ = true;
-        if(depth_spin && (depth_spin->value() > 1 || !light_blocker_cells_.empty()))
+        if(depth_spin->value() > 1 || !light_blocker_cells_.empty())
         {
             const QSignalBlocker block(advanced_check_);
             advanced_check_->setChecked(true);
         }
         ApplyEditorMode(advanced_check_->isChecked());
-        if(edit_button_)
-        {
-            const QSignalBlocker block(edit_button_);
-            edit_button_->setChecked(!start_locked_);
-        }
+        const QSignalBlocker block(edit_button_);
+        edit_button_->setChecked(!start_locked_);
         SetEditable(!start_locked_);
     }
     PluginUiGuardWheelIn(this);
 
-    if(color_refresh_timer && !color_refresh_timer->isActive())
+    if(!color_refresh_timer->isActive())
     {
         refresh_colors();
         color_refresh_timer->start();
@@ -149,10 +126,6 @@ void CustomControllerDialog::showEvent(QShowEvent* event)
 
 void CustomControllerDialog::ApplyEditorMode(bool advanced)
 {
-    if(!ui)
-    {
-        return;
-    }
     QWidget* const advanced_only[] = {
         ui->depthCaption, ui->depthSpin, ui->layerDepthCaption, ui->layerDepthSpin,
         ui->addLayerButton, ui->removeLayerButton,
@@ -161,54 +134,32 @@ void CustomControllerDialog::ApplyEditorMode(bool advanced)
     };
     for(QWidget* widget : advanced_only)
     {
-        if(widget)
-        {
-            widget->setVisible(advanced);
-        }
+        widget->setVisible(advanced);
     }
-    if(layer_tabs && layer_tabs->tabBar())
-    {
-        layer_tabs->tabBar()->setVisible(advanced);
-    }
+    layer_tabs->tabBar()->setVisible(advanced);
 }
 
 void CustomControllerDialog::SetEditable(bool editable)
 {
     editable_ = editable;
-    if(!ui)
-    {
-        return;
-    }
-    if(edit_button_)
-    {
-        edit_button_->setText(editable ? tr("Editing") : tr("Allow editing"));
-    }
+    edit_button_->setText(editable ? tr("Editing") : tr("Allow editing"));
     QWidget* const edit_widgets[] = {ui->controllerBox, ui->gridBox, ui->editBox, ui->transformGroup,
                                      ui->fitLayoutButton, ui->ledsPerSectionCombo, ui->saveButton,
                                      device_list, fill_order_combo};
     for(QWidget* widget : edit_widgets)
     {
-        if(widget)
-        {
-            widget->setEnabled(editable);
-        }
+        widget->setEnabled(editable);
     }
     for(QShortcut* shortcut : edit_shortcuts_)
     {
         shortcut->setEnabled(editable);
     }
-    if(layout_grid)
-    {
-        layout_grid->SetReadOnly(!editable);
-    }
+    layout_grid->SetReadOnly(!editable);
 }
 
 void CustomControllerDialog::hideEvent(QHideEvent* event)
 {
-    if(color_refresh_timer)
-    {
-        color_refresh_timer->stop();
-    }
+    color_refresh_timer->stop();
 
     QDialog::hideEvent(event);
 }
@@ -217,10 +168,7 @@ void CustomControllerDialog::closeEvent(QCloseEvent* event)
 {
     shutting_down_ = true;
 
-    if(color_refresh_timer)
-    {
-        color_refresh_timer->stop();
-    }
+    color_refresh_timer->stop();
 
     if(preview_dialog)
     {
@@ -232,11 +180,6 @@ void CustomControllerDialog::closeEvent(QCloseEvent* event)
 
 void CustomControllerDialog::SetupUI()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-
     ui = new Ui::CustomControllerDialog;
     ui->setupUi(this);
     PluginCardSection::ApplyCardStyleOnShow(this);
@@ -311,12 +254,12 @@ void CustomControllerDialog::SetupUI()
     height_spin = ui->heightSpin;
     depth_spin  = ui->depthSpin;
 
-    connect(width_spin, QOverload<int>::of(&QSpinBox::valueChanged), this, &CustomControllerDialog::dimensionChanged);
-    connect(height_spin, QOverload<int>::of(&QSpinBox::valueChanged), this, &CustomControllerDialog::dimensionChanged);
-    connect(depth_spin, QOverload<int>::of(&QSpinBox::valueChanged), this, &CustomControllerDialog::dimensionChanged);
-    connect(leds_per_section_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(width_spin, &QSpinBox::valueChanged, this, &CustomControllerDialog::dimensionChanged);
+    connect(height_spin, &QSpinBox::valueChanged, this, &CustomControllerDialog::dimensionChanged);
+    connect(depth_spin, &QSpinBox::valueChanged, this, &CustomControllerDialog::dimensionChanged);
+    connect(leds_per_section_combo, &QComboBox::currentIndexChanged, this,
             [this](int) { syncPreviewLayoutIfVisible(); });
-    connect(layer_depth_spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+    connect(layer_depth_spin, &QDoubleSpinBox::valueChanged, this,
             &CustomControllerDialog::layerDepthChanged);
     connect(fit_layout_button, &QPushButton::clicked, this, &CustomControllerDialog::fitDeviceLayoutClicked);
     connect(reset_view_button_, &QPushButton::clicked, this, &CustomControllerDialog::resetGridViewClicked);
@@ -366,14 +309,8 @@ void CustomControllerDialog::SetupUI()
     connect(copy_button, &QPushButton::clicked, this, &CustomControllerDialog::copySelectionClicked);
     connect(cut_button, &QPushButton::clicked, this, &CustomControllerDialog::cutSelectionClicked);
     connect(paste_button, &QPushButton::clicked, this, &CustomControllerDialog::pasteSelectionClicked);
-    if(undo_button_)
-    {
-        connect(undo_button_, &QPushButton::clicked, this, &CustomControllerDialog::undoClicked);
-    }
-    if(redo_button_)
-    {
-        connect(redo_button_, &QPushButton::clicked, this, &CustomControllerDialog::redoClicked);
-    }
+    connect(undo_button_, &QPushButton::clicked, this, &CustomControllerDialog::undoClicked);
+    connect(redo_button_, &QPushButton::clicked, this, &CustomControllerDialog::redoClicked);
     connect(remove_from_grid_button, &QPushButton::clicked, this, &CustomControllerDialog::removeAllLedsClicked);
     connect(ui->addLightBlockerButton, &QPushButton::clicked, this, &CustomControllerDialog::addLightBlockerClicked);
 
@@ -384,7 +321,7 @@ void CustomControllerDialog::SetupUI()
     layer_tabs = ui->layerTabs;
     /* Flat tab bar now, so the double-click below is connected to the bar that stays. */
     PluginTabWidgetAccess::Adopt(layer_tabs);
-    connect(layer_tabs, QOverload<int>::of(&QTabWidget::currentChanged), this, &CustomControllerDialog::layerTabChanged);
+    connect(layer_tabs, &QTabWidget::currentChanged, this, &CustomControllerDialog::layerTabChanged);
     connect(layer_tabs->tabBar(), &QTabBar::tabBarDoubleClicked, this, &CustomControllerDialog::layerTabDoubleClicked);
     layer_tabs->setToolTip(tr("Double-click a layer tab to rename it."));
 
@@ -413,7 +350,6 @@ void CustomControllerDialog::SetupUI()
             this, &CustomControllerDialog::gridColumnHeaderClicked);
     connect(layout_grid, &CustomControllerLayoutGrid::rowHeaderClicked,
             this, &CustomControllerDialog::gridRowHeaderClicked);
-
 
     connect(ui->addLayerButton, &QPushButton::clicked, this, &CustomControllerDialog::addLayerClicked);
     connect(ui->removeLayerButton, &QPushButton::clicked, this, &CustomControllerDialog::removeLayerClicked);
@@ -502,10 +438,7 @@ void CustomControllerDialog::SetupUI()
     edit_shortcuts_ = {save_shortcut, delete_shortcut, backspace_shortcut, cut_shortcut, paste_shortcut,
                        undo_shortcut, redo_shortcut, redo_shortcut_y};
 
-    if(paste_button)
-    {
-        paste_button->setEnabled(false);
-    }
+    paste_button->setEnabled(false);
 
     EnsureGridAnchorSelected();
     UpdateGridDisplay();
@@ -516,11 +449,6 @@ void CustomControllerDialog::SetupUI()
 
 void CustomControllerDialog::addLayerClicked()
 {
-    if(!depth_spin)
-    {
-        return;
-    }
-
     if(depth_spin->value() < depth_spin->maximum())
     {
         depth_spin->setValue(depth_spin->value() + 1);
@@ -529,7 +457,7 @@ void CustomControllerDialog::addLayerClicked()
 
 void CustomControllerDialog::removeLayerClicked()
 {
-    if(!depth_spin || depth_spin->value() <= 1)
+    if(depth_spin->value() <= 1)
     {
         return;
     }
@@ -549,15 +477,12 @@ void CustomControllerDialog::layerTabChanged(int index)
     SyncLayerDepthSpinFromCurrentLayer();
     UpdateGridDisplay();
     UpdateIdentifyButtonUi();
-    if(device_list)
-    {
-        device_list->refreshEnableButtonsOnly();
-    }
+    device_list->refreshEnableButtonsOnly();
 }
 
 void CustomControllerDialog::layerTabDoubleClicked(int index)
 {
-    if(index < 0 || !layer_tabs || !editable_)
+    if(index < 0 || !editable_)
     {
         return;
     }
@@ -629,25 +554,11 @@ void CustomControllerDialog::dimensionChanged()
         RecordUndoPoint();
     }
 
-    auto trim_out_of_bounds = [&](std::vector<GridLEDMapping>& mappings) -> size_t
-    {
-        size_t count = 0;
-        for(std::vector<GridLEDMapping>::iterator it = mappings.begin(); it != mappings.end();)
-        {
-            if(it->x >= new_width || it->y >= new_height || it->z >= new_depth)
-            {
-                it = mappings.erase(it);
-                count++;
-            }
-            else
-            {
-                    ++it;
-            }
-        }
-        return count;
-    };
-
-    trim_out_of_bounds(led_mappings);
+    led_mappings.erase(std::remove_if(led_mappings.begin(), led_mappings.end(),
+                                      [new_width, new_height, new_depth](const GridLEDMapping& m) {
+                                          return m.x >= new_width || m.y >= new_height || m.z >= new_depth;
+                                      }),
+                       led_mappings.end());
     TrimLightBlockerCells(new_width, new_height, new_depth);
     TrimMatrixHoleCells(new_width, new_height, new_depth);
 
@@ -679,7 +590,7 @@ void CustomControllerDialog::dimensionChanged()
 
 void CustomControllerDialog::AttachLayoutGridToLayerTab(int layer_index)
 {
-    if(!layout_grid || !layer_tabs || layer_index < 0 || layer_index >= layer_tabs->count())
+    if(layer_index < 0 || layer_index >= layer_tabs->count())
     {
         return;
     }
@@ -687,11 +598,6 @@ void CustomControllerDialog::AttachLayoutGridToLayerTab(int layer_index)
     layout_grid->setParent(nullptr);
 
     QWidget* tab = layer_tabs->widget(layer_index);
-    if(!tab)
-    {
-        return;
-    }
-
     QVBoxLayout* layout = qobject_cast<QVBoxLayout*>(tab->layout());
     if(!layout)
     {
@@ -703,31 +609,17 @@ void CustomControllerDialog::AttachLayoutGridToLayerTab(int layer_index)
 
 void CustomControllerDialog::UpdateLayerTabControls()
 {
-    if(ui->removeLayerButton)
-    {
-        ui->removeLayerButton->setEnabled(depth_spin && depth_spin->value() > 1);
-    }
-    if(ui->addLayerButton && depth_spin)
-    {
-        ui->addLayerButton->setEnabled(depth_spin->value() < depth_spin->maximum());
-    }
+    ui->removeLayerButton->setEnabled(depth_spin->value() > 1);
+    ui->addLayerButton->setEnabled(depth_spin->value() < depth_spin->maximum());
 }
 
 void CustomControllerDialog::RebuildLayerTabs()
 {
-    if(!layer_tabs || !depth_spin)
-    {
-        return;
-    }
-
     const int old_layer     = current_layer;
     const int current_count = layer_tabs->count();
     const int new_depth     = depth_spin->value();
 
-    if(layout_grid)
-    {
-        layout_grid->setParent(nullptr);
-    }
+    layout_grid->setParent(nullptr);
 
     if(new_depth > current_count)
     {
@@ -789,43 +681,32 @@ QString CustomControllerDialog::GetControllerName() const
 
 QString CustomControllerDialog::GetPresetCategory() const
 {
-    if(!category_combo_)
-    {
-        return {};
-    }
     const QString data = category_combo_->currentData().toString();
     return data.isEmpty() ? category_combo_->currentText().trimmed() : data;
 }
 
 QString CustomControllerDialog::GetPresetBrand() const
 {
-    return brand_edit_ ? brand_edit_->text().trimmed() : QString();
+    return brand_edit_->text().trimmed();
 }
 
 QString CustomControllerDialog::GetPresetModel() const
 {
-    return model_edit_ ? model_edit_->text().trimmed() : QString();
+    return model_edit_->text().trimmed();
 }
 
 float CustomControllerDialog::GetLightOutputLm() const
 {
-    return light_output_spin_ ? (float)light_output_spin_->value() : 0.0f;
+    return (float)light_output_spin_->value();
 }
 
 void CustomControllerDialog::SetLightOutputLm(float lm)
 {
-    if(light_output_spin_)
-    {
-        light_output_spin_->setValue(std::max(0.0f, lm));
-    }
+    light_output_spin_->setValue(std::max(0.0f, lm));
 }
 
 void CustomControllerDialog::PopulatePresetCategoryCombo()
 {
-    if(!category_combo_)
-    {
-        return;
-    }
     const QSignalBlocker block(category_combo_);
     category_combo_->clear();
     struct Entry
@@ -858,28 +739,19 @@ void CustomControllerDialog::SetPresetMetaFields(const std::string& category,
                                                  const std::string& brand,
                                                  const std::string& model)
 {
-    if(category_combo_)
+    const QSignalBlocker block(category_combo_);
+    int idx = category_combo_->findData(QString::fromStdString(category));
+    if(idx < 0 && !category.empty())
     {
-        const QSignalBlocker block(category_combo_);
-        int idx = category_combo_->findData(QString::fromStdString(category));
-        if(idx < 0 && !category.empty())
-        {
-            category_combo_->addItem(QString::fromStdString(category), QString::fromStdString(category));
-            idx = category_combo_->count() - 1;
-        }
-        if(idx >= 0)
-        {
-            category_combo_->setCurrentIndex(idx);
-        }
+        category_combo_->addItem(QString::fromStdString(category), QString::fromStdString(category));
+        idx = category_combo_->count() - 1;
     }
-    if(brand_edit_)
+    if(idx >= 0)
     {
-        brand_edit_->setText(QString::fromStdString(brand));
+        category_combo_->setCurrentIndex(idx);
     }
-    if(model_edit_)
-    {
-        model_edit_->setText(QString::fromStdString(model));
-    }
+    brand_edit_->setText(QString::fromStdString(brand));
+    model_edit_->setText(QString::fromStdString(model));
 }
 
 void CustomControllerDialog::AutofillPresetMetaFromMappings()
@@ -912,11 +784,11 @@ void CustomControllerDialog::AutofillPresetMetaFromMappings()
                             GetPresetBrand().toStdString(),
                             GetPresetModel().toStdString());
     }
-    if(GetPresetBrand().isEmpty() && brand_edit_)
+    if(GetPresetBrand().isEmpty())
     {
         brand_edit_->setText(QString::fromStdString(VirtualController3D::InferBrandFromDevice(primary)));
     }
-    if(GetPresetModel().isEmpty() && model_edit_)
+    if(GetPresetModel().isEmpty())
     {
         model_edit_->setText(QString::fromStdString(VirtualController3D::InferModelFromDevice(primary)));
     }
@@ -997,20 +869,11 @@ std::vector<std::string> CustomControllerDialog::GetLayerNames() const
 
 int CustomControllerDialog::GetLedsPerCluster() const
 {
-    if(!leds_per_section_combo)
-    {
-        return 1;
-    }
     return (leds_per_section_combo->currentIndex() > 0) ? 3 : 1;
 }
 
 void CustomControllerDialog::EnsureDialogGridSizeArrays() const
 {
-    if(!width_spin || !height_spin || !depth_spin)
-    {
-        return;
-    }
-
     const int grid_w = width_spin->value();
     const int grid_h = height_spin->value();
     const int grid_d = depth_spin->value();
@@ -1051,11 +914,6 @@ void CustomControllerDialog::EnsureDialogGridSizeArrays() const
 
 void CustomControllerDialog::EnsureLayerNamesArray() const
 {
-    if(!depth_spin)
-    {
-        return;
-    }
-
     const int grid_d = depth_spin->value();
     while(static_cast<int>(layer_names_.size()) < grid_d)
     {
@@ -1107,11 +965,6 @@ QVector<float> CustomControllerDialog::RowHeightsQVector() const
 
 void CustomControllerDialog::SyncLayerDepthSpinFromCurrentLayer() const
 {
-    if(!layer_depth_spin)
-    {
-        return;
-    }
-
     EnsureDialogGridSizeArrays();
     float depth = CustomControllerGridLayoutMath::kDefaultCellSizeMm;
     if(current_layer >= 0 && current_layer < static_cast<int>(layer_depths_mm_.size()))
@@ -1189,10 +1042,7 @@ void CustomControllerDialog::cellContentsDropped(int from_column, int from_row, 
 {
     if(MoveCellContents(from_column, from_row, to_column, to_row))
     {
-        if(layout_grid)
-        {
-            layout_grid->SelectCellAt(to_column, to_row);
-        }
+        layout_grid->SelectCellAt(to_column, to_row);
         selected_col = to_column;
         selected_row = to_row;
     }
@@ -1203,10 +1053,7 @@ void CustomControllerDialog::cellContentsDropped(int from_column, int from_row, 
         selected_row = from_row;
         RefreshSelectionFillTints();
         UpdateCellInfo();
-        if(device_list)
-        {
-            device_list->refreshEnableButtonsOnly();
-        }
+        device_list->refreshEnableButtonsOnly();
     }
 }
 
@@ -1226,7 +1073,7 @@ void CustomControllerDialog::cellContentsNudged(int delta_column, int delta_row)
     {
         return;
     }
-    if(MoveCellContents(from.first, from.second, to_col, to_row) && layout_grid)
+    if(MoveCellContents(from.first, from.second, to_col, to_row))
     {
         layout_grid->SelectCellAt(to_col, to_row);
         selected_col = to_col;
@@ -1241,7 +1088,6 @@ bool CustomControllerDialog::MoveCellContents(int from_col, int from_row, int to
         return false;
     }
     if(from_col < 0 || from_row < 0 || to_col < 0 || to_row < 0
-       || !width_spin || !height_spin
        || from_col >= width_spin->value() || from_row >= height_spin->value()
        || to_col >= width_spin->value() || to_row >= height_spin->value())
     {
@@ -1314,12 +1160,12 @@ CustomControllerHistorySnapshot CustomControllerDialog::CaptureHistorySnapshot()
     snap.row_heights_mm = row_heights_mm_;
     snap.layer_depths_mm = layer_depths_mm_;
     snap.layer_names = layer_names_;
-    snap.width = width_spin ? width_spin->value() : 1;
-    snap.height = height_spin ? height_spin->value() : 1;
-    snap.depth = depth_spin ? depth_spin->value() : 1;
+    snap.width = width_spin->value();
+    snap.height = height_spin->value();
+    snap.depth = depth_spin->value();
     snap.leds_per_cluster = GetLedsPerCluster();
     snap.current_layer = current_layer;
-    snap.name = name_edit ? name_edit->text().toStdString() : std::string();
+    snap.name = name_edit->text().toStdString();
     return snap;
 }
 
@@ -1327,40 +1173,22 @@ void CustomControllerDialog::ApplyHistorySnapshot(const CustomControllerHistoryS
 {
     applying_history_ = true;
 
-    if(name_edit)
-    {
-        name_edit->setText(QString::fromStdString(snapshot.name));
-    }
+    name_edit->setText(QString::fromStdString(snapshot.name));
 
     {
         const QSignalBlocker width_block(width_spin);
         const QSignalBlocker height_block(height_spin);
         const QSignalBlocker depth_block(depth_spin);
         const QSignalBlocker leds_block(leds_per_section_combo);
-        if(width_spin)
-        {
-            width_spin->setValue(std::max(1, snapshot.width));
-        }
-        if(height_spin)
-        {
-            height_spin->setValue(std::max(1, snapshot.height));
-        }
-        if(depth_spin)
-        {
-            depth_spin->setValue(std::max(1, snapshot.depth));
-        }
-        if(leds_per_section_combo)
-        {
-            leds_per_section_combo->setCurrentIndex(snapshot.leds_per_cluster > 1 ? 1 : 0);
-        }
+        width_spin->setValue(std::max(1, snapshot.width));
+        height_spin->setValue(std::max(1, snapshot.height));
+        depth_spin->setValue(std::max(1, snapshot.depth));
+        leds_per_section_combo->setCurrentIndex(snapshot.leds_per_cluster > 1 ? 1 : 0);
     }
 
     led_mappings = snapshot.mappings;
-    if(resource_manager)
-    {
-        std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-        CustomControllerMapping::RebindAll(led_mappings, controllers);
-    }
+    std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    CustomControllerMapping::RebindAll(led_mappings, controllers);
     matrix_hole_cells = snapshot.matrix_holes;
     light_blocker_cells_ = snapshot.light_blockers;
     column_widths_mm_ = snapshot.column_widths_mm;
@@ -1372,10 +1200,7 @@ void CustomControllerDialog::ApplyHistorySnapshot(const CustomControllerHistoryS
     EnsureDialogGridSizeArrays();
     EnsureLayerNamesArray();
     RebuildLayerTabs();
-    if(layer_tabs)
-    {
-        layer_tabs->setCurrentIndex(current_layer);
-    }
+    layer_tabs->setCurrentIndex(current_layer);
     AttachLayoutGridToLayerTab(current_layer);
     SyncLayerDepthSpinFromCurrentLayer();
     EnsureGridAnchorSelected();
@@ -1417,14 +1242,8 @@ void CustomControllerDialog::ResetHistoryFromCurrent()
 
 void CustomControllerDialog::UpdateUndoRedoUi()
 {
-    if(undo_button_)
-    {
-        undo_button_->setEnabled(history_.CanUndo());
-    }
-    if(redo_button_)
-    {
-        redo_button_->setEnabled(history_.CanRedo());
-    }
+    undo_button_->setEnabled(history_.CanUndo());
+    redo_button_->setEnabled(history_.CanRedo());
 }
 
 void CustomControllerDialog::undoClicked()
@@ -1466,39 +1285,3 @@ void CustomControllerDialog::redoClicked()
     ApplyHistorySnapshot(restore);
     UpdateUndoRedoUi();
 }
-
-ColorComboDelegate::ColorComboDelegate(QObject *parent)
-    : QStyledItemDelegate(parent)
-{
-}
-
-void ColorComboDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
-                              const QModelIndex &index) const
-{
-    QStyledItemDelegate::paint(painter, option, index);
-
-    if(index.data(Qt::DecorationRole).canConvert<QIcon>())
-    {
-        QIcon icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
-        QRect icon_rect = option.rect;
-        icon_rect.setWidth(20);
-        icon_rect.adjust(4, 2, 0, -2);
-
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-
-        QPixmap pixmap = icon.pixmap(icon_rect.size());
-        painter->drawPixmap(icon_rect, pixmap);
-
-        painter->restore();
-    }
-}
-
-QSize ColorComboDelegate::sizeHint(const QStyleOptionViewItem &option,
-                                  const QModelIndex &index) const
-{
-    QSize size = QStyledItemDelegate::sizeHint(option, index);
-    size.setHeight(qMax(size.height(), 24));
-    return size;
-}
-

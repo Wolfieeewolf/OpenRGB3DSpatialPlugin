@@ -6,7 +6,6 @@
 #define OPENRGB_AMBX_WAVEFORM_H
 
 #include <cstdint>
-#include <cstring>
 
 namespace AmbxWave
 {

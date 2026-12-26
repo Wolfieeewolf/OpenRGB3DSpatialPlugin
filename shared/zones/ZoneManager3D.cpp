@@ -3,48 +3,30 @@
 #include "ZoneManager3D.h"
 #include "PluginLog.h"
 
-ZoneManager3D::ZoneManager3D() = default;
-
-ZoneManager3D::~ZoneManager3D()
-{
-    ClearAllZones();
-}
-
 Zone3D* ZoneManager3D::CreateZone(const std::string& name)
 {
-    Zone3D* zone = new Zone3D(name);
-    zones.push_back(zone);
-    return zone;
+    zones.push_back(std::make_unique<Zone3D>(name));
+    return zones.back().get();
 }
 
 void ZoneManager3D::DeleteZone(int zone_idx)
 {
     if(zone_idx >= 0 && zone_idx < (int)zones.size())
     {
-        delete zones[zone_idx];
         zones.erase(zones.begin() + zone_idx);
     }
 }
 
-void ZoneManager3D::DeleteZone(const std::string& name)
+void ZoneManager3D::ControllerErased(int controller_idx)
 {
-    for(size_t i = 0; i < zones.size(); i++)
+    for(const std::unique_ptr<Zone3D>& zone : zones)
     {
-        if(zones[i]->GetName() == name)
-        {
-            delete zones[i];
-            zones.erase(zones.begin() + i);
-            return;
-        }
+        zone->ControllerErased(controller_idx);
     }
 }
 
 void ZoneManager3D::ClearAllZones()
 {
-    for(Zone3D* zone : zones)
-    {
-        delete zone;
-    }
     zones.clear();
 }
 
@@ -52,33 +34,21 @@ Zone3D* ZoneManager3D::GetZone(int idx)
 {
     if(idx >= 0 && idx < (int)zones.size())
     {
-        return zones[idx];
+        return zones[idx].get();
     }
     return nullptr;
 }
 
-Zone3D* ZoneManager3D::GetZoneByName(const std::string& name)
+Zone3D* ZoneManager3D::GetZoneByName(const std::string& name) const
 {
-    for(Zone3D* zone : zones)
+    for(const std::unique_ptr<Zone3D>& zone : zones)
     {
         if(zone->GetName() == name)
         {
-            return zone;
+            return zone.get();
         }
     }
     return nullptr;
-}
-
-bool ZoneManager3D::ZoneExists(const std::string& name) const
-{
-    for(const Zone3D* zone : zones)
-    {
-        if(zone->GetName() == name)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 nlohmann::json ZoneManager3D::ToJSON() const
@@ -86,7 +56,7 @@ nlohmann::json ZoneManager3D::ToJSON() const
     nlohmann::json json;
     nlohmann::json zones_array = nlohmann::json::array();
 
-    for(const Zone3D* zone : zones)
+    for(const std::unique_ptr<Zone3D>& zone : zones)
     {
         zones_array.push_back(zone->ToJSON());
     }
@@ -106,11 +76,7 @@ void ZoneManager3D::FromJSON(const nlohmann::json& json)
         {
             try
             {
-                Zone3D* zone = Zone3D::FromJSON(zones_array[i]);
-                if(zone)
-                {
-                    zones.push_back(zone);
-                }
+                zones.push_back(Zone3D::FromJSON(zones_array[i]));
             }
             catch(const std::exception& e)
             {

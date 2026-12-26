@@ -49,7 +49,7 @@ void ShaderField::SetupCustomUI(QWidget* parent)
         "Planes = wallpaper on that box's floor/ceiling/walls.\n"
         "Sphere / Cylinder / Radial = wrap from the Spatial Anchor.\n"
         "Box unwrap = pick the strongest face like a cube map."));
-    connect(projection_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(projection_combo, &QComboBox::currentIndexChanged, this,
             &ShaderField::OnProjectionModeChanged);
 
     EffectSliderRow* contrast_row = EffectUiRows::AppendSliderRow(
@@ -75,7 +75,7 @@ void ShaderField::SetupCustomUI(QWidget* parent)
         0,
         1000,
         (int)std::lround(hue_shift * 1000.0f),
-        QStringLiteral("Static color offset. Frequency also scrolls hue over time."));
+        QStringLiteral("Static colour offset. Frequency also scrolls hue over time."));
     hue_row->setObjectName(QStringLiteral("hueShiftRow"));
     hue_slider = hue_row->slider();
     hue_row->bindValueChanged(
@@ -88,18 +88,14 @@ void ShaderField::SetupCustomUI(QWidget* parent)
 
     /* The look's own sliders (header `slider:` lines for u_params[4..7]) — same header
        contract Volume uses, saved per effect under "shader_extra". */
-    if(extra_specs_.isEmpty())
-    {
-        extra_specs_ = SpatialShaderCatalog::LoadExtraParamSliders(spec_.path);
-    }
     extra_sliders_.clear();
     for(int i = 0; i < std::min(4, (int)extra_specs_.size()); ++i)
     {
         const SpatialShaderCatalog::ExtraParamSlider s = extra_specs_[i];
         EffectSliderRow* row = EffectUiRows::AppendSliderRow(layout,
                                                              s.label,
-                                                             std::min(s.min, s.max),
-                                                             std::max(s.min, s.max),
+                                                             s.min,
+                                                             s.max,
                                                              ExtraRaw(s),
                                                              s.tip);
         row->setObjectName(QStringLiteral("extraParamRow_") + s.name);
@@ -130,11 +126,6 @@ void ShaderField::SetupCustomUI(QWidget* parent)
 
 void ShaderField::PopulateProjectionCombo()
 {
-    if(!projection_combo)
-    {
-        return;
-    }
-    projection_combo->clear();
     /* Display order ≠ enum order; itemData holds stable ProjectionMode ids. */
     struct ProjectionItem
     {
@@ -161,10 +152,6 @@ void ShaderField::PopulateProjectionCombo()
 
 void ShaderField::SyncProjectionComboToMode()
 {
-    if(!projection_combo)
-    {
-        return;
-    }
     projection_mode = NormalizeProjectionMode(projection_mode);
     const int idx = projection_combo->findData(projection_mode);
     if(idx >= 0)
@@ -175,18 +162,16 @@ void ShaderField::SyncProjectionComboToMode()
 
 void ShaderField::OnProjectionModeChanged(int index)
 {
-    if(!projection_combo || index < 0)
+    if(index < 0)
     {
         return;
     }
-    const QVariant data = projection_combo->itemData(index);
-    projection_mode = NormalizeProjectionMode(data.isValid() ? data.toInt() : index);
+    projection_mode = NormalizeProjectionMode(projection_combo->itemData(index).toInt());
     emit ParametersChanged();
 }
 
 void ShaderField::OnOpenShadersFolder()
 {
-    SpatialShaderCatalog::EnsureUserShadersFolder();
     const QString path = SpatialShaderCatalog::UserShadersFolderPath();
     if(!path.isEmpty())
     {

@@ -6,7 +6,6 @@
 #include <QWidget>
 
 class EffectSliderRow;
-class QLabel;
 class QSlider;
 
 namespace Ui {
@@ -24,13 +23,9 @@ public:
     ~EffectOutputPanel() override;
 
     QSlider* intensitySlider() const;
-    QLabel* intensityLabel() const;
     QSlider* sharpnessSlider() const;
-    QLabel* sharpnessLabel() const;
     QSlider* smoothingSlider() const;
-    QLabel* smoothingLabel() const;
     QSlider* samplingResolutionSlider() const;
-    QLabel* samplingResolutionLabel() const;
 
 private:
     Ui::EffectOutputPanel* ui = nullptr;

@@ -15,13 +15,7 @@ struct GpuRoomGridOverlayLayer; /* shared/GpuRoomGridOverlay.h (global namespace
 
 namespace MinecraftGame
 {
-RGBColor LerpColor(RGBColor a, RGBColor b, float t);
-void WireChildWidgetsToParametersChanged(QWidget* root, const std::function<void()>& on_changed);
-QWidget* CreateSettingsWidget(QWidget* parent,
-                              Settings& settings,
-                              std::uint32_t channels);
 QWidget* CreateEffectWidget(QWidget* parent,
-                            const QString& title,
                             Settings& settings,
                             std::uint32_t channels,
                             const std::function<void()>& on_changed);

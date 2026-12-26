@@ -9,14 +9,6 @@
    <enum>QFrame::NoFrame</enum>
   </property>
   <widget class="QWidget" name="scrollContents">
-   <property name="geometry">
-    <rect>
-     <x>0</x>
-     <y>0</y>
-     <width>320</width>
-     <height>480</height>
-    </rect>
-   </property>
    <layout class="QVBoxLayout" name="contentLayout">
     <property name="leftMargin"><number>0</number></property>
     <property name="topMargin"><number>0</number></property>

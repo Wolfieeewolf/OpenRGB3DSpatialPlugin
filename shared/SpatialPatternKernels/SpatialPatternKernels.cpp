@@ -3,12 +3,9 @@
 #include "SpatialPatternKernels.h"
 #include "OpenRGB3DSpatialPlugin.h"
 #include "PluginSettingsPaths.h"
+#include "SpatialShaderCatalog.h"
 
-#include <QDir>
 #include <QDirIterator>
-#include <QFile>
-#include <QFileInfo>
-#include <QTextStream>
 
 #include <algorithm>
 #include <vector>
@@ -35,93 +32,32 @@ static void LoadKernels()
         return;
     }
     g_loaded = true;
-    PluginSettingsPaths::EnsurePluginDataLayout(OpenRGB3DSpatialPlugin::APIPointer);
-    const QString root = QString::fromStdString(
-        PluginSettingsPaths::PatternsDir(OpenRGB3DSpatialPlugin::APIPointer).string());
-    QDir dir(root);
-    if(!dir.exists())
+    const QString root = FilePaths::ToQString(
+        PluginSettingsPaths::PatternsDir(OpenRGB3DSpatialPlugin::APIPointer));
+    QDirIterator files(root, {QStringLiteral("*.kernel")}, QDir::Files, QDirIterator::Subdirectories);
+    while(files.hasNext())
     {
-        return;
-    }
-    /* Match Volume/Audio/Media: allow nested packs under effects/patterns/. */
-    QDirIterator it(root, QStringList() << QStringLiteral("*.kernel"), QDir::Files, QDirIterator::Subdirectories);
-    QFileInfoList files;
-    while(it.hasNext())
-    {
-        it.next();
-        files.append(it.fileInfo());
-    }
-    std::sort(files.begin(), files.end(), [](const QFileInfo& a, const QFileInfo& b) {
-        return a.fileName().compare(b.fileName(), Qt::CaseInsensitive) < 0;
-    });
-    const filesystem::path patterns_root =
-        PluginSettingsPaths::PatternsDir(OpenRGB3DSpatialPlugin::APIPointer);
-    for(const QFileInfo& fi : files)
-    {
-#ifdef _WIN32
-        const filesystem::path file_path(fi.absoluteFilePath().toStdWString());
-#else
-        const filesystem::path file_path(fi.absoluteFilePath().toStdString());
-#endif
-        if(PluginSettingsPaths::PathHasDotDot(file_path)
-           || !PluginSettingsPaths::PathStaysUnderRoot(patterns_root, file_path))
-        {
-            continue;
-        }
-        QFile file(fi.absoluteFilePath());
-        if(!file.open(QIODevice::ReadOnly | QIODevice::Text))
-        {
-            continue;
-        }
+        const QString path = files.next();
+        const SpatialShaderCatalog::LookFile look = SpatialShaderCatalog::ReadLook(path);
         KernelFile kernel;
-        kernel.index = (int)g_kernels.size();
-        kernel.id = fi.completeBaseName().toStdString();
+        kernel.id = files.fileInfo().completeBaseName().toStdString();
         kernel.name = kernel.id;
-        QString body;
-        QTextStream stream(&file);
-        bool header = true;
-        while(!stream.atEnd())
+        kernel.body = look.body;
+        for(const SpatialShaderCatalog::LookFile::Line& line : look.header)
         {
-            const QString line = stream.readLine();
-            const QString trimmed = line.trimmed();
-            if(header)
+            if(line.key == QLatin1String("name"))
             {
-                if(trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
-                {
-                    continue;
-                }
-                const int colon = trimmed.indexOf(QLatin1Char(':'));
-                if(colon > 0)
-                {
-                    const QString key = trimmed.left(colon).trimmed();
-                    const QString val = trimmed.mid(colon + 1).trimmed();
-                    if(key == QStringLiteral("name"))
-                    {
-                        kernel.name = val.toStdString();
-                        continue;
-                    }
-                    if(key == QStringLiteral("id") && !val.isEmpty())
-                    {
-                        kernel.id = val.toStdString();
-                        continue;
-                    }
-                    if(key == QStringLiteral("index"))
-                    {
-                        kernel.index = val.toInt();
-                        continue;
-                    }
-                    if(key == QStringLiteral("palette"))
-                    {
-                        kernel.palette = val.toStdString();
-                        continue;
-                    }
-                }
-                header = false;
+                kernel.name = line.value.toStdString();
             }
-            body += line;
-            body += QLatin1Char('\n');
+            else if(line.key == QLatin1String("index"))
+            {
+                kernel.index = line.value.toInt();
+            }
+            else if(line.key == QLatin1String("palette"))
+            {
+                kernel.palette = line.value.toStdString();
+            }
         }
-        kernel.body = body;
         g_kernels.push_back(std::move(kernel));
     }
     std::sort(g_kernels.begin(), g_kernels.end(), [](const KernelFile& a, const KernelFile& b) {
@@ -140,16 +76,7 @@ static const KernelFile* KernelAt(int id)
     {
         return nullptr;
     }
-    const int n = (int)g_kernels.size();
-    if(id < 0)
-    {
-        id = 0;
-    }
-    if(id >= n)
-    {
-        id = n - 1;
-    }
-    return &g_kernels[(size_t)id];
+    return &g_kernels[(size_t)SpatialPatternKernelClamp(id)];
 }
 
 int SpatialPatternKernelCount()
@@ -160,65 +87,33 @@ int SpatialPatternKernelCount()
 
 int SpatialPatternKernelClamp(int id)
 {
-    const int n = SpatialPatternKernelCount();
-    if(id < 0)
-    {
-        return 0;
-    }
-    if(id >= n)
-    {
-        return n - 1;
-    }
-    return id;
+    return std::clamp(id, 0, SpatialPatternKernelCount() - 1);
 }
 
 const char* SpatialPatternKernelId(int kernel_id)
 {
     const KernelFile* kernel = KernelAt(kernel_id);
-    if(!kernel || kernel->id.empty())
-    {
-        return "";
-    }
-    return kernel->id.c_str();
+    return kernel ? kernel->id.c_str() : "";
 }
 
 const char* SpatialPatternKernelDisplayName(int kernel_id)
 {
     const KernelFile* kernel = KernelAt(kernel_id);
-    if(!kernel)
-    {
-        return "Sine";
-    }
-    return kernel->name.c_str();
+    return kernel ? kernel->name.c_str() : "Sine"; /* what the shader draws with no pattern files */
 }
 
 const char* SpatialPatternKernelPaletteName(int kernel_id)
 {
     const KernelFile* kernel = KernelAt(kernel_id);
-    if(!kernel)
-    {
-        return "";
-    }
-    return kernel->palette.c_str();
+    return kernel ? kernel->palette.c_str() : "";
 }
 
 int SpatialPatternKernelFindById(const std::string& id)
 {
-    if(id.empty())
-    {
-        return -1;
-    }
     LoadKernels();
     for(size_t i = 0; i < g_kernels.size(); ++i)
     {
         if(g_kernels[i].id == id)
-        {
-            return (int)i;
-        }
-    }
-    for(size_t i = 0; i < g_kernels.size(); ++i)
-    {
-        if(g_kernels[i].name == id)
         {
             return (int)i;
         }

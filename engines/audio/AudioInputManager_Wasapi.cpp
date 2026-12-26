@@ -5,12 +5,12 @@
 #ifdef _WIN32
 
 #include "AudioInputManager.h"
+#include "PluginLog.h"
 
 #include <algorithm>
-#include <thread>
-#include <functional>
-#include <vector>
 #include <atomic>
+#include <cstring>
+#include <thread>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -18,401 +18,276 @@
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
-#include <avrt.h>
 #include <Functiondiscoverykeys_devpkey.h>
-#pragma comment(lib, "Ole32.lib")
-#pragma comment(lib, "Avrt.lib")
-#pragma comment(lib, "Mmdevapi.lib")
+#include <wrl/client.h>
 
-class AudioInputManager::WasapiCapturer
+using Microsoft::WRL::ComPtr;
+
+namespace
 {
-public:
-    WasapiCapturer(AudioInputManager* mgr, const QString& dev, bool use_loopback)
-        : manager(mgr), dev_id(dev), loopback(use_loopback)
+struct ComScope
+{
+    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    ~ComScope()
     {
-        thread = std::thread([this](){ run(); });
-    }
-    ~WasapiCapturer()
-    {
-        stopping = true;
-        if(thread.joinable())
-        {
-            thread.join();
-        }
-    }
-private:
-    void run()
-    {
-        HRESULT coinithr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        IMMDeviceEnumerator* enumerator = nullptr;
-        IMMDevice* device = nullptr;
-        IAudioClient* client = nullptr;
-        IAudioCaptureClient* capture = nullptr;
-
-        HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                      __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-        if(FAILED(hr))
-        {
-            if(SUCCEEDED(coinithr))
-            {
-                CoUninitialize();
-            }
-            return;
-        }
-        if(dev_id.isEmpty())
-        {
-            hr = enumerator->GetDefaultAudioEndpoint(loopback ? eRender : eCapture, eMultimedia, &device);
-        }
-        else
-        {
-            hr = enumerator->GetDevice(reinterpret_cast<LPCWSTR>(dev_id.utf16()), &device);
-        }
-        if(FAILED(hr))
-        {
-            enumerator->Release();
-            if(SUCCEEDED(coinithr))
-            {
-                CoUninitialize();
-            }
-            return;
-        }
-        hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
-        if(FAILED(hr))
-        {
-            device->Release();
-            enumerator->Release();
-            if(SUCCEEDED(coinithr))
-            {
-                CoUninitialize();
-            }
-            return;
-        }
-
-        WAVEFORMATEX* mix = nullptr;
-        client->GetMixFormat(&mix);
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                (loopback ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0),
-                                0, 0, mix, nullptr);
-        if(FAILED(hr))
-        {
-            CoTaskMemFree(mix);
-            client->Release();
-            device->Release();
-            enumerator->Release();
-            if(SUCCEEDED(coinithr))
-            {
-                CoUninitialize();
-            }
-            return;
-        }
-
-        hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&capture));
-        if(FAILED(hr))
-        {
-            client->Release();
-            device->Release();
-            enumerator->Release();
-            CoTaskMemFree(mix);
-            if(SUCCEEDED(coinithr))
-            {
-                CoUninitialize();
-            }
-            return;
-        }
-
-        hr = client->Start();
-        if(FAILED(hr))
-        {
-            capture->Release();
-            client->Release();
-            device->Release();
-            enumerator->Release();
-            CoTaskMemFree(mix);
-            if(SUCCEEDED(coinithr))
-            {
-                CoUninitialize();
-            }
-            return;
-        }
-
-        const WAVEFORMATEXTENSIBLE* mix_ext =
-            (mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE)
-                ? reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(mix)
-                : nullptr;
-        const bool isFloat = (mix->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) ||
-                             (mix_ext && mix_ext->SubFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
-        const bool isPCM   = (mix->wFormatTag == WAVE_FORMAT_PCM) ||
-                             (mix_ext && mix_ext->SubFormat == KSDATAFORMAT_SUBTYPE_PCM);
-        int bitsPerSample  = mix->wBitsPerSample;
-        if(mix_ext)
-        {
-            WORD vbits = mix_ext->Samples.wValidBitsPerSample;
-            if(vbits)
-            {
-                bitsPerSample = vbits;
-            }
-        }
-        const int channels = mix->nChannels;
-        manager->setSampleRate((int)mix->nSamplesPerSec);
-
-        while(!stopping)
-        {
-            UINT32 packetFrames = 0;
-            hr = capture->GetNextPacketSize(&packetFrames);
-            if(FAILED(hr))
-            {
-                break;
-            }
-            if(packetFrames == 0)
-            {
-                Sleep(5);
-                continue;
-            }
-            BYTE* data = nullptr; UINT32 frames; DWORD flags;
-            hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
-            if(FAILED(hr))
-            {
-                break;
-            }
-            std::vector<int16_t> mono;
-            mono.resize(frames);
-            if(isFloat)
-            {
-                const float* f = reinterpret_cast<const float*>(data);
-                for(UINT32 i=0;i<frames;i++)
-                {
-                    double sum = 0.0;
-                    for(int c = 0; c < channels; c++)
-                    {
-                        sum += f[i*channels + c];
-                    }
-                    double acc = (channels > 0) ? (sum / (double)channels) : sum;
-                    if(acc > 1.0)
-                    {
-                        acc = 1.0;
-                    }
-                    if(acc < -1.0)
-                    {
-                        acc = -1.0;
-                    }
-                    mono[i] = (int16_t)(acc * 32767.0);
-                }
-            }
-            else if(isPCM && bitsPerSample == 16)
-            {
-                const int16_t* s = reinterpret_cast<const int16_t*>(data);
-                for(UINT32 i=0;i<frames;i++)
-                {
-                    long long sum = 0;
-                    for(int c = 0; c < channels; c++)
-                    {
-                        sum += s[i*channels + c];
-                    }
-                    mono[i] = (int16_t)(sum / std::max(1, channels));
-                }
-            }
-            else if(isPCM && bitsPerSample >= 24)
-            {
-                const int32_t* s32 = reinterpret_cast<const int32_t*>(data);
-                for(UINT32 i=0;i<frames;i++)
-                {
-                    long long sum = 0;
-                    for(int c = 0; c < channels; c++)
-                    {
-                        sum += s32[i*channels + c];
-                    }
-                    double acc = (double)sum / (double)std::max(1, channels);
-                    int v = (int)(acc / 2147483648.0 * 32767.0);
-                    if(v > 32767)
-                    {
-                        v = 32767;
-                    }
-                    if(v < -32768)
-                    {
-                        v = -32768;
-                    }
-                    mono[i] = (int16_t)v;
-                }
-            }
-            else
-            {
-                const int16_t* s = reinterpret_cast<const int16_t*>(data);
-                for(UINT32 i=0;i<frames;i++)
-                {
-                    long long sum = 0;
-                    for(int c = 0; c < channels; c++)
-                    {
-                        sum += s[i*channels + c];
-                    }
-                    mono[i] = (int16_t)(sum / std::max(1, channels));
-                }
-            }
-            manager->FeedPCM16(mono.data(), (int)mono.size());
-            capture->ReleaseBuffer(frames);
-        }
-
-        client->Stop();
-        capture->Release();
-        client->Release();
-        device->Release();
-        enumerator->Release();
-        CoTaskMemFree(mix);
-        if(SUCCEEDED(coinithr))
+        if(SUCCEEDED(result))
         {
             CoUninitialize();
         }
     }
-    std::thread thread;
+};
+
+/** Memory that Windows hands out. */
+template<typename T>
+struct CoMem
+{
+    T* p = nullptr;
+
+    ~CoMem()
+    {
+        CoTaskMemFree(p);
+    }
+};
+} // namespace
+
+static ComPtr<IMMDeviceEnumerator> Enumerator()
+{
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
+    return enumerator;
+}
+
+/** One sample, -1..1. `bytes` is the room it takes: 24-bit sound comes in three or four. */
+static float ReadSample(const BYTE* at, int bytes, bool is_float)
+{
+    if(is_float)
+    {
+        float value;
+        std::memcpy(&value, at, sizeof(value));
+        return value;
+    }
+    /* The top bytes, whatever the size. */
+    uint32_t value = 0;
+    std::memcpy(reinterpret_cast<BYTE*>(&value) + (4 - bytes), at, (size_t)bytes);
+    return (float)(int32_t)value / 2147483648.0f;
+}
+
+class AudioInputManager::WasapiCapturer
+{
+public:
+    WasapiCapturer(AudioInputManager* mgr, const Device& dev)
+        : manager(mgr)
+        , device(dev)
+        , thread([this]() { Run(); })
+    {
+    }
+
+    ~WasapiCapturer()
+    {
+        stopping = true;
+        thread.join();
+    }
+
+private:
+    /** Until told to stop. A device that is unplugged, or changes its format, is opened again. */
+    void Run()
+    {
+        ComScope com;
+        bool logged = false;
+        while(!stopping)
+        {
+            const HRESULT hr = Capture(&logged);
+            if(stopping)
+            {
+                return;
+            }
+            if(!logged)
+            {
+                LOG_WARNING("[Audio] The audio device stopped (0x%08lx); trying it again every second", (unsigned long)hr);
+                logged = true;
+            }
+            for(int i = 0; i < 20 && !stopping; ++i)
+            {
+                Sleep(50);
+                FeedSilence(50);
+            }
+        }
+    }
+
+    /** The effects go dark instead of staying at the last sound. */
+    void FeedSilence(int ms)
+    {
+        mono.assign((size_t)(rate * ms / 1000), 0);
+        manager->FeedPCM16(mono.data(), (int)mono.size());
+    }
+
+    HRESULT Capture(bool* logged)
+    {
+        const ComPtr<IMMDeviceEnumerator> enumerator = Enumerator();
+        if(!enumerator)
+        {
+            return E_FAIL;
+        }
+        ComPtr<IMMDevice> endpoint;
+        HRESULT hr = enumerator->GetDevice(reinterpret_cast<LPCWSTR>(device.id.utf16()), &endpoint);
+        ComPtr<IAudioClient> client;
+        if(SUCCEEDED(hr))
+        {
+            hr = endpoint->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &client);
+        }
+        CoMem<WAVEFORMATEX> format;
+        if(SUCCEEDED(hr))
+        {
+            hr = client->GetMixFormat(&format.p);
+        }
+        if(SUCCEEDED(hr))
+        {
+            hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, device.loopback ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0,
+                                    0, 0, format.p, nullptr);
+        }
+        ComPtr<IAudioCaptureClient> capture;
+        if(SUCCEEDED(hr))
+        {
+            hr = client->GetService(IID_PPV_ARGS(&capture));
+        }
+        if(SUCCEEDED(hr))
+        {
+            hr = client->Start();
+        }
+        if(FAILED(hr))
+        {
+            return hr;
+        }
+
+        GUID kind = {};
+        if(format.p->wFormatTag == WAVE_FORMAT_EXTENSIBLE)
+        {
+            kind = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(format.p)->SubFormat;
+        }
+        const bool is_float = format.p->wFormatTag == WAVE_FORMAT_IEEE_FLOAT || kind == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        const bool is_pcm = format.p->wFormatTag == WAVE_FORMAT_PCM || kind == KSDATAFORMAT_SUBTYPE_PCM;
+        const int channels = format.p->nChannels;
+        const int bytes = format.p->wBitsPerSample / 8;
+        if(channels < 1 || !(is_float ? bytes == 4 : is_pcm && bytes >= 2 && bytes <= 4))
+        {
+            return AUDCLNT_E_UNSUPPORTED_FORMAT;
+        }
+        rate = (int)format.p->nSamplesPerSec;
+        manager->SetSampleRate(rate);
+        *logged = false;
+
+        constexpr int kWaitMs = 5;
+        int quiet_ms = 0;
+        while(!stopping)
+        {
+            UINT32 waiting = 0;
+            hr = capture->GetNextPacketSize(&waiting);
+            if(FAILED(hr))
+            {
+                return hr;
+            }
+            if(waiting == 0)
+            {
+                /* An output that plays nothing sends nothing. */
+                Sleep(kWaitMs);
+                quiet_ms += kWaitMs;
+                if(quiet_ms >= 50)
+                {
+                    FeedSilence(kWaitMs);
+                }
+                continue;
+            }
+            quiet_ms = 0;
+            BYTE* data = nullptr;
+            UINT32 frames = 0;
+            DWORD flags = 0;
+            hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+            if(FAILED(hr))
+            {
+                return hr;
+            }
+            mono.assign(frames, 0);
+            if(!(flags & AUDCLNT_BUFFERFLAGS_SILENT))
+            {
+                for(int16_t& out : mono)
+                {
+                    float sum = 0.0f;
+                    for(int c = 0; c < channels; ++c, data += bytes)
+                    {
+                        sum += ReadSample(data, bytes, is_float);
+                    }
+                    out = (int16_t)(std::clamp(sum / (float)channels, -1.0f, 1.0f) * 32767.0f);
+                }
+            }
+            capture->ReleaseBuffer(frames);
+            manager->FeedPCM16(mono.data(), (int)mono.size());
+        }
+        client->Stop();
+        return S_OK;
+    }
+
+    AudioInputManager* const manager;
+    const Device device;
+    int rate = 48000;
+    std::vector<int16_t> mono;
     std::atomic<bool> stopping{false};
-    AudioInputManager* manager;
-    QString dev_id;
-    bool loopback = true;
+    std::thread thread; /* last: it uses all the others */
 };
 
 QStringList AudioInputManager::listInputDevices()
 {
     QStringList names;
-    device_names.clear();
-    device_ids.clear();
-    device_is_loopback.clear();
-    IMMDeviceEnumerator* enumerator = nullptr;
-    HRESULT coinithr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                  __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-    if(FAILED(hr))
+    devices.clear();
+    ComScope com;
+    const ComPtr<IMMDeviceEnumerator> enumerator = Enumerator();
+    if(!enumerator)
     {
-        if(SUCCEEDED(coinithr))
-        {
-            CoUninitialize();
-        }
         return names;
     }
-    IMMDeviceCollection* coll = nullptr;
-    hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &coll);
-    if(SUCCEEDED(hr) && coll)
+    for(const EDataFlow flow : {eRender, eCapture})
     {
-        UINT count = 0; coll->GetCount(&count);
-        for(UINT i=0;i<count;i++)
+        ComPtr<IMMDeviceCollection> endpoints;
+        UINT count = 0;
+        if(FAILED(enumerator->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &endpoints))
+           || FAILED(endpoints->GetCount(&count)))
         {
-            IMMDevice* dev = nullptr; coll->Item(i, &dev);
-            if(!dev)
+            continue;
+        }
+        for(UINT i = 0; i < count; i++)
+        {
+            ComPtr<IMMDevice> endpoint;
+            CoMem<WCHAR> id;
+            ComPtr<IPropertyStore> properties;
+            if(FAILED(endpoints->Item(i, &endpoint)) || FAILED(endpoint->GetId(&id.p))
+               || FAILED(endpoint->OpenPropertyStore(STGM_READ, &properties)))
             {
                 continue;
             }
-            LPWSTR id = nullptr; dev->GetId(&id);
-            IPropertyStore* props = nullptr;
-            if(SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &props)))
+            PROPVARIANT value;
+            PropVariantInit(&value);
+            properties->GetValue(PKEY_Device_FriendlyName, &value);
+            QString name = value.vt == VT_LPWSTR ? QString::fromWCharArray(value.pwszVal) : QStringLiteral("(Unknown)");
+            PropVariantClear(&value);
+            if(flow == eRender)
             {
-                PROPVARIANT varName; PropVariantInit(&varName);
-                props->GetValue(PKEY_Device_FriendlyName, &varName);
-                QString qname = QString::fromWCharArray(varName.pwszVal ? varName.pwszVal : L"(Unknown)") + " (Loopback)";
-                names << qname;
-                device_names << qname;
-                device_ids.push_back(QString::fromWCharArray(id));
-                device_is_loopback.push_back(true);
-                PropVariantClear(&varName);
-                props->Release();
+                name += QStringLiteral(" (Loopback)");
             }
-            CoTaskMemFree(id);
-            dev->Release();
+            names << name;
+            devices.push_back({QString::fromWCharArray(id.p), flow == eRender});
         }
-        coll->Release();
-    }
-    coll = nullptr;
-    hr = enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &coll);
-    if(SUCCEEDED(hr) && coll)
-    {
-        UINT count = 0; coll->GetCount(&count);
-        for(UINT i=0;i<count;i++)
-        {
-            IMMDevice* dev = nullptr; coll->Item(i, &dev);
-            if(!dev)
-            {
-                continue;
-            }
-            LPWSTR id = nullptr; dev->GetId(&id);
-            IPropertyStore* props = nullptr;
-            if(SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &props)))
-            {
-                PROPVARIANT varName; PropVariantInit(&varName);
-                props->GetValue(PKEY_Device_FriendlyName, &varName);
-                QString qname = QString::fromWCharArray(varName.pwszVal ? varName.pwszVal : L"(Unknown)");
-                names << qname;
-                device_names << qname;
-                device_ids.push_back(QString::fromWCharArray(id));
-                device_is_loopback.push_back(false);
-                PropVariantClear(&varName);
-                props->Release();
-            }
-            CoTaskMemFree(id);
-            dev->Release();
-        }
-        coll->Release();
-    }
-    if(enumerator)
-    {
-        enumerator->Release();
-    }
-    if(SUCCEEDED(coinithr))
-    {
-        CoUninitialize();
     }
     return names;
 }
 
-void AudioInputManager::start()
+void AudioInputManager::StartCapture(const Device& device)
 {
-    QMutexLocker lock(&mutex);
-    if(running)
-    {
-        return;
-    }
-
-    if(selected_index < 0 || selected_index >= (int)device_ids.size())
-    {
-        return;
-    }
-    if(capturer) { delete capturer; capturer = nullptr; }
-    QString devId = device_ids[selected_index];
-    bool is_loop = (selected_index < (int)device_is_loopback.size()) ? device_is_loopback[selected_index] : true;
-    capturer = new WasapiCapturer(this, devId, is_loop);
-    running = true;
-    resetAutoLevel();
-    level_timer.start();
+    capturer = std::make_shared<WasapiCapturer>(this, device);
 }
 
-void AudioInputManager::stop()
+void AudioInputManager::StopCapture()
 {
-    QMutexLocker lock(&mutex);
-    if(!running)
-    {
-        return;
-    }
-
-    level_timer.stop();
-
-    if(capturer)
-    {
-        delete capturer;
-        capturer = nullptr;
-    }
-    running = false;
-    current_level.store(0.0f);
-    resetAutoLevel();
-    {
-        QMutexLocker bl(&bands_mutex);
-        std::fill(bands16.begin(), bands16.end(), 0.0f);
-        note_peak_count = 0;
-        note_drive = 0.0f;
-        for(int i = 0; i < kMaxNotePeaks; ++i)
-        {
-            note_peaks[i] = {};
-        }
-        if((int)chroma12.size() == kChromaBins)
-        {
-            std::fill(chroma12.begin(), chroma12.end(), 0.0f);
-        }
-    }
+    capturer.reset();
 }
 
 #endif // _WIN32

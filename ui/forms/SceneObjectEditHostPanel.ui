@@ -125,18 +125,12 @@
       </item>
       <item>
        <widget class="QComboBox" name="displayPlaneCaptureCombo">
-        <property name="toolTip">
-         <string/>
-        </property>
        </widget>
       </item>
       <item>
        <widget class="QPushButton" name="displayPlaneCaptureRefreshButton">
         <property name="text">
          <string>Refresh</string>
-        </property>
-        <property name="toolTip">
-         <string/>
         </property>
        </widget>
       </item>

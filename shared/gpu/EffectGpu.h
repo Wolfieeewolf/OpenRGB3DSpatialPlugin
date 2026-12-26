@@ -48,8 +48,8 @@ enum class State
     Failed
 };
 
-/** Whether something stayed dark since the last call because its shader was still compiling: a still
- *  picture wants to be drawn again soon. Asking clears it. */
+/** Whether something stayed dark since the last call because its shader was still compiling, or the
+ *  graphics device was gone: a still picture wants to be drawn again soon. Asking clears it. */
 bool TakeSkipped();
 
 /** Points and list entries are laid out in rows of this many texels (kRow in points.glsl). */

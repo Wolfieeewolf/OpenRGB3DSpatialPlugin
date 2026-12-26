@@ -6,7 +6,6 @@
 #include "EffectStratumBlend.h"
 
 #include <QWidget>
-#include <array>
 
 class QComboBox;
 class QGroupBox;
@@ -38,7 +37,6 @@ signals:
 
 private:
     void bindWidgetsFromUi();
-    void populateMotionCombos();
     void updateBandGroupVisibility();
 
     int layout_mode_ = 0;
@@ -52,12 +50,8 @@ private:
     QSlider* speed_sl_[3]{};
     QSlider* tight_sl_[3]{};
     QSlider* phase_sl_[3]{};
-    QLabel* speed_lbl_[3]{};
-    QLabel* tight_lbl_[3]{};
-    QLabel* phase_lbl_[3]{};
     QComboBox* motion_kind_combo_[3]{};
     QSlider* motion_rate_sl_[3]{};
-    QLabel* motion_rate_lbl_[3]{};
 };
 
 #endif

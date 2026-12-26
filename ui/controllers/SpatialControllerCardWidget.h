@@ -10,7 +10,6 @@
 class QResizeEvent;
 class QShowEvent;
 class QComboBox;
-class QDoubleSpinBox;
 
 namespace Ui {
 class SpatialControllerCardWidget;
@@ -29,27 +28,19 @@ public:
         InScene,
     };
 
-    explicit SpatialControllerCardWidget(Mode mode,
-                                         const QString& title,
-                                         const SpatialControllerEntryKey& key,
-                                         bool show_granularity_controls,
-                                         bool show_spacing_controls,
-                                         float spacing_x_mm,
-                                         float spacing_y_mm,
-                                         float spacing_z_mm,
-                                         OpenRGB3DSpatialTab* host,
-                                         int scene_list_row,
-                                         int transform_index,
-                                         QWidget* parent = nullptr,
-                                         const QString& subtitle = QString());
+    SpatialControllerCardWidget(Mode mode,
+                                const QString& title,
+                                const QString& subtitle,
+                                const SpatialControllerEntryKey& key,
+                                OpenRGB3DSpatialTab* host,
+                                int scene_list_row,
+                                QWidget* parent);
     ~SpatialControllerCardWidget() override;
 
     Mode                       mode() const { return mode_; }
     SpatialControllerEntryKey  key() const { return key_; }
     int                        sceneListRow() const { return scene_list_row_; }
 
-    void spacingMm(float* x_mm, float* y_mm, float* z_mm) const;
-    void setSpacingMm(float x_mm, float y_mm, float z_mm);
 
     void setRowSelected(bool selected);
     void refreshFromHost();
@@ -61,33 +52,22 @@ protected:
 
 signals:
     void cardActivated(const SpatialControllerEntryKey& key);
-    void addRequested(const SpatialControllerEntryKey& key,
-                      int                            granularity,
-                      int                            item_index,
-                      float                          spacing_x_mm,
-                      float                          spacing_y_mm,
-                      float                          spacing_z_mm);
+    void addRequested(const SpatialControllerEntryKey& key, int granularity, int item_index);
     void removeRequested(int scene_list_row);
     void editRequested(int scene_list_row);
 
 private slots:
-    void nameClicked();
     void granularityChanged(int index);
     void itemChanged(int index);
     void actionClicked();
     void editClicked();
-    void spacingChanged(double value);
 
 private:
-    void applyCompactComboStyle(QComboBox* combo);
     void applyGranularityComboStyle(QComboBox* combo);
     void applyItemComboStyle(QComboBox* combo);
-    void applySpacingSpinStyle(QDoubleSpinBox* spin);
-    void applyOptionalRowVisibility();
     void rebuildItemCombo();
     void updateActionIcon();
     void updateActionEnabled();
-    void notifySpacingEdited();
     void updateNameLabelLayout();
     void applyColumnStretches();
     int  nameLabelContentWidth() const;
@@ -101,12 +81,11 @@ private:
     QString                   title_text_;
     QString                   subtitle_text_;
     SpatialControllerEntryKey key_;
-    bool                      show_granularity_controls_;
-    bool                      show_spacing_controls_;
+    /** An OpenRGB device not placed yet: pick the whole device, a zone or one LED to add. */
+    bool                      choose_part_;
     OpenRGB3DSpatialTab*      host_;
     int                       scene_list_row_;
-    int                       transform_index_;
-    bool                      row_selected_;
+    bool                      row_selected_ = false;
 };
 
 #endif

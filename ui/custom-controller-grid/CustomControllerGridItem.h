@@ -31,8 +31,6 @@ public:
     bool CellAtScenePos(const QPointF& scene_pos, int* column, int* row) const;
     int  ColumnResizeIndexAtScenePos(const QPointF& scene_pos, qreal hit_slop_scene) const;
     int  RowResizeIndexAtScenePos(const QPointF& scene_pos, qreal hit_slop_scene) const;
-    int  ColumnBorderIndexAtScenePos(const QPointF& scene_pos, qreal hit_slop_scene) const;
-    int  RowBorderIndexAtScenePos(const QPointF& scene_pos, qreal hit_slop_scene) const;
     int  ColumnHeaderIndexAtScenePos(const QPointF& scene_pos) const;
     int  RowHeaderIndexAtScenePos(const QPointF& scene_pos) const;
     QRectF CellRectScene(int column, int row) const;

@@ -19,7 +19,6 @@
 namespace SpatialLighting
 {
 
-
 static constexpr float kRayEpsilon = 1e-4f;
 static constexpr float kMinSegBiasFrac = 0.02f;
 
@@ -179,12 +178,13 @@ void AppendRoomWallOccluders(std::vector<OccluderQuad>& out, const Vector3D& low
     }
 }
 
-static OccluderQuad PlacedQuad(const Vector3D (&local)[4], const Transform3D& transform)
+static OccluderQuad PlacedQuad(const Vector3D (&local)[4], const Transform3D& transform,
+                               Vector3D (*to_world)(const Vector3D&, const Transform3D&))
 {
     OccluderQuad quad;
     for(int i = 0; i < 4; ++i)
     {
-        quad.corners[i] = ToVec3(Geometry3D::TransformDisplayPlaneLocalToWorld(local[i], transform));
+        quad.corners[i] = ToVec3(to_world(local[i], transform));
     }
     return quad;
 }
@@ -215,7 +215,7 @@ void AppendDisplayPlaneOccluders(std::vector<OccluderQuad>& out, float grid_scal
             {-half_w, half_h, 0.0f},
         };
 
-        out.push_back(PlacedQuad(local_corners, plane->GetTransform()));
+        out.push_back(PlacedQuad(local_corners, plane->GetTransform(), Geometry3D::TransformDisplayPlaneLocalToWorld));
     }
 }
 
@@ -247,7 +247,7 @@ void AppendScenePropOccluders(std::vector<OccluderQuad>& out, float grid_scale_m
         if(is_mesh)
         {
             const filesystem::path abs = ScenePropMeshPaths::Resolve(prop->GetMeshAsset());
-            const MeshImport::TriangleMesh* mesh = ScenePropMeshCache::instance()->GetOrLoad(abs.string());
+            const MeshImport::TriangleMesh* mesh = ScenePropMeshCache::instance()->GetOrLoad(abs.u8string());
             if(prop->GetMeshBodyKind() == ScenePropFaceKind::Glass || !mesh || mesh->empty())
             {
                 continue;
@@ -262,7 +262,7 @@ void AppendScenePropOccluders(std::vector<OccluderQuad>& out, float grid_scale_m
             }
             Vector3D local[4];
             SceneProp3D::FaceLocalCorners(face, hw, hh, hd, local);
-            out.push_back(PlacedQuad(local, transform));
+            out.push_back(PlacedQuad(local, transform, Geometry3D::TransformLocalToWorldScaled));
         }
     }
 }

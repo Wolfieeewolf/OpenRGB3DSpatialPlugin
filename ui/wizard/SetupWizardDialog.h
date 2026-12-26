@@ -3,28 +3,36 @@
 #ifndef SETUPWIZARDDIALOG_H
 #define SETUPWIZARDDIALOG_H
 
+#include "LEDPosition3D.h"
 #include <QDialog>
+#include <QElapsedTimer>
+#include <QPointer>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
+class DisplayPlane3D;
+class LEDViewport3D;
+class PluginCard;
+class PluginCardSection;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 class QStackedWidget;
+class QTimer;
 class QVBoxLayout;
-class QWidget;
-class WallDistanceRow;
-class LEDViewport3D;
 class RGBControllerInterface;
+class SetupWizardHowTo;
+class SetupWizardPickRow;
+class SetupWizardStepBar;
+class StripEditor;
 class VirtualReferencePoint3D;
-class DisplayPlane3D;
+class WallDistanceRow;
 struct ControllerTransform;
-#include <memory>
-#include <QPointer>
-#include "LEDPosition3D.h"
 
 /* Setup wizard: room, where you sit, screens, devices, strips.
    Everything is in millimetres in the room frame (origin front-left floor corner, +X right,
@@ -58,16 +66,15 @@ struct SetupWizardDevice
 
     /* What is placed: the whole device, one zone or one LED (the scene's granularity numbers).
        A device can be placed in several parts (a speaker pair: left zone, right zone), one
-       entry per part, all with the same ctrl_idx. */
+       entry per part, all with the same controller. */
     enum Part { WHOLE = 0, ZONE = 1, ONE_LED = 2 };
 
     bool        use = false;
     bool        placed = false;     /* already in the scene: moved, not added again */
     int         part = WHOLE;
     int         item = 0;           /* zone index for ZONE, device LED index for ONE_LED */
-    int         ctrl_idx = -1;      /* index in OpenRGB's device list; -1 for a custom controller */
-    int         custom_idx = -1;    /* index in the custom controller list */
-    RGBControllerInterface* controller = nullptr; /* for the 3D view */
+    int         custom_idx = -1;    /* index in the custom controller list; -1 for an OpenRGB device */
+    RGBControllerInterface* controller = nullptr; /* the device, or a custom controller's first one */
     std::string name;
     std::string in_custom;          /* custom controller holding all this device's LEDs: not placed alone */
     std::string held_by;            /* custom controller(s) holding some of its LEDs */
@@ -92,17 +99,14 @@ struct SetupWizardDevice
 /* The LEDs of all_leds (a whole-device layout) that belong to the device's part. */
 std::vector<LEDPosition3D> SetupWizardPartLeds(RGBControllerInterface* controller, const std::vector<LEDPosition3D>& all_leds,
                                                int part, int item);
-/* "Left speaker", "LED 3: Logo"; empty for the whole device. */
 /* LED spacing (mm) a device is laid out with: a grid spreads over its measured size, a point
    puts every LED in one spot, its own layout keeps 10 mm cells. Preview and Finish share it. */
 void SetupWizardDeviceSpacing(const SetupWizardDevice& device, float* sx, float* sy, float* sz);
-std::string SetupWizardPartName(const SetupWizardDevice& device);
 
 /* An OpenRGB zone the wizard can lay out as a strip. */
 struct SetupWizardZone
 {
     RGBControllerInterface* controller = nullptr;
-    int         ctrl_idx = -1;
     int         zone_idx = -1;
     std::string name;
     int         led_count = 0;
@@ -133,6 +137,8 @@ struct SetupWizardStrip
 float SetupWizardStripSpan(const SetupWizardStripCorner& a, const SetupWizardStripCorner& b);
 /* The LED at each corner: first 0, last led_count - 1, the rest as set or spread by length. */
 std::vector<int> SetupWizardStripCornerLeds(const SetupWizardStrip& strip, int led_count);
+/* A slow rainbow along count LEDs that drifts from the first towards the last; it never blinks. */
+RGBColor SetupWizardRainbow(int pos, int count, float seconds);
 /* Room position (mm) of each LED of the strip, LED 0 first. */
 std::vector<Vector3D> SetupWizardStripLeds(const SetupWizardStrip& strip, int led_count);
 
@@ -156,9 +162,6 @@ struct SetupWizardState
     int         units = SETUP_WIZARD_MM;
     bool        new_room = false;      /* the room is only made when Finish is pressed */
     bool        devices_only = false;  /* "Add with wizard": just the Devices page */
-    float       grid_scale_mm = 10.0f; /* mm per 3D unit, for the 3D view */
-    int         grid_cols = 10;        /* columns linear zones wrap at (the scene's grid size) */
-    int         grid_rows = 10;
     std::string room_name;
     float width_mm = kRoomDefaultWidthMm;   /* left wall to right wall */
     float depth_mm = kRoomDefaultDepthMm;   /* front wall to back wall */
@@ -177,7 +180,7 @@ class SetupWizardDialog : public QDialog
     Q_OBJECT
 
 public:
-    /* fill_capture(combo, preferred_source_id): fills a screen-capture combo (host's list). */
+    /* fill_capture(combo, chosen source): fills a screen-capture combo (host's list). */
     SetupWizardDialog(const SetupWizardState& start,
                       std::function<void(QComboBox*, const std::string&)> fill_capture,
                       std::function<std::string(const QComboBox*)> capture_id_of,
@@ -190,28 +193,32 @@ public:
     bool HowToHidden() const;
     /* The units picked in the wizard (SetupWizardUnit), to remember for next time. */
     int Units() const;
-    bool HasHowTo(int page) const;
-    QComboBox* units_ = nullptr;
-    void SetUnits(int units);
-    void UpdateScreenSizes();
+    /* OpenRGB looked for devices again: carry on with the same ones, wherever they are now. */
+    void DevicesChanged(const std::vector<RGBControllerInterface*>& controllers);
+    /* The device as OpenRGB has it now, for one the wizard opened with; null while it is not
+       connected or OpenRGB is looking for devices. */
+    RGBControllerInterface* Live(RGBControllerInterface* opened_with) const;
 
-    /* light(ctrl, zone, led): zone -1 = whole device as a rainbow that drifts slowly from the
-       first LED towards the last; led -1 = that zone as one; else that one LED white on the dimmed zone. Every other LED dark.
-       ctrl -1 puts everything back. Steady colours only, never blinking. */
-    void SetLight(std::function<void(int, int, int)> light) { light_ = std::move(light); }
-    /* paint(colour): one frame on every LED of every device, colour(controller, led) -> 0xBBGGRR.
-       The Test step's sweep uses it; SetLight's ctrl -1 puts everything back afterwards. */
-    using Colour = std::function<unsigned int(RGBControllerInterface*, unsigned int)>;
+    /* Set both before showing it.
+       light(device, zone, led): zone -1 = whole device as a rainbow that drifts slowly from the
+       first LED towards the last; led -1 = that zone as one; else that one LED white on the
+       dimmed zone. Every other LED dark. No device puts everything back. */
+    void SetLight(std::function<void(RGBControllerInterface*, int, int)> light) { light_ = std::move(light); }
+    /* paint(colour): one frame on every LED of every device; the light function puts everything
+       back afterwards. */
+    using Colour = std::function<RGBColor(RGBControllerInterface*, unsigned int)>;
     void SetPaint(std::function<void(const Colour&)> paint) { paint_ = std::move(paint); }
 
     /* The one button whose light is showing is checked; pressing another hands it over. */
-    void Light(class QPushButton* owner, bool on, int ctrl, int zone, int led);
+    void Light(QPushButton* owner, bool on, RGBControllerInterface* controller, int zone, int led);
     float RoomWidth() const;
     float RoomDepth() const;
     float RoomHeight() const;
     const std::vector<SetupWizardZone>& Zones() const { return state_.zones; }
     /* A wall-distance row; axis 0 = side to side, 1 = height, 2 = front to back. Its slider spans the room. */
     WallDistanceRow* MakeWallRow(int axis, QWidget* parent);
+    /* "My strip isn't listed": every line-shaped zone. */
+    bool ShowAllZones() const { return show_all_zones_; }
     /* Redraw the 3D preview and the strip views; changes within one frame share one rebuild. */
     void UpdateSketch();
 
@@ -222,7 +229,21 @@ protected:
 
 private:
     enum Page { PAGE_ROOM = 0, PAGE_SEAT, PAGE_SCREENS, PAGE_DEVICES, PAGE_STRIPS, PAGE_TEST, PAGE_FINISH };
+    struct KnownDevice
+    {
+        RGBControllerInterface* live = nullptr;
+        std::string name;
+        std::string location;
+    };
+    /* By the pointer each had when the wizard opened: state_ keeps those, only Live() is used. */
+    std::map<RGBControllerInterface*, KnownDevice> known_;
+    void Remember(RGBControllerInterface* controller);
+
     void GoTo(int page, bool forward = true);
+    bool HasHowTo(int page) const;
+    QComboBox* units_ = nullptr;
+    void SetUnits(int units);
+    void UpdateScreenSizes();
     QWidget* BuildRoomPage();
     QWidget* BuildSeatPage();
     QWidget* BuildScreensPage();
@@ -235,7 +256,9 @@ private:
     QWidget* BuildTestPage();
     void RefreshTestPage();
     void StartSweep(int axis);   /* 0 left to right, 1 front to back, 2 floor to ceiling; -1 stops */
-    void ShowOnly(int item);     /* one preview item lit steady; -1 none */
+    void ShowOnly(int item);     /* one preview item as a rainbow; -1 stops */
+    void SetTestShowing(int axis, int item);
+    void UpdateSweepStatus(int axis);
     void PaintSweepFrame();
     void StopTest();
     void FixItem(int item);      /* back to that device's or strip's page */
@@ -247,27 +270,23 @@ private:
     };
     std::vector<ViewSource> view_sources_; /* one per view_items_ entry */
     std::function<void(const Colour&)> paint_;
-    class QTimer*        sweep_timer_ = nullptr;
-    qint64               sweep_started_ms_ = 0;
+    QTimer*        sweep_timer_ = nullptr;
+    QElapsedTimer        sweep_clock_;
     int                  sweep_axis_ = -1;
-    int                  shown_item_ = -1;
-    float                sweep_room_[3] = {1.0f, 1.0f, 1.0f};
-    std::vector<class QPushButton*> sweep_buttons_;
-    std::vector<class QPushButton*> show_buttons_;
+    std::vector<QPushButton*> sweep_buttons_;
+    std::vector<QPushButton*> show_buttons_;
     using LedKey = std::pair<RGBControllerInterface*, unsigned int>; /* device, device LED index */
     std::map<LedKey, Vector3D> sweep_where_;        /* 0..1 across the room on each axis */
     std::vector<std::vector<std::pair<size_t, LedKey>>> item_leds_; /* each preview item: LED slot, device LED */
-    void ShowColours(const Colour& colour);          /* on the real LEDs and the 3D view; null = back to normal */
+    void ShowColours(const Colour& colour);
     int  return_to_ = -1;   /* Fix it (Test) or Edit (Finish) was pressed: Next goes back to that page */
     QString ReturnText() const;
     /* A slow rainbow drifting along these LEDs, first to last (Show it; Identify on a custom
        controller, whose LEDs span several devices). */
     std::map<LedKey, int> wave_index_;
-    int                   wave_count_ = 0;
     bool                  wave_in_view_ = false;   /* also on the 3D view (Test step) */
     void StartWave(const std::vector<LedKey>& keys, bool in_view);
     void StopWave();
-    void LightKeys(class QPushButton* owner, bool on, const std::vector<LedKey>& keys);
     QWidget*             test_rows_ = nullptr;
     QLabel*              test_empty_ = nullptr;
     void RefreshSummary();
@@ -277,11 +296,11 @@ private:
     std::function<std::string(const QComboBox*)> capture_id_of_;
     std::function<std::string(const QComboBox*)> capture_label_of_;
 
-    class SetupWizardStepBar* steps_ = nullptr;
+    SetupWizardStepBar* steps_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     /* The step's page, or its how-to page in front of it the first time the step is reached. */
     QStackedWidget* front_ = nullptr;
-    class SetupWizardHowTo* howto_ = nullptr;
+    SetupWizardHowTo* howto_ = nullptr;
     bool            howto_showing_ = false;
     int             howto_seen_ = 0; /* one bit per step */
     QPushButton*    back_ = nullptr;
@@ -293,7 +312,7 @@ private:
     std::vector<std::unique_ptr<VirtualReferencePoint3D>> view_points_;
     std::vector<std::unique_ptr<DisplayPlane3D>>          view_planes_;
     float           framed_size_[3] = {0.0f, 0.0f, 0.0f};
-    class QTimer*   sketch_timer_ = nullptr;
+    QTimer*   sketch_timer_ = nullptr;
     void            RebuildSketch();
 
     QDoubleSpinBox* room_w_ = nullptr;
@@ -307,8 +326,8 @@ private:
     /* Like the devices: a card in the list (+ / -) and settings shown while picked and added. */
     struct ScreenUi
     {
-        class SetupWizardPickRow* row = nullptr;
-        class PluginCard* card = nullptr;
+        SetupWizardPickRow* row = nullptr;
+        PluginCard* card = nullptr;
         QWidget*         fold = nullptr;
         bool             on = false;
         bool             open = false;
@@ -323,7 +342,7 @@ private:
         std::string      name;
     };
     std::vector<ScreenUi> screen_ui_;
-    class PluginCard*     screen_list_card_ = nullptr;
+    PluginCard*     screen_list_card_ = nullptr;
     QLabel*               screen_hint_ = nullptr;
     void PickScreen(int screen);
     void UpdateScreenCount();
@@ -336,10 +355,10 @@ private:
         QComboBox*         part = nullptr;
         QComboBox*         item = nullptr;
         QWidget*           which_row = nullptr; /* the zone or LED, Identify, Remove */
-        class QPushButton* part_identify = nullptr;
-        class QPushButton* remove = nullptr;
-        class PluginCardSection* part_tile = nullptr;
-        class PluginCardSection* shape_tile = nullptr;
+        QPushButton* part_identify = nullptr;
+        QPushButton* remove = nullptr;
+        PluginCardSection* part_tile = nullptr;
+        PluginCardSection* shape_tile = nullptr;
         QComboBox*         shape = nullptr;
         QComboBox*         facing = nullptr;
         QWidget*           grid_size = nullptr;
@@ -354,40 +373,40 @@ private:
        show below the list only while it is picked and placed. Its parts each have a DeviceUi. */
     struct DeviceCardUi
     {
-        class SetupWizardPickRow* row = nullptr;
-        class PluginCard*  card = nullptr;   /* the settings */
+        SetupWizardPickRow* row = nullptr;
+        PluginCard*  card = nullptr;   /* the settings */
         bool               on = false;       /* placed in the room */
         bool               open = false;     /* settings showing under the row */
         bool               manual = false;   /* opened by hand: only closed by hand */
         QWidget*           fold = nullptr;   /* holds the settings under the row */
         bool               splittable = false;
         QLabel*            status = nullptr;
-        class QPushButton* add = nullptr;
-        class QVBoxLayout* parts = nullptr;
-        int                ctrl_idx = -1;
+        QPushButton* add = nullptr;
+        QVBoxLayout* parts = nullptr;
         std::vector<size_t> uis;
     };
     std::vector<DeviceCardUi> device_cards_;
-    class QVBoxLayout* device_rows_ = nullptr;          /* the list */
+    QVBoxLayout* device_rows_ = nullptr;          /* the list */
     QLabel*            device_hint_ = nullptr;
-    class PluginCard*  device_list_card_ = nullptr;
+    PluginCard*  device_list_card_ = nullptr;
     void UpdateDeviceCount();
     int                picked_card_ = -1;
     void PickDevice(int card);
     void CloseAutoOpened(int keep_card, int keep_screen);
     void SetDevicePlaced(int card, bool on);
     void AddDevicePart(size_t index);
+    void FillPartItems(size_t index);
     void RefreshDeviceCard(int card);
     bool PartCovers(size_t ui, unsigned int led) const;
     bool Held(size_t ui, unsigned int led) const; /* in a custom controller in the scene */
-    std::vector<class StripEditor*> strip_editors_;
-    bool show_all_zones_ = false; /* "My strip isn't listed": every line-shaped zone */
-public:
-    bool ShowAllZones() const { return show_all_zones_; }
-private:
-    class QVBoxLayout* strips_layout_ = nullptr;
-    std::function<void(int, int, int)> light_;
-    class QPushButton* light_owner_ = nullptr;
+    std::vector<StripEditor*> strip_editors_;
+    bool show_all_zones_ = false;
+    QVBoxLayout* strips_layout_ = nullptr;
+    std::function<void(RGBControllerInterface*, int, int)> light_;
+    QPushButton* light_owner_ = nullptr;
+    void TakeLight(QPushButton* owner);
+    /* Puts the lights back and pops the button that lit them (only one inside this widget, if given). */
+    void LightOff(const QWidget* inside = nullptr);
     int first_page_ = 0;
     void UpdateWallRows();
     std::vector<std::pair<QPointer<QWidget>, int>> wall_rows_;
@@ -396,7 +415,6 @@ private:
     QLabel* finish_title_ = nullptr;
     QVBoxLayout* finish_cards_ = nullptr;
     QLabel* sweep_status_ = nullptr;
-    void UpdateSweepStatus(int axis);
 };
 
 #endif

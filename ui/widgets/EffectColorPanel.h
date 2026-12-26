@@ -19,7 +19,6 @@ class EffectColorPanel : public QWidget
 {
 public:
     /** @param material_rich 1 = Rich (default), 0 = Flat. @param color_source 0 Look, 1 Custom, 2 Rainbow. */
-    explicit EffectColorPanel(bool rainbow_mode, QWidget* parent = nullptr);
     explicit EffectColorPanel(int color_source, int material_rich, QWidget* parent = nullptr);
     ~EffectColorPanel() override;
 
@@ -35,7 +34,6 @@ public:
     QHBoxLayout* huePaletteLayout() const;
     QLabel* huePaletteCaption() const;
     QWidget* patternHostWidget() const;
-    QVBoxLayout* patternHostLayout() const;
     QPushButton* addColorButton() const;
     QPushButton* removeColorButton() const;
 

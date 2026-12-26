@@ -15,7 +15,7 @@ namespace Ui {
 class EffectDoubleSliderRow;
 }
 
-/** Double twin of EffectSliderRow: QDoubleSpinBox (fine) over a thin slider (coarse). */
+/** EffectSliderRow for a number with decimals. */
 class EffectDoubleSliderRow : public QWidget
 {
     Q_OBJECT
@@ -28,9 +28,6 @@ public:
 
     void setCaptionText(const QString& text);
     void setSuffix(const QString& suffix);
-    void setPrefix(const QString& prefix);
-    void setDecimals(int decimals);
-    void setSingleStep(double step);
 
     QSlider* slider() const;
     QDoubleSpinBox* spinBox() const;
@@ -46,18 +43,14 @@ public:
     /** Reparent an existing spin into this row (keeps the caller's pointer valid). */
     void adoptExistingSpin(QDoubleSpinBox* spin);
 
-    /** Reparent existing spin + slider (e.g. SceneTransform). link_spin_slider=false when
-        an external controller owns sync (PositionAxisDragController / custom rotation wire). */
-    void adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSlider* slider, bool link_spin_slider = true);
+    /** Moves an existing spin box and slider into this row. Whoever owns them keeps the two in step. */
+    void adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSlider* slider);
 
-    QString captionText() const;
     void syncSpinValue(double value);
 
     void bindValueChanged(QObject* owner,
                           const std::function<void(double)>& apply_value,
                           const std::function<void()>& changed = nullptr);
-
-    void setEnabled(bool enabled);
 
 private:
     void wireSpinSliderLink();

@@ -1,98 +1,40 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "ScreenMirror.h"
 #include "ScreenMirror_Internal.h"
-
-#include "DisplayPlane3D.h"
+#include "CaptureZonesWidget.h"
 #include "DisplayPlaneCaptureCombo.h"
 #include "DisplayPlaneCaptureUi.h"
-#include "DisplayPlaneManager.h"
 #include "EffectSliderPromote.h"
-#include "PluginCardSection.h"
 #include "PluginUiUtils.h"
-#include "ScreenCaptureDownscale.h"
-#include "ScreenCaptureManager.h"
+#include "ScreenCaptureSize.h"
 #include "ScreenMirrorMonitorPanel.h"
 #include "ui_ScreenMirrorCapturePanel.h"
 #include "ui_ScreenMirrorEffectShell.h"
 
 #include <QComboBox>
 #include <QFont>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QString>
 #include <QVBoxLayout>
 
-#include <algorithm>
-
-static QString MonitorEnableToolTip(bool has_capture_source)
-{
-    return has_capture_source
-        ? QStringLiteral("Enable or disable this display's influence on LEDs.")
-        : QStringLiteral("Pick the Windows display this plane should capture.");
-}
+#include <memory>
+#include <string>
+#include <utility>
 
 void ScreenMirror::SetupCustomUI(QWidget* parent)
 {
-    capture_quality_combo = nullptr;
-    capture_backend_combo = nullptr;
-    monitor_status_label = nullptr;
-    monitor_help_label = nullptr;
-    monitors_container = nullptr;
-    monitors_layout = nullptr;
-    monitor_select_combo = nullptr;
-    monitor_stack = nullptr;
-    for(std::map<std::string, MonitorSettings>::iterator it = monitor_settings.begin();
-        it != monitor_settings.end();
-        ++it)
+    for(std::pair<const std::string, MonitorSettings>& monitor : monitor_settings)
     {
-        MonitorSettings& s = it->second;
-        s.group_box = nullptr;
-        s.scale_slider = nullptr;
-        s.scale_label = nullptr;
-        s.scale_invert_check = nullptr;
-        s.smoothing_time_slider = nullptr;
-        s.smoothing_time_label = nullptr;
-        s.brightness_slider = nullptr;
-        s.brightness_label = nullptr;
-        s.brightness_threshold_slider = nullptr;
-        s.brightness_threshold_label = nullptr;
-        s.white_rolloff_slider = nullptr;
-        s.white_rolloff_label = nullptr;
-        s.vibrance_slider = nullptr;
-        s.vibrance_label = nullptr;
-        s.led_output_gain_r_slider = nullptr;
-        s.led_output_gain_r_label = nullptr;
-        s.led_output_gain_g_slider = nullptr;
-        s.led_output_gain_g_label = nullptr;
-        s.led_output_gain_b_slider = nullptr;
-        s.led_output_gain_b_label = nullptr;
-        s.black_bar_top_slider = nullptr;
-        s.black_bar_top_label = nullptr;
-        s.black_bar_bottom_slider = nullptr;
-        s.black_bar_bottom_label = nullptr;
-        s.black_bar_left_slider = nullptr;
-        s.black_bar_left_label = nullptr;
-        s.black_bar_right_slider = nullptr;
-        s.black_bar_right_label = nullptr;
-        s.black_bar_link_vertical_check = nullptr;
-        s.black_bar_link_horizontal_check = nullptr;
-        s.softness_slider = nullptr;
-        s.softness_label = nullptr;
-        s.propagation_speed_slider = nullptr;
-        s.wave_time_to_edge_spin = nullptr;
-        s.falloff_curve_slider = nullptr;
-        s.falloff_curve_label = nullptr;
-        s.calibration_pattern_check = nullptr;
-        s.screen_preview_check = nullptr;
-        s.capture_area_preview = nullptr;
-        s.add_zone_button = nullptr;
-        s.remove_zone_button = nullptr;
-        s.capture_zones_widget = nullptr;
+        monitor.second.widgets = MonitorSettings::Widgets();
     }
+    monitor_stack = nullptr;
 
     QWidget* container = new QWidget();
     Ui::ScreenMirrorEffectShell shell_ui;
@@ -107,7 +49,6 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     capture_ui.statusInfoLabel->setText(DisplayPlaneCaptureUi::ScreenMirrorAssignHint());
     PluginUiApplyItalicSecondaryLabel(capture_ui.statusInfoLabel);
     monitor_status_label = capture_ui.monitorStatusLabel;
-    monitor_help_label   = nullptr;
     {
         QFont sf = monitor_status_label->font();
         sf.setBold(true);
@@ -116,7 +57,6 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     }
 
     capture_quality_combo = capture_ui.captureQualityCombo;
-    capture_quality_combo->clear();
     capture_quality_combo->addItem("Native (match display)", QVariant(kScreenMirrorQualityNative));
     capture_quality_combo->addItem("Low (320×180)", QVariant(0));
     capture_quality_combo->addItem("Medium (480×270)", QVariant(1));
@@ -126,29 +66,25 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     capture_quality_combo->addItem("1080p (1920×1080)", QVariant(5));
     capture_quality_combo->addItem("1440p (2560×1440)", QVariant(6));
     capture_quality_combo->addItem("4K (3840×2160)", QVariant(7));
-    capture_quality_combo->setToolTip(
-        "Working capture size (never upscales past the display). DXGI GPU-scales then "
-        "CPU-reads; GDI StretchBlts. LEDs sample one pixel per LED, so Low vs 1080p often "
-        "looks the same on the strip — check the plane Screen Preview texture size / CPU "
-        "use. Native = full display copy (heavier).");
+    capture_quality_combo->setToolTip(tr(
+        "Size of the captured picture (never bigger than the display itself). Lights look the same from Low "
+        "upwards in most rooms; smaller is lighter on the computer. Native = the display's full size."));
     SelectCaptureQualityCombo(capture_quality);
     {
-        int w = 1920;
-        int h = 1080;
+        int w = 0;
+        int h = 0;
         ScreenMirrorQualityToSize(capture_quality, w, h);
         ScreenCaptureManager::Instance().SetDownscaleResolution(w, h);
     }
 
     capture_backend_combo = capture_ui.captureBackendCombo;
-    capture_backend_combo->addItem("Auto (DXGI, GDI on stall)", QVariant(0));
+    capture_backend_combo->addItem("Auto (recommended)", QVariant(0));
     capture_backend_combo->addItem("DXGI only", QVariant(1));
     capture_backend_combo->addItem("GDI only", QVariant(2));
-    capture_backend_combo->setCurrentIndex(std::clamp(capture_backend_mode, 0, 2));
-    capture_backend_combo->setToolTip(
-        "Same pixels either way — not a look filter. DXGI is lighter and holds the last "
-        "frame on a static desktop; Auto falls back to GDI after a stall/access loss. "
-        "GDI-only is the compatibility path (also used when DXGI refuses HDR). "
-        "No effect on Linux/macOS.");
+    capture_backend_combo->setCurrentIndex(capture_backend_mode);
+    capture_backend_combo->setToolTip(tr(
+        "Windows only; the picture is the same either way. DXGI is the fast way. Auto uses it and changes to GDI "
+        "when Windows refuses it, as on an HDR display."));
 
     QVBoxLayout* capture_host_layout = new QVBoxLayout(shell_ui.capturePanelHost);
     capture_host_layout->setContentsMargins(0, 0, 0, 0);
@@ -157,15 +93,15 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     AlignHBoxRowCaptions({capture_ui.qualityRow, capture_ui.backendRow}, 110);
 
     ScreenCaptureManager::Instance().SetWindowsCaptureBackendMode(capture_backend_mode);
-    connect(capture_backend_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-        capture_backend_mode = std::clamp(index, 0, 2);
+    connect(capture_backend_combo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        capture_backend_mode = index;
         ScreenCaptureManager::Instance().SetWindowsCaptureBackendMode(capture_backend_mode);
         OnParameterChanged();
     });
-    connect(capture_quality_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-        capture_quality = ScreenMirrorClampQuality(capture_quality_combo->currentData().toInt());
-        int w = 320;
-        int h = 180;
+    connect(capture_quality_combo, &QComboBox::currentIndexChanged, this, [this](int) {
+        capture_quality = capture_quality_combo->currentData().toInt();
+        int w = 0;
+        int h = 0;
         ScreenMirrorQualityToSize(capture_quality, w, h);
         ScreenCaptureManager::Instance().SetDownscaleResolution(w, h);
         OnParameterChanged();
@@ -174,42 +110,12 @@ void ScreenMirror::SetupCustomUI(QWidget* parent)
     /* No tile of its own: the display picker sits above the per-display tiles, which go on the
        Look and Screen tabs. */
     PluginCardSection::WrapGroupBox(shell_ui.monitorsGroup, tr("Displays"))->setFlat(true);
-    monitors_container = shell_ui.monitorsGroup;
-    monitors_layout    = shell_ui.monitorsLayout;
+    monitors_layout = shell_ui.monitorsLayout;
 
-    std::vector<DisplayPlane3D*> planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
-    for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
-    {
-        DisplayPlane3D* plane = planes[plane_index];
-        if(!plane)
-        {
-            continue;
-        }
-
-        std::string plane_name = plane->GetName();
-
-        std::map<std::string, MonitorSettings>::iterator settings_it = monitor_settings.find(plane_name);
-        if(settings_it == monitor_settings.end())
-        {
-            MonitorSettings new_settings;
-            new_settings.enabled = DefaultMonitorEnabledForPlane(plane);
-            settings_it = monitor_settings.emplace(plane_name, new_settings).first;
-        }
-        MonitorSettings& settings = settings_it->second;
-
-        if(!settings.group_box)
-        {
-            CreateMonitorSettingsUI(plane, settings);
-        }
-    }
-
-    if(monitor_settings.empty())
-    {
-        QLabel* no_monitors_label = new QLabel(
-            QStringLiteral("No monitors configured. Set up Display Planes first."));
-        PluginUiApplyItalicSecondaryLabel(no_monitors_label);
-        monitors_layout->addWidget(no_monitors_label);
-    }
+    no_planes_label = new QLabel(tr("No display planes in the room yet. Add one first."));
+    no_planes_label->setWordWrap(true);
+    PluginUiApplyItalicSecondaryLabel(no_planes_label);
+    monitors_layout->addWidget(no_planes_label);
 
     RefreshMonitorStatus();
 
@@ -239,13 +145,12 @@ void ScreenMirror::EnsureMonitorPicker()
     monitors_layout->addWidget(picker_row);
     monitors_layout->addWidget(monitor_stack);
 
-    connect(monitor_select_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-        if(!monitor_stack || !monitor_select_combo || index < 0)
+    connect(monitor_select_combo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if(index < 0)
         {
             return;
         }
-        const QString plane_key = monitor_select_combo->itemData(index).toString();
-        ShowMonitorSettingsPage(plane_key.toStdString());
+        ShowMonitorSettingsPage(monitor_select_combo->itemData(index).toString().toStdString());
     });
 }
 
@@ -256,44 +161,53 @@ void ScreenMirror::ShowMonitorSettingsPage(const std::string& plane_name)
         return;
     }
     std::map<std::string, MonitorSettings>::iterator it = monitor_settings.find(plane_name);
-    if(it == monitor_settings.end() || !it->second.group_box)
+    if(it == monitor_settings.end() || !it->second.widgets.group_box)
     {
         return;
     }
-    const int page = monitor_stack->indexOf(it->second.group_box);
+    const int page = monitor_stack->indexOf(it->second.widgets.group_box);
     if(page >= 0)
     {
         monitor_stack->setCurrentIndex(page);
     }
 }
 
-void ScreenMirror::SyncMonitorPickerLabels()
+/** What the picker calls a display. */
+static QString PickerLabel(const DisplayPlane3D& plane)
 {
-    if(!monitor_select_combo)
+    const QString name = QString::fromStdString(plane.GetName());
+    return plane.GetCaptureSourceId().empty() ? name + QStringLiteral(" (No Capture Source)") : name;
+}
+
+/** Up-to-date names, and no pages of displays that are gone. */
+void ScreenMirror::SyncMonitorPicker()
+{
+    if(!monitor_select_combo || !monitor_stack)
     {
         return;
     }
-    QSignalBlocker block(monitor_select_combo);
-    for(int i = 0; i < monitor_select_combo->count(); ++i)
+    for(int i = monitor_select_combo->count() - 1; i >= 0; --i)
     {
         const std::string plane_name = monitor_select_combo->itemData(i).toString().toStdString();
-        DisplayPlane3D* plane = FindDisplayPlaneByName(plane_name);
-        QString label = QString::fromStdString(plane_name);
-        if(plane && plane->GetCaptureSourceId().empty())
+        const DisplayPlane3D* const plane = FindDisplayPlaneByName(plane_name);
+        if(plane)
         {
-            label += QStringLiteral(" (No Capture Source)");
+            monitor_select_combo->setItemText(i, PickerLabel(*plane));
+            continue;
         }
-        monitor_select_combo->setItemText(i, label);
+        MonitorSettings::Widgets& widgets = monitor_settings[plane_name].widgets;
+        if(widgets.group_box)
+        {
+            monitor_stack->removeWidget(widgets.group_box);
+            widgets.group_box->deleteLater();
+        }
+        widgets = MonitorSettings::Widgets();
+        monitor_select_combo->removeItem(i);
     }
 }
 
 void ScreenMirror::CreateMonitorSettingsUI(DisplayPlane3D* plane, MonitorSettings& settings)
 {
-    if(!plane || !monitors_layout)
-    {
-        return;
-    }
-
     EnsureMonitorPicker();
     if(!monitor_stack || !monitor_select_combo)
     {
@@ -301,236 +215,128 @@ void ScreenMirror::CreateMonitorSettingsUI(DisplayPlane3D* plane, MonitorSetting
     }
 
     const bool has_capture_source = !plane->GetCaptureSourceId().empty();
-    QString display_name = QString::fromStdString(plane->GetName());
-    if(!has_capture_source)
-    {
-        display_name += QStringLiteral(" (No Capture Source)");
-    }
+    QGroupBox* const page = new QGroupBox(QStringLiteral("Enabled"));
+    settings.widgets.group_box = page;
+    page->setCheckable(true);
+    page->setChecked(settings.enabled &&
+                     (has_capture_source || settings.show_calibration_pattern || settings.show_screen_preview));
+    page->setFlat(true);
+    connect(page, &QGroupBox::toggled, this, &ScreenMirror::OnParameterChanged);
 
-    settings.group_box = new QGroupBox(QStringLiteral("Enabled"));
-    settings.group_box->setCheckable(true);
-    settings.group_box->setChecked(settings.enabled &&
-                                   (has_capture_source || settings.show_calibration_pattern || settings.show_screen_preview));
-    settings.group_box->setEnabled(true);
-    settings.group_box->setFlat(true);
-    settings.group_box->setToolTip(MonitorEnableToolTip(has_capture_source));
-    connect(settings.group_box, &QGroupBox::toggled, this, &ScreenMirror::OnParameterChanged);
-
-    ScreenMirrorMonitorPanel* panel = new ScreenMirrorMonitorPanel(settings.group_box);
-    panel->initialize(this, settings, plane, has_capture_source);
-
-    QVBoxLayout* outer = new QVBoxLayout(settings.group_box);
+    QVBoxLayout* outer = new QVBoxLayout(page);
     outer->setContentsMargins(8, 8, 8, 8);
     outer->setSpacing(6);
-    outer->addWidget(panel);
+    outer->addWidget(new ScreenMirrorMonitorPanel(this, settings, *plane, page));
 
-    monitor_stack->addWidget(settings.group_box);
-    monitor_select_combo->addItem(display_name, QString::fromStdString(plane->GetName()));
-    if(monitor_select_combo->count() == 1)
-    {
-        monitor_select_combo->setCurrentIndex(0);
-        monitor_stack->setCurrentIndex(0);
-    }
+    monitor_stack->addWidget(page);
+    monitor_select_combo->addItem(PickerLabel(*plane), QString::fromStdString(plane->GetName()));
 }
 
+/** After the display planes changed: a page for each, with the controls that have something to work on. */
 void ScreenMirror::RefreshMonitorStatus()
+{
+    if(!monitors_layout)
+    {
+        return;
+    }
+
+    bool any_plane = false;
+    for(DisplayPlane3D* plane : DisplayPlaneManager::instance()->GetDisplayPlanes())
+    {
+        if(!plane)
+        {
+            continue;
+        }
+        any_plane = true;
+        std::map<std::string, MonitorSettings>::iterator settings_it = monitor_settings.find(plane->GetName());
+        if(settings_it == monitor_settings.end())
+        {
+            settings_it = monitor_settings.emplace(plane->GetName(), MonitorSettings()).first;
+            settings_it->second.enabled = DefaultMonitorEnabledForPlane(plane);
+        }
+        MonitorSettings& settings = settings_it->second;
+        if(!settings.widgets.group_box)
+        {
+            CreateMonitorSettingsUI(plane, settings);
+        }
+        const MonitorSettings::Widgets& w = settings.widgets;
+        if(!w.group_box || !w.zones)
+        {
+            continue;
+        }
+
+        const bool has_capture_source = !plane->GetCaptureSourceId().empty();
+        w.group_box->setToolTip(has_capture_source
+            ? tr("Enable or disable this display's influence on LEDs.")
+            : tr("Pick the display this plane should capture."));
+        if(CaptureComboSourceId(w.capture_combo) != plane->GetCaptureSourceId())
+        {
+            FillDisplayPlaneCaptureCombo(w.capture_combo, plane->GetCaptureSourceId());
+        }
+        for(const SliderSetting& s : kSliderSettings)
+        {
+            SetEffectSliderEnabled(w.*s.slider, has_capture_source);
+        }
+        SetEffectDoubleSpinEnabled(w.wave_time_to_edge, has_capture_source);
+        w.scale_invert->setEnabled(has_capture_source);
+        w.black_bar_link_vertical->setEnabled(has_capture_source);
+        w.black_bar_link_horizontal->setEnabled(has_capture_source);
+        w.screen_preview->setEnabled(has_capture_source);
+        w.zones->setEnabled(has_capture_source);
+        w.zones->Refresh();
+    }
+    no_planes_label->setVisible(!any_plane);
+
+    SyncMonitorPicker();
+    UpdateStatusText();
+}
+
+void ScreenMirror::UpdateStatusText()
 {
     if(!monitor_status_label)
     {
         return;
     }
-
-    std::vector<DisplayPlane3D*> planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
     int total_count = 0;
     int active_count = 0;
-
-    for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
+    std::shared_ptr<CapturedFrame> live; /* its size shows what the resolution setting does */
+    for(DisplayPlane3D* plane : DisplayPlaneManager::instance()->GetDisplayPlanes())
     {
-        DisplayPlane3D* plane = planes[plane_index];
         if(!plane)
         {
             continue;
         }
-
-        total_count++;
-        bool has_capture_source = !plane->GetCaptureSourceId().empty();
-        if(has_capture_source)
+        ++total_count;
+        if(plane->GetCaptureSourceId().empty())
         {
-            active_count++;
+            continue;
         }
-
-        std::string plane_name = plane->GetName();
-        std::map<std::string, MonitorSettings>::iterator settings_it = monitor_settings.find(plane_name);
-        if(settings_it == monitor_settings.end())
+        ++active_count;
+        if(!live)
         {
-            MonitorSettings new_settings;
-            new_settings.enabled = DefaultMonitorEnabledForPlane(plane);
-            settings_it = monitor_settings.emplace(plane_name, new_settings).first;
-        }
-        MonitorSettings& settings = settings_it->second;
-
-        if(!settings.group_box && monitors_container && monitors_layout)
-        {
-            CreateMonitorSettingsUI(plane, settings);
-        }
-        else if(settings.group_box)
-        {
-            settings.group_box->setTitle(QStringLiteral("Enabled"));
-            settings.group_box->setEnabled(true);
-
-            settings.group_box->setToolTip(MonitorEnableToolTip(has_capture_source));
-            if(settings.capture_combo)
-            {
-                FillDisplayPlaneCaptureCombo(settings.capture_combo, plane->GetCaptureSourceId());
-                settings.capture_combo->setEnabled(true);
-            }
-            if(settings.capture_refresh_button)
-            {
-                settings.capture_refresh_button->setEnabled(true);
-            }
-
-            SetEffectSliderEnabled(settings.scale_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.white_rolloff_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.vibrance_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.led_output_gain_r_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.led_output_gain_g_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.led_output_gain_b_slider, has_capture_source);
-            if(settings.scale_invert_check)
-            {
-                settings.scale_invert_check->setEnabled(has_capture_source);
-            }
-            SetEffectSliderEnabled(settings.smoothing_time_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.brightness_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.brightness_threshold_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.black_bar_top_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.black_bar_bottom_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.black_bar_left_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.black_bar_right_slider, has_capture_source);
-            if(settings.black_bar_link_vertical_check)
-            {
-                settings.black_bar_link_vertical_check->setEnabled(has_capture_source);
-            }
-            if(settings.black_bar_link_horizontal_check)
-            {
-                settings.black_bar_link_horizontal_check->setEnabled(has_capture_source);
-            }
-            SetEffectSliderEnabled(settings.softness_slider, has_capture_source);
-            SetEffectSliderEnabled(settings.propagation_speed_slider, has_capture_source);
-            SetEffectDoubleSpinEnabled(settings.wave_time_to_edge_spin, has_capture_source);
-            SetEffectSliderEnabled(settings.falloff_curve_slider, has_capture_source);
-            if(settings.calibration_pattern_check)
-            {
-                settings.calibration_pattern_check->setEnabled(true);
-            }
-            if(settings.screen_preview_check)
-            {
-                settings.screen_preview_check->setEnabled(has_capture_source);
-            }
-            if(settings.capture_zones_widget)
-            {
-                settings.capture_zones_widget->setEnabled(has_capture_source);
-                settings.capture_zones_widget->SetDisplayPlane(plane);
-                settings.capture_zones_widget->SetCaptureZones(&settings.capture_zones);
-            }
-            if(settings.add_zone_button)
-            {
-                settings.add_zone_button->setEnabled(has_capture_source);
-            }
-            if(settings.remove_zone_button)
-            {
-                settings.remove_zone_button->setEnabled(has_capture_source);
-            }
-            if(settings.capture_zones_widget)
-            {
-                settings.capture_zones_widget->syncZoneButtonStates();
-            }
+            live = ScreenCaptureManager::Instance().GetLatestFrame(plane->GetCaptureSourceId());
         }
     }
-
-    SyncMonitorPickerLabels();
 
     QString status_text;
     if(total_count == 0)
     {
-        status_text = "No Display Planes configured";
+        status_text = tr("No Display Planes configured");
     }
     else if(active_count == 0)
     {
-        status_text = QString("Display Planes: %1 (none have capture sources)").arg(total_count);
+        status_text = tr("Display Planes: %1 (none have capture sources). Pick a display on each plane "
+                         "(Monitor 1, Monitor 2, \u2026).").arg(total_count);
     }
     else
     {
-        status_text = QString("Display Planes: %1 total, %2 active").arg(total_count).arg(active_count);
-        /* Show live frame size so Capture Quality changes are verifiable
-           (LED strips rarely show Low vs 1080p by eye). */
-        int req_w = 1920;
-        int req_h = 1080;
-        ScreenMirrorQualityToSize(ScreenMirrorClampQuality(capture_quality), req_w, req_h);
-        int live_w = 0;
-        int live_h = 0;
-        ScreenCaptureManager& cap = ScreenCaptureManager::Instance();
-        for(unsigned int plane_index = 0; plane_index < planes.size(); plane_index++)
+        status_text = tr("Display Planes: %1 total, %2 active").arg(total_count).arg(active_count);
+        if(live)
         {
-            DisplayPlane3D* plane = planes[plane_index];
-            if(!plane)
-            {
-                continue;
-            }
-            const std::string sid = plane->GetCaptureSourceId();
-            if(sid.empty())
-            {
-                continue;
-            }
-            std::shared_ptr<CapturedFrame> fr = cap.GetLatestFrame(sid);
-            if(fr && fr->valid && fr->width > 0 && fr->height > 0)
-            {
-                live_w = fr->width;
-                live_h = fr->height;
-                break;
-            }
-        }
-        if(live_w > 0 && live_h > 0)
-        {
-            status_text += QStringLiteral(" · capture %1×%2").arg(live_w).arg(live_h);
-            if(capture_quality != kScreenMirrorQualityNative &&
-               (live_w != req_w || live_h != req_h))
-            {
-                status_text += QStringLiteral(" (cap %1×%2)").arg(req_w).arg(req_h);
-            }
-        }
-        else
-        {
-            status_text += QStringLiteral(" · cap %1×%2").arg(req_w).arg(req_h);
+            status_text += tr(" \u00b7 capture %1\u00d7%2").arg(live->width).arg(live->height);
         }
     }
     monitor_status_label->setText(status_text);
-
-    QWidget* parent = monitor_status_label->parentWidget();
-    if(parent)
-    {
-        QGroupBox* status_group = qobject_cast<QGroupBox*>(parent);
-        if(status_group && status_group->layout())
-        {
-            if(total_count > 0 && active_count == 0)
-            {
-                if(!monitor_help_label)
-                {
-                    monitor_help_label = new QLabel("Tip: Pick a Windows display on each plane (Monitor 1, Monitor 2, …).");
-                    monitor_help_label->setWordWrap(true);
-                    PluginUiApplyItalicSecondaryLabel(monitor_help_label);
-                    status_group->layout()->addWidget(monitor_help_label);
-                }
-            }
-            else
-            {
-                if(monitor_help_label)
-                {
-                    monitor_help_label->deleteLater();
-                    monitor_help_label = nullptr;
-                }
-            }
-        }
-    }
 }
 
 void ScreenMirror::SelectCaptureQualityCombo(int quality)
@@ -539,7 +345,6 @@ void ScreenMirror::SelectCaptureQualityCombo(int quality)
     {
         return;
     }
-    quality = ScreenMirrorClampQuality(quality);
     for(int i = 0; i < capture_quality_combo->count(); ++i)
     {
         if(capture_quality_combo->itemData(i).toInt() == quality)

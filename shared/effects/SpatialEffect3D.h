@@ -6,23 +6,20 @@
 #include <QWidget>
 #include <QLabel>
 #include <QSlider>
-#include <QCheckBox>
 #include <QComboBox>
-#include <QGroupBox>
 #include <QHBoxLayout>
-#include <QVBoxLayout>
-#include <QGridLayout>
 #include <QPushButton>
 
-#include "RGBController.h"
-
-#include <memory>
-#include <vector>
-#include <algorithm>
-#include <cmath>
-#include <functional>
 #include <QString>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "Colors.h"
 #include "LEDPosition3D.h"
 #include "SpatialEffectTypes.h"
 #include "GridSpaceUtils.h"
@@ -30,10 +27,8 @@
 #include "SpatialRoom/SpatialRoomTypes.h"
 #include "RoomSpatialLightingUi.h"
 #include "EffectStratumBlend.h"
-#include "AudioReactiveCommon.h"
 #include "gpu/GpuField.h"
 #include <nlohmann/json.hpp>
-#include <cstdint>
 
 namespace EffectLayer { class Lights; }
 struct ControllerTransform;
@@ -49,15 +44,9 @@ struct GridContext3D
     float center_x, center_y, center_z;
     float grid_scale_mm;
 
-    float led_centroid_x = 0.0f;
-    float led_centroid_y = 0.0f;
-    float led_centroid_z = 0.0f;
-    bool has_led_centroid = false;
-
-    float anchor_override_x = 0.0f;
-    float anchor_override_y = 0.0f;
-    float anchor_override_z = 0.0f;
-    bool has_anchor_override = false;
+    /** What the Spatial Anchors "Mapped lights" and "Target zone" mean here; the middle until set. */
+    Vector3D mapped_lights;
+    Vector3D zone_centre;
 
     /** Which running frame this is. 0, or kPreviewSequence and up: a single preview picture. */
     uint64_t render_sequence = 0;
@@ -83,22 +72,7 @@ struct GridContext3D
         center_x = (min_x + max_x) / 2.0f;
         center_y = (min_y + max_y) / 2.0f;
         center_z = (min_z + max_z) / 2.0f;
-    }
-
-    void SetLedCentroid(float cx, float cy, float cz)
-    {
-        led_centroid_x = cx;
-        led_centroid_y = cy;
-        led_centroid_z = cz;
-        has_led_centroid = true;
-    }
-
-    void SetAnchorOverride(float ax, float ay, float az)
-    {
-        anchor_override_x = ax;
-        anchor_override_y = ay;
-        anchor_override_z = az;
-        has_anchor_override = true;
+        mapped_lights = zone_centre = {center_x, center_y, center_z};
     }
 };
 
@@ -109,12 +83,13 @@ struct EffectGridAxisHalfExtents
     float hd;
 };
 
-/** Origin-local GPU UV domain: each axis reaches the farther active-grid face. */
-inline EffectGridAxisHalfExtents MakeEffectGridOriginLocalHalfExtents(const GridContext3D& grid,
-                                                                      const Vector3D& origin,
-                                                                      float normalized_scale)
+/** Half-extents for origin-local GPU UV: each axis reaches the farther face of the grid, times Scale
+ *  (how much of it the effect fills). */
+inline EffectGridAxisHalfExtents MakeEffectGpuAtlasHalfExtents(const GridContext3D& grid,
+                                                              const Vector3D& origin,
+                                                              float normalized_scale)
 {
-    float s = std::max(0.05f, normalized_scale);
+    const float s = std::max(0.05f, normalized_scale);
     float hw = std::max(std::fabs(origin.x - grid.min_x), std::fabs(origin.x - grid.max_x)) * s;
     float hh = std::max(std::fabs(origin.y - grid.min_y), std::fabs(origin.y - grid.max_y)) * s;
     float hd = std::max(std::fabs(origin.z - grid.min_z), std::fabs(origin.z - grid.max_z)) * s;
@@ -131,14 +106,6 @@ inline EffectGridAxisHalfExtents MakeEffectGridOriginLocalHalfExtents(const Grid
         hd = 1.0f;
     }
     return {hw, hh, hd};
-}
-
-/** Half-extents for origin-local GPU UV. Scale shrinks/grows this domain (effect occupancy). */
-inline EffectGridAxisHalfExtents MakeEffectGpuAtlasHalfExtents(const GridContext3D& grid,
-                                                              const Vector3D& origin,
-                                                              float normalized_scale)
-{
-    return MakeEffectGridOriginLocalHalfExtents(grid, origin, std::max(0.05f, normalized_scale));
 }
 
 /** The Sampling slider: snaps a point to a coarser lattice (resolution_pct < 100). */
@@ -184,7 +151,7 @@ void ApplySpatialSamplingQuantization(float& x, float& y, float& z,
  * Detail + Frequency → GetHueBandDensity(): soft blends at low (≈1 wrap) up to
  *   LED-tight overlapping rainbow ("unicorn vomit") at high Detail/Frequency.
  * Size 0–200: GetNormalizedSize() is 1.0 at 100 (feature size, not occupancy).
- * Scale 0–300: occupancy only. 100 = fill the grid from the Spatial Anchor.
+ * Scale 1–200: occupancy only. 100 = fill the grid from the Spatial Anchor.
  *   Never mix Scale into Size/zoom/tile math.
  */
 
@@ -249,38 +216,26 @@ inline float EffectGridMedianOfHalfExtents(const EffectGridAxisHalfExtents& e)
 
 struct EffectInfo3D
 {
-    const char*         effect_name;
-    const char*         effect_description;
-    const char*         category;
-    SpatialEffectType   effect_type;
-    bool                is_reversible;
-    bool                supports_random;
-    unsigned int        max_speed;
-    unsigned int        min_speed;
-    unsigned int        user_colors;
-    bool                has_custom_settings;
-    bool                needs_3d_origin;
-    bool                needs_direction;
-    bool                needs_frequency;
+    const char* effect_name;
+    const char* category;
 
-    bool                use_size_parameter;
-
-    bool                show_speed_control = true;
-    bool                show_brightness_control = true;
-    bool                show_frequency_control = true;
-    bool                show_detail_control = true;
-    bool                show_size_control = true;
-    bool                show_fps_control = true;
-    bool                show_color_controls = true;
-    bool                show_surface_control = true;
-    bool                show_path_axis_control = false;
-    bool                show_thickness_control = false;
-    bool                show_edge_fade_control = false;
-    bool                show_count_control = false;
-    bool                show_plane_control = false;
-    bool                supports_height_bands = false;
-    bool                supports_strip_colormap = false;
-    bool                show_room_output_control = true;
+    bool show_speed_control = true;
+    bool show_brightness_control = true;
+    bool show_frequency_control = true;
+    bool show_detail_control = true;
+    bool show_size_control = true;
+    bool show_fps_control = true;
+    bool show_color_controls = true;
+    bool show_surface_control = true;
+    bool show_path_axis_control = false;
+    bool show_thickness_control = false;
+    bool show_edge_fade_control = false;
+    bool show_count_control = false;
+    bool show_plane_control = false;
+    bool show_room_output_control = true;
+    bool supports_height_bands = false;
+    /** The effect knows where it starts (a screen, a key): the stack's Spatial Anchor leaves it alone. */
+    bool keeps_own_origin = false;
 };
 
 class SpatialEffect3D;
@@ -337,7 +292,7 @@ public:
     virtual std::vector<RGBColor> TakeLights(const LightSet& set, bool canvas);
 
     /** Once-per-frame GPU field prepare (program bind / uniforms for true point eval). */
-    virtual void PrepareGpuFields(std::uint64_t /*render_sequence*/, float /*time_sec*/, const GridContext3D& /*grid*/) {}
+    virtual void PrepareGpuFields(float /*time_sec*/, const GridContext3D& /*grid*/) {}
 
     /** Fill the shared overlay frame (anchor, rotation, shear, per-axis half-extents, shape,
         room box, brightness), so that every engine's layer lies in the same box. Call from TryFillGpuRoomGridOverlayLayer. */
@@ -355,21 +310,20 @@ public:
     void SnapToSampling(float& x, float& y, float& z, const GridContext3D& grid) const;
     virtual bool UsesSpatialSamplingQuantization() const { return true; }
 
-    virtual void CreateCommonEffectControls(QWidget* parent);
+    void CreateCommonEffectControls(QWidget* parent);
     void MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout);
     virtual void ApplyControlVisibility();
 
     virtual void SetSpeed(unsigned int speed) { effect_speed = speed; }
-    virtual unsigned int GetSpeed() const { return effect_speed; }
-    unsigned int GetTargetFPS() const;
+    unsigned int GetSpeed() const { return effect_speed; }
+    unsigned int GetTargetFPS() const { return effect_fps; }
 
-    virtual void SetBrightness(unsigned int brightness) { effect_brightness = brightness; }
-    virtual unsigned int GetBrightness() { return effect_brightness; }
+    void SetBrightness(unsigned int brightness) { effect_brightness = brightness; }
+    unsigned int GetBrightness() const { return effect_brightness; }
 
-    virtual void SetColors(const std::vector<RGBColor>& colors);
-    virtual std::vector<RGBColor> GetColors() const;
-    virtual void SetRainbowMode(bool enabled);
-    virtual bool GetRainbowMode() const;
+    void SetColors(const std::vector<RGBColor>& colors);
+    const std::vector<RGBColor>& GetColors() const { return colors; }
+    bool GetRainbowMode() const { return color_source_ == ColorSourceRainbow; }
 
     /** Color source: Look (authored), Custom (user stops), Rainbow. */
     enum ColorSource : int { ColorSourceLook = 0, ColorSourceCustom = 1, ColorSourceRainbow = 2 };
@@ -390,30 +344,28 @@ public:
     /** Rich Custom: densify thin stop lists for smoother ramp sampling. Flat uses stops as-is. */
     static void EnrichPaletteForRich(std::vector<RGBColor>& stops, int target_stops = 6);
 
-    virtual void SetFrequency(unsigned int frequency);
-    virtual void SetDetail(unsigned int detail);
+    void SetFrequency(unsigned int frequency);
+    void SetDetail(unsigned int detail);
     float GetScaledDetail() const;
     /** Spatial rainbow / ring density from Detail + Frequency.
      *  ~1 at low (soft blend), ~12 at mid, up to ~56 at max (LED-tight overlapping bands). */
     float GetHueBandDensity() const;
-    virtual unsigned int GetSmoothing() const { return effect_smoothing; }
-    virtual unsigned int GetSamplingResolution() const { return effect_sampling_resolution; }
+    unsigned int GetSmoothing() const { return effect_smoothing; }
+    unsigned int GetSamplingResolution() const { return effect_sampling_resolution; }
     unsigned int CombineMediaSampling(unsigned int local_detail_percent) const;
 
-    virtual void SetReferenceMode(ReferenceMode mode);
-    virtual int GetPathAxis() const { return effect_path_axis; }
+    void SetReferenceMode(ReferenceMode mode) { reference_mode = mode; }
+    int GetPathAxis() const { return effect_path_axis; }
     int GetBandThickness() const { return (int)effect_band_thickness; }
     int GetEdgeFade() const { return (int)effect_edge_fade; }
     int GetInstanceCount() const { return (int)effect_instance_count; }
-    virtual int GetPlane() const { return effect_plane; }
-    virtual int GetSurfaceMask() const { return effect_surface_mask; }
+    int GetPlane() const { return effect_plane; }
+    int GetSurfaceMask() const { return effect_surface_mask; }
     void SetSurfaceMaskFlag(int flag, bool enabled);
     Vector3D GetReferencePointGrid(const GridContext3D& grid) const;
     virtual bool IsPointOnActiveSurface(float x, float y, float z, const GridContext3D& grid) const;
-    virtual ReferenceMode GetReferenceMode() const;
-    virtual void SetGlobalReferencePoint(const Vector3D& point);
-    virtual void SetCustomReferencePoint(const Vector3D& point);
-    virtual void SetUseCustomReference(bool use_custom);
+    ReferenceMode GetReferenceMode() const { return reference_mode; }
+    void SetCustomReferencePoint(const Vector3D& point) { custom_reference_point = point; }
 
     /** Moves Brightness (and Speed, when the effect uses it) out of "Motion and pattern" into a
         new widget for the top of the layer card. Hides that section if nothing else is left in it.
@@ -425,8 +377,6 @@ public:
     virtual QString CardStatusText(int& level) const { level = 0; return QString(); }
 
     QWidget* GetCustomSettingsHost() const { return custom_effect_settings_host; }
-    void AddColorPatternWidget(QWidget* widget);
-    void AddBandModulationWidget(QWidget* widget);
 
     int GetStratumLayoutMode() const { return effect_stratum_layout_mode; }
     const EffectStratumBlend::BandTuningPct& GetStratumTuning() const { return effect_stratum_tuning_; }
@@ -495,16 +445,12 @@ public:
     void setRoomReceiverControllerIndex(int index, bool enabled);
     bool isRoomEmitterController(int index) const;
     bool isRoomReceiverController(int index) const;
+    /** A device left the scene: the ones after it moved up. */
+    void ControllerErased(int index);
     bool appliesRoomOutputToController(int controller_index) const;
     const RoomSpatialLightingUi::RoomSpatialLightParams& roomRelayParams() const { return effect_room_relay_params_; }
 
-    /** Room evaluation family (see SpatialRoom/). */
-    virtual SpatialRoom::SpatialRoomMode GetSpatialRoomMode() const;
-
-    virtual bool RequiresWorldSpaceCoordinates() const;
-    virtual bool RequiresWorldSpaceGridBounds() const { return false; }
-    virtual bool UseWorldGridBounds() const;
-    virtual bool UseZoneGrid() const;
+    bool UseZoneGrid() const { return effect_bounds_mode == (int)BOUNDS_MODE_TARGET_ZONE; }
     int GetEffectBoundsMode() const { return effect_bounds_mode; }
     void SetEffectBoundsMode(int mode) { effect_bounds_mode = std::clamp(mode, (int)BOUNDS_MODE_GLOBAL, (int)BOUNDS_MODE_TARGET_ZONE); }
 
@@ -540,7 +486,6 @@ public:
     {
         effect_volume_world_origin_valid_ = false;
     }
-    Vector3D GetVolumeWorldOrigin() const { return effect_volume_world_origin_; }
     bool HasVolumeWorldOrigin() const
     {
         return effect_volume_tools_unlocked && effect_volume_world_origin_valid_;
@@ -559,7 +504,6 @@ public:
                                      const std::function<void()>& on_changed,
                                      const std::function<QString(int)>& transform_label = {});
     void DisconnectStackRoomOutputPanel();
-    void SyncRoomCoordinateModeFromReference();
 
 signals:
     void ParametersChanged();
@@ -582,47 +526,33 @@ protected:
                           const std::vector<float>& about, int slot);
     QByteArray TakeLayerAtLights(int slot);
 
-    void SetControlGroupVisibility(QSlider* slider, QLabel* value_label, const QString& label_text, bool visible);
+    void SetControlGroupVisibility(QSlider* slider, const QString& label_text, bool visible);
     /** Show or hide one shared control by its `global:` name (detail, size, thickness, edge, count, path, plane). */
     void ShowCommonControl(const std::string& name, bool visible);
     void RefreshAdvancedSectionVisibility();
 
     friend void MinecraftGame::ApplyFabricGameEffectChrome(SpatialEffect3D* effect);
 
-    QWidget*            effect_controls_group;
-    QWidget*            custom_effect_settings_host;
-    QSlider*            speed_slider;
-    QSlider*            brightness_slider;
-    QSlider*            frequency_slider;
+    QWidget*            effect_controls_group = nullptr;
+    QWidget*            custom_effect_settings_host = nullptr;
+    QSlider*            speed_slider = nullptr;
+    QSlider*            brightness_slider = nullptr;
+    QSlider*            frequency_slider = nullptr;
     QSlider*            thickness_slider = nullptr;
-    QLabel*             thickness_label = nullptr;
     QSlider*            edge_fade_slider = nullptr;
-    QLabel*             edge_fade_label = nullptr;
     QSlider*            count_slider = nullptr;
-    QLabel*             count_label = nullptr;
-    QSlider*            detail_slider;
-    QSlider*            size_slider;
-    QSlider*            fps_slider;
-    QLabel*             speed_label;
-    QLabel*             brightness_label;
-    QLabel*             frequency_label;
-    QLabel*             detail_label;
-    QLabel*             size_label;
-    QLabel*             fps_label;
+    QSlider*            detail_slider = nullptr;
+    QSlider*            size_slider = nullptr;
+    QSlider*            fps_slider = nullptr;
 
-    QSlider*            intensity_slider;
-    QLabel*             intensity_label;
-    QSlider*            sharpness_slider;
-    QLabel*             sharpness_label;
-    QSlider*            smoothing_slider;
-    QLabel*             smoothing_label;
-    QSlider*            sampling_resolution_slider;
-    QLabel*             sampling_resolution_label;
+    QSlider*            intensity_slider = nullptr;
+    QSlider*            sharpness_slider = nullptr;
+    QSlider*            smoothing_slider = nullptr;
+    QSlider*            sampling_resolution_slider = nullptr;
 
-    QWidget*            color_controls_group;
-    QWidget*            color_pattern_settings_host;
-    QWidget*            band_modulation_settings_host;
-    StripKernelColormapPanel* shared_strip_cmap_panel = nullptr;
+    QWidget*            color_controls_group = nullptr;
+    QWidget*            color_pattern_settings_host = nullptr;
+    QWidget*            band_modulation_settings_host = nullptr;
     QComboBox*          color_source_combo = nullptr;
     QComboBox*          color_style_combo = nullptr;
     QPushButton*        reset_look_button = nullptr;
@@ -631,53 +561,44 @@ protected:
 
     QWidget*            colour_block_widget_ = nullptr;
     QLabel*             colour_section_caption_ = nullptr;
-    QWidget*            color_buttons_widget;
-    QHBoxLayout*        color_buttons_layout;
+    QWidget*            color_buttons_widget = nullptr;
+    QHBoxLayout*        color_buttons_layout = nullptr;
     QWidget*            hue_palette_widget_ = nullptr;
     QHBoxLayout*        hue_palette_layout_ = nullptr;
-    QPushButton*        add_color_button;
-    QPushButton*        remove_color_button;
+    QPushButton*        add_color_button = nullptr;
+    QPushButton*        remove_color_button = nullptr;
     std::vector<QPushButton*> color_buttons;
     std::vector<QPushButton*> hue_palette_buttons_;
-    std::vector<RGBColor> colors;
+    std::vector<RGBColor> colors{COLOR_RED, COLOR_BLUE};
     std::vector<RGBColor> look_colors_;
     int                 color_source_ = ColorSourceCustom;
     int                 material_rich_ = 1; /* default Rich; Flat remains one click away */
     float               color_hue_shift_deg_ = 0.0f;
     float               color_sat_mul_ = 1.0f;
 
-    unsigned int        effect_speed;
-    unsigned int        effect_brightness;
-    unsigned int        effect_frequency;
+    unsigned int        effect_speed = 0;
+    unsigned int        effect_brightness = 100;
+    unsigned int        effect_frequency = 0;
     unsigned int        effect_band_thickness = 15;
     unsigned int        effect_edge_fade = 0;
     unsigned int        effect_instance_count = 12;
-    unsigned int        effect_detail;
-    unsigned int        effect_size;
-    unsigned int        effect_scale;
-    bool                scale_inverted;
-    int                 effect_bounds_mode;
-    unsigned int        effect_fps;
-    bool                rainbow_mode;
-    unsigned int        effect_intensity;
-    unsigned int        effect_sharpness;
-    unsigned int        effect_smoothing;
+    unsigned int        effect_detail = 0;
+    unsigned int        effect_size = 100;
+    unsigned int        effect_scale = 100;
+    int                 effect_bounds_mode = (int)BOUNDS_MODE_GLOBAL;
+    unsigned int        effect_fps = 30;
+    unsigned int        effect_intensity = 100;
+    unsigned int        effect_sharpness = 0;
+    unsigned int        effect_smoothing = 0;
     LightSmoothing      light_smoothing_[2]; /* the room's lights and a relay's emitters */
-    unsigned int        effect_sampling_resolution;
-    int                 effect_edge_profile;
-    unsigned int        effect_edge_thickness;
-    unsigned int        effect_glow_level;
-    unsigned int        effect_scale_x;
-    unsigned int        effect_scale_y;
-    unsigned int        effect_scale_z;
+    unsigned int        effect_sampling_resolution = 100;
+    unsigned int        effect_scale_x = 100;
+    unsigned int        effect_scale_y = 100;
+    unsigned int        effect_scale_z = 100;
 
-    float               effect_rotation_yaw;
-    float               effect_rotation_pitch;
-    float               effect_rotation_roll;
-
-    float               effect_axis_scale_rotation_yaw;
-    float               effect_axis_scale_rotation_pitch;
-    float               effect_axis_scale_rotation_roll;
+    float               effect_rotation_yaw = 0.0f;
+    float               effect_rotation_pitch = 0.0f;
+    float               effect_rotation_roll = 0.0f;
 
     float               effect_shear_xy = 0.0f;
     float               effect_shear_xz = 0.0f;
@@ -687,16 +608,16 @@ protected:
     Vector3D            effect_volume_world_origin_{};
     bool                effect_volume_world_origin_valid_ = false;
 
-    int                 effect_path_axis;
-    int                 effect_plane;
-    int                 effect_surface_mask;
+    int                 effect_path_axis = 1;
+    int                 effect_plane = 1;
+    int                 effect_surface_mask = SURF_ALL;
 
-    int                 effect_offset_x;
-    int                 effect_offset_y;
-    int                 effect_offset_z;
+    int                 effect_offset_x = 0;
+    int                 effect_offset_y = 0;
+    int                 effect_offset_z = 0;
 
-    class EffectSurfacesPanel* surfaces_group;
-    QWidget*            surfaces_section;
+    class EffectSurfacesPanel* surfaces_group = nullptr;
+    QWidget*            surfaces_section = nullptr;
     QWidget*            output_shaping_section = nullptr;
     QWidget*            colors_patterns_section = nullptr;
     QWidget*            band_modulation_section = nullptr;
@@ -705,20 +626,16 @@ protected:
     QWidget*            effect_advanced_section = nullptr;
     class EffectRoomOutputPanel* room_output_panel_ = nullptr;
 
-    SpatialRoom::SpatialRoomCoordinateMode effect_room_coordinate_mode_ =
-        SpatialRoom::SpatialRoomCoordinateMode::EffectOrigin;
     SpatialRoom::SpatialRoomOutputRole effect_room_output_role_ = SpatialRoom::SpatialRoomOutputRole::Direct;
     RoomSpatialLightingUi::RoomSpatialLightParams effect_room_relay_params_{};
     std::vector<int> effect_emitter_controller_indices_;
     std::vector<int> effect_receiver_controller_indices_;
 
-    QComboBox*          path_axis_combo;
-    QComboBox*          plane_combo;
+    QComboBox*          path_axis_combo = nullptr;
+    QComboBox*          plane_combo = nullptr;
 
-    ReferenceMode       reference_mode;
-    Vector3D            global_reference_point;
-    Vector3D            custom_reference_point;
-    bool                use_custom_reference;
+    ReferenceMode       reference_mode = REF_MODE_ROOM_CENTER;
+    Vector3D            custom_reference_point = {0.0f, 0.0f, 0.0f};
 
     void AddWidgetToParent(QWidget* w, QWidget* container);
     QWidget* CustomSettingsPanelWidget() const;

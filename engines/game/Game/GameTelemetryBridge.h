@@ -4,13 +4,11 @@
 #define GAMETELEMETRYBRIDGE_H
 
 #include <mutex>
-#include <string>
 #include <vector>
 #include <cstdint>
+#include <memory>
 
 #include "RoomSampleFrameProtocol.h"
-
-#include <memory>
 
 // The Minecraft mod reaches the plugin through OpenRGB's SDK server (plugin-specific packets,
 // RoomSampleFrameProtocol::SdkPacket). Telemetry pose contract (JSON type "player_pose"):
@@ -79,8 +77,6 @@ public:
         float item_durability = 0.0f;
         float item_durability_max = 1.0f;
 
-        std::string last_source;
-        std::string last_type;
         unsigned long long last_event_ms = 0;
     };
 
@@ -93,11 +89,12 @@ public:
      *  sends and frees it) or nullptr for no reply; *size is the reply size. */
     static unsigned char* HandleSdkCommand(unsigned int pkt_id, const unsigned char* data, unsigned int* size);
 
-    static void GetStats(unsigned int& packets_total,
-                         unsigned int& packets_valid,
-                         unsigned int& packets_error,
-                         std::string& last_source,
-                         std::string& last_type);
+    struct Stats
+    {
+        unsigned int packets_valid = 0;
+        unsigned int packets_error = 0;
+    };
+    static Stats GetStats();
     static TelemetrySnapshot GetTelemetrySnapshot();
 
     static void ApplyRoomSampleFrame(const RoomSampleFrameProtocol::FrameHeader& hdr,
@@ -123,16 +120,7 @@ public:
     static LiveRates GetLiveRates();
 
 private:
-    static bool ProcessIncomingJson(const char* data, size_t size, std::string& out_source, std::string& out_type);
-
-    struct Stats
-    {
-        unsigned int packets_total = 0;
-        unsigned int packets_valid = 0;
-        unsigned int packets_error = 0;
-        std::string  last_source;
-        std::string  last_type;
-    };
+    static bool ProcessIncomingJson(const unsigned char* data, size_t size);
 
     static std::mutex stats_mutex;
     static Stats stats;

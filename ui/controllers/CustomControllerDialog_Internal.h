@@ -23,15 +23,6 @@
 
 constexpr int kMaxSelectionFillTintUpdates = 128;
 
-inline void ReverseFloatVector(std::vector<float>* values)
-{
-    if(!values)
-    {
-        return;
-    }
-    std::reverse(values->begin(), values->end());
-}
-
 inline bool ComputeSelectionBounds(const std::set<std::pair<int, int>>& cells,
                                    int* min_col,
                                    int* min_row,

@@ -56,19 +56,11 @@ void ClipBatch::AddDevice(ControllerTransform* transform,
     {
         return;
     }
-    if(transform->world_positions_dirty)
-    {
-        ControllerLayout3D::UpdateWorldPositions(transform);
-    }
+    ControllerLayout3D::EnsureWorldPositions(transform);
+    const std::vector<LEDPosition3D*> matching = MatchingLeds(transform, target);
     const std::size_t first = leds_.size();
-    for(LEDPosition3D& led : transform->led_positions)
-    {
-        if(LedMatchesTarget(led, transform->controller, target))
-        {
-            leds_.push_back(&led);
-        }
-    }
-    const std::size_t n = leds_.size() - first;
+    const std::size_t n = matching.size();
+    leds_.insert(leds_.end(), matching.begin(), matching.end());
     if(n == 0)
     {
         return;
@@ -91,7 +83,7 @@ void ClipBatch::AddDevice(ControllerTransform* transform,
     }
 
     /* How far along the clip's axis an LED is, 0..1. */
-    const bool spin = EffectAxisAngle(ClipFileId(clip_));
+    const bool spin = script::AxisAngle(script::FileId(clip_));
     const auto axis_of = [&](std::size_t i) -> float {
         if(sequence)
         {
@@ -117,7 +109,7 @@ void ClipBatch::AddDevice(ControllerTransform* transform,
                 if(room_grid)
                 {
                     Vector3D p{0.5f, 0.5f, 0.5f};
-                    const bool inside = RoomGridFieldUv(clip_, *room, origin, leds_[first + i]->room_position, &p.x, &p.y, &p.z);
+                    const bool inside = RoomGridFieldUv(clip_, *room, origin, leds_[first + i]->world_position, &p.x, &p.y, &p.z);
                     AddFieldPoint(p, !inside);
                 }
                 else
@@ -191,7 +183,7 @@ void ClipBatch::AddRoom(const ApplySpatialContext& room)
     }
     const Vector3D origin = ResolveClipOriginGrid(clip_, room);
     const bool world = script::UsesWorld(script::FileId(clip_));
-    const bool spin  = EffectAxisAngle(ClipFileId(clip_));
+    const bool spin  = script::AxisAngle(script::FileId(clip_));
     const auto along = [](float low, float high, int i) -> float {
         return low + (high - low) * (float)i / (float)(kOverlayEdge - 1);
     };
@@ -277,7 +269,7 @@ bool ClipBatch::ColourAt(std::size_t i, float intensity, float (&rgb)[3]) const
     return true;
 }
 
-int ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std::vector<float>* overlay)
+void ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std::vector<float>* overlay)
 {
     if(output_)
     {
@@ -286,7 +278,7 @@ int ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std::
     const std::size_t points = std::max(std::max(xyz_.size() / 3u, media_.size()), std::max(script_.size(), leds_.size()));
     if(points == 0 || (std::size_t)colours_.size() != points * 4u)
     {
-        return 0;
+        return;
     }
     float intensity = 1.0f; /* scripts see to it by themselves */
     if(source_ == Source::Field || source_ == Source::Picture)
@@ -295,19 +287,17 @@ int ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std::
         ModulateClipIntensity(clip_, ClipSpanProgress(clip_, local_ms_), ClipPeriodProgress(clip_, local_ms_), &intensity);
     }
 
-    int painted = 0;
     float rgb[3];
     for(std::size_t i = 0; i < leds_.size(); ++i)
     {
         if(ColourAt(i, intensity, rgb))
         {
             PaintClipLed(*leds_[i], controllers_[i], clip_, rgb[0], rgb[1], rgb[2], TrailClockMs(), touched);
-            ++painted;
         }
     }
     if(!overlay || points == leds_.size())
     {
-        return painted;
+        return;
     }
     namespace cm = colormath;
     const int mode = (int)clip_.blend;
@@ -323,7 +313,6 @@ int ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std::
             }
         }
     }
-    return painted;
 }
 
 void AppendRoomOverlay(const std::vector<float>& mix, const ApplySpatialContext& room, std::vector<GpuRoomGridOverlayLayer>* out)

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "PluginTheme.h"
-#include <QScreen>
 #include <QApplication>
 #include <QEvent>
 #include <QAbstractSpinBox>
@@ -13,6 +12,7 @@
 #include <QPen>
 #include <QPixmap>
 #include <QPixmapCache>
+#include <QScreen>
 #include <QStyle>
 #include <QStyleOptionToolButton>
 #include <QStyleOptionViewItem>
@@ -508,22 +508,16 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
     {
-        if(event->type() != QEvent::Paint)
-            return false;
-        QToolButton* b = qobject_cast<QToolButton*>(watched);
+        QToolButton* b = event->type() == QEvent::Paint ? qobject_cast<QToolButton*>(watched) : nullptr;
         if(!b)
+        {
             return false;
+        }
         paint(b);
         return true;
     }
 
 private:
-    static QColor Alpha(QColor c, int a)
-    {
-        c.setAlpha(a);
-        return c;
-    }
-
     static void paint(QToolButton* b)
     {
         const QPalette pal = b->palette();
@@ -539,39 +533,41 @@ private:
         QColor edge = Qt::transparent;
         if(menu)
         {
-            fill = Alpha(text, 12);
-            edge = Alpha(text, 55);
+            fill = WithAlpha(text, 12);
+            edge = WithAlpha(text, 55);
             if(!enabled)
             {
                 fill = Qt::transparent;
-                edge = Alpha(text, 25);
+                edge = WithAlpha(text, 25);
             }
             else if(down)
             {
-                fill = Alpha(accent, 70);
-                edge = Alpha(accent, 170);
+                fill = WithAlpha(accent, 70);
+                edge = WithAlpha(accent, 170);
             }
             else if(hover)
             {
-                fill = Alpha(text, 34);
-                edge = Alpha(accent, 170);
+                fill = WithAlpha(text, 34);
+                edge = WithAlpha(accent, 170);
             }
         }
         else if(checked)
         {
-            fill = Alpha(accent, hover ? 95 : 70);
-            edge = Alpha(accent, 170);
+            fill = WithAlpha(accent, hover ? 95 : 70);
+            edge = WithAlpha(accent, 170);
         }
         else if(down)
         {
-            fill = Alpha(text, 64);
+            fill = WithAlpha(text, 64);
         }
         else if(hover)
         {
-            fill = Alpha(text, 34);
+            fill = WithAlpha(text, 34);
         }
         if(b->hasFocus() && enabled)
-            edge = Alpha(accent, 170);
+        {
+            edge = WithAlpha(accent, 170);
+        }
 
         QPainter p(b);
         p.setRenderHint(QPainter::Antialiasing);

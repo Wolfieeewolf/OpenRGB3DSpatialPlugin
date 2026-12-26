@@ -4,7 +4,6 @@
 #include "OpenRGB3DSpatialTab.h"
 #include "ViewportOverlay.h"
 #include "PluginUiUtils.h"
-#include "ControllerLayout3D.h"
 #include "EffectSliderPromote.h"
 #include "ui_GridSettingsPanel.h"
 
@@ -26,7 +25,6 @@
 #include <QLabel>
 #include <QSlider>
 #include <algorithm>
-#include <cmath>
 #include <exception>
 #include "PluginLog.h"
 
@@ -54,11 +52,6 @@ GridSettingsPanel::~GridSettingsPanel()
 
 void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
 {
-    if(!tab)
-    {
-        return;
-    }
-
     host_tab_ = tab;
     setupRoomPicker();
 
@@ -77,11 +70,8 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         QStringLiteral(
             "When on, gizmo rotate snaps to 15° steps. Hold Shift for the same snap "
             "while this is off."));
-    if(tab->viewport)
-    {
-        ui->gridSnapCheckbox->setChecked(tab->viewport->IsGridSnapEnabled());
-        ui->rotateSnapCheckbox->setChecked(tab->viewport->IsRotateSnapEnabled());
-    }
+    ui->gridSnapCheckbox->setChecked(tab->viewport->IsGridSnapEnabled());
+    ui->rotateSnapCheckbox->setChecked(tab->viewport->IsRotateSnapEnabled());
 
     QFont selection_font = ui->selectionInfoLabel->font();
     selection_font.setBold(true);
@@ -147,7 +137,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         ui->settingsLayout->addWidget(reach_label, r, 2);
         real_light_reach_row_ = PromoteSliderLabelInGrid(ui->settingsLayout, reach_slider, reach_label,
                                                          QStringLiteral(" mm"));
-        real_light_reach_slider_ = real_light_reach_row_ ? real_light_reach_row_->slider() : reach_slider;
+        real_light_reach_slider_ = real_light_reach_row_->slider();
     }
     /* Room exposure: how bright the room reads overall (Real light and every relay layer). */
     {
@@ -167,7 +157,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         ui->settingsLayout->addWidget(slider, r, 1);
         ui->settingsLayout->addWidget(label, r, 2);
         room_exposure_row_ = PromoteSliderLabelInGrid(ui->settingsLayout, slider, label, QStringLiteral("%"));
-        room_exposure_slider_ = room_exposure_row_ ? room_exposure_row_->slider() : slider;
+        room_exposure_slider_ = room_exposure_row_->slider();
     }
     ui->overlayModeCombo->addItem(QStringLiteral("Effect field"), (int)LEDViewport3D::OverlayEffectField);
     ui->overlayModeCombo->addItem(QStringLiteral("Real light"), (int)LEDViewport3D::OverlayRealLight);
@@ -176,9 +166,9 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         "Real light: the room lit by what every LED is actually showing, all effects, layers, "
         "blends, trails, triggers and Movie Sync combined, as it would look in real life."));
 
-    overlay_bright_slider_ = overlay_bright_row_ ? overlay_bright_row_->slider() : nullptr;
-    overlay_point_slider_ = overlay_point_row_ ? overlay_point_row_->slider() : nullptr;
-    overlay_step_slider_ = overlay_step_row_ ? overlay_step_row_->slider() : nullptr;
+    overlay_bright_slider_ = overlay_bright_row_->slider();
+    overlay_point_slider_ = overlay_point_row_->slider();
+    overlay_step_slider_ = overlay_step_row_->slider();
     AlignGridCaptionColumn(ui->settingsLayout, /*caption_col*/ 0, /*min_floor*/ 130);
 
     int overlay_bright_pct = 100;
@@ -188,7 +178,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     int real_light_reach   = 600;
     int room_exposure_pct  = 100;
 
-    connect(ui->gridScaleSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+    connect(ui->gridScaleSpin, &QDoubleSpinBox::valueChanged, this,
             &GridSettingsPanel::onGridScaleChanged);
 
     try
@@ -209,16 +199,10 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         ui->showToolStripCheckbox->setChecked(show_tools);
         ui->showViewButtonsCheckbox->setChecked(show_view_buttons);
         ui->showMouseHintCheckbox->setChecked(show_hint);
-        if(ViewportOverlay* overlay = tab->viewport_overlay_)
-        {
-            overlay->setToolStripVisible(show_tools);
-            overlay->setViewButtonsVisible(show_view_buttons);
-            overlay->setHintVisible(show_hint);
-        }
-        if(tab->viewport)
-        {
-            tab->viewport->SetShowRoomGuideLabels(room_guide_labels);
-        }
+        tab->viewport_overlay_->setToolStripVisible(show_tools);
+        tab->viewport_overlay_->setViewButtonsVisible(show_view_buttons);
+        tab->viewport_overlay_->setHintVisible(show_hint);
+        tab->viewport->SetShowRoomGuideLabels(room_guide_labels);
         ui->roomGuideLabelsCheckbox->setChecked(room_guide_labels);
 
         if(settings.contains("RoomGrid"))
@@ -235,10 +219,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
             real_light_reach         = std::clamp((int)rg.value("RealLightReachMm", 600.0), 50, 3000);
             room_exposure_pct        = std::clamp((int)(rg.value("RoomExposure", 1.0) * 100.0 + 0.5), 10, 400);
             ui->roomGridOverlayCheckbox->setChecked(show);
-            if(tab->viewport)
-            {
-                tab->viewport->SetShowRoomGridOverlay(show);
-            }
+            tab->viewport->SetShowRoomGridOverlay(show);
         }
     }
     catch(const std::exception& e)
@@ -253,249 +234,119 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     SyncEffectSliderValue(real_light_reach_slider_, real_light_reach);
     SyncEffectSliderValue(room_exposure_slider_, room_exposure_pct);
     ui->overlayModeCombo->setCurrentIndex(overlay_mode);
-    if(tab->viewport)
+    tab->viewport->SetRoomGridOverlayMode(overlay_mode);
+    tab->viewport->SetRealLightReachMm((float)real_light_reach);
+    tab->viewport->SetRoomExposure((float)room_exposure_pct / 100.0f);
+    tab->viewport->SetRoomGridBrightness((float)overlay_bright_pct / 100.0f);
+    tab->viewport->SetRoomGridPointSize((float)overlay_point_size);
+    tab->viewport->SetRoomGridStep(overlay_step);
+    /* Bake guide lattice (or effect layers) even with an empty stack. */
+    if(tab->viewport->GetShowRoomGridOverlay())
     {
-        tab->viewport->SetRoomGridOverlayMode(overlay_mode);
-        tab->viewport->SetRealLightReachMm((float)real_light_reach);
-        tab->viewport->SetRoomExposure((float)room_exposure_pct / 100.0f);
-        tab->viewport->SetRoomGridBrightness((float)overlay_bright_pct / 100.0f);
-        tab->viewport->SetRoomGridPointSize((float)overlay_point_size);
-        tab->viewport->SetRoomGridStep(overlay_step);
-        /* Bake guide lattice (or effect layers) even with an empty stack. */
-        if(tab->viewport->GetShowRoomGridOverlay())
-        {
-            tab->RefreshRoomGridOverlayPreview();
-        }
+        tab->RefreshRoomGridOverlayPreview();
     }
 
     connect(ui->roomGuideLabelsCheckbox, &QCheckBox::toggled, tab, &OpenRGB3DSpatialTab::roomGuideLabelsToggled);
     auto overlay_switch = [tab](QCheckBox* box, void (ViewportOverlay::*set)(bool)) {
         connect(box, &QCheckBox::toggled, tab, [tab, set](bool on) {
-            if(tab->viewport_overlay_)
-            {
-                (tab->viewport_overlay_->*set)(on);
-            }
+            (tab->viewport_overlay_->*set)(on);
             tab->SavePluginUiSettings();
         });
     };
     overlay_switch(ui->showToolStripCheckbox, &ViewportOverlay::setToolStripVisible);
     overlay_switch(ui->showViewButtonsCheckbox, &ViewportOverlay::setViewButtonsVisible);
     overlay_switch(ui->showMouseHintCheckbox, &ViewportOverlay::setHintVisible);
-    if(tab->viewport)
-    {
-        /* Q and the tool strip's magnet turn snap on or off too. */
-        connect(tab->viewport, &LEDViewport3D::GridSnapChanged, ui->gridSnapCheckbox, &QCheckBox::setChecked);
-    }
+    /* Q and the tool strip's magnet turn snap on or off too. */
+    connect(tab->viewport, &LEDViewport3D::GridSnapChanged, ui->gridSnapCheckbox, &QCheckBox::setChecked);
     connect(ui->roomGridOverlayCheckbox, &QCheckBox::toggled, this, &GridSettingsPanel::onRoomGridOverlayToggled);
-    if(overlay_bright_slider_)
-    {
-        connect(overlay_bright_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onOverlayBrightChanged);
-    }
-    if(overlay_point_slider_)
-    {
-        connect(overlay_point_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onOverlayPointChanged);
-    }
-    if(overlay_step_slider_)
-    {
-        connect(overlay_step_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onOverlayStepChanged);
-    }
-    if(real_light_reach_slider_)
-    {
-        connect(real_light_reach_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onRealLightReachChanged);
-    }
-    if(room_exposure_slider_)
-    {
-        connect(room_exposure_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onRoomExposureChanged);
-    }
-    connect(ui->overlayModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(overlay_bright_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onOverlayBrightChanged);
+    connect(overlay_point_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onOverlayPointChanged);
+    connect(overlay_step_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onOverlayStepChanged);
+    connect(real_light_reach_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onRealLightReachChanged);
+    connect(room_exposure_slider_, &QSlider::valueChanged, this, &GridSettingsPanel::onRoomExposureChanged);
+    connect(ui->overlayModeCombo, &QComboBox::currentIndexChanged, this,
             &GridSettingsPanel::onOverlayModeChanged);
     syncOverlayModeUi();
 
     connect(ui->gridSnapCheckbox, &QCheckBox::toggled, tab, &OpenRGB3DSpatialTab::gridSnapToggled);
     connect(ui->rotateSnapCheckbox, &QCheckBox::toggled, tab, &OpenRGB3DSpatialTab::rotateSnapToggled);
 
-    connect(ui->roomWidthSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-            &GridSettingsPanel::onRoomWidthChanged);
-    connect(ui->roomHeightSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-            &GridSettingsPanel::onRoomHeightChanged);
-    connect(ui->roomDepthSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-            &GridSettingsPanel::onRoomDepthChanged);
+    connect(ui->roomWidthSpin, &QDoubleSpinBox::valueChanged, this,
+            &GridSettingsPanel::onRoomSizeChanged);
+    connect(ui->roomHeightSpin, &QDoubleSpinBox::valueChanged, this,
+            &GridSettingsPanel::onRoomSizeChanged);
+    connect(ui->roomDepthSpin, &QDoubleSpinBox::valueChanged, this,
+            &GridSettingsPanel::onRoomSizeChanged);
 }
 
 void GridSettingsPanel::onGridScaleChanged(double value)
 {
     /* Grid spacing only changes the floor grid lines and the move-snap step; nothing moves. */
-    if(!host_tab_)
-    {
-        return;
-    }
     host_tab_->grid_line_mm = std::max(0.1f, (float)value);
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetGridLineSpacingMM(host_tab_->grid_line_mm);
-    }
+    host_tab_->viewport->SetGridLineSpacingMM(host_tab_->grid_line_mm);
     host_tab_->SetLayoutDirty();
 }
 
 void GridSettingsPanel::onRoomGridOverlayToggled(bool checked)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetShowRoomGridOverlay(checked);
-    }
+    host_tab_->viewport->SetShowRoomGridOverlay(checked);
     /* Always refresh: ON bakes guide/effect layers; OFF clears atlas layers. */
     host_tab_->RefreshRoomGridOverlayPreview();
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->SavePluginUiSettings();
 }
 
 void GridSettingsPanel::onOverlayBrightChanged(int v)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    v = std::max(0, std::min(100, v));
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomGridBrightness((float)v / 100.0f);
-    }
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->viewport->SetRoomGridBrightness((float)v / 100.0f);
+    host_tab_->SavePluginUiSettings();
 }
 
 void GridSettingsPanel::onOverlayPointChanged(int v)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    v = std::max(1, std::min(12, v));
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomGridPointSize((float)v);
-    }
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->viewport->SetRoomGridPointSize((float)v);
+    host_tab_->SavePluginUiSettings();
 }
 
 void GridSettingsPanel::onOverlayStepChanged(int v)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    v = std::max(1, std::min(24, v));
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomGridStep(v);
-    }
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->viewport->SetRoomGridStep(v);
+    host_tab_->SavePluginUiSettings();
 }
 
 void GridSettingsPanel::syncOverlayModeUi()
 {
     const bool real = ui->overlayModeCombo->currentIndex() == 1;
-    if(real_light_reach_row_)
-    {
-        real_light_reach_row_->setEnabled(real);
-    }
-    else if(real_light_reach_slider_)
-    {
-        real_light_reach_slider_->setEnabled(real);
-    }
-    if(real_light_reach_caption_)
-    {
-        real_light_reach_caption_->setEnabled(real);
-    }
+    real_light_reach_row_->setEnabled(real);
+    real_light_reach_caption_->setEnabled(real);
 }
 
 void GridSettingsPanel::onOverlayModeChanged(int index)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomGridOverlayMode(index == 1 ? 1 : 0);
-    }
+    host_tab_->viewport->SetRoomGridOverlayMode(index == 1 ? 1 : 0);
     syncOverlayModeUi();
     host_tab_->RefreshRoomGridOverlayPreview();
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->SavePluginUiSettings();
 }
 
 void GridSettingsPanel::onRealLightReachChanged(int mm)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRealLightReachMm((float)std::clamp(mm, 50, 3000));
-    }
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->viewport->SetRealLightReachMm((float)mm);
+    host_tab_->SavePluginUiSettings();
 }
 
 void GridSettingsPanel::onRoomExposureChanged(int pct)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomExposure((float)std::clamp(pct, 10, 400) / 100.0f);
-    }
-    host_tab_->PersistRoomGridOverlayToSettings();
+    host_tab_->viewport->SetRoomExposure((float)pct / 100.0f);
+    host_tab_->SavePluginUiSettings();
 }
 
-void GridSettingsPanel::onRoomWidthChanged(double value)
+void GridSettingsPanel::onRoomSizeChanged()
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-    host_tab_->manual_room_width = value;
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomDimensions(host_tab_->manual_room_width, host_tab_->manual_room_depth,
-                                             host_tab_->manual_room_height, true);
-    }
-    emit host_tab_->GridLayoutChanged();
-    host_tab_->SetLayoutDirty();
-}
-
-void GridSettingsPanel::onRoomHeightChanged(double value)
-{
-    if(!host_tab_)
-    {
-        return;
-    }
-    host_tab_->manual_room_height = value;
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomDimensions(host_tab_->manual_room_width, host_tab_->manual_room_depth,
-                                             host_tab_->manual_room_height, true);
-    }
-    emit host_tab_->GridLayoutChanged();
-    host_tab_->SetLayoutDirty();
-}
-
-void GridSettingsPanel::onRoomDepthChanged(double value)
-{
-    if(!host_tab_)
-    {
-        return;
-    }
-    host_tab_->manual_room_depth = value;
-    if(host_tab_->viewport)
-    {
-        host_tab_->viewport->SetRoomDimensions(host_tab_->manual_room_width, host_tab_->manual_room_depth,
-                                             host_tab_->manual_room_height, true);
-    }
+    host_tab_->manual_room_width = (float)ui->roomWidthSpin->value();
+    host_tab_->manual_room_height = (float)ui->roomHeightSpin->value();
+    host_tab_->manual_room_depth = (float)ui->roomDepthSpin->value();
+    host_tab_->viewport->SetRoomDimensions(host_tab_->manual_room_width, host_tab_->manual_room_depth,
+                                           host_tab_->manual_room_height);
     emit host_tab_->GridLayoutChanged();
     host_tab_->SetLayoutDirty();
 }
@@ -507,15 +358,9 @@ QLabel* GridSettingsPanel::selectionInfoLabel() const { return ui->selectionInfo
 QDoubleSpinBox* GridSettingsPanel::roomWidthSpin() const { return ui->roomWidthSpin; }
 QDoubleSpinBox* GridSettingsPanel::roomHeightSpin() const { return ui->roomHeightSpin; }
 QDoubleSpinBox* GridSettingsPanel::roomDepthSpin() const { return ui->roomDepthSpin; }
-QCheckBox* GridSettingsPanel::roomGridOverlayCheckbox() const { return ui->roomGridOverlayCheckbox; }
-QCheckBox* GridSettingsPanel::roomGuideLabelsCheckbox() const { return ui->roomGuideLabelsCheckbox; }
 
 void GridSettingsPanel::setupRoomPicker()
 {
-    if(room_combo_ || !host_tab_)
-    {
-        return;
-    }
     room_combo_ = new QComboBox(this);
     room_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     room_combo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -534,7 +379,7 @@ void GridSettingsPanel::setupRoomPicker()
     ui->roomToolsRow->addWidget(wizard_button, 1);
     connect(wizard_button, &QPushButton::clicked, host_tab_, &OpenRGB3DSpatialTab::OpenSetupWizard);
 
-    connect(room_combo_, QOverload<int>::of(&QComboBox::activated), this, &GridSettingsPanel::onRoomPicked);
+    connect(room_combo_, &QComboBox::activated, this, &GridSettingsPanel::onRoomPicked);
     connect(room_add_button_, &QToolButton::clicked, this, &GridSettingsPanel::onAddRoom);
     connect(room_remove_button_, &QToolButton::clicked, this, &GridSettingsPanel::onRemoveRoom);
     connect(host_tab_, &OpenRGB3DSpatialTab::roomsChanged, this, &GridSettingsPanel::refreshRoomPicker);
@@ -543,11 +388,12 @@ void GridSettingsPanel::setupRoomPicker()
 
 void GridSettingsPanel::updateRoomIcons()
 {
-    if(room_add_button_)
+    if(!room_add_button_)
     {
-        room_add_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Add, palette(), 16));
-        room_remove_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Remove, palette(), 16));
+        return; /* a palette change can come before the picker is made */
     }
+    room_add_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Add, palette(), 16));
+    room_remove_button_->setIcon(PluginTheme::MakeIcon(PluginTheme::Icon::Remove, palette(), 16));
 }
 
 void GridSettingsPanel::changeEvent(QEvent* event)
@@ -561,10 +407,6 @@ void GridSettingsPanel::changeEvent(QEvent* event)
 
 void GridSettingsPanel::refreshRoomPicker()
 {
-    if(!room_combo_ || !host_tab_)
-    {
-        return;
-    }
     const QSignalBlocker block(room_combo_);
     room_combo_->clear();
     const std::string& current = host_tab_->CurrentRoom();
@@ -583,7 +425,7 @@ void GridSettingsPanel::refreshRoomPicker()
 
 void GridSettingsPanel::onRoomPicked(int index)
 {
-    if(!host_tab_ || index < 0)
+    if(index < 0)
     {
         return;
     }
@@ -616,10 +458,6 @@ void GridSettingsPanel::onRoomPicked(int index)
    asks for the name, and for a copy which layout and what to take from it. */
 void GridSettingsPanel::onAddRoom()
 {
-    if(!host_tab_)
-    {
-        return;
-    }
     const QString suggestion = QString::fromStdString(PluginUiUniqueName(
         OpenRGB3DSpatialTab::DefaultRoomName(), [this](const std::string& name) { return host_tab_->RoomNameTaken(name); }));
 
@@ -823,7 +661,7 @@ void GridSettingsPanel::onAddRoom()
 
 void GridSettingsPanel::onRemoveRoom()
 {
-    if(!host_tab_ || host_tab_->CurrentRoom().empty())
+    if(host_tab_->CurrentRoom().empty())
     {
         return;
     }

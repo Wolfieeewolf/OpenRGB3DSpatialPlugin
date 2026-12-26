@@ -293,12 +293,9 @@ void MinecraftStatusCard::refresh()
     }
 
     /* ---- meters: rates about once a second, details in the tooltip ---- */
-    unsigned int total = 0;
-    unsigned int valid = 0;
-    unsigned int errors = 0;
-    std::string source;
-    std::string type;
-    GameTelemetryBridge::GetStats(total, valid, errors, source, type);
+    const GameTelemetryBridge::Stats stats = GameTelemetryBridge::GetStats();
+    const unsigned int errors = stats.packets_error;
+    const unsigned int total = stats.packets_valid + errors;
     const auto meter = [&](PluginMeterBar* bar, QLabel* text, double value, double target, const QString& shown, bool live,
                            bool failing) {
         const double frac = target > 0.0 ? std::clamp(value / target, 0.0, 1.0) : 0.0;

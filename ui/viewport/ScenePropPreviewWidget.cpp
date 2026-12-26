@@ -26,15 +26,11 @@ static void UnpackRgb(unsigned int rgb, float* r, float* g, float* b)
 ScenePropPreviewWidget::ScenePropPreviewWidget(QWidget* parent)
     : QRhiWidget(parent)
 {
-    setApi(GpuSupport::WidgetApi());
+    setApi(GpuSupport::kWidgetApi);
     setSampleCount(4);
     setFixedSize(220, 180);
     setFocusPolicy(Qt::StrongFocus);
     AddQtMismatchNote(this);
-    for(int i = 0; i < SceneProp3D::kFaceCount; ++i)
-    {
-        faces_[i] = ScenePropFaceKind::Solid;
-    }
 }
 
 void ScenePropPreviewWidget::setBoxPreview(float width_mm, float height_mm, float depth_mm,
@@ -49,7 +45,7 @@ void ScenePropPreviewWidget::setBoxPreview(float width_mm, float height_mm, floa
     glass_rgb_ = glass_rgb & 0x00FFFFFFu;
     for(int i = 0; i < SceneProp3D::kFaceCount; ++i)
     {
-        faces_[i] = faces ? faces[i] : ScenePropFaceKind::Solid;
+        faces_[i] = faces[i];
     }
     mesh_path_.clear();
     geometry_stale_ = true;
@@ -100,7 +96,7 @@ void ScenePropPreviewWidget::rebuildGeometry()
     const float hh = h * 0.5f;
     const float hd = d * 0.5f;
     const float span = std::max(w, std::max(h, d));
-    distance_ = std::max(2.0f, span * 1.8f);
+    fit_distance_ = std::max(2.0f, span * 1.8f);
 
     float sr, sg, sb, gr, gg, gb;
     UnpackRgb(solid_rgb_, &sr, &sg, &sb);
@@ -159,26 +155,29 @@ void ScenePropPreviewWidget::rebuildGeometry()
 
 void ScenePropPreviewWidget::render(QRhiCommandBuffer* commands)
 {
-    if(!commands || !GpuSupport::QtMatches())
+    if(!GpuSupport::QtMatches())
     {
         return;
     }
-    const float aspect = std::max(0.1f, (float)width() / std::max(1, height()));
-    const ViewportMat4 projection = ViewportMath::Perspective(40.0f, aspect, 0.05f, 100000.0f);
-    const float yaw = yaw_deg_ * 3.14159265f / 180.0f;
-    const float pitch = pitch_deg_ * 3.14159265f / 180.0f;
-    const ViewportVec3 eye = {
-        distance_ * std::cos(pitch) * std::sin(yaw),
-        distance_ * std::sin(pitch),
-        distance_ * std::cos(pitch) * std::cos(yaw),
-    };
-    const ViewportMat4 view = ViewportMath::LookAt(eye, {0, 0, 0}, {0, 1, 0});
-    renderer_.BeginFrame(ViewportMath::Multiply(projection, view), renderTarget()->pixelSize());
     if(geometry_stale_)
     {
         geometry_stale_ = false;
         rebuildGeometry();
     }
+
+    const float distance = fit_distance_ * zoom_;
+    const float aspect = std::max(0.1f, (float)width() / std::max(1, height()));
+    const ViewportMat4 projection = ViewportMath::Perspective(40.0f, aspect, 0.05f, 100000.0f);
+    const float yaw = yaw_deg_ * 3.14159265f / 180.0f;
+    const float pitch = pitch_deg_ * 3.14159265f / 180.0f;
+    const Vector3D eye = {
+        distance * std::cos(pitch) * std::sin(yaw),
+        distance * std::sin(pitch),
+        distance * std::cos(pitch) * std::cos(yaw),
+    };
+    const ViewportMat4 view = ViewportMath::LookAt(eye, {0, 0, 0}, {0, 1, 0});
+    renderer_.BeginFrame(ViewportMath::Multiply(projection, view), renderTarget()->pixelSize());
+
     if(mode_ != Mode::Empty)
     {
         const bool glass = mode_ == Mode::Mesh && mesh_body_ == ScenePropFaceKind::Glass;
@@ -210,6 +209,6 @@ void ScenePropPreviewWidget::mouseMoveEvent(QMouseEvent* event)
 void ScenePropPreviewWidget::wheelEvent(QWheelEvent* event)
 {
     const float steps = event->angleDelta().y() / 120.0f;
-    distance_ = std::clamp(distance_ * std::pow(0.9f, steps), 0.5f, 5000.0f);
+    zoom_ = std::clamp(zoom_ * std::pow(0.9f, steps), 0.1f, 10.0f);
     update();
 }

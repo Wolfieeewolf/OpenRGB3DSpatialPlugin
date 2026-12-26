@@ -13,10 +13,6 @@
 
 static void PopulateMotionKindCombo(QComboBox* combo)
 {
-    if(!combo || combo->count() > 0)
-    {
-        return;
-    }
     combo->addItem(QStringLiteral("Off"), 0);
     combo->addItem(QStringLiteral("Scroll room X"), 1);
     combo->addItem(QStringLiteral("Scroll room Y"), 2);
@@ -43,13 +39,13 @@ StratumBandPanel::StratumBandPanel(QWidget* parent)
     ui->motionMidCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(1)));
     ui->motionCeilingCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(2)));
 
-    populateMotionCombos();
+    for(QComboBox* combo : motion_kind_combo_)
+    {
+        PopulateMotionKindCombo(combo);
+    }
 
-    connect(layout_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
-        if(layout_combo_)
-        {
-            layout_mode_ = std::clamp(layout_combo_->currentData().toInt(), 0, 1);
-        }
+    connect(layout_combo_, &QComboBox::currentIndexChanged, this, [this]() {
+        layout_mode_ = layout_combo_->currentData().toInt();
         updateBandGroupVisibility();
         emit bandParametersChanged();
     });
@@ -57,27 +53,23 @@ StratumBandPanel::StratumBandPanel(QWidget* parent)
     for(int i = 0; i < 3; i++)
     {
         connect(speed_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.speed[(size_t)i] = std::clamp(v, 0, 200);
+            tuning_.speed[(size_t)i] = v;
             emit bandParametersChanged();
         });
         connect(tight_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.tight[(size_t)i] = std::clamp(v, 25, 300);
+            tuning_.tight[(size_t)i] = v;
             emit bandParametersChanged();
         });
         connect(phase_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.phase_deg[(size_t)i] = std::clamp(v, -180, 180);
+            tuning_.phase_deg[(size_t)i] = v;
             emit bandParametersChanged();
         });
         connect(motion_kind_combo_[i], qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i]() {
-            if(motion_kind_combo_[i])
-            {
-                tuning_.motion_kind[(size_t)i] =
-                    std::clamp(motion_kind_combo_[i]->currentData().toInt(), 0, 6);
-            }
+            tuning_.motion_kind[(size_t)i] = motion_kind_combo_[i]->currentData().toInt();
             emit bandParametersChanged();
         });
         connect(motion_rate_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.motion_rate[(size_t)i] = std::clamp(v, 0, 200);
+            tuning_.motion_rate[(size_t)i] = v;
             emit bandParametersChanged();
         });
     }
@@ -118,10 +110,6 @@ void StratumBandPanel::bindWidgetsFromUi()
         tight_sl_[i] = tight_row ? tight_row->slider() : nullptr;
         phase_sl_[i] = phase_row ? phase_row->slider() : nullptr;
         motion_rate_sl_[i] = rate_row ? rate_row->slider() : nullptr;
-        speed_lbl_[i] = speed_row ? speed_row->valueLabel() : nullptr;
-        tight_lbl_[i] = tight_row ? tight_row->valueLabel() : nullptr;
-        phase_lbl_[i] = phase_row ? phase_row->valueLabel() : nullptr;
-        motion_rate_lbl_[i] = rate_row ? rate_row->valueLabel() : nullptr;
     }
 
     motion_kind_combo_[0] = ui->motionKindFloor;
@@ -132,43 +120,17 @@ void StratumBandPanel::bindWidgetsFromUi()
     AlignCaptionLabels({ui->motionFloorCaption, ui->motionMidCaption, ui->motionCeilingCaption}, 72);
 }
 
-void StratumBandPanel::populateMotionCombos()
-{
-    for(int i = 0; i < 3; i++)
-    {
-        PopulateMotionKindCombo(motion_kind_combo_[i]);
-    }
-}
-
 void StratumBandPanel::updateBandGroupVisibility()
 {
     const bool per_band = layout_mode_ == 1;
-    if(group_)
-    {
-        group_->setVisible(per_band);
-    }
-    if(motion_group_)
-    {
-        motion_group_->setVisible(per_band);
-    }
+    group_->setVisible(per_band);
+    motion_group_->setVisible(per_band);
 }
 
 void StratumBandPanel::setLayoutMode(int m)
 {
     layout_mode_ = std::clamp(m, 0, 1);
-    if(layout_combo_)
-    {
-        QSignalBlocker b(layout_combo_);
-        for(int i = 0; i < layout_combo_->count(); i++)
-        {
-            if(layout_combo_->itemData(i).toInt() == layout_mode_)
-            {
-                layout_combo_->setCurrentIndex(i);
-                break;
-            }
-        }
-    }
-    updateBandGroupVisibility();
+    syncWidgetsFromModel();
 }
 
 void StratumBandPanel::setTuning(const EffectStratumBlend::BandTuningPct& t)
@@ -179,17 +141,10 @@ void StratumBandPanel::setTuning(const EffectStratumBlend::BandTuningPct& t)
 
 void StratumBandPanel::syncWidgetsFromModel()
 {
-    if(layout_combo_)
     {
+        /* The entries' data is their place in the list, here and for the motion. */
         QSignalBlocker b(layout_combo_);
-        for(int i = 0; i < layout_combo_->count(); i++)
-        {
-            if(layout_combo_->itemData(i).toInt() == layout_mode_)
-            {
-                layout_combo_->setCurrentIndex(i);
-                break;
-            }
-        }
+        layout_combo_->setCurrentIndex(layout_mode_);
     }
     updateBandGroupVisibility();
     for(int i = 0; i < 3; i++)
@@ -197,18 +152,9 @@ void StratumBandPanel::syncWidgetsFromModel()
         SyncEffectSliderValue(speed_sl_[i], tuning_.speed[(size_t)i]);
         SyncEffectSliderValue(tight_sl_[i], tuning_.tight[(size_t)i]);
         SyncEffectSliderValue(phase_sl_[i], tuning_.phase_deg[(size_t)i]);
-        if(motion_kind_combo_[i])
         {
-            const int mk = std::clamp(tuning_.motion_kind[(size_t)i], 0, 6);
             QSignalBlocker bm(motion_kind_combo_[i]);
-            for(int j = 0; j < motion_kind_combo_[i]->count(); ++j)
-            {
-                if(motion_kind_combo_[i]->itemData(j).toInt() == mk)
-                {
-                    motion_kind_combo_[i]->setCurrentIndex(j);
-                    break;
-                }
-            }
+            motion_kind_combo_[i]->setCurrentIndex(std::clamp(tuning_.motion_kind[(size_t)i], 0, 6));
         }
         SyncEffectSliderValue(motion_rate_sl_[i], tuning_.motion_rate[(size_t)i]);
     }

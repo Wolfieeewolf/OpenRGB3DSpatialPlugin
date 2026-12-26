@@ -9,7 +9,6 @@
 #include "RoomSpatialLightingUi.h"
 #include "RoomOutputDeviceCard.h"
 #include "LEDPosition3D.h"
-#include "ControllerLayout3D.h"
 #include "PluginUiUtils.h"
 #include "EffectCheckRow.h"
 #include "EffectSliderRow.h"
@@ -121,41 +120,10 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
     layout->addWidget(zone_hint_);
 
     emitters_group_ = new QGroupBox(tr("Emitters"));
-    QVBoxLayout* emitters_outer = new QVBoxLayout(emitters_group_);
-    emitters_outer->setContentsMargins(0, 0, 0, 0);
-    emitters_scroll_ = new QScrollArea(emitters_group_);
-    emitters_scroll_->setWidgetResizable(true);
-    emitters_scroll_->setFrameShape(QFrame::NoFrame);
-    emitters_scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    emitters_scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    emitters_scroll_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    emitters_scroll_->setMinimumHeight(170);
-    emitters_host_ = new QWidget();
-    emitters_layout_ = new QVBoxLayout(emitters_host_);
-    emitters_layout_->setContentsMargins(0, 0, 0, 0);
-    emitters_layout_->setSpacing(2);
-    emitters_scroll_->setWidget(emitters_host_);
-    emitters_outer->addWidget(emitters_scroll_);
-    emitters_group_->setVisible(false);
+    emitters_layout_ = makeDeviceList(emitters_group_);
     layout->addWidget(emitters_group_);
-
     receivers_group_ = new QGroupBox(tr("Receivers"));
-    QVBoxLayout* receivers_outer = new QVBoxLayout(receivers_group_);
-    receivers_outer->setContentsMargins(0, 0, 0, 0);
-    receivers_scroll_ = new QScrollArea(receivers_group_);
-    receivers_scroll_->setWidgetResizable(true);
-    receivers_scroll_->setFrameShape(QFrame::NoFrame);
-    receivers_scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    receivers_scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    receivers_scroll_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    receivers_scroll_->setMinimumHeight(170);
-    receivers_host_ = new QWidget();
-    receivers_layout_ = new QVBoxLayout(receivers_host_);
-    receivers_layout_->setContentsMargins(0, 0, 0, 0);
-    receivers_layout_->setSpacing(2);
-    receivers_scroll_->setWidget(receivers_host_);
-    receivers_outer->addWidget(receivers_scroll_);
-    receivers_group_->setVisible(false);
+    receivers_layout_ = makeDeviceList(receivers_group_);
     layout->addWidget(receivers_group_);
 
     relay_panel_ = new RoomSpatialLightSettingsPanel();
@@ -172,6 +140,27 @@ EffectRoomOutputPanel::EffectRoomOutputPanel(QWidget* parent) : QWidget(parent)
     layout->setStretch(6, 1);
 }
 
+/** A scrolling list in `group`, hidden until a mode needs it. Returns where its cards go. */
+QVBoxLayout* EffectRoomOutputPanel::makeDeviceList(QGroupBox* group)
+{
+    QVBoxLayout* const outer = new QVBoxLayout(group);
+    outer->setContentsMargins(0, 0, 0, 0);
+    QScrollArea* const scroll = new QScrollArea(group);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    scroll->setMinimumHeight(170);
+    QWidget* const host = new QWidget();
+    QVBoxLayout* const cards = new QVBoxLayout(host);
+    cards->setContentsMargins(0, 0, 0, 0);
+    cards->setSpacing(2);
+    scroll->setWidget(host);
+    outer->addWidget(scroll);
+    group->setVisible(false);
+    return cards;
+}
+
 void EffectRoomOutputPanel::clearLayout(QVBoxLayout* layout)
 {
     if(!layout)
@@ -180,7 +169,12 @@ void EffectRoomOutputPanel::clearLayout(QVBoxLayout* layout)
     }
     while(QLayoutItem* item = layout->takeAt(0))
     {
-        delete item->widget();
+        if(QWidget* const card = item->widget())
+        {
+            /* Not at once: its own button may be what asked for the new list. */
+            card->hide();
+            card->deleteLater();
+        }
         delete item;
     }
 }
@@ -218,7 +212,7 @@ QString EffectRoomOutputPanel::titleForTransform(int transform_index,
             return label;
         }
     }
-    return ControllerDisplay::FormatControllerTransformLabel(transform, transform_index);
+    return ControllerDisplay::PlacedDeviceName(*transform);
 }
 
 void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
@@ -314,18 +308,13 @@ void EffectRoomOutputPanel::appendDeviceCards(QVBoxLayout* layout,
     layout->addStretch();
 }
 
-void EffectRoomOutputPanel::refreshControllerLists()
-{
-    rebuildControllerLists();
-}
-
 void EffectRoomOutputPanel::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     refreshControllerLists();
 }
 
-void EffectRoomOutputPanel::rebuildControllerLists()
+void EffectRoomOutputPanel::refreshControllerLists()
 {
     clearLayout(emitters_layout_);
     clearLayout(receivers_layout_);
@@ -360,18 +349,9 @@ void EffectRoomOutputPanel::updateBlockerChildVisibility()
     const bool emitter_relay = role == SpatialRoom::SpatialRoomOutputRole::EmitterRelay;
     const bool blockers_on =
         emitter_relay && bound_relay_params_ && bound_relay_params_->use_occlusion;
-    if(blockers_row_)
-    {
-        blockers_row_->setVisible(emitter_relay);
-    }
-    if(walls_row_)
-    {
-        walls_row_->setVisible(blockers_on);
-    }
-    if(ao_row_)
-    {
-        ao_row_->setVisible(blockers_on);
-    }
+    blockers_row_->setVisible(emitter_relay);
+    walls_row_->setVisible(blockers_on);
+    ao_row_->setVisible(blockers_on);
 }
 
 void EffectRoomOutputPanel::refreshRolePanels()
@@ -379,28 +359,14 @@ void EffectRoomOutputPanel::refreshRolePanels()
     const SpatialRoom::SpatialRoomOutputRole role =
         bound_role_ ? *bound_role_ : SpatialRoom::SpatialRoomOutputRole::Direct;
     const bool emitter_relay = role == SpatialRoom::SpatialRoomOutputRole::EmitterRelay;
-    if(zone_hint_)
-    {
-        zone_hint_->setVisible(emitter_relay);
-    }
+    zone_hint_->setVisible(emitter_relay);
     emitters_group_->setVisible(emitter_relay);
     receivers_group_->setVisible(emitter_relay);
     relay_panel_->setVisible(emitter_relay);
     updateBlockerChildVisibility();
     if(emitter_relay)
     {
-        rebuildControllerLists();
-    }
-
-    if(emitters_host_ && receivers_host_)
-    {
-        emitters_host_->adjustSize();
-        receivers_host_->adjustSize();
-    }
-    if(emitters_scroll_ && receivers_scroll_)
-    {
-        emitters_scroll_->updateGeometry();
-        receivers_scroll_->updateGeometry();
+        refreshControllerLists();
     }
     updateGeometry();
 }
@@ -475,7 +441,7 @@ void EffectRoomOutputPanel::bind(SpatialEffect3D* effect,
     transform_label_fn_     = transform_label;
     syncFromState(output_role, relay_params);
 
-    connect(output_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(output_combo_, &QComboBox::currentIndexChanged, this,
             [&output_role, changed, this](int index) {
                 const int raw = output_combo_->itemData(index).toInt();
                 output_role = (raw == (int)SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
@@ -487,4 +453,3 @@ void EffectRoomOutputPanel::bind(SpatialEffect3D* effect,
 
     relay_panel_->bindRelayTuneParams(effect, relay_params, changed);
 }
-

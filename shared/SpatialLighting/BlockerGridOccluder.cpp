@@ -455,7 +455,6 @@ static bool BuildGridForController(::ControllerTransform* ctrl, int ctrl_index, 
     return true;
 }
 
-
 void BuildBlockerGridOccluders(std::vector<BlockerGridOccluder>& out, float grid_scale_mm)
 {
     out.clear();

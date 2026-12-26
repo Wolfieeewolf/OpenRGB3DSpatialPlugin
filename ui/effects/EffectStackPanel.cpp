@@ -75,19 +75,6 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
     list_->setItemDelegate(rows);
 
     connect(list_, &QListWidget::currentRowChanged, tab, &OpenRGB3DSpatialTab::effectStackSelectionChanged);
-    connect(list_, &QListWidget::itemClicked, tab,
-            [tab](QListWidgetItem*)
-            {
-                if(!tab->effectStackList())
-                {
-                    return;
-                }
-                const int row = tab->effectStackList()->currentRow();
-                if(row >= 0 && row == tab->last_stack_selection_index)
-                {
-                    tab->effectStackSelectionChanged(row);
-                }
-            });
     connect(list_, &QListWidget::itemDoubleClicked, tab,
             [this, tab](QListWidgetItem* item) { tab->effectStackToggleClicked(list_->row(item)); });
     connect(rows, &EffectLayerDelegate::toggleClicked, tab, &OpenRGB3DSpatialTab::effectStackToggleClicked);
@@ -127,8 +114,8 @@ void EffectStackPanel::bindTab(OpenRGB3DSpatialTab* tab)
                 [this, tab, step]() { tab->effectStackRowsMoved(list_->currentRow(), list_->currentRow() + step); });
     }
 
-    connect(start_all_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::startAllEffectsClicked);
-    connect(stop_all_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::stopAllEffectsClicked);
+    connect(start_all_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::startEffectClicked);
+    connect(stop_all_, &QPushButton::clicked, tab, &OpenRGB3DSpatialTab::stopEffectClicked);
     connect(presets_menu_, &QMenu::aboutToShow, this, &EffectStackPanel::rebuildPresetsMenu);
 }
 

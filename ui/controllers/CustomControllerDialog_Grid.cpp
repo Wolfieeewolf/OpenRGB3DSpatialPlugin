@@ -8,7 +8,6 @@
 #include "custom-controller-grid/CustomControllerLayoutGrid.h"
 #include "custom-controller-grid/CustomControllerGridCell.h"
 #include "custom-controller-grid/CustomControllerGridLayoutMath.h"
-#include "MatrixWiringOrder.h"
 #include "PluginUiUtils.h"
 
 #include <QColor>
@@ -22,6 +21,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <set>
 #include <tuple>
 #include <unordered_set>
@@ -52,16 +52,13 @@ void CustomControllerDialog::gridSelectionChanged()
 {
     const bool had_valid_cell = selectedGridCellValid();
 
-    if(layout_grid)
+    const std::set<std::pair<int, int>> cells = layout_grid->SelectedCells();
+    if(!cells.empty())
     {
-        const std::set<std::pair<int, int>> cells = layout_grid->SelectedCells();
-        if(!cells.empty())
-        {
-            const std::pair<int, int> first = *cells.begin();
-            selected_col = first.first;
-            selected_row = first.second;
-            layout_grid->SetAnchorCell(selected_col, selected_row);
-        }
+        const std::pair<int, int> first = *cells.begin();
+        selected_col = first.first;
+        selected_row = first.second;
+        layout_grid->SetAnchorCell(selected_col, selected_row);
     }
 
     UpdateCellInfo();
@@ -69,7 +66,7 @@ void CustomControllerDialog::gridSelectionChanged()
     UpdateIdentifyButtonUi();
 
     const bool has_valid_cell = selectedGridCellValid();
-    if(device_list && had_valid_cell != has_valid_cell)
+    if(had_valid_cell != has_valid_cell)
     {
         device_list->refreshEnableButtonsOnly();
     }
@@ -77,13 +74,10 @@ void CustomControllerDialog::gridSelectionChanged()
 
 std::set<std::pair<int, int>> CustomControllerDialog::SelectedGridCells() const
 {
-    if(layout_grid)
+    std::set<std::pair<int, int>> cells = layout_grid->SelectedCells();
+    if(!cells.empty())
     {
-        std::set<std::pair<int, int>> cells = layout_grid->SelectedCells();
-        if(!cells.empty())
-        {
-            return cells;
-        }
+        return cells;
     }
 
     if(selected_col >= 0 && selected_row >= 0)
@@ -96,11 +90,6 @@ std::set<std::pair<int, int>> CustomControllerDialog::SelectedGridCells() const
 
 bool CustomControllerDialog::LayoutCellsCacheMatchesGrid() const
 {
-    if(!layout_grid || !width_spin || !height_spin)
-    {
-        return false;
-    }
-
     return layout_cells_cache_w_ == width_spin->value()
         && layout_cells_cache_h_ == height_spin->value()
         && layout_cells_cache_layer_ == current_layer
@@ -110,11 +99,6 @@ bool CustomControllerDialog::LayoutCellsCacheMatchesGrid() const
 QColor CustomControllerDialog::ComputeCellBaseColor(const std::vector<GridLEDMapping>& cell_mappings,
                                                     bool is_hole) const
 {
-    if(!layout_grid)
-    {
-        return QColor();
-    }
-
     if(is_hole)
     {
         return PluginUiGridHoleCellColor(layout_grid);
@@ -152,11 +136,6 @@ void CustomControllerDialog::ApplyCellFillAndText(CustomControllerGridCellVisual
                                                   const std::vector<GridLEDMapping>& cell_mappings,
                                                   bool is_selected) const
 {
-    if(!layout_grid)
-    {
-        return;
-    }
-
     if(is_selected)
     {
         const QColor selection_color = PluginUiGridSelectionColor(layout_grid);
@@ -225,10 +204,7 @@ void CustomControllerDialog::PopulateCellVisual(int col,
     else if(visual.is_light_blocker)
     {
         visual.tooltip = tr("Light blocker \u2014 spatial lighting cannot pass through this cell");
-        if(cell_mappings.empty())
-        {
-            visual.label = QStringLiteral("B");
-        }
+        visual.label = QStringLiteral("B");
     }
     else
     {
@@ -240,13 +216,53 @@ void CustomControllerDialog::PopulateCellVisual(int col,
     ApplyCellFillAndText(visual, base_color, cell_mappings, is_selected);
 }
 
+static std::vector<GridLEDMapping> MappingsInCell(const LayerCellIndex& layer_index,
+                                                  const std::vector<GridLEDMapping>& mappings,
+                                                  int col,
+                                                  int row)
+{
+    std::vector<GridLEDMapping> found;
+    const LayerCellIndex::const_iterator it = layer_index.find(GridCellKey(col, row));
+    if(it != layer_index.end())
+    {
+        found.reserve(it->second.size());
+        for(size_t mapping_index : it->second)
+        {
+            found.push_back(mappings[mapping_index]);
+        }
+    }
+    return found;
+}
+
+/* Cells of a layer that hold an LED or a light blocker: these can be dragged. */
+static std::set<std::pair<int, int>> OccupiedCells(const std::vector<GridLEDMapping>& mappings,
+                                                   const std::unordered_set<uint64_t>& blockers,
+                                                   int layer)
+{
+    std::set<std::pair<int, int>> occupied;
+    for(const GridLEDMapping& mapping : mappings)
+    {
+        if(mapping.z == layer)
+        {
+            occupied.insert(std::make_pair(mapping.x, mapping.y));
+        }
+    }
+    for(const uint64_t key : blockers)
+    {
+        int x = 0;
+        int y = 0;
+        int z = 0;
+        DecodeGridCellKey3D(key, &x, &y, &z);
+        if(z == layer)
+        {
+            occupied.insert(std::make_pair(x, y));
+        }
+    }
+    return occupied;
+}
+
 void CustomControllerDialog::RefreshLayoutGridVisuals()
 {
-    if(!layout_grid)
-    {
-        return;
-    }
-
     const int grid_w = width_spin->value();
     const int grid_h = height_spin->value();
     const std::set<std::pair<int, int>> selected_cells = SelectedGridCells();
@@ -267,16 +283,7 @@ void CustomControllerDialog::RefreshLayoutGridVisuals()
             const int index = row * grid_w + col;
             CustomControllerGridCellVisual& visual = layout_cells_cache_[index];
 
-            std::vector<GridLEDMapping> cell_mappings;
-            const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
-            if(cell_it != layer_index.end())
-            {
-                cell_mappings.reserve(cell_it->second.size());
-                for(size_t mapping_index : cell_it->second)
-                {
-                    cell_mappings.push_back(led_mappings[mapping_index]);
-                }
-            }
+            const std::vector<GridLEDMapping> cell_mappings = MappingsInCell(layer_index, led_mappings, col, row);
 
             const bool is_selected = selected_cells.count(std::make_pair(col, row)) > 0;
             PopulateCellVisual(col, row, cell_mappings, visual, is_selected);
@@ -290,26 +297,7 @@ void CustomControllerDialog::RefreshLayoutGridVisuals()
     layout_grid->SetCells(layout_cells_cache_);
     layout_grid->SetSelectedCells(selected_cells);
 
-    std::set<std::pair<int, int>> draggable;
-    for(const GridLEDMapping& mapping : led_mappings)
-    {
-        if(mapping.z == current_layer)
-        {
-            draggable.insert(std::make_pair(mapping.x, mapping.y));
-        }
-    }
-    for(const uint64_t key : light_blocker_cells_)
-    {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(key, &x, &y, &z);
-        if(z == current_layer)
-        {
-            draggable.insert(std::make_pair(x, y));
-        }
-    }
-    layout_grid->SetDraggableCells(draggable);
+    layout_grid->SetDraggableCells(OccupiedCells(led_mappings, light_blocker_cells_, current_layer));
 
     layout_grid->updateGeometry();
     selection_fill_cache_ = selected_cells;
@@ -317,7 +305,7 @@ void CustomControllerDialog::RefreshLayoutGridVisuals()
 
 void CustomControllerDialog::RefreshCellsVisuals(const std::set<std::pair<int, int>>& cells)
 {
-    if(!layout_grid || cells.empty())
+    if(cells.empty())
     {
         return;
     }
@@ -341,16 +329,7 @@ void CustomControllerDialog::RefreshCellsVisuals(const std::set<std::pair<int, i
             continue;
         }
 
-        std::vector<GridLEDMapping> cell_mappings;
-        const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
-        if(cell_it != layer_index.end())
-        {
-            cell_mappings.reserve(cell_it->second.size());
-            for(size_t mapping_index : cell_it->second)
-            {
-                cell_mappings.push_back(led_mappings[mapping_index]);
-            }
-        }
+        const std::vector<GridLEDMapping> cell_mappings = MappingsInCell(layer_index, led_mappings, col, row);
 
         CustomControllerGridCellVisual& visual = layout_cells_cache_[cache_index];
         const bool is_selected = selected_cells.count(cell) > 0;
@@ -358,36 +337,12 @@ void CustomControllerDialog::RefreshCellsVisuals(const std::set<std::pair<int, i
         layout_grid->SetCellAt(col, row, visual);
     }
 
-    std::set<std::pair<int, int>> draggable;
-    for(const GridLEDMapping& mapping : led_mappings)
-    {
-        if(mapping.z == current_layer)
-        {
-            draggable.insert(std::make_pair(mapping.x, mapping.y));
-        }
-    }
-    for(const uint64_t key : light_blocker_cells_)
-    {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(key, &x, &y, &z);
-        if(z == current_layer)
-        {
-            draggable.insert(std::make_pair(x, y));
-        }
-    }
-    layout_grid->SetDraggableCells(draggable);
+    layout_grid->SetDraggableCells(OccupiedCells(led_mappings, light_blocker_cells_, current_layer));
     selection_fill_cache_ = selected_cells;
 }
 
 void CustomControllerDialog::RefreshSelectionFillTints()
 {
-    if(!layout_grid)
-    {
-        return;
-    }
-
     const std::set<std::pair<int, int>> new_selection = SelectedGridCells();
     if(new_selection == selection_fill_cache_)
     {
@@ -401,21 +356,10 @@ void CustomControllerDialog::RefreshSelectionFillTints()
         return;
     }
 
-    std::set<std::pair<int, int>> affected;
-    for(const std::pair<int, int>& cell : new_selection)
-    {
-        affected.insert(cell);
-    }
-    for(const std::pair<int, int>& cell : selection_fill_cache_)
-    {
-        affected.insert(cell);
-    }
+    std::set<std::pair<int, int>> affected = new_selection;
+    affected.insert(selection_fill_cache_.begin(), selection_fill_cache_.end());
     selection_fill_cache_ = new_selection;
 
-    if(affected.empty())
-    {
-        return;
-    }
     if(static_cast<int>(affected.size()) > kMaxSelectionFillTintUpdates)
     {
         RefreshLayoutGridVisuals();
@@ -435,16 +379,7 @@ void CustomControllerDialog::RefreshSelectionFillTints()
             continue;
         }
 
-        std::vector<GridLEDMapping> cell_mappings;
-        const LayerCellIndex::const_iterator cell_it = layer_index.find(GridCellKey(col, row));
-        if(cell_it != layer_index.end())
-        {
-            cell_mappings.reserve(cell_it->second.size());
-            for(size_t mapping_index : cell_it->second)
-            {
-                cell_mappings.push_back(led_mappings[mapping_index]);
-            }
-        }
+        const std::vector<GridLEDMapping> cell_mappings = MappingsInCell(layer_index, led_mappings, col, row);
 
         CustomControllerGridCellVisual& visual = layout_cells_cache_[cache_index];
         const bool is_selected = new_selection.count(cell) > 0;
@@ -503,7 +438,6 @@ bool CustomControllerDialog::BuildClipboardFromSelection(CustomControllerClipboa
         return false;
     }
 
-    out.source_layer = current_layer;
     out.valid        = true;
 
     for(const GridLEDMapping& mapping : led_mappings)
@@ -583,7 +517,7 @@ bool CustomControllerDialog::PasteClipboardRegion(const CustomControllerClipboar
         mapping.x = x;
         mapping.y = y;
         mapping.z = current_layer;
-        CustomControllerMapping::FinalizeMapping(mapping);
+        CustomControllerMapping::SyncIdentity(mapping);
         led_mappings.push_back(mapping);
         pasted_mappings++;
     }
@@ -674,10 +608,7 @@ void CustomControllerDialog::copySelectionClicked()
         return;
     }
 
-    if(paste_button)
-    {
-        paste_button->setEnabled(true);
-    }
+    paste_button->setEnabled(true);
 }
 
 void CustomControllerDialog::cutSelectionClicked()
@@ -691,10 +622,7 @@ void CustomControllerDialog::cutSelectionClicked()
     RecordUndoPoint();
     ClearSelectedCellContents();
     CommitHistoryBaseline();
-    if(paste_button)
-    {
-        paste_button->setEnabled(true);
-    }
+    paste_button->setEnabled(true);
 
     UpdateGridDisplay();
     UpdateCellInfo();
@@ -869,12 +797,7 @@ bool CustomControllerDialog::PromptGridDimensionMm(const QString& title,
                                                      float current_mm,
                                                      float* out_mm) const
 {
-    if(!out_mm)
-    {
-        return false;
-    }
-
-    bool ok    = false;
+    bool ok = false;
     const double value = QInputDialog::getDouble(
         const_cast<CustomControllerDialog*>(this),
         title,
@@ -902,10 +825,6 @@ void CustomControllerDialog::ApplyColumnWidthMm(int column, float width_mm)
     RecordUndoPoint();
     column_widths_mm_[static_cast<size_t>(column)] =
         std::max(CustomControllerGridLayoutMath::kMinCellSizeMm, width_mm);
-    if(layout_grid)
-    {
-        layout_grid->SetColumnWidthsMm(ColumnWidthsQVector());
-    }
     UpdateGridDisplay();
     CommitHistoryBaseline();
 }
@@ -921,10 +840,6 @@ void CustomControllerDialog::ApplyRowHeightMm(int row, float height_mm)
     RecordUndoPoint();
     row_heights_mm_[static_cast<size_t>(row)] =
         std::max(CustomControllerGridLayoutMath::kMinCellSizeMm, height_mm);
-    if(layout_grid)
-    {
-        layout_grid->SetRowHeightsMm(RowHeightsQVector());
-    }
     UpdateGridDisplay();
     CommitHistoryBaseline();
 }
@@ -941,10 +856,6 @@ void CustomControllerDialog::ApplyColumnWidthsForColumns(const std::set<int>& co
             column_widths_mm_[static_cast<size_t>(column)] = clamped;
         }
     }
-    if(layout_grid)
-    {
-        layout_grid->SetColumnWidthsMm(ColumnWidthsQVector());
-    }
     UpdateGridDisplay();
     CommitHistoryBaseline();
 }
@@ -960,10 +871,6 @@ void CustomControllerDialog::ApplyRowHeightsForRows(const std::set<int>& rows, f
         {
             row_heights_mm_[static_cast<size_t>(row)] = clamped;
         }
-    }
-    if(layout_grid)
-    {
-        layout_grid->SetRowHeightsMm(RowHeightsQVector());
     }
     UpdateGridDisplay();
     CommitHistoryBaseline();
@@ -998,10 +905,6 @@ void CustomControllerDialog::ApplyAllColumnWidths(float width_mm)
     {
         value = clamped;
     }
-    if(layout_grid)
-    {
-        layout_grid->SetColumnWidthsMm(ColumnWidthsQVector());
-    }
     UpdateGridDisplay();
     CommitHistoryBaseline();
 }
@@ -1014,10 +917,6 @@ void CustomControllerDialog::ApplyAllRowHeights(float height_mm)
     for(float& value : row_heights_mm_)
     {
         value = clamped;
-    }
-    if(layout_grid)
-    {
-        layout_grid->SetRowHeightsMm(RowHeightsQVector());
     }
     UpdateGridDisplay();
     CommitHistoryBaseline();
@@ -1071,26 +970,23 @@ void CustomControllerDialog::gridRowHeaderClicked(int row)
 
 void CustomControllerDialog::gridContextMenuRequested(const QPoint& global_pos)
 {
-    if(layout_grid)
+    const QPoint local_pos = layout_grid->mapFromGlobal(global_pos);
+    int col_header = -1;
+    int row_header = -1;
+    if(layout_grid->HeaderAtViewPos(local_pos, &col_header, &row_header))
     {
-        const QPoint local_pos = layout_grid->mapFromGlobal(global_pos);
-        int col_header = -1;
-        int row_header = -1;
-        if(layout_grid->HeaderAtViewPos(local_pos, &col_header, &row_header))
-        {
-            ShowGridHeaderContextMenu(global_pos, col_header, row_header);
-            return;
-        }
+        ShowGridHeaderContextMenu(global_pos, col_header, row_header);
+        return;
+    }
 
-        int col = -1;
-        int row = -1;
-        if(layout_grid->CellAtViewPos(local_pos, &col, &row))
+    int col = -1;
+    int row = -1;
+    if(layout_grid->CellAtViewPos(local_pos, &col, &row))
+    {
+        const std::pair<int, int> cell(col, row);
+        if(layout_grid->SelectedCells().count(cell) == 0)
         {
-            const std::pair<int, int> cell(col, row);
-            if(layout_grid->SelectedCells().count(cell) == 0)
-            {
-                layout_grid->SelectCellAt(col, row);
-            }
+            layout_grid->SelectCellAt(col, row);
         }
     }
 
@@ -1109,25 +1005,30 @@ bool CustomControllerDialog::IsLightBlockerCell(int x, int y, int layer) const
     return light_blocker_cells_.find(GridCellKey3D(x, y, layer)) != light_blocker_cells_.end();
 }
 
-void CustomControllerDialog::TransformLightBlockerCells(const std::function<void(int& x, int& y, int& z)>& transform_fn)
+static void MoveCellKeys(std::unordered_set<uint64_t>* keys, const std::function<void(int& x, int& y)>& move)
 {
-    if(!transform_fn || light_blocker_cells_.empty())
-    {
-        return;
-    }
-
-    std::unordered_set<uint64_t> transformed;
-    transformed.reserve(light_blocker_cells_.size());
-    for(const uint64_t key : light_blocker_cells_)
+    std::unordered_set<uint64_t> moved;
+    moved.reserve(keys->size());
+    for(const uint64_t key : *keys)
     {
         int x = 0;
         int y = 0;
         int z = 0;
         DecodeGridCellKey3D(key, &x, &y, &z);
-        transform_fn(x, y, z);
-        transformed.insert(GridCellKey3D(x, y, z));
+        move(x, y);
+        moved.insert(GridCellKey3D(x, y, z));
     }
-    light_blocker_cells_ = std::move(transformed);
+    *keys = std::move(moved);
+}
+
+void CustomControllerDialog::MoveAllCells(const std::function<void(int& x, int& y)>& move)
+{
+    for(GridLEDMapping& mapping : led_mappings)
+    {
+        move(mapping.x, mapping.y);
+    }
+    MoveCellKeys(&light_blocker_cells_, move);
+    MoveCellKeys(&matrix_hole_cells, move);
 }
 
 static bool CellOutside(uint64_t key, int max_width, int max_height, int max_depth)
@@ -1146,66 +1047,28 @@ size_t CustomControllerDialog::LightBlockersOutside(int max_width, int max_heigh
     });
 }
 
-void CustomControllerDialog::TrimLightBlockerCells(int max_width, int max_height, int max_depth)
+static void TrimCellKeys(std::unordered_set<uint64_t>* keys, int max_width, int max_height, int max_depth)
 {
-    for(std::unordered_set<uint64_t>::iterator it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
+    for(std::unordered_set<uint64_t>::iterator it = keys->begin(); it != keys->end();)
     {
-        if(CellOutside(*it, max_width, max_height, max_depth))
-        {
-            it = light_blocker_cells_.erase(it);
-        }
-        else
-        {
-            ++it;
-        }
+        it = CellOutside(*it, max_width, max_height, max_depth) ? keys->erase(it) : std::next(it);
     }
 }
 
-void CustomControllerDialog::TransformMatrixHoleCells(const std::function<void(int& x, int& y, int& z)>& transform_fn)
+void CustomControllerDialog::TrimLightBlockerCells(int max_width, int max_height, int max_depth)
 {
-    if(!transform_fn || matrix_hole_cells.empty())
-    {
-        return;
-    }
-
-    std::unordered_set<uint64_t> transformed;
-    transformed.reserve(matrix_hole_cells.size());
-    for(const uint64_t key : matrix_hole_cells)
-    {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(key, &x, &y, &z);
-        transform_fn(x, y, z);
-        transformed.insert(GridCellKey3D(x, y, z));
-    }
-    matrix_hole_cells = std::move(transformed);
+    TrimCellKeys(&light_blocker_cells_, max_width, max_height, max_depth);
 }
 
 void CustomControllerDialog::TrimMatrixHoleCells(int max_width, int max_height, int max_depth)
 {
-    for(std::unordered_set<uint64_t>::iterator it = matrix_hole_cells.begin(); it != matrix_hole_cells.end();)
-    {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(*it, &x, &y, &z);
-        if(x < 0 || x >= max_width || y < 0 || y >= max_height || z < 0 || z >= max_depth)
-        {
-            it = matrix_hole_cells.erase(it);
-        }
-        else
-        {
-            ++it;
-        }
-    }
+    TrimCellKeys(&matrix_hole_cells, max_width, max_height, max_depth);
 }
 
 void CustomControllerDialog::UpdateSummaryLabel()
 {
-    const std::vector<GridLEDMapping>& mappings_ref = led_mappings;
     std::set<std::tuple<int, int, int>> cells;
-    for(const GridLEDMapping& m : mappings_ref)
+    for(const GridLEDMapping& m : led_mappings)
     {
         cells.insert(std::make_tuple(m.x, m.y, m.z));
     }
@@ -1226,10 +1089,7 @@ void CustomControllerDialog::UpdateSummaryLabel()
                                .arg(blockers_on_layer)
                                .arg(LayerTabLabel(current_layer)));
 
-    if(transform_group)
-    {
-        transform_group->setVisible(!mappings_ref.empty());
-    }
+    transform_group->setVisible(!led_mappings.empty());
 }
 
 bool CustomControllerDialog::IsMatrixHoleCell(int x, int y) const
@@ -1242,7 +1102,7 @@ void CustomControllerDialog::UpdateCellInfo()
     const std::set<std::pair<int, int>> selected_cells = SelectedGridCells();
     if(selected_cells.empty())
     {
-        cell_info_label->setText(QStringLiteral("Click a cell to select it"));
+        cell_info_label->setText(tr("Click a cell to select it"));
         return;
     }
 
@@ -1267,20 +1127,13 @@ void CustomControllerDialog::UpdateCellInfo()
     const int col = cell.first;
     const int row = cell.second;
 
-    QString info = QString("Selected: X=%1, Y=%2, Z=%3")
+    QString info = tr("Selected: X=%1, Y=%2, Z=%3")
                     .arg(col)
                     .arg(row)
                     .arg(current_layer);
 
-    const std::vector<GridLEDMapping>& mappings_ref = led_mappings;
     std::vector<GridLEDMapping> cell_mappings;
-    for(unsigned int i = 0; i < mappings_ref.size(); i++)
-    {
-        if(mappings_ref[i].x == col && mappings_ref[i].y == row && mappings_ref[i].z == current_layer)
-        {
-            cell_mappings.push_back(mappings_ref[i]);
-        }
-    }
+    CollectMappingsAtCell(led_mappings, col, row, current_layer, cell_mappings);
 
     if(cell_mappings.empty())
     {
@@ -1297,4 +1150,3 @@ void CustomControllerDialog::UpdateCellInfo()
 
     cell_info_label->setText(info);
 }
-

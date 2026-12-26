@@ -12,73 +12,34 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 
-
-static bool TargetsEqual(const Action::Target& a, const Action::Target& b)
-{
-    return Action::TargetEquals(a, b);
-}
-
-
-ActionTimelineWidget::ActionTimelineWidget(QWidget* parent)
-    : QWidget(parent)
+ActionTimelineWidget::ActionTimelineWidget(Action::Pack& pack, const filesystem::path& effect_files_dir)
+    : pack_(pack), effect_files_dir_(effect_files_dir)
 {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
-    setAutoFillBackground(true);
-    QPalette pal = palette();
-    pal.setColor(QPalette::Window, QColor(32, 32, 36));
-    setPalette(pal);
-    updateGeometrySize();
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    layoutRows();
 }
 
-void ActionTimelineWidget::setEffectFilesDir(const filesystem::path& dir)
+void ActionTimelineWidget::clearThumbs()
 {
-    effect_files_dir_ = dir;
-    effect_names_.clear();
-    effect_names_loaded_ = false;
+    thumbs_.clear();
+    thumb_queue_.clear();
 }
 
-void ActionTimelineWidget::clearGpuThumbCache()
-{
-    gpu_thumb_cache_.clear();
-    gpu_thumb_queue_.clear();
-    gpu_thumb_queued_keys_.clear();
-    gpu_thumb_pump_scheduled_ = false;
-}
-
-void ActionTimelineWidget::setPack(Action::Pack* pack)
-{
-    // Do not wipe GPU thumbs here — add/remove keep the same pack* and keys already
-    // hash clip look; loadIntoUi clears when content is replaced wholesale.
-    pack_ = pack;
-    requestContentRepaint();
-}
-
-void ActionTimelineWidget::setControllerTransforms(std::vector<std::unique_ptr<ControllerTransform>>* transforms)
+void ActionTimelineWidget::setScene(std::vector<std::unique_ptr<ControllerTransform>>* transforms,
+                                    ZoneManager3D* zone_manager, const Action::ApplySpatialContext& room)
 {
     transforms_ = transforms;
-    clearGpuThumbCache();
-    requestContentRepaint();
-}
-
-void ActionTimelineWidget::setZoneManager(ZoneManager3D* zone_manager)
-{
     zone_manager_ = zone_manager;
-    clearGpuThumbCache();
-    requestContentRepaint();
-}
-
-void ActionTimelineWidget::setRoomWorldBounds(const Action::ApplySpatialContext& room)
-{
     room_bounds_ = room;
-    clearGpuThumbCache();
+    clearThumbs();
     requestContentRepaint();
 }
 
-QString ActionTimelineWidget::targetKey(const Action::Target& t) const
+QString ActionTimelineWidget::TargetKey(const Action::Target& t)
 {
     QString key = QString::number((int)t.kind) + QLatin1Char('|')
         + QString::fromStdString(t.device_name) + QLatin1Char('|')
@@ -93,95 +54,61 @@ QString ActionTimelineWidget::targetKey(const Action::Target& t) const
     return key;
 }
 
-void ActionTimelineWidget::captureExpandState(QSet<QString>* expanded_keys) const
+/** The open rows, by what they play on. */
+static void CollectOpen(const QVector<ActionTimelineWidget::Node>& nodes, QSet<QString>* open)
 {
-    if(!expanded_keys)
+    for(const ActionTimelineWidget::Node& node : nodes)
     {
-        return;
-    }
-    std::function<void(const Node&)> walk = [&](const Node& n) {
-        if(n.expanded && !n.children.isEmpty())
+        if(node.expanded)
         {
-            expanded_keys->insert(targetKey(n.target));
+            open->insert(ActionTimelineWidget::TargetKey(node.target));
         }
-        for(const Node& c : n.children)
-        {
-            walk(c);
-        }
-    };
-    for(const Node& r : roots_)
-    {
-        walk(r);
+        CollectOpen(node.children, open);
     }
 }
 
-void ActionTimelineWidget::restoreExpandState(const QSet<QString>& expanded_keys)
+static void Reopen(QVector<ActionTimelineWidget::Node>* nodes, const QSet<QString>& open)
 {
-    std::function<void(Node&)> walk = [&](Node& n) {
-        if(!n.children.isEmpty() && expanded_keys.contains(targetKey(n.target)))
-        {
-            n.expanded = true;
-        }
-        for(Node& c : n.children)
-        {
-            walk(c);
-        }
-    };
-    for(Node& r : roots_)
+    for(ActionTimelineWidget::Node& node : *nodes)
     {
-        walk(r);
+        node.expanded = !node.children.isEmpty()
+            && (node.expanded || open.contains(ActionTimelineWidget::TargetKey(node.target)));
+        Reopen(&node.children, open);
     }
 }
 
 void ActionTimelineWidget::setModel(QVector<Node> roots)
 {
-    QSet<QString> expanded;
-    captureExpandState(&expanded);
+    QSet<QString> open;
+    CollectOpen(roots_, &open);
     roots_ = std::move(roots);
-    restoreExpandState(expanded);
+    Reopen(&roots_, open);
     rebuildVisibleRows();
 }
 
-void ActionTimelineWidget::flattenNode(const Node& node, const QVector<int>& path, int depth,
-                                           int led_index, int led_count)
+void ActionTimelineWidget::addVisibleRows(const QVector<Node>& nodes, const QVector<int>& parent_path, int led_count)
 {
-    Row row;
-    row.label = node.label;
-    row.target = node.target;
-    row.depth = depth;
-    row.path = path;
-    row.expandable = !node.children.isEmpty();
-    row.expanded = node.expanded;
-    row.single_led_row = (node.target.kind == Action::TargetKind::Leds);
-    row.transform_index = node.transform_index;
-    row.scene_zone_name = node.scene_zone_name;
-    row.reorderable = node.reorderable;
-    if(row.single_led_row)
+    for(int i = 0; i < nodes.size(); ++i)
     {
-        row.led_index = led_index;
-        row.led_count = std::max(1, led_count);
-    }
-    else
-    {
-        row.led_index = 0;
-        row.led_count = std::max(1, node.led_count);
-    }
-    visible_rows_.push_back(row);
-
-    if(node.expanded)
-    {
-        const bool children_are_leds = !node.children.isEmpty()
-            && node.children.front().target.kind == Action::TargetKind::Leds;
-        const int child_led_count = children_are_leds
-            ? std::max(node.led_count, (int)node.children.size())
-            : 1;
-        for(int i = 0; i < node.children.size(); ++i)
+        const Node& node = nodes[i];
+        Row row;
+        row.label = node.label;
+        row.target = node.target;
+        row.depth = parent_path.size();
+        row.path = parent_path;
+        row.path.push_back(i);
+        row.expandable = !node.children.isEmpty();
+        row.expanded = node.expanded;
+        row.single_led_row = node.target.kind == Action::TargetKind::Leds;
+        row.led_index = row.single_led_row ? i : 0;
+        row.led_count = row.single_led_row ? led_count : node.led_count;
+        row.transform_index = node.transform_index;
+        row.scene_zone_name = node.scene_zone_name;
+        row.reorderable = node.reorderable;
+        visible_rows_.push_back(row);
+        if(node.expanded)
         {
-            QVector<int> child_path = path;
-            child_path.push_back(i);
-            const int child_led_index = children_are_leds ? i : 0;
-            const int child_count = children_are_leds ? child_led_count : 1;
-            flattenNode(node.children[i], child_path, depth + 1, child_led_index, child_count);
+            addVisibleRows(node.children, row.path, std::max(node.led_count, (int)node.children.size()));
         }
     }
 }
@@ -189,57 +116,31 @@ void ActionTimelineWidget::flattenNode(const Node& node, const QVector<int>& pat
 void ActionTimelineWidget::rebuildVisibleRows()
 {
     visible_rows_.clear();
-    for(int i = 0; i < roots_.size(); ++i)
-    {
-        flattenNode(roots_[i], QVector<int>{i}, 0, 0, 1);
-    }
-    if(selected_row_ >= visible_rows_.size())
-    {
-        selected_row_ = visible_rows_.isEmpty() ? -1 : visible_rows_.size() - 1;
-    }
-    layoutRows();
-    updateGeometrySize();
+    addVisibleRows(roots_, QVector<int>(), 1);
+    selected_row_ = std::min(selected_row_, (int)visible_rows_.size() - 1);
     requestContentRepaint();
 }
 
-ActionTimelineWidget::Node* ActionTimelineWidget::nodeAtPath(const QVector<int>& path)
+ActionTimelineWidget::Node& ActionTimelineWidget::nodeAt(const QVector<int>& path)
 {
-    if(path.isEmpty() || path[0] < 0 || path[0] >= roots_.size())
-    {
-        return nullptr;
-    }
-    Node* n = &roots_[path[0]];
+    Node* node = &roots_[path.front()];
     for(int i = 1; i < path.size(); ++i)
     {
-        if(path[i] < 0 || path[i] >= n->children.size())
-        {
-            return nullptr;
-        }
-        n = &n->children[path[i]];
+        node = &node->children[path[i]];
     }
-    return n;
-}
-
-const ActionTimelineWidget::Node* ActionTimelineWidget::nodeAtPath(const QVector<int>& path) const
-{
-    return const_cast<ActionTimelineWidget*>(this)->nodeAtPath(path);
+    return *node;
 }
 
 void ActionTimelineWidget::toggleExpand(const QVector<int>& path)
 {
-    Node* n = nodeAtPath(path);
-    if(!n || n->children.isEmpty())
-    {
-        return;
-    }
-    n->expanded = !n->expanded;
+    Node& node = nodeAt(path);
+    node.expanded = !node.expanded;
     rebuildVisibleRows();
 }
 
 void ActionTimelineWidget::setDurationMs(int duration_ms)
 {
     duration_ms_ = std::clamp(duration_ms, 100, Action::kMaxDurationMs);
-    updateGeometrySize();
     requestContentRepaint();
 }
 
@@ -270,61 +171,40 @@ void ActionTimelineWidget::setPlayheadMs(int ms)
 void ActionTimelineWidget::setPixelsPerSecond(double pps)
 {
     const double clamped = std::clamp(pps, 20.0, 400.0);
-    if(clamped == pixels_per_second_)
+    if(clamped != pixels_per_second_)
     {
-        return;
+        pixels_per_second_ = clamped;
+        requestContentRepaint();
+        emit zoomChanged(pixels_per_second_);
     }
-    pixels_per_second_ = clamped;
-    updateGeometrySize();
-    requestContentRepaint();
-    emit zoomChanged(pixels_per_second_);
 }
 
-void ActionTimelineWidget::setSelectedClip(int track_index, int clip_index)
+bool ActionTimelineWidget::isDragging() const
 {
-    setPrimarySelection(track_index, clip_index);
+    return (drag_.op != DragOp::None && drag_.op != DragOp::ScrubHeader) || motion_drag_.key >= 0
+        || lane_resize_track_ >= 0 || row_reorder_from_ >= 0;
 }
 
 void ActionTimelineWidget::cancelDrag()
 {
+    drag_ = Drag{};
+    motion_drag_ = Under{};
+    lane_resize_track_ = -1;
     row_reorder_from_ = -1;
     row_reorder_hover_ = -1;
-    if(drag_op_ == DragOp::None)
-    {
-        requestContentRepaint();
-        return;
-    }
-    drag_op_ = DragOp::None;
-    drag_track_ = -1;
-    drag_clip_ = -1;
-    drag_moved_ = false;
-    drag_copy_ = false;
-    drag_copy_source_track_ = -1;
-    drag_dest_row_ = -1;
-    drag_home_row_ = -1;
-    drag_float_y_ = 0;
-    drag_grab_offset_y_ = 0;
-    drag_span_anchor_row_ = -1;
-    drag_span_hover_row_ = -1;
-    drag_group_.clear();
-    snap_guide_ms_ = -1;
-    marquee_origin_ = QPoint();
-    marquee_current_ = QPoint();
-    releaseMouse();
     unsetCursor();
     requestContentRepaint();
 }
 
 int ActionTimelineWidget::trackIndexForRow(int row) const
 {
-    if(!pack_ || row < 0 || row >= visible_rows_.size())
+    if(!isRow(row))
     {
         return -1;
     }
-    const Action::Target& target = visible_rows_[row].target;
-    for(int i = 0; i < (int)pack_->tracks.size(); ++i)
+    for(int i = 0; i < (int)pack_.tracks.size(); ++i)
     {
-        if(TargetsEqual(pack_->tracks[(size_t)i].target, target))
+        if(Action::TargetEquals(pack_.tracks[(size_t)i].target, visible_rows_[row].target))
         {
             return i;
         }
@@ -332,93 +212,69 @@ int ActionTimelineWidget::trackIndexForRow(int row) const
     return -1;
 }
 
-QVector<Action::Target> ActionTimelineWidget::subtreeTargetsForRow(int row) const
+static void CollectTargets(const ActionTimelineWidget::Node& node, QVector<Action::Target>* out)
+{
+    out->push_back(node.target);
+    for(const ActionTimelineWidget::Node& child : node.children)
+    {
+        CollectTargets(child, out);
+    }
+}
+
+QVector<Action::Target> ActionTimelineWidget::subtreeTargetsForRow(int row)
 {
     QVector<Action::Target> out;
-    if(row < 0 || row >= visible_rows_.size())
-    {
-        return out;
-    }
-    const Node* root = nodeAtPath(visible_rows_[row].path);
-    if(!root)
-    {
-        return out;
-    }
-    std::function<void(const Node&)> walk = [&](const Node& node) {
-        out.push_back(node.target);
-        for(const Node& child : node.children)
-        {
-            walk(child);
-        }
-    };
-    walk(*root);
+    CollectTargets(nodeAt(visible_rows_[row].path), &out);
     return out;
 }
 
 QVector<ActionTimelineWidget::PaintClip> ActionTimelineWidget::paintClipsForRow(int row) const
 {
     QVector<PaintClip> out;
-    if(!pack_ || row < 0 || row >= visible_rows_.size())
-    {
-        return out;
-    }
     const Row& r = visible_rows_[row];
-    for(int ti = 0; ti < (int)pack_->tracks.size(); ++ti)
+    for(int ti = 0; ti < (int)pack_.tracks.size(); ++ti)
     {
-        const Action::Track& track = pack_->tracks[(size_t)ti];
-        if(!trackCoversRow(track, r))
+        const Action::Track& track = pack_.tracks[(size_t)ti];
+        if(!TrackCoversRow(track, r))
         {
             continue;
         }
-        for(int bi = 0; bi < (int)track.clips.size(); ++bi)
+        for(int ci = 0; ci < (int)track.clips.size(); ++ci)
         {
-            PaintClip pb;
-            pb.clip = &track.clips[(size_t)bi];
-            pb.track = ti;
-            pb.clip_index = bi;
-            pb.single_led_row = r.single_led_row;
-            pb.led_index = r.led_index;
-            pb.led_count = std::max(1, r.led_count);
-            pb.view_target = track.target;
-            out.push_back(pb);
+            out.push_back({&track.clips[(size_t)ci], ti, ci, r.led_index, std::max(1, r.led_count), r.single_led_row});
         }
     }
     /* Lower lanes first so higher lanes paint (and hit-test) in front, matching playback. */
     std::stable_sort(out.begin(), out.end(), [](const PaintClip& a, const PaintClip& b) {
-        if(a.track != b.track)
-        {
-            return a.track < b.track;
-        }
-        return a.clip->layer < b.clip->layer;
+        return a.track != b.track ? a.track < b.track : a.clip->layer < b.clip->layer;
     });
     return out;
 }
 
 int ActionTimelineWidget::timeToX(int ms) const
 {
-    return gutter_width_ + (int)std::lround((ms / 1000.0) * pixels_per_second_);
+    return kGutterWidth + (int)std::lround((ms / 1000.0) * pixels_per_second_);
 }
 
 int ActionTimelineWidget::xToTime(int x) const
 {
-    const int local = std::max(0, x - gutter_width_);
+    const int local = std::max(0, x - kGutterWidth);
     const int ms = (int)std::lround((local / pixels_per_second_) * 1000.0);
     return std::clamp(ms, 0, duration_ms_);
 }
 
 int ActionTimelineWidget::snapMs(int ms) const
 {
-    if(snap_ms_ <= 1)
-    {
-        return std::clamp(ms, 0, duration_ms_);
-    }
-    const int snapped = ((ms + snap_ms_ / 2) / snap_ms_) * snap_ms_;
-    return std::clamp(snapped, 0, duration_ms_);
+    return std::clamp(((ms + kSnapMs / 2) / kSnapMs) * kSnapMs, 0, duration_ms_);
 }
 
-bool ActionTimelineWidget::snapBypassed() const
+int ActionTimelineWidget::snapReachMs() const
 {
-    return !snap_enabled_ || (QGuiApplication::keyboardModifiers() & Qt::AltModifier);
+    if(!snap_enabled_ || (QGuiApplication::keyboardModifiers() & Qt::AltModifier))
+    {
+        return 0;
+    }
+    return std::max(1, (int)std::lround(kSnapReachPx * 1000.0 / pixels_per_second_));
 }
 
 QVector<int> ActionTimelineWidget::snapCandidates(bool include_playhead) const
@@ -428,39 +284,23 @@ QVector<int> ActionTimelineWidget::snapCandidates(bool include_playhead) const
     {
         out.push_back(playhead_ms_);
     }
-    if(!pack_)
-    {
-        return out;
-    }
-    for(const Action::Marker& m : pack_->markers)
+    for(const Action::Marker& m : pack_.markers)
     {
         out.push_back(m.ms);
     }
-    auto dragged = [&](int track, int clip) {
-        if(track == drag_track_ && clip == drag_clip_)
-        {
-            return true;
-        }
-        for(const DragMember& m : drag_group_)
-        {
-            if(m.track == track && m.clip == clip)
-            {
-                return true;
-            }
-        }
-        return false;
-    };
-    for(int ti = 0; ti < (int)pack_->tracks.size(); ++ti)
+    for(int ti = 0; ti < (int)pack_.tracks.size(); ++ti)
     {
-        const Action::Track& track = pack_->tracks[(size_t)ti];
-        for(int bi = 0; bi < (int)track.clips.size(); ++bi)
+        const std::vector<Action::Clip>& clips = pack_.tracks[(size_t)ti].clips;
+        for(int ci = 0; ci < (int)clips.size(); ++ci)
         {
-            if(dragged(ti, bi))
+            const bool dragged = std::any_of(drag_.group.begin(), drag_.group.end(), [&](const DragMember& m) {
+                return m.track == ti && m.clip == ci;
+            });
+            if(!dragged)
             {
-                continue;
+                out.push_back(clips[(size_t)ci].start_ms);
+                out.push_back(clips[(size_t)ci].end_ms);
             }
-            out.push_back(track.clips[(size_t)bi].start_ms);
-            out.push_back(track.clips[(size_t)bi].end_ms);
         }
     }
     return out;
@@ -468,105 +308,72 @@ QVector<int> ActionTimelineWidget::snapCandidates(bool include_playhead) const
 
 int ActionTimelineWidget::snapEdgeMs(int ms, bool include_playhead, int* out_guide_ms) const
 {
-    if(out_guide_ms)
-    {
-        *out_guide_ms = -1;
-    }
-    if(snapBypassed())
-    {
-        return snapMs(ms);
-    }
-    const int reach = std::max(1, (int)std::lround(snap_reach_px_ * 1000.0 / pixels_per_second_));
+    const int reach = snapReachMs();
     int best = -1;
     int best_dist = reach + 1;
-    for(int c : snapCandidates(include_playhead))
+    if(reach > 0)
     {
-        const int d = std::abs(c - ms);
-        if(d < best_dist)
+        for(int c : snapCandidates(include_playhead))
         {
-            best_dist = d;
-            best = c;
+            const int d = std::abs(c - ms);
+            if(d < best_dist)
+            {
+                best_dist = d;
+                best = c;
+            }
         }
     }
-    if(best >= 0)
+    if(out_guide_ms)
     {
-        if(out_guide_ms)
-        {
-            *out_guide_ms = best;
-        }
-        return std::clamp(best, 0, duration_ms_);
+        *out_guide_ms = best;
     }
-    return snapMs(ms);
+    return best >= 0 ? std::clamp(best, 0, duration_ms_) : snapMs(ms);
 }
 
 int ActionTimelineWidget::snapGroupDelta(int raw_delta, int* out_guide_ms) const
 {
-    if(out_guide_ms)
-    {
-        *out_guide_ms = -1;
-    }
-    const int grid_delta = snapMs(std::max(0, drag_origin_start_ + raw_delta)) - drag_origin_start_;
-    if(snapBypassed())
-    {
-        return grid_delta;
-    }
-    const int reach = std::max(1, (int)std::lround(snap_reach_px_ * 1000.0 / pixels_per_second_));
-    const QVector<int> candidates = snapCandidates(true);
+    const int reach = snapReachMs();
+    int best = -1;
     int best_adjust = 0;
     int best_dist = reach + 1;
-    int best_c = -1;
-    auto consider = [&](int edge) {
-        for(int c : candidates)
+    if(reach > 0)
+    {
+        const QVector<int> candidates = snapCandidates(true);
+        for(const DragMember& m : drag_.group)
         {
-            const int d = c - edge;
-            if(std::abs(d) < best_dist)
+            for(int edge : {m.origin_start + raw_delta, m.origin_end + raw_delta})
             {
-                best_dist = std::abs(d);
-                best_adjust = d;
-                best_c = c;
+                for(int c : candidates)
+                {
+                    if(std::abs(c - edge) < best_dist)
+                    {
+                        best_dist = std::abs(c - edge);
+                        best_adjust = c - edge;
+                        best = c;
+                    }
+                }
             }
         }
-    };
-    if(drag_group_.isEmpty())
-    {
-        consider(drag_origin_start_ + raw_delta);
-        consider(drag_origin_end_ + raw_delta);
     }
-    for(const DragMember& m : drag_group_)
-    {
-        consider(m.origin_start + raw_delta);
-        consider(m.origin_end + raw_delta);
-    }
-    if(best_c < 0)
-    {
-        return grid_delta;
-    }
-    if(out_guide_ms)
-    {
-        *out_guide_ms = best_c;
-    }
-    return raw_delta + best_adjust;
+    *out_guide_ms = best;
+    return best >= 0 ? raw_delta + best_adjust
+                     : snapMs(std::max(0, drag_.origin_start + raw_delta)) - drag_.origin_start;
 }
 
 void ActionTimelineWidget::addMarkerAt(int ms)
 {
-    if(!pack_ || pack_->markers.size() >= Action::kMaxMarkers)
+    std::vector<Action::Marker>& markers = pack_.markers;
+    Action::Marker marker;
+    marker.ms = std::clamp(ms, 0, duration_ms_);
+    const bool there = std::any_of(markers.begin(), markers.end(),
+                                   [&](const Action::Marker& m) { return std::abs(m.ms - marker.ms) < 5; });
+    if(there || markers.size() >= Action::kMaxMarkers)
     {
         return;
     }
-    ms = std::clamp(ms, 0, duration_ms_);
-    for(const Action::Marker& m : pack_->markers)
-    {
-        if(std::abs(m.ms - ms) < 5)
-        {
-            return; // one there already
-        }
-    }
-    Action::Marker marker;
-    marker.ms = ms;
-    std::vector<Action::Marker>::iterator it = std::upper_bound(pack_->markers.begin(), pack_->markers.end(), marker,
-                               [](const Action::Marker& a, const Action::Marker& b) { return a.ms < b.ms; });
-    pack_->markers.insert(it, marker);
+    markers.insert(std::upper_bound(markers.begin(), markers.end(), marker,
+                                    [](const Action::Marker& a, const Action::Marker& b) { return a.ms < b.ms; }),
+                   marker);
     requestContentRepaint();
     emit markersChanged();
 }
@@ -574,14 +381,11 @@ void ActionTimelineWidget::addMarkerAt(int ms)
 int ActionTimelineWidget::previousMarkerMs(int ms) const
 {
     int best = -1;
-    if(pack_)
+    for(const Action::Marker& m : pack_.markers)
     {
-        for(const Action::Marker& m : pack_->markers)
+        if(m.ms < ms - 1)
         {
-            if(m.ms < ms - 1)
-            {
-                best = m.ms;
-            }
+            best = m.ms;
         }
     }
     return best;
@@ -589,14 +393,11 @@ int ActionTimelineWidget::previousMarkerMs(int ms) const
 
 int ActionTimelineWidget::nextMarkerMs(int ms) const
 {
-    if(pack_)
+    for(const Action::Marker& m : pack_.markers)
     {
-        for(const Action::Marker& m : pack_->markers)
+        if(m.ms > ms + 1)
         {
-            if(m.ms > ms + 1)
-            {
-                return m.ms;
-            }
+            return m.ms;
         }
     }
     return -1;
@@ -604,15 +405,11 @@ int ActionTimelineWidget::nextMarkerMs(int ms) const
 
 int ActionTimelineWidget::markerNear(int x) const
 {
-    if(!pack_)
-    {
-        return -1;
-    }
     int best = -1;
     int best_dist = 7;
-    for(int i = 0; i < (int)pack_->markers.size(); ++i)
+    for(int i = 0; i < (int)pack_.markers.size(); ++i)
     {
-        const int d = std::abs(timeToX(pack_->markers[(size_t)i].ms) - x);
+        const int d = std::abs(timeToX(pack_.markers[(size_t)i].ms) - x);
         if(d < best_dist)
         {
             best_dist = d;
@@ -624,62 +421,48 @@ int ActionTimelineWidget::markerNear(int x) const
 
 void ActionTimelineWidget::fitClipBetweenMarkers(int track, int clip)
 {
-    Action::Clip* b = mutableClip(track, clip);
-    if(!b)
+    Action::Clip& c = *clipAt(track, clip);
+    const int middle = (c.start_ms + c.end_ms) / 2;
+    int from = 0;
+    int to = duration_ms_;
+    for(const Action::Marker& m : pack_.markers)
     {
-        return;
-    }
-    const int middle = (b->start_ms + b->end_ms) / 2;
-    int lo = 0;
-    int hi = duration_ms_;
-    for(const Action::Marker& m : pack_->markers)
-    {
-        if(m.ms <= middle)
+        if(m.ms > middle)
         {
-            lo = m.ms;
-        }
-        else
-        {
-            hi = m.ms;
+            to = m.ms;
             break;
         }
+        from = m.ms;
     }
-    if(hi - lo < min_clip_ms_)
+    if(to - from < kMinClipMs)
     {
         return;
     }
-    b->start_ms = lo;
-    b->end_ms = hi;
+    c.start_ms = from;
+    c.end_ms = to;
+    c.layer = Action::ChooseClipLayer(pack_.tracks[(size_t)track], from, to, c.layer, &c);
     requestContentRepaint();
     emit clipEdited(track, clip);
 }
 
 QString ActionTimelineWidget::effectDisplayName(const Action::Clip& clip) const
 {
-    if(!effect_names_loaded_)
-    {
-        for(const ActionCatalog::Entry& e : ActionCatalog::LoadEntries(effect_files_dir_))
-        {
-            effect_names_.insert(e.id.toLower(), e.name.isEmpty() ? e.id : e.name);
-        }
-        effect_names_loaded_ = true;
-    }
-    const QString id = QString::fromStdString(Action::ClipFileId(clip));
-    return effect_names_.value(id.toLower(), id);
+    return ActionCatalog::EffectNameForId(ActionCatalog::LoadEntries(effect_files_dir_),
+                                          QString::fromStdString(Action::script::FileId(clip)));
 }
 
 int ActionTimelineWidget::rulerStepMs() const
 {
-    const double raw = 80.0 * 1000.0 / std::max(1.0, pixels_per_second_);
+    const double raw = 80.0 * 1000.0 / pixels_per_second_;
     const double magnitude = std::pow(10.0, std::floor(std::log10(raw)));
     const double norm = raw / magnitude;
     const double mult = norm >= 5.0 ? 10.0 : (norm >= 2.0 ? 5.0 : (norm >= 1.0 ? 2.0 : 1.0));
-    return std::max(10, (int)std::lround(mult * magnitude));
+    return (int)std::lround(mult * magnitude);
 }
 
 int ActionTimelineWidget::contentWidth() const
 {
-    return gutter_width_ + std::max(200, (int)std::lround((duration_ms_ / 1000.0) * pixels_per_second_) + 40);
+    return kGutterWidth + std::max(200, (int)std::lround((duration_ms_ / 1000.0) * pixels_per_second_) + 40);
 }
 
 int ActionTimelineWidget::contentHeight() const
@@ -690,18 +473,6 @@ int ActionTimelineWidget::contentHeight() const
 void ActionTimelineWidget::updateGeometrySize()
 {
     setMinimumSize(contentWidth(), contentHeight());
-    setMinimumHeight(contentHeight());
-    updateGeometry();
-}
-
-QSize ActionTimelineWidget::sizeHint() const
-{
-    return QSize(contentWidth(), contentHeight());
-}
-
-QSize ActionTimelineWidget::minimumSizeHint() const
-{
-    return QSize(480, std::max(120, contentHeight()));
 }
 
 QRect ActionTimelineWidget::clipRect(int row, const Action::Clip& clip) const
@@ -735,117 +506,62 @@ QRect ActionTimelineWidget::clipRectOnTrack(int row, int track, const Action::Cl
 
 bool ActionTimelineWidget::laneStackedFold(int track) const
 {
-    if(!pack_ || track < 0 || track >= (int)pack_->tracks.size())
-    {
-        return false;
-    }
-    return !pack_->tracks[(size_t)track].layers_open && laneCountForTrack(track) > kFoldStripeLanes;
+    return track >= 0 && !pack_.tracks[(size_t)track].layers_open && laneCountForTrack(track) > kFoldStripeLanes;
+}
+
+bool ActionTimelineWidget::lanesOpen(int track) const
+{
+    return track >= 0 && pack_.tracks[(size_t)track].layers_open && laneCountForTrack(track) > 1;
 }
 
 void ActionTimelineWidget::layoutRows()
 {
-    const int old_total = row_tops_.isEmpty() ? -1 : row_tops_.back();
-    const int n = visible_rows_.size();
-    row_tops_.resize(n + 1);
-    int y = 0;
-    for(int row = 0; row < n; ++row)
+    row_tops_.resize(visible_rows_.size() + 1);
+    int y = kHeaderHeight;
+    for(int row = 0; row < visible_rows_.size(); ++row)
     {
         row_tops_[row] = y;
-        int h = row_height_;
-        const int t = trackIndexForRow(row);
-        const int lanes = laneCountForTrack(t);
-        if(t >= 0 && lanes > 1 && pack_->tracks[(size_t)t].layers_open)
-        {
-            h = 6 + lanes * laneHeightForTrack(t);
-        }
-        y += h;
+        const int track = trackIndexForRow(row);
+        y += lanesOpen(track) ? 6 + laneCountForTrack(track) * laneHeightForTrack(track) : kRowHeight;
     }
-    row_tops_[n] = y;
-    if(y != old_total)
-    {
-        updateGeometrySize();
-    }
+    row_tops_.back() = y;
+    updateGeometrySize();
 }
 
 int ActionTimelineWidget::rowTop(int row) const
 {
-    const int n = visible_rows_.size();
-    if(row_tops_.size() == n + 1 && row >= 0 && row <= n)
-    {
-        return header_height_ + row_tops_[row];
-    }
-    return header_height_ + row * row_height_;
+    return row_tops_[row];
 }
 
 int ActionTimelineWidget::rowHeightAt(int row) const
 {
-    const int n = visible_rows_.size();
-    if(row_tops_.size() == n + 1 && row >= 0 && row < n)
-    {
-        return row_tops_[row + 1] - row_tops_[row];
-    }
-    return row_height_;
+    return row_tops_[row + 1] - row_tops_[row];
 }
 
 int ActionTimelineWidget::rowAtY(int y) const
 {
-    if(y < header_height_)
-    {
-        return -1;
-    }
-    const int rel = y - header_height_;
-    const int n = visible_rows_.size();
-    if(row_tops_.size() != n + 1)
-    {
-        return rel / row_height_;
-    }
-    if(rel >= row_tops_[n])
-    {
-        return n;
-    }
-    const QList<int>::const_iterator it = std::upper_bound(row_tops_.begin(), row_tops_.end(), rel);
-    return std::max(0, (int)(it - row_tops_.begin()) - 1);
+    const QVector<int>::const_iterator below = std::upper_bound(row_tops_.begin(), row_tops_.end(), y);
+    return (int)(below - row_tops_.begin()) - 1;
 }
 
 int ActionTimelineWidget::laneCountForTrack(int track) const
 {
-    if(!pack_ || track < 0 || track >= (int)pack_->tracks.size())
-    {
-        return 1;
-    }
-    return Action::TrackLayerCount(pack_->tracks[(size_t)track]);
+    return track >= 0 ? Action::TrackLayerCount(pack_.tracks[(size_t)track]) : 1;
 }
 
 int ActionTimelineWidget::laneHeightForTrack(int track) const
 {
-    if(!pack_ || track < 0 || track >= (int)pack_->tracks.size())
-    {
-        return open_lane_height_;
-    }
-    const int h = pack_->tracks[(size_t)track].lane_height;
-    return h > 0 ? std::clamp(h, 14, 120) : open_lane_height_;
+    const int h = pack_.tracks[(size_t)track].lane_height;
+    return h > 0 ? std::clamp(h, kMinLaneHeight, kMaxLaneHeight) : kOpenLaneHeight;
 }
 
-int ActionTimelineWidget::laneEdgeRowAt(int x, int y) const
+int ActionTimelineWidget::laneEdgeRowAt(const QPoint& pt) const
 {
-    if(!pack_ || x >= gutter_width_ || y < header_height_)
-    {
-        return -1;
-    }
-    const int under = rowAtY(y);
+    const int under = rowAtY(pt.y());
     for(int row : {under, under - 1})
     {
-        if(row < 0 || row >= visible_rows_.size())
-        {
-            continue;
-        }
-        const int t = trackIndexForRow(row);
-        if(t < 0 || laneCountForTrack(t) <= 1 || !pack_->tracks[(size_t)t].layers_open)
-        {
-            continue;
-        }
-        const int bottom = rowTop(row) + rowHeightAt(row);
-        if(std::abs(y - bottom) <= 3)
+        if(pt.x() < kGutterWidth && isRow(row) && lanesOpen(trackIndexForRow(row))
+           && std::abs(pt.y() - rowTop(row + 1)) <= 3)
         {
             return row;
         }
@@ -853,351 +569,248 @@ int ActionTimelineWidget::laneEdgeRowAt(int x, int y) const
     return -1;
 }
 
-bool ActionTimelineWidget::motionKeyAt(int x, int y, int* out_row, int* out_track, int* out_clip, int* out_key) const
+double ActionTimelineWidget::MotionKeySize(const QRect& clip_rect)
 {
-    if(!pack_ || x < gutter_width_ || y < header_height_)
+    return std::clamp(clip_rect.height() / 6.0, 2.5, 4.0);
+}
+
+QPointF ActionTimelineWidget::MotionKeyCentre(const QRect& clip_rect, const Action::MotionKey& key)
+{
+    return QPointF(clip_rect.left() + std::clamp((double)key.at, 0.0, 1.0) * (clip_rect.width() - 1),
+                   clip_rect.bottom() - MotionKeySize(clip_rect) - 1.0);
+}
+
+ActionTimelineWidget::Under ActionTimelineWidget::motionKeyAt(const QPoint& pt) const
+{
+    const int row = rowAtY(pt.y());
+    if(pt.x() < kGutterWidth || !isRow(row))
     {
-        return false;
-    }
-    const int row = rowAtY(y);
-    if(row < 0 || row >= visible_rows_.size())
-    {
-        return false;
+        return {};
     }
     const QVector<PaintClip> clips = paintClipsForRow(row);
     for(int i = clips.size() - 1; i >= 0; --i)
     {
-        const PaintClip& pb = clips[i];
-        if(!pb.clip || pb.clip->motion.empty())
+        const PaintClip& pc = clips[i];
+        const QRect r = clipRectOnTrack(row, pc.track, *pc.clip);
+        if(r.width() < kMinMotionSize || r.height() < kMinMotionSize)
         {
             continue;
         }
-        const QRect r = clipRectOnTrack(row, pb.track, *pb.clip);
-        if(r.width() < 6 || r.height() < 6)
+        const double reach = MotionKeySize(r) + 3.0; /* a few pixels of slack to grab */
+        for(int k = (int)pc.clip->motion.size() - 1; k >= 0; --k)
         {
-            continue;
-        }
-        /* Same geometry as PaintMotionKeys, with a few pixels of slack to grab. */
-        const double s = std::clamp(r.height() / 6.0, 2.5, 4.0);
-        const double cy = r.bottom() - s - 1.0;
-        for(int k = (int)pb.clip->motion.size() - 1; k >= 0; --k)
-        {
-            const double cx = r.left() + std::clamp((double)pb.clip->motion[(size_t)k].at, 0.0, 1.0) * (r.width() - 1);
-            if(std::fabs(x - cx) <= s + 3.0 && std::fabs(y - cy) <= s + 3.0)
+            const QPointF off = QPointF(pt) - MotionKeyCentre(r, pc.clip->motion[(size_t)k]);
+            if(std::fabs(off.x()) <= reach && std::fabs(off.y()) <= reach)
             {
-                if(out_row)
-                {
-                    *out_row = row;
-                }
-                if(out_track)
-                {
-                    *out_track = pb.track;
-                }
-                if(out_clip)
-                {
-                    *out_clip = pb.clip_index;
-                }
-                if(out_key)
-                {
-                    *out_key = k;
-                }
-                return true;
+                return {row, pc.track, pc.clip_index, k, ClipPart::Body};
             }
         }
     }
-    return false;
+    return {};
 }
 
 int ActionTimelineWidget::laneAtY(int row, int y) const
 {
-    if(row < 0 || row >= visible_rows_.size())
-    {
-        return 0;
-    }
-    const int lanes = laneCountForTrack(trackIndexForRow(row));
-    if(lanes <= 1)
-    {
-        return 0;
-    }
-    if(laneStackedFold(trackIndexForRow(row)))
+    const int track = trackIndexForRow(row);
+    const int lanes = laneCountForTrack(track);
+    if(laneStackedFold(track))
     {
         return lanes - 1; /* stacked: aim at the front (top) lane */
     }
-    const int top = rowTop(row) + 3;
-    const int h = std::max(1, rowHeightAt(row) - 6);
-    return std::clamp(((y - top) * lanes) / h, 0, lanes - 1);
+    return std::clamp((y - rowTop(row) - 3) * lanes / (rowHeightAt(row) - 6), 0, lanes - 1);
 }
 
 QRect ActionTimelineWidget::laneFoldRect(int row) const
 {
-    if(row < 0 || row >= visible_rows_.size())
-    {
-        return {};
-    }
-    const int t = trackIndexForRow(row);
-    if(laneCountForTrack(t) <= 1)
+    const int track = trackIndexForRow(row);
+    if(laneCountForTrack(track) <= 1)
     {
         return {};
     }
     const int y = rowTop(row);
-    if(pack_->tracks[(size_t)t].layers_open)
+    if(lanesOpen(track))
     {
-        const Row& r = visible_rows_[row];
-        const int indent = 6 + r.depth * 14;
-        const int text_x = indent + (r.expandable ? expand_hit_ + 4 : 4);
-        return QRect(text_x, y + row_height_ - 4, 40, 16);
+        return QRect(labelLeft(visible_rows_[row]), y + kRowHeight - 4, 40, 16);
     }
-    return QRect(gutter_width_ - 58, y + (row_height_ - 16) / 2, 54, 16);
+    return QRect(kGutterWidth - 58, y + (kRowHeight - 16) / 2, 54, 16);
+}
+
+QRect ActionTimelineWidget::expandRect(int row) const
+{
+    return QRect(6 + visible_rows_[row].depth * 14, rowTop(row) + (kRowHeight - kExpandHit) / 2, kExpandHit, kExpandHit);
+}
+
+int ActionTimelineWidget::labelLeft(const Row& row)
+{
+    return 6 + row.depth * 14 + (row.expandable ? kExpandHit + 4 : 4);
+}
+
+int ActionTimelineWidget::labelRight(int row) const
+{
+    const int track = trackIndexForRow(row);
+    if(laneCountForTrack(track) <= 1)
+    {
+        return kGutterWidth - 4;
+    }
+    return kGutterWidth - (lanesOpen(track) ? 104 : 62);
 }
 
 QRect ActionTimelineWidget::laneNameRect(int row, int lane) const
 {
     const int lanes = laneCountForTrack(trackIndexForRow(row));
-    const QRect band = LaneBand(QRect(0, rowTop(row) + 3, gutter_width_, rowHeightAt(row) - 6), lanes, lane);
-    return QRect(gutter_width_ - 100, band.top(), 56, band.height());
+    const QRect band = LaneBand(QRect(0, rowTop(row) + 3, kGutterWidth, rowHeightAt(row) - 6), lanes, lane);
+    return QRect(kGutterWidth - 100, band.top(), 56, band.height());
 }
 
 QRect ActionTimelineWidget::laneMuteRect(int row, int lane) const
 {
     const QRect name = laneNameRect(row, lane);
-    return QRect(gutter_width_ - 41, name.center().y() - 7, 17, 14);
+    return QRect(kGutterWidth - 41, name.center().y() - 7, 17, 14);
 }
 
 QRect ActionTimelineWidget::laneSoloRect(int row, int lane) const
 {
     const QRect name = laneNameRect(row, lane);
-    return QRect(gutter_width_ - 21, name.center().y() - 7, 17, 14);
+    return QRect(kGutterWidth - 21, name.center().y() - 7, 17, 14);
 }
 
 bool ActionTimelineWidget::rowHasDeviceView(int row) const
 {
-    if(!transforms_ || row < 0 || row >= visible_rows_.size())
-    {
-        return false;
-    }
-    const Row& r = visible_rows_[row];
-    if(r.single_led_row)
-    {
-        return false;
-    }
-    const Action::TargetKind k = r.target.kind;
-    return k == Action::TargetKind::Device || k == Action::TargetKind::Zone || k == Action::TargetKind::SceneZone;
+    const Action::TargetKind kind = visible_rows_[row].target.kind;
+    return kind == Action::TargetKind::Device || kind == Action::TargetKind::Zone || kind == Action::TargetKind::SceneZone;
 }
 
 QRect ActionTimelineWidget::eyeRect(int row) const
 {
-    if(!rowHasDeviceView(row))
-    {
-        return {};
-    }
-    const int t = trackIndexForRow(row);
-    const int lanes = laneCountForTrack(t);
-    int right = gutter_width_ - 4;
-    if(lanes > 1)
-    {
-        right = pack_->tracks[(size_t)t].layers_open ? gutter_width_ - 104 : gutter_width_ - 62;
-    }
-    return QRect(right - 20, rowTop(row) + (row_height_ - 14) / 2, 20, 14);
+    return rowHasDeviceView(row) ? QRect(labelRight(row) - 20, rowTop(row) + (kRowHeight - 14) / 2, 20, 14) : QRect();
 }
 
 void ActionTimelineWidget::openDeviceView(int row)
 {
-    if(!rowHasDeviceView(row))
-    {
-        return;
-    }
     const Row& r = visible_rows_[row];
-    const QString key = targetKey(r.target);
-    QPointer<QWidget> existing = device_views_.value(key);
-    if(existing)
+    QPointer<QWidget>& view = device_views_[TargetKey(r.target)];
+    if(!view)
     {
-        existing->showNormal();
-        existing->raise();
-        existing->activateWindow();
-        return;
+        view = new ActionDeviceViewWindow(r.target, r.label, transforms_, zone_manager_, window());
     }
-    ActionDeviceViewWindow* view = new ActionDeviceViewWindow(r.target, r.label, transforms_, zone_manager_, window());
-    device_views_.insert(key, view);
-    view->show();
+    view->showNormal();
+    view->raise();
+    view->activateWindow();
 }
 
-bool ActionTimelineWidget::handleLaneGutterClick(int row, int x, int y)
+bool ActionTimelineWidget::handleLaneGutterClick(int row, const QPoint& pt)
 {
-    const int t = trackIndexForRow(row);
-    const int lanes = laneCountForTrack(t);
-    if(t < 0 || lanes <= 1)
+    const int index = trackIndexForRow(row);
+    const int lanes = laneCountForTrack(index);
+    if(lanes <= 1)
     {
         return false;
     }
-    Action::Track& track = pack_->tracks[(size_t)t];
-    if(laneFoldRect(row).contains(x, y))
+    Action::Track& track = pack_.tracks[(size_t)index];
+    bool hit = false;
+    if(laneFoldRect(row).contains(pt))
     {
         track.layers_open = !track.layers_open;
+        hit = true;
+    }
+    for(int lane = 0; lane < lanes && track.layers_open && !hit; ++lane)
+    {
+        const bool mute = laneMuteRect(row, lane).contains(pt);
+        const bool solo = laneSoloRect(row, lane).contains(pt);
+        if(mute || solo)
+        {
+            track.layers.resize(std::max(track.layers.size(), (size_t)lanes));
+            bool& on = mute ? track.layers[(size_t)lane].muted : track.layers[(size_t)lane].solo;
+            on = !on;
+            hit = true;
+        }
+    }
+    if(hit)
+    {
         requestContentRepaint();
         emit layersChanged();
-        return true;
     }
-    if(!track.layers_open)
-    {
-        return false;
-    }
-    for(int lane = 0; lane < lanes; ++lane)
-    {
-        const bool mute = laneMuteRect(row, lane).contains(x, y);
-        const bool solo = laneSoloRect(row, lane).contains(x, y);
-        if(!mute && !solo)
-        {
-            continue;
-        }
-        if((int)track.layers.size() < lanes)
-        {
-            track.layers.resize((size_t)lanes);
-        }
-        Action::TrackLayer& layer = track.layers[(size_t)lane];
-        if(mute)
-        {
-            layer.muted = !layer.muted;
-        }
-        else
-        {
-            layer.solo = !layer.solo;
-        }
-        requestContentRepaint();
-        emit layersChanged();
-        return true;
-    }
-    return false;
+    return hit;
 }
 
 void ActionTimelineWidget::compactTrackLayers(int track_index)
 {
-    if(!pack_ || track_index < 0 || track_index >= (int)pack_->tracks.size())
-    {
-        return;
-    }
-    Action::Track& track = pack_->tracks[(size_t)track_index];
+    Action::Track& track = pack_.tracks[(size_t)track_index];
     const int lanes = Action::TrackLayerCount(track);
-    std::vector<int> remap((size_t)lanes, -1);
+    std::vector<int> new_lane((size_t)lanes, -1);
     for(const Action::Clip& c : track.clips)
     {
-        remap[(size_t)std::clamp(c.layer, 0, lanes - 1)] = 0;
+        new_lane[(size_t)std::clamp(c.layer, 0, lanes - 1)] = 0;
     }
+    track.layers.resize((size_t)lanes);
     std::vector<Action::TrackLayer> kept;
-    int next = 0;
     for(int lane = 0; lane < lanes; ++lane)
     {
-        if(remap[(size_t)lane] < 0)
+        if(new_lane[(size_t)lane] >= 0)
         {
-            continue;
+            new_lane[(size_t)lane] = (int)kept.size();
+            kept.push_back(track.layers[(size_t)lane]);
         }
-        remap[(size_t)lane] = next++;
-        kept.push_back(lane < (int)track.layers.size() ? track.layers[(size_t)lane] : Action::TrackLayer{});
     }
     for(Action::Clip& c : track.clips)
     {
-        c.layer = std::max(0, remap[(size_t)std::clamp(c.layer, 0, lanes - 1)]);
+        c.layer = new_lane[(size_t)std::clamp(c.layer, 0, lanes - 1)];
     }
-    track.layers = kept.size() > 1 ? kept : std::vector<Action::TrackLayer>{};
-    if(Action::TrackLayerCount(track) <= 1)
-    {
-        track.layers_open = false;
-    }
+    track.layers = std::move(kept);
+    track.layers_open = track.layers_open && Action::TrackLayerCount(track) > 1;
     requestContentRepaint();
     emit layersChanged();
 }
 
-Action::Clip* ActionTimelineWidget::mutableClip(int track, int clip)
+Action::Clip* ActionTimelineWidget::clipAt(int track, int clip)
 {
-    if(!pack_ || track < 0 || track >= (int)pack_->tracks.size())
+    if(track < 0 || track >= (int)pack_.tracks.size() || clip < 0 || clip >= (int)pack_.tracks[(size_t)track].clips.size())
     {
         return nullptr;
     }
-    std::vector<Action::Clip>& clips = pack_->tracks[(size_t)track].clips;
-    if(clip < 0 || clip >= (int)clips.size())
-    {
-        return nullptr;
-    }
-    return &clips[(size_t)clip];
+    return &pack_.tracks[(size_t)track].clips[(size_t)clip];
 }
 
-bool ActionTimelineWidget::hitTestClip(int x, int y, int* out_row, int* out_track, int* out_clip,
-                                            ClipHit* out_hit) const
+ActionTimelineWidget::Under ActionTimelineWidget::clipUnder(const QPoint& pt) const
 {
-    if(out_hit)
+    const int row = rowAtY(pt.y());
+    if(pt.x() < kGutterWidth || !isRow(row))
     {
-        *out_hit = ClipHit::None;
-    }
-    if(y < header_height_ || x < gutter_width_ || !pack_)
-    {
-        return false;
-    }
-    const int row = rowAtY(y);
-    if(row < 0 || row >= visible_rows_.size())
-    {
-        return false;
+        return {};
     }
     const QVector<PaintClip> clips = paintClipsForRow(row);
     for(int i = clips.size() - 1; i >= 0; --i)
     {
-        const PaintClip& pb = clips[i];
-        if(!pb.clip)
-        {
-            continue;
-        }
-        const QRect br = clipRectOnTrack(row, pb.track, *pb.clip);
-        const int lanes = laneCountForTrack(pb.track);
+        const PaintClip& pc = clips[i];
+        const QRect r = clipRectOnTrack(row, pc.track, *pc.clip);
+        const int lanes = laneCountForTrack(pc.track);
         const int pad = lanes > 1 ? 0 : 2;
-        const QRect hit = br.adjusted(0, -pad, 0, pad);
-        if(!hit.contains(x, y))
+        if(!r.adjusted(0, -pad, 0, pad).contains(pt))
         {
             continue;
         }
-        if(out_row)
+        const int edge_x = std::min(kEdgeHitPx, std::max(3, r.width() / 3));
+        const int edge_y = std::min(6, std::max(3, r.height() / 3));
+        /* The sides stretch it in time; between them, the top and bottom stretch it over rows,
+           on a layered row only from its outer edges so thin lanes stay easy to grab. */
+        ClipPart part = ClipPart::Body;
+        if(pt.x() <= r.left() + edge_x)
         {
-            *out_row = row;
+            part = ClipPart::LeftEdge;
         }
-        if(out_track)
+        else if(pt.x() >= r.right() - edge_x)
         {
-            *out_track = pb.track;
+            part = ClipPart::RightEdge;
         }
-        if(out_clip)
+        else if(pt.y() <= r.top() + edge_y && (lanes <= 1 || pc.clip->layer == 0))
         {
-            *out_clip = pb.clip_index;
+            part = ClipPart::TopEdge;
         }
-        if(out_hit)
+        else if(pt.y() >= r.bottom() - edge_y && (lanes <= 1 || pc.clip->layer >= lanes - 1))
         {
-            const int edge_x = std::min(edge_hit_px_, std::max(3, br.width() / 3));
-            const int edge_y = std::min(6, std::max(3, br.height() / 3));
-            // Prefer vertical edges when near top/bottom centre (away from L/R time handles).
-            /* Stretching a clip across rows only from the outer edges of a layered row,
-               so thin lanes stay easy to grab and move. */
-            const bool near_top = y <= br.top() + edge_y && (lanes <= 1 || pb.clip->layer == 0);
-            const bool near_bot = y >= br.bottom() - edge_y && (lanes <= 1 || pb.clip->layer >= lanes - 1);
-            const bool near_left = x <= br.left() + edge_x;
-            const bool near_right = x >= br.right() - edge_x;
-            if(near_top && !near_left && !near_right)
-            {
-                *out_hit = ClipHit::TopEdge;
-            }
-            else if(near_bot && !near_left && !near_right)
-            {
-                *out_hit = ClipHit::BottomEdge;
-            }
-            else if(near_left)
-            {
-                *out_hit = ClipHit::LeftEdge;
-            }
-            else if(near_right)
-            {
-                *out_hit = ClipHit::RightEdge;
-            }
-            else
-            {
-                *out_hit = ClipHit::Body;
-            }
+            part = ClipPart::BottomEdge;
         }
-        return true;
+        return {row, pc.track, pc.clip_index, -1, part};
     }
-    return false;
+    return {};
 }
-

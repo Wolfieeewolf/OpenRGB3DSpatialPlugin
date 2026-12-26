@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MovieSyncStream.h"
-
-#include <nlohmann/json.hpp>
+#include "JsonFile.h"
 
 #include <algorithm>
 #include <cctype>
-#include <fstream>
 
 namespace MovieSync
 {
-
 
 static std::string Lower(std::string s)
 {
@@ -18,13 +15,14 @@ static std::string Lower(std::string s)
     return s;
 }
 
-/* Letters and digits only, lower case: "Chainsmoker Cat" == "chainsmoker-cat". */
+/* Letters and digits only, lower case: "Chainsmoker Cat" == "chainsmoker-cat". Letters of other alphabets
+   stay as they are. */
 static std::string Fold(const std::string& s)
 {
     std::string out;
     for(unsigned char c : s)
     {
-        if(std::isalnum(c))
+        if(std::isalnum(c) || c >= 0x80)
         {
             out.push_back((char)std::tolower(c));
         }
@@ -32,24 +30,18 @@ static std::string Fold(const std::string& s)
     return out;
 }
 
-
 bool LoadStreamCueFile(const filesystem::path& path, StreamCueFile* out, std::string* error)
 {
     try
     {
-        std::ifstream in(path);
-        if(!in)
+        nlohmann::json j;
+        if(!JsonFile::Read(path, &j, error))
         {
-            if(error)
-            {
-                *error = "cannot open";
-            }
             return false;
         }
-        const nlohmann::json j = nlohmann::json::parse(in);
         StreamCueFile f;
         f.path = path;
-        f.title = j.value("title", path.stem().string());
+        f.title = j.value("title", path.stem().u8string());
         f.duration_ms = j.value("duration_ms", (std::int64_t)0);
         f.duration_tolerance_ms = j.value("duration_tolerance_ms", (std::int64_t)5000);
         f.offset_ms = j.value("offset_ms", (std::int64_t)0);
@@ -118,7 +110,7 @@ void StreamCueLibrary::Load(const filesystem::path& dir)
         {
             continue;
         }
-        const std::string name = it->path().filename().string();
+        const std::string name = it->path().filename().u8string();
         if(name.size() < 16 || Lower(name).rfind(".movie_sync.json") != name.size() - 16)
         {
             continue;
@@ -145,8 +137,8 @@ void StreamCueLibrary::Load(const filesystem::path& dir)
                 {
                     if(!ma.id.empty() && ma.service == mb.service && ma.id == mb.id)
                     {
-                        errors_.push_back(files_[b].path.filename().string() + ": same " + ma.service + " id " + ma.id
-                                          + " as " + files_[a].path.filename().string() + " (ignored)");
+                        errors_.push_back(files_[b].path.filename().u8string() + ": same " + ma.service + " id " + ma.id
+                                          + " as " + files_[a].path.filename().u8string() + " (ignored)");
                     }
                 }
             }
@@ -296,7 +288,7 @@ void StreamCuePlayer::Stop()
 
 void StreamCuePlayer::OnState(const StreamState& state, const StreamCueFile* file, std::int64_t now_ms)
 {
-    const std::string key = file ? file->path.string() : std::string();
+    const std::string key = file ? file->path.u8string() : std::string();
     if(key != file_key_)
     {
         /* Another title (or none): drop what the old cue file was holding. */

@@ -53,7 +53,7 @@ private:
     /** Directory for New/Import: selected category folder, or root when All/(root). */
     filesystem::path selectedEffectsSaveDir() const;
     ActionEditorDialog* ensureEditor();
-    QString pathFromItem(class QListWidgetItem* item) const;
+    QString pathFromItem(const class QListWidgetItem* item) const;
     QString selectedCategoryFilter() const;
 
     Ui::ActionsPanel* ui = nullptr;
@@ -63,5 +63,4 @@ private:
     Action::Player player_;
     QElapsedTimer wall_;
     int last_elapsed_ms_ = 0;
-    bool bound_ = false;
 };

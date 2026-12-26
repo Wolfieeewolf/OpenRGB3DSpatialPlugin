@@ -43,5 +43,4 @@ private:
     QHBoxLayout* header_ = nullptr;
     QWidget* header_widget_ = nullptr;
     QVBoxLayout* body_ = nullptr;
-    bool selected_ = false;
 };

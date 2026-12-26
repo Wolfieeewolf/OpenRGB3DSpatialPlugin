@@ -7,13 +7,13 @@
    away; virtual ones (the maker's driver's sketch) cannot. */
 
 #include "OpenRGB3DSpatialTab.h"
+#include "JsonFile.h"
 #include "PluginUiUtils.h"
 #include "LampArrayLayouts.h"
 #include "VirtualController3D.h"
 #include "PluginLog.h"
 #include "PluginSettingsPaths.h"
-
-#include <fstream>
+#include "SpatialTabLedHelpers.h"
 
 #include <QApplication>
 #include <QDesktopServices>
@@ -28,6 +28,11 @@
 #include <QPlainTextEdit>
 #include <QSysInfo>
 #include <QUrl>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -115,10 +120,6 @@ static SideHint HintFromName(const std::string& text)
     return h;
 }
 
-/* lamp_for_led[i] = the lamp OpenRGB LED i is. Windows lists lamps in the device's own order,
-   but OpenRGB drivers may order LEDs differently (the G560 driver: Left Front, Right Front,
-   Left Rear, Right Rear; the lamps: left, left, right, right). When OpenRGB's names say a
-   side, LEDs are paired with the lamps on that side; otherwise LED i is lamp i. */
 /* The zone a device-wide LED index falls in, and its index inside that zone. */
 static bool ZoneOfLed(RGBControllerInterface* device, unsigned int led, unsigned int* zone, unsigned int* led_in_zone)
 {
@@ -135,6 +136,10 @@ static bool ZoneOfLed(RGBControllerInterface* device, unsigned int led, unsigned
     return false;
 }
 
+/* lamp_for_led[i] = the lamp OpenRGB LED i is. Windows lists lamps in the device's own order,
+   but OpenRGB drivers may order LEDs differently (the G560 driver: Left Front, Right Front,
+   Left Rear, Right Rear; the lamps: left, left, right, right). When OpenRGB's names say a
+   side, LEDs are paired with the lamps on that side; otherwise LED i is lamp i. */
 static std::vector<unsigned int> MatchLampsToLeds(RGBControllerInterface* device, const LampArrayLayout& layout, unsigned int count)
 {
     std::vector<unsigned int> order(count);
@@ -413,30 +418,12 @@ bool OpenRGB3DSpatialTab::BuildLayoutFromLampArray(const LampArrayLayout& layout
     LOG_INFO("[OpenRGB3DSpatialPlugin] Layout from device: %s", line.toStdString().c_str());
     UpdateCustomControllersList();
     UpdateAvailableControllersList();
-    SelectAvailableControllerEntry(-1, last_index);
+    SelectAvailableControllerEntry(EntryCustomController, last_index);
     return true;
 }
 
 void OpenRGB3DSpatialTab::deviceInfoClicked()
 {
-    if(!resource_manager)
-    {
-        return;
-    }
-    std::vector<RGBControllerInterface*> devices;
-    for(RGBControllerInterface* c : resource_manager->GetRGBControllers())
-    {
-        if(c)
-        {
-            devices.push_back(c);
-        }
-    }
-    if(devices.empty())
-    {
-        QMessageBox::information(this, tr("Find layout"), tr("OpenRGB has no devices yet."));
-        return;
-    }
-
     /* Which OpenRGB devices also report a layout through HID LampArray (Windows only for now). */
     std::vector<LampArrayLayout> layouts;
     {
@@ -450,6 +437,13 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
         wait.exec(QEventLoop::ExcludeUserInputEvents);
         reader.join();
         QApplication::restoreOverrideCursor();
+    }
+    /* After the wait: OpenRGB may have found or lost devices meanwhile. */
+    const std::vector<RGBControllerInterface*> devices = resource_manager->GetRGBControllers();
+    if(devices.empty())
+    {
+        QMessageBox::information(this, tr("Find layout"), tr("OpenRGB has no devices yet."));
+        return;
     }
     std::vector<int> layout_for(devices.size(), -1);
     for(size_t i = 0; i < layouts.size(); i++)
@@ -564,13 +558,14 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
             size_spins[2]->setValue(layout.depth_mm);
         }
     };
-    connect(device_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, refresh);
+    connect(device_combo, &QComboBox::currentIndexChanged, &dialog, refresh);
     refresh();
 
     connect(build_button, &QPushButton::clicked, &dialog, [&]() {
         const size_t d = (size_t)device_combo->currentIndex();
         QString line;
-        if(layout_for[d] >= 0 && BuildLayoutFromLampArray(layouts[(size_t)layout_for[d]], devices[d], line))
+        if(layout_for[d] >= 0 && IsConnected(resource_manager, devices[d])
+           && BuildLayoutFromLampArray(layouts[(size_t)layout_for[d]], devices[d], line))
         {
             QMessageBox::information(&dialog, tr("Build layout"),
                                      tr("Made from what the device reports. Check it with Edit.\n\n") + line);
@@ -588,6 +583,11 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
 
     const size_t d = (size_t)device_combo->currentIndex();
     RGBControllerInterface* device = devices[d];
+    if(!IsConnected(resource_manager, device))
+    {
+        QMessageBox::warning(this, tr("Find layout"), tr("That device isn't connected any more."));
+        return;
+    }
     nlohmann::json info;
     info["format"] = "OpenRGB3DSpatialDeviceInfo";
     info["version"] = 1;
@@ -599,13 +599,13 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     user["leds"] = notes->toPlainText().toStdString();
 
     const std::string stem = VirtualController3D::PresetFilenameSlug(device->GetName());
-    const filesystem::path dir = PluginSettingsPaths::PluginRoot(resource_manager) / "device-info" / stem;
+    const filesystem::path dir = PluginSettingsPaths::PluginRoot(resource_manager) / "device-info" / FilePaths::FromUtf8(stem);
     std::error_code ec;
     filesystem::create_directories(dir, ec);
     if(!photo_path.isEmpty())
     {
         const QString photo_name = QStringLiteral("photo.") + QFileInfo(photo_path).suffix().toLower();
-        const QString target = QString::fromStdString((dir / photo_name.toStdString()).string());
+        const QString target = FilePaths::ToQString(dir / FilePaths::FromQString(photo_name));
         QFile::remove(target);
         if(QFile::copy(photo_path, target))
         {
@@ -614,15 +614,13 @@ void OpenRGB3DSpatialTab::deviceInfoClicked()
     }
     info["user"] = user;
 
-    std::ofstream file(dir / "device-info.json");
-    if(!file || !(file << info.dump(2)))
+    if(!JsonFile::Write(dir / "device-info.json", info))
     {
         QMessageBox::warning(this, tr("Find layout"), tr("Couldn't save the device info."));
         return;
     }
-    file.close();
-    LOG_INFO("[OpenRGB3DSpatialPlugin] Device info saved: %s", dir.string().c_str());
-    QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
+    LOG_INFO("[OpenRGB3DSpatialPlugin] Device info saved: %s", FilePaths::ToUtf8(dir).c_str());
+    QDesktopServices::openUrl(QUrl::fromLocalFile(FilePaths::ToQString(dir)));
     QMessageBox box(QMessageBox::Information, tr("Find layout"),
                     tr("Saved, and the folder is open. To ask for help, open a new issue on the presets page "
                        "and attach the files from that folder. It's a help-wanted request: the layout gets made "

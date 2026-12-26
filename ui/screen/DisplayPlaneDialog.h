@@ -37,7 +37,7 @@ private slots:
     void onOpenSpecsClicked();
 
 private:
-    void populateCaptureCombo(const std::string& prefer_source_id, bool suggest_if_empty = false);
+    void populateCaptureCombo(const std::string& prefer_source_id, bool suggest_if_empty);
 
     Ui::DisplayPlaneDialog* ui = nullptr;
     OpenRGB3DSpatialTab*    host_tab_ = nullptr;

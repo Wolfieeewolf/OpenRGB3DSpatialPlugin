@@ -46,16 +46,15 @@ EffectSliderRow::~EffectSliderRow()
 
 void EffectSliderRow::wireSpinSliderLink()
 {
-    if(spin_slider_linked_ || !ui)
+    if(spin_slider_linked_)
     {
         return;
     }
     spin_slider_linked_ = true;
-    /* Slider = coarse jumps; spin = fine steps / typed values (Action Editor pattern).
-       Do not block slider on spin edits: setValue is a no-op when unchanged, and
-       existing callers connect QSlider::valueChanged for applies. */
+    /* No signal blocking: setValue does nothing when the value is the same, and callers listen to
+       either of the two. */
     QObject::connect(ui->valueSlider, &QSlider::valueChanged, ui->valueSpin, &QSpinBox::setValue);
-    QObject::connect(ui->valueSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+    QObject::connect(ui->valueSpin, &QSpinBox::valueChanged,
                      ui->valueSlider, &QSlider::setValue);
 }
 
@@ -76,11 +75,6 @@ void EffectSliderRow::setSuffix(const QString& suffix)
     ui->valueSpin->setSuffix(suffix);
 }
 
-void EffectSliderRow::setPrefix(const QString& prefix)
-{
-    ui->valueSpin->setPrefix(prefix);
-}
-
 QSlider* EffectSliderRow::slider() const
 {
     return ui->valueSlider;
@@ -94,11 +88,6 @@ QSpinBox* EffectSliderRow::spinBox() const
 QLabel* EffectSliderRow::captionLabel() const
 {
     return ui->captionLabel;
-}
-
-QLabel* EffectSliderRow::valueLabel() const
-{
-    return ui->valueLabel;
 }
 
 void EffectSliderRow::configure(int min, int max, int value, const QString& slider_tooltip)
@@ -129,7 +118,7 @@ void EffectSliderRow::configure(int min, int max, int value, const QString& slid
 
 void EffectSliderRow::adoptExistingSpin(QSpinBox* spin)
 {
-    if(!spin || !ui || spin == ui->valueSpin)
+    if(!spin || spin == ui->valueSpin)
     {
         return;
     }
@@ -155,19 +144,6 @@ void EffectSliderRow::adoptExistingSpin(QSpinBox* spin)
     ui->valueSpin = spin;
 
     configure(spin->minimum(), spin->maximum(), spin->value(), spin->toolTip());
-    if(!spin->suffix().isEmpty())
-    {
-        setSuffix(spin->suffix());
-    }
-    if(!spin->prefix().isEmpty())
-    {
-        setPrefix(spin->prefix());
-    }
-}
-
-QString EffectSliderRow::captionText() const
-{
-    return ui->captionLabel->text();
 }
 
 void EffectSliderRow::applyFormattedLabel(int value, const std::function<QString(int)>& format_value)
@@ -227,7 +203,7 @@ void EffectSliderRow::bindValueChanged(QObject* owner,
     {
         QObject::disconnect(value_connection_);
     }
-    value_connection_ = QObject::connect(ui->valueSpin, QOverload<int>::of(&QSpinBox::valueChanged), owner,
+    value_connection_ = QObject::connect(ui->valueSpin, &QSpinBox::valueChanged, owner,
                      [this, apply_value, format_value, changed](int v) {
                          if(apply_value)
                          {
@@ -239,11 +215,6 @@ void EffectSliderRow::bindValueChanged(QObject* owner,
                              changed();
                          }
                      });
-}
-
-void EffectSliderRow::setEnabled(bool enabled)
-{
-    QWidget::setEnabled(enabled);
 }
 
 #include "EffectDoubleSliderRow.h"
@@ -347,7 +318,7 @@ void EffectDoubleSliderRow::wireSpinSliderLink()
     QObject::connect(slider_, &QSlider::valueChanged, this, [this](int v) {
         syncSpinFromSlider(v);
     });
-    QObject::connect(spin_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) {
+    QObject::connect(spin_, &QDoubleSpinBox::valueChanged, this, [this](double) {
         syncSliderFromSpin();
     });
 }
@@ -396,30 +367,6 @@ void EffectDoubleSliderRow::setSuffix(const QString& suffix)
     if(spin_)
     {
         spin_->setSuffix(suffix);
-    }
-}
-
-void EffectDoubleSliderRow::setPrefix(const QString& prefix)
-{
-    if(spin_)
-    {
-        spin_->setPrefix(prefix);
-    }
-}
-
-void EffectDoubleSliderRow::setDecimals(int decimals)
-{
-    if(spin_)
-    {
-        spin_->setDecimals(decimals);
-    }
-}
-
-void EffectDoubleSliderRow::setSingleStep(double step)
-{
-    if(spin_)
-    {
-        spin_->setSingleStep(step);
     }
 }
 
@@ -474,12 +421,7 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
     }
 
     /* One line: slider, then the value. */
-    QBoxLayout* col = qobject_cast<QBoxLayout*>(ui->controlColumn);
-    if(!col)
-    {
-        return;
-    }
-
+    QBoxLayout* col = ui->controlColumn;
     resetSpinSliderWiring();
 
     if(ui->valueSpin && ui->valueSpin != spin)
@@ -507,20 +449,10 @@ void EffectDoubleSliderRow::adoptExistingSpin(QDoubleSpinBox* spin)
     wireSpinSliderLink();
 }
 
-void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSlider* slider, bool link_spin_slider)
+void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSlider* slider)
 {
-    if(!spin || !slider || !ui)
-    {
-        return;
-    }
-
     /* One line: slider, then the value. */
-    QBoxLayout* col = qobject_cast<QBoxLayout*>(ui->controlColumn);
-    if(!col)
-    {
-        return;
-    }
-
+    QBoxLayout* col = ui->controlColumn;
     resetSpinSliderWiring();
 
     if(ui->valueSpin && ui->valueSpin != spin)
@@ -556,16 +488,6 @@ void EffectDoubleSliderRow::adoptExistingSpinAndSlider(QDoubleSpinBox* spin, QSl
     col->addWidget(spin_);
 
     applySliderChrome(spin_->toolTip().isEmpty() ? slider_->toolTip() : spin_->toolTip());
-    if(link_spin_slider)
-    {
-        syncSliderFromSpin();
-        wireSpinSliderLink();
-    }
-}
-
-QString EffectDoubleSliderRow::captionText() const
-{
-    return ui->captionLabel->text();
 }
 
 void EffectDoubleSliderRow::syncSpinValue(double value)
@@ -596,7 +518,7 @@ void EffectDoubleSliderRow::bindValueChanged(QObject* owner,
     {
         return;
     }
-    QObject::connect(spin_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), owner,
+    QObject::connect(spin_, &QDoubleSpinBox::valueChanged, owner,
                      [apply_value, changed](double v) {
                          if(apply_value)
                          {
@@ -609,16 +531,10 @@ void EffectDoubleSliderRow::bindValueChanged(QObject* owner,
                      });
 }
 
-void EffectDoubleSliderRow::setEnabled(bool enabled)
-{
-    QWidget::setEnabled(enabled);
-}
-
 #include "EffectLabeledComboRow.h"
 #include "ui_EffectLabeledComboRow.h"
 
 #include <QComboBox>
-
 
 EffectLabeledComboRow::EffectLabeledComboRow(QWidget* parent)
     : QWidget(parent)
@@ -639,11 +555,6 @@ void EffectLabeledComboRow::setCaptionText(const QString& text)
     ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
 }
 
-QString EffectLabeledComboRow::captionText() const
-{
-    return ui->captionLabel->text();
-}
-
 QLabel* EffectLabeledComboRow::captionLabel() const
 {
     return ui->captionLabel;
@@ -655,8 +566,6 @@ QComboBox* EffectLabeledComboRow::combo() const
 }
 #include "EffectLabeledSpinRow.h"
 #include "ui_EffectLabeledSpinRow.h"
-
-
 
 EffectLabeledSpinRow::EffectLabeledSpinRow(QWidget* parent)
     : QWidget(parent)
@@ -675,11 +584,6 @@ void EffectLabeledSpinRow::setCaptionText(const QString& text)
     ui->captionLabel->setText(text);
     ui->captionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     ui->captionLabel->setMinimumWidth(std::max(EffectDoubleSliderRow::kCaptionWidth, ui->captionLabel->sizeHint().width()));
-}
-
-QSpinBox* EffectLabeledSpinRow::spinBox() const
-{
-    return ui->valueSpin;
 }
 
 void EffectLabeledSpinRow::configure(int min, int max, int value, const QString& tooltip)
@@ -701,7 +605,7 @@ void EffectLabeledSpinRow::bindValueChanged(QObject* owner,
         return;
     }
 
-    QObject::connect(ui->valueSpin, QOverload<int>::of(&QSpinBox::valueChanged), owner,
+    QObject::connect(ui->valueSpin, &QSpinBox::valueChanged, owner,
                      [apply_value, changed](int v) {
                          if(apply_value)
                          {
@@ -768,7 +672,6 @@ void EffectCheckRow::bindToggled(QObject* owner,
 #include "EffectInfoLabel.h"
 #include "ui_EffectInfoLabel.h"
 
-
 EffectInfoLabel::EffectInfoLabel(QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectInfoLabel)
@@ -795,6 +698,7 @@ QLabel* EffectInfoLabel::label() const
 {
     return ui->infoLabel;
 }
+
 #include "EffectSectionHeading.h"
 #include "ui_EffectSectionHeading.h"
 

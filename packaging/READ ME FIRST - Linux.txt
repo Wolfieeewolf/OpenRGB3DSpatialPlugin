@@ -6,6 +6,10 @@ Installed OpenRGB from your distribution (Arch, CachyOS, Fedora...)? Don't use t
 files: build the plugin for your system with scripts/install-linux-user.sh from the
 plugin's source code. The Flatpak OpenRGB needs a plugin built with its own Qt (org.kde.Sdk 6.10); there is no download for that yet.
 
+You need a Vulkan driver for your graphics card: the 3D view and all effects draw with it.
+Most systems have one. If not: mesa-vulkan-drivers (Debian, Ubuntu, Fedora), or on Arch
+vulkan-radeon, vulkan-intel or nvidia-utils.
+
 1. Close OpenRGB.
 
 2. Copy everything from "1 - Copy into your OpenRGB plugins folder" into

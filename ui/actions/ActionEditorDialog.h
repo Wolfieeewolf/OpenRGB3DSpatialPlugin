@@ -55,110 +55,138 @@ public slots:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
-    void closeEvent(QCloseEvent* event) override;
     void reject() override;
 
-private slots:
-    void onRebuildTimelineModel();
+private:
+    void buildUi();
+    QWidget* buildTopBar();
+    QWidget* buildTransportBar();
+
+    /* The pack */
+    bool readyForAnotherPack();
+    void loadIntoUi();
+    void showPack(int track_index, int clip_index);
+    void showSaveFolder();
+    void showWindow();
+    void applyMetaToPack();
+    filesystem::path newPackFolder() const;
+    static QString sanitizeId(const QString& name);
+    void onSave();
+    void onDurationChanged(int value);
+    void syncTimeSliderRanges();
+
+    /* Its controllers */
+    std::vector<int> sceneDevices() const;
+    std::vector<int> packDevicesInOrder(const std::vector<int>& devices) const;
+    std::string deviceKey(int device) const;
+    std::vector<std::string> packDeviceNames() const;
+    bool deviceSelectedForPack(const std::string& key) const;
+    bool promptSelectControllers(std::vector<std::string>* devices);
+    void mapController(const std::vector<Action::Track>& before, const std::string& from, int to, std::vector<bool>* drop);
     void onPickControllers();
     void onMapControllers();
-    void onDurationChanged(int value);
-    void onPlayheadChanged(int ms);
+    void onSceneZoneControllersReordered(const QString& scene_zone_name, const QVector<int>& controller_indices);
+
+    /* The timeline and its clips */
+    ActionTimelineWidget::Node buildControllerNode(const ControllerTransform& transform) const;
+    void onRebuildTimelineModel();
+    int ensureTrackForTarget(const Action::Target& target, const QString& label);
+    void addClipAt(int row_index, int ms, const QString& effect_id = QString());
+    Action::Clip* selectedClip();
+    Action::Clip* pickClip(int track_index, int clip_index);
+    bool hasClips() const;
     void onClipSelected(int track_index, int clip_index);
-    void onEffectAddRequested(int row_index, int ms, const QString& effect_id);
+    void onRemoveClip();
+    void onPlayheadChanged(int ms);
+    void updateSelectionActions();
+    /** Something about the pack changed: undo and a running preview take it in. */
+    void packEdited();
+    /** The same, for something the timeline draws. */
+    void clipEdited();
+    /** Draws the clips again soon: for sliders and dragged points, which change them many times a second. */
+    void scheduleTimelineRefresh();
+
+    /* Toolbar and drops */
     void onToolbarEffectClicked(const QString& effect_id);
     void onToolbarColorClicked(unsigned int rgb);
     void onToolbarGradientClicked(const QString& preset_id);
-    void onGradientPresetApplied(int track_index, int clip_index, const QString& preset_id);
-    void onCurvePresetApplied(int track_index, int clip_index, const QString& preset_id);
     void onToolbarCurveClicked(const QString& preset_id);
+    void onColorApplied(int track_index, int clip_index, unsigned int rgb);
     void onColorDropped(int row_index, int ms, unsigned int rgb);
     void onGradientDropped(int row_index, int ms, const QString& preset_id);
-    void onRemoveClip();
-    void onClipDeleteRequested(int track_index, int clip_index);
-    void onSceneZoneControllersReordered(const QString& scene_zone_name, const QVector<int>& controller_indices);
+    void onGradientPresetApplied(int track_index, int clip_index, const QString& preset_id);
+    void onCurvePresetApplied(int track_index, int clip_index, const QString& preset_id);
+
+    /* The selected clip's form */
+    static void showData(QComboBox* combo, int data);
+    void applyClipToForm();
+    void applyFormToSelectedClip();
+    void updatePropVisibility();
     void onClipFieldChanged();
     void onTypeChanged();
-    void onPickColor();
-    void onPickColorTo();
-    void onGradientPreset();
+    void onFlipDirection();
+    void onBrowseMediaPath();
+    void updateCentreReadout();
+
+    /* Colours */
+    static void setColorButton(QPushButton* button, RGBColor color);
+    static RGBColor colorFromButton(const QPushButton* button);
+    void pickColor(QPushButton* button, const QString& title);
+    void showClipColors(const Action::Clip& clip);
+    void changeColorCount(bool add);
     void onGradientStopsChanged();
-    void onAddColorStop();
-    void onRemoveColorStop();
+    void applyGradientPreset(Action::Clip* clip, const QString& preset_id) const;
+    void onGradientPreset();
+    void reloadGradients(const QString& show_id = QString());
+    QString gradientLabel(const QString& id) const;
+    void saveGradientPreset(const QString& id, const QString& label);
+    void onSaveUserGradient();
+    void onOverwriteGradientPreset(const QString& preset_id);
+    void onDeleteGradientPreset(const QString& preset_id);
+    void onResetGradientPreset(const QString& preset_id);
+
+    /* Curves */
+    void refillCurvePresets();
     void onCurvePointsChanged();
     void onCurvePresetChanged();
     void onSaveUserCurve();
     void onPeriodCurvePointsChanged();
     void onPeriodCurvePresetChanged();
-    void onBrowseMediaPath();
-    void onFlipDirection();
-    void onSaveUserGradient();
-    void onDeleteUserGradient();
-    void onOverwriteGradientPreset(const QString& preset_id);
-    void onDeleteGradientPreset(const QString& preset_id);
-    void onResetGradientPreset(const QString& preset_id);
-    void onSave();
-    void onPreview();
-    void onPreviewPack(int start_ms);
-    void onPreviewRow(int row_index, int start_ms);
-    void onPreviewTrack(int track_index, int start_ms);
-    void onTick();
 
-private:
-    void buildUi();
-    void loadIntoUi(const Action::Pack& pack);
-    void applyMetaToPack();
-    bool promptSelectControllers(std::vector<std::string>* devices, bool require_selection);
-    bool promptMapControllers();
-    std::vector<std::string> packDeviceNames() const;
-    bool deviceNameInScene(const std::string& name) const;
-    ActionTimelineWidget::Node buildControllerNode(ControllerTransform* transform, int index) const;
-    bool deviceSelectedForPack(const std::string& key) const;
-    int ensureTrackForTarget(const Action::Target& target, const QString& label);
-    void applyClipToForm();
-    void applyFormToSelectedClip();
-    /** Coalesce slider/keystroke-driven timeline rasters (~60ms). */
-    void scheduleTimelineRefresh();
-    void syncPreviewPackFromAuthoring();
-    /** Live-edit during preview: refresh player pack on next tick. */
-    void markPreviewDirtyIfPlaying();
-    void updatePropVisibility();
-    void syncGradientBar();
-    void syncCurveBar();
-    void syncPeriodCurveBar();
-    void refillCurvePresets();
-    void refillPeriodCurvePresets();
-    void updateSelectionActions();
-    void setColorButton(QPushButton* button, RGBColor color);
-    RGBColor colorFromButton(QPushButton* button) const;
-    QString sanitizeId(const QString& name) const;
-    void setPlayingUi(bool playing);
-    void addClipAt(int row_index, int ms, const QString& effect_id = QString());
-    int currentTimelineRow() const;
-    Action::Clip* selectedClip();
-    /** Placement readout: where the selected clip is centred and what its offsets scale to. */
-    void updateCentreReadout();
     /* Motion keys: the clip's centre, size and axis animated over its length. */
     Action::MotionKey motionKeyFromForm(float at) const;
-    /** Placement / yaw / pitch fields show the keyed values at the playhead. */
+    static void placeClip(Action::Clip* clip, const Action::MotionKey& at);
+    void showPlacement(const Action::MotionKey& at);
     void showMotionAtPlayhead();
     void refreshMotionTable();
+    void motionChanged();
     void onMotionKeyAtPlayhead();
     void onMotionRemoveKey();
     void onMotionClear();
     void onMotionTableEdited(int row, int column);
-    void motionChanged();
-    void applyGradientPresetToClip(Action::Clip* clip, const QString& preset_id);
-    void refillGradientPresets();
-    void syncTimeSliderRanges();
-    Action::Pack soloPackForRow(int row_index) const;
-    Action::Pack soloPackForTrack(int track_index) const;
-    void startPreview(const Action::Pack& play_pack, int start_ms, const QString& status, bool solo);
+
+    /* Preview */
+    bool readyToPreview();
+    void startPreview(std::vector<Action::Target> targets, int start_ms, const QString& status);
+    void endPreview(const QString& status);
+    Action::Pack previewPack() const;
+    void setPlayingUi(bool playing);
+    void onPreviewPack(int start_ms);
+    void onPreviewRow(int row_index, int start_ms);
+    void onPreviewTrack(int track_index, int start_ms);
+    void playSelectedTrack();
+    void togglePlayFromPlayhead();
+    void goToStart();
+    void onTick();
+    void updateTimeReadout();
+    /** Keeps the playhead in view while playing, turning the page with a short slide. */
+    void followPlayhead();
+    void syncZoomSlider(double pixels_per_second);
+    void zoomToFit();
 
     /* Undo history: edits close a step after a short pause, or when a drag ends. */
     void scheduleHistoryCommit();
     void commitHistoryNow();
-    void resetHistory();
     void restoreSnapshot(const ActionEditorHistory::Snapshot& snapshot);
     void updateHistoryUi();
     bool hasUnsavedChanges() const;
@@ -166,17 +194,10 @@ private:
     bool confirmLeaveUnsaved();
     void updateWindowTitle();
 
-    QWidget* buildTopBar();
-    QWidget* buildTransportBar();
-    void togglePlayFromPlayhead();
-    void goToStart();
-    void updateTimeReadout();
-    /** Keeps the playhead in view while playing, turning the page with a short slide. */
-    void followPlayhead();
-    void syncZoomSlider(double pixels_per_second);
-    void zoomToFit();
-
     OpenRGB3DSpatialTab* tab_ = nullptr;
+    const filesystem::path toolbox_dir_;
+    const filesystem::path gradients_file_;
+    const filesystem::path curves_file_;
     filesystem::path save_dir_;
     filesystem::path pack_path_;
     Action::Pack pack_;
@@ -185,15 +206,13 @@ private:
     QLineEdit* name_edit_ = nullptr;
     QSpinBox* duration_spin_ = nullptr;
     QComboBox* loop_combo_ = nullptr;
-    QFormLayout* bright_form_ = nullptr;
     QComboBox* save_dest_combo_ = nullptr;
     QComboBox* movie_category_combo_ = nullptr;
-    QPushButton* controllers_button_ = nullptr;
-    QPushButton* map_controllers_button_ = nullptr;
     ActionToolBar* effect_toolbar_ = nullptr;
     ActionTimelineWidget* timeline_ = nullptr;
     QLabel* status_label_ = nullptr;
 
+    QWidget* clip_props_ = nullptr;
     QComboBox* type_combo_ = nullptr;
     QSpinBox* start_spin_ = nullptr;
     QSpinBox* end_spin_ = nullptr;
@@ -218,8 +237,9 @@ private:
     QComboBox* axis_mode_combo_ = nullptr;
     QDoubleSpinBox* axis_yaw_spin_ = nullptr;
     QDoubleSpinBox* axis_pitch_spin_ = nullptr;
+    QWidget* axis_yaw_row_ = nullptr;
+    QWidget* axis_pitch_row_ = nullptr;
     QComboBox* curve_combo_ = nullptr;
-    QPushButton* save_curve_button_ = nullptr;
     ActionCurveBar* curve_bar_ = nullptr;
     QComboBox* period_curve_combo_ = nullptr;
     ActionCurveBar* period_curve_bar_ = nullptr;
@@ -232,41 +252,31 @@ private:
     QPushButton* color_to_button_ = nullptr;
     QPushButton* remove_clip_button_ = nullptr;
     QComboBox* gradient_preset_ = nullptr;
-    QPushButton* save_gradient_button_ = nullptr;
     QPushButton* delete_gradient_button_ = nullptr;
-    QPushButton* add_color_button_ = nullptr;
     QPushButton* remove_color_button_ = nullptr;
     QLabel* props_hint_ = nullptr;
     ActionGradientBar* gradient_bar_ = nullptr;
     PluginCardSection* direction_section_ = nullptr;
-    PluginCardSection* speed_section_ = nullptr;
+    QFormLayout* direction_form_ = nullptr;
     PluginCardSection* pulse_section_ = nullptr;
     PluginCardSection* placement_section_ = nullptr;
     QLabel* placement_centre_label_ = nullptr;
-    QWidget* motion_section_ = nullptr;
     QTableWidget* motion_table_ = nullptr;
-    QPushButton* motion_key_button_ = nullptr;
     QPushButton* motion_remove_button_ = nullptr;
     QPushButton* motion_clear_button_ = nullptr;
     QCheckBox* motion_linear_check_ = nullptr;
     QLabel* motion_hint_ = nullptr;
     QWidget* color_to_row_ = nullptr;
-    QWidget* period_row_ = nullptr;
-    QWidget* speed_row_ = nullptr;
-    QWidget* min_intensity_row_ = nullptr;
-    QWidget* max_intensity_row_ = nullptr;
     PluginCardSection* media_section_ = nullptr;
+    QFormLayout* media_form_ = nullptr;
     QLineEdit* media_path_edit_ = nullptr;
-    QPushButton* media_browse_button_ = nullptr;
     QLineEdit* media_text_edit_ = nullptr;
     QCheckBox* media_scroll_check_ = nullptr;
 
     /* Transport bar: play/stop from the playhead, go to start, follow, time, zoom. */
     QToolButton* preview_button_ = nullptr;
     QToolButton* preview_menu_button_ = nullptr;
-    QToolButton* to_start_button_ = nullptr;
     QToolButton* follow_button_ = nullptr;
-    QToolButton* snap_button_ = nullptr;
     QLabel* time_label_ = nullptr;
     QSlider* zoom_slider_ = nullptr;
     QScrollArea* timeline_scroll_ = nullptr;
@@ -276,9 +286,9 @@ private:
     QTimer* timer_ = nullptr;
     QTimer* timeline_refresh_timer_ = nullptr;
     Action::Player player_;
-    Action::Pack preview_pack_;
-    bool preview_solo_ = false;
-    /** Authoring edits during preview — refresh player pack on next tick only. */
+    /** The tracks a preview plays; empty = the whole pack. */
+    std::vector<Action::Target> preview_targets_;
+    /** Edited while it plays: the next tick takes it in. */
     bool preview_pack_dirty_ = false;
     QElapsedTimer wall_;
     int last_elapsed_ms_ = 0;

@@ -6,7 +6,7 @@
 \*---------------------------------------------------------*/
 
 #include "DeviceLedSender.h"
-#include "../../engines/game/Game/AmbxHapticsOutput.h"
+#include "Game/AmbxHapticsOutput.h"
 
 #include <atomic>
 #include <chrono>

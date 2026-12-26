@@ -284,7 +284,7 @@ void WindowsTriggerSource::Stop()
     watcher_.reset();
     sink_.reset();
     app_foreground_ = false;
-    last_battery_pct_ = -1;
+    display_off_ = false;
     emitted_battery_low_ = false;
     emitted_battery_critical_ = false;
 }
@@ -395,15 +395,13 @@ void WindowsTriggerSource::HandlePowerSetting(const void* guid, const void* data
 
     if(IsEqualGUID(g, GUID_CONSOLE_DISPLAY_STATE_LOCAL))
     {
-        if(value == 0)
+        /* Windows says how it is when we ask to be told, which is no event; dimmed counts as on. */
+        const bool off = value == 0;
+        if(off != display_off_)
         {
-            EmitLevel("display_off", true);
-            EmitLevel("display_on", false);
-        }
-        else
-        {
-            EmitLevel("display_off", false);
-            EmitLevel("display_on", true);
+            display_off_ = off;
+            EmitLevel("display_off", off);
+            EmitLevel("display_on", !off);
         }
         return;
     }
@@ -459,7 +457,6 @@ void WindowsTriggerSource::ApplyBatteryPercent(int pct)
             emitted_battery_low_ = true;
         }
     }
-    last_battery_pct_ = pct;
 }
 
 #endif // _WIN32

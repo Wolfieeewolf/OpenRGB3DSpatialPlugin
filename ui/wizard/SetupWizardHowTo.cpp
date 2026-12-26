@@ -986,8 +986,6 @@ private:
         return {phase, 4, tr("Y: from the middle of the device (not its bottom) down to the floor")};
     }
 
-    /* From above: the desk against the front wall, the PC case on it, and the tape from its middle
-       to the front wall. */
     /* Every view from above is the same card: the front wall along the top (and the side wall
        down the left when it is measured to), the desk against the front wall, keyboard, and you
        in the same place. The caller draws what is measured on top. */
@@ -1012,6 +1010,8 @@ private:
         Label(p, tr("you"), QPointF(320, 262), Qt::AlignHCenter, Muted());
     }
 
+    /* From above: the desk against the front wall, the PC case on it, and the tape from its middle
+       to the front wall. */
     void DrawDeviceFromAbove(QPainter& p, float grow, float local) const
     {
         SideScene(p);

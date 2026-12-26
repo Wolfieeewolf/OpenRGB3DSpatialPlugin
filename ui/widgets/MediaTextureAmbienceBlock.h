@@ -26,7 +26,6 @@ public:
     EffectSliderRow* motionScrollRow() const;
     EffectSliderRow* motionWarpRow() const;
     EffectSliderRow* motionPhaseRow() const;
-    EffectCheckRow*  tileRepeatRow() const;
     QCheckBox*       tileRepeatCheck() const;
     EffectSliderRow* mediaResolutionRow() const;
 

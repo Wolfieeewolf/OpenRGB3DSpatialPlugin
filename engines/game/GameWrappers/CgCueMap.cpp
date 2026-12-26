@@ -2,6 +2,7 @@
 
 #include "CgCueMap.h"
 #include "Game/GameLightingFormat.h"
+#include "PluginLog.h"
 
 #include <nlohmann/json.hpp>
 
@@ -56,11 +57,7 @@ struct CueDef
     std::vector<Rgb8> palette;
 };
 
-struct GameMap
-{
-    std::string key;
-    std::map<std::string, CueDef> cues;
-};
+using GameMap = std::map<std::string, CueDef>; /* by the cue's name */
 
 } // namespace
 
@@ -69,8 +66,7 @@ constexpr qint64 kMaxCueMapBytes = 256 * 1024;
 constexpr float kShortestLoopSec = 1.0f;
 
 static std::mutex g_mu;
-static std::map<std::string, GameMap> g_maps;
-static std::map<std::string, bool> g_tried;
+static std::map<std::string, GameMap> g_maps; /* empty for a game without a file */
 
 static Anim ParseAnim(const std::string& s)
 {
@@ -101,118 +97,82 @@ static Zone ParseZone(const std::string& s)
 static Rgb8 ParseRgb(const nlohmann::json& arr)
 {
     Rgb8 c;
-    if(!arr.is_array() || arr.size() < 3)
-        return c;
-    c.r = static_cast<std::uint8_t>(std::clamp(arr[0].get<int>(), 0, 255));
-    c.g = static_cast<std::uint8_t>(std::clamp(arr[1].get<int>(), 0, 255));
-    c.b = static_cast<std::uint8_t>(std::clamp(arr[2].get<int>(), 0, 255));
+    c.r = static_cast<std::uint8_t>(std::clamp(arr.at(0).get<int>(), 0, 255));
+    c.g = static_cast<std::uint8_t>(std::clamp(arr.at(1).get<int>(), 0, 255));
+    c.b = static_cast<std::uint8_t>(std::clamp(arr.at(2).get<int>(), 0, 255));
     return c;
 }
 
-static bool ParseGameJson(const nlohmann::json& root, GameMap& out)
+static GameMap ParseGameMap(const nlohmann::json& root)
 {
-    if(!root.is_object())
-        return false;
-    out.cues.clear();
-    const nlohmann::json* cues = nullptr;
-    if(root.contains("cues") && root["cues"].is_object())
-        cues = &root["cues"];
-    else
-        return false;
-
     constexpr std::size_t kMaxCues = 128;
-    for(nlohmann::json::const_iterator it = cues->begin();
-        it != cues->end() && out.cues.size() < kMaxCues;
-        ++it)
+    constexpr std::size_t kMaxColours = 8;
+    GameMap map;
+    const nlohmann::json& cues = root.at("cues");
+    for(nlohmann::json::const_iterator it = cues.begin(); it != cues.end() && map.size() < kMaxCues; ++it)
     {
-        if(!it.value().is_object() || it.key().empty() || it.key().size() > 64)
-            continue;
         const nlohmann::json& j = it.value();
         CueDef def;
         def.animation = ParseAnim(j.value("animation", std::string("solid")));
         def.zones = ParseZone(j.value("zones", std::string("all")));
         def.loop = j.value("loop", true);
-        def.brightness = static_cast<float>(std::clamp(j.value("brightness", 1.0), 0.0, 1.5));
+        def.brightness = std::clamp(j.value("brightness", 1.0f), 0.0f, 1.5f);
         def.duration_ms = std::clamp(j.value("duration_ms", 1500), 50, 60000);
-        if(j.contains("palette") && j["palette"].is_array())
+        for(const nlohmann::json& colour : j.at("palette"))
         {
-            for(const nlohmann::json& entry : j["palette"])
+            if(def.palette.size() < kMaxColours)
             {
-                if(def.palette.size() >= 8)
-                    break;
-                def.palette.push_back(ParseRgb(entry));
+                def.palette.push_back(ParseRgb(colour));
             }
         }
-        if(def.palette.empty())
-            continue;
-        out.cues[it.key()] = std::move(def);
-    }
-    return !out.cues.empty();
-}
-
-static bool LoadJsonText(const QByteArray& bytes, GameMap& out)
-{
-    const nlohmann::json root = nlohmann::json::parse(bytes.constData(),
-                                                      bytes.constData() + bytes.size(),
-                                                      nullptr,
-                                                      false);
-    if(root.is_discarded())
-        return false;
-    return ParseGameJson(root, out);
-}
-
-static bool LoadFile(const QString& path, GameMap& out)
-{
-    QFile f(path);
-    if(!f.open(QIODevice::ReadOnly))
-        return false;
-    if(f.size() < 0 || f.size() > kMaxCueMapBytes)
-        return false;
-    const QByteArray bytes = f.read(kMaxCueMapBytes + 1);
-    if(bytes.size() > kMaxCueMapBytes)
-        return false;
-    return LoadJsonText(bytes, out);
-}
-
-static QStringList CandidatePaths(const std::string& key)
-{
-    QStringList paths;
-    const QString file = QString::fromStdString(key) + QStringLiteral(".json");
-
-    const QString local_appdata = QDir::fromNativeSeparators(
-        QString::fromLocal8Bit(qgetenv("LOCALAPPDATA")));
-    if(!local_appdata.isEmpty())
-        paths << (local_appdata + QStringLiteral("/OpenRGB/cg_cue_maps/") + file);
-
-    paths << (QStringLiteral(":/game_wrappers/cg_cue_maps/") + file);
-    return paths;
-}
-
-const GameMap* EnsureMap(const std::string& key)
-{
-    if(key.empty())
-        return nullptr;
-
-    std::lock_guard<std::mutex> lock(g_mu);
-    const std::map<std::string, GameMap>::iterator have = g_maps.find(key);
-    if(have != g_maps.end())
-        return &have->second;
-    if(g_tried.count(key))
-        return nullptr;
-    g_tried[key] = true;
-
-    GameMap map;
-    map.key = key;
-    for(const QString& path : CandidatePaths(key))
-    {
-        if(LoadFile(path, map))
+        if(!def.palette.empty())
         {
-            const std::pair<std::map<std::string, GameMap>::iterator, bool> inserted =
-                g_maps.emplace(key, std::move(map));
-            return &inserted.first->second;
+            map[it.key()] = std::move(def);
         }
     }
-    return nullptr;
+    return map;
+}
+
+/** Empty when the file is not there or not right. */
+static GameMap LoadFile(const QString& path)
+{
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly) || file.size() > kMaxCueMapBytes)
+    {
+        return {};
+    }
+    const QByteArray bytes = file.readAll();
+    try
+    {
+        return ParseGameMap(nlohmann::json::parse(bytes.constData(), bytes.constData() + bytes.size()));
+    }
+    catch(const std::exception& e)
+    {
+        LOG_WARNING("[3DSpatial] Could not read %s: %s", qUtf8Printable(path), e.what());
+        return {};
+    }
+}
+
+static const GameMap& MapFor(const std::string& key)
+{
+    std::lock_guard<std::mutex> lock(g_mu);
+    const std::map<std::string, GameMap>::const_iterator known = g_maps.find(key);
+    if(known != g_maps.end())
+    {
+        return known->second;
+    }
+    const QString file = QString::fromStdString(key) + QStringLiteral(".json");
+    const QString own_files = QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA"));
+    GameMap map;
+    if(!own_files.isEmpty())
+    {
+        map = LoadFile(own_files + QStringLiteral("/OpenRGB/cg_cue_maps/") + file);
+    }
+    if(map.empty())
+    {
+        map = LoadFile(QStringLiteral(":/game_wrappers/cg_cue_maps/") + file);
+    }
+    return g_maps.emplace(key, std::move(map)).first->second;
 }
 
 static void LerpRgb(const Rgb8& a, const Rgb8& b, float t, float& r, float& g, float& b_out)
@@ -321,18 +281,14 @@ static void ApplyDef(const CueDef& def, float age_sec, float time_sec, Look& out
 }
 
 /** The cue's own look, or null. */
-static const CueDef* FindDef(const GameMap* map, const std::string& name)
+static const CueDef* FindDef(const GameMap& map, const std::string& name)
 {
-    if(!map)
-    {
-        return nullptr;
-    }
-    const std::map<std::string, CueDef>::const_iterator it = map->cues.find(name);
-    return it != map->cues.end() ? &it->second : nullptr;
+    const GameMap::const_iterator it = map.find(name);
+    return it != map.end() ? &it->second : nullptr;
 }
 
 /** What goes on in the game once the winner's moment is over. */
-static const CueDef* FindStateDef(const GameMap* map, const GameLightingBridge::SemanticCueSample& cue)
+static const CueDef* FindStateDef(const GameMap& map, const GameLightingBridge::SemanticCueSample& cue)
 {
     const GameLightingBridge::SemanticCueSample::Active* best = nullptr;
     for(const GameLightingBridge::SemanticCueSample::Active& a : cue.actives)
@@ -355,7 +311,7 @@ bool Evaluate(const GameLightingBridge::LightingSnapshot& snap, float age_sec, f
         return false;
     }
 
-    const GameMap* const map = EnsureMap(NormalizeGameKey(cue.game.empty() ? snap.source : cue.game));
+    const GameMap& map = MapFor(NormalizeGameKey(cue.game.empty() ? snap.source : cue.game));
     const CueDef* const def = FindDef(map, cue.winner);
     const float over_sec = def && !def->loop ? age_sec - def->duration_ms / 1000.f : 0.f;
     if(def && over_sec <= 0.f)

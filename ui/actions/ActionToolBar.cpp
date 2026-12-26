@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionToolBar.h"
+#include "JsonFile.h"
+#include "PluginLog.h"
 #include "ActionCatalog.h"
 #include "ActionUserCurves.h"
 #include "ActionUserGradients.h"
@@ -12,12 +14,8 @@
 #include <QContextMenuEvent>
 #include <QDrag>
 #include <QEnterEvent>
-#include <QFile>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMimeData>
@@ -31,7 +29,6 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
-#include <system_error>
 
 namespace
 {
@@ -140,10 +137,6 @@ protected:
         }
         pressed_ = false;
         QMimeData* data = mime();
-        if(!data)
-        {
-            return;
-        }
         /* Close the menus first so the timeline under them can take the drop. */
         closeMenus();
         QDrag* drag = new QDrag(this);
@@ -249,15 +242,6 @@ static void AddHint(QMenu* menu, const QString& text)
     menu->addSeparator();
 }
 
-static QString PathToQString(const filesystem::path& path)
-{
-#ifdef _WIN32
-    return QString::fromStdWString(path.wstring());
-#else
-    return QString::fromStdString(path.string());
-#endif
-}
-
 namespace
 {
 struct Swatch
@@ -267,68 +251,56 @@ struct Swatch
 };
 } // namespace
 
-static QVector<Swatch> DefaultSwatches()
+static QList<Swatch> DefaultSwatches()
 {
-    QVector<Swatch> out;
+    QList<Swatch> out;
     for(const ActionCatalog::ColorEntry& c : ActionCatalog::ColorEntries())
     {
-        out.push_back({QString::fromUtf8(c.label ? c.label : "Color"), c.color});
+        out.push_back({QString::fromUtf8(c.label), c.color});
     }
     return out;
 }
 
-static QVector<Swatch> LoadSwatches(const filesystem::path& path)
+/** The user's colours; the built-in ones until some are saved. */
+static QList<Swatch> LoadSwatches(const filesystem::path& path)
 {
-    QVector<Swatch> defaults = DefaultSwatches();
-    QFile file(PathToQString(path));
-    if(!file.open(QIODevice::ReadOnly))
+    nlohmann::json root;
+    if(!JsonFile::Read(path, &root))
     {
-        return defaults;
+        return DefaultSwatches();
     }
-    constexpr qint64 kMaxSwatchBytes = 64 * 1024;
-    if(file.size() > kMaxSwatchBytes)
+    QList<Swatch> swatches;
+    try
     {
-        return defaults;
-    }
-    const QJsonArray arr = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("colors")).toArray();
-    QVector<Swatch> loaded;
-    for(const QJsonValue item : arr)
-    {
-        const QJsonObject obj = item.toObject();
-        if(!obj.contains(QStringLiteral("r")))
+        for(const nlohmann::json& item : root.at("colors"))
         {
-            continue;
+            swatches.push_back({QString::fromStdString(item.value("label", "Colour")),
+                                QColor(item.at("r").get<int>(), item.at("g").get<int>(), item.at("b").get<int>())});
         }
-        Swatch swatch;
-        swatch.label = obj.value(QStringLiteral("label")).toString(QStringLiteral("Color"));
-        swatch.color = QColor(obj.value(QStringLiteral("r")).toInt(),
-                               obj.value(QStringLiteral("g")).toInt(),
-                               obj.value(QStringLiteral("b")).toInt());
-        loaded.push_back(swatch);
     }
-    return loaded.isEmpty() ? defaults : loaded;
+    catch(const nlohmann::json::exception& e)
+    {
+        LOG_WARNING("[3DSpatial] The saved colours are damaged: %s", e.what());
+        return DefaultSwatches();
+    }
+    return swatches.isEmpty() ? DefaultSwatches() : swatches;
 }
 
-static void SaveSwatches(const filesystem::path& path, const QVector<Swatch>& swatches)
+static void SaveSwatches(const filesystem::path& path, const QList<Swatch>& swatches)
 {
-    std::error_code ec;
-    filesystem::create_directories(path.parent_path(), ec);
-    QJsonArray arr;
+    nlohmann::json colors = nlohmann::json::array();
     for(const Swatch& swatch : swatches)
     {
-        arr.push_back(QJsonObject{
-            {QStringLiteral("label"), swatch.label},
-            {QStringLiteral("r"), swatch.color.red()},
-            {QStringLiteral("g"), swatch.color.green()},
-            {QStringLiteral("b"), swatch.color.blue()},
-        });
+        colors.push_back({{"label", swatch.label.toStdString()},
+                          {"r", swatch.color.red()},
+                          {"g", swatch.color.green()},
+                          {"b", swatch.color.blue()}});
     }
-    QFile file(PathToQString(path));
-    if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    std::string error;
+    if(!JsonFile::Write(path, {{"colors", colors}}, &error))
     {
-        return;
+        LOG_WARNING("[3DSpatial] Could not save the colours: %s", error.c_str());
     }
-    file.write(QJsonDocument(QJsonObject{{QStringLiteral("colors"), arr}}).toJson());
 }
 
 static QIcon SwatchIcon(const QColor& color)
@@ -453,7 +425,7 @@ void ActionToolBar::fillEffectsMenu()
         for(const ActionCatalog::Entry& e : ActionCatalog::EntriesFor(entries, section))
         {
             MenuItemRow* row = AddRow(sub, ActionCatalog::MakeEffectIcon(e, 16), QSize(16, 16),
-                                      e.name.isEmpty() ? QStringLiteral("Effect") : e.name,
+                                      e.name,
                                       ActionCatalog::EffectTooltip(e));
             const QString id = e.id;
             row->mime = [id]() { return ActionCatalog::MakeEffectMime(id); };
@@ -465,7 +437,7 @@ void ActionToolBar::fillEffectsMenu()
 void ActionToolBar::fillColorsMenu()
 {
     colors_menu_->clear();
-    std::shared_ptr<QList<Swatch>> swatches = std::make_shared<QVector<Swatch>>(LoadSwatches(user_colors_path_));
+    std::shared_ptr<QList<Swatch>> swatches = std::make_shared<QList<Swatch>>(LoadSwatches(user_colors_path_));
     const filesystem::path path = user_colors_path_;
     for(int i = 0; i < swatches->size(); ++i)
     {
@@ -505,11 +477,8 @@ void ActionToolBar::fillGradientsMenu()
     PluginUiClearMenu(gradients_menu_);
     for(const ActionUserGradients::Entry& entry : ActionUserGradients::Visible(user_gradients_path_))
     {
-        const bool customized = ActionUserGradients::IsCustomized(user_gradients_path_, entry.id);
-        const QPixmap preview = customized
-            ? ActionUserGradients::Preview(entry.stops)
-            : ActionCatalog::MakeGradientPreview(entry.id.toUtf8().constData(), 36, 14);
-        MenuItemRow* row = AddRow(gradients_menu_, QIcon(preview), QSize(36, 14), entry.label,
+        const bool customized = entry.customized;
+        MenuItemRow* row = AddRow(gradients_menu_, QIcon(ActionUserGradients::Preview(entry.stops)), QSize(36, 14), entry.label,
                                   entry.label + QStringLiteral(" — drag onto the timeline or a clip, or click to apply "
                                                                "to the selected clip; right-click for more"));
         const QString id = entry.id;
@@ -519,25 +488,20 @@ void ActionToolBar::fillGradientsMenu()
             QMenu menu(source);
             QAction* overwrite = menu.addAction(QStringLiteral("Replace with the selected clip's gradient"));
             QAction* remove = menu.addAction(QStringLiteral("Delete"));
-            QAction* reset = nullptr;
             if(ActionUserGradients::IsBuiltin(id))
             {
-                reset = menu.addAction(QStringLiteral("Reset to default"));
-                reset->setEnabled(customized);
+                menu.addAction(QStringLiteral("Reset to default"))->setEnabled(customized);
             }
-            QAction* chosen = menu.exec(pos);
-            if(chosen == overwrite)
+            const QAction* chosen = menu.exec(pos);
+            if(!chosen)
             {
-                emit gradientPresetOverwriteRequested(id);
+                return;
             }
-            else if(chosen == remove)
-            {
-                emit gradientPresetDeleteRequested(id);
-            }
-            else if(reset && chosen == reset)
-            {
-                emit gradientPresetResetRequested(id);
-            }
+            void (ActionToolBar::*request)(const QString&) = chosen == overwrite ? &ActionToolBar::gradientPresetOverwriteRequested
+                                                           : chosen == remove    ? &ActionToolBar::gradientPresetDeleteRequested
+                                                                                 : &ActionToolBar::gradientPresetResetRequested;
+            /* Later: the answer fills this menu again, which deletes the row this runs in. */
+            QMetaObject::invokeMethod(this, [this, request, id]() { emit (this->*request)(id); }, Qt::QueuedConnection);
         };
     }
 
@@ -582,10 +546,7 @@ void ActionToolBar::reloadUserCurves()
 
 void ActionToolBar::setCurvesEnabled(bool enabled)
 {
-    if(curves_button_)
-    {
-        curves_button_->setEnabled(enabled);
-        curves_button_->setToolTip(enabled ? QStringLiteral("Drag a brightness curve onto a clip.")
-                                           : QStringLiteral("Add a clip first, then drag a curve onto it."));
-    }
+    curves_button_->setEnabled(enabled);
+    curves_button_->setToolTip(enabled ? QStringLiteral("Drag a brightness curve onto a clip.")
+                                       : QStringLiteral("Add a clip first, then drag a curve onto it."));
 }

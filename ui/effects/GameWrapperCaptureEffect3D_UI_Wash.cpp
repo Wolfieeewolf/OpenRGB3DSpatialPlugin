@@ -17,16 +17,10 @@
 
 void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxLayout* body)
 {
-    if(!channels_host || !body)
-        return;
-
     GameWrapperCapture::Settings& s = capture_settings_;
     for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
     {
         ChannelRow& ch = channel_rows_[i];
-        if(ch.row)
-            continue;
-
         const GameLightingFormat::DeviceId id = static_cast<GameLightingFormat::DeviceId>(i);
         GameWrapperCapture::DeviceMapping& m = s.devices[i];
         const QString name = QString::fromUtf8(GameLightingFormat::DeviceName(id));
@@ -57,8 +51,7 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
         }
         ch.row->setHeaderWidget(ch.enable);
 
-        if(form.outerLayout)
-            form.outerLayout->removeWidget(form.bodyContent);
+        form.outerLayout->removeWidget(form.bodyContent);
         form.bodyContent->setParent(ch.row);
         ch.row->body()->addWidget(form.bodyContent);
 
@@ -71,14 +64,13 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
         ch.text = form.lookText;
         ch.matrix = new ChromaGridPreview(form.matrixHost);
         ch.matrix->setFixedHeight(28);
-        ch.matrix->setMaximumHeight(28);
         {
             QVBoxLayout* ml = new QVBoxLayout(form.matrixHost);
             ml->setContentsMargins(0, 0, 0, 0);
             ml->addWidget(ch.matrix);
         }
         /* Light dropdowns: one row per light, + adds another. */
-        QBoxLayout* body_l = qobject_cast<QBoxLayout*>(form.bodyContent->layout());
+        QLayout* body_l = form.bodyContent->layout();
         if(id == GameLightingFormat::DeviceId::ChromaLink)
         {
             /* The game sends 5 Chroma Link colours: each gets its own lights. */
@@ -103,16 +95,14 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
                 ConnectPicker(picker, i, static_cast<int>(k));
             }
             grid->setColumnStretch(1, 1);
-            if(body_l)
-                body_l->addWidget(links);
+            body_l->addWidget(links);
         }
         else
         {
             ch.picker = new GameWrapperLightPicker(form.bodyContent);
             ch.picker->setAccessibleName(QStringLiteral("%1 lights").arg(name));
             ConnectPicker(ch.picker, i, -1);
-            if(body_l)
-                body_l->addWidget(ch.picker);
+            body_l->addWidget(ch.picker);
         }
 
         form_root->deleteLater();
@@ -149,9 +139,6 @@ void GameWrapperCaptureEffect3D::BuildChannelRows(QWidget* channels_host, QVBoxL
 
 void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
 {
-    if(!host || wash_live_card_)
-        return;
-
     wash_live_card_ = new PluginCard(host);
     wash_live_card_->setTitle(QStringLiteral("Colour"));
     wash_live_card_->setStatus(QStringLiteral("Idle"), PluginTheme::Status::Off);
@@ -168,14 +155,7 @@ void GameWrapperCaptureEffect3D::MountSemanticWashLane(QWidget* host)
 
     ApplySemanticWashCopy(GameWrapperCapture::FeedMode::Msi);
 
-    QVBoxLayout* host_l = qobject_cast<QVBoxLayout*>(host->layout());
-    if(!host_l)
-    {
-        host_l = new QVBoxLayout(host);
-        host_l->setContentsMargins(0, 0, 0, 0);
-        host_l->setSpacing(8);
-    }
-    host_l->addWidget(wash_live_card_);
+    host->layout()->addWidget(wash_live_card_);
 }
 
 void GameWrapperCaptureEffect3D::ApplySemanticWashCopy(GameWrapperCapture::FeedMode mode)
@@ -183,14 +163,10 @@ void GameWrapperCaptureEffect3D::ApplySemanticWashCopy(GameWrapperCapture::FeedM
     const GameWrapperCapture::FeedMode key =
         GameWrapperCapture::IsSemanticWashMode(mode) ? mode : GameWrapperCapture::FeedMode::Msi;
     const GameWrapperCapture::SemanticWashCopy& copy = GameWrapperCapture::SemanticWashCopyFor(key);
-    if(wash_live_card_)
-    {
-        wash_live_card_->setTitle(QString::fromUtf8(copy.channel_title));
-        wash_live_card_->setSubtitle(QString::fromUtf8(copy.live_subtitle));
-    }
-    if(wash_swatch_)
-        wash_swatch_->setToolTip(QString::fromUtf8(copy.swatch_tip));
-    if(wash_status_ && !GameWrapperCapture::IsSemanticWashMode(mode))
+    wash_live_card_->setTitle(QString::fromUtf8(copy.channel_title));
+    wash_live_card_->setSubtitle(QString::fromUtf8(copy.live_subtitle));
+    wash_swatch_->setToolTip(QString::fromUtf8(copy.swatch_tip));
+    if(!GameWrapperCapture::IsSemanticWashMode(mode))
     {
         wash_status_->setText(QString::fromUtf8(copy.waiting));
         wash_status_->setToolTip(QString::fromUtf8(copy.waiting_tip));

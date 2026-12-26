@@ -11,7 +11,7 @@
     "client": ["me.wolfi.openrgb.OpenRGBSenderMod"],
     "modmenu": ["me.wolfi.openrgb.ModMenuIntegration"]
   },
-    "depends": {
+  "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.3",
     "java": ">=25",

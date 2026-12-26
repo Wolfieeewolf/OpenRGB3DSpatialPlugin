@@ -52,7 +52,6 @@ private slots:
     void handleEnableButtonToggled(bool checked);
 
 private:
-    void applyCompactComboStyle(QComboBox* combo);
     void applyGranularityComboStyle(QComboBox* combo);
     void applyItemComboStyle(QComboBox* combo);
     void rebuildItemCombo();

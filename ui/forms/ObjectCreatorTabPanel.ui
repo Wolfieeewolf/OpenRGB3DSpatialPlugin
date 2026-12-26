@@ -2,9 +2,6 @@
 <ui version="4.0">
  <class>ObjectCreatorTabPanel</class>
  <widget class="QWidget" name="ObjectCreatorTabPanel">
-  <property name="windowTitle">
-   <string>Object Creator</string>
-  </property>
   <layout class="QVBoxLayout" name="mainLayout">
    <property name="spacing">
     <number>6</number>
@@ -36,9 +33,6 @@
        <horstretch>0</horstretch>
        <verstretch>0</verstretch>
       </sizepolicy>
-     </property>
-     <property name="text">
-      <string />
      </property>
     </widget>
    </item>
@@ -239,9 +233,6 @@
        </property>
        <item>
         <widget class="EffectInfoLabel" name="displaySubtitleLabel" native="true">
-         <property name="text">
-          <string />
-         </property>
         </widget>
        </item>
        <item>
@@ -318,9 +309,6 @@
            <property name="enabled">
             <bool>false</bool>
            </property>
-           <property name="toolTip">
-            <string />
-           </property>
           </widget>
          </item>
         </layout>
@@ -332,9 +320,6 @@
            </property>
            <property name="text">
             <string>Refresh</string>
-           </property>
-           <property name="toolTip">
-            <string />
            </property>
           </widget>
          </item>

@@ -5,15 +5,13 @@
 vec3 rainbowHue(float hue_deg)
 {
     float hue = mod(hue_deg, 360.0);
-    if(hue < 0.0) hue += 360.0;
-    float c = 1.0;
-    float x = c * (1.0 - abs(mod(hue / 60.0, 2.0) - 1.0));
-    if(hue < 60.0) return vec3(c, x, 0.0);
-    if(hue < 120.0) return vec3(x, c, 0.0);
-    if(hue < 180.0) return vec3(0.0, c, x);
-    if(hue < 240.0) return vec3(0.0, x, c);
-    if(hue < 300.0) return vec3(x, 0.0, c);
-    return vec3(c, 0.0, x);
+    float x = 1.0 - abs(mod(hue / 60.0, 2.0) - 1.0);
+    if(hue < 60.0) return vec3(1.0, x, 0.0);
+    if(hue < 120.0) return vec3(x, 1.0, 0.0);
+    if(hue < 180.0) return vec3(0.0, 1.0, x);
+    if(hue < 240.0) return vec3(0.0, x, 1.0);
+    if(hue < 300.0) return vec3(x, 0.0, 1.0);
+    return vec3(1.0, 0.0, x);
 }
 
 vec3 samplePalette(float t)
@@ -57,7 +55,6 @@ vec3 rgb2hsv(vec3 c)
         else if(cmax == c.g) h = (c.b - c.r) / d + 2.0;
         else h = (c.r - c.g) / d + 4.0;
         h /= 6.0;
-        if(h < 0.0) h += 1.0;
     }
     float s = (cmax <= 1e-5) ? 0.0 : d / cmax;
     return vec3(h, s, cmax);

@@ -9,7 +9,6 @@
 #include <cctype>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 enum class ReactiveSourceKind : std::uint8_t
 {

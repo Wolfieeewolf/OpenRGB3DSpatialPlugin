@@ -79,8 +79,8 @@ bool mcRoomSample(vec3 world, out vec3 rgb)
         else           { face = 5; u = 0.5 + (-d.x / a.z) * 0.5; v = 0.5 + (-d.y / a.z) * 0.5; }
     }
     /* Nearest texel; the neighbour search (rings 1..3) only matters when that texel is empty. */
-    int iu0 = clamp(int(floor(clamp(u, 0.0, 1.0) * float(S) - 0.5 + 0.5)), 0, S - 1);
-    int iv0 = clamp(int(floor(clamp(v, 0.0, 1.0) * float(S) - 0.5 + 0.5)), 0, S - 1);
+    int iu0 = clamp(int(clamp(u, 0.0, 1.0) * float(S)), 0, S - 1);
+    int iv0 = clamp(int(clamp(v, 0.0, 1.0) * float(S)), 0, S - 1);
     vec4 t = mcTexel(ivec2(iu0, face * S + iv0));
     if(t.a > 0.02) { rgb = t.rgb; return true; }
     KEEP_LOOP for(int r = 1; r <= 3; ++r)

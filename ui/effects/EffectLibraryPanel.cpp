@@ -122,9 +122,9 @@ void EffectLibraryPanel::bindTab(OpenRGB3DSpatialTab* tab)
     }
     tab_ = tab;
 
-    connect(category_, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
+    connect(category_, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectLibraryCategoryChanged);
-    connect(game_, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
+    connect(game_, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectLibraryGameChanged);
     connect(search_, &QLineEdit::textChanged, tab, &OpenRGB3DSpatialTab::effectLibrarySearchChanged);
     connect(list_, &QListWidget::itemActivated, this, &EffectLibraryPanel::addItem);

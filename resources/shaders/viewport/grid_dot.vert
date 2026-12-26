@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Room grid: one square per grid point. Where the points are and the colours grid_layer.glsl or
+/* Room grid: one square per grid point. Where the points are and the colours layers/layer.glsl or
    grid_light.frag worked out for them come from two textures of the same size. */
 UNIFORMS(0) Draw
 {

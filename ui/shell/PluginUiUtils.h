@@ -15,7 +15,6 @@
 #include <QAbstractScrollArea>
 #include <QAction>
 #include <QFrame>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -36,7 +35,6 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QString>
-#include <QWidget>
 #include <algorithm>
 #include <string>
 
@@ -172,7 +170,6 @@ inline QColor PluginUiBlendColors(const QColor& base, const QColor& overlay, flo
         static_cast<int>(overlay.blue() * overlay_weight + base.blue() * keep));
 }
 
-/** Visual Map–like controller card: raised panel fill, subtle border, raised toolbuttons. */
 /* Paints a card frame from the host palette (PluginTheme); see PluginUiApplyControllerCardChrome. */
 class PluginUiCardChromePainter : public QObject
 {
@@ -373,11 +370,8 @@ inline QFrame* PluginUiWrapInSettingsPanel(QWidget* inner, int inner_margin = 6)
     /* Shrink with the right detail scroll viewport — never force horizontal clip. */
     panel->setMinimumWidth(0);
     panel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-    if(inner)
-    {
-        inner->setMinimumWidth(0);
-        inner->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-    }
+    inner->setMinimumWidth(0);
+    inner->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
     QVBoxLayout* panel_layout = new QVBoxLayout(panel);
     panel_layout->setContentsMargins(inner_margin, inner_margin, inner_margin, inner_margin);
     panel_layout->setSpacing(0);

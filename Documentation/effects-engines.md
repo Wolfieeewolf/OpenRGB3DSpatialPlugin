@@ -12,7 +12,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Shader Field** | `effects/shader-field/*.fs` | Authors — thin `.fs` |
 | **Patterns** | `effects/patterns/*.kernel` | Authors — strip kernels |
 | **Triggers / Actions** | `triggers/effects/*.action.json` | Action Editor → Save for Triggers |
-| **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on the GPU (fail closed — no CPU dual, no gradient fake thumbs). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. Clear-on-idle uses `ClearActionPreview`. |
+| **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on the GPU (without the GPU it paints nothing). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. |
 | **Reactive** | Player codec (no Effect Library folder) | HID input + waves |
 | **Ambilight** | Player codec (no Effect Library folder) | Screen Mirror capture |
 | **Movie Sync** | Player codec + `movie-sync/effects/`, `movie-sync/streams/` | Script API, VLC sidecars, browser extension (streaming), system media controls |
@@ -22,9 +22,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 
 ### Registration (plugin Load)
 
-1. `RegisterFolderVolumeEffects()` — Volume / Audio / Media from `effects/volume|audio|media`.
-2. `RegisterPlayerEngines()` — Reactive, Screen Mirror (Ambilight), Movie Sync, Shader Field files.
-3. Minecraft — `REGISTER_EFFECT_3D` under **Game**.
+`RegisterPlayerEngines()` (`shared/PlayerEngines.cpp`) registers every engine: Reactive, Screen Mirror (Ambilight), Movie Sync, the Shader Field files, the Volume / Audio / Media files, Minecraft and the Game wrappers.
 
 **Movie Sync:** add the effect to the stack and enable Script API. For VLC, cue timelines are **sidecars next to the video** (`Movie.movie_sync.json`); for streaming services they go in `movie-sync/streams/` and the browser extension ([integrations/browser-extension/](../integrations/browser-extension/)) reports what plays and where. The VLC scripts reach the plugin through OpenRGB's SDK server (start it in OpenRGB's **SDK Server** tab) and say in VLC's messages when it, the plugin or Movie Sync isn't there. Shared looks / VLC helper / authoring notes ship in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) under `movie-sync/`.
 
@@ -39,7 +37,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 3. No parallel CPU formula beside a GPU `volumeMain` / field program for the same look (fail closed without the GPU).
 4. Prefer shared globals (`speed`, `brightness`, `size`, `scale`, ...) over one-off knobs when >=2 effects need the same control.
 5. Reject ports that need `iChannel`, `iMouse`, raymarch, webcam, or per-effect native hooks unless you are writing a programmed addon.
-6. **GPU standard:** every effect's light colours, the strip kernels, the Emitter + relay receivers, the 3D view and its room-grid overlay all run on Qt's QRhi (Direct3D 11, Metal or OpenGL). The engine adds the `#version` line and the uniforms. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
+6. **GPU standard:** every effect's light colours, the strip kernels, the Emitter + relay receivers, the 3D view and its room-grid overlay all run on Qt's QRhi (Direct3D 11, Metal or Vulkan). The engine adds the `#version` line and the uniforms. Author `.fs` bodies stay **versionless** and must use Core GLSL (`texture()`, no `texture2D` / `attribute` / `varying` / `gl_FragColor`). Avoid GLSL reserved identifiers (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...); the presets smoke test checks them.
 
 7. **Time and sliders:** `u_time` is **Speed-scaled seconds** in every engine (Shadertoy `iTime`; real seconds at Speed 100, frozen at Speed 0). Speed drives motion, Frequency drives hue cycling, **Size** is feature size, **Scale** is occupancy. Full slider and coordinate contract: wiki [Effect Controls](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Effect-Controls) and [Coordinate Spaces](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPlugin/wiki/Coordinate-Spaces).
 8. **One layer for both:** an engine fills one layer, and the lights and the room grid draw it with the same shader (`resources/shaders/layers/`). No second formula for either.
@@ -54,7 +52,7 @@ Same job → same wording across engines. Look-specific knobs stay look-specific
 |-----|---------|---------|
 | Map a 2D look onto the occupancy box | **Projection:** | Shader Field, Media texture-projection, Patterns strip unfold |
 | Which shell LEDs may light | **Surfaces** | Volume `global: surface` |
-| Which axis motion/fill travels | **Path:** | Volume/Audio `global: path` / `axis` |
+| Which axis motion/fill travels | **Path:** | Volume/Audio `global: path` |
 | Pulse plane/axis geometry | **Orientation:** | Reactive |
 | Distance falloff from emitters/planes | **Reach:** | Screen Mirror |
 | Wipe / action travel | **Direction:** | Actions, some Volume combos |
@@ -68,7 +66,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 **Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot; the finish (surface/hex/rainbow/…, `resources/shaders/layers/finish.glsl`), height bands and patterns follow in the layer shader (`layers/volume.frag`), one copy for LEDs and room grid. The room grid gets the field as an atlas of cells. Fail closed without the GPU.
 
-**Colors:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich; Flat/Basic stay first-class. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
+**Colours:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
 **Library category / AppData content:** Volume (`effects/volume/*.fs` — presets repo / plugin data root, not the C++ tree).
 
@@ -92,7 +90,7 @@ Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local 
 
 **Spatial Anchor:** Volume (incl. Grid Kit), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 
-**Shared VFX lib (`resources/shaders/effects/vfx.glsl`):** injected ahead of every Volume / particle / ribbon / strip / Shader Field body. Opt-in `vfx*` helpers — SDF primitives (sphere/box/torus/capsule/plane/octahedron/hex), smooth min/max, rotations, domain warp, ridge/fbm, curl, streak, pulse/once envelopes, heat/palette colours, `vfxCoreRim` / `vfxShell`, `vfxDetailWidth` (Detail 0..1 → calm soft → hologram sharp). Prefer core+rim over a single fat blob for showcase looks. Action particle/ribbon builtins use the lib. Existing library `.fs` that ignore `vfx*` are unchanged until rewritten.
+**Shared VFX lib (`resources/shaders/effects/vfx.glsl`):** injected ahead of every Volume / particle / ribbon / strip / Shader Field body. Opt-in `vfx*` helpers — SDF primitives (sphere/box/torus/capsule/plane/octahedron/hex), smooth min/max, rotations, domain warp, ridge/fbm, curl, streak, pulse/once envelopes, heat/palette colours, `vfxCoreRim` / `vfxShell`, `vfxDetailWidth` (Detail 0..1 → calm soft → hologram sharp). Prefer core+rim over a single fat blob for showcase looks. Action particle/ribbon builtins use the lib. A `.fs` does not have to use any of it.
 
 **Volume overlay atlas:** `kMaxResolution` = 64 (LEDs still point-eval). Default assist resolution 32. Set `resolution:` in the `.fs` header up to 64 for denser room-grid preview.
 
@@ -111,7 +109,7 @@ vec2 p = (uv - 0.5) * (2.0 * zoom);  /* edge mid |p|=1, corner √2 */
 
 Do not hard-clip or soft-kill the field before `r ≈ √2` (that leaves a centre disc on the floor). Soft edge fades, if any, start past the UV corners. Wash/crest owns contrast — not a centred disc mask. Radial floor projection normalizes radius by √2 so box corners stay lit.
 
-**Projection modes (UI order):** Floor / Ceiling (X–Z), Front / Back wall (X–Y), Left / Right wall (Z–Y), Sphere, Cylinder (Y), Radial floor, Box unwrap. Saved `projection_mode` uses stable enum ids (not combo index). Legacy “Nearest cube face” (10) coerces to Box unwrap (9).
+**Projection modes (UI order):** Floor / Ceiling (X–Z), Front / Back wall (X–Y), Left / Right wall (Z–Y), Sphere, Cylinder (Y), Radial floor, Box unwrap. Saved `projection_mode` uses stable enum ids (not combo index).
 
 | Header keys (common) | Meaning |
 |----------------------|---------|
@@ -124,7 +122,7 @@ Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_t
 
 ## Patterns engine
 
-**Runs:** strip colormap — each `effects/patterns/*.kernel` adds a 1D kernel that colours LEDs along their strip (Colors and patterns section of any effect that supports it). Set `index:` so saved ids stay stable. Not a library category of its own.
+**Runs:** strip colormap — each `effects/patterns/*.kernel` adds a 1D kernel that colours LEDs along their strip (Colours and patterns section of any effect that supports it). Set `index:` so saved ids stay stable. Not a library category of its own.
 
 ## Media engine
 
@@ -133,7 +131,7 @@ Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_t
 
 ## Audio engine
 
-**Runs:** One FFT/bands/onset service (`engines/audio/AudioInputManager`) feeding Volume fields via `engines/folder-volume` (`drive: audio`, `finish: audio`).  
+**Runs:** One FFT/bands/onset service (`engines/audio/AudioInputManager`) feeding Volume fields via `engines/folder-volume` (`global: audio`, `finish: audio`).  
 **Library category / AppData content:** Audio (`effects/audio/*.fs`).
 
 ## Reactive engine
@@ -203,9 +201,7 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 **Frame rules:** every effect frame and Action frame runs inside an `EffectGpu::FrameScope`. All GPU jobs of the frame are drawn together on the effects thread, all points into one picture that is read back once, so ten layers cost about one wait, not ten. Running layers take the newest finished colours and never wait; results are keyed to the exact sample points, so one never lands on another point set.
 
-Target GPUs (Arc / 1050 Ti verified; typical 3060+) have headroom — prefer denser overlay atlases and point-eval over CPU field sampling.
-
-**Game wrappers** (per-vendor SDK proxies): OpenRGB SDK `:6742` pkt **12** → `GameLightingBridge` → **Game wrapper capture**. The wrapper DLLs live in [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers) (Razer / amBX / Logitech / LightFX / iCUE working; MSI not started). See [`GAME_WRAPPERS.md`](GAME_WRAPPERS.md).
+**Game wrappers** (per-vendor SDK proxies): OpenRGB SDK `:6742` packet **12** → `GameLightingBridge` → **Game wrapper capture**. The wrapper DLLs live in [OpenRGB3DSpatialGameWrappers](https://github.com/Wolfieeewolf/OpenRGB3DSpatialGameWrappers) (Razer / amBX / Logitech / LightFX / iCUE working; MSI not started). See [`GAME_WRAPPERS.md`](GAME_WRAPPERS.md).
 
 ## Quick chooser
 

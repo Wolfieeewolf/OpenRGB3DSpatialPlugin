@@ -22,12 +22,6 @@ ZonesPanel::~ZonesPanel()
 
 void ZonesPanel::bindTab(OpenRGB3DSpatialTab* tab)
 {
-    if(!tab || bound_)
-    {
-        return;
-    }
-    bound_ = true;
-
     PluginUiApplyMutedSecondaryLabel(ui->helpLabel->label());
 
     connect(ui->zonesList, &QListWidget::currentRowChanged, tab, &OpenRGB3DSpatialTab::zoneSelected);
@@ -44,6 +38,5 @@ void ZonesPanel::bindTab(OpenRGB3DSpatialTab* tab)
 }
 
 QListWidget* ZonesPanel::zonesList() const { return ui->zonesList; }
-QPushButton* ZonesPanel::createZoneButton() const { return ui->createZoneButton; }
 QPushButton* ZonesPanel::editZoneButton() const { return ui->editZoneButton; }
 QPushButton* ZonesPanel::deleteZoneButton() const { return ui->deleteZoneButton; }

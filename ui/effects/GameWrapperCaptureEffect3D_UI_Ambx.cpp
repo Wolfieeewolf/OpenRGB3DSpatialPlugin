@@ -58,14 +58,14 @@ struct ZoneOpt
 
 } // namespace
 
-const ZoneOpt kZones[] = {
+static const ZoneOpt kZones[] = {
     {"Auto", -1}, {"N", 1}, {"NE", 2}, {"E", 5}, {"SE", 8}, {"S", 7},
     {"SW", 6}, {"W", 3}, {"NW", 0}, {"Centre", 4}};
 
 /* LightFX positions, in the order of the SDK's bits: depth * 9 + height * 3 + side. */
-const char* const kLightFxDepth[3] = {"Front", "Middle", "Rear"};
-const char* const kLightFxHeight[3] = {"lower", "middle", "upper"};
-const char* const kLightFxSide[3] = {"left", "center", "right"};
+static const char* const kLightFxDepth[3] = {"Front", "Middle", "Rear"};
+static const char* const kLightFxHeight[3] = {"lower", "middle", "upper"};
+static const char* const kLightFxSide[3] = {"left", "center", "right"};
 
 static QString LightFxPositionName(int bit)
 {
@@ -76,9 +76,9 @@ static QString LightFxPositionName(int bit)
 
 /* Compass cells NW0 N1 NE2 / W3 C4 E5 / SW6 S7 SE8: the west column is left, the east column
    right, the centre column both (as AmbxHapticsOutput drives the kit). */
-constexpr int kLeft[3] = {0, 3, 6};
-constexpr int kRight[3] = {2, 5, 8};
-constexpr int kCentre[3] = {1, 4, 7};
+static constexpr int kLeft[3] = {0, 3, 6};
+static constexpr int kRight[3] = {2, 5, 8};
+static constexpr int kCentre[3] = {1, 4, 7};
 
 static float SideMax(const std::array<float, 9>& v, const int (&side)[3])
 {
@@ -90,8 +90,6 @@ static float SideMax(const std::array<float, 9>& v, const int (&side)[3])
 
 void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
 {
-    if(!ambx_pins_layout_)
-        return;
     const QString room = AmbxPinListSignature();
     if(room != room_lights_sig_)
     {
@@ -121,14 +119,13 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         empty->setWordWrap(true);
         PluginTheme::MuteLabel(empty);
         ambx_pins_layout_->addWidget(empty);
-        if(ambx_lights_card_)
-            ambx_lights_card_->setStatus(QString(), PluginTheme::Status::Off);
+        ambx_lights_card_->setStatus(QString(), PluginTheme::Status::Off);
         return;
     }
 
     QStringList labels;
     for(std::size_t i = 0; i < list->size(); ++i)
-        labels << ControllerDisplay::FormatControllerTransformLabel((*list)[i].get(), (int)i);
+        labels << ControllerDisplay::PlacedDeviceName(*(*list)[i]);
     const QStringList names = GameWrapperCaptureUi::LightNames(labels);
 
     int index = 0;
@@ -207,7 +204,7 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         bright->setCaptionText(QStringLiteral("Brightness"));
         bright->setSuffix(QStringLiteral(" %"));
         bright->configure(0, 100, pin.brightness,
-                          EffectSpinOverSliderTip(QStringLiteral("Brightness of this light in amBX and LightFX games")));
+                          QStringLiteral("Brightness of this light in amBX and LightFX games"));
         detail_l->addWidget(bright);
         QPushButton* reset = new QPushButton(QStringLiteral("Back to auto"), detail);
         reset->setToolTip(QStringLiteral("On, Auto place, full brightness"));
@@ -217,7 +214,7 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
 
         auto show_state = [use, zone, bright, zone_text, bright_text, reset]() {
             const bool on = use->isChecked();
-            const int b = bright->spinBox() ? bright->spinBox()->value() : 100;
+            const int b = bright->spinBox()->value();
             zone_text->setText(on ? zone->currentText() : QStringLiteral("Off"));
             bright_text->setText(on ? QStringLiteral("%1%").arg(b) : QString());
             zone->setEnabled(on);
@@ -234,7 +231,7 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
                 p = old->second; /* keep the other system's place */
             p.enabled = use->isChecked();
             (lightfx ? p.lightfx : p.zone) = zone->currentData().toInt();
-            p.brightness = bright->spinBox() ? bright->spinBox()->value() : 100;
+            p.brightness = bright->spinBox()->value();
             show_state();
             if(p.IsDefault())
                 capture_settings_.ambx_pins.erase(key);
@@ -243,20 +240,16 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
             emit ParametersChanged();
         };
         QObject::connect(use, &QCheckBox::toggled, this, apply);
-        QObject::connect(zone, QOverload<int>::of(&QComboBox::currentIndexChanged), this, apply);
-        if(QSpinBox* spin = bright->spinBox())
-            QObject::connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), this, apply);
+        QObject::connect(zone, &QComboBox::currentIndexChanged, this, apply);
+        QObject::connect(bright->spinBox(), &QSpinBox::valueChanged, this, apply);
         QObject::connect(reset, &QPushButton::clicked, this, [use, zone, bright, apply]() {
             {
                 QSignalBlocker b1(use);
                 QSignalBlocker b2(zone);
+                QSignalBlocker b3(bright->spinBox());
                 use->setChecked(true);
                 zone->setCurrentIndex(0);
-            }
-            if(QSpinBox* spin = bright->spinBox())
-            {
-                QSignalBlocker b3(spin);
-                spin->setValue(100);
+                bright->spinBox()->setValue(100);
             }
             bright->syncSliderValue(100);
             apply();
@@ -293,19 +286,13 @@ void GameWrapperCaptureEffect3D::RebuildAmbxPinRows()
         ambx_pins_layout_->addWidget(row);
         ++shown;
     }
-    if(ambx_lights_card_)
-    {
-        ambx_lights_card_->setStatus(shown == 1 ? QStringLiteral("1 light") : QStringLiteral("%1 lights").arg(shown),
-                                     PluginTheme::Status::Off);
-    }
+    ambx_lights_card_->setStatus(shown == 1 ? QStringLiteral("1 light") : QStringLiteral("%1 lights").arg(shown),
+                                 PluginTheme::Status::Off);
 }
 
 void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
 {
-    QVBoxLayout* host_l = host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
-    if(!host_l || ambx_compass_[0])
-        return;
-
+    QLayout* host_l = host->layout();
     PluginCard* card = new PluginCard(host);
     card->setTitle(QStringLiteral("Room"));
     card->setSubtitle(QStringLiteral("Top, middle and bottom of the room; N is the wall in front of you"));
@@ -357,7 +344,6 @@ void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
         QVBoxLayout* col = new QVBoxLayout();
         col->setSpacing(2);
         lightfx_view_[depth] = new ChromaGridPreview(faces);
-        lightfx_view_[depth]->setMaximumHeight(90);
         lightfx_view_[depth]->setFixedHeight(90);
         lightfx_view_[depth]->setToolTip(QStringLiteral("%1: %2.\nRows: upper, middle, lower. Columns: left, center, right.")
                                              .arg(face, QString::fromLatin1(kFaceTip[depth])));
@@ -375,10 +361,7 @@ void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
 
 void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
 {
-    QVBoxLayout* host_l = host ? qobject_cast<QVBoxLayout*>(host->layout()) : nullptr;
-    if(!host_l || feel_amb_)
-        return;
-
+    QLayout* host_l = host->layout();
     feel_none_ = new QLabel(QString(), host);
     feel_none_->setWordWrap(true);
     PluginTheme::MuteLabel(feel_none_);
@@ -445,7 +428,7 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
         strength->setCaptionText(QStringLiteral("Strength"));
         strength->setSuffix(QStringLiteral(" %"));
         strength->configure(0, 100, AmbxHapticsOutput::GetPlace(i).strength,
-                            EffectSpinOverSliderTip(QStringLiteral("100 % plays exactly what the game asks for")));
+                            QStringLiteral("100 % plays exactly what the game asks for"));
         row_l->addWidget(strength);
         outputs->body()->addWidget(row);
         feel_outputs_.push_back({spot, strength});
@@ -453,14 +436,13 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
         auto apply = [this, i, spot, strength]() {
             AmbxHapticsOutput::Place p;
             p.spot = spot->currentData().toInt();
-            p.strength = strength->spinBox() ? strength->spinBox()->value() : 100;
+            p.strength = strength->spinBox()->value();
             AmbxHapticsOutput::SetPlace(i, p);
             strength->setEnabled(p.spot != AmbxHapticsOutput::kSpotOff);
             emit ParametersChanged();
         };
-        connect(spot, QOverload<int>::of(&QComboBox::currentIndexChanged), this, apply);
-        if(QSpinBox* spin = strength->spinBox())
-            connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), this, apply);
+        connect(spot, &QComboBox::currentIndexChanged, this, apply);
+        connect(strength->spinBox(), &QSpinBox::valueChanged, this, apply);
     }
     ShowFeelPlaces();
     host_l->addWidget(outputs);
@@ -479,11 +461,8 @@ void GameWrapperCaptureEffect3D::ShowFeelPlaces()
         const FeelOutputRow& row = feel_outputs_[i];
         const QSignalBlocker block_spot(row.spot);
         row.spot->setCurrentIndex(row.spot->findData(p.spot));
-        if(QSpinBox* spin = row.strength->spinBox())
-        {
-            const QSignalBlocker block_spin(spin);
-            spin->setValue(p.strength);
-        }
+        const QSignalBlocker block_strength(row.strength->spinBox());
+        row.strength->spinBox()->setValue(p.strength);
         row.strength->syncSliderValue(p.strength);
         row.strength->setEnabled(p.spot != AmbxHapticsOutput::kSpotOff);
     }
@@ -491,8 +470,6 @@ void GameWrapperCaptureEffect3D::ShowFeelPlaces()
 
 void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live)
 {
-    if(!feel_amb_)
-        return;
     feel_none_->setVisible(!ambx_live);
     {
         const QString none = snap.source.empty() ? QStringLiteral("Wind and rumble show here while an amBX game plays.")
@@ -525,9 +502,8 @@ void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::Lighti
     }
 
     const bool kit = AmbxHapticsOutput::HasKit();
-    if(feel_kit_card_)
-        feel_kit_card_->setStatus(kit ? QStringLiteral("Connected") : QStringLiteral("Not found"),
-                                  kit ? PluginTheme::Status::Active : PluginTheme::Status::Off);
+    feel_kit_card_->setStatus(kit ? QStringLiteral("Connected") : QStringLiteral("Not found"),
+                              kit ? PluginTheme::Status::Active : PluginTheme::Status::Off);
     const QString hint = kit ? QStringLiteral("Your amBX kit's fans and wrist rumbler follow the game.")
                              : QStringLiteral("No amBX kit with fans and a rumbler found.");
     if(feel_kit_hint_->text() != hint)

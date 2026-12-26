@@ -3,6 +3,7 @@
 #ifndef LEDPOSITION3D_H
 #define LEDPOSITION3D_H
 
+#include <string>
 #include "RGBController.h"
 
 struct Vector3D
@@ -29,6 +30,26 @@ struct Bounds3D
         }
         lo = {lo.x < p.x ? lo.x : p.x, lo.y < p.y ? lo.y : p.y, lo.z < p.z ? lo.z : p.z};
         hi = {hi.x > p.x ? hi.x : p.x, hi.y > p.y ? hi.y : p.y, hi.z > p.z ? hi.z : p.z};
+    }
+    /** A side thinner than nothing much reaches `half` out from its middle. */
+    void WidenFlatSides(float half)
+    {
+        const Vector3D mid = Centre();
+        if(hi.x - lo.x < 0.001f)
+        {
+            lo.x = mid.x - half;
+            hi.x = mid.x + half;
+        }
+        if(hi.y - lo.y < 0.001f)
+        {
+            lo.y = mid.y - half;
+            hi.y = mid.y + half;
+        }
+        if(hi.z - lo.z < 0.001f)
+        {
+            lo.z = mid.z - half;
+            hi.z = mid.z + half;
+        }
     }
     Vector3D Centre() const { return {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f}; }
 };
@@ -61,7 +82,6 @@ struct LEDPosition3D
     unsigned int    led_idx;
     Vector3D        local_position;
     Vector3D        world_position;
-    Vector3D        room_position;
     RGBColor        preview_color;
     /* Action Editor afterglow: colour at trail_start_ms, fading to black over trail_ms. */
     RGBColor        trail_color = 0;
@@ -106,6 +126,15 @@ struct ControllerTransform
     /** This placed device's light output at full white, lumens (0 = not set). For custom
         controllers their own setting wins; this covers regular devices. */
     float               light_output_lm = 0.0f;
+
+    /** Not connected (or a custom controller whose file is gone): it has no lights, and keeps its
+        place, and what zones and layers aim at it, until it is back. */
+    bool IsWaiting() const { return !controller && !virtual_controller; }
+    /* What finds it again. */
+    std::string         saved_name;
+    std::string         saved_display_name;
+    std::string         saved_location;
+    bool                saved_custom = false;
 };
 
 #endif

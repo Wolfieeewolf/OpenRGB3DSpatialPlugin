@@ -2,15 +2,19 @@
 
 #include "SpatialTabLedHelpers.h"
 
+#include <algorithm>
+
+bool IsConnected(OpenRGBPluginAPIInterface* api, const RGBControllerInterface* controller)
+{
+    const std::vector<RGBControllerInterface*> live = api->GetRGBControllers();
+    return std::find(live.begin(), live.end(), controller) != live.end();
+}
+
 bool TryGetObjectCreatorGlobalLedIndex(RGBControllerInterface* controller,
                                       unsigned int zone_idx,
                                       unsigned int led_idx,
                                       unsigned int* global_led_idx)
 {
-    if(!controller || !global_led_idx)
-    {
-        return false;
-    }
     if(zone_idx >= controller->GetZoneCount())
     {
         return false;

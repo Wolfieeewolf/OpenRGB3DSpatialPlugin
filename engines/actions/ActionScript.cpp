@@ -8,10 +8,11 @@
 #include "gpu/EffectGpu.h"
 #include "ActionDetail.h"
 #include "ActionMedia.h"
+#include "PluginLog.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <locale>
 #include <memory>
@@ -63,16 +64,10 @@ struct Program
 {
     std::vector<Ins> code;
     std::vector<std::string> names;
-    std::string title;
-    std::string description;
-    std::string section;
-    int swatch_r = 180;
-    int swatch_g = 180;
-    int swatch_b = 190;
     bool world = false;
     bool color_ends = false;
     bool axis_angle = false;
-    /** GPU volume body id (`shader:` / `field:` header) — empty = no volume field. */
+    /** GPU volume body id (`shader:` header) — empty = no volume field. */
     std::string field_shader;
     /** Particle field mode (`particles:` header) — GPGPU volumeMain; empty = off. */
     std::string particles;
@@ -85,8 +80,6 @@ struct Program
 
 static std::unordered_map<std::string, Program> g_programs;
 static filesystem::path g_dir;
-/* g_dir has been scanned (it may hold no tools: an empty toolbox is not "not scanned"). */
-static bool g_dir_scanned = false;
 /* Recursive: a clip without colour stops asks for its effect's colour ends while its script runs. */
 static std::recursive_mutex g_mu;
 
@@ -321,160 +314,83 @@ struct Parser
 };
 } // namespace
 
-static int FnId(const std::string& name)
+/** The functions a script can call; missing arguments are 0. */
+struct FnWord
 {
-    if(name == "sin")
+    const char* name;
+    Fn          fn;
+    const char* glsl; /* null: only effects with a field call it, and those are drawn by the field */
+    int         arguments;
+};
+
+static constexpr FnWord kFns[] = {
+    {"sin", FnSin, "sin", 1},
+    {"cos", FnCos, "cos", 1},
+    {"abs", FnAbs, "abs", 1},
+    {"min", FnMin, "min", 2},
+    {"max", FnMax, "max", 2},
+    {"clamp", FnClamp, "fx_clamp", 3},
+    {"floor", FnFloor, "floor", 1},
+    {"sqrt", FnSqrt, "fx_sqrt", 1},
+    {"atan2", FnAtan2, "fx_atan2", 2},
+    {"fmod", FnFmod, "fx_fmod", 2},
+    {"fract", FnFract, "fract", 1},
+    {"band", FnBand, "fx_band", 2},
+    {"shr", FnShr, "fx_shr", 2},
+    {"xor", FnXor, "fx_xor", 2},
+    {"hash", FnHash, "fx_hash", 3},
+    {"hash_phase", FnHashPhase, "fx_hash_phase", 3},
+    {"hash_byte", FnHashByte, "fx_hash_byte", 4},
+    {"hash01", FnHash01, "fx_hash01", 1},
+    {"hash01_mix", FnHash01Mix, "fx_hash01_mix", 3},
+    {"noise", FnNoise, "fx_noise", 3},
+    {"axis_x", FnAxisX, "fx_axis_x", 0},
+    {"axis_y", FnAxisY, "fx_axis_y", 0},
+    {"axis_z", FnAxisZ, "fx_axis_z", 0},
+    {"sample_axis", FnSampleAxis, "fx_sample_axis", 0},
+    {"fbm", FnFbm, "fx_fbm", 4},
+    {"ridge", FnRidge, "fx_ridge", 4},
+    {"glow", FnGlow, "fx_glow", 2},
+    {"gauss", FnGauss, "fx_gauss", 2},
+    {"streak", FnStreak, "fx_streak", 8},
+    {"smoothstep", FnSmoothstep, "fx_smoothstep", 3},
+    {"mix", FnMix, "fx_mix", 3},
+    {"exp", FnExp, "fx_exp", 1},
+    {"pow", FnPow, "fx_pow", 2},
+    {"len", FnLen, "fx_len", 3},
+    {"beat", FnBeat, "fx_beat", 2},
+    {"envelope", FnEnvelope, "fx_envelope", 1},
+    {"field_r", FnField, nullptr, 0},
+    {"field_g", FnField, nullptr, 0},
+    {"field_b", FnField, nullptr, 0},
+    {"field_a", FnField, nullptr, 0},
+    {"field_paint", FnField, nullptr, 0},
+    {"particle_d", FnField, nullptr, 0},
+    {"particle_paint", FnField, nullptr, 0},
+    {"ribbon_d", FnField, nullptr, 0},
+    {"ribbon_paint", FnField, nullptr, 0},
+};
+
+static const FnWord* FindFn(const std::string& name)
+{
+    for(const FnWord& word : kFns)
     {
-        return FnSin;
+        if(name == word.name)
+        {
+            return &word;
+        }
     }
-    if(name == "cos")
-    {
-        return FnCos;
-    }
-    if(name == "abs")
-    {
-        return FnAbs;
-    }
-    if(name == "min")
-    {
-        return FnMin;
-    }
-    if(name == "max")
-    {
-        return FnMax;
-    }
-    if(name == "clamp")
-    {
-        return FnClamp;
-    }
-    if(name == "floor")
-    {
-        return FnFloor;
-    }
-    if(name == "sqrt")
-    {
-        return FnSqrt;
-    }
-    if(name == "atan2")
-    {
-        return FnAtan2;
-    }
-    if(name == "fmod")
-    {
-        return FnFmod;
-    }
-    if(name == "fract")
-    {
-        return FnFract;
-    }
-    if(name == "band")
-    {
-        return FnBand;
-    }
-    if(name == "shr")
-    {
-        return FnShr;
-    }
-    if(name == "xor")
-    {
-        return FnXor;
-    }
-    if(name == "hash")
-    {
-        return FnHash;
-    }
-    if(name == "hash_phase")
-    {
-        return FnHashPhase;
-    }
-    if(name == "hash_byte")
-    {
-        return FnHashByte;
-    }
-    if(name == "hash01")
-    {
-        return FnHash01;
-    }
-    if(name == "hash01_mix")
-    {
-        return FnHash01Mix;
-    }
-    if(name == "noise")
-    {
-        return FnNoise;
-    }
-    if(name == "axis_x")
-    {
-        return FnAxisX;
-    }
-    if(name == "axis_y")
-    {
-        return FnAxisY;
-    }
-    if(name == "axis_z")
-    {
-        return FnAxisZ;
-    }
-    if(name == "sample_axis")
-    {
-        return FnSampleAxis;
-    }
-    /* Effects with a field are drawn by it: these only have to be known. */
-    if(name == "field_r" || name == "field_g" || name == "field_b" || name == "field_a" || name == "field_paint"
-       || name == "particle_d" || name == "particle_paint" || name == "ribbon_d" || name == "ribbon_paint")
-    {
-        return FnField;
-    }
-    if(name == "fbm")
-    {
-        return FnFbm;
-    }
-    if(name == "ridge")
-    {
-        return FnRidge;
-    }
-    if(name == "glow")
-    {
-        return FnGlow;
-    }
-    if(name == "gauss")
-    {
-        return FnGauss;
-    }
-    if(name == "streak")
-    {
-        return FnStreak;
-    }
-    if(name == "smoothstep")
-    {
-        return FnSmoothstep;
-    }
-    if(name == "mix")
-    {
-        return FnMix;
-    }
-    if(name == "exp")
-    {
-        return FnExp;
-    }
-    if(name == "pow")
-    {
-        return FnPow;
-    }
-    if(name == "len")
-    {
-        return FnLen;
-    }
-    if(name == "beat")
-    {
-        return FnBeat;
-    }
-    if(name == "envelope")
-    {
-        return FnEnvelope;
-    }
-    return -1;
+    return nullptr;
 }
+
+/* What a script finds in its variables. */
+static const char* const kInputs[] = {
+    "progress", "axis", "time_ms", "start_ms", "speed", "period_ms", "period_progress",
+    "intensity", "min_intensity", "max_intensity", "pulse", "seed", "x", "y", "z",
+    "nx", "ny", "nz", "radius", "height", "span_x", "span_y", "span_z",
+    "dx", "dy", "dz", "invert", "local_ms", "stops",
+    "ox", "oy", "oz", "effect_size",
+};
 
 void Parser::parseExpr() { parseOr(); }
 
@@ -587,7 +503,7 @@ void Parser::parsePrimary()
             push(PushNum, 0, 0.0f);
             return;
         }
-        if(name == "paint_stop" || name == "swatch")
+        if(name == "paint_stop")
         {
             parseExpr();
             acceptSym(")");
@@ -607,7 +523,7 @@ void Parser::parsePrimary()
             push(PushNum, 0, 0.0f);
             return;
         }
-        const int fn = FnId(name);
+        const FnWord* const fn = FindFn(name);
         int argc = 0;
         if(!acceptSym(")"))
         {
@@ -620,11 +536,12 @@ void Parser::parsePrimary()
             }
             acceptSym(")");
         }
-        if(fn < 0)
+        if(!fn)
         {
             ok = false;
+            return;
         }
-        push(Call, fn, (float)argc);
+        push(Call, fn->fn, argc);
         return;
     }
     push(PushVar, varIndex(name));
@@ -804,20 +721,11 @@ static std::vector<Tok> Tokenize(const std::string& body)
 }
 
 /* ---------------------------------------------------------------------------
- * .fx -> GLSL translator. Runs once per effect file at load. The generated
- * fragment shader evaluates the script for every LED in one draw (one texel per
- * LED) with the same semantics as the CPU Machine: float maths, divide-by-zero = 0,
- * C fmod, the same integer hashes and noise, the same gradient rounding. Scripts
- * that call field / particle / ribbon samplers or sample_axis stay on the CPU.
+ * .fx -> GLSL translator, once for each effect when it is read. The fragment shader runs the script
+ * for every LED in one draw (one texel each) and gives what the CPU Machine gives: divide-by-zero = 0,
+ * C fmod, the same integer hashes and noise, the same gradient rounding. Effects with a field, particles
+ * or ribbons are drawn by those instead.
  * ------------------------------------------------------------------------- */
-
-static const char* const kGpuReserved[] = {
-    "progress", "axis", "time_ms", "start_ms", "speed", "period_ms", "period_progress",
-    "intensity", "min_intensity", "max_intensity", "pulse", "seed", "x", "y", "z",
-    "nx", "ny", "nz", "radius", "height", "span_x", "span_y", "span_z",
-    "dx", "dy", "dz", "invert", "local_ms", "stops",
-    "ox", "oy", "oz", "effect_size",
-};
 
 /* Per-LED inputs, 20 floats = 5 RGBA32F texels per LED (see GpuLedInput).
    Slot 16 is sample_axis() precomputed on the CPU (it needs the clip's bounds). */
@@ -1007,7 +915,7 @@ struct GlslGen
             acceptSym(")");
             return "fx_paint(" + a + ")";
         }
-        if(name == "paint_stop" || name == "swatch")
+        if(name == "paint_stop")
         {
             const std::string a = expr();
             acceptSym(")");
@@ -1033,42 +941,19 @@ struct GlslGen
             }
             acceptSym(")");
         }
-        struct FnMap { const char* name; const char* glsl; int arity; };
-        static const FnMap kFns[] = {
-            {"sin", "sin", 1}, {"cos", "cos", 1}, {"abs", "abs", 1},
-            {"min", "min", 2}, {"max", "max", 2}, {"clamp", "fx_clamp", 3},
-            {"floor", "floor", 1}, {"sqrt", "fx_sqrt", 1}, {"atan2", "fx_atan2", 2},
-            {"fmod", "fx_fmod", 2}, {"fract", "fract", 1},
-            {"band", "fx_band", 2}, {"shr", "fx_shr", 2}, {"xor", "fx_xor", 2},
-            {"hash", "fx_hash", 3}, {"hash_phase", "fx_hash_phase", 3}, {"hash_byte", "fx_hash_byte", 4},
-            {"hash01", "fx_hash01", 1}, {"hash01_mix", "fx_hash01_mix", 3}, {"noise", "fx_noise", 3},
-            {"axis_x", "fx_axis_x", 0}, {"axis_y", "fx_axis_y", 0}, {"axis_z", "fx_axis_z", 0},
-            {"sample_axis", "fx_sample_axis", 0},
-            {"fbm", "fx_fbm", 4}, {"ridge", "fx_ridge", 4}, {"glow", "fx_glow", 2},
-            {"gauss", "fx_gauss", 2}, {"streak", "fx_streak", 8}, {"smoothstep", "fx_smoothstep", 3},
-            {"mix", "fx_mix", 3}, {"exp", "fx_exp", 1}, {"pow", "fx_pow", 2},
-            {"len", "fx_len", 3}, {"beat", "fx_beat", 2}, {"envelope", "fx_envelope", 1},
-        };
-        for(const FnMap& f : kFns)
+        const FnWord* const fn = FindFn(name);
+        if(!fn || !fn->glsl)
         {
-            if(name != f.name)
-            {
-                continue;
-            }
-            std::string call = std::string(f.glsl) + "(";
-            for(int k = 0; k < f.arity; ++k)
-            {
-                if(k > 0)
-                {
-                    call += ", ";
-                }
-                call += (k < (int)args.size()) ? args[(size_t)k] : std::string("0.0");
-            }
-            return call + ")";
+            ok = false;
+            return "0.0";
         }
-        /* Unknown names: CPU only. (The field effects' own functions never get here.) */
-        ok = false;
-        return "0.0";
+        std::string call = std::string(fn->glsl) + "(";
+        for(int k = 0; k < fn->arguments; ++k)
+        {
+            call += k > 0 ? ", " : "";
+            call += k < (int)args.size() ? args[(size_t)k] : std::string("0.0");
+        }
+        return call + ")";
     }
 
     void block()
@@ -1162,13 +1047,12 @@ struct GlslGen
 };
 } // namespace
 
-
 /** Full fragment shader for one script, or empty when it cannot run on the GPU. */
 static std::string TranslateToGlsl(const std::string& body)
 {
     GlslGen gen;
     gen.toks = Tokenize(body);
-    for(const char* name : kGpuReserved)
+    for(const char* name : kInputs)
     {
         gen.var(name);
     }
@@ -1219,14 +1103,7 @@ static bool Compile(const std::string& body, Program* prog)
     Parser p;
     p.toks = Tokenize(body);
     p.prog = prog;
-    const char* reserved[] = {
-        "progress", "axis", "time_ms", "start_ms", "speed", "period_ms", "period_progress",
-        "intensity", "min_intensity", "max_intensity", "pulse", "seed", "x", "y", "z",
-        "nx", "ny", "nz", "radius", "height", "span_x", "span_y", "span_z",
-        "dx", "dy", "dz", "invert", "local_ms", "stops",
-        "ox", "oy", "oz", "effect_size",
-    };
-    for(const char* name : reserved)
+    for(const char* name : kInputs)
     {
         p.varIndex(name);
     }
@@ -1240,14 +1117,19 @@ static bool Compile(const std::string& body, Program* prog)
 
 namespace
 {
+/** A script's whole numbers: a negative one wraps round, as in the shader. */
+static unsigned int Whole(double v)
+{
+    return (unsigned int)(long long)v;
+}
+
 struct Machine
 {
     const Program* prog = nullptr;
-    LedView* led = nullptr;
+    const LedView* led = nullptr;
     std::vector<double> vars;
     std::vector<double> stack;
     RGBColor color = 0;
-    bool off = false;
 
     double pop()
     {
@@ -1277,7 +1159,7 @@ struct Machine
             case FnAbs: return std::fabs(a(0));
             case FnMin: return std::min(a(0), a(1));
             case FnMax: return std::max(a(0), a(1));
-            case FnClamp: return std::clamp(a(0), a(1), a(2));
+            case FnClamp: return std::min(std::max(a(0), a(1)), a(2));
             case FnFloor: return std::floor(a(0));
             case FnSqrt: return std::sqrt(std::max(0.0, a(0)));
             case FnAtan2: return std::atan2(a(0), a(1));
@@ -1287,14 +1169,14 @@ struct Machine
                 return (m == 0.0) ? 0.0 : std::fmod(a(0), m);
             }
             case FnFract: return a(0) - std::floor(a(0));
-            case FnBand: return (float)((unsigned int)a(0) & (unsigned int)a(1));
-            case FnShr: return (float)((unsigned int)a(0) >> (unsigned int)a(1));
-            case FnXor: return (float)((unsigned int)a(0) ^ (unsigned int)a(1));
+            case FnBand: return (float)(Whole(a(0)) & Whole(a(1)));
+            case FnShr: return (float)(Whole(a(0)) >> Whole(a(1)));
+            case FnXor: return (float)(Whole(a(0)) ^ Whole(a(1)));
             case FnHash: return (float)HashLed((int)a(0), (int)a(1), (int)a(2));
             case FnHashPhase: return (float)(HashLed((int)a(0), (int)a(1), (int)a(2)) & 0xFFFFu) / 65535.0f;
-            case FnHashByte: return (float)((HashLed((int)a(0), (int)a(1), (int)a(2)) >> (unsigned)a(3)) & 0xFFu) / 255.0f;
-            case FnHash01: return Hash01((unsigned int)a(0));
-            case FnHash01Mix: return Hash01((unsigned int)a(0) * (unsigned int)a(1) + (unsigned int)a(2));
+            case FnHashByte: return (float)((HashLed((int)a(0), (int)a(1), (int)a(2)) >> Whole(a(3))) & 0xFFu) / 255.0f;
+            case FnHash01: return Hash01(Whole(a(0)));
+            case FnHash01Mix: return Hash01(Whole(a(0)) * Whole(a(1)) + Whole(a(2)));
             case FnNoise: return ValueNoise3((float)a(0), (float)a(1), (float)a(2));
             case FnFbm: return VfxFbm((float)a(0), (float)a(1), (float)a(2), a(3));
             case FnRidge: return VfxRidge((float)a(0), (float)a(1), (float)a(2), a(3));
@@ -1320,26 +1202,11 @@ struct Machine
             case FnAxisY:
             case FnAxisZ:
             {
-                float ux = 0.0f, uy = 0.0f, uz = 0.0f;
-                if(led && led->clip)
-                {
-                    AxisUnitVector(*led->clip, &ux, &uy, &uz);
-                }
-                if(fn == FnAxisX)
-                {
-                    return ux;
-                }
-                if(fn == FnAxisY)
-                {
-                    return uy;
-                }
-                return uz;
+                float axis[3];
+                AxisUnitVector(*led->clip, &axis[0], &axis[1], &axis[2]);
+                return axis[fn - FnAxisX];
             }
             case FnSampleAxis:
-                if(!led || !led->clip)
-                {
-                    return 0.0f;
-                }
                 return ApplyClipAxisMirror(*led->clip,
                     SampleAxisPos(*led->clip, led->x, led->y, led->z,
                                   led->min_x, led->max_x, led->min_y, led->max_y, led->min_z, led->max_z));
@@ -1348,6 +1215,7 @@ struct Machine
         }
     }
 
+    /** False when the script says `off`. */
     bool run()
     {
         size_t ip = 0;
@@ -1359,18 +1227,8 @@ struct Machine
             switch(ins.op)
             {
                 case PushNum: push(ins.n); ++ip; break;
-                case PushVar: push(ins.a >= 0 && ins.a < (int)vars.size() ? vars[(size_t)ins.a] : 0.0f); ++ip; break;
-                case Store:
-                    if(ins.a >= 0 && ins.a < (int)vars.size())
-                    {
-                        vars[(size_t)ins.a] = pop();
-                    }
-                    else
-                    {
-                        pop();
-                    }
-                    ++ip;
-                    break;
+                case PushVar: push(vars[(size_t)ins.a]); ++ip; break;
+                case Store: vars[(size_t)ins.a] = pop(); ++ip; break;
                 case Add: { const double r = pop(); push(pop() + r); ++ip; break; }
                 case Sub: { const double r = pop(); push(pop() - r); ++ip; break; }
                 case Mul: { const double r = pop(); push(pop() * r); ++ip; break; }
@@ -1387,31 +1245,8 @@ struct Machine
                 {
                     const double r = pop();
                     const double l = pop();
-                    bool bit = false;
-                    if(ins.a == 0)
-                    {
-                        bit = l <= r;
-                    }
-                    else if(ins.a == 1)
-                    {
-                        bit = l >= r;
-                    }
-                    else if(ins.a == 2)
-                    {
-                        bit = l == r;
-                    }
-                    else if(ins.a == 3)
-                    {
-                        bit = l != r;
-                    }
-                    else if(ins.a == 4)
-                    {
-                        bit = l < r;
-                    }
-                    else
-                    {
-                        bit = l > r;
-                    }
+                    const bool bits[] = {l <= r, l >= r, l == r, l != r, l < r, l > r};
+                    const bool bit = bits[ins.a];
                     push(bit ? 1.0f : 0.0f);
                     ++ip;
                     break;
@@ -1425,236 +1260,111 @@ struct Machine
                     if(pop() == 0.0f) { ip = (size_t)ins.a; }
                     else { ++ip; }
                     break;
-                case Paint:
-                    if(led && led->clip)
-                    {
-                        color = SampleGradient(*led->clip, (float)pop());
-                    }
-                    else
-                    {
-                        pop();
-                    }
-                    ++ip;
-                    break;
-                case PaintStop:
-                    if(led && led->clip)
-                    {
-                        color = SampleGradientStop(*led->clip, (int)std::lround(pop()));
-                    }
-                    else
-                    {
-                        pop();
-                    }
-                    ++ip;
-                    break;
+                case Paint: color = SampleGradient(*led->clip, (float)pop()); ++ip; break;
+                case PaintStop: color = SampleGradientStop(*led->clip, (int)std::lround(pop())); ++ip; break;
                 case PaintMix:
                 {
                     const float k = (float)pop();
                     const float t1 = (float)pop();
                     const float t0 = (float)pop();
-                    if(led && led->clip)
-                    {
-                        color = LerpColor(SampleGradient(*led->clip, t0), SampleGradient(*led->clip, t1), k);
-                    }
+                    color = LerpColor(SampleGradient(*led->clip, t0), SampleGradient(*led->clip, t1), k);
                     ++ip;
                     break;
                 }
-                case Off:
-                    off = true;
-                    if(led)
-                    {
-                        led->turned_off = true;
-                    }
-                    return false;
+                case Off: return false;
                 case Halt: return true;
-                default: return true;
             }
         }
-        return !off;
+        return true;
     }
 };
 } // namespace
 
-static std::string EffectKey(const filesystem::path& file)
+static std::string Lower(std::string s)
 {
-    std::string stem = file.stem().string();
-    for(char& c : stem)
+    for(char& c : s)
     {
         if(c >= 'A' && c <= 'Z')
         {
             c = (char)(c - 'A' + 'a');
         }
     }
-    return stem;
+    return s;
 }
 
-static void ReadProgram(const filesystem::path& file, const std::string& section)
+static std::string Trim(const std::string& s)
 {
-    std::ifstream in;
-#ifdef _WIN32
-    in.open(file.wstring());
-#else
-    in.open(file.string());
-#endif
-    if(!in)
-    {
-        return;
-    }
+    const size_t first = s.find_first_not_of(" \t\r");
+    return first == std::string::npos ? std::string() : s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
+}
+
+/** `key: value` lines, then the script itself. */
+static void ReadProgram(const filesystem::path& file)
+{
+    std::ifstream in(file);
     std::string line;
     std::string body;
     Program prog;
-    prog.section = section;
     bool header = true;
     while(std::getline(in, line))
     {
-        if(!line.empty() && line.back() == '\r')
+        const std::string trimmed = Trim(line);
+        const size_t colon = trimmed.find(':');
+        if(!header || (!trimmed.empty() && trimmed.front() != '#' && colon == std::string::npos))
         {
-            line.pop_back();
-        }
-        if(header)
-        {
-            std::string trimmed = line;
-            while(!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\t'))
-            {
-                trimmed.erase(trimmed.begin());
-            }
-            if(trimmed.empty() || trimmed.front() == '#')
-            {
-                continue;
-            }
-            const size_t colon = trimmed.find(':');
-            if(colon == std::string::npos)
-            {
-                header = false;
-                body += line;
-                body += '\n';
-                continue;
-            }
-            line = trimmed;
-            const std::string key = line.substr(0, colon);
-            std::string val = line.substr(colon + 1);
-            while(!val.empty() && val.front() == ' ')
-            {
-                val.erase(val.begin());
-            }
-            if(key == "name")
-            {
-                prog.title = val;
-            }
-            else if(key == "description")
-            {
-                prog.description = val;
-            }
-            else if(key == "section")
-            {
-                prog.section = val;
-            }
-            else if(key == "space")
-            {
-                prog.world = (val == "world");
-            }
-            else if(key == "color")
-            {
-                prog.color_ends = (val == "ends");
-            }
-            else if(key == "axis")
-            {
-                prog.axis_angle = (val == "angle");
-            }
-            else if(key == "shader" || key == "field")
-            {
-                prog.field_shader = val;
-                while(!prog.field_shader.empty()
-                      && (prog.field_shader.back() == ' ' || prog.field_shader.back() == '\t'))
-                {
-                    prog.field_shader.pop_back();
-                }
-                for(char& c : prog.field_shader)
-                {
-                    if(c >= 'A' && c <= 'Z')
-                    {
-                        c = (char)(c - 'A' + 'a');
-                    }
-                }
-                if(!prog.field_shader.empty())
-                {
-                    prog.world = true;
-                }
-            }
-            else if(key == "particles")
-            {
-                prog.particles = val;
-                while(!prog.particles.empty()
-                      && (prog.particles.back() == ' ' || prog.particles.back() == '\t'))
-                {
-                    prog.particles.pop_back();
-                }
-                for(char& c : prog.particles)
-                {
-                    if(c >= 'A' && c <= 'Z')
-                    {
-                        c = (char)(c - 'A' + 'a');
-                    }
-                }
-                if(!prog.particles.empty() && prog.particles != "off" && prog.particles != "none")
-                {
-                    prog.world = true;
-                }
-                else
-                {
-                    prog.particles.clear();
-                }
-            }
-            else if(key == "ribbons" || key == "ribbon")
-            {
-                prog.ribbons = val;
-                while(!prog.ribbons.empty()
-                      && (prog.ribbons.back() == ' ' || prog.ribbons.back() == '\t'))
-                {
-                    prog.ribbons.pop_back();
-                }
-                for(char& c : prog.ribbons)
-                {
-                    if(c >= 'A' && c <= 'Z')
-                    {
-                        c = (char)(c - 'A' + 'a');
-                    }
-                }
-                if(!prog.ribbons.empty() && prog.ribbons != "off" && prog.ribbons != "none")
-                {
-                    prog.world = true;
-                }
-                else
-                {
-                    prog.ribbons.clear();
-                }
-            }
-            else if(key == "swatch")
-            {
-                int r = 180, g = 180, b = 190;
-                std::sscanf(val.c_str(), "%d %d %d", &r, &g, &b);
-                prog.swatch_r = r;
-                prog.swatch_g = g;
-                prog.swatch_b = b;
-            }
+            header = false;
+            body += line;
+            body += '\n';
             continue;
         }
-        body += line;
-        body += '\n';
-    }
-    if(!Compile(body, &prog))
-    {
-        return;
-    }
-    if(prog.field_shader.empty() && prog.particles.empty() && prog.ribbons.empty())
-    {
-        std::string glsl = TranslateToGlsl(body);
-        if(!glsl.empty())
+        if(trimmed.empty() || trimmed.front() == '#')
         {
-            prog.gpu_shader = EffectGpu::MakeShader(QByteArray::fromStdString(glsl), QString::fromStdString(EffectKey(file)));
+            continue;
+        }
+        const std::string key = trimmed.substr(0, colon);
+        const std::string value = Lower(Trim(trimmed.substr(colon + 1)));
+        if(key == "space")
+        {
+            prog.world = prog.world || value == "world";
+        }
+        else if(key == "color")
+        {
+            prog.color_ends = value == "ends";
+        }
+        else if(key == "axis")
+        {
+            prog.axis_angle = value == "angle";
+        }
+        else if(key == "shader")
+        {
+            prog.field_shader = value;
+        }
+        else if(key == "particles")
+        {
+            prog.particles = value;
+        }
+        else if(key == "ribbons")
+        {
+            prog.ribbons = value;
         }
     }
-    g_programs[EffectKey(file)] = std::move(prog);
+    const bool field = !prog.field_shader.empty() || !prog.particles.empty() || !prog.ribbons.empty();
+    prog.world = prog.world || field;
+    if(!Compile(body, &prog))
+    {
+        LOG_WARNING("[3DSpatial] Action effect %s: its script can't be read", file.filename().u8string().c_str());
+        return;
+    }
+    const std::string id = Lower(file.stem().u8string());
+    if(!field)
+    {
+        const std::string glsl = TranslateToGlsl(body);
+        if(!glsl.empty())
+        {
+            prog.gpu_shader = EffectGpu::MakeShader(QByteArray::fromStdString(glsl), QString::fromStdString(id));
+        }
+    }
+    g_programs[id] = std::move(prog);
 }
 
 static const Program* FindProgram(const std::string& id)
@@ -1663,54 +1373,30 @@ static const Program* FindProgram(const std::string& id)
     return it == g_programs.end() ? nullptr : &it->second;
 }
 
-static void ScanDir(const filesystem::path& dir, const std::string& section, int depth)
+static void ScanDir(const filesystem::path& dir, int depth)
 {
-    std::error_code ec;
-    if(!filesystem::is_directory(dir, ec) || depth > 2)
-    {
-        return;
-    }
     /* Sorted: directory order is arbitrary on Linux, and a later duplicate wins. */
-    std::vector<filesystem::directory_entry> entries;
-    for(const std::filesystem::directory_entry& entry : filesystem::directory_iterator(dir, ec))
+    std::error_code ec;
+    std::vector<filesystem::path> entries;
+    for(filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
     {
-        if(ec)
-        {
-            break;
-        }
-        entries.push_back(entry);
+        entries.push_back(it->path());
     }
     std::sort(entries.begin(), entries.end());
-    for(const std::filesystem::directory_entry& entry : entries)
+    for(const filesystem::path& entry : entries)
     {
-        if(entry.is_directory())
+        if(filesystem::is_directory(entry, ec))
         {
-            const std::string name = entry.path().filename().string();
-            ScanDir(entry.path(), section.empty() ? name : section, depth + 1);
-            continue;
+            if(depth < 2)
+            {
+                ScanDir(entry, depth + 1);
+            }
         }
-        if(!entry.is_regular_file())
+        else if(entry.extension() == ".fx")
         {
-            continue;
-        }
-        const std::string ext = entry.path().extension().string();
-        if(ext == ".fx")
-        {
-            ReadProgram(entry.path(), section);
+            ReadProgram(entry);
         }
     }
-}
-
-static int Var(const Program& prog, const char* name)
-{
-    for(size_t i = 0; i < prog.names.size(); ++i)
-    {
-        if(prog.names[i] == name)
-        {
-            return (int)i;
-        }
-    }
-    return -1;
 }
 
 std::string FileId(const Clip& clip)
@@ -1722,34 +1408,28 @@ void SetDirectory(const filesystem::path& dir)
 {
     {
         std::lock_guard<std::recursive_mutex> lock(g_mu);
-        /* Called every Action frame: only a new folder is scanned (an empty toolbox used to be
-           rescanned, and every GPU engine reset, on each frame). */
-        if(dir == g_dir && g_dir_scanned)
+        if(dir == g_dir)
         {
             return;
         }
         g_dir = dir;
-        g_dir_scanned = true;
-        g_programs.clear();
-        ScanDir(dir, "", 0);
     }
     SetFieldToolboxDirectory(dir);
-    ResetMediaGpu();
+    ReloadDirectory();
 }
 
 void ReloadDirectory()
 {
     {
         std::lock_guard<std::recursive_mutex> lock(g_mu);
-        if(g_dir.empty())
-        {
-            return;
-        }
         g_programs.clear();
-        ScanDir(g_dir, "", 0);
+        if(!g_dir.empty())
+        {
+            ScanDir(g_dir, 0);
+        }
     }
     ResetFields();
-    ResetMediaGpu();
+    InvalidateMediaCache();
 }
 
 bool Has(const std::string& id)
@@ -1777,21 +1457,11 @@ bool UsesField(const std::string& id)
     return !FieldShader(id).empty();
 }
 
-bool UsesParticles(const std::string& id)
-{
-    return !ParticlesMode(id).empty();
-}
-
 std::string ParticlesMode(const std::string& id)
 {
     std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     return prog ? prog->particles : std::string();
-}
-
-bool UsesRibbons(const std::string& id)
-{
-    return !RibbonsMode(id).empty();
 }
 
 std::string RibbonsMode(const std::string& id)
@@ -1817,81 +1487,37 @@ bool AxisAngle(const std::string& id)
 
 bool Run(const std::string& id, LedView* led)
 {
-    if(!led)
-    {
-        return false;
-    }
     std::lock_guard<std::recursive_mutex> lock(g_mu);
-    const Program* found = FindProgram(id);
-    if(!found)
+    const Program* const prog = FindProgram(id);
+    if(!prog)
     {
         return false;
     }
-    const Program& prog = *found;
+    const Clip& clip = *led->clip;
+    const ClipOrigin01 origin = GetActiveClipOrigin01();
     Machine m;
-    m.prog = &prog;
+    m.prog = prog;
     m.led = led;
     m.color = led->color;
-    led->turned_off = false;
-    m.vars.assign(prog.names.size(), 0.0);
-    auto set = [&](const char* name, double v) {
-        const int idx = Var(prog, name);
-        if(idx >= 0)
-        {
-            m.vars[(size_t)idx] = v;
-        }
+    m.vars.assign(prog->names.size(), 0.0);
+    /* The inputs are a program's first variables, in this order. */
+    const float inputs[] = {
+        led->progress, led->axis, (float)std::max(0, GpuAnimMsOr(led->local_ms) - clip.start_ms), (float)clip.start_ms,
+        clip.speed, (float)clip.period_ms, ClipPeriodProgress(clip, led->local_ms),
+        led->intensity, clip.min_intensity, clip.max_intensity, clip.pulse_length, (float)led->seed,
+        led->x, led->y, led->z, led->nx, led->ny, led->nz, led->radius, led->height,
+        led->span_x, led->span_y, led->span_z, led->dx, led->dy, led->dz,
+        DirectionInvertsAxis(clip.direction) ? 1.0f : 0.0f, (float)led->local_ms, (float)UniqueGradientStopCount(clip),
+        origin.ox, origin.oy, origin.oz, origin.size,
     };
-    const Clip* clip = led->clip;
-    set("progress", led->progress);
-    set("axis", led->axis);
-    set("local_ms", (float)led->local_ms);
-    set("start_ms", clip ? (float)clip->start_ms : 0.0f);
-    // Prefer continuous anim clock when playing forever/while_active so blink/pulse/noise
-    // tools do not jump when LocalMs wraps (GpuAnimMs set by CueRuntime / preview tick).
-    {
-        const int anim_ms = GpuAnimMsOr(led->local_ms);
-        set("time_ms", clip ? (float)std::max(0, anim_ms - clip->start_ms) : 0.0f);
-    }
-    set("speed", clip ? clip->speed : 1.0f);
-    set("period_ms", clip ? (float)clip->period_ms : 1000.0f);
-    set("period_progress", clip ? ClipPeriodProgress(*clip, led->local_ms) : 0.0f);
-    set("intensity", led->intensity);
-    set("min_intensity", clip ? clip->min_intensity : 0.0f);
-    set("max_intensity", clip ? clip->max_intensity : 1.0f);
-    set("pulse", clip ? clip->pulse_length : 0.25f);
-    set("seed", (float)led->seed);
-    set("stops", clip ? (float)UniqueGradientStopCount(*clip) : 1.0f);
-    set("x", led->x);
-    set("y", led->y);
-    set("z", led->z);
-    set("nx", led->nx);
-    set("ny", led->ny);
-    set("nz", led->nz);
-    {
-        const ClipOrigin01 origin = GetActiveClipOrigin01();
-        set("ox", origin.ox);
-        set("oy", origin.oy);
-        set("oz", origin.oz);
-        set("effect_size", origin.size);
-    }
-    set("radius", led->radius);
-    set("height", led->height);
-    set("span_x", led->span_x);
-    set("span_y", led->span_y);
-    set("span_z", led->span_z);
-    set("dx", led->dx);
-    set("dy", led->dy);
-    set("dz", led->dz);
-    set("invert", (clip && DirectionInvertsAxis(clip->direction)) ? 1.0f : 0.0f);
-    if(!m.run() || m.off)
+    static_assert(sizeof(inputs) / sizeof(inputs[0]) == sizeof(kInputs) / sizeof(kInputs[0]), "one value for each input");
+    static constexpr size_t kIntensity = 7;
+    std::copy(std::begin(inputs), std::end(inputs), m.vars.begin());
+    if(!m.run())
     {
         return false;
     }
-    const int ii = Var(prog, "intensity");
-    if(ii >= 0)
-    {
-        led->intensity = (float)m.vars[(size_t)ii];
-    }
+    led->intensity = (float)m.vars[kIntensity];
     led->color = m.color;
     return true;
 }
@@ -1999,34 +1625,4 @@ bool AskBatch(const std::string& id,
 }
 
 } // namespace script
-
-void SetActionScriptDirectory(const filesystem::path& dir)
-{
-    script::SetDirectory(dir);
-}
-
-void ReloadActionScripts()
-{
-    script::ReloadDirectory();
-}
-
-bool ActionScriptUsesWorld(const std::string& id)
-{
-    return script::UsesWorld(id);
-}
-
-bool EffectColorEnds(const std::string& id)
-{
-    return script::ColorEnds(id);
-}
-
-bool EffectAxisAngle(const std::string& id)
-{
-    return script::AxisAngle(id);
-}
-
-std::string ClipFileId(const Clip& clip)
-{
-    return script::FileId(clip);
-}
 } // namespace Action

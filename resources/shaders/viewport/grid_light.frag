@@ -21,5 +21,5 @@ void main()
     {
         light += lightAt(i, position, u_reach, 0.09, true);
     }
-    frag_color = vec4(pow(toneMap(light, u_exposure), vec3(1.0 / 2.2)) + vec3(u_floor), 1.0);
+    frag_color = vec4(toDisplay(toneMap(light, u_exposure)) + u_floor, 1.0);
 }

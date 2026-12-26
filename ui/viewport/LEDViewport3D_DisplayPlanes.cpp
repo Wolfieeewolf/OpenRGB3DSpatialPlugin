@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "LEDViewport3D.h"
+#include "Geometry3DUtils.h"
 #include "ScreenCaptureManager.h"
 #include "viewport/MeshGeometry.h"
 
@@ -74,8 +75,8 @@ void LEDViewport3D::DrawDisplayPlanes()
             continue;
         }
 
-        const bool wants_cal = PlaneWantsCalibrationPattern(plane_ptr);
-        const bool wants_prev = PlaneWantsScreenPreview(plane_ptr);
+        const bool wants_cal = ScreenShows(*plane_ptr, true);
+        const bool wants_prev = ScreenShows(*plane_ptr, false);
         if(!plane_ptr->IsVisible() && !wants_cal && !wants_prev)
         {
             continue;
@@ -102,7 +103,7 @@ void LEDViewport3D::DrawDisplayPlanes()
         Vector3D world_corners[4];
         for(int i = 0; i < 4; ++i)
         {
-            world_corners[i] = TransformLocalToWorld(local_corners[i], plane_ptr->GetTransform());
+            world_corners[i] = Geometry3D::TransformDisplayPlaneLocalToWorld(local_corners[i], plane_ptr->GetTransform());
         }
 
         const bool selected = ((int)plane_index == selected_display_plane_idx);
@@ -159,7 +160,7 @@ void LEDViewport3D::DrawDisplayPlanes()
 void LEDViewport3D::UpdateScreenPictures()
 {
     ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
-    if(!AnyDisplayPlaneWantsScreenPreview())
+    if(!AnyScreenShowsPreview())
     {
         screen_pictures_.clear();
         return;
@@ -168,19 +169,11 @@ void LEDViewport3D::UpdateScreenPictures()
     {
         return;
     }
-    if(!capture_mgr.IsInitialized())
-    {
-        capture_mgr.Initialize();
-        if(!capture_mgr.IsInitialized())
-        {
-            return;
-        }
-    }
 
     std::map<std::string, ScreenPicture> shown;
     for(const std::unique_ptr<DisplayPlane3D>& plane : *display_planes)
     {
-        if(!plane || !PlaneWantsScreenPreview(plane.get()))
+        if(!ScreenShows(*plane, false))
         {
             continue;
         }
@@ -202,8 +195,7 @@ void LEDViewport3D::UpdateScreenPictures()
             capture_mgr.StartCapture(source_id);
         }
         const std::shared_ptr<CapturedFrame> frame = capture_mgr.GetLatestFrame(source_id);
-        if(!frame || !frame->valid || frame->data.empty()
-           || (picture.texture.IsValid() && picture.frame_id == frame->frame_id))
+        if(!frame || (picture.texture.IsValid() && picture.frame_id == frame->frame_id))
         {
             continue;
         }

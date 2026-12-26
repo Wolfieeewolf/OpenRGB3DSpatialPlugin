@@ -3,6 +3,7 @@
 #include "MovieSync.h"
 #include "MovieSync_Internal.h"
 
+#include "FilePaths.h"
 #include "PluginCardSection.h"
 #include "PluginUiUtils.h"
 
@@ -13,7 +14,6 @@
 #include <QComboBox>
 #include <QFontDatabase>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -75,11 +75,7 @@ void MovieSyncEffect::showArtwork(const QPixmap& pixmap)
     {
         return;
     }
-    if(!art_original_)
-    {
-        art_original_ = new QPixmap();
-    }
-    *art_original_ = pixmap;
+    art_original_ = pixmap;
     art_scaled_w_ = 0;
     if(pixmap.isNull())
     {
@@ -93,7 +89,7 @@ void MovieSyncEffect::showArtwork(const QPixmap& pixmap)
 
 void MovieSyncEffect::rescaleArtwork()
 {
-    if(!now_art_ || !art_original_ || art_original_->isNull())
+    if(!now_art_ || art_original_.isNull())
     {
         return;
     }
@@ -105,7 +101,7 @@ void MovieSyncEffect::rescaleArtwork()
     }
     w = std::max(w, 120);
     const qreal dpr = now_art_->devicePixelRatioF();
-    QPixmap scaled = art_original_->scaled(QSize((int)(w * dpr), (int)(240 * dpr)), Qt::KeepAspectRatio,
+    QPixmap scaled = art_original_.scaled(QSize((int)(w * dpr), (int)(240 * dpr)), Qt::KeepAspectRatio,
                                            Qt::SmoothTransformation);
     scaled.setDevicePixelRatio(dpr);
     now_art_->setPixmap(scaled);
@@ -131,7 +127,7 @@ void MovieSyncEffect::refreshNowPlaying(std::int64_t now_ms)
     {
         const auto dot = [](bool on, const QString& text, const QString& tip) {
             return QStringLiteral("<span title=\"%3\" style=\"color:%1\">\u25CF</span> %2")
-                .arg(on ? QStringLiteral("#3fbf5f") : QStringLiteral("#7a7a7a"), text, tip);
+                .arg(on ? QStringLiteral("#3fbf5f") : QStringLiteral("#7a7a7a"), text, tip.toHtmlEscaped());
         };
         const bool api = listener_ && listener_->isListening();
         const bool ext = extension_last_ms_ > 0 && now_ms - extension_last_ms_ < 5000;
@@ -278,7 +274,7 @@ void MovieSyncEffect::refreshNowPlaying(std::int64_t now_ms)
     if(stream_file_)
     {
         now_cuefile_->setText(tr("Cue file: %1  (%2 cues, matched %3)")
-                                  .arg(QString::fromStdString(stream_file_->path.filename().string()))
+                                  .arg(FilePaths::ToQString(stream_file_->path.filename()))
                                   .arg(stream_file_->cues.size())
                                   .arg(QString::fromStdString(match_how_)));
     }
@@ -342,14 +338,14 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
-    /* ---- Now playing: a section like the others, open by default ---- */
+    /* ---- Now playing ---- */
     QWidget* now_body = new QWidget();
     QVBoxLayout* now_layout = new QVBoxLayout(now_body);
     now_layout->setContentsMargins(0, 0, 0, 0);
     now_layout->setSpacing(6);
-    QFrame* card = new QFrame(now_body);
+    QWidget* card = new QWidget(now_body);
     QVBoxLayout* card_layout = new QVBoxLayout(card);
-    card_layout->setContentsMargins(10, 8, 10, 8);
+    card_layout->setContentsMargins(0, 0, 0, 0);
     card_layout->setSpacing(3);
     /* Banner across the top of the card, the details under it. */
     now_art_ = new QLabel(card);
@@ -395,9 +391,11 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     now_cuefile_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     PluginUiApplyMutedSecondaryLabel(now_cuefile_);
     card_layout->addWidget(now_cuefile_);
+    for(QLabel* label : {now_source_, now_title_, now_meta_, now_synopsis_, now_time_, now_next_, now_cuefile_})
+    {
+        label->setTextFormat(Qt::PlainText); /* titles come from web pages */
+    }
     now_layout->addWidget(card);
-    card->setFrameShape(QFrame::NoFrame);
-    card_layout->setContentsMargins(0, 0, 0, 0);
 
     connections_label_ = new QLabel(now_body);
     connections_label_->setTextFormat(Qt::RichText);
@@ -457,7 +455,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     filter_form->setContentsMargins(0, 0, 0, 0);
     category_combo_ = new QComboBox(looks_body);
     category_combo_->setToolTip(tr("Filter by category folder"));
-    connect(category_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(category_combo_, &QComboBox::currentIndexChanged,
             this, &MovieSyncEffect::onCategoryChanged);
     filter_form->addRow(tr("Category"), category_combo_);
     looks_layout->addLayout(filter_form);
@@ -466,7 +464,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     effect_list_->setMinimumHeight(180);
     effect_list_->setSelectionMode(QAbstractItemView::SingleSelection);
     connect(effect_list_, &QListWidget::currentRowChanged, this, &MovieSyncEffect::onEffectSelectionChanged);
-    connect(effect_list_, &QListWidget::itemDoubleClicked, this, &MovieSyncEffect::onEffectDoubleClicked);
+    connect(effect_list_, &QListWidget::itemDoubleClicked, this, &MovieSyncEffect::fireSelectedCatalogEffect);
     looks_layout->addWidget(effect_list_, 1);
 
     notes_label_ = new QLabel(looks_body);
@@ -482,7 +480,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     row->addWidget(reload);
     preview_button_ = new QPushButton(tr("Preview"), looks_body);
     preview_button_->setToolTip(tr("Play the selected look once"));
-    connect(preview_button_, &QPushButton::clicked, this, &MovieSyncEffect::onPreview);
+    connect(preview_button_, &QPushButton::clicked, this, &MovieSyncEffect::fireSelectedCatalogEffect);
     row->addWidget(preview_button_);
     stop_button_ = new QPushButton(tr("Stop"), looks_body);
     stop_button_->setEnabled(false);
@@ -532,7 +530,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     lights_delay_spin_->setToolTip(tr("Positive: cues fire later (your TV or Bluetooth makes the picture / "
                                       "sound lag behind). Negative: cues fire earlier (your LED devices are "
                                       "slow to change)."));
-    connect(lights_delay_spin_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int v) {
+    connect(lights_delay_spin_, &QSpinBox::valueChanged, this, [this](int v) {
         lights_delay_ms_ = v;
         timeline_key_.clear();
     });
@@ -545,7 +543,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
         marker_combo_[i] = new QComboBox(set_body);
         marker_combo_[i]->setToolTip(tr("A look held while the service's marked part plays (works without a cue file). "
                                         "Nothing = leave the lights to the cue file."));
-        connect(marker_combo_[i], QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, i](int) {
+        connect(marker_combo_[i], &QComboBox::currentIndexChanged, this, [this, i](int) {
             marker_look_[i] = marker_combo_[i]->currentData().toString().toStdString();
         });
         stream_form->addRow(mark_names[i], marker_combo_[i]);
@@ -581,7 +579,7 @@ void MovieSyncEffect::SetupCustomUI(QWidget* parent)
     stream_label_ms_ = 0;
     refreshNowPlaying(SteadyNowMs());
     logEvent(MovieSyncLog::Kind::Info, tr("Movie Sync ready: %1 look(s), %2 stream cue file(s)")
-                                           .arg(effect_list_->count())
+                                           .arg(catalog_.effects.size())
                                            .arg(stream_cues_.Count()),
              false);
 }
@@ -614,11 +612,6 @@ void MovieSyncEffect::onEffectSelectionChanged()
     notes_label_->setText(tr("Notes: %1  ·  id: %2").arg(notes, id));
 }
 
-void MovieSyncEffect::onEffectDoubleClicked()
-{
-    fireSelectedCatalogEffect();
-}
-
 void MovieSyncEffect::refreshCategoryCombo()
 {
     if(!category_combo_)
@@ -628,7 +621,6 @@ void MovieSyncEffect::refreshCategoryCombo()
     const QString previous = category_combo_->currentData().toString();
     QSignalBlocker blocker(category_combo_);
     category_combo_->clear();
-    category_combo_->setEnabled(true);
 
     std::set<std::string> cats;
     for(const MovieSync::CatalogEffect& e : catalog_.effects)
@@ -696,7 +688,6 @@ void MovieSyncEffect::refreshEffectList()
     }
     effect_list_->setCurrentRow(restore);
     onEffectSelectionChanged();
-    refreshMarkerCombos();
 }
 
 void MovieSyncEffect::setStatus(const QString& text)

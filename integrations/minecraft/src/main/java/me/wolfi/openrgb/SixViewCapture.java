@@ -69,7 +69,8 @@ final class SixViewCapture
     private static final Matrix4f[] slotViewProj = new Matrix4f[6];
     private static int nextFace;
     private static boolean failed;
-
+    /** Goes up when the buffers are rebuilt: a copy still on its way to an old one does not count. */
+    private static int generation;
 
     /* Live stats, worked out each second (sent to the plugin in every frame's header). */
     static volatile int statViewsPerSec;
@@ -143,8 +144,6 @@ final class SixViewCapture
             /* Switched off: give back the picture target (up to 2048 square with depth), the
                shrink chain and the read-back buffers instead of holding them until a size change. */
             release();
-            builtSize = 0;
-            builtRead = 0;
         }
         if(!enabled || failed || active || renderer.mainCamera().isPanoramicMode())
         {
@@ -226,7 +225,6 @@ final class SixViewCapture
             LOGGER.info("Six-view capture: {}x{} pictures, read back at {}x{} ({} GPU passes)", size, size, read, read,
                     chain.size());
         }
-        final int FACE_SIZE = size;
         final float xRot = player.getXRot();
         final float yRot = player.getYRot();
         final float xRotO = player.xRotO;
@@ -240,8 +238,8 @@ final class SixViewCapture
             /* Always from the character's eyes, also while the screen shows third person. */
             mc.options.setCameraType(CameraType.FIRST_PERSON);
             camera.enablePanoramicMode();
-            mc.getWindow().setWidth(FACE_SIZE);
-            mc.getWindow().setHeight(FACE_SIZE);
+            mc.getWindow().setWidth(size);
+            mc.getWindow().setHeight(size);
             switch(face)
             {
                 case 0 -> { player.setYRot(yRot); player.setXRot(0.0f); }
@@ -284,8 +282,14 @@ final class SixViewCapture
             final GpuTexture readFrom = chain.isEmpty() ? target.getColorTexture() : chain.get(chain.size() - 1);
             slotDone[face] = false;
             slotPending[face] = true;
-            final int slot = face;
-            encoder.copyTextureToBuffer(readFrom, readBuffers[face], 0L, () -> slotDone[slot] = true, 0);
+            final int copyGeneration = generation;
+            encoder.copyTextureToBuffer(readFrom, readBuffers[face], 0L, () ->
+            {
+                if(copyGeneration == generation)
+                {
+                    slotDone[face] = true;
+                }
+            }, 0);
         }
         finally
         {
@@ -354,6 +358,9 @@ final class SixViewCapture
 
     private static void release()
     {
+        generation++;
+        builtSize = 0;
+        builtRead = 0;
         for(GpuTextureView v : chainViews)
         {
             try { v.close(); } catch(Throwable ignored) { }

@@ -21,7 +21,7 @@ namespace RoomSampleConfigPublisher
 
 /**
  * Global room grid used for Room Ambilight sizing / LED→cubemap mapping.
- * Must match LED room_position space (not a zone-local effect grid).
+ * Must match the lights' world_position (not a zone-local effect grid).
  */
 void SetPublishRoomGrid(const GridContext3D& room_grid);
 

@@ -44,24 +44,17 @@ StripKernelColormapPanel::StripKernelColormapPanel(QWidget* parent)
 
     populateCombos();
 
-    connect(ui->sourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &StripKernelColormapPanel::onSourceChanged);
-    connect(ui->kernelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &StripKernelColormapPanel::onKernelChanged);
-    connect(ui->colorFromCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &StripKernelColormapPanel::onColorFromChanged);
+    connect(ui->sourceCombo, &QComboBox::currentIndexChanged, this,
+            &StripKernelColormapPanel::onLayoutChanged);
+    connect(ui->kernelCombo, &QComboBox::currentIndexChanged, this,
+            &StripKernelColormapPanel::colormapChanged);
+    connect(ui->colorFromCombo, &QComboBox::currentIndexChanged, this,
+            &StripKernelColormapPanel::colormapChanged);
     ui->unfoldCombo->setAccessibleName(tr("Layout"));
-    connect(ui->unfoldCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &StripKernelColormapPanel::onUnfoldChanged);
-    if(repeats_row_)
-    {
-        connect(repeats_row_->slider(), &QSlider::valueChanged, this,
-                &StripKernelColormapPanel::onRepeatsChanged);
-    }
-    if(dir_row_)
-    {
-        connect(dir_row_->slider(), &QSlider::valueChanged, this, &StripKernelColormapPanel::onDirChanged);
-    }
+    connect(ui->unfoldCombo, &QComboBox::currentIndexChanged, this,
+            &StripKernelColormapPanel::onLayoutChanged);
+    connect(repeats_row_->slider(), &QSlider::valueChanged, this, &StripKernelColormapPanel::colormapChanged);
+    connect(dir_row_->slider(), &QSlider::valueChanged, this, &StripKernelColormapPanel::colormapChanged);
 
     refreshSecondaryEnabled();
 }
@@ -73,13 +66,13 @@ StripKernelColormapPanel::~StripKernelColormapPanel()
 
 void StripKernelColormapPanel::populateCombos()
 {
-    ui->sourceCombo->addItem(QStringLiteral("Effect Colors"));
+    ui->sourceCombo->addItem(QStringLiteral("Effect Colours"));
     ui->sourceCombo->addItem(QStringLiteral("Pattern"));
     ui->sourceCombo->setItemData(
-        0, QStringLiteral("Paint the effect with rainbow / color stops."), Qt::ToolTipRole);
+        0, QStringLiteral("Paint the effect with rainbow / colour stops."), Qt::ToolTipRole);
     ui->sourceCombo->setItemData(
         1,
-        QStringLiteral("Stamp a pattern kernel onto the lit surface — motion and layout; Color from chooses the palette."),
+        QStringLiteral("Stamp a pattern kernel onto the lit surface — motion and layout; Colour from chooses the palette."),
         Qt::ToolTipRole);
 
     ui->colorFromCombo->addItem(QStringLiteral("Pattern"));
@@ -114,8 +107,7 @@ int StripKernelColormapPanel::kernelId() const
 
 float StripKernelColormapPanel::kernelRepeats() const
 {
-    const QSlider* sl = repeats_row_ ? repeats_row_->slider() : nullptr;
-    return (float)std::max(1, sl ? sl->value() : 1);
+    return (float)std::max(1, repeats_row_->slider()->value());
 }
 
 int StripKernelColormapPanel::unfoldMode() const
@@ -125,8 +117,7 @@ int StripKernelColormapPanel::unfoldMode() const
 
 float StripKernelColormapPanel::directionDeg() const
 {
-    const QSlider* sl = dir_row_ ? dir_row_->slider() : nullptr;
-    return (float)(sl ? sl->value() : 0);
+    return (float)dir_row_->slider()->value();
 }
 
 int StripKernelColormapPanel::colorFrom() const
@@ -159,10 +150,9 @@ void StripKernelColormapPanel::mirrorStateFromEffect(bool on, int kernel, float 
         ui->unfoldCombo->setCurrentIndex(
             std::clamp(unfold, 0, (int)StripPatternSurface::UnfoldMode::COUNT - 1));
     }
-    SyncEffectSliderValue(repeats_row_ ? repeats_row_->slider() : nullptr,
-                          (int)std::max(1.0f, std::min(40.0f, rep)));
+    SyncEffectSliderValue(repeats_row_->slider(), (int)std::clamp(rep, 1.0f, 40.0f));
     const int d = (int)std::fmod(dir_deg + 360.0f, 360.0f);
-    SyncEffectSliderValue(dir_row_ ? dir_row_->slider() : nullptr, d);
+    SyncEffectSliderValue(dir_row_->slider(), d);
     refreshSecondaryEnabled();
 }
 
@@ -184,40 +174,19 @@ void StripKernelColormapPanel::refreshSecondaryEnabled()
         unfold_idx == (int)StripPatternSurface::UnfoldMode::DiagonalXYZ ||
         unfold_idx == (int)StripPatternSurface::UnfoldMode::Manhattan01;
 
-    ui->secondaryPanel->setVisible(true);
     ui->kernelCaption->setVisible(on);
     ui->kernelCombo->setVisible(on);
-    ui->kernelCombo->setEnabled(on);
     ui->colorFromCaption->setVisible(on);
     ui->colorFromCombo->setVisible(on);
-    ui->colorFromCombo->setEnabled(on);
     const bool layout = on || layout_always_used_;
     ui->repeatsCaption->setVisible(layout);
-    if(repeats_row_)
-    {
-        repeats_row_->setVisible(layout);
-        repeats_row_->setEnabled(layout);
-    }
+    repeats_row_->setVisible(layout);
     ui->unfoldCombo->setEnabled(layout);
-    if(dir_row_)
-    {
-        dir_row_->setEnabled(layout && !disable_angle);
-    }
+    dir_row_->setEnabled(layout && !disable_angle);
 }
 
-void StripKernelColormapPanel::onSourceChanged(int)
+void StripKernelColormapPanel::onLayoutChanged()
 {
     refreshSecondaryEnabled();
     emit colormapChanged();
 }
-
-void StripKernelColormapPanel::onKernelChanged(int) { emit colormapChanged(); }
-void StripKernelColormapPanel::onColorFromChanged(int) { emit colormapChanged(); }
-void StripKernelColormapPanel::onUnfoldChanged(int)
-{
-    refreshSecondaryEnabled();
-    emit colormapChanged();
-}
-
-void StripKernelColormapPanel::onRepeatsChanged(int) { emit colormapChanged(); }
-void StripKernelColormapPanel::onDirChanged(int) { emit colormapChanged(); }

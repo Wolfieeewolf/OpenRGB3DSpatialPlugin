@@ -30,6 +30,11 @@ public class OpenRGBConfigScreen extends Screen
 
     private final Screen parent;
     private final OpenRGBSenderConfig config;
+    /* The settings when the screen opened: put back unless Done is pressed. */
+    private final boolean openedEnabled;
+    private final boolean openedRoom;
+    private final int openedTickDivisor;
+    private boolean saved;
     private boolean statusTab = true;
     private final List<AbstractWidget> settingsWidgets = new ArrayList<>();
     private Button statusButton;
@@ -45,6 +50,9 @@ public class OpenRGBConfigScreen extends Screen
         super(Component.literal("OpenRGB 3D Spatial — Minecraft"));
         this.parent = parent;
         this.config = OpenRGBSenderConfig.get();
+        openedEnabled = config.enabled;
+        openedRoom = config.sendRoomSampleFrames;
+        openedTickDivisor = config.telemetryTickDivisor;
     }
 
     private int contentWidth()
@@ -102,11 +110,8 @@ public class OpenRGBConfigScreen extends Screen
             wdg.visible = !status;
             wdg.active = !status;
         }
-        if(statusButton != null)
-        {
-            statusButton.active = !status;
-            settingsButton.active = status;
-        }
+        statusButton.active = !status;
+        settingsButton.active = status;
     }
 
     @Override
@@ -251,12 +256,19 @@ public class OpenRGBConfigScreen extends Screen
     private void closeAndSave()
     {
         config.save();
+        saved = true;
         onClose();
     }
 
     @Override
     public void onClose()
     {
+        if(!saved)
+        {
+            config.enabled = openedEnabled;
+            config.sendRoomSampleFrames = openedRoom;
+            config.telemetryTickDivisor = openedTickDivisor;
+        }
         Minecraft.getInstance().gui.setScreen(parent);
     }
 

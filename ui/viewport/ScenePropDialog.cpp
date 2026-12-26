@@ -63,19 +63,16 @@ static const char* FaceLabel(ScenePropFace face)
     }
 }
 
-static QString UniqueMeshFileName(const filesystem::path& dir, const QString& base_name)
+/* Each import gets a folder of its own: a glTF names its .bin file, and many are all called
+   "scene.gltf" and "scene.bin". */
+static QString UniqueMeshFolder(const filesystem::path& dir, const QString& base_name)
 {
-    QString candidate = base_name;
-    int n = 1;
-    while(filesystem::exists(dir / candidate.toStdString()))
+    QString folder = base_name;
+    for(int n = 1; filesystem::exists(dir / FilePaths::FromQString(folder)); ++n)
     {
-        const QFileInfo info(base_name);
-        candidate = QStringLiteral("%1_%2.%3")
-                        .arg(info.completeBaseName())
-                        .arg(n++)
-                        .arg(info.suffix());
+        folder = QStringLiteral("%1_%2").arg(base_name).arg(n);
     }
-    return candidate;
+    return folder;
 }
 
 ScenePropDialog::ScenePropDialog(QWidget* parent)
@@ -144,16 +141,16 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     mesh_body_row->addWidget(mesh_body_combo_, 1);
     mesh_layout->addLayout(mesh_body_row);
 
-    QFormLayout* form = new QFormLayout();
-    AlignFormCaptions(form);
-    form->addRow(tr("Shape"), shape_combo_);
-    form->addRow(tr("Name"), name_edit_);
-    form->addRow(tr("Width (X)"), MakeDoubleSpinOverThinSliderStack(width_spin_, this));
-    form->addRow(tr("Height (Y)"), MakeDoubleSpinOverThinSliderStack(height_spin_, this));
-    form->addRow(tr("Depth (Z)"), MakeDoubleSpinOverThinSliderStack(depth_spin_, this));
-    form->addRow(tr("Solid colour"), color_button_);
-    form->addRow(glass_color_label_, glass_color_button_);
-    form->addRow(tr("Mesh"), mesh_panel_);
+    form_ = new QFormLayout();
+    AlignFormCaptions(form_);
+    form_->addRow(tr("Shape"), shape_combo_);
+    form_->addRow(tr("Name"), name_edit_);
+    form_->addRow(tr("Width (X)"), MakeDoubleSpinOverThinSliderStack(width_spin_, this));
+    form_->addRow(tr("Height (Y)"), MakeDoubleSpinOverThinSliderStack(height_spin_, this));
+    form_->addRow(tr("Depth (Z)"), MakeDoubleSpinOverThinSliderStack(depth_spin_, this));
+    form_->addRow(tr("Solid colour"), color_button_);
+    form_->addRow(glass_color_label_, glass_color_button_);
+    form_->addRow(tr("Mesh"), mesh_panel_);
     ApplyRightAlignedCaption(glass_color_label_);
 
     faces_box_ = new QGroupBox(tr("Faces"), this);
@@ -177,7 +174,7 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     QWidget* controls = new QWidget(this);
     QVBoxLayout* controls_layout = new QVBoxLayout(controls);
     controls_layout->setContentsMargins(0, 0, 0, 0);
-    controls_layout->addLayout(form);
+    controls_layout->addLayout(form_);
     controls_layout->addWidget(faces_box_);
     controls_layout->addStretch(1);
     controls->setMinimumWidth(300);
@@ -193,19 +190,19 @@ ScenePropDialog::ScenePropDialog(QWidget* parent)
     connect(color_button_, &QPushButton::clicked, this, &ScenePropDialog::onPickSolidColor);
     connect(glass_color_button_, &QPushButton::clicked, this, &ScenePropDialog::onPickGlassColor);
     connect(set_all_btn, &QPushButton::clicked, this, &ScenePropDialog::onSetAllFaces);
-    connect(shape_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(shape_combo_, &QComboBox::currentIndexChanged,
             this, &ScenePropDialog::onShapeChanged);
     connect(import_mesh_button_, &QPushButton::clicked, this, &ScenePropDialog::onImportMesh);
 
     auto refresh = [this](int) { refreshPreview(); };
     auto refresh_d = [this](double) { refreshPreview(); };
-    connect(width_spin_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, refresh_d);
-    connect(height_spin_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, refresh_d);
-    connect(depth_spin_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, refresh_d);
-    connect(mesh_body_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, refresh);
+    connect(width_spin_, &QDoubleSpinBox::valueChanged, this, refresh_d);
+    connect(height_spin_, &QDoubleSpinBox::valueChanged, this, refresh_d);
+    connect(depth_spin_, &QDoubleSpinBox::valueChanged, this, refresh_d);
+    connect(mesh_body_combo_, &QComboBox::currentIndexChanged, this, refresh);
     for(int i = 0; i < SceneProp3D::kFaceCount; ++i)
     {
-        connect(face_combos_[i], QOverload<int>::of(&QComboBox::currentIndexChanged), this, refresh);
+        connect(face_combos_[i], &QComboBox::currentIndexChanged, this, refresh);
     }
 
     QVBoxLayout* layout = new QVBoxLayout(this);
@@ -237,32 +234,17 @@ void ScenePropDialog::collectFaceKinds(ScenePropFaceKind out[SceneProp3D::kFaceC
 
 void ScenePropDialog::setStatus(const QString& text)
 {
-    if(status_label_)
-    {
-        status_label_->setText(text);
-    }
+    status_label_->setText(text);
 }
 
 void ScenePropDialog::refreshPreview()
 {
-    if(!preview_)
-    {
-        return;
-    }
-
     if(shape() == ScenePropShape::Mesh)
     {
         QString abs_path;
         if(!mesh_asset_relative_.isEmpty())
         {
-            if(resource_manager_)
-            {
-                PluginSettingsPaths::EnsurePluginDataLayout(resource_manager_);
-                ScenePropMeshPaths::SetMeshesRoot(
-                    PluginSettingsPaths::MeshesDir(resource_manager_));
-            }
-            abs_path = QString::fromStdString(
-                ScenePropMeshPaths::Resolve(mesh_asset_relative_.toStdString()).string());
+            abs_path = FilePaths::ToQString(ScenePropMeshPaths::Resolve(mesh_asset_relative_.toStdString()));
         }
         preview_->setMeshPreview(widthMm(), heightMm(), depthMm(),
                                  colorRgb(), glassColorRgb(),
@@ -344,10 +326,6 @@ void ScenePropDialog::loadFrom(const SceneProp3D& prop)
 
 void ScenePropDialog::applyTo(SceneProp3D* prop) const
 {
-    if(!prop)
-    {
-        return;
-    }
     const QString n = name();
     if(!n.isEmpty())
     {
@@ -359,7 +337,7 @@ void ScenePropDialog::applyTo(SceneProp3D* prop) const
     prop->SetDepthMM(depthMm());
     prop->SetColor(colorRgb());
     prop->SetGlassColor(glassColorRgb());
-    prop->SetMeshAsset(meshAssetRelative().toStdString());
+    prop->SetMeshAsset(mesh_asset_relative_.toStdString());
     prop->SetMeshBodyKind(meshBodyKind());
     for(int i = 0; i < SceneProp3D::kFaceCount; ++i)
     {
@@ -403,11 +381,6 @@ ScenePropShape ScenePropDialog::shape() const
     return (ScenePropShape)shape_combo_->currentData().toInt();
 }
 
-QString ScenePropDialog::meshAssetRelative() const
-{
-    return mesh_asset_relative_;
-}
-
 ScenePropFaceKind ScenePropDialog::meshBodyKind() const
 {
     return (ScenePropFaceKind)mesh_body_combo_->currentData().toInt();
@@ -423,7 +396,7 @@ void ScenePropDialog::updateShapeUi()
 {
     const bool is_mesh = shape() == ScenePropShape::Mesh;
     faces_box_->setVisible(!is_mesh);
-    mesh_panel_->setVisible(is_mesh);
+    form_->setRowVisible(mesh_panel_, is_mesh);
 }
 
 void ScenePropDialog::onImportMesh()
@@ -435,7 +408,6 @@ void ScenePropDialog::onImportMesh()
         return;
     }
 
-    PluginSettingsPaths::EnsurePluginDataLayout(resource_manager_);
     const QString filter = QString::fromStdString(MeshImport::OpenFileFilter());
     const QString path = QFileDialog::getOpenFileName(this, tr("Import 3D Mesh"),
                                                      QString(), filter);
@@ -449,10 +421,9 @@ void ScenePropDialog::onImportMesh()
         QMessageBox::warning(
             this,
             tr("Import Mesh"),
-            tr("Native Blender (.blend) files are not supported \u2014 Assimp's Blender "
-               "importer is deprecated and can freeze the app.\n\n"
+            tr("Blender and IFC files can't be read here.\n\n"
                "In Blender: File \u2192 Export \u2192 glTF 2.0 (.glb) or Wavefront (.obj), "
-               "then import that file here."));
+               "then import that file."));
         return;
     }
 
@@ -490,41 +461,26 @@ void ScenePropDialog::onImportMesh()
     }
 
     const filesystem::path meshes_dir = PluginSettingsPaths::MeshesDir(resource_manager_);
-    std::error_code ec;
-    filesystem::create_directories(meshes_dir, ec);
-    ScenePropMeshPaths::SetMeshesRoot(meshes_dir);
-
     const QFileInfo src_info(path);
-    const QString dest_name = UniqueMeshFileName(meshes_dir, src_info.fileName());
-    const filesystem::path dest_path = meshes_dir / dest_name.toStdString();
+    const QString folder_name = UniqueMeshFolder(meshes_dir, src_info.completeBaseName());
+    const filesystem::path folder = meshes_dir / FilePaths::FromQString(folder_name);
+    const filesystem::path dest_path = folder / FilePaths::FromQString(src_info.fileName());
 
-    if(!QFile::copy(path, QString::fromStdString(dest_path.string())))
+    std::error_code ec;
+    filesystem::create_directories(folder, ec);
+    if(ec || !QFile::copy(path, FilePaths::ToQString(dest_path)))
     {
         QMessageBox::warning(this, tr("Import Mesh"), tr("Failed to copy mesh into plugin data."));
         return;
     }
-
+    /* The data and material files next to it, under the names the model uses for them. */
     const QDir src_dir = src_info.absoluteDir();
-    const QStringList sidecars = src_dir.entryList(QDir::Files | QDir::NoDotAndDotDot);
-    for(const QString& sibling : sidecars)
+    for(const QString& sibling : src_dir.entryList({QStringLiteral("*.bin"), QStringLiteral("*.mtl")}, QDir::Files))
     {
-        if(sibling.compare(src_info.fileName(), Qt::CaseInsensitive) == 0)
-        {
-            continue;
-        }
-        const QString stem = src_info.completeBaseName();
-        if(!sibling.startsWith(stem, Qt::CaseInsensitive)
-           && !sibling.endsWith(QStringLiteral(".mtl"), Qt::CaseInsensitive)
-           && !sibling.endsWith(QStringLiteral(".bin"), Qt::CaseInsensitive))
-        {
-            continue;
-        }
-        const QString sibling_dest = UniqueMeshFileName(meshes_dir, sibling);
-        QFile::copy(src_dir.filePath(sibling),
-                    QString::fromStdString((meshes_dir / sibling_dest.toStdString()).string()));
+        QFile::copy(src_dir.filePath(sibling), FilePaths::ToQString(folder / FilePaths::FromQString(sibling)));
     }
 
-    mesh_asset_relative_ = dest_name;
+    mesh_asset_relative_ = folder_name + QLatin1Char('/') + src_info.fileName();
     mesh_path_label_->setText(mesh_asset_relative_);
 
     const size_t tri_count = probe.triangleCount();
@@ -535,18 +491,11 @@ void ScenePropDialog::onImportMesh()
         name_edit_->setText(src_info.completeBaseName());
     }
 
-    ScenePropMeshCache::instance()->Put(dest_path.string(), std::move(probe));
+    ScenePropMeshCache::instance()->Put(FilePaths::ToUtf8(ScenePropMeshPaths::Resolve(mesh_asset_relative_.toStdString())), std::move(probe));
     setStatus(tr("Imported %1 (%2 tris). Set Width / Height / Depth to size it.")
-                  .arg(dest_name)
+                  .arg(src_info.fileName())
                   .arg((qulonglong)tri_count));
     refreshPreview();
-}
-
-void ScenePropDialog::setRoomSizeMm(float width_mm, float height_mm, float depth_mm)
-{
-    room_width_mm_ = (width_mm > 1.0f) ? width_mm : 1000.0f;
-    room_height_mm_ = (height_mm > 1.0f) ? height_mm : 1000.0f;
-    room_depth_mm_ = (depth_mm > 1.0f) ? depth_mm : 1000.0f;
 }
 
 void ScenePropDialog::accept()
@@ -610,18 +559,10 @@ void ScenePropDialog::onSetAllFaces()
 
 void ScenePropDialog::syncColorButton(QPushButton* button, unsigned int rgb)
 {
-    if(!button)
-    {
-        return;
-    }
     const int r = (rgb >> 16) & 0xFF;
     const int g = (rgb >> 8) & 0xFF;
     const int b = rgb & 0xFF;
     /* Shared swatch (same as the other colour buttons); the hex value moves to the tooltip. */
     PluginUiSetRgbSwatchButton(button, r, g, b);
-    button->setToolTip(QStringLiteral("#%1%2%3 \u00b7 click to change")
-                           .arg(r, 2, 16, QLatin1Char('0'))
-                           .arg(g, 2, 16, QLatin1Char('0'))
-                           .arg(b, 2, 16, QLatin1Char('0'))
-                           .toUpper());
+    button->setToolTip(tr("%1 \u00b7 click to change").arg(QColor(r, g, b).name().toUpper()));
 }

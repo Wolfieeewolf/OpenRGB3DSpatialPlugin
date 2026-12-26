@@ -10,23 +10,18 @@
 
 #include <QCoreApplication>
 #include <QMessageBox>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QWidget>
 
+#include <algorithm>
 #include <cstdint>
-#include <map>
 #include <set>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 void CustomControllerDialog::UpdateGridColors()
 {
-    if(!layout_grid)
-    {
-        return;
-    }
-
     if(!LayoutCellsCacheMatchesGrid())
     {
         RefreshLayoutGridVisuals();
@@ -110,21 +105,18 @@ void CustomControllerDialog::refresh_colors()
         return;
     }
 
-    if(layout_grid && layout_grid->InteractionInProgress())
+    if(layout_grid->InteractionInProgress())
     {
         return;
     }
 
-    if(resource_manager)
+    const int unresolved_before = CustomControllerMapping::UnresolvedCount(led_mappings);
+    std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    CustomControllerMapping::RebindAll(led_mappings, controllers);
+    const int unresolved_after = CustomControllerMapping::UnresolvedCount(led_mappings);
+    if(unresolved_before != unresolved_after)
     {
-        const int unresolved_before = CustomControllerMapping::UnresolvedCount(led_mappings);
-        std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-        CustomControllerMapping::RebindAll(led_mappings, controllers);
-        const int unresolved_after = CustomControllerMapping::UnresolvedCount(led_mappings);
-        if(unresolved_before != unresolved_after)
-        {
-            refreshDeviceList();
-        }
+        refreshDeviceList();
     }
 
     UpdateGridColors();
@@ -165,285 +157,115 @@ void CustomControllerDialog::showPreview3dClicked()
     preview_dialog->activateWindow();
 }
 
-void CustomControllerDialog::WarnIfMappingCollisions() const
-{
-    const std::vector<GridLEDMapping>& mappings = led_mappings;
-    std::map<std::tuple<int, int, int>, int> cell_counts;
-
-    for(const GridLEDMapping& m : mappings)
-    {
-        cell_counts[std::make_tuple(m.x, m.y, m.z)]++;
-    }
-
-    int collision_cells = 0;
-    for(const std::pair<const std::tuple<int, int, int>, int>& entry : cell_counts)
-    {
-        if(entry.second > 1)
-        {
-            collision_cells++;
-        }
-    }
-
-    if(collision_cells > 0)
-    {
-        QMessageBox::warning(
-            const_cast<CustomControllerDialog*>(this),
-            tr("Overlapping assignments"),
-            tr("%1 grid cell(s) have more than one LED mapped. Effects may blend colors in those cells.")
-            .arg(collision_cells));
-    }
-}
-
-static bool InformRotateGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& mappings)
+static bool InformGridEmpty(QWidget* parent, const std::vector<GridLEDMapping>& mappings, const QString& text)
 {
     if(!mappings.empty())
     {
         return false;
     }
-    QMessageBox::information(parent,
-                             QCoreApplication::translate("CustomControllerDialog", "Grid empty"),
-                             QCoreApplication::translate("CustomControllerDialog", "No LEDs to rotate."));
+    QMessageBox::information(parent, QCoreApplication::translate("CustomControllerDialog", "Grid empty"), text);
     return true;
+}
+
+/* The cells and the column / row sizes have been turned or flipped: show it as one undo step. */
+void CustomControllerDialog::FinishGridTransform()
+{
+    {
+        const QSignalBlocker width_block(width_spin);
+        const QSignalBlocker height_block(height_spin);
+        width_spin->setValue(static_cast<int>(column_widths_mm_.size()));
+        height_spin->setValue(static_cast<int>(row_heights_mm_.size()));
+    }
+    UpdateGridDisplay();
+    CommitHistoryBaseline();
 }
 
 void CustomControllerDialog::rotateGrid90()
 {
-    if(InformRotateGridEmpty(this, led_mappings))
+    if(InformGridEmpty(this, led_mappings, tr("No LEDs to rotate.")))
     {
         return;
     }
 
     RecordUndoPoint();
-    const int width = width_spin->value();
-    const int height = height_spin->value();
-
-    for(unsigned int i = 0; i < led_mappings.size(); i++)
-    {
-        const int old_x = led_mappings[i].x;
-        const int old_y = led_mappings[i].y;
-        led_mappings[i].x = old_y;
-        led_mappings[i].y = width - 1 - old_x;
-    }
-
-    TransformLightBlockerCells([&](int& x, int& y, int& z) {
-        (void)z;
-        const int old_x = x;
-        const int old_y = y;
-        x = old_y;
-        y = width - 1 - old_x;
-    });
-
-    TransformMatrixHoleCells([&](int& x, int& y, int& z) {
-        (void)z;
-        const int old_x = x;
-        const int old_y = y;
-        x = old_y;
-        y = width - 1 - old_x;
-    });
-
     EnsureDialogGridSizeArrays();
-    std::vector<float> new_col_widths(static_cast<size_t>(height), CustomControllerGridLayoutMath::kDefaultCellSizeMm);
-    std::vector<float> new_row_heights(static_cast<size_t>(width), CustomControllerGridLayoutMath::kDefaultCellSizeMm);
-    for(int col = 0; col < height; ++col)
-    {
-        if(col < static_cast<int>(row_heights_mm_.size()))
-        {
-            new_col_widths[static_cast<size_t>(col)] = row_heights_mm_[static_cast<size_t>(col)];
-        }
-    }
-    for(int row = 0; row < width; ++row)
-    {
-        const int old_col = width - 1 - row;
-        if(old_col >= 0 && old_col < static_cast<int>(column_widths_mm_.size()))
-        {
-            new_row_heights[static_cast<size_t>(row)] = column_widths_mm_[static_cast<size_t>(old_col)];
-        }
-    }
-    column_widths_mm_ = std::move(new_col_widths);
-    row_heights_mm_   = std::move(new_row_heights);
-
-    width_spin->blockSignals(true);
-    height_spin->blockSignals(true);
-    width_spin->setValue(height);
-    height_spin->setValue(width);
-    width_spin->blockSignals(false);
-    height_spin->blockSignals(false);
-
-    UpdateGridDisplay();
-    WarnIfMappingCollisions();
-    CommitHistoryBaseline();
+    const int width = width_spin->value();
+    MoveAllCells([width](int& x, int& y) {
+        const int old_x = x;
+        x = y;
+        y = width - 1 - old_x;
+    });
+    column_widths_mm_.swap(row_heights_mm_);
+    std::reverse(row_heights_mm_.begin(), row_heights_mm_.end());
+    FinishGridTransform();
 }
 
 void CustomControllerDialog::rotateGrid180()
 {
-    if(InformRotateGridEmpty(this, led_mappings))
+    if(InformGridEmpty(this, led_mappings, tr("No LEDs to rotate.")))
     {
         return;
     }
 
     RecordUndoPoint();
-    const int width = width_spin->value();
+    EnsureDialogGridSizeArrays();
+    const int width  = width_spin->value();
     const int height = height_spin->value();
-
-    for(unsigned int i = 0; i < led_mappings.size(); i++)
-    {
-        led_mappings[i].x = width - 1 - led_mappings[i].x;
-        led_mappings[i].y = height - 1 - led_mappings[i].y;
-    }
-
-    TransformLightBlockerCells([&](int& x, int& y, int& z) {
-        (void)z;
+    MoveAllCells([width, height](int& x, int& y) {
         x = width - 1 - x;
         y = height - 1 - y;
     });
-
-    TransformMatrixHoleCells([&](int& x, int& y, int& z) {
-        (void)z;
-        x = width - 1 - x;
-        y = height - 1 - y;
-    });
-
-    ReverseFloatVector(&column_widths_mm_);
-    ReverseFloatVector(&row_heights_mm_);
-
-    UpdateGridDisplay();
-    WarnIfMappingCollisions();
-    CommitHistoryBaseline();
+    std::reverse(column_widths_mm_.begin(), column_widths_mm_.end());
+    std::reverse(row_heights_mm_.begin(), row_heights_mm_.end());
+    FinishGridTransform();
 }
 
 void CustomControllerDialog::rotateGrid270()
 {
-    if(InformRotateGridEmpty(this, led_mappings))
+    if(InformGridEmpty(this, led_mappings, tr("No LEDs to rotate.")))
     {
         return;
     }
 
     RecordUndoPoint();
-    const int width = width_spin->value();
-    const int height = height_spin->value();
-
-    for(unsigned int i = 0; i < led_mappings.size(); i++)
-    {
-        const int old_x = led_mappings[i].x;
-        const int old_y = led_mappings[i].y;
-        led_mappings[i].x = height - 1 - old_y;
-        led_mappings[i].y = old_x;
-    }
-
-    TransformLightBlockerCells([&](int& x, int& y, int& z) {
-        (void)z;
-        const int old_x = x;
-        const int old_y = y;
-        x = height - 1 - old_y;
-        y = old_x;
-    });
-
-    TransformMatrixHoleCells([&](int& x, int& y, int& z) {
-        (void)z;
-        const int old_x = x;
-        const int old_y = y;
-        x = height - 1 - old_y;
-        y = old_x;
-    });
-
     EnsureDialogGridSizeArrays();
-    std::vector<float> new_col_widths(static_cast<size_t>(height), CustomControllerGridLayoutMath::kDefaultCellSizeMm);
-    std::vector<float> new_row_heights(static_cast<size_t>(width), CustomControllerGridLayoutMath::kDefaultCellSizeMm);
-    for(int col = 0; col < height; ++col)
-    {
-        const int old_row = height - 1 - col;
-        if(old_row >= 0 && old_row < static_cast<int>(row_heights_mm_.size()))
-        {
-            new_col_widths[static_cast<size_t>(col)] = row_heights_mm_[static_cast<size_t>(old_row)];
-        }
-    }
-    for(int row = 0; row < width; ++row)
-    {
-        if(row < static_cast<int>(column_widths_mm_.size()))
-        {
-            new_row_heights[static_cast<size_t>(row)] = column_widths_mm_[static_cast<size_t>(row)];
-        }
-    }
-    column_widths_mm_ = std::move(new_col_widths);
-    row_heights_mm_   = std::move(new_row_heights);
-
-    width_spin->blockSignals(true);
-    height_spin->blockSignals(true);
-    width_spin->setValue(height);
-    height_spin->setValue(width);
-    width_spin->blockSignals(false);
-    height_spin->blockSignals(false);
-
-    UpdateGridDisplay();
-    WarnIfMappingCollisions();
-    CommitHistoryBaseline();
+    const int height = height_spin->value();
+    MoveAllCells([height](int& x, int& y) {
+        const int old_x = x;
+        x = height - 1 - y;
+        y = old_x;
+    });
+    column_widths_mm_.swap(row_heights_mm_);
+    std::reverse(column_widths_mm_.begin(), column_widths_mm_.end());
+    FinishGridTransform();
 }
 
 void CustomControllerDialog::flipGridHorizontal()
 {
-    if(led_mappings.empty())
+    if(InformGridEmpty(this, led_mappings, tr("No LEDs to flip.")))
     {
-        QMessageBox::information(this, tr("Grid empty"), tr("No LEDs to flip."));
         return;
     }
 
     RecordUndoPoint();
+    EnsureDialogGridSizeArrays();
     const int width = width_spin->value();
-    for(unsigned int i = 0; i < led_mappings.size(); i++)
-    {
-        led_mappings[i].x = width - 1 - led_mappings[i].x;
-    }
-
-    TransformLightBlockerCells([&](int& x, int& y, int& z) {
-        (void)y;
-        (void)z;
-        x = width - 1 - x;
-    });
-
-    TransformMatrixHoleCells([&](int& x, int& y, int& z) {
-        (void)y;
-        (void)z;
-        x = width - 1 - x;
-    });
-
-    ReverseFloatVector(&column_widths_mm_);
-
-    UpdateGridDisplay();
-    WarnIfMappingCollisions();
-    CommitHistoryBaseline();
+    MoveAllCells([width](int& x, int&) { x = width - 1 - x; });
+    std::reverse(column_widths_mm_.begin(), column_widths_mm_.end());
+    FinishGridTransform();
 }
 
 void CustomControllerDialog::flipGridVertical()
 {
-    if(led_mappings.empty())
+    if(InformGridEmpty(this, led_mappings, tr("No LEDs to flip.")))
     {
-        QMessageBox::information(this, tr("Grid empty"), tr("No LEDs to flip."));
         return;
     }
 
     RecordUndoPoint();
+    EnsureDialogGridSizeArrays();
     const int height = height_spin->value();
-    for(unsigned int i = 0; i < led_mappings.size(); i++)
-    {
-        led_mappings[i].y = height - 1 - led_mappings[i].y;
-    }
-
-    TransformLightBlockerCells([&](int& x, int& y, int& z) {
-        (void)x;
-        (void)z;
-        y = height - 1 - y;
-    });
-
-    TransformMatrixHoleCells([&](int& x, int& y, int& z) {
-        (void)x;
-        (void)z;
-        y = height - 1 - y;
-    });
-
-    ReverseFloatVector(&row_heights_mm_);
-
-    UpdateGridDisplay();
-    WarnIfMappingCollisions();
-    CommitHistoryBaseline();
+    MoveAllCells([height](int&, int& y) { y = height - 1 - y; });
+    std::reverse(row_heights_mm_.begin(), row_heights_mm_.end());
+    FinishGridTransform();
 }
-

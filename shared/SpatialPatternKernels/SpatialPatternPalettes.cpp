@@ -6,11 +6,6 @@
 #include <cmath>
 #include <string>
 
-static RGBColor PackBGR(unsigned char r, unsigned char g, unsigned char b)
-{
-    return ToRGBColor(r, g, b);
-}
-
 static RGBColor HsvToBgr(float h_deg, float s, float v)
 {
     h_deg = std::fmod(h_deg, 360.0f);
@@ -54,7 +49,7 @@ static RGBColor HsvToBgr(float h_deg, float s, float v)
         rp = c;
         bp = x;
     }
-    return PackBGR((unsigned char)(255.0f * (rp + m)),
+    return ToRGBColor((unsigned char)(255.0f * (rp + m)),
                    (unsigned char)(255.0f * (gp + m)),
                    (unsigned char)(255.0f * (bp + m)));
 }
@@ -67,7 +62,7 @@ static RGBColor LerpBGR(RGBColor a, RGBColor b, float t)
     auto l = [t](unsigned char u, unsigned char v) -> unsigned char {
         return (unsigned char)(u + (float)(v - u) * t);
     };
-    return PackBGR(l(ra, rb), l(ga, gb), l(ba, bb));
+    return ToRGBColor(l(ra, rb), l(ga, gb), l(ba, bb));
 }
 
 static float Hash01(float x)
@@ -79,12 +74,12 @@ static float Hash01(float x)
 static RGBColor TonePairByKernel(int kernel_id, float p01)
 {
     static const RGBColor kPairs[][2] = {
-        {PackBGR(24, 120, 220), PackBGR(180, 230, 255)},
-        {PackBGR(80, 30, 160), PackBGR(220, 140, 255)},
-        {PackBGR(0, 130, 110), PackBGR(140, 230, 180)},
-        {PackBGR(180, 70, 20), PackBGR(255, 210, 120)},
-        {PackBGR(140, 20, 70), PackBGR(255, 150, 200)},
-        {PackBGR(40, 90, 170), PackBGR(180, 200, 255)},
+        {ToRGBColor(24, 120, 220), ToRGBColor(180, 230, 255)},
+        {ToRGBColor(80, 30, 160), ToRGBColor(220, 140, 255)},
+        {ToRGBColor(0, 130, 110), ToRGBColor(140, 230, 180)},
+        {ToRGBColor(180, 70, 20), ToRGBColor(255, 210, 120)},
+        {ToRGBColor(140, 20, 70), ToRGBColor(255, 150, 200)},
+        {ToRGBColor(40, 90, 170), ToRGBColor(180, 200, 255)},
     };
     constexpr int kCount = (int)(sizeof(kPairs) / sizeof(kPairs[0]));
     int idx = SpatialPatternKernelClamp(kernel_id) % kCount;
@@ -102,11 +97,11 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
 
     if(palette == "fire")
     {
-        RGBColor black = PackBGR(0, 0, 0);
-        RGBColor red = PackBGR(255, 18, 0);
-        RGBColor orange = PackBGR(255, 110, 8);
-        RGBColor yellow = PackBGR(255, 210, 36);
-        RGBColor white = PackBGR(255, 248, 210);
+        RGBColor black = ToRGBColor(0, 0, 0);
+        RGBColor red = ToRGBColor(255, 18, 0);
+        RGBColor orange = ToRGBColor(255, 110, 8);
+        RGBColor yellow = ToRGBColor(255, 210, 36);
+        RGBColor white = ToRGBColor(255, 248, 210);
         if(p01 < 0.18f)
         {
             return LerpBGR(black, red, p01 / 0.18f);
@@ -123,9 +118,9 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
     }
     if(palette == "ocean")
     {
-        RGBColor deep = PackBGR(4, 28, 96);
-        RGBColor mid = PackBGR(20, 130, 190);
-        RGBColor foam = PackBGR(200, 240, 255);
+        RGBColor deep = ToRGBColor(4, 28, 96);
+        RGBColor mid = ToRGBColor(20, 130, 190);
+        RGBColor foam = ToRGBColor(200, 240, 255);
         if(p01 < 0.48f)
         {
             return LerpBGR(deep, mid, p01 / 0.48f);
@@ -135,23 +130,23 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
     if(palette == "matrix")
     {
         float g = 40.0f + 215.0f * p01;
-        return PackBGR((unsigned char)(g * 0.15f), (unsigned char)g, (unsigned char)(g * 0.25f));
+        return ToRGBColor((unsigned char)(g * 0.15f), (unsigned char)g, (unsigned char)(g * 0.25f));
     }
     if(palette == "halloween")
     {
-        return LerpBGR(PackBGR(255, 80, 0), PackBGR(140, 0, 200), 0.35f + 0.65f * p01);
+        return LerpBGR(ToRGBColor(255, 80, 0), ToRGBColor(140, 0, 200), 0.35f + 0.65f * p01);
     }
     if(palette == "cylon")
     {
-        return LerpBGR(PackBGR(18, 0, 0), PackBGR(255, 28, 8), std::pow(p01, 1.85f));
+        return LerpBGR(ToRGBColor(18, 0, 0), ToRGBColor(255, 28, 8), std::pow(p01, 1.85f));
     }
     if(palette == "candle")
     {
-        return LerpBGR(PackBGR(255, 100, 28), PackBGR(255, 236, 170), std::pow(p01, 0.9f));
+        return LerpBGR(ToRGBColor(255, 100, 28), ToRGBColor(255, 236, 170), std::pow(p01, 0.9f));
     }
     if(palette == "meteor")
     {
-        return LerpBGR(PackBGR(255, 220, 110), PackBGR(28, 12, 70), std::pow(1.0f - p01, 0.85f));
+        return LerpBGR(ToRGBColor(255, 220, 110), ToRGBColor(28, 12, 70), std::pow(1.0f - p01, 0.85f));
     }
     if(palette == "frequency")
     {
@@ -163,11 +158,11 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
     }
     if(palette == "lissajous")
     {
-        return LerpBGR(PackBGR(40, 180, 255), PackBGR(255, 80, 200), p01);
+        return LerpBGR(ToRGBColor(40, 180, 255), ToRGBColor(255, 80, 200), p01);
     }
     if(palette == "blackhole")
     {
-        return LerpBGR(PackBGR(10, 0, 30), PackBGR(180, 120, 255), std::pow(p01, 1.4f));
+        return LerpBGR(ToRGBColor(10, 0, 30), ToRGBColor(180, 120, 255), std::pow(p01, 1.4f));
     }
     if(palette == "sin3")
     {
@@ -183,9 +178,9 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
         float u = p01 * 3.0f;
         int band = (int)std::floor(u) % 3;
         float f = u - std::floor(u);
-        RGBColor c0 = PackBGR(255, 0, 0);
-        RGBColor c1 = PackBGR(0, 255, 0);
-        RGBColor c2 = PackBGR(0, 0, 255);
+        RGBColor c0 = ToRGBColor(255, 0, 0);
+        RGBColor c1 = ToRGBColor(0, 255, 0);
+        RGBColor c2 = ToRGBColor(0, 0, 255);
         if(band == 0)
         {
             return LerpBGR(c0, c1, f);
@@ -201,9 +196,9 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
         float u = p01 * 3.0f;
         int band = (int)std::floor(u) % 3;
         float f = u - std::floor(u);
-        RGBColor a = PackBGR(255, 0, 120);
-        RGBColor b = PackBGR(0, 200, 255);
-        RGBColor c = PackBGR(255, 220, 0);
+        RGBColor a = ToRGBColor(255, 0, 120);
+        RGBColor b = ToRGBColor(0, 200, 255);
+        RGBColor c = ToRGBColor(255, 220, 0);
         if(band == 0)
         {
             return LerpBGR(a, b, f);
@@ -216,7 +211,7 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
     }
     if(palette == "chase")
     {
-        return LerpBGR(PackBGR(0, 0, 0), PackBGR(255, 255, 255), (std::sin(p01 * 6.2831853f) * 0.5f + 0.5f));
+        return LerpBGR(ToRGBColor(0, 0, 0), ToRGBColor(255, 255, 255), (std::sin(p01 * 6.2831853f) * 0.5f + 0.5f));
     }
     if(palette == "spectrum")
     {
@@ -224,13 +219,13 @@ RGBColor SampleKernelPatternPalette(int kernel_id, float p01, float time_sec)
     }
     if(palette == "bounce")
     {
-        RGBColor deep = PackBGR(160, 30, 120);
-        RGBColor hot  = PackBGR(255, 140, 230);
+        RGBColor deep = ToRGBColor(160, 30, 120);
+        RGBColor hot  = ToRGBColor(255, 140, 230);
         return LerpBGR(deep, hot, std::pow(p01, 0.85f));
     }
     if(palette == "bpm")
     {
-        return LerpBGR(PackBGR(80, 0, 120), PackBGR(255, 220, 60), p01);
+        return LerpBGR(ToRGBColor(80, 0, 120), ToRGBColor(255, 220, 60), p01);
     }
     return TonePairByKernel(kernel_id, p01);
 }

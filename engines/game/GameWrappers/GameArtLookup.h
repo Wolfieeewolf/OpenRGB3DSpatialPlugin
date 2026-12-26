@@ -25,9 +25,6 @@ struct GameInfo
  *  name; cheap after the first call. Runs on the UI thread (small file reads). */
 const GameInfo& Lookup(const QString& exe_basename);
 
-/** Same lookup from a full exe path (no process scan, no cache). */
-GameInfo LookupPath(const QString& full_exe_path);
-
 /** Split a GW01 source into the exe basename: "amBX:biahh.exe" → "biahh.exe",
  *  "Game.exe" → "Game.exe"; empty when it names no exe (plain "amBX"). */
 QString ExeFromSource(const QString& source);

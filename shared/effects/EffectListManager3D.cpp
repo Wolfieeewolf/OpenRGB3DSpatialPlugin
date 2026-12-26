@@ -10,32 +10,14 @@ EffectListManager3D* EffectListManager3D::get()
     return &instance;
 }
 
-void EffectListManager3D::RegisterEffect(const std::string& class_name,
-                                         const std::string& ui_name,
-                                         const std::string& category,
-                                         const std::string& game_id,
-                                         const std::string& game_label,
-                                         std::function<SpatialEffect3D*()> constructor,
-                                         SpatialEffectSettingsLayout settings_layout)
+void EffectListManager3D::RegisterEffect(EffectRegistration3D reg)
 {
-    EffectRegistration3D reg;
-    reg.class_name = class_name;
-    reg.ui_name = ui_name;
-    reg.category = category;
-    reg.game_id = game_id;
-    reg.game_label = game_label;
-    reg.constructor = std::move(constructor);
-    reg.settings_layout = settings_layout;
-
-    const std::map<std::string, EffectRegistration3D>::iterator existing = effects.find(class_name);
-    if(existing != effects.end())
+    if(!IsEffectRegistered(reg.class_name))
     {
-        existing->second = reg;
-        return;
+        effect_order.push_back(reg.class_name);
     }
-
-    effects[class_name] = reg;
-    effect_order.push_back(class_name);
+    const std::string class_name = reg.class_name;
+    effects[class_name] = std::move(reg);
 }
 
 SpatialEffect3D* EffectListManager3D::CreateEffect(const std::string& class_name)

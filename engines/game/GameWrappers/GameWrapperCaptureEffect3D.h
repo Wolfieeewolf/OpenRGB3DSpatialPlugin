@@ -5,7 +5,6 @@
 
 #include "GameWrapperCapture.h"
 #include "SpatialEffect3D.h"
-#include "EffectRegisterer3D.h"
 #include "Game/GameLightingBridge.h"
 #include "Game/GameLightingFormat.h"
 
@@ -53,14 +52,7 @@ public:
     explicit GameWrapperCaptureEffect3D(QWidget* parent = nullptr);
     ~GameWrapperCaptureEffect3D() override;
 
-    EFFECT_REGISTERER_3D_GAME("GameWrapperCapture",
-                              "Game wrapper capture",
-                              "wrappers",
-                              "Game Wrappers",
-                              []() { return new GameWrapperCaptureEffect3D; })
-
     EffectInfo3D GetEffectInfo() const override;
-    void ApplyControlVisibility() override;
     void SetupCustomUI(QWidget* parent) override;
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
@@ -85,7 +77,7 @@ private:
         /** Light dropdowns (+ adds one). Chroma Link has one list per link colour instead. */
         GameWrapperLightPicker* picker = nullptr;
         std::array<GameWrapperLightPicker*, GameWrapperCapture::kChromaLinkSlots> link_pickers{};
-        QString last_line;
+        QString last_shown;
     };
 
     void RefreshStatusLabel();

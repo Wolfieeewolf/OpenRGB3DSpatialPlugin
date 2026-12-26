@@ -2,6 +2,7 @@
 
 #include "SceneTransformPanel.h"
 #include "OpenRGB3DSpatialTab.h"
+#include "GridSpaceUtils.h"
 #include "PluginUiUtils.h"
 #include "EffectSliderPromote.h"
 #include "PositionAxisDragController.h"
@@ -14,14 +15,8 @@
 #include <QSlider>
 #include <cmath>
 
-
 static void ConfigureTransformAxisGrid(QGridLayout* layout)
 {
-    if(!layout)
-    {
-        return;
-    }
-
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setHorizontalSpacing(10);
     layout->setVerticalSpacing(6);
@@ -29,7 +24,7 @@ static void ConfigureTransformAxisGrid(QGridLayout* layout)
     layout->setColumnStretch(1, 1);
 }
 
-/** Promote axis spin+slider into EffectDoubleSliderRow; external code keeps sync wiring. */
+/** Shows a spin box and its slider as one slider row; what they do is wired in bindTab. */
 static void PromoteTransformAxisRow(QGridLayout* grid,
                              int row,
                              QLabel* caption,
@@ -37,54 +32,43 @@ static void PromoteTransformAxisRow(QGridLayout* grid,
                              QDoubleSpinBox* spin,
                              int spin_min_width)
 {
-    if(!grid || !slider || !spin)
-    {
-        return;
-    }
     grid->removeWidget(caption);
     grid->removeWidget(slider);
     grid->removeWidget(spin);
 
     spin->setMinimumWidth(spin_min_width);
     EffectDoubleSliderRow* axis_row = new EffectDoubleSliderRow(grid->parentWidget());
-    axis_row->adoptExistingSpinAndSlider(spin, slider, /*link_spin_slider=*/false);
+    axis_row->adoptExistingSpinAndSlider(spin, slider);
 
-    if(caption)
-    {
-        grid->addWidget(caption, row, 0);
-    }
+    grid->addWidget(caption, row, 0);
     grid->addWidget(axis_row, row, 1);
 }
 
-
-void SceneTransformPanel::wireRotationRow(OpenRGB3DSpatialTab* tab, QSlider* sl, QDoubleSpinBox* sp, int axis)
+static void WireRotationRow(OpenRGB3DSpatialTab* tab, QSlider* slider, QDoubleSpinBox* spin, int axis)
 {
-    sl->setRange(-180, 180);
-    sl->setValue(0);
-    sl->setToolTip(QStringLiteral("Rotation in degrees."));
+    slider->setRange(-180, 180);
+    slider->setToolTip(QStringLiteral("Rotation in degrees."));
+    spin->setRange(-180, 180);
+    spin->setDecimals(1);
+    spin->setSuffix(QString::fromUtf8(" °"));
+    spin->setToolTip(QStringLiteral("Rotation in degrees."));
 
-    sp->setRange(-180, 180);
-    sp->setDecimals(1);
-    sp->setSuffix(QString::fromUtf8(" °"));
-    sp->setToolTip(QStringLiteral("Rotation in degrees."));
-
-    QObject::connect(sl, &QSlider::valueChanged, tab, [tab, sp, axis](int value) {
-        double rot_value = (double)value;
-        if(sp)
+    QObject::connect(slider, &QSlider::valueChanged, spin, &QDoubleSpinBox::setValue);
+    QObject::connect(spin, &QDoubleSpinBox::valueChanged, tab, [tab, slider, axis](double value) {
         {
-            QSignalBlocker b(sp);
-            sp->setValue(rot_value);
-        }
-        tab->ApplyRotationComponent(axis, rot_value);
-    });
-    QObject::connect(sp, QOverload<double>::of(&QDoubleSpinBox::valueChanged), tab, [tab, sl, axis](double value) {
-        if(sl)
-        {
-            QSignalBlocker b(sl);
-            sl->setValue((int)std::lround(value));
+            const QSignalBlocker block(slider);
+            slider->setValue((int)std::lround(value));
         }
         tab->ApplyRotationComponent(axis, value);
     });
+}
+
+static void ShowAngle(QSlider* slider, QDoubleSpinBox* spin, float degrees)
+{
+    const QSignalBlocker block_slider(slider);
+    const QSignalBlocker block_spin(spin);
+    slider->setValue((int)std::lround(degrees));
+    spin->setValue(degrees);
 }
 
 SceneTransformPanel::SceneTransformPanel(QWidget* parent)
@@ -123,11 +107,6 @@ SceneTransformPanel::~SceneTransformPanel()
 
 void SceneTransformPanel::bindTab(OpenRGB3DSpatialTab* tab)
 {
-    if(!tab)
-    {
-        return;
-    }
-
     const QString x_tip =
         QStringLiteral("Left\u2013right in mm. Drag the slider handle to move smoothly across the room width; "
                        "Shift = finer, Ctrl = medium. Wheel on slider: 0.1 mm per step.");
@@ -136,18 +115,9 @@ void SceneTransformPanel::bindTab(OpenRGB3DSpatialTab* tab)
     const QString z_tip =
         QStringLiteral("Front\u2013back in mm. Drag handle across room depth; Shift/Ctrl adjust sensitivity.");
 
-    if(ui->posXSlider)
-    {
-        ui->posXSlider->setToolTip(x_tip);
-    }
-    if(ui->posYSlider)
-    {
-        ui->posYSlider->setToolTip(y_tip);
-    }
-    if(ui->posZSlider)
-    {
-        ui->posZSlider->setToolTip(z_tip);
-    }
+    ui->posXSlider->setToolTip(x_tip);
+    ui->posYSlider->setToolTip(y_tip);
+    ui->posZSlider->setToolTip(z_tip);
 
     ui->posXSpin->setRange(-50000.0, 50000.0);
     ui->posYSpin->setRange(-50000.0, 50000.0);
@@ -156,40 +126,27 @@ void SceneTransformPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->posYSpin->setToolTip(y_tip);
     ui->posZSpin->setToolTip(z_tip);
 
-    pos_x_drag_ = std::make_unique<PositionAxisDragController>(tab, ui->posXSlider, ui->posXSpin, 0, false);
-    pos_y_drag_ = std::make_unique<PositionAxisDragController>(tab, ui->posYSlider, ui->posYSpin, 1, true);
-    pos_z_drag_ = std::make_unique<PositionAxisDragController>(tab, ui->posZSlider, ui->posZSpin, 2, false);
+    pos_x_drag_ = std::make_unique<PositionAxisDragController>(tab, ui->posXSlider, ui->posXSpin, 0);
+    pos_y_drag_ = std::make_unique<PositionAxisDragController>(tab, ui->posYSlider, ui->posYSpin, 1);
+    pos_z_drag_ = std::make_unique<PositionAxisDragController>(tab, ui->posZSlider, ui->posZSpin, 2);
 
-    SceneTransformPanel::wireRotationRow(tab, ui->rotXSlider, ui->rotXSpin, 0);
-    SceneTransformPanel::wireRotationRow(tab, ui->rotYSlider, ui->rotYSpin, 1);
-    SceneTransformPanel::wireRotationRow(tab, ui->rotZSlider, ui->rotZSpin, 2);
+    WireRotationRow(tab, ui->rotXSlider, ui->rotXSpin, 0);
+    WireRotationRow(tab, ui->rotYSlider, ui->rotYSpin, 1);
+    WireRotationRow(tab, ui->rotZSlider, ui->rotZSpin, 2);
 }
 
-void SceneTransformPanel::setPositionControlsMm(double x_mm, double y_mm, double z_mm)
+void SceneTransformPanel::showTransform(const Transform3D& transform)
 {
-    if(pos_x_drag_)
-    {
-        pos_x_drag_->setCurrentMm(x_mm);
-    }
-    if(pos_y_drag_)
-    {
-        pos_y_drag_->setCurrentMm(y_mm);
-    }
-    if(pos_z_drag_)
-    {
-        pos_z_drag_->setCurrentMm(z_mm);
-    }
+    pos_x_drag_->setCurrentMm(GridUnitsToMM(transform.position.x, DEFAULT_GRID_SCALE_MM));
+    pos_y_drag_->setCurrentMm(GridUnitsToMM(transform.position.y, DEFAULT_GRID_SCALE_MM));
+    pos_z_drag_->setCurrentMm(GridUnitsToMM(transform.position.z, DEFAULT_GRID_SCALE_MM));
+    ShowAngle(ui->rotXSlider, ui->rotXSpin, transform.rotation.x);
+    ShowAngle(ui->rotYSlider, ui->rotYSpin, transform.rotation.y);
+    ShowAngle(ui->rotZSlider, ui->rotZSpin, transform.rotation.z);
 }
 
-QDoubleSpinBox* SceneTransformPanel::posXSpin() const { return ui->posXSpin; }
-QDoubleSpinBox* SceneTransformPanel::posYSpin() const { return ui->posYSpin; }
-QDoubleSpinBox* SceneTransformPanel::posZSpin() const { return ui->posZSpin; }
-QSlider* SceneTransformPanel::posXSlider() const { return ui->posXSlider; }
-QSlider* SceneTransformPanel::posYSlider() const { return ui->posYSlider; }
-QSlider* SceneTransformPanel::posZSlider() const { return ui->posZSlider; }
-QDoubleSpinBox* SceneTransformPanel::rotXSpin() const { return ui->rotXSpin; }
-QDoubleSpinBox* SceneTransformPanel::rotYSpin() const { return ui->rotYSpin; }
-QDoubleSpinBox* SceneTransformPanel::rotZSpin() const { return ui->rotZSpin; }
-QSlider* SceneTransformPanel::rotXSlider() const { return ui->rotXSlider; }
-QSlider* SceneTransformPanel::rotYSlider() const { return ui->rotYSlider; }
-QSlider* SceneTransformPanel::rotZSlider() const { return ui->rotZSlider; }
+void SceneTransformPanel::setControlsEnabled(bool enabled)
+{
+    ui->positionGroup->setEnabled(enabled);
+    ui->rotationGroup->setEnabled(enabled);
+}

@@ -5,10 +5,10 @@
 
 #include "MeshImport.h"
 
-#include <mutex>
 #include <string>
 #include <unordered_map>
 
+/** Imported models, read once. Window thread only. */
 class ScenePropMeshCache
 {
 public:
@@ -18,64 +18,30 @@ public:
         return &inst;
     }
 
-    const MeshImport::TriangleMesh* GetOrLoad(const std::string& absolute_path,
-                                              std::string* error_out = nullptr)
+    /** Null when the model can't be read; that is remembered too, as this is asked every frame. */
+    const MeshImport::TriangleMesh* GetOrLoad(const std::string& path)
     {
-        if(absolute_path.empty())
+        std::unordered_map<std::string, MeshImport::TriangleMesh>::iterator it = cache_.find(path);
+        if(it == cache_.end())
         {
-            if(error_out)
+            MeshImport::TriangleMesh mesh;
+            if(!path.empty())
             {
-                *error_out = "Empty mesh path";
+                MeshImport::LoadTriangleMesh(path, &mesh);
             }
-            return nullptr;
+            it = cache_.emplace(path, std::move(mesh)).first;
         }
-
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            std::unordered_map<std::string, MeshImport::TriangleMesh>::iterator it = cache_.find(absolute_path);
-            if(it != cache_.end())
-            {
-                return &it->second;
-            }
-        }
-
-        MeshImport::TriangleMesh mesh;
-        std::string err;
-        if(!MeshImport::LoadTriangleMesh(absolute_path, &mesh, &err))
-        {
-            if(error_out)
-            {
-                *error_out = err;
-            }
-            return nullptr;
-        }
-
-        std::lock_guard<std::mutex> lock(mutex_);
-        std::pair<std::unordered_map<std::string, MeshImport::TriangleMesh>::iterator, bool> inserted =
-            cache_.emplace(absolute_path, std::move(mesh));
-        return &inserted.first->second;
+        return it->second.empty() ? nullptr : &it->second;
     }
 
-    void Put(const std::string& absolute_path, MeshImport::TriangleMesh mesh)
+    void Put(const std::string& path, MeshImport::TriangleMesh mesh)
     {
-        if(absolute_path.empty() || mesh.empty())
-        {
-            return;
-        }
-        std::lock_guard<std::mutex> lock(mutex_);
-        cache_[absolute_path] = std::move(mesh);
-    }
-
-    void Clear()
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        cache_.clear();
+        cache_[path] = std::move(mesh);
     }
 
 private:
     ScenePropMeshCache() = default;
 
-    mutable std::mutex mutex_;
     std::unordered_map<std::string, MeshImport::TriangleMesh> cache_;
 };
 

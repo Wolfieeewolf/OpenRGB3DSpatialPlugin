@@ -10,11 +10,9 @@
 #include "GridSpaceUtils.h"
 #include "GpuRoomGridOverlay.h"
 #include "DisplayPlaneManager.h"
-#include "DisplayPlane3D.h"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstring>
 
 namespace MinecraftGame
@@ -26,7 +24,7 @@ static unsigned long long NowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-RGBColor LerpColor(RGBColor a, RGBColor b, float t)
+static RGBColor LerpColor(RGBColor a, RGBColor b, float t)
 {
     t = std::clamp(t, 0.0f, 1.0f);
     const int ar = (int)RGBGetRValue(a);
@@ -79,11 +77,7 @@ const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridConte
             state.prepared_sequence = grid.render_sequence;
         }
         state.room_config_published = false;
-    }
-
-    /* Once per update, not per LED (it locks and copies; every LED of one update sees the same frame). */
-    if(new_frame)
-    {
+        /* One copy per update: every layer sees the same moment. */
         snapshot = GameTelemetryBridge::GetTelemetrySnapshot();
     }
 
@@ -131,8 +125,7 @@ static Vector3D TexelDirection(int face, int x, int y, int edge)
     float dz = 0.0f;
     RoomSampleFrameProtocol::CubemapUvToDirection(face, ((float)x + 0.5f) / (float)edge, ((float)y + 0.5f) / (float)edge,
                                                   dx, dy, dz);
-    const float len = std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 1e-6f);
-    return {dx / len, dy / len, dz / len};
+    return {dx, dy, dz};
 }
 
 /** Room Ambilight for the room grid: the mod only sends colours for the directions the lights point in,
@@ -257,7 +250,7 @@ static void Set(::GpuRoomGridOverlayLayer& out, int slot, RGBColor c)
  *  1  health colour (uniform / no bar here)      2 health bar colour   3 health fill (end, slots)
  *  4..6  hunger / air / durability colour        7..9  (mix, as a bar, active)
  *  10..12 (fill end, total slots)                13 damage (flash, dir mix, sharpness)
- *  14 damage dir (player-local)                  15 cubemap origin    16 (scale, cubemap edge, has_frame)
+ *   14 damage dir (in the room)                   15 cubemap origin    16 (scale, cubemap edge, has_frame)
  *  17 effect origin                              18 heading (degrees) */
 void FillLayer(::GpuRoomGridOverlayLayer& out,
                const GameTelemetryBridge::TelemetrySnapshot& t,
@@ -349,6 +342,7 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
             if(SpatialBasisUtils::NormalizeDirection(t.damage_dir_x, t.damage_dir_y, t.damage_dir_z, ndx, ndy, ndz))
             {
                 SpatialBasisUtils::ToLocal(basis, ndx, ndy, ndz, lx, ly, lz);
+                lz = -lz; /* straight ahead in the game is the room's front wall, -Z */
                 directional = true;
             }
         }

@@ -7,9 +7,7 @@ float rwPrism(float dx, float dz, int sides)
     float r = length(vec2(dx, dz));
     if(r < 1e-8 || sides < 3) return r;
     float step = 6.28318530718 / float(sides);
-    float p = mod(atan(dz, dx) + 3.14159265359, step);
-    if(p < 0.0) p += step;
-    p -= step * 0.5;
+    float p = mod(atan(dz, dx) + 3.14159265359, step) - step * 0.5;
     return r * cos(p);
 }
 
@@ -20,7 +18,7 @@ vec3 rwPlaneAxes(int orient, vec3 d) /* (u, v, normal) */
     return vec3(d.y, d.z, d.x);
 }
 
-/* Distances along the wave's spread (SpreadAlongDistance); unused ones repeat the first. */
+/* Distances along the wave's spread; unused ones repeat the first. */
 vec3 rwAlong(vec3 d, int spread, int orient, int shape)
 {
     vec3 a = abs(d);

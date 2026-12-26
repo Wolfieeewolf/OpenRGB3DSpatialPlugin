@@ -7,7 +7,6 @@
 
 class EffectSliderRow;
 class QComboBox;
-class QLabel;
 class QSlider;
 
 namespace Ui {
@@ -27,25 +26,16 @@ public:
     ~EffectMotionPanel() override;
 
     QSlider* speedSlider() const;
-    QLabel* speedLabel() const;
     QSlider* brightnessSlider() const;
-    QLabel* brightnessLabel() const;
     QSlider* frequencySlider() const;
-    QLabel* frequencyLabel() const;
     QSlider* detailSlider() const;
-    QLabel* detailLabel() const;
     QSlider* sizeSlider() const;
-    QLabel* sizeLabel() const;
     QSlider* fpsSlider() const;
-    QLabel* fpsLabel() const;
     QComboBox* pathAxisCombo() const;
     QComboBox* planeCombo() const;
     QSlider* thicknessSlider() const;
-    QLabel* thicknessLabel() const;
     QSlider* edgeFadeSlider() const;
-    QLabel* edgeFadeLabel() const;
     QSlider* countSlider() const;
-    QLabel* countLabel() const;
 
 private:
     Ui::EffectMotionPanel* ui = nullptr;

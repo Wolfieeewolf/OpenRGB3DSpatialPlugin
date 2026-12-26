@@ -6,9 +6,17 @@
 #include <QMetaType>
 #include <QPair>
 
-// type_code: RGB controller index (>=0), -1 custom virtual, -2 ref point,
-//            -3 display plane, -4 scene prop
+/** What a card stands for: an OpenRGB device's index and 0 or a part, or one of the kinds
+    below and which one (library index, reference point index, display plane or prop id). */
 using SpatialControllerEntryKey = QPair<int, int>;
+
+enum SpatialControllerEntryKind : int
+{
+    EntryCustomController = -1,
+    EntryReferencePoint   = -2,
+    EntryDisplayPlane     = -3,
+    EntrySceneProp        = -4,
+};
 
 Q_DECLARE_METATYPE(SpatialControllerEntryKey)
 

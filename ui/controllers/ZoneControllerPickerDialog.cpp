@@ -29,11 +29,6 @@ void ZoneControllerPickerDialog::setPromptText(const QString& text)
     ui->promptLabel->setText(text);
 }
 
-void ZoneControllerPickerDialog::setWindowTitleText(const QString& title)
-{
-    setWindowTitle(title);
-}
-
 void ZoneControllerPickerDialog::setEntries(const std::vector<Entry>& entries)
 {
     checkboxes_.clear();
@@ -64,17 +59,13 @@ std::vector<bool> ZoneControllerPickerDialog::checkedStates() const
     out.reserve(checkboxes_.size());
     for(const QCheckBox* checkbox : checkboxes_)
     {
-        out.push_back(checkbox && checkbox->isChecked());
+        out.push_back(checkbox->isChecked());
     }
     return out;
 }
 
 void ZoneControllerPickerDialog::addNameField(const QString& initial, std::function<QString(const QString&)> check)
 {
-    if(name_edit_)
-    {
-        return;
-    }
     QWidget* row = new QWidget(this);
     QFormLayout* form = new QFormLayout(row);
     form->setContentsMargins(0, 0, 0, 0);

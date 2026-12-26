@@ -5,6 +5,7 @@
 #include "ActionScript.h"
 #include "ActionApplierDetail.h"
 #include "ActionColorMath.h"
+#include "ActionDetail.h"
 #include "ActionField.h"
 #include "ActionMedia.h"
 #include "ControllerLayout3D.h"
@@ -114,21 +115,12 @@ void ApplyColorToMappedLed(const LEDPosition3D& led,
         return;
     }
     unsigned int global_idx = 0;
-    if(!TryGetGlobalLedIndex(mapping, led.zone_idx, led.led_idx, &global_idx))
+    if(!DeviceLedSender::GlobalLedIndex(mapping, led.zone_idx, led.led_idx, &global_idx))
     {
         return;
     }
     DeviceLedSender::Set(mapping, global_idx, color);
     touched->insert(mapping);
-}
-
-
-static RGBColor ScaleColor(RGBColor c, float k)
-{
-    k = std::clamp(k, 0.0f, 1.0f);
-    return ToRGBColor((int)std::lround(RGBGetRValue(c) * k),
-                      (int)std::lround(RGBGetGValue(c) * k),
-                      (int)std::lround(RGBGetBValue(c) * k));
 }
 
 static RGBColor MaxColor(RGBColor a, RGBColor b)
@@ -137,7 +129,6 @@ static RGBColor MaxColor(RGBColor a, RGBColor b)
                       std::max(RGBGetGValue(a), RGBGetGValue(b)),
                       std::max(RGBGetBValue(a), RGBGetBValue(b)));
 }
-
 
 RGBColor TrailGlowAt(LEDPosition3D& led, int now_ms)
 {
@@ -155,7 +146,7 @@ RGBColor TrailGlowAt(LEDPosition3D& led, int now_ms)
     }
     /* Squared falloff: bright right behind the head, a long soft tail. */
     const float k = 1.0f - (float)age / (float)led.trail_ms;
-    return ScaleColor(led.trail_color, k * k);
+    return detail::ScaleIntensity(led.trail_color, k * k);
 }
 
 void PaintClipLed(LEDPosition3D& led,
@@ -207,10 +198,6 @@ void PaintClipLed(LEDPosition3D& led,
 
 void ExpandBounds(SampleBounds* b, const Vector3D& p)
 {
-    if(!b)
-    {
-        return;
-    }
     if(!b->valid)
     {
         b->min_x = b->max_x = p.x;
@@ -236,41 +223,20 @@ Vector3D PlaceInBox(const Vector3D& p, const SampleBounds& box)
     return Vector3D{place(p.x, box.min_x, span_x), place(p.y, box.min_y, span_y), place(p.z, box.min_z, span_z)};
 }
 
-void AppendMatchingLeds(ControllerTransform* transform,
-                        const Target& target,
-                        std::vector<std::pair<ControllerTransform*, LEDPosition3D*>>* out)
-{
-    if(!transform || !out)
-    {
-        return;
-    }
-    for(LEDPosition3D& led : transform->led_positions)
-    {
-        if(LedMatchesTarget(led, transform->controller, target))
-        {
-            out->push_back({transform, &led});
-        }
-    }
-}
-
 void BuildOrderedSequenceLeds(const Pack& pack,
                               const Track& track,
-                              std::vector<std::unique_ptr<ControllerTransform>>* transforms,
+                              const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
                               ZoneManager3D* zone_manager,
                               std::vector<std::pair<ControllerTransform*, LEDPosition3D*>>* ordered)
 {
-    if(!transforms || !ordered)
-    {
-        return;
-    }
     ordered->clear();
 
     auto append_index = [&](int idx) {
-        if(idx < 0 || idx >= (int)transforms->size())
+        if(idx < 0 || idx >= (int)transforms.size())
         {
             return;
         }
-        ControllerTransform* transform = (*transforms)[(size_t)idx].get();
+        ControllerTransform* transform = transforms[(size_t)idx].get();
         if(!transform || transform->hidden_by_virtual || !PackIncludesTransform(pack, transform))
         {
             return;
@@ -279,11 +245,11 @@ void BuildOrderedSequenceLeds(const Pack& pack,
         {
             return;
         }
-        if(transform->world_positions_dirty)
+        ControllerLayout3D::EnsureWorldPositions(transform);
+        for(LEDPosition3D* led : MatchingLeds(transform, track.target))
         {
-            ControllerLayout3D::UpdateWorldPositions(transform);
+            ordered->push_back({transform, led});
         }
-        AppendMatchingLeds(transform, track.target, ordered);
     };
 
     if(track.target.kind == TargetKind::SceneZone && zone_manager)
@@ -301,16 +267,16 @@ void BuildOrderedSequenceLeds(const Pack& pack,
 
     if(track.target.kind == TargetKind::All && !pack.devices.empty())
     {
-        std::vector<bool> used(transforms->size(), false);
+        std::vector<bool> used(transforms.size(), false);
         for(const std::string& device : pack.devices)
         {
-            for(int i = 0; i < (int)transforms->size(); ++i)
+            for(int i = 0; i < (int)transforms.size(); ++i)
             {
                 if(used[(size_t)i])
                 {
                     continue;
                 }
-                ControllerTransform* transform = (*transforms)[(size_t)i].get();
+                ControllerTransform* transform = transforms[(size_t)i].get();
                 if(transform && TransformMatchesDevice(transform, device))
                 {
                     used[(size_t)i] = true;
@@ -318,7 +284,7 @@ void BuildOrderedSequenceLeds(const Pack& pack,
                 }
             }
         }
-        for(int i = 0; i < (int)transforms->size(); ++i)
+        for(int i = 0; i < (int)transforms.size(); ++i)
         {
             if(!used[(size_t)i])
             {
@@ -328,7 +294,7 @@ void BuildOrderedSequenceLeds(const Pack& pack,
         return;
     }
 
-    for(int i = 0; i < (int)transforms->size(); ++i)
+    for(int i = 0; i < (int)transforms.size(); ++i)
     {
         append_index(i);
     }
@@ -351,41 +317,22 @@ void BuildSequenceAxesMap(const std::vector<std::pair<ControllerTransform*, LEDP
     }
 }
 
-
 } // namespace applier_detail
 
-void BuildSpatialAxesForTarget(const Pack& pack,
-                               const Target& target,
-                               const Clip& sample,
-                               std::vector<std::unique_ptr<ControllerTransform>>* transforms,
-                               std::vector<float>* out_axes,
-                               std::vector<int>* out_seeds,
-                               std::vector<float>* out_nx,
-                               std::vector<float>* out_ny,
-                               std::vector<float>* out_nz,
-                               ZoneManager3D* zone_manager,
-                               const ApplySpatialContext* room_bounds)
+TargetLights LightsOfTarget(const Pack& pack,
+                            const Target& target,
+                            const Clip& sample,
+                            const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
+                            ZoneManager3D* zone_manager,
+                            const ApplySpatialContext* room)
 {
-    if(!out_axes || !out_seeds)
-    {
-        return;
-    }
-    out_axes->clear();
-    out_seeds->clear();
-    if(out_nx) { out_nx->clear(); }
-    if(out_ny) { out_ny->clear(); }
-    if(out_nz) { out_nz->clear(); }
-    if(!transforms)
-    {
-        return;
-    }
-
+    TargetLights lights;
     Track probe;
     probe.target = target;
     const bool use_device = sample.axis_space == AxisSpace::Device;
     const bool use_sequence = ClipUsesSequenceAxis(sample);
     const bool use_room_box = ClipUsesRoomBoxBounds(sample);
-    const bool angular = EffectAxisAngle(ClipFileId(sample)) && !use_sequence;
+    const bool angular = script::AxisAngle(script::FileId(sample)) && !use_sequence;
 
     std::vector<std::pair<ControllerTransform*, LEDPosition3D*>> ordered;
     applier_detail::BuildOrderedSequenceLeds(pack, probe, transforms, zone_manager, &ordered);
@@ -393,26 +340,23 @@ void BuildSpatialAxesForTarget(const Pack& pack,
     applier_detail::SampleBounds shared_bounds;
     if(use_room_box)
     {
-        if(!room_bounds || !room_bounds->has_world_bounds)
+        if(!room || !room->has_world_bounds)
         {
-            return;
+            return lights;
         }
-        shared_bounds.min_x = room_bounds->min_x;
-        shared_bounds.max_x = room_bounds->max_x;
-        shared_bounds.min_y = room_bounds->min_y;
-        shared_bounds.max_y = room_bounds->max_y;
-        shared_bounds.min_z = room_bounds->min_z;
-        shared_bounds.max_z = room_bounds->max_z;
+        shared_bounds.min_x = room->min_x;
+        shared_bounds.max_x = room->max_x;
+        shared_bounds.min_y = room->min_y;
+        shared_bounds.max_y = room->max_y;
+        shared_bounds.min_z = room->min_z;
+        shared_bounds.max_z = room->max_z;
         shared_bounds.valid = true;
     }
     else if(!use_device)
     {
         for(const std::pair<ControllerTransform*, LEDPosition3D*>& pair : ordered)
         {
-            if(pair.second)
-            {
-                applier_detail::ExpandBounds(&shared_bounds, pair.second->world_position);
-            }
+            applier_detail::ExpandBounds(&shared_bounds, pair.second->world_position);
         }
     }
 
@@ -426,37 +370,25 @@ void BuildSpatialAxesForTarget(const Pack& pack,
             {
                 axis = 1.0f - axis;
             }
-            out_axes->push_back(axis);
+            lights.axes.push_back(axis);
             LEDPosition3D* led = ordered[(size_t)i].second;
-            out_seeds->push_back((int)(led->zone_idx * 4096u + led->led_idx));
-            if(out_nx) { out_nx->push_back(axis); }
-            if(out_ny) { out_ny->push_back(0.5f); }
-            if(out_nz) { out_nz->push_back(0.5f); }
+            lights.seeds.push_back((int)(led->zone_idx * 4096u + led->led_idx));
+            lights.nx.push_back(axis);
+            lights.ny.push_back(0.5f);
+            lights.nz.push_back(0.5f);
         }
-        return;
+        return lights;
     }
 
-    for(int ti = 0; ti < (int)transforms->size(); ++ti)
+    for(int ti = 0; ti < (int)transforms.size(); ++ti)
     {
-        ControllerTransform* transform = (*transforms)[(size_t)ti].get();
+        ControllerTransform* transform = transforms[(size_t)ti].get();
         if(!TrackAppliesToTransform(pack, probe, transform, ti, zone_manager))
         {
             continue;
         }
-        if(transform->world_positions_dirty)
-        {
-            ControllerLayout3D::UpdateWorldPositions(transform);
-        }
-
-        std::vector<LEDPosition3D*> matching;
-        matching.reserve(transform->led_positions.size());
-        for(LEDPosition3D& led : transform->led_positions)
-        {
-            if(applier_detail::LedMatchesTarget(led, transform->controller, target))
-            {
-                matching.push_back(&led);
-            }
-        }
+        ControllerLayout3D::EnsureWorldPositions(transform);
+        const std::vector<LEDPosition3D*> matching = applier_detail::MatchingLeds(transform, target);
         if(matching.empty())
         {
             continue;
@@ -489,55 +421,56 @@ void BuildSpatialAxesForTarget(const Pack& pack,
         const float min_y = bounds.min_y, max_y = bounds.max_y;
         const float min_z = bounds.min_z, max_z = bounds.max_z;
         /* Same field mapping as ClipBatch so thumbnails match the LEDs. */
-        const bool room_grid = ClipFieldUsesRoomGrid(sample, room_bounds);
-        const Vector3D clip_origin = room_grid ? ResolveClipOriginGrid(sample, *room_bounds) : Vector3D{};
+        const bool room_grid = ClipFieldUsesRoomGrid(sample, room);
+        const Vector3D clip_origin = room_grid ? ResolveClipOriginGrid(sample, *room) : Vector3D{};
         for(int i = 0; i < (int)matching.size(); ++i)
         {
             const Vector3D& p = sample_pos[(size_t)i];
             if(room_grid)
             {
                 float u = 0.5f, v = 0.5f, w = 0.5f;
-                if(!RoomGridFieldUv(sample, *room_bounds, clip_origin, matching[(size_t)i]->room_position,
+                if(!RoomGridFieldUv(sample, *room, clip_origin, matching[(size_t)i]->world_position,
                                     &u, &v, &w))
                 {
                     /* Outside the clip box: thumbnails have no unlit mask, so pin to the
                        nearest face (the LED itself stays dark in ClipBatch). */
-                    const GridContext3D grid(room_bounds->grid_min_x, room_bounds->grid_max_x,
-                                             room_bounds->grid_min_y, room_bounds->grid_max_y,
-                                             room_bounds->grid_min_z, room_bounds->grid_max_z);
+                    const GridContext3D grid(room->grid_min_x, room->grid_max_x,
+                                             room->grid_min_y, room->grid_max_y,
+                                             room->grid_min_z, room->grid_max_z);
                     const EffectGridAxisHalfExtents e = MakeEffectGpuAtlasHalfExtents(
                         grid, clip_origin, std::clamp(sample.effect_size, 0.05f, 2.0f));
-                    const Vector3D& rp = matching[(size_t)i]->room_position;
+                    const Vector3D& rp = matching[(size_t)i]->world_position;
                     EffectGpuAtlasUvFromGrid(rp.x, rp.y, rp.z, clip_origin, e, &u, &v, &w);
                     u = std::clamp(u, 0.0f, 1.0f);
                     v = std::clamp(v, 0.0f, 1.0f);
                     w = std::clamp(w, 0.0f, 1.0f);
                 }
-                if(out_nx) { out_nx->push_back(u); }
-                if(out_ny) { out_ny->push_back(v); }
-                if(out_nz) { out_nz->push_back(w); }
+                lights.nx.push_back(u);
+                lights.ny.push_back(v);
+                lights.nz.push_back(w);
             }
             if(angular)
             {
-                out_axes->push_back(SampleSpinAngle(sample, p.x, p.y, p.z,
+                lights.axes.push_back(SampleSpinAngle(sample, p.x, p.y, p.z,
                                                     min_x, max_x, min_y, max_y, min_z, max_z));
             }
             else
             {
-                out_axes->push_back(SampleAxisPos(sample, p.x, p.y, p.z,
+                lights.axes.push_back(SampleAxisPos(sample, p.x, p.y, p.z,
                                                   min_x, max_x, min_y, max_y, min_z, max_z));
             }
             if(!room_grid)
             {
                 const Vector3D in_box = applier_detail::PlaceInBox(p, bounds);
-                if(out_nx) { out_nx->push_back(in_box.x); }
-                if(out_ny) { out_ny->push_back(in_box.y); }
-                if(out_nz) { out_nz->push_back(in_box.z); }
+                lights.nx.push_back(in_box.x);
+                lights.ny.push_back(in_box.y);
+                lights.nz.push_back(in_box.z);
             }
-            out_seeds->push_back((int)(matching[(size_t)i]->zone_idx * 4096u
+            lights.seeds.push_back((int)(matching[(size_t)i]->zone_idx * 4096u
                                        + matching[(size_t)i]->led_idx));
         }
     }
+    return lights;
 }
 
 } // namespace Action

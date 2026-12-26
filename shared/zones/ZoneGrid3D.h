@@ -3,8 +3,6 @@
 #ifndef ZONEGRID3D_H
 #define ZONEGRID3D_H
 
-// Zone grid: AABB for the effect target (zone/controller), alongside room/world grids (GridSpaceUtils + GridContext3D).
-
 #include <memory>
 #include <unordered_set>
 #include <vector>
@@ -12,6 +10,7 @@
 #include "LEDPosition3D.h"
 
 class RGBControllerInterface;
+class SpatialEffect3D;
 class ZoneManager3D;
 
 struct GridContext3D;
@@ -20,30 +19,35 @@ struct GridContext3D;
 std::unordered_set<RGBControllerInterface*> ControllersUnderVirtuals(
     const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms);
 
-bool TryMakeZoneGridContextPair(ZoneManager3D* zone_manager,
-                                const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                                int zone_index,
-                                const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
-                                bool skip_hidden_by_virtual,
-                                float room_grid_scale_mm,
-                                float world_grid_scale_mm,
-                                std::unique_ptr<GridContext3D>& out_room_grid,
-                                std::unique_ptr<GridContext3D>& out_world_grid);
+/** A layer aimed at one device has this minus the device's index as its zone. */
+constexpr int kDeviceTargetBase = -1000;
 
-bool TryComputeZoneLedCentroid(ZoneManager3D* zone_manager,
-                               const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                               int zone_index,
-                               const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
-                               bool skip_hidden_by_virtual,
-                               bool room_aligned,
-                               Vector3D* out_centroid);
+/** Whether a layer aimed at `zone_index` reaches this controller: -1 is all of them, -1000 and below a
+    single one, 0 and up a zone. */
+bool ZoneTargetHasController(ZoneManager3D* zone_manager, int zone_index, int controller_index);
 
-bool TryComputeZoneAnchorCenter(ZoneManager3D* zone_manager,
-                                const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
-                                int zone_index,
-                                const std::unordered_set<RGBControllerInterface*>* skip_physical_controllers,
-                                bool skip_hidden_by_virtual,
-                                bool room_aligned,
-                                Vector3D* out_center);
+/** The box around the lights a layer is aimed at, or null when there are none. `under_virtuals`:
+    ControllersUnderVirtuals. */
+std::unique_ptr<GridContext3D> MakeZoneGrid(ZoneManager3D* zone_manager,
+                                            const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                            int zone_index,
+                                            const std::unordered_set<RGBControllerInterface*>& under_virtuals,
+                                            float grid_scale_mm);
+
+/** The grid of its own that a layer needs: its target's box when its bounds are the target, or the room with
+    the target's middle when the Spatial Anchor is there. Null: it uses `room` as it is. */
+std::unique_ptr<GridContext3D> MakeLayerGrid(const SpatialEffect3D& effect,
+                                             ZoneManager3D* zone_manager,
+                                             const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                             int zone_index,
+                                             const std::unordered_set<RGBControllerInterface*>& under_virtuals,
+                                             const GridContext3D& room);
+
+/** The box around a relay's emitters, at least a little deep on every side: they show the stack's pattern on
+    a room of their own. Null when they have no lights. */
+std::unique_ptr<GridContext3D> MakeEmitterGrid(const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                               const std::unordered_set<int>& emitter_controller_indices,
+                                               const std::unordered_set<RGBControllerInterface*>& under_virtuals,
+                                               float grid_scale_mm);
 
 #endif

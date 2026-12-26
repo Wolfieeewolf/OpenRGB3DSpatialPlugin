@@ -45,9 +45,6 @@
       <string>Speed % scales time motion in that band. Tightness % scales spatial detail in the pattern. Phase ° adds pattern phase offset per band.</string>
      </property>
      <layout class="QGridLayout" name="bandGrid">
-      <item row="0" column="0">
-       <widget class="QLabel" name="bandHeaderSpacer"/>
-      </item>
       <item row="0" column="1">
        <widget class="QLabel" name="speedHeader">
         <property name="text">
@@ -288,9 +285,6 @@
       <string>When height bands are on: each floor / mid / ceiling row can add scroll along room X/Y/Z, clockwise or counter-clockwise phase drift, or horizontal roll around the effect origin. Rate scales strength.</string>
      </property>
      <layout class="QGridLayout" name="motionGrid">
-      <item row="0" column="0">
-       <widget class="QLabel" name="motionHeaderSpacer"/>
-      </item>
       <item row="0" column="1">
        <widget class="QLabel" name="motionKindHeader">
         <property name="text">

@@ -258,7 +258,7 @@ bool HttpsGet(const std::string& url, std::vector<std::uint8_t>* out, std::strin
         std::lock_guard<std::mutex> lock(job->mutex_);
         if(job->cancelled_)
         {
-            job = nullptr; /* nothing handed over: the Handle closes it */
+            detach.job = nullptr; /* nothing handed over: the Handle closes it */
             return fail("cancelled");
         }
         job->request_ = request.h;

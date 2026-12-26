@@ -2,6 +2,7 @@
 
 #include "ActionVolumeField.h"
 #include "ActionScript.h"
+#include "FilePaths.h"
 #include "SpatialShaderCatalog.h"
 
 #include <QString>
@@ -22,9 +23,9 @@ static QString FindInToolbox(const filesystem::path& toolbox, const std::string&
     }
     for(const filesystem::directory_entry& entry : filesystem::recursive_directory_iterator(toolbox, ec))
     {
-        if(entry.path().filename().string() == file_name && entry.is_regular_file(ec))
+        if(entry.path().filename().u8string() == file_name && entry.is_regular_file(ec))
         {
-            return QString::fromStdString(entry.path().string());
+            return FilePaths::ToQString(entry.path());
         }
     }
     return QString();
@@ -78,7 +79,7 @@ private:
         {
             return cached->second;
         }
-        QString body = SpatialShaderCatalog::LoadShaderBodyFromPath(FindInToolbox(toolbox_, shader_id));
+        QString body = SpatialShaderCatalog::ReadLook(FindInToolbox(toolbox_, shader_id)).body;
         if(body.trimmed().isEmpty())
         {
             body = SpatialShaderCatalog::LoadEffectShader(QString::fromStdString(shader_id));

@@ -52,13 +52,15 @@ However the code was written, the contributor is responsible for it: it should b
 
 ### Engines, not one-off effects
 
-The plugin is a **player**: library categories are engine names, and each engine plays the content files it finds. At Load (`OpenRGB3DSpatialPlugin.cpp`):
+The plugin is a **player**: library categories are engine names, and each engine plays the content files it finds.
 
-1. `RegisterFolderVolumeEffects()` scans `effects/volume|audio|media/**/*.fs` (**Volume** / **Audio** / **Media**).
-2. `RegisterPlayerEngines()` (`shared/PlayerEngines.*`) adds **Reactive**, **Ambilight** (Screen Mirror), **Movie Sync** and one row per `effects/shader-field/*.fs`.
-3. Minecraft layers (Health, Hunger, Air, Durability, Damage, Room Ambilight) use `REGISTER_EFFECT_3D` under **Game**.
+`RegisterPlayerEngines()` (`shared/PlayerEngines.*`) registers every engine, at Load:
 
-A new look is a **file on an existing engine**. Don't add `REGISTER_EFFECT_3D` for anything except a new programmed Game pack.
+1. **Reactive**, **Ambilight** (Screen Mirror) and **Movie Sync**.
+2. One row per `effects/shader-field/*.fs` (**Shader Field**) and per `effects/volume|audio|media/**/*.fs` (**Volume** / **Audio** / **Media**).
+3. Under **Game**: the Minecraft layers (Health, Hunger, Air, Durability, Damage, Room Ambilight) and the Game wrapper.
+
+A new look is a **file on an existing engine**. Only a new programmed Game pack gets a `Register…()` of its own there.
 
 ### Effect contracts
 
@@ -72,12 +74,12 @@ Full detail lives in the wiki ([Coordinate Spaces](https://github.com/Wolfieeewo
 
 ### GPU only, no CPU fallbacks
 
-- **All GPU drawing goes through Qt's QRhi**: Direct3D 11 on Windows, Metal on macOS, OpenGL on Linux, from one code path. Requires Qt 6.8+ with Shader Tools, built with the same Qt minor version as the OpenRGB host (CI uses 6.8). No direct OpenGL calls.
+- **All GPU drawing goes through Qt's QRhi**: Direct3D 11 on Windows, Metal on macOS, Vulkan on Linux, from one code path. Requires Qt 6.8+ with Shader Tools, built with the same Qt minor version as the OpenRGB host (CI uses 6.8). On Linux it also needs the Vulkan headers to build. No OpenGL.
 - In the 3D view only `ui/viewport/ViewportRenderer.*` talks to the graphics API: scene code asks it to draw meshes, lines, dots and pictures. Its shaders are in `resources/shaders/viewport/`.
-- New widgets use QRhi through `shared/gpu/GpuSupport`: check `QtMatches()` before touching QRhi, compile shaders with `Bake()`, and give every `QRhiWidget` the `WidgetApi()` in its constructor (all GPU widgets in one window must use the same API, or some stay blank). Keep shaders small, with `KEEP_LOOP` on big loops: Direct3D's compiler took minutes over one that did everything. No `vec3` or `mat3` in uniform blocks.
+- New widgets use QRhi through `shared/gpu/GpuSupport`: check `QtMatches()` before touching QRhi, compile shaders with `Bake()`, and give every `QRhiWidget` `kWidgetApi` in its constructor (all GPU widgets in one window must use the same API, or some stay blank). Keep shaders small, with `KEEP_LOOP` on big loops: Direct3D's compiler took minutes over one that did everything. No `vec3` or `mat3` in uniform blocks.
 - Effects never touch QRhi themselves: they use `shared/gpu/GpuField` (one author's shader: Volume, Screen or Strip) or, for anything else, a job for `shared/gpu/EffectGpu`. Their shaders are in `resources/shaders/effects/`.
 - Volume / Audio / Media, Shader Field and the Action field engines run the author's own `volumeMain` / `spatialMain` at each light, never a baked approximation. Strip colormaps (`PrepareStripColormapAssist`) bake a 1D atlas from `effects/patterns/*.kernel`.
-- **No effect works out light colours on the CPU.** What a frame needs once (telemetry, FFT, keys, the list of waves) is prepared on the CPU and handed over in the layer; what differs from light to light belongs in the shader. Changing `GpuRoomGridOverlayLayer` needs a full rebuild; keep `abi_size` / `OverlayLayerAbiOk`.
+- **No effect works out light colours on the CPU.** What a frame needs once (telemetry, FFT, keys, the list of waves) is prepared on the CPU and handed over in the layer; what differs from light to light belongs in the shader. Changing `GpuRoomGridOverlayLayer` needs a full rebuild.
 - **Never add a CPU formula beside a GPU path** for the same look. Without the GPU, fail closed (dark), don't fake it.
 - GLSL bodies are versionless Core GLSL with no reserved words (`layout`, `packed`, `flat`, `shared`, `half`, `fixed`, `filter`, ...). Embedded GLSL raw strings stay under 16 KB each (MSVC limit); split adjacent literals if needed.
 
@@ -102,7 +104,7 @@ Don't add migration shims, dual-format loaders, fuzzy matching or "try the old k
 | Effect settings | Each effect's `SaveSettings` / `LoadSettings`; embedded effects **version 9** only. Room output role is `Direct` (0) or `EmitterRelay` (1) | Other versions; obsolete role ints; renamed-key migration |
 | Effect UI | `EffectUiRows` + shared `ui/forms/Effect*.ui` panels | Per-effect legacy `.ui` trees or duplicate control paths |
 | Presets / scripts | Current schema only | One-off `convert_*.py` / generator scripts in the repo |
-| Plugin settings | `LEDSpacing` X/Y/Z in host settings JSON | `legacy_grid_pitch_mm` and other retired keys |
+| Plugin settings | `LEDSpacing` X/Y/Z in host settings JSON | Retired keys |
 
 ### Style
 
@@ -132,13 +134,13 @@ Follow [`OpenRGB/Documentation/RGBControllerAPI.md`](OpenRGB/Documentation/RGBCo
 **Reuse shared UI before writing new controls.**
 
 - **UI code lives under `ui/`.** Forms go in `ui/forms/`, reusable widgets in `ui/widgets/`, effect panel wiring (`*_UI.cpp`) in `ui/effects/` (or `ui/actions/`, `ui/screen/`, … for that area), the setup wizard in `ui/wizard/`, shell in `ui/shell/`. Do not park large panel wiring or QWidget subclasses under `engines/` next to render/ingest logic — pull them into `ui/` and leave only a thin engine hook when something must stay. Update `.pro` paths and includes in the same change.
-- `SpatialEffect3D::CreateCommonEffectControls` mounts the common tiles for every effect: **Settings** (`SetupCustomUI`) and **Motion** on the Look tab, **Colours** (rainbow / stops, plus the strip colormap when `supports_strip_colormap`) and **Output** on the Colour tab, **Surfaces** and **Height bands** (when `supports_height_bands`) on the Room tab. Brightness and Speed move to the top of the card. Give an engine's own tiles a tab with `PluginCardSection::setTab` / `SetTabFor` (Documentation/UI-Cards.md).
-- Turn on shared sections with `EffectInfo3D` flags (`supports_strip_colormap`, `supports_height_bands`, `show_*_control`); don't rebuild them in `SetupCustomUI`.
+- `SpatialEffect3D::CreateCommonEffectControls` mounts the common tiles for every effect: **Settings** (`SetupCustomUI`) and **Motion** on the Look tab, **Colours** (rainbow / stops, plus the strip colormap) and **Output** on the Colour tab, **Surfaces** and **Height bands** (when `supports_height_bands`) on the Room tab. Brightness and Speed move to the top of the card. Give an engine's own tiles a tab with `PluginCardSection::setTab` / `SetTabFor` (Documentation/UI-Cards.md).
+- Turn on shared sections with `EffectInfo3D` flags (`supports_height_bands`, `show_*_control`); don't rebuild them in `SetupCustomUI`.
 - Build effect-specific rows with `ui/widgets/EffectUiRows.h` (`NewEffectPanel`, `AppendSliderRow`, `AppendComboRow`, ...). Give rows a stable `objectName` so `EffectUiSync` can restore them after a profile load.
 - Numeric settings use `EffectSliderRow` / `EffectDoubleSliderRow` (one line: slider, then the value). No bare `QSlider` + `QLabel` pairs.
 - Every add / remove / edit action works three ways: mouse, keyboard and a menu. Right-click opens a menu; it never deletes instantly.
 - If two effects need the same custom control, make a shared helper under `ui/` (or a thin shared header already used plugin-wide) instead of copying it.
-- **No custom theme:** no `setStyleSheet` on plugin widgets and no `QPalette` overrides on panels or group boxes, so the host theme applies. Exception: cards, layer rows and status chips (controller and custom-device cards, and the UI cards in `Documentation/UI-Cards.md`) (and their tiles, tabs and segmented choices) are painted with `QPainter` from the host palette via `ui/shell/PluginTheme` and may tint with its `QPalette::Highlight`.
+- **No custom theme:** no `setStyleSheet` on plugin widgets and no `QPalette` overrides on panels or group boxes, so the host theme applies. Exception: cards, layer rows and status chips (controller and custom-device cards, and the UI cards in `Documentation/UI-Cards.md`, with their tiles, tabs and segmented choices) are painted with `QPainter` from the host palette via `ui/shell/PluginTheme` and may tint with its `QPalette::Highlight`.
 - Keep signal connect / disconnect symmetrical for dynamic effect UI, keep list / combo / selection state in sync, and disable dependent controls when the selection is invalid.
 - The main tab is `ui/forms/OpenRGB3DSpatialTab.ui`, implemented in `ui/shell/OpenRGB3DSpatialTab_*.cpp` by concern; reach widgets through `ui->…` and panel getters.
 
@@ -156,13 +158,13 @@ These keep the LEDs at full rate while a game loads the GPU; follow them in new 
 ### Game integrations
 
 - Game mods reach the plugin through **OpenRGB's SDK server** (plugin-specific packets, `OnSDKCommand`), not a port or file of our own. `OnSDKCommand` runs on OpenRGB's SDK threads: validate input, log with `LogManager` and keep it thread-safe.
-- Minecraft Room Ambilight receives a **sparse cubemap** (LED texels only) from the Fabric mod in `integrations/minecraft/` (LED texels only). The mod fills it from six game pictures drawn around the player ([MinecraftSixView.md](Documentation/MinecraftSixView.md)). Treat the bridge as alpha: vanilla-shaped, modpacks largely untested.
+- Minecraft Room Ambilight receives a **sparse cubemap** (LED texels only) from the Fabric mod in `integrations/minecraft/`. The mod fills it from six game pictures drawn around the player ([MinecraftSixView.md](Documentation/MinecraftSixView.md)). Treat the bridge as alpha: vanilla-shaped, modpacks largely untested.
 
 ## Before you open a pull request
 
 - [ ] Builds, and you've run it in OpenRGB (note your OS and Qt version)
 - [ ] Changes stay in plugin-owned paths (no casual `OpenRGB/` edits)
-- [ ] New looks are content on an existing engine; no new `REGISTER_EFFECT_3D` except Game packs
+- [ ] New looks are content on an existing engine; no new `Register…()` in `PlayerEngines` except Game packs
 - [ ] LEDs and the grid overlay show the same thing; no CPU fallback added
 - [ ] No legacy / migration paths added; any you touched are removed
 - [ ] `LogManager` for logging; SPDX header on new files; file style matched
@@ -172,9 +174,9 @@ These keep the LEDs at full rate while a game loads the GPU; follow them in new 
 
 ## Release smoke test
 
-Before tagging a release, or after GL / FolderVolume / timeline changes:
+Before tagging a release, or after shader, engine or timeline changes:
 
-1. **Presets static check** (no OpenRGB needed): in the presets checkout run `python scripts/smoke_presets.py`. Add `--compile-glsl` (needs `pip install moderngl` and OpenGL 4.1) to compile every shader.
+1. **Presets static check** (no OpenRGB needed): in the presets checkout run `python scripts/smoke_presets.py`. Add `--compile-glsl` (with `--qsb` and `--plugin`, see `--help`) to compile every shader with Qt's `qsb`.
 2. **CI:** the GitHub Build workflow must be green on Windows, Linux and macOS.
 3. **Manual pass with the grid overlay on:** one Volume look each of `finish: depth|hex|hsv|spiral|rgb`, one Audio look, Omni and Texture Projection, one Shader Field, one Reactive and one Screen Mirror layer, then a short timeline using Chase / Twinkle / Confetti / Blink / Alternating.
 4. **Sync your data folder** from the presets repo so your AppData copy isn't older than `master`.

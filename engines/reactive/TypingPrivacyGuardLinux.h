@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef SENSITIVEFIELDWATCHLINUX_H
-#define SENSITIVEFIELDWATCHLINUX_H
+#ifndef TYPINGPRIVACYGUARDLINUX_H
+#define TYPINGPRIVACYGUARDLINUX_H
 
 #include <QtGlobal>
 

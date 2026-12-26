@@ -4,11 +4,8 @@
 
 #include "Game/GameLightingBridge.h"
 
-/**
- * Per-game iCUE CgSDK cue looks (OpenRGB-authored JSON, not Corsair packs).
- * Maps SemanticCue winner names → palette / animation / zone mask for the Cue
- * destination map. Unknown games/names fall back to wash RGB or a hash palette.
- */
+/** How each game's iCUE moments look: our own JSON files, one per game (built in, or the user's in
+ *  %LOCALAPPDATA%/OpenRGB/cg_cue_maps). A moment without a look shows the colour the game sent. */
 namespace CgCueMap
 {
 

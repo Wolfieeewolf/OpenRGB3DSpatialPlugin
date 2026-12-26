@@ -1,23 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "ScreenMirror.h"
-#include "ScreenCaptureManager.h"
-#include "ScreenCaptureDownscale.h"
-#include "DisplayPlane3D.h"
-#include "DisplayPlaneManager.h"
+#include "ScreenCaptureSize.h"
 #include "Geometry3DUtils.h"
 #include "GridSpaceUtils.h"
 #include "ScreenMirrorCalibrationPattern.h"
+#include "ScreenMirrorWaveMath.h"
 #include "ScreenMirror_Internal.h"
 #include "GpuRoomGridOverlay.h"
 
-#include <chrono>
 #include <cmath>
 #include <cstring>
-#include <cstdint>
 #include <algorithm>
-#include <deque>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -31,59 +24,33 @@ static std::shared_ptr<const CapturedFrame> CalibrationFrame()
         ScreenMirrorFillCalibrationPatternBuffer(frame->data);
         frame->width  = kScreenMirrorCalibrationPatternW;
         frame->height = kScreenMirrorCalibrationPatternH;
-        frame->valid  = true;
         pattern = frame;
     }
     return pattern;
 }
 
-    static void EnsureDefaultZones(ScreenMirror::MonitorSettings& mon)
-    {
-        if(mon.capture_zones.empty())
-        {
-            mon.capture_zones.push_back(ScreenMirror::CaptureZone(0.0f, 1.0f, 0.0f, 1.0f));
-        }
-        bool has_enabled = false;
-        for(size_t i = 0; i < mon.capture_zones.size(); ++i)
-        {
-            if(mon.capture_zones[i].enabled)
-            {
-                has_enabled = true;
-                break;
-            }
-        }
-        if(!has_enabled && !mon.capture_zones.empty())
-        {
-            mon.capture_zones[0].enabled = true;
-        }
-    }
-
-void ScreenMirror::RefreshFrameCacheForRenderSequence(const GridContext3D& grid)
+/** At least one zone, and one switched on. */
+static void EnsureDefaultZones(ScreenMirror::MonitorSettings& mon)
 {
-    const uint64_t now_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    bool need_frame_cache_refresh = false;
-    if(grid.render_sequence != 0)
+    if(mon.capture_zones.empty())
     {
-        if(grid.render_sequence != frame_cache_last_render_seq_)
-        {
-            need_frame_cache_refresh = true;
-            frame_cache_last_render_seq_ = grid.render_sequence;
-        }
+        mon.capture_zones.push_back(CaptureZone());
     }
-    else
+    if(std::none_of(mon.capture_zones.begin(), mon.capture_zones.end(),
+                    [](const CaptureZone& zone) { return zone.enabled; }))
     {
-        const uint64_t cache_max_age_ms = 8;
-        if(frame_cache_refresh_ms_ == 0 || (now_ms - frame_cache_refresh_ms_) >= cache_max_age_ms)
-        {
-            need_frame_cache_refresh = true;
-        }
+        mon.capture_zones[0].enabled = true;
     }
+}
 
-    if(!need_frame_cache_refresh)
+/** The newest picture of every display in use, once per rendered frame. */
+void ScreenMirror::RefreshFrameCache(const GridContext3D& grid)
+{
+    if(grid.render_sequence != 0 && grid.render_sequence == frame_cache_sequence_)
     {
         return;
     }
+    frame_cache_sequence_ = grid.render_sequence;
 
     ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
     if(!capture_mgr.IsCaptureSessionActive())
@@ -91,50 +58,35 @@ void ScreenMirror::RefreshFrameCacheForRenderSequence(const GridContext3D& grid)
         return;
     }
 
-    frame_cache_planes_ = DisplayPlaneManager::instance()->GetDisplayPlanes();
     std::unordered_set<std::string> seen_capture_ids;
-    if(!capture_mgr.IsInitialized())
-    {
-        capture_mgr.Initialize();
-    }
-    /* Capture as often as the effect updates (its FPS setting, at least 60), not a fixed 240. */
+    /* Capture as often as the effect updates (its FPS setting, at least 60). */
     capture_mgr.SetTargetFPS((int)std::max(60u, GetTargetFPS()));
-    int cap_w = 320;
-    int cap_h = 180;
-    ScreenMirrorQualityToSize(ScreenMirrorClampQuality(capture_quality), cap_w, cap_h);
+    int cap_w = 0;
+    int cap_h = 0;
+    ScreenMirrorQualityToSize(capture_quality, cap_w, cap_h);
     capture_mgr.SetDownscaleResolution(cap_w, cap_h);
-    for(size_t i = 0; i < frame_cache_planes_.size(); i++)
+    for(DisplayPlane3D* plane : DisplayPlaneManager::instance()->GetDisplayPlanes())
     {
-        DisplayPlane3D* plane = frame_cache_planes_[i];
-        if(!plane)
-        {
-            continue;
-        }
-        std::string capture_id = plane->GetCaptureSourceId();
-        if(capture_id.empty())
+        if(!plane || plane->GetCaptureSourceId().empty())
         {
             continue;
         }
         /* A monitor switched off in this effect is not sampled: do not capture it for this
            effect either (a capture thread, a GPU copy and a read-back per frame). The 3D view's
            screen preview starts its own capture when it wants one. */
+        const std::map<std::string, MonitorSettings>::const_iterator settings_it = monitor_settings.find(plane->GetName());
+        if(settings_it == monitor_settings.end() ? !DefaultMonitorEnabledForPlane(plane) : !settings_it->second.IsOn())
         {
-            std::map<std::string, MonitorSettings>::const_iterator settings_it = monitor_settings.find(plane->GetName());
-            const bool monitor_enabled = (settings_it == monitor_settings.end())
-                ? DefaultMonitorEnabledForPlane(plane)
-                : (settings_it->second.group_box ? settings_it->second.group_box->isChecked() : settings_it->second.enabled);
-            if(!monitor_enabled)
-            {
-                continue;
-            }
+            continue;
         }
+        const std::string capture_id = plane->GetCaptureSourceId();
         seen_capture_ids.insert(capture_id);
         if(!capture_mgr.IsCapturing(capture_id))
         {
             capture_mgr.StartCapture(capture_id);
         }
         std::shared_ptr<CapturedFrame> frame = capture_mgr.GetLatestFrame(capture_id);
-        if(frame && frame->valid && !frame->data.empty())
+        if(frame)
         {
             frame_cache_[capture_id] = frame;
         }
@@ -151,12 +103,11 @@ void ScreenMirror::RefreshFrameCacheForRenderSequence(const GridContext3D& grid)
             ++it;
         }
     }
-    frame_cache_refresh_ms_ = now_ms;
 }
 
-void ScreenMirror::PrepareGpuFields(std::uint64_t, float, const GridContext3D& grid)
+void ScreenMirror::PrepareGpuFields(float, const GridContext3D& grid)
 {
-    RefreshFrameCacheForRenderSequence(grid);
+    RefreshFrameCache(grid);
     smooth_ms_ = 0.0f;
     sample_tick_.clear();
     tick_scale_mm_ = SafeGridScaleMm(grid.grid_scale_mm);
@@ -165,15 +116,8 @@ void ScreenMirror::PrepareGpuFields(std::uint64_t, float, const GridContext3D& g
     const float span_y = std::max(grid.max_y - grid.min_y, 1e-4f);
     const float span_z = std::max(grid.max_z - grid.min_z, 1e-4f);
 
-    std::vector<DisplayPlane3D*> planes = frame_cache_planes_;
-    if(planes.empty())
+    for(DisplayPlane3D* plane : DisplayPlaneManager::instance()->GetDisplayPlanes())
     {
-        planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
-    }
-
-    for(size_t plane_index = 0; plane_index < planes.size(); ++plane_index)
-    {
-        DisplayPlane3D* plane = planes[plane_index];
         if(!plane)
         {
             continue;
@@ -188,8 +132,7 @@ void ScreenMirror::PrepareGpuFields(std::uint64_t, float, const GridContext3D& g
         MonitorSettings& mon_settings = settings_it->second;
         EnsureDefaultZones(mon_settings);
 
-        bool monitor_enabled = mon_settings.group_box ? mon_settings.group_box->isChecked() : mon_settings.enabled;
-        if(!monitor_enabled)
+        if(!mon_settings.IsOn())
         {
             continue;
         }
@@ -238,12 +181,6 @@ void ScreenMirror::PrepareGpuFields(std::uint64_t, float, const GridContext3D& g
         smooth_ms_ = std::max(smooth_ms_, mon_settings.smoothing_time_ms);
         sample_tick_.push_back(sm);
     }
-}
-
-static bool Drawable(const std::shared_ptr<const CapturedFrame>& frame)
-{
-    return frame && frame->valid && frame->width > 0 && frame->height > 0
-        && frame->data.size() >= (size_t)frame->width * (size_t)frame->height * 4u;
 }
 
 /** Everything about one screen for the shader, but where its picture is. */
@@ -374,7 +311,7 @@ void ScreenMirror::AskLights(const LightSet& set, float /*time*/, const GridCont
             screen.points = set.points;
             screen.seen.clear();
         }
-        if(!Drawable(monitor.latest))
+        if(!monitor.latest)
         {
             continue;
         }
@@ -472,10 +409,6 @@ bool ScreenMirror::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
                                                   const GridContext3D& grid,
                                                   float /*time_sec*/)
 {
-    if(!OverlayLayerAbiOk(out))
-    {
-        return false; /* caller built against another layout — skip, never overwrite */
-    }
     /* Smaller frames than the lights get: plenty for the room grid's points. */
     constexpr int kOverlayMaxW = 640;
     constexpr int kOverlayMaxH = 360;
@@ -487,7 +420,7 @@ bool ScreenMirror::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
     std::vector<const CapturedFrame*> frames;
     for(const SampleMonitor& monitor : sample_tick_)
     {
-        if(!Drawable(monitor.latest) || (int)frames.size() >= GpuRoomGridOverlayLayer::kMaxScreenPlanes)
+        if(!monitor.latest || (int)frames.size() >= GpuRoomGridOverlayLayer::kMaxScreenPlanes)
         {
             continue;
         }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef SENSITIVEFIELDWATCH_H
-#define SENSITIVEFIELDWATCH_H
+#ifndef TYPINGPRIVACYGUARD_H
+#define TYPINGPRIVACYGUARD_H
 
 #include <functional>
 #include <memory>
 
-/* Reports when keyboard focus is in a password field, so Reactive can ignore the keys typed
-   there. Only the focused element's "is password" flag is read, never its text.
+/* Keeps passwords private: says when keyboard focus is in a password field, so Reactive ignores
+   the keys typed there. Only the focused element's "is password" flag is read, never its text.
 
      Windows: UI Automation focus events (IsPassword).
      Linux:   AT-SPI focus events (password-text role). Only applications that expose
@@ -17,13 +17,13 @@
    Payment-card and other sensitive fields are ordinary text fields to the system, so they
    cannot be told apart. On Windows the callback always comes at least once: where focus is now,
    or false when detection isn't available. Start() and Stop() are called on the GUI thread. */
-class SensitiveFieldWatch
+class TypingPrivacyGuard
 {
 public:
     using Callback = std::function<void(bool in_password_field)>;
 
-    SensitiveFieldWatch();
-    ~SensitiveFieldWatch();
+    TypingPrivacyGuard();
+    ~TypingPrivacyGuard();
 
     void Start(Callback on_change);
     void Stop();

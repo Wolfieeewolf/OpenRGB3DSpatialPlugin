@@ -44,7 +44,7 @@
       if (!e || typeof e !== "object") continue;
       const start = ms(e.start, 1000);
       if (start < 0) continue;
-      out.push({ kind: kind === "preview" ? "preview" : kind, start_ms: start, end_ms: ms(e.end, 1000) });
+      out.push({ kind, start_ms: start, end_ms: ms(e.end, 1000) });
     }
     post("crunchyroll", id, out);
   };
@@ -65,7 +65,7 @@
     const origFetch = window.fetch;
     window.fetch = function (input) {
       const p = origFetch.apply(this, arguments);
-      const url = safe(() => (typeof Request !== "undefined" && input instanceof Request ? input.url : String(input))) || "";
+      const url = safe(() => (input instanceof Request ? input.url : String(input))) || "";
       if (route(url)) p.then((r) => safe(() => r.clone().text().then((t) => handle(url, t)).catch(() => {}))).catch(() => {});
       return p;
     };

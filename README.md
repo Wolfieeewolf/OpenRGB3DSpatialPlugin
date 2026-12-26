@@ -33,7 +33,7 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 ## Requirements
 
 * OpenRGB 1.0 with Qt 6 (Plugin API 5). Earlier versions and Qt 5 builds are not supported.
-* A GPU with Direct3D 11 (Windows), Metal (macOS) or OpenGL 3.3 or newer (Linux).
+* A GPU with Direct3D 11 (Windows), Metal (macOS) or Vulkan (Linux).
 
 ## Installation
 

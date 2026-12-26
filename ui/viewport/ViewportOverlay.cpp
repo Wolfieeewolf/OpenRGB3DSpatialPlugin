@@ -139,7 +139,7 @@ ViewportOverlay::ViewportOverlay(LEDViewport3D* viewport) : QObject(viewport), v
     snap_button_ = new OverlayButton(PluginTheme::Icon::Snap, QObject::tr("Snap moves to the grid (Q)"), true, tools_);
     tools_layout->addWidget(snap_button_);
     connect(snap_button_, &QAbstractButton::clicked, viewport, [this]() {
-        viewport_->toggleGridSnapFromKeyboard();
+        viewport_->SetGridSnapEnabled(!viewport_->IsGridSnapEnabled());
     });
 
     /* View buttons */
@@ -153,8 +153,8 @@ ViewportOverlay::ViewportOverlay(LEDViewport3D* viewport) : QObject(viewport), v
     view_layout->addWidget(frame);
     view_layout->addWidget(home);
     view_layout->addWidget(keys_button_);
-    connect(frame, &QAbstractButton::clicked, viewport, [this]() { viewport_->focusSelectionFromKeyboard(); });
-    connect(home, &QAbstractButton::clicked, viewport, [this]() { viewport_->resetCameraFromKeyboard(); });
+    connect(frame, &QAbstractButton::clicked, viewport, [this]() { viewport_->FocusSelectionInView(); });
+    connect(home, &QAbstractButton::clicked, viewport, [this]() { viewport_->ResetCameraToDefault(); });
 
     /* Keys card */
     keys_ = new OverlayPanel(viewport);

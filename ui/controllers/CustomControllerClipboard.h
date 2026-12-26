@@ -15,7 +15,6 @@ struct CustomControllerClipboardRegion
     int  min_row = 0;
     int  max_col = 0;
     int  max_row = 0;
-    int  source_layer = 0;
     std::vector<GridLEDMapping> mappings;
     std::vector<std::pair<int, int>> blocker_offsets;
 };

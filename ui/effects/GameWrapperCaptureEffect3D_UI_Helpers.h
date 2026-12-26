@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 
 namespace GameWrapperCaptureUi
@@ -81,7 +82,7 @@ inline QStringList LightNames(const QStringList& labels)
 inline GameLightingBridge::DeviceSample LightFxFace(const GameLightingBridge::DeviceSample& cube, int depth)
 {
     if(!cube.active || !GameWrapperCapture::IsAmbxCubeGrid(cube))
-        return cube; /* an older LightFX.dll: one colour */
+        return cube; /* one colour everywhere */
     GameLightingBridge::DeviceSample face;
     face.active = face.has_grid = true;
     face.grid_rows = face.grid_cols = 3;
@@ -134,32 +135,23 @@ inline QString DescribeHue(float r, float g, float b)
 {
     const float mx = std::max({r, g, b});
     if(mx < 0.04f)
+    {
         return QStringLiteral("black");
+    }
     if(Saturation(r, g, b) < 0.18f)
     {
-        if(mx > 0.85f)
-            return QStringLiteral("white");
-        if(mx > 0.45f)
-            return QStringLiteral("grey");
-        return QStringLiteral("dim");
+        return mx > 0.85f ? QStringLiteral("white") : mx > 0.45f ? QStringLiteral("grey") : QStringLiteral("dim");
     }
-    if(r >= g && r >= b)
+    struct Hue
     {
-        if(g > 0.45f * r && b < 0.35f * r)
-            return QStringLiteral("orange");
-        if(g > 0.55f * r)
-            return QStringLiteral("yellow");
-        return QStringLiteral("red");
-    }
-    if(g >= r && g >= b)
-    {
-        if(b > 0.45f * g && r < 0.35f * g)
-            return QStringLiteral("cyan");
-        return QStringLiteral("green");
-    }
-    if(r > 0.45f * b && g < 0.35f * b)
-        return QStringLiteral("magenta");
-    return QStringLiteral("blue");
+        int below; /* degrees */
+        const char* name;
+    };
+    static constexpr Hue kHues[] = {{15, "red"},   {45, "orange"}, {70, "yellow"},   {165, "green"}, {200, "cyan"},
+                                    {255, "blue"}, {290, "purple"}, {340, "magenta"}, {361, "red"}};
+    const int hue = QColor::fromRgbF(r, g, b).hue();
+    const Hue* const found = std::find_if(std::begin(kHues), std::end(kHues), [hue](const Hue& h) { return hue < h.below; });
+    return QString::fromLatin1(found->name);
 }
 
 inline ChannelLook AnalyzeChannel(const GameLightingBridge::DeviceSample& sample)

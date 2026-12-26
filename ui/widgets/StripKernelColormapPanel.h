@@ -37,12 +37,7 @@ signals:
     void colormapChanged();
 
 private slots:
-    void onSourceChanged(int);
-    void onKernelChanged(int);
-    void onColorFromChanged(int);
-    void onUnfoldChanged(int);
-    void onRepeatsChanged(int);
-    void onDirChanged(int);
+    void onLayoutChanged();
 
 private:
     static const char* UnfoldLabel(int m);

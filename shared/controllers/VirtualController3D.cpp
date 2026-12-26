@@ -7,6 +7,7 @@
 #include "DeviceTypeUtils.h"
 
 #include <algorithm>
+#include <cctype>
 #include <stdexcept>
 
 static constexpr const char* kCustomControllerFormat = "OpenRGB3DSpatialCustomController";
@@ -325,11 +326,6 @@ Vector3D VirtualController3D::CellOriginMm(int x, int y, int z) const
 
 void VirtualController3D::CellLocalBoundsMm(int x, int y, int z, Vector3D* out_min, Vector3D* out_max) const
 {
-    if(!out_min || !out_max)
-    {
-        return;
-    }
-
     *out_min = CellOriginMm(x, y, z);
     out_max->x = out_min->x + ColumnWidthMm(x);
     out_max->y = out_min->y + RowHeightMm(y);
@@ -478,7 +474,6 @@ std::vector<LEDPosition3D> VirtualController3D::GenerateLEDPositions(float grid_
         pos.local_position.y = MMToGridUnits(grid_point_mm.y, grid_scale_mm);
         pos.local_position.z = MMToGridUnits(grid_point_mm.z, grid_scale_mm);
         pos.world_position = pos.local_position;
-        pos.room_position = pos.local_position;
         pos.preview_color = LED_PREVIEW_UNSET;
         positions.push_back(pos);
     }
@@ -486,7 +481,7 @@ std::vector<LEDPosition3D> VirtualController3D::GenerateLEDPositions(float grid_
     return positions;
 }
 
-bool VirtualController3D::RebindControllerPointers(std::vector<RGBControllerInterface*>& controllers)
+bool VirtualController3D::RebindControllerPointers(const std::vector<RGBControllerInterface*>& controllers)
 {
     return CustomControllerMapping::RebindAll(led_mappings, controllers);
 }
@@ -749,7 +744,7 @@ std::string VirtualController3D::InferModelFromDevice(RGBControllerInterface* co
     return InferPresetModel(controller);
 }
 
-std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j, std::vector<RGBControllerInterface*>& controllers)
+std::unique_ptr<VirtualController3D> VirtualController3D::FromJson(const json& j, const std::vector<RGBControllerInterface*>& controllers)
 {
     ValidateCustomControllerDocument(j);
 

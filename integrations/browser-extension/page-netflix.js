@@ -13,9 +13,8 @@
   };
   const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : typeof v === "number" ? String(v) : "");
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : parseInt(v, 10) || 0);
-  /* Netflix's image links are signed (a changed name is refused); OpenRGB decodes the WebP
-     with Windows' own codecs. */
-  const jpegFirst = (url) => (typeof url === "string" && url.startsWith("https://") ? [url] : []);
+  /* As they are: Netflix's image links are signed, and a changed name is refused. */
+  const httpsOnly = (url) => (typeof url === "string" && url.startsWith("https://") ? [url] : []);
 
   const playerApp = () => safe(() => window.netflix.appContext.state.playerApp.getAPI());
 
@@ -66,9 +65,9 @@
       /* Artwork: the show's story art (a wide banner), its box art, this episode's still. */
       for (const list of [v.storyart, v.artwork]) {
         const u = safe(() => list && list[0] && list[0].url);
-        meta.artwork.push(...jpegFirst(u));
+        meta.artwork.push(...httpsOnly(u));
       }
-      meta.artwork.push(...jpegFirst(still));
+      meta.artwork.push(...httpsOnly(still));
       meta.artwork = meta.artwork.slice(0, 6);
 
       /* Times: the player's time codes (skip_credits = the "Skip intro" window, ending = the

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// OpenRGB SDK plugin-specific packets for live game-wrapper (GW01) capture.
-// Push (12) / poll (11) over ORGB :6742.
+// OpenRGB SDK plugin-specific packets of the game wrappers (GW01 frames).
 
 #ifndef GAMEWRAPPERSDKPROTOCOL_H
 #define GAMEWRAPPERSDKPROTOCOL_H
@@ -30,7 +29,7 @@ constexpr std::uint32_t kSdkGwEndSession = 13;
 /** Reply status for kSdkGwGetFrame. */
 constexpr std::uint32_t kSdkGwEmpty = 0;      /* no wrapper frames yet */
 constexpr std::uint32_t kSdkGwUnchanged = 1;  /* client known_revision is current */
-constexpr std::uint32_t kSdkGwFrame = 2;      /* envelope + GW01 datagrams follow */
+constexpr std::uint32_t kSdkGwFrame = 2;      /* header + GW01 frames follow */
 
 /** Reply status for kSdkGwPushFrame. */
 constexpr std::uint32_t kSdkGwPushOk = 0;
@@ -48,8 +47,7 @@ struct GwGetFrameRequest
 /**
  * Reply when status == kSdkGwFrame:
  *   GwGetFrameReplyHeader
- *   then frame_count × raw GW01 datagrams (DeviceGrid and/or AmbxAux),
- *   each starting with magic 'GW01' (same layout as UDP).
+ *   then frame_count × GW01 frames (GameLightingFormat.h), one after the other.
  */
 struct GwGetFrameReplyHeader
 {
@@ -62,8 +60,7 @@ struct GwGetFrameReplyHeader
 };
 
 /**
- * Push request body: concatenated raw GW01 datagrams (DeviceGrid and/or AmbxAux).
- * No envelope — walk magic 'GW01' + header sizes.
+ * Reply to a push. The request is GW01 frames (GameLightingFormat.h), one after the other.
  */
 struct GwPushFrameReply
 {

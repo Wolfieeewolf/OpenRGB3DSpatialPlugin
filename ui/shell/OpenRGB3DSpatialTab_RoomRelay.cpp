@@ -19,7 +19,6 @@
 #include "SpatialLighting/RelayReceivers.h"
 #include "SpatialLighting/RoomLightScene.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
-#include "VirtualController3D.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,24 +61,12 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
     /* Every enabled Emitter + relay layer in the stack, whether or not the stack is playing:
        the Action Editor and triggers can drive the emitters on their own. */
     std::vector<SpatialEffect3D*> relays;
-    bool any_enabled = false;
-    for(const std::unique_ptr<EffectInstance3D>& instance : effect_stack)
+    for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
     {
-        if(!instance || !instance->enabled || !instance->effect)
+        if(layer->enabled && layer->effect->GetRoomOutputRole() == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
         {
-            continue;
+            relays.push_back(layer->effect.get());
         }
-        any_enabled = true;
-        if(instance->effect->GetRoomOutputRole() == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
-        {
-            relays.push_back(instance->effect.get());
-        }
-    }
-    /* Same rule as RenderEffectStack: the UI effect only plays when the stack has nothing enabled. */
-    if(!any_enabled && effect_running && current_effect_ui
-       && current_effect_ui->GetRoomOutputRole() == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
-    {
-        relays.push_back(current_effect_ui);
     }
     if(relays.empty() || controller_transforms.empty())
     {
@@ -103,7 +90,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
             bool hit = false;
             for(int idx : relay->roomEmitterControllerIndices())
             {
-                if(idx < 0 || idx >= (int)controller_transforms.size() || !controller_transforms[(size_t)idx])
+                if(idx < 0 || idx >= (int)controller_transforms.size())
                 {
                     continue;
                 }
@@ -153,7 +140,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
             return nullptr;
         }
         ControllerTransform* t = controller_transforms[(size_t)idx].get();
-        if(!t || t->hidden_by_virtual)
+        if(t->hidden_by_virtual)
         {
             return nullptr;
         }
@@ -161,10 +148,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         {
             return nullptr;
         }
-        if(t->world_positions_dirty)
-        {
-            ControllerLayout3D::UpdateWorldPositions(t);
-        }
+        ControllerLayout3D::EnsureWorldPositions(t);
         return t;
     };
 
@@ -227,7 +211,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         /* Room fill 0% = no light, 35% (default) = the overlay's exposure; Room exposure (grid
            settings) scales both the overlay and every relay. */
         settings.exposure = 1.4f * std::clamp(lp.room_fill, 0.0f, 100.0f) / 35.0f
-                            * (viewport ? viewport->GetRoomExposure() : 1.0f);
+                            * viewport->GetRoomExposure();
         settings.shadows = lp.use_occlusion;
         if(settings.shadows && lp.ao_strength > 0.01f)
         {
@@ -249,7 +233,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         for(size_t i = 0; i < recv_led.size(); ++i)
         {
             /* Receivers follow what the emitters show (their Brightness is already on them). */
-            std::unordered_map<LEDPosition3D *, size_t>::iterator it = out_slot.find(recv_led[i]);
+            std::unordered_map<LEDPosition3D*, size_t>::iterator it = out_slot.find(recv_led[i]);
             if(it == out_slot.end())
             {
                 it = out_slot.emplace(recv_led[i], outs.size()).first;
@@ -264,7 +248,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         }
     }
 
-    for(std::unordered_map<const SpatialEffect3D *, Relay>::iterator it = models.begin(); it != models.end();)
+    for(std::unordered_map<const SpatialEffect3D*, Relay>::iterator it = models.begin(); it != models.end();)
     {
         it = (it->second.last_pass >= pass) ? std::next(it) : models.erase(it);
     }

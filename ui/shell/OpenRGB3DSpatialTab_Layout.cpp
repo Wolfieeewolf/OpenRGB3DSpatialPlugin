@@ -1,40 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "OpenRGB3DSpatialTab.h"
-#include <cmath>
 #include "SceneProp3D.h"
-#include "ControllerDisplayUtils.h"
 #include "SpatialTabLedHelpers.h"
-#include "SpatialControllerCardList.h"
-#include "GridSpaceUtils.h"
 #include "ControllerLayout3D.h"
 #include "DisplayPlaneManager.h"
+#include "ZoneGrid3D.h"
 #include "PluginLog.h"
 #include "TransformJson.h"
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QSignalBlocker>
 #include <algorithm>
-#include <cstdint>
+#include <cmath>
+#include <cstring>
 #include <stdexcept>
-#include <unordered_map>
 #include <unordered_set>
 
 static constexpr int kLayoutVersion = 7;
-
-static void DestroyPluginOwnedController(RGBControllerInterface* controller)
-{
-    if(!controller)
-    {
-        return;
-    }
-    /* Plugin API identity objects are RGBControllerInterface with no virtual dtor. */
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdelete-non-virtual-dtor"
-#endif
-    delete controller;
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-}
 
 std::string OpenRGB3DSpatialTab::ValidateLayoutDocument(const nlohmann::json& j)
 {
@@ -46,20 +29,11 @@ std::string OpenRGB3DSpatialTab::ValidateLayoutDocument(const nlohmann::json& j)
     {
         return "layout format must be OpenRGB3DSpatialLayout";
     }
-    if(!j.contains("version") || !j["version"].is_number_integer())
+    if(!j.contains("version") || j["version"] != kLayoutVersion)
     {
-        return "layout missing version";
+        return "layout version must be " + std::to_string(kLayoutVersion);
     }
-    const int version = j["version"].get<int>();
-    if(version != kLayoutVersion)
-    {
-        return "layout version must be 7";
-    }
-
-    /* Required sections for layout version 7. */
-    static const char* kSections[] = {
-        "grid", "room", "controllers", "reference_points", "display_planes", "zones"};
-    for(const char* section : kSections)
+    for(const char* section : {"grid", "room", "controllers", "reference_points", "display_planes", "zones"})
     {
         if(!j.contains(section))
         {
@@ -76,151 +50,103 @@ std::string OpenRGB3DSpatialTab::ValidateLayoutDocument(const nlohmann::json& j)
     return {};
 }
 
-static bool LayoutSavedLocationMatches(const std::string& saved_location, RGBControllerInterface* candidate)
+/* A custom controller in a layout file: its name with this in front, at this location. */
+static constexpr const char* kCustomNameTag = "[Custom] ";
+static constexpr const char* kCustomLocation = "VIRTUAL_CONTROLLER";
+
+/** OpenRGB's own rule (RGBController::CompareControllers): the path of a USB device and the bus
+    number of an SMBus one change between runs. */
+static bool SameLocation(const std::string& saved, const std::string& live)
 {
-    if(!candidate)
+    if(saved.rfind("HID: ", 0) == 0)
+    {
+        return live.rfind("HID: ", 0) == 0;
+    }
+    const std::size_t address = saved.rfind(", ");
+    if(saved.rfind("I2C: ", 0) == 0 && address != std::string::npos)
+    {
+        return live.find(saved.substr(address + 2)) != std::string::npos;
+    }
+    return saved == live;
+}
+
+/** Whether two parts of one device (whole, a zone or an LED) share lights. */
+static bool PartsOverlap(RGBControllerInterface* controller, const ControllerTransform& a, const ControllerTransform& b)
+{
+    if(a.granularity == b.granularity || a.granularity <= 0 || b.granularity <= 0)
+    {
+        return a.granularity <= 0 || b.granularity <= 0 || a.item_idx == b.item_idx;
+    }
+    const ControllerTransform& zone = a.granularity == 1 ? a : b;
+    const ControllerTransform& led  = a.granularity == 1 ? b : a;
+    if(zone.item_idx < 0 || zone.item_idx >= (int)controller->GetZoneCount())
     {
         return false;
     }
-
-    const std::string live_location = candidate->GetLocation();
-    if(saved_location == live_location)
-    {
-        return true;
-    }
-
-    if(saved_location.rfind("HID: ", 0) == 0)
-    {
-        return live_location.rfind("HID: ", 0) == 0;
-    }
-
-    if(saved_location.rfind("I2C: ", 0) == 0)
-    {
-        const std::size_t address_sep = saved_location.rfind(", ");
-        if(address_sep == std::string::npos)
-        {
-            return false;
-        }
-
-        const std::string i2c_address = saved_location.substr(address_sep + 2);
-        return live_location.find(i2c_address) != std::string::npos;
-    }
-
-    return false;
+    const int first = (int)controller->GetZoneStartIndex((unsigned int)zone.item_idx);
+    return led.item_idx >= first && led.item_idx < first + (int)controller->GetLEDsInZone((unsigned int)zone.item_idx);
 }
 
-static bool LayoutSavedNameMatches(const std::string& saved_name,
-                            const std::string& saved_display_name,
-                            RGBControllerInterface* candidate)
+static void RememberIdentity(ControllerTransform& device)
 {
-    if(!candidate)
-    {
-        return false;
-    }
-
-    if(candidate->GetName() == saved_name || candidate->GetDisplayName() == saved_name)
-    {
-        return true;
-    }
-
-    if(!saved_display_name.empty()
-    && (candidate->GetDisplayName() == saved_display_name || candidate->GetName() == saved_display_name))
-    {
-        return true;
-    }
-
-    return false;
+    device.saved_name = device.controller->GetName();
+    device.saved_display_name = device.controller->GetDisplayName();
+    device.saved_location = device.controller->GetLocation();
 }
 
-static RGBControllerInterface* FindPhysicalControllerForLayoutEntry(OpenRGBPluginAPIInterface* api,
-                                                             const std::string& saved_name,
-                                                             const std::string& saved_location,
-                                                             const std::string& saved_display_name,
-                                                             const std::vector<RGBControllerInterface*>& controllers,
-                                                             std::unordered_set<RGBControllerInterface*>& assigned)
+static nlohmann::json PlacedDeviceToJson(const ControllerTransform& device)
 {
-    if(!api)
+    nlohmann::json json;
+    if(device.virtual_controller || device.saved_custom)
     {
-        return nullptr;
+        json["type"] = "virtual";
+        json["name"] = kCustomNameTag + (device.virtual_controller ? device.virtual_controller->GetName() : device.saved_name);
+        json["location"] = kCustomLocation;
     }
-
-    auto assign_match = [&](RGBControllerInterface* candidate) -> RGBControllerInterface*
+    else
     {
-        assigned.insert(candidate);
-        return candidate;
-    };
-
-    for(RGBControllerInterface* candidate : controllers)
-    {
-        if(!candidate || assigned.count(candidate) != 0)
-        {
-            continue;
-        }
-
-        if(candidate->GetName() == saved_name && candidate->GetLocation() == saved_location)
-        {
-            return assign_match(candidate);
-        }
+        const bool here = device.controller != nullptr;
+        json["type"] = "physical";
+        json["name"] = here ? device.controller->GetName() : device.saved_name;
+        json["display_name"] = here ? device.controller->GetDisplayName() : device.saved_display_name;
+        json["location"] = here ? device.controller->GetLocation() : device.saved_location;
     }
-
-    RGBControllerInterface* unique_match = nullptr;
-    for(RGBControllerInterface* candidate : controllers)
+    TransformJson::WriteTransform(json, device.transform);
+    json["led_spacing_mm"] = {{"x", device.led_spacing_mm_x}, {"y", device.led_spacing_mm_y}, {"z", device.led_spacing_mm_z}};
+    json["granularity"] = device.granularity;
+    json["item_idx"] = device.item_idx;
+    json["linked_reference_point_index"] = device.linked_reference_point_index;
+    json["display_color"] = device.display_color;
+    if(device.light_output_lm > 0.0f)
     {
-        if(!candidate || assigned.count(candidate) != 0)
-        {
-            continue;
-        }
-
-        if(!LayoutSavedNameMatches(saved_name, saved_display_name, candidate))
-        {
-            continue;
-        }
-
-        if(!LayoutSavedLocationMatches(saved_location, candidate))
-        {
-            continue;
-        }
-
-        if(unique_match != nullptr)
-        {
-            unique_match = nullptr;
-            break;
-        }
-
-        unique_match = candidate;
+        json["light_output_lm"] = device.light_output_lm;
     }
+    return json;
+}
 
-    if(unique_match != nullptr)
+/** Not connected to anything yet. */
+static std::unique_ptr<ControllerTransform> PlacedDeviceFromJson(const nlohmann::json& json)
+{
+    std::unique_ptr<ControllerTransform> device = std::make_unique<ControllerTransform>();
+    device->saved_name = json["name"].get<std::string>();
+    device->saved_display_name = json.value("display_name", std::string());
+    device->saved_location = json["location"].get<std::string>();
+    device->saved_custom = json["type"].get<std::string>() == "virtual";
+    if(device->saved_custom && device->saved_name.rfind(kCustomNameTag, 0) == 0)
     {
-        return assign_match(unique_match);
+        device->saved_name.erase(0, std::strlen(kCustomNameTag));
     }
-
-    for(RGBControllerInterface* candidate : controllers)
-    {
-        if(!candidate || assigned.count(candidate) != 0)
-        {
-            continue;
-        }
-
-        nlohmann::json identity_json = api->GetDeviceDescriptionJSON(candidate);
-        identity_json["name"]     = saved_name;
-        identity_json["location"] = saved_location;
-        if(!saved_display_name.empty())
-        {
-            identity_json["display_name"] = saved_display_name;
-        }
-
-        RGBControllerInterface* identity_controller = api->SetDeviceDescriptionJSON(identity_json);
-        const bool match = identity_controller && api->CompareControllers(identity_controller, candidate);
-        DestroyPluginOwnedController(identity_controller);
-
-        if(match)
-        {
-            return assign_match(candidate);
-        }
-    }
-
-    return nullptr;
+    const nlohmann::json& spacing = json["led_spacing_mm"];
+    device->led_spacing_mm_x = spacing["x"].get<float>();
+    device->led_spacing_mm_y = spacing["y"].get<float>();
+    device->led_spacing_mm_z = spacing["z"].get<float>();
+    device->granularity = json["granularity"].get<int>();
+    device->item_idx = json["item_idx"].get<int>();
+    TransformJson::ReadTransform(json, device->transform);
+    device->display_color = json["display_color"].get<unsigned int>();
+    device->light_output_lm = std::max(0.0f, json.value("light_output_lm", 0.0f));
+    device->linked_reference_point_index = json.value("linked_reference_point_index", -1);
+    return device;
 }
 
 nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
@@ -230,11 +156,8 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["format"] = "OpenRGB3DSpatialLayout";
     layout_json["version"] = kLayoutVersion;
 
-    layout_json["grid"]["dimensions"]["x"] = custom_grid_x;
-    layout_json["grid"]["dimensions"]["y"] = custom_grid_y;
-    layout_json["grid"]["dimensions"]["z"] = custom_grid_z;
-    layout_json["grid"]["snap_enabled"] = (viewport && viewport->IsGridSnapEnabled());
-    layout_json["grid"]["rotate_snap_enabled"] = (viewport && viewport->IsRotateSnapEnabled());
+    layout_json["grid"]["snap_enabled"] = viewport->IsGridSnapEnabled();
+    layout_json["grid"]["rotate_snap_enabled"] = viewport->IsRotateSnapEnabled();
     layout_json["grid"]["scale_mm"] = kWorldUnitMm;
     layout_json["grid"]["line_spacing_mm"] = grid_line_mm;
 
@@ -243,107 +166,30 @@ nlohmann::json OpenRGB3DSpatialTab::BuildLayoutJson() const
     layout_json["room"]["height"] = manual_room_height;
 
     layout_json["controllers"] = nlohmann::json::array();
-
-    for(unsigned int i = 0; i < controller_transforms.size(); i++)
+    for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
     {
-        ControllerTransform* ct = controller_transforms[i].get();
-        if(!ct)
-        {
-            continue;
-        }
-
-        nlohmann::json controller_json;
-
-        if(ct->controller == nullptr)
-        {
-            if(ct->virtual_controller)
-            {
-                controller_json["name"] =
-                    std::string("[Custom] ") + ct->virtual_controller->GetName();
-            }
-            else
-            {
-                controller_json["name"] = "Unknown Custom Controller";
-            }
-            controller_json["type"] = "virtual";
-            controller_json["location"] = "VIRTUAL_CONTROLLER";
-        }
-        else
-        {
-            controller_json["name"] = ct->controller->GetName();
-            controller_json["display_name"] = ct->controller->GetDisplayName();
-            controller_json["type"] = "physical";
-            controller_json["location"] = ct->controller->GetLocation();
-        }
-
-        controller_json["led_mappings"] = nlohmann::json::array();
-        for(unsigned int j = 0; j < ct->led_positions.size(); j++)
-        {
-            nlohmann::json led_mapping;
-            led_mapping["zone_index"] = ct->led_positions[j].zone_idx;
-            led_mapping["led_index"] = ct->led_positions[j].led_idx;
-            controller_json["led_mappings"].push_back(led_mapping);
-        }
-
-        TransformJson::WriteTransform(controller_json, ct->transform);
-
-        controller_json["led_spacing_mm"]["x"] = ct->led_spacing_mm_x;
-        controller_json["led_spacing_mm"]["y"] = ct->led_spacing_mm_y;
-        controller_json["led_spacing_mm"]["z"] = ct->led_spacing_mm_z;
-
-        controller_json["granularity"] = ct->granularity;
-        controller_json["item_idx"] = ct->item_idx;
-        controller_json["linked_reference_point_index"] = ct->linked_reference_point_index;
-
-        controller_json["display_color"] = ct->display_color;
-        if(ct->light_output_lm > 0.0f)
-        {
-            controller_json["light_output_lm"] = ct->light_output_lm;
-        }
-
-        layout_json["controllers"].push_back(controller_json);
+        layout_json["controllers"].push_back(PlacedDeviceToJson(*device));
     }
 
     layout_json["reference_points"] = nlohmann::json::array();
-    for(size_t i = 0; i < reference_points.size(); i++)
+    for(const std::unique_ptr<VirtualReferencePoint3D>& point : reference_points)
     {
-        if(!reference_points[i])
-        {
-            continue;
-        }
-
-        layout_json["reference_points"].push_back(reference_points[i]->ToJson());
+        layout_json["reference_points"].push_back(point->ToJson());
     }
 
     layout_json["display_planes"] = nlohmann::json::array();
-    for(size_t i = 0; i < display_planes.size(); i++)
+    for(const std::unique_ptr<DisplayPlane3D>& plane : display_planes)
     {
-        if(!display_planes[i])
-        {
-            continue;
-        }
-        layout_json["display_planes"].push_back(display_planes[i]->ToJson());
+        layout_json["display_planes"].push_back(plane->ToJson());
     }
 
     layout_json["scene_props"] = nlohmann::json::array();
-    for(size_t i = 0; i < scene_props_.size(); i++)
+    for(const std::unique_ptr<SceneProp3D>& prop : scene_props_)
     {
-        if(!scene_props_[i])
-        {
-            continue;
-        }
-        layout_json["scene_props"].push_back(scene_props_[i]->ToJson());
+        layout_json["scene_props"].push_back(prop->ToJson());
     }
 
-    if(zone_manager)
-    {
-        layout_json["zones"] = zone_manager->ToJSON();
-    }
-    else
-    {
-        layout_json["zones"] = nlohmann::json::object();
-    }
-
+    layout_json["zones"] = zone_manager->ToJSON();
     return layout_json;
 }
 
@@ -356,803 +202,276 @@ void OpenRGB3DSpatialTab::LoadLayoutFromJSON(const nlohmann::json& layout_json)
     }
 
     const nlohmann::json& grid_json = layout_json["grid"];
-    // Internal packing defaults for newly added physical devices (not shown in Grid Settings).
-    custom_grid_x                 = grid_json["dimensions"]["x"].get<int>();
-    custom_grid_y                 = grid_json["dimensions"]["y"].get<int>();
-    custom_grid_z                 = grid_json["dimensions"]["z"].get<int>();
-
-    if(viewport)
-    {
-        viewport->SetGridDimensions(custom_grid_x, custom_grid_y, custom_grid_z);
-    }
-
     const bool grid_snap_enabled = grid_json["snap_enabled"].get<bool>();
-    if(gridSnapCheckbox())
-    {
-        gridSnapCheckbox()->setChecked(grid_snap_enabled);
-    }
-    if(viewport)
-    {
-        viewport->SetGridSnapEnabled(grid_snap_enabled);
-    }
+    gridSnapCheckbox()->setChecked(grid_snap_enabled);
+    viewport->SetGridSnapEnabled(grid_snap_enabled);
 
     const bool rotate_snap_enabled = grid_json.value("rotate_snap_enabled", false);
-    if(rotateSnapCheckbox())
-    {
-        rotateSnapCheckbox()->setChecked(rotate_snap_enabled);
-    }
-    if(viewport)
-    {
-        viewport->SetRotateSnapEnabled(rotate_snap_enabled);
-    }
+    rotateSnapCheckbox()->setChecked(rotate_snap_enabled);
+    viewport->SetRotateSnapEnabled(rotate_snap_enabled);
 
     grid_line_mm = std::max(0.1f, grid_json.value("line_spacing_mm", kWorldUnitMm));
-    if(viewport)
+    viewport->SetGridLineSpacingMM(grid_line_mm);
     {
-        viewport->SetGridLineSpacingMM(grid_line_mm);
-    }
-    if(gridScaleSpin())
-    {
-        gridScaleSpin()->blockSignals(true);
+        const QSignalBlocker block(gridScaleSpin());
         gridScaleSpin()->setValue(grid_line_mm);
-        gridScaleSpin()->blockSignals(false);
     }
 
     const nlohmann::json& room_json = layout_json["room"];
-    manual_room_width  = std::clamp(room_json["width"].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
-    manual_room_depth  = std::clamp(room_json["depth"].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
-    manual_room_height = std::clamp(room_json["height"].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
+    auto show_size = [&room_json](const char* key, float& size, QDoubleSpinBox* spin) {
+        size = std::clamp(room_json[key].get<float>(), kSavedRoomMinMm, kSavedRoomMaxMm);
+        const QSignalBlocker block(spin);
+        spin->setMaximum(std::max((double)kRoomMaxMm, (double)size));   /* one bigger than the usual 10 m keeps its size */
+        spin->setValue(size);
+    };
+    show_size("width", manual_room_width, roomWidthSpin());
+    show_size("depth", manual_room_depth, roomDepthSpin());
+    show_size("height", manual_room_height, roomHeightSpin());
 
-    /* A saved room bigger than the usual 10 m limit keeps its size. */
-    for(QDoubleSpinBox* spin : {roomWidthSpin(), roomDepthSpin(), roomHeightSpin()})
-    {
-        if(spin)
-        {
-            const float value = spin == roomWidthSpin() ? manual_room_width
-                              : spin == roomDepthSpin() ? manual_room_depth : manual_room_height;
-            spin->setMaximum(std::max((double)kRoomMaxMm, (double)value));
-        }
-    }
-    if(roomWidthSpin())
-    {
-        roomWidthSpin()->blockSignals(true);
-        roomWidthSpin()->setValue(manual_room_width);
-        roomWidthSpin()->blockSignals(false);
-    }
-    if(roomDepthSpin())
-    {
-        roomDepthSpin()->blockSignals(true);
-        roomDepthSpin()->setValue(manual_room_depth);
-        roomDepthSpin()->blockSignals(false);
-    }
-    if(roomHeightSpin())
-    {
-        roomHeightSpin()->blockSignals(true);
-        roomHeightSpin()->setValue(manual_room_height);
-        roomHeightSpin()->blockSignals(false);
-    }
+    viewport->SetRoomDimensions(manual_room_width, manual_room_depth, manual_room_height);
 
-    if(viewport)
-    {
-        viewport->SetRoomDimensions(manual_room_width, manual_room_depth, manual_room_height, true);
-    }
-    emit GridLayoutChanged();
-
-    clearAllClicked();
-
-    std::unordered_map<RGBControllerInterface*, Vector3D> physical_spacing_by_controller;
-    std::unordered_set<RGBControllerInterface*> assigned_physical;
-
-    {
-        const nlohmann::json& controllers_array = layout_json["controllers"];
-        for(size_t i = 0; i < controllers_array.size(); i++)
-        {
-            AppendLayoutControllerEntry(controllers_array[i], assigned_physical, physical_spacing_by_controller);
-        }
-    }
-
-    reference_points.clear();
-
-    {
-        const nlohmann::json& ref_points_array = layout_json["reference_points"];
-        for(size_t i = 0; i < ref_points_array.size(); i++)
-        {
-            std::unique_ptr<VirtualReferencePoint3D> ref_point = VirtualReferencePoint3D::FromJson(ref_points_array[i]);
-            if(ref_point)
-            {
-                reference_points.push_back(std::move(ref_point));
-            }
-        }
-    }
-
-    UpdateReferencePointsList();
-
-    int ref_count_loaded = (int)reference_points.size();
-    for(size_t i = 0; i < controller_transforms.size(); i++)
-    {
-        ControllerTransform* ct = controller_transforms[i].get();
-        if(!ct)
-        {
-            continue;
-        }
-        QString base_name = QString("Controller %1").arg(static_cast<int>(i) + 1);
-        const int scene_row = TransformIndexToControllerListRow(static_cast<int>(i));
-        if(scene_row >= 0)
-        {
-            base_name = scene_controllers_.textAt(scene_row);
-        }
-
-        if(ct->linked_reference_point_index < 0 || ct->linked_reference_point_index >= ref_count_loaded)
-        {
-            EnsureControllerLinkedReferencePoint(static_cast<int>(i), base_name);
-        }
-        else
-        {
-            SyncControllerLinkedReferencePoint(static_cast<int>(i));
-            const int ref_index = ct->linked_reference_point_index;
-            if(ref_index >= 0 && ref_index < (int)reference_points.size())
-            {
-                if(VirtualReferencePoint3D* ref_point = reference_points[ref_index].get())
-                {
-                    ref_point->SetVisible(true);
-                }
-            }
-        }
-    }
-
+    /* Everything in it is made again below; layers and zones keep what they aim at. */
+    SelectSceneObject({});
+    viewport->ClearSelection();
+    controller_transforms.clear();
     display_planes.clear();
-    current_display_plane_index = -1;
-    {
-        const nlohmann::json& planes_array = layout_json["display_planes"];
-        const int             ref_count    = (int)reference_points.size();
-        for(size_t i = 0; i < planes_array.size(); i++)
-        {
-            std::unique_ptr<DisplayPlane3D> plane = DisplayPlane3D::FromJson(planes_array[i]);
-            if(plane)
-            {
-                int ref_idx = plane->GetReferencePointIndex();
-                if(ref_idx < 0 || ref_idx >= ref_count)
-                {
-                    plane->SetReferencePointIndex(-1);
-                }
-                display_planes.push_back(std::move(plane));
-            }
-        }
-        for(size_t i = 0; i < display_planes.size(); i++)
-        {
-            if(!display_planes[i])
-            {
-                continue;
-            }
-            int ref_idx = display_planes[i]->GetReferencePointIndex();
-            if(ref_idx < 0 || ref_idx >= ref_count)
-            {
-                display_planes[i]->SetReferencePointIndex(-1);
-            }
-        }
-    }
-    UpdateDisplayPlanesList();
-    RefreshDisplayPlaneDetails();
-
     scene_props_.clear();
-    current_scene_prop_index_ = -1;
-    if(layout_json.contains("scene_props") && layout_json["scene_props"].is_array())
+    reference_points.clear();
+    scene_controllers_.clear();
+
+    for(const nlohmann::json& device_json : layout_json["controllers"])
     {
-        const int ref_count = (int)reference_points.size();
-        for(const nlohmann::json& pj : layout_json["scene_props"])
+        controller_transforms.push_back(PlacedDeviceFromJson(device_json));
+        scene_controllers_.append(QString());   /* its text: SceneListChanged */
+    }
+    for(const nlohmann::json& point_json : layout_json["reference_points"])
+    {
+        if(std::unique_ptr<VirtualReferencePoint3D> point = VirtualReferencePoint3D::FromJson(point_json))
         {
-            std::unique_ptr<SceneProp3D> prop = SceneProp3D::FromJson(pj);
-            if(!prop)
-            {
-                continue;
-            }
-            int ref_idx = prop->GetReferencePointIndex();
-            if(ref_idx < 0 || ref_idx >= ref_count)
-            {
-                prop->SetReferencePointIndex(-1);
-            }
-            scene_props_.push_back(std::move(prop));
+            reference_points.push_back(std::move(point));
         }
     }
+
+    const int saved_points = (int)reference_points.size();
+    for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
+    {
+        if(device->linked_reference_point_index >= saved_points)
+        {
+            device->linked_reference_point_index = -1;
+        }
+    }
+    for(const nlohmann::json& plane_json : layout_json["display_planes"])
+    {
+        if(std::unique_ptr<DisplayPlane3D> plane = DisplayPlane3D::FromJson(plane_json))
+        {
+            if(plane->GetReferencePointIndex() >= saved_points)
+            {
+                plane->SetReferencePointIndex(-1);
+            }
+            display_planes.push_back(std::move(plane));
+        }
+    }
+
+    if(layout_json.contains("scene_props"))
+    {
+        for(const nlohmann::json& prop_json : layout_json["scene_props"])
+        {
+            if(std::unique_ptr<SceneProp3D> prop = SceneProp3D::FromJson(prop_json))
+            {
+                if(prop->GetReferencePointIndex() >= saved_points)
+                {
+                    prop->SetReferencePointIndex(-1);
+                }
+                scene_props_.push_back(std::move(prop));
+            }
+        }
+    }
+
+    viewport->SetControllerTransforms(&controller_transforms);
+    ConnectWaitingDevices();
+    for(int i = 0; i < (int)controller_transforms.size(); i++)
+    {
+        EnsureControllerLinkedReferencePoint(i, SceneEntryText({SceneObjectKind::Device, i}));
+    }
+
+    std::vector<SceneObject> objects;
+    for(int i = 0; i < (int)display_planes.size(); i++)
+    {
+        objects.push_back({SceneObjectKind::DisplayPlane, i});
+    }
+    for(int i = 0; i < (int)scene_props_.size(); i++)
+    {
+        objects.push_back({SceneObjectKind::SceneProp, i});
+    }
+    for(int i = 0; i < (int)reference_points.size(); i++)
+    {
+        if(OwnerOfReferencePoint(i).kind == SceneObjectKind::None)
+        {
+            objects.push_back({SceneObjectKind::ReferencePoint, i});
+        }
+    }
+    for(const SceneObject& object : objects)
+    {
+        if(IsInView(object))
+        {
+            SetInView(object, true);   /* its reference point too */
+            SyncReferencePointOf(object);
+            scene_controllers_.append(SceneEntryText(object), SceneEntryKey(object));
+        }
+    }
+
+    UpdateDisplayPlanesList();
     UpdateScenePropsList();
-
-    std::vector<bool> ref_added(reference_points.size(), false);
-
-    for(size_t i = 0; i < display_planes.size(); i++)
-    {
-        DisplayPlane3D* plane = display_planes[i].get();
-        if(!plane || !plane->IsVisible())
-        {
-            continue;
-        }
-
-        scene_controllers_.append(QString("[Display] ") + QString::fromStdString(plane->GetName()),
-                                  qMakePair(-3, plane->GetId()));
-
-        int ref_idx = plane->GetReferencePointIndex();
-        if(ref_idx >= 0 && ref_idx < (int)reference_points.size())
-        {
-            ref_added[ref_idx] = true;
-        }
-    }
-
-    for(size_t i = 0; i < scene_props_.size(); i++)
-    {
-        SceneProp3D* prop = scene_props_[i].get();
-        if(!prop || !prop->IsVisible())
-        {
-            continue;
-        }
-
-        scene_controllers_.append(QString("[Prop] ") + QString::fromStdString(prop->GetName()),
-                                  qMakePair(-4, prop->GetId()));
-
-        int ref_idx = prop->GetReferencePointIndex();
-        if(ref_idx >= 0 && ref_idx < (int)reference_points.size())
-        {
-            ref_added[ref_idx] = true;
-            if(VirtualReferencePoint3D* ref_pt = reference_points[ref_idx].get())
-            {
-                ref_pt->SetVisible(true);
-            }
-        }
-    }
-
-    for(size_t i = 0; i < reference_points.size(); i++)
-    {
-        if(ref_added[i] || IsDeviceLinkedReferencePoint(static_cast<int>(i)))
-        {
-            continue;
-        }
-        VirtualReferencePoint3D* ref_pt = reference_points[i].get();
-        if(!ref_pt || !ref_pt->IsVisible())
-        {
-            continue;
-        }
-
-        scene_controllers_.append(QString("[Ref Point] ") + QString::fromStdString(ref_pt->GetName()),
-                                  qMakePair(-2, static_cast<int>(i)));
-    }
-
+    UpdateReferencePointsList();
     NotifyDisplayPlaneChanged();
     NotifyScenePropChanged();
 
-    if(zone_manager)
-    {
-        zone_manager->FromJSON(layout_json["zones"]);
-        UpdateZonesList();
-    }
+    zone_manager->FromJSON(layout_json["zones"]);
 
-    if(viewport)
-    {
-        viewport->SetControllerTransforms(&controller_transforms);
-        viewport->SetReferencePoints(&reference_points);
-        viewport->update();
-    }
-    UpdateAvailableControllersList();
-    UpdateAvailableItemCombo();
+    viewport->SetReferencePoints(&reference_points);
     RebindCustomControllerDeviceMappings();
-    SyncSpatialLightingSceneForUi();
     RefreshMappedLightsAnchor();
-    if(viewport)
-    {
-        viewport->ResetCameraToDefault();
-    }
+    SceneListChanged();
+    viewport->ResetCameraToDefault();
     ClearLayoutDirty();
 }
 
-bool OpenRGB3DSpatialTab::LayoutControllerEntryIsInScene(const nlohmann::json& controller_json) const
+void OpenRGB3DSpatialTab::LetGoOfLostDevices()
 {
-    const std::string ctrl_name     = controller_json["name"].get<std::string>();
-    const std::string ctrl_location = controller_json["location"].get<std::string>();
-    const std::string ctrl_type     = controller_json["type"].get<std::string>();
-    std::string saved_display_name;
-    if(controller_json.contains("display_name") && controller_json["display_name"].is_string())
+    const std::vector<RGBControllerInterface*> live = resource_manager->GetRGBControllers();
+    bool lost_any = false;
+    for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
     {
-        saved_display_name = controller_json["display_name"].get<std::string>();
-    }
-
-    if(ctrl_type == "virtual")
-    {
-        QString virtual_name = QString::fromStdString(ctrl_name);
-        if(virtual_name.startsWith("[Custom] "))
-        {
-            virtual_name = virtual_name.mid(9);
-        }
-
-        for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
-        {
-            const ControllerTransform* transform = transform_ptr.get();
-            if(transform && transform->virtual_controller
-            && QString::fromStdString(transform->virtual_controller->GetName()) == virtual_name)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
-    {
-        const ControllerTransform* transform = transform_ptr.get();
-        if(!transform || !transform->controller)
+        if(!device->controller)
         {
             continue;
         }
-
-        RGBControllerInterface* controller = transform->controller;
-        if(controller->GetName() == ctrl_name && controller->GetLocation() == ctrl_location)
+        /* A new device can sit where a deleted one was in memory: the names must be the same too. */
+        if(std::find(live.begin(), live.end(), device->controller) != live.end()
+           && device->controller->GetName() == device->saved_name
+           && device->controller->GetLocation() == device->saved_location)
         {
-            return true;
-        }
-
-        if(LayoutSavedNameMatches(ctrl_name, saved_display_name, controller)
-        && LayoutSavedLocationMatches(ctrl_location, controller))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool OpenRGB3DSpatialTab::AppendLayoutControllerEntry(
-    const nlohmann::json& controller_json,
-    std::unordered_set<RGBControllerInterface*>& assigned_physical,
-    std::unordered_map<RGBControllerInterface*, Vector3D>& physical_spacing_by_controller)
-{
-    if(!resource_manager)
-    {
-        return false;
-    }
-
-    const std::string ctrl_name     = controller_json["name"].get<std::string>();
-    const std::string ctrl_location = controller_json["location"].get<std::string>();
-    const std::string ctrl_type     = controller_json["type"].get<std::string>();
-    std::string saved_display_name;
-    if(controller_json.contains("display_name") && controller_json["display_name"].is_string())
-    {
-        saved_display_name = controller_json["display_name"].get<std::string>();
-    }
-
-    RGBControllerInterface* controller = nullptr;
-    const bool is_virtual = (ctrl_type == "virtual");
-
-    if(!is_virtual)
-    {
-        const std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-        controller = FindPhysicalControllerForLayoutEntry(
-            resource_manager,
-            ctrl_name,
-            ctrl_location,
-            saved_display_name,
-            controllers,
-            assigned_physical);
-
-        if(!controller)
-        {
-            LOG_WARNING("[OpenRGB3DSpatialPlugin] Layout skipped missing physical controller '%s' @ %s",
-                        ctrl_name.c_str(), ctrl_location.c_str());
-            return false;
-        }
-    }
-
-    std::unique_ptr<ControllerTransform> ctrl_transform = std::make_unique<ControllerTransform>();
-    ctrl_transform->controller         = controller;
-    ctrl_transform->virtual_controller = nullptr;
-    ctrl_transform->hidden_by_virtual  = false;
-
-    const nlohmann::json& spacing_json = controller_json["led_spacing_mm"];
-    ctrl_transform->led_spacing_mm_x   = spacing_json["x"].get<float>();
-    ctrl_transform->led_spacing_mm_y   = spacing_json["y"].get<float>();
-    ctrl_transform->led_spacing_mm_z   = spacing_json["z"].get<float>();
-
-    if(!is_virtual && controller)
-    {
-        std::unordered_map<RGBControllerInterface*, Vector3D>::iterator it = physical_spacing_by_controller.find(controller);
-        if(it != physical_spacing_by_controller.end())
-        {
-            ctrl_transform->led_spacing_mm_x = it->second.x;
-            ctrl_transform->led_spacing_mm_y = it->second.y;
-            ctrl_transform->led_spacing_mm_z = it->second.z;
-        }
-        else
-        {
-            physical_spacing_by_controller[controller] = {
-                ctrl_transform->led_spacing_mm_x,
-                ctrl_transform->led_spacing_mm_y,
-                ctrl_transform->led_spacing_mm_z
-            };
-        }
-    }
-
-    ctrl_transform->granularity = controller_json["granularity"].get<int>();
-    if(ctrl_transform->granularity < 0)
-    {
-        ctrl_transform->granularity = 0;
-    }
-    ctrl_transform->item_idx = controller_json["item_idx"].get<int>();
-
-    if(is_virtual)
-    {
-        QString virtual_name = QString::fromStdString(ctrl_name);
-        if(virtual_name.startsWith("[Custom] "))
-        {
-            virtual_name = virtual_name.mid(9);
-        }
-
-        VirtualController3D* virtual_ctrl = nullptr;
-        for(unsigned int vi = 0; vi < virtual_controllers.size(); vi++)
-        {
-            if(QString::fromStdString(virtual_controllers[vi]->GetName()) == virtual_name)
-            {
-                virtual_ctrl = virtual_controllers[vi].get();
-                break;
-            }
-        }
-
-        if(!virtual_ctrl)
-        {
-            LOG_WARNING("[OpenRGB3DSpatialPlugin] Layout skipped missing custom controller '%s'",
-                        virtual_name.toUtf8().constData());
-            return false;
-        }
-
-        ctrl_transform->controller         = nullptr;
-        ctrl_transform->virtual_controller = virtual_ctrl;
-        ctrl_transform->led_spacing_mm_x   = virtual_ctrl->GetSpacingX();
-        ctrl_transform->led_spacing_mm_y   = virtual_ctrl->GetSpacingY();
-        ctrl_transform->led_spacing_mm_z   = virtual_ctrl->GetSpacingZ();
-        ctrl_transform->led_positions      = virtual_ctrl->GenerateLEDPositions(kWorldUnitMm);
-    }
-    else
-    {
-        const nlohmann::json& led_mappings_array = controller_json["led_mappings"];
-        const std::vector<LEDPosition3D> all_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-            controller, custom_grid_x, custom_grid_y,
-            ctrl_transform->led_spacing_mm_x, ctrl_transform->led_spacing_mm_y, ctrl_transform->led_spacing_mm_z,
-            kWorldUnitMm);
-
-        std::unordered_map<std::uint64_t, size_t> position_by_zone_led;
-        position_by_zone_led.reserve(all_positions.size());
-        for(size_t k = 0; k < all_positions.size(); ++k)
-        {
-            const std::uint64_t key =
-                (static_cast<std::uint64_t>(all_positions[k].zone_idx) << 32)
-                | static_cast<std::uint64_t>(all_positions[k].led_idx);
-            position_by_zone_led.emplace(key, k);
-        }
-
-        ctrl_transform->led_positions.reserve(led_mappings_array.size());
-        for(size_t j = 0; j < led_mappings_array.size(); j++)
-        {
-            const nlohmann::json& led_mapping = led_mappings_array[j];
-            const unsigned int zone_idx = led_mapping["zone_index"].get<unsigned int>();
-            const unsigned int led_idx  = led_mapping["led_index"].get<unsigned int>();
-            const std::uint64_t key =
-                (static_cast<std::uint64_t>(zone_idx) << 32) | static_cast<std::uint64_t>(led_idx);
-            const std::unordered_map<std::uint64_t, size_t>::iterator it = position_by_zone_led.find(key);
-            if(it != position_by_zone_led.end())
-            {
-                ctrl_transform->led_positions.push_back(all_positions[it->second]);
-            }
-        }
-
-        if(!ctrl_transform->led_positions.empty())
-        {
-            const int original_granularity = ctrl_transform->granularity;
-            const std::vector<LEDPosition3D>& all_leds = all_positions;
-
-            if(ctrl_transform->led_positions.size() == all_leds.size())
-            {
-                if(ctrl_transform->granularity != 0)
-                {
-                    ctrl_transform->granularity = 0;
-                    ctrl_transform->item_idx      = 0;
-                }
-            }
-            else if(ctrl_transform->led_positions.size() == 1)
-            {
-                if(ctrl_transform->granularity != 2)
-                {
-                    ctrl_transform->granularity = 2;
-                    unsigned int zone_idx       = ctrl_transform->led_positions[0].zone_idx;
-                    unsigned int led_idx          = ctrl_transform->led_positions[0].led_idx;
-                    unsigned int global_led_idx   = 0;
-                    if(TryGetObjectCreatorGlobalLedIndex(controller, zone_idx, led_idx, &global_led_idx))
-                    {
-                        ctrl_transform->item_idx = static_cast<int>(global_led_idx);
-                    }
-                    else
-                    {
-                        ctrl_transform->item_idx    = 0;
-                        ctrl_transform->granularity = 0;
-                    }
-                }
-            }
-            else
-            {
-                unsigned int first_zone = ctrl_transform->led_positions[0].zone_idx;
-                bool same_zone          = true;
-                for(unsigned int li = 1; li < ctrl_transform->led_positions.size(); li++)
-                {
-                    if(ctrl_transform->led_positions[li].zone_idx != first_zone)
-                    {
-                        same_zone = false;
-                        break;
-                    }
-                }
-
-                if(same_zone)
-                {
-                    if(ctrl_transform->granularity != 1)
-                    {
-                        ctrl_transform->granularity = 1;
-                        ctrl_transform->item_idx    = static_cast<int>(first_zone);
-                    }
-                }
-                else
-                {
-                    LOG_WARNING("[OpenRGB3DSpatialPlugin] CORRUPTED DATA for '%s': has %d LEDs from multiple zones with granularity=%d. Treating as Whole Device and will regenerate on next change.",
-                                controller->GetName().c_str(),
-                                static_cast<int>(ctrl_transform->led_positions.size()),
-                                original_granularity);
-                    ctrl_transform->granularity = 0;
-                    ctrl_transform->item_idx    = 0;
-                }
-            }
-        }
-    }
-
-    TransformJson::ReadTransform(controller_json, ctrl_transform->transform);
-
-    ctrl_transform->display_color = controller_json["display_color"].get<unsigned int>();
-    ctrl_transform->light_output_lm = std::max(0.0f, controller_json.value("light_output_lm", 0.0f));
-    ctrl_transform->linked_reference_point_index =
-        controller_json.value("linked_reference_point_index", -1);
-
-    const int granularity                 = ctrl_transform->granularity;
-    const int item_idx                    = ctrl_transform->item_idx;
-    const size_t led_positions_size       = ctrl_transform->led_positions.size();
-    const unsigned int first_zone_idx     = (led_positions_size > 0) ? ctrl_transform->led_positions[0].zone_idx : 0;
-    const unsigned int first_led_idx        = (led_positions_size > 0) ? ctrl_transform->led_positions[0].led_idx : 0;
-
-    ControllerLayout3D::MarkWorldPositionsDirty(ctrl_transform.get());
-    ControllerLayout3D::UpdateWorldPositions(ctrl_transform.get());
-
-    QString name;
-    if(is_virtual)
-    {
-        name = QString::fromStdString(ctrl_name);
-    }
-    else
-    {
-        if(granularity == 0)
-        {
-            name = QString("[Device] ") + ControllerDisplay::FormatRgbControllerTitle(controller);
-        }
-        else if(granularity == 1)
-        {
-            name = QString("[Zone] ") + ControllerDisplay::FormatRgbControllerTitle(controller);
-            if(item_idx >= 0 && item_idx < static_cast<int>(controller->GetZoneCount()))
-            {
-                name += " - " + QString::fromStdString(controller->GetZoneName(static_cast<unsigned int>(item_idx)));
-            }
-        }
-        else if(granularity == 2)
-        {
-            name = QString("[LED] ") + ControllerDisplay::FormatRgbControllerTitle(controller);
-            if(item_idx >= 0 && item_idx < static_cast<int>(controller->GetLEDCount()))
-            {
-                name += " - " + QString::fromStdString(controller->GetLEDName(static_cast<unsigned int>(item_idx)));
-            }
-        }
-        else
-        {
-            name = ControllerDisplay::FormatRgbControllerTitle(controller);
-            if(led_positions_size < controller->GetLEDCount())
-            {
-                if(led_positions_size == 1)
-                {
-                    unsigned int led_global_idx = 0;
-                    if(TryGetObjectCreatorGlobalLedIndex(controller, first_zone_idx, first_led_idx, &led_global_idx))
-                    {
-                        name = QString("[LED] ") + name + " - "
-                               + QString::fromStdString(controller->GetLEDName(led_global_idx));
-                    }
-                    else
-                    {
-                        name = QString("[Device] ") + name;
-                    }
-                }
-                else if(first_zone_idx < controller->GetZoneCount())
-                {
-                    name = QString("[Zone] ") + name + " - "
-                           + QString::fromStdString(controller->GetZoneName(first_zone_idx));
-                }
-                else
-                {
-                    name = QString("[Device] ") + name;
-                }
-            }
-            else
-            {
-                name = QString("[Device] ") + name;
-            }
-        }
-    }
-
-    controller_transforms.push_back(std::move(ctrl_transform));
-    scene_controllers_.append(name);
-    return true;
-}
-
-void OpenRGB3DSpatialTab::TryAttachMissingLayoutControllers()
-{
-    /* Runs after every attach attempt: a profile that was playing may be waiting for devices. */
-    struct ResumeOnExit
-    {
-        OpenRGB3DSpatialTab* tab;
-        ~ResumeOnExit() { tab->TryResumeProfilePlayback(); }
-    } resume_on_exit{this};
-
-    if(!resource_manager || cached_profile_layout_.empty() || !cached_profile_layout_.contains("controllers"))
-    {
-        return;
-    }
-
-    const nlohmann::json& controllers_array = cached_profile_layout_["controllers"];
-    if(!controllers_array.is_array() || controllers_array.empty())
-    {
-        return;
-    }
-
-    std::unordered_set<RGBControllerInterface*> assigned_physical;
-    for(const std::unique_ptr<ControllerTransform>& transform_ptr : controller_transforms)
-    {
-        if(transform_ptr && transform_ptr->controller)
-        {
-            assigned_physical.insert(transform_ptr->controller);
-        }
-    }
-
-    std::unordered_map<RGBControllerInterface*, Vector3D> physical_spacing_by_controller;
-    bool attached_any = false;
-
-    for(const nlohmann::json& controller_json : controllers_array)
-    {
-        if(!controller_json.is_object() || LayoutControllerEntryIsInScene(controller_json))
-        {
+            RememberIdentity(*device);   /* it may have been renamed in OpenRGB */
             continue;
         }
+        device->controller = nullptr;
+        RegenerateLEDPositions(*device);
+        lost_any = true;
+    }
+    if(lost_any)
+    {
+        const bool unsaved = layout_dirty;
+        SceneListChanged();
+        SetLayoutDirty(unsaved);
+    }
+}
 
-        if(AppendLayoutControllerEntry(controller_json, assigned_physical, physical_spacing_by_controller))
+void OpenRGB3DSpatialTab::ConnectWaitingDevices()
+{
+    const std::vector<RGBControllerInterface*> live = resource_manager->GetRGBControllers();
+    auto connect_device = [&](ControllerTransform& device, bool exact) {
+        for(RGBControllerInterface* controller : live)
         {
-            attached_any = true;
+            const bool same = exact ? controller->GetName() == device.saved_name
+                                          && controller->GetLocation() == device.saved_location
+                                    : (controller->GetName() == device.saved_name
+                                       || (!device.saved_display_name.empty()
+                                           && controller->GetDisplayName() == device.saved_display_name))
+                                          && SameLocation(device.saved_location, controller->GetLocation());
+            if(!same || std::any_of(controller_transforms.begin(), controller_transforms.end(),
+                                    [&](const std::unique_ptr<ControllerTransform>& other) {
+                                        return other->controller == controller && PartsOverlap(controller, *other, device);
+                                    }))
+            {
+                continue;
+            }
+            /* Every part of one device has the same LED spacing. */
+            TryGetCanonicalPhysicalSpacing(controller_transforms, controller, device.led_spacing_mm_x,
+                                           device.led_spacing_mm_y, device.led_spacing_mm_z);
+            device.controller = controller;
+            return true;
+        }
+        return false;
+    };
+
+    std::vector<ControllerTransform*> found;
+    for(const bool exact : {true, false})
+    {
+        for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
+        {
+            if(!device->IsWaiting())
+            {
+                continue;
+            }
+            if(device->saved_custom)
+            {
+                const int index = FindCustomController(device->saved_name, -1);
+                device->virtual_controller = index >= 0 ? virtual_controllers[(size_t)index].get() : nullptr;
+            }
+            else
+            {
+                connect_device(*device, exact);
+            }
+            if(!device->IsWaiting())
+            {
+                found.push_back(device.get());
+            }
         }
     }
-
-    if(!attached_any)
+    if(found.empty())
     {
         return;
     }
-
-    RebindCustomControllerDeviceMappings();
+    for(ControllerTransform* device : found)
+    {
+        RegenerateLEDPositions(*device);
+    }
 
     if(effect_running)
     {
-        /* Late device while playing: it needs custom mode too. */
-        bool has_valid_controller = false;
-        SetControllersToCustomMode(has_valid_controller);
+        SetControllersToCustomMode();
     }
-
-    if(viewport)
-    {
-        viewport->SetControllerTransforms(&controller_transforms);
-        viewport->update();
-    }
-
-    UpdateAvailableControllersList();
-    UpdateAvailableItemCombo();
-    SyncSpatialLightingSceneForUi();
+    const bool unsaved = layout_dirty;
+    RefreshMappedLightsAnchor();
+    SceneListChanged();
+    SetLayoutDirty(unsaved);
 }
 
-void OpenRGB3DSpatialTab::RegenerateLEDPositions(ControllerTransform* transform)
+void OpenRGB3DSpatialTab::RegenerateLEDPositions(ControllerTransform& device)
 {
-    if(!transform)
+    device.led_positions.clear();
+    if(device.virtual_controller)
     {
-        return;
+        device.led_spacing_mm_x = device.virtual_controller->GetSpacingX();
+        device.led_spacing_mm_y = device.virtual_controller->GetSpacingY();
+        device.led_spacing_mm_z = device.virtual_controller->GetSpacingZ();
+        device.led_positions = device.virtual_controller->GenerateLEDPositions(kWorldUnitMm);
     }
-
-    if(transform->virtual_controller)
+    else if(device.controller)
     {
-        transform->led_positions = transform->virtual_controller->GenerateLEDPositions(kWorldUnitMm);
-    }
-    else if(transform->controller)
-    {
-        std::vector<LEDPosition3D> all_positions = ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
-            transform->controller,
-            custom_grid_x, custom_grid_y,
-            transform->led_spacing_mm_x, transform->led_spacing_mm_y, transform->led_spacing_mm_z,
-            kWorldUnitMm);
-
-        transform->led_positions.clear();
-
-        if(transform->granularity == 0)
+        RememberIdentity(device);
+        for(const LEDPosition3D& led : ControllerLayout3D::GenerateCustomGridLayoutWithSpacing(
+                device.controller, device.led_spacing_mm_x, device.led_spacing_mm_y, device.led_spacing_mm_z, kWorldUnitMm))
         {
-            transform->led_positions = all_positions;
-        }
-        else if(transform->granularity == 1)
-        {
-            for(unsigned int i = 0; i < all_positions.size(); i++)
+            unsigned int index = 0;
+            if(device.granularity <= 0 || (device.granularity == 1 && (int)led.zone_idx == device.item_idx)
+               || (device.granularity == 2
+                   && TryGetObjectCreatorGlobalLedIndex(device.controller, led.zone_idx, led.led_idx, &index)
+                   && (int)index == device.item_idx))
             {
-                if(all_positions[i].zone_idx == (unsigned int)transform->item_idx)
-                {
-                    transform->led_positions.push_back(all_positions[i]);
-                }
-            }
-        }
-        else if(transform->granularity == 2)
-        {
-            for(unsigned int i = 0; i < all_positions.size(); i++)
-            {
-                unsigned int global_led_idx = 0;
-                if(!TryGetObjectCreatorGlobalLedIndex(transform->controller, all_positions[i].zone_idx, all_positions[i].led_idx, &global_led_idx))
-                {
-                    continue;
-                }
-                if(global_led_idx == (unsigned int)transform->item_idx)
-                {
-                    transform->led_positions.push_back(all_positions[i]);
-                    break;
-                }
+                device.led_positions.push_back(led);
             }
         }
     }
+    ControllerLayout3D::MarkWorldPositionsDirty(&device);
+    ControllerLayout3D::UpdateWorldPositions(&device);
 }
 
 void OpenRGB3DSpatialTab::RefreshHiddenControllerStates()
 {
-    for(size_t i = 0; i < controller_transforms.size(); i++)
+    const std::unordered_set<RGBControllerInterface*> under_virtuals = ControllersUnderVirtuals(controller_transforms);
+    for(const std::unique_ptr<ControllerTransform>& device : controller_transforms)
     {
-        ControllerTransform* transform = controller_transforms[i].get();
-        if(!transform)
-        {
-            continue;
-        }
-
-        transform->hidden_by_virtual = false;
+        device->hidden_by_virtual = device->controller && under_virtuals.count(device->controller) > 0;
     }
-
-    for(size_t i = 0; i < controller_transforms.size(); i++)
-    {
-        ControllerTransform* transform = controller_transforms[i].get();
-        if(!transform || !transform->virtual_controller)
-        {
-            continue;
-        }
-
-        const std::vector<GridLEDMapping>& mappings = transform->virtual_controller->GetMappings();
-        for(const GridLEDMapping& mapping : mappings)
-        {
-            if(!mapping.controller)
-            {
-                continue;
-            }
-
-            for(size_t j = 0; j < controller_transforms.size(); j++)
-            {
-                ControllerTransform* candidate = controller_transforms[j].get();
-                if(!candidate || candidate->controller != mapping.controller)
-                {
-                    continue;
-                }
-
-                candidate->hidden_by_virtual = true;
-            }
-        }
-    }
-
-    RebuildSceneControllerCards();
 }

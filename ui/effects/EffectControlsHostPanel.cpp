@@ -13,8 +13,6 @@ EffectControlsHostPanel::EffectControlsHostPanel(QWidget* parent)
     setVisible(false);
 }
 
-EffectControlsHostPanel::~EffectControlsHostPanel() = default;
-
 QVBoxLayout* EffectControlsHostPanel::contentLayout() const
 {
     return content_layout_;

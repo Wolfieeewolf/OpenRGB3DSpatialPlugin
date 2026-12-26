@@ -4,11 +4,8 @@
 #include "Action.h"
 #include "LEDPosition3D.h"
 #include <QWidget>
-#include <QPoint>
 #include <QRectF>
-#include <QWidget>
 #include <memory>
-#include <string>
 #include <vector>
 
 class LEDViewport3D;
@@ -56,8 +53,6 @@ public:
                            ZoneManager3D* zone_manager,
                            QWidget* parent = nullptr);
 
-    /** Re-read the row's lights (rebuilds the layout only when it changed) and repaint. */
-    void refresh();
     int lightCount() const { return light_count_; }
 
 protected:
@@ -87,7 +82,7 @@ private:
     };
 
     void rebuildLayout(const Action::device_view::RowLights& lights);
-    QRectF cellRect(const Section& s, const Cell& c, float top) const;
+    QRectF cellRect(const Cell& c, float top) const;
 
     Action::Target target_;
     std::vector<std::unique_ptr<ControllerTransform>>* transforms_ = nullptr;

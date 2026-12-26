@@ -12,6 +12,7 @@
 #include <QDesktopServices>
 #include <QGridLayout>
 #include <QUrl>
+#include <QPushButton>
 
 DisplayPlaneDialog::DisplayPlaneDialog(OpenRGB3DSpatialTab* host_tab, QWidget* parent)
     : QDialog(parent)
@@ -26,25 +27,23 @@ DisplayPlaneDialog::DisplayPlaneDialog(OpenRGB3DSpatialTab* host_tab, QWidget* p
     ui->refreshCaptureButton->setToolTip(DisplayPlaneCaptureUi::RefreshToolTip());
 
     /* One size field per row: caption | spin-over-slider (was a cramped 4-column row). */
-    if(QGridLayout* grid = ui->sizeGrid)
-    {
-        grid->removeWidget(ui->widthCaption);
-        grid->removeWidget(ui->widthSpin);
-        grid->removeWidget(ui->heightCaption);
-        grid->removeWidget(ui->heightSpin);
-        grid->removeWidget(ui->captureCaption);
-        grid->removeWidget(ui->captureCombo);
-        grid->removeWidget(ui->refreshCaptureButton);
+    QGridLayout* grid = ui->sizeGrid;
+    grid->removeWidget(ui->widthCaption);
+    grid->removeWidget(ui->widthSpin);
+    grid->removeWidget(ui->heightCaption);
+    grid->removeWidget(ui->heightSpin);
+    grid->removeWidget(ui->captureCaption);
+    grid->removeWidget(ui->captureCombo);
+    grid->removeWidget(ui->refreshCaptureButton);
 
-        grid->addWidget(ui->widthCaption, 0, 0);
-        grid->addWidget(MakeDoubleSpinOverThinSliderStack(ui->widthSpin, this), 0, 1, 1, 2);
-        grid->addWidget(ui->heightCaption, 1, 0);
-        grid->addWidget(MakeDoubleSpinOverThinSliderStack(ui->heightSpin, this), 1, 1, 1, 2);
-        grid->addWidget(ui->captureCaption, 2, 0);
-        grid->addWidget(ui->captureCombo, 2, 1);
-        grid->addWidget(ui->refreshCaptureButton, 2, 2);
-        AlignGridCaptionColumn(grid, 0, 120);
-    }
+    grid->addWidget(ui->widthCaption, 0, 0);
+    grid->addWidget(MakeDoubleSpinOverThinSliderStack(ui->widthSpin, this), 0, 1, 1, 2);
+    grid->addWidget(ui->heightCaption, 1, 0);
+    grid->addWidget(MakeDoubleSpinOverThinSliderStack(ui->heightSpin, this), 1, 1, 1, 2);
+    grid->addWidget(ui->captureCaption, 2, 0);
+    grid->addWidget(ui->captureCombo, 2, 1);
+    grid->addWidget(ui->refreshCaptureButton, 2, 2);
+    AlignGridCaptionColumn(grid, 0, 120);
     AlignCaptionLabels({ui->nameCaption, ui->widthCaption, ui->heightCaption, ui->captureCaption}, 120);
 
     connect(ui->refreshCaptureButton, &QPushButton::clicked, this, &DisplayPlaneDialog::onRefreshCaptureClicked);
@@ -109,22 +108,12 @@ std::string DisplayPlaneDialog::captureSourceLabel() const
 
 void DisplayPlaneDialog::populateCaptureCombo(const std::string& prefer_source_id, bool suggest_if_empty)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
     host_tab_->FillDisplayPlaneCaptureCombo(ui->captureCombo, prefer_source_id, suggest_if_empty);
 }
 
 void DisplayPlaneDialog::onRefreshCaptureClicked()
 {
-    std::string current;
-    const int index = ui->captureCombo->currentIndex();
-    if(index >= 0)
-    {
-        current = ui->captureCombo->itemData(index).toString().toStdString();
-    }
-    populateCaptureCombo(current);
+    populateCaptureCombo(captureSourceId(), false);
 }
 
 void DisplayPlaneDialog::onOpenSpecsClicked()

@@ -3,9 +3,8 @@
 ## Unreleased
 
 ### Faster 3D view and effects
-- The 3D view and all effects draw with Direct3D on Windows and Metal on macOS; Linux keeps OpenGL.
-  If a Windows graphics driver has trouble with it, `"graphics_api": "opengl"` under `3DSpatialPlugin` in
-  `OpenRGB.json` switches back.
+- The 3D view and all effects draw with Direct3D on Windows, Metal on macOS and Vulkan on Linux. OpenGL
+  is gone: a Linux computer needs a Vulkan driver.
 - The colour of every light now comes from the graphics card: Volume, Audio, Media, Shader Field, Reactive,
   Screen Mirror, Minecraft, Game wrapper capture, Movie Sync, action shows, and the receivers of
   Emitter + relay. Rooms with thousands of lights and shows with many layers cost much less.
@@ -34,7 +33,7 @@
 - **Hex Lattice, Breathing Sphere and DNA Helix** are brighter towards the edge of the effect. A fade
   you could not see or change is gone.
 - **Height bands** change the colours the way their settings say, for every effect, Reactive too.
-- **Audio** effects colour the lights as they colour the grid, and **Pulse color** works in all of them.
+- **Audio** effects colour the lights as they colour the grid, and **Pulse colour** works in all of them.
 - **Emitter + relay:** devices cast softer shadows, and the room's walls count when you switch
   on **Walls count too** (this switch did nothing before).
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
@@ -46,6 +45,16 @@
   the newest looks from the presets.
 - **Smoothing** works the same in every effect and takes the same time on a slow or a busy computer.
 - Lightning is softer.
+- **Action Editor timeline:** Ctrl+drag copies, Ctrl+click adds to the selection, and Escape puts a drag back. It is
+  sharp on scaled screens, follows a light theme and redraws much less while scrubbing. The curve and gradient bars
+  work from the keyboard.
+- A device that isn't connected stays in the room as "(not connected)" and keeps its place, zones and settings.
+- New screens start in the middle of the room; they were placed below the floor.
+- **Fit layout** in the custom layout editor works on all layers together.
+- Effect files described by JSON in the Action Editor toolbox and action packs older than version 5 are no longer read.
+- Spelling: "Colour" everywhere.
+- Browser extension 0.4.2 knows HBO Max. Minecraft mod 0.12.2: **Cancel** in its settings really cancels, joining a
+  world no longer flashes as if you were hurt, and saving settings doesn't reconnect. Install both with this version.
 
 ### Fixed
 - Picking **Rainbow** gives a rainbow, and your own colours show, in every effect. Several looks (Grid Kit's
@@ -54,7 +63,7 @@
   size, path, plane and the ticked surfaces.
 - Audio Paint Brush listens to the sound range you pick; it always used the same three bands.
 - Audio Level's **Edge softness** changed by itself on load, and Audio Pulse and Bass Punch had two
-  **Pulse color** lists.
+  **Pulse colour** lists.
 - A look that can't run says so under its settings, with the reason. It used to just stay dark.
 - The mouse hint in the 3D view can be read in a light theme. **Edit**, **Preview** and **Export** under Actions are
   off while there is no action to use them on.
@@ -63,6 +72,7 @@
   was. They take the time you set, and the delay uses much less memory.
 - An action script clip with an empty colour list could crash OpenRGB.
 - Stopping Reactive on Windows could freeze OpenRGB for good.
+- The lights come back by themselves after the graphics card starts again (a driver update, a crash of the driver).
 - Reactive waits until it knows you are not in a password field before it takes any keys, and forgets
   presses that nothing has drawn after half a second. On Linux a missed answer from the system no
   longer counts as "screen unlocked".
@@ -73,6 +83,35 @@
 - A damaged room size in a saved layout could crash OpenRGB. The size is now held to 10 cm to 1 km.
 - Turning the plugin off and on in OpenRGB's settings no longer empties your layout and effects:
   they come back as they were, unsaved changes included.
+- **Rooms and devices**
+  - OpenRGB looking for devices again could crash the plugin, the setup wizard or the light view, or drop and mix up
+    devices, zones and custom layouts. Removed devices stay removed, and resized zones get their new LED count.
+  - With several zones or LEDs of one device in the room, only the first came back when a room loaded.
+  - Deleting a device, screen or point could leave zones, targets, emitters and the anchor pointing at the wrong thing.
+  - **Clear all** left props and linked points visible.
+  - Ctrl+click in the 3D view lost the rest of the selection, and the view could select the wrong device after one
+    was removed.
+  - A linked reference point stays on its screen when you move the screen with the sliders.
+  - The wizard's test lights stayed on after the **Test** step.
+- **Custom layouts**
+  - Importing a layout from the plugin's own folder destroyed it, and a broken import replaced a good layout.
+  - A replaced layout came back after a restart. A name of only spaces is refused.
+  - Importing a second model with the same file names replaced the first one's files.
+- **Effects**
+  - Effects loaded with a profile didn't show their box, placement and zone until you picked them again.
+  - Screen Mirror read the wrong part of a scaled or turned screen.
+  - The Minecraft damage flash came from the wrong side.
+  - An iCUE flash kept starting over, and a broken cue file could crash OpenRGB.
+- **Action Editor**
+  - Pasted, duplicated and moved clips could hide behind another in the same lane, and pasting a group changed its
+    spacing. A tiny mouse shake moved a clip.
+  - Pulling a clip over other rows deleted clips that looked the same.
+  - Swapping two controllers under **Map** merged them.
+  - A first save that failed counted as saved, and closing with **Discard** asked twice and left the preview playing.
+  - **Delete** in the motion table removed the whole clip.
+  - The gradient menu could crash OpenRGB.
+- Triggers could fire as soon as OpenRGB started, and one broken action or trigger file stopped the others loading.
+
 
 ## 0.5.0 (23 December 2026)
 

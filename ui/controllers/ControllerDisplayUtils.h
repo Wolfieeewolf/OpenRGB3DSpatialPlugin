@@ -16,6 +16,8 @@ bool  IsGenericDeviceName(const QString& name, device_type type);
 /** Device name for UI lists; uses OpenRGB GetName(), with description/vendor only when the name is generic. */
 QString FormatRgbControllerTitle(RGBControllerInterface* controller);
 
-/** Label for a layout controller row (OpenRGB device, custom virtual, or fallback index). */
-QString FormatControllerTransformLabel(const ControllerTransform* ctrl, int index);
+/** A device placed in the scene: "Name", "Name - Zone", "Name - LED" or "[Custom] Name". */
+QString PlacedDeviceName(const ControllerTransform& device);
+/** The same with "[Device] ", "[Zone] " or "[LED] " in front: a row of the scene list. */
+QString PlacedDeviceEntry(const ControllerTransform& device);
 }

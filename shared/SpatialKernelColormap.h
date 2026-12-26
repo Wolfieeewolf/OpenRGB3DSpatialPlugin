@@ -5,22 +5,10 @@
 
 #include "StripPatternSurface.h"
 #include "SpatialPatternKernels/SpatialPatternKernels.h"
-#include "SpatialPatternKernels/SpatialPatternPalettes.h"
 #include "SpatialEffect3D.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
-
-inline RGBColor ResolveStripKernelFinalColor(int kernel_id, float palette01, float time_sec)
-{
-    float p = std::fmod(palette01, 1.0f);
-    if(p < 0.0f)
-    {
-        p += 1.0f;
-    }
-    kernel_id = SpatialPatternKernelClamp(kernel_id);
-    return SampleKernelPatternPalette(kernel_id, p, time_sec);
-}
 
 /** Freq/detail scaling for strip-colormap prepare. */
 inline void StripColormapClockScale(float freq_norm,
@@ -43,19 +31,10 @@ inline void StripColormapSaveCanonical(nlohmann::json& j,
                                       float rep,
                                       int unfold,
                                       float dir,
-                                      int color_from = 0)
+                                      int color_from)
 {
     j["strip_cmap_on"] = on;
-    kern = SpatialPatternKernelClamp(kern);
-    const char* kernel_id = SpatialPatternKernelId(kern);
-    if(kernel_id && kernel_id[0] != '\0')
-    {
-        j["strip_cmap_kernel"] = kernel_id;
-    }
-    else
-    {
-        j["strip_cmap_kernel"] = kern;
-    }
+    j["strip_cmap_kernel"] = SpatialPatternKernelId(SpatialPatternKernelClamp(kern));
     j["strip_cmap_rep"] = rep;
     j["strip_cmap_unfold"] = unfold;
     j["strip_cmap_dir"] = dir;

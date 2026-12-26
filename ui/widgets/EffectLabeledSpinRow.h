@@ -21,8 +21,6 @@ public:
 
     void setCaptionText(const QString& text);
 
-    QSpinBox* spinBox() const;
-
     void configure(int min, int max, int value, const QString& tooltip = QString());
 
     void bindValueChanged(QObject* owner,

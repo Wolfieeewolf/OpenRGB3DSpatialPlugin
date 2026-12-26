@@ -65,14 +65,6 @@
         </size>
        </property>
        <widget class="QWidget" name="runContentWidget">
-        <property name="geometry">
-         <rect>
-          <x>0</x>
-          <y>0</y>
-          <width>98</width>
-          <height>28</height>
-         </rect>
-        </property>
         <property name="minimumSize">
          <size>
           <width>0</width>
@@ -143,14 +135,6 @@
         </sizepolicy>
        </property>
        <widget class="QWidget" name="setupContentWidget">
-        <property name="geometry">
-         <rect>
-          <x>0</x>
-          <y>0</y>
-          <width>98</width>
-          <height>28</height>
-         </rect>
-        </property>
         <layout class="QVBoxLayout" name="setupContentLayout">
          <property name="spacing">
           <number>6</number>
@@ -247,14 +231,6 @@
         <enum>Qt::ScrollBarAsNeeded</enum>
        </property>
        <widget class="QWidget" name="detailContentWidget">
-        <property name="geometry">
-         <rect>
-          <x>0</x>
-          <y>0</y>
-          <width>100</width>
-          <height>30</height>
-         </rect>
-        </property>
         <layout class="QVBoxLayout" name="detailContentLayout">
          <property name="spacing">
           <number>6</number>
@@ -396,16 +372,6 @@
    <class>ControllerListPanel</class>
    <extends>QGroupBox</extends>
    <header>ControllerListPanel.h</header>
-  </customwidget>
-  <customwidget>
-   <class>SceneTransformPanel</class>
-   <extends>QWidget</extends>
-   <header>SceneTransformPanel.h</header>
-  </customwidget>
-  <customwidget>
-   <class>SceneObjectSpacingPanel</class>
-   <extends>QWidget</extends>
-   <header>SceneObjectSpacingPanel.h</header>
   </customwidget>
   <customwidget>
    <class>SceneObjectEditHostPanel</class>

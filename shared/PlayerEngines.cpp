@@ -8,4 +8,7 @@ void RegisterPlayerEngines()
     RegisterScreenMirrorEngine();
     RegisterMovieSyncEngine();
     RegisterShaderFieldEffects();
+    RegisterFolderVolumeEffects();
+    RegisterMinecraftEffects();
+    RegisterGameWrapperEngine();
 }

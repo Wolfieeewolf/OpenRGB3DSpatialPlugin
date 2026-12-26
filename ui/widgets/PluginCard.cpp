@@ -98,5 +98,5 @@ void PluginCard::paintEvent(QPaintEvent* /*event*/)
     painter.setPen(Qt::NoPen);
     painter.setBrush(base);
     painter.drawRoundedRect(r, PluginTheme::kCardRadius, PluginTheme::kCardRadius);
-    PluginTheme::PaintCardFrame(painter, r, base, selected_, false, palette(), PluginTheme::kCardRadius);
+    PluginTheme::PaintCardFrame(painter, r, base, false, false, palette(), PluginTheme::kCardRadius);
 }

@@ -20,7 +20,6 @@ class EffectSliderRow;
 class QComboBox;
 class QGroupBox;
 class QLabel;
-class QScrollArea;
 class QShowEvent;
 class QVBoxLayout;
 class QWidget;
@@ -53,7 +52,7 @@ protected:
 private:
     void refreshRolePanels();
     void updateBlockerChildVisibility();
-    void rebuildControllerLists();
+    static QVBoxLayout* makeDeviceList(QGroupBox* group);
     void clearLayout(QVBoxLayout* layout);
     bool isEmitterIndex(int index) const;
     bool isReceiverIndex(int index) const;
@@ -68,12 +67,8 @@ private:
     EffectSliderRow* ao_row_ = nullptr;
     QLabel* zone_hint_ = nullptr;
     QGroupBox* emitters_group_ = nullptr;
-    QScrollArea* emitters_scroll_ = nullptr;
-    QWidget* emitters_host_ = nullptr;
     QVBoxLayout* emitters_layout_ = nullptr;
     QGroupBox* receivers_group_ = nullptr;
-    QScrollArea* receivers_scroll_ = nullptr;
-    QWidget* receivers_host_ = nullptr;
     QVBoxLayout* receivers_layout_ = nullptr;
     RoomSpatialLightSettingsPanel* relay_panel_ = nullptr;
     RoomSpatialLightingUi::RoomSpatialLightParams* bound_relay_params_ = nullptr;

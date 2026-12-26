@@ -130,30 +130,20 @@ EffectMotionPanel::~EffectMotionPanel()
     delete ui;
 }
 
-QSlider* EffectMotionPanel::speedSlider() const { return speed_row_ ? speed_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::speedLabel() const { return speed_row_ ? speed_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::brightnessSlider() const { return brightness_row_ ? brightness_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::brightnessLabel() const { return brightness_row_ ? brightness_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::frequencySlider() const { return frequency_row_ ? frequency_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::frequencyLabel() const { return frequency_row_ ? frequency_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::detailSlider() const { return detail_row_ ? detail_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::detailLabel() const { return detail_row_ ? detail_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::sizeSlider() const { return size_row_ ? size_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::sizeLabel() const { return size_row_ ? size_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::fpsSlider() const { return fps_row_ ? fps_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::fpsLabel() const { return fps_row_ ? fps_row_->valueLabel() : nullptr; }
+QSlider* EffectMotionPanel::speedSlider() const { return speed_row_->slider(); }
+QSlider* EffectMotionPanel::brightnessSlider() const { return brightness_row_->slider(); }
+QSlider* EffectMotionPanel::frequencySlider() const { return frequency_row_->slider(); }
+QSlider* EffectMotionPanel::detailSlider() const { return detail_row_->slider(); }
+QSlider* EffectMotionPanel::sizeSlider() const { return size_row_->slider(); }
+QSlider* EffectMotionPanel::fpsSlider() const { return fps_row_->slider(); }
 QComboBox* EffectMotionPanel::pathAxisCombo() const { return ui->pathAxisCombo; }
 QComboBox* EffectMotionPanel::planeCombo() const { return ui->planeCombo; }
-QSlider* EffectMotionPanel::thicknessSlider() const { return thickness_row_ ? thickness_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::thicknessLabel() const { return thickness_row_ ? thickness_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::edgeFadeSlider() const { return edge_fade_row_ ? edge_fade_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::edgeFadeLabel() const { return edge_fade_row_ ? edge_fade_row_->valueLabel() : nullptr; }
-QSlider* EffectMotionPanel::countSlider() const { return count_row_ ? count_row_->slider() : nullptr; }
-QLabel* EffectMotionPanel::countLabel() const { return count_row_ ? count_row_->valueLabel() : nullptr; }
+QSlider* EffectMotionPanel::thicknessSlider() const { return thickness_row_->slider(); }
+QSlider* EffectMotionPanel::edgeFadeSlider() const { return edge_fade_row_->slider(); }
+QSlider* EffectMotionPanel::countSlider() const { return count_row_->slider(); }
 #include "EffectOutputPanel.h"
 
 #include "ui_EffectOutputPanel.h"
-
 
 EffectOutputPanel::EffectOutputPanel(unsigned int intensity,
                                      unsigned int sharpness,
@@ -185,20 +175,11 @@ EffectOutputPanel::~EffectOutputPanel()
     delete ui;
 }
 
-QSlider* EffectOutputPanel::intensitySlider() const { return intensity_row_ ? intensity_row_->slider() : nullptr; }
-QLabel* EffectOutputPanel::intensityLabel() const { return intensity_row_ ? intensity_row_->valueLabel() : nullptr; }
-QSlider* EffectOutputPanel::sharpnessSlider() const { return sharpness_row_ ? sharpness_row_->slider() : nullptr; }
-QLabel* EffectOutputPanel::sharpnessLabel() const { return sharpness_row_ ? sharpness_row_->valueLabel() : nullptr; }
-QSlider* EffectOutputPanel::smoothingSlider() const { return smoothing_row_ ? smoothing_row_->slider() : nullptr; }
-QLabel* EffectOutputPanel::smoothingLabel() const { return smoothing_row_ ? smoothing_row_->valueLabel() : nullptr; }
-QSlider* EffectOutputPanel::samplingResolutionSlider() const
-{
-    return sampling_row_ ? sampling_row_->slider() : nullptr;
-}
-QLabel* EffectOutputPanel::samplingResolutionLabel() const
-{
-    return sampling_row_ ? sampling_row_->valueLabel() : nullptr;
-}
+QSlider* EffectOutputPanel::intensitySlider() const { return intensity_row_->slider(); }
+QSlider* EffectOutputPanel::sharpnessSlider() const { return sharpness_row_->slider(); }
+QSlider* EffectOutputPanel::smoothingSlider() const { return smoothing_row_->slider(); }
+QSlider* EffectOutputPanel::samplingResolutionSlider() const { return sampling_row_->slider(); }
+
 #include "EffectColorPanel.h"
 
 #include "ui_EffectColorPanel.h"
@@ -206,11 +187,6 @@ QLabel* EffectOutputPanel::samplingResolutionLabel() const
 #include <QFont>
 #include <QPushButton>
 #include <algorithm>
-
-EffectColorPanel::EffectColorPanel(bool rainbow_mode, QWidget* parent)
-    : EffectColorPanel(rainbow_mode ? 2 : 1, 1, parent)
-{
-}
 
 EffectColorPanel::EffectColorPanel(int color_source, int material_rich, QWidget* parent)
     : QWidget(parent)
@@ -257,6 +233,5 @@ QWidget* EffectColorPanel::huePaletteWidget() const { return ui->huePaletteWidge
 QHBoxLayout* EffectColorPanel::huePaletteLayout() const { return ui->huePaletteLayout; }
 QLabel* EffectColorPanel::huePaletteCaption() const { return ui->huePaletteCaption; }
 QWidget* EffectColorPanel::patternHostWidget() const { return ui->patternHostWidget; }
-QVBoxLayout* EffectColorPanel::patternHostLayout() const { return ui->patternHostLayout; }
 QPushButton* EffectColorPanel::addColorButton() const { return ui->addColorButton; }
 QPushButton* EffectColorPanel::removeColorButton() const { return ui->removeColorButton; }

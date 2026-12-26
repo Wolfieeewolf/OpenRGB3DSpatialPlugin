@@ -11,25 +11,20 @@
 class ZoneManager3D
 {
 public:
-    ZoneManager3D();
-    ~ZoneManager3D();
-
     Zone3D* CreateZone(const std::string& name);
     void DeleteZone(int zone_idx);
-    void DeleteZone(const std::string& name);
     void ClearAllZones();
+    void ControllerErased(int controller_idx);
 
     int GetZoneCount() const { return (int)zones.size(); }
     Zone3D* GetZone(int idx);
-    Zone3D* GetZoneByName(const std::string& name);
-
-    bool ZoneExists(const std::string& name) const;
+    Zone3D* GetZoneByName(const std::string& name) const;
 
     nlohmann::json ToJSON() const;
     void FromJSON(const nlohmann::json& json);
 
 private:
-    std::vector<Zone3D*> zones;
+    std::vector<std::unique_ptr<Zone3D>> zones;
 };
 
 #endif

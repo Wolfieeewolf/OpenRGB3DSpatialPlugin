@@ -32,6 +32,7 @@ public slots:
 private:
     bool ResolveSessionPath();
     void PollLockedHint();
+    void SetLocked(bool locked, bool notify);
 
     LinuxTriggerSource* owner_ = nullptr;
     QString session_path_;

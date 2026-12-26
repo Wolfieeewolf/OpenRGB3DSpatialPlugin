@@ -116,13 +116,13 @@ void LEDViewport3D::getRoomGridOverlayExtents(float& min_x, float& max_x, float&
         return;
     }
 
-    const GridExtents extents = GetRoomExtents();
+    const Vector3D extents = GetRoomExtents();
     min_x = 0.0f;
-    max_x = extents.width_units;
+    max_x = extents.x;
     min_y = 0.0f;
-    max_y = extents.height_units;
+    max_y = extents.y;
     min_z = 0.0f;
-    max_z = extents.depth_units;
+    max_z = extents.z;
 }
 
 void LEDViewport3D::SetRoomGridBrightness(float brightness)

@@ -4,11 +4,9 @@
 #define OPENRGB3DSPATIALPLUGIN_H
 
 #include <QObject>
-#include <memory>
 #include <nlohmann/json.hpp>
 #include "OpenRGBPluginInterface.h"
 
-class GameLightingBridge;
 class OpenRGB3DSpatialTab;
 class QMenu;
 class QWidget;
@@ -44,8 +42,7 @@ public:
     static OpenRGBPluginAPIInterface* APIPointer;
 
 private:
-    OpenRGB3DSpatialTab*        ui = nullptr;
-    std::unique_ptr<GameLightingBridge>  game_lighting_bridge;
+    OpenRGB3DSpatialTab* ui = nullptr;
 };
 
 #endif

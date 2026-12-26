@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionMedia.h"
+#include "ActionDetail.h"
 #include "ActionMediaGpu.h"
 
+#include <QElapsedTimer>
 #include <QFont>
 #include <QFontInfo>
 #include <QFontMetrics>
 #include <QImage>
 #include <QImageReader>
-#include <QMutex>
-#include <QMutexLocker>
 #include <QPainter>
 #include <QString>
 
 #include <cmath>
-#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -27,81 +26,66 @@ struct MediaFrames
     std::vector<QImage> frames;
     std::vector<int> delays_ms;
     int total_ms = 0;
+    QElapsedTimer missing; /* since it could not be read; tried again now and then */
 };
 } // namespace
 
-static QMutex g_media_mutex;
 static std::unordered_map<std::string, MediaFrames> g_image_cache;
 static std::unordered_map<std::string, QImage> g_text_cache;
 
-/* Once-per-frame prepared media (avoids QImage copy on every LED). */
+/* The picture for the clip and moment that were asked for last: every LED looks at the same one. */
 static QImage g_prepared_frame;
-static std::uint64_t g_prepared_seq = 0;
 static int g_prepared_ms = -1;
 static std::string g_prepared_key;
-static bool g_prepared_ok = false;
 
-static QString PathToQString(const std::string& path)
+/* Room lights are few: larger pictures only cost memory, a long GIF gigabytes of it. */
+static constexpr int kLongestSide = 1024;
+static constexpr int kLongestSideMoving = 256;
+
+static QSize LoadSize(const QImageReader& reader, bool moving)
 {
-    return QString::fromStdString(path);
+    const int most = moving ? kLongestSideMoving : kLongestSide;
+    const QSize size = reader.size();
+    return size.width() > most || size.height() > most ? size.scaled(most, most, Qt::KeepAspectRatio) : size;
 }
 
-static const MediaFrames* LoadImageOrGif(const std::string& path)
+static const MediaFrames& LoadImageOrGif(const std::string& path)
 {
-    if(path.empty())
+    MediaFrames& media = g_image_cache[path];
+    if(!media.frames.empty() || (media.missing.isValid() && media.missing.elapsed() < 2000))
     {
-        return nullptr;
-    }
-    QMutexLocker lock(&g_media_mutex);
-    std::unordered_map<std::string, MediaFrames>::iterator it = g_image_cache.find(path);
-    if(it != g_image_cache.end())
-    {
-        return &it->second;
+        return media;
     }
 
-    MediaFrames packed;
-    QImageReader reader(PathToQString(path));
+    QImageReader reader(QString::fromStdString(path));
     reader.setAutoTransform(true);
-    if(reader.canRead() && reader.supportsAnimation() && reader.imageCount() > 1)
+    const bool moving = reader.supportsAnimation() && reader.imageCount() > 1;
+    const QSize size = LoadSize(reader, moving);
+    while(true)
     {
-        const int count = reader.imageCount();
-        packed.frames.reserve((size_t)std::max(1, count));
-        packed.delays_ms.reserve((size_t)std::max(1, count));
-        for(int i = 0; i < count; ++i)
+        if(size.isValid())
         {
-            reader.jumpToImage(i);
-            QImage frame = reader.read();
-            if(frame.isNull())
-            {
-                continue;
-            }
-            packed.frames.push_back(frame.convertToFormat(QImage::Format_ARGB32));
-            int delay = reader.nextImageDelay();
-            if(delay <= 0)
-            {
-                delay = 100;
-            }
-            packed.delays_ms.push_back(delay);
-            packed.total_ms += delay;
+            reader.setScaledSize(size);
+        }
+        const QImage frame = reader.read();
+        if(frame.isNull())
+        {
+            break;
+        }
+        const int delay = moving && reader.nextImageDelay() > 0 ? reader.nextImageDelay() : 100;
+        media.frames.push_back(frame.convertToFormat(QImage::Format_ARGB32));
+        media.delays_ms.push_back(delay);
+        media.total_ms += delay;
+        if(!moving)
+        {
+            break;
         }
     }
-    else
+    if(media.frames.empty())
     {
-        QImage img(PathToQString(path));
-        if(!img.isNull())
-        {
-            packed.frames.push_back(img.convertToFormat(QImage::Format_ARGB32));
-            packed.delays_ms.push_back(1000);
-            packed.total_ms = 1000;
-        }
+        media.missing.start();
     }
-
-    if(packed.frames.empty())
-    {
-        return nullptr;
-    }
-    std::pair<std::unordered_map<std::string, MediaFrames>::iterator, bool> inserted = g_image_cache.emplace(path, std::move(packed));
-    return &inserted.first->second;
+    return media;
 }
 
 static QFont LedMarqueeFont()
@@ -121,6 +105,14 @@ static QFont LedMarqueeFont()
     return font;
 }
 
+/** All that a clip's picture depends on, but the time. */
+static std::string MediaKey(const Clip& clip)
+{
+    return clip.effect_id == "media_text"
+        ? "text|" + std::to_string(clip.color) + (clip.media_scroll ? "|s|" : "|n|") + clip.media_text
+        : "img|" + clip.media_path;
+}
+
 static QImage RasterizeText(const Clip& clip)
 {
     if(clip.media_text.empty())
@@ -128,16 +120,11 @@ static QImage RasterizeText(const Clip& clip)
         return QImage();
     }
 
-    const std::string key = clip.media_text + "|" + std::to_string(clip.color)
-        + "|" + std::to_string((int)(clip.intensity * 100))
-        + "|" + (clip.media_scroll ? "s" : "n");
+    const std::string key = MediaKey(clip);
+    const std::unordered_map<std::string, QImage>::const_iterator it = g_text_cache.find(key);
+    if(it != g_text_cache.end())
     {
-        QMutexLocker lock(&g_media_mutex);
-        std::unordered_map<std::string, QImage>::iterator it = g_text_cache.find(key);
-        if(it != g_text_cache.end())
-        {
-            return it->second;
-        }
+        return it->second;
     }
 
     const QString text = QString::fromStdString(clip.media_text);
@@ -175,36 +162,30 @@ static QImage RasterizeText(const Clip& clip)
         }
     }
 
-    QMutexLocker lock(&g_media_mutex);
+    if(g_text_cache.size() >= 64) /* a colour or a text that is being edited */
+    {
+        g_text_cache.clear();
+    }
     g_text_cache[key] = img;
     return img;
 }
 
-static const QImage* FrameForTime(const MediaFrames& media, int elapsed_ms)
+static QImage FrameForTime(const MediaFrames& media, int elapsed_ms)
 {
     if(media.frames.empty())
     {
-        return nullptr;
+        return QImage();
     }
-    if(media.frames.size() == 1 || media.total_ms <= 0)
-    {
-        return &media.frames.front();
-    }
-    int t = elapsed_ms % media.total_ms;
-    if(t < 0)
-    {
-        t += media.total_ms;
-    }
-    int acc = 0;
+    int left = elapsed_ms % media.total_ms;
     for(size_t i = 0; i < media.frames.size(); ++i)
     {
-        acc += media.delays_ms[i];
-        if(t < acc)
+        left -= media.delays_ms[i];
+        if(left < 0)
         {
-            return &media.frames[i];
+            return media.frames[i];
         }
     }
-    return &media.frames.back();
+    return media.frames.back();
 }
 
 static void ScrollPhase(const Clip& clip, int local_ms, float* du, float* dv)
@@ -266,8 +247,7 @@ static void MapSampleUv(const Clip& clip,
     float su = std::clamp(u, 0.0f, 1.0f);
     float sv = std::clamp(v, 0.0f, 1.0f);
 
-    const bool text_marquee = (clip.effect_id == "media_text" && clip.media_scroll
-                               && !img.isNull() && img.width() > 0 && img.height() > 0);
+    const bool text_marquee = clip.effect_id == "media_text" && clip.media_scroll;
     if(text_marquee)
     {
         const float img_aspect = (float)img.width() / (float)img.height();
@@ -376,109 +356,27 @@ bool IsMediaClip(const Clip& clip)
     return IsMediaEffect(clip.effect_id);
 }
 
-void InvalidateMediaCache(const std::string& path)
+void InvalidateMediaCache()
 {
-    QMutexLocker lock(&g_media_mutex);
-    if(path.empty())
-    {
-        g_image_cache.clear();
-        g_text_cache.clear();
-        return;
-    }
-    g_image_cache.erase(path);
-}
-
-void InvalidateMediaTextCache()
-{
-    QMutexLocker lock(&g_media_mutex);
+    g_image_cache.clear();
     g_text_cache.clear();
-}
-
-void ResetMediaGpu()
-{
-    QMutexLocker lock(&g_media_mutex);
     g_prepared_frame = QImage();
-    g_prepared_ok = false;
-    g_prepared_seq = 0;
-    g_prepared_ms = -1;
     g_prepared_key.clear();
 }
 
-bool CopyCachedFrame(const std::string& path, int elapsed_ms, QImage* out_frame);
-
-bool PrepareMediaForClip(const Clip& clip, int local_ms, std::uint64_t render_sequence)
+bool PrepareMediaForClip(const Clip& clip, int local_ms)
 {
-    if(!IsMediaClip(clip))
-    {
-        return false;
-    }
-    if(clip.effect_id == "media_text" && clip.media_text.empty())
-    {
-        return false;
-    }
-
     const int anim_ms = GpuAnimMsOr(local_ms);
-    const std::string key = (clip.effect_id == "media_text")
-        ? ("text|" + clip.media_text + "|" + std::to_string(clip.color))
-        : ("img|" + clip.media_path);
-    const bool same = g_prepared_ok
-        && g_prepared_seq == render_sequence
-        && g_prepared_ms == anim_ms
-        && g_prepared_key == key;
-    if(same)
+    const std::string key = MediaKey(clip);
+    if(g_prepared_ms != anim_ms || g_prepared_key != key)
     {
-        return true;
+        g_prepared_ms = anim_ms;
+        g_prepared_key = key;
+        g_prepared_frame = clip.effect_id == "media_text"
+            ? RasterizeText(clip)
+            : FrameForTime(LoadImageOrGif(clip.media_path), std::max(0, anim_ms - clip.start_ms));
     }
-
-    QImage frame;
-    if(clip.effect_id == "media_text")
-    {
-        frame = RasterizeText(clip);
-    }
-    else if(!CopyCachedFrame(clip.media_path, std::max(0, anim_ms - clip.start_ms), &frame))
-    {
-        g_prepared_ok = false;
-        return false;
-    }
-    if(frame.isNull())
-    {
-        g_prepared_ok = false;
-        return false;
-    }
-
-    g_prepared_frame = frame;
-    g_prepared_ok = true;
-    g_prepared_seq = render_sequence;
-    g_prepared_ms = anim_ms;
-    g_prepared_key = key;
-
-    // Full-resolution frame for true UV sampling at each LED (not a low-res atlas bake).
-    return true;
-}
-
-bool CopyCachedFrame(const std::string& path, int elapsed_ms, QImage* out_frame)
-{
-    if(!out_frame || path.empty())
-    {
-        return false;
-    }
-    if(!LoadImageOrGif(path))
-    {
-        return false;
-    }
-    QMutexLocker lock(&g_media_mutex);
-    std::unordered_map<std::string, MediaFrames>::iterator it = g_image_cache.find(path);
-    if(it == g_image_cache.end())
-    {
-        return false;
-    }
-    const QImage* frame = FrameForTime(it->second, elapsed_ms);
-    if(!frame || frame->isNull())
-    {
-        return false;
-    }
-    *out_frame = *frame;
-    return true;
+    return !g_prepared_frame.isNull();
 }
 
 bool EvaluateMediaAtUv(const Clip& clip,
@@ -495,11 +393,6 @@ bool EvaluateMediaAtUv(const Clip& clip,
         return false;
     }
 
-    if(clip.effect_id == "media_text" && clip.media_text.empty())
-    {
-        return false;
-    }
-
     float u = std::clamp(nx, 0.0f, 1.0f);
     float v = std::clamp(ny, 0.0f, 1.0f);
     ApplyClipUvTransform(clip, &u, &v);
@@ -508,12 +401,7 @@ bool EvaluateMediaAtUv(const Clip& clip,
     bool lit = false;
 
     const int anim_ms = GpuAnimMsOr(local_ms);
-    // Prefer the frame pinned by PrepareMediaForClip; otherwise load once here.
-    if(!g_prepared_ok || g_prepared_ms != anim_ms)
-    {
-        PrepareMediaForClip(clip, local_ms, 0);
-    }
-    if(!g_prepared_ok || g_prepared_frame.isNull())
+    if(!PrepareMediaForClip(clip, local_ms))
     {
         return false;
     }
@@ -534,10 +422,7 @@ bool EvaluateMediaAtUv(const Clip& clip,
 
     if(out_color)
     {
-        const int r = (int)std::lround(RGBGetRValue(color) * intensity);
-        const int g = (int)std::lround(RGBGetGValue(color) * intensity);
-        const int b = (int)std::lround(RGBGetBValue(color) * intensity);
-        *out_color = ToRGBColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
+        *out_color = detail::ScaleIntensity(color, intensity);
     }
     if(out_intensity)
     {
@@ -587,8 +472,7 @@ MediaPoint MediaPointOnStrip(float axis01)
 
 bool AskMedia(const Clip& clip, int local_ms, const std::vector<MediaPoint>& points, EffectGpu::Output& output)
 {
-    /* PrepareMediaForClip comes first (ActionApplier does it once per clip). */
-    if(!g_prepared_ok || g_prepared_frame.isNull())
+    if(!PrepareMediaForClip(clip, local_ms))
     {
         return false;
     }

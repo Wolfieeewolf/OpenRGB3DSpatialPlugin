@@ -7,6 +7,8 @@
 #include "VirtualController3D.h"
 #include "DeviceTypeUtils.h"
 
+#include <QCoreApplication>
+
 namespace ControllerDisplay
 {
 
@@ -96,39 +98,39 @@ QString FormatRgbControllerTitle(RGBControllerInterface* controller)
     return name;
 }
 
-QString FormatControllerTransformLabel(const ControllerTransform* ctrl, int index)
+QString PlacedDeviceName(const ControllerTransform& device)
 {
-    if(!ctrl)
+    if(device.virtual_controller)
     {
-        return QStringLiteral("Controller %1").arg(index);
+        return QStringLiteral("[Custom] ") + FromStd(device.virtual_controller->GetName());
     }
-
-    if(ctrl->virtual_controller)
+    if(device.IsWaiting())
     {
-        const QString custom_name = FromStd(ctrl->virtual_controller->GetName());
-        if(!custom_name.isEmpty())
-        {
-            return QStringLiteral("[Custom] ") + custom_name;
-        }
+        const std::string& name = device.saved_display_name.empty() ? device.saved_name : device.saved_display_name;
+        return (device.saved_custom ? QStringLiteral("[Custom] ") : QString())
+             + QCoreApplication::translate("ControllerDisplay", "%1 (not connected)").arg(FromStd(name));
     }
-
-    if(ctrl->controller)
+    QString name = FormatRgbControllerTitle(device.controller);
+    if(device.granularity == 1 && device.item_idx < (int)device.controller->GetZoneCount())
     {
-        QString name = FormatRgbControllerTitle(ctrl->controller);
-        if(ctrl->granularity == 1 && ctrl->item_idx >= 0 &&
-           ctrl->item_idx < static_cast<int>(ctrl->controller->GetZoneCount()))
-        {
-            /* RGBControllerAPI: zone display name (manual rename aware). */
-            name += QStringLiteral(" — ")
-                    + FromStd(ctrl->controller->GetZoneDisplayName(static_cast<unsigned int>(ctrl->item_idx)));
-        }
-        if(!name.isEmpty())
-        {
-            return name;
-        }
+        name += QStringLiteral(" - ") + FromStd(device.controller->GetZoneDisplayName((unsigned int)device.item_idx));
     }
+    else if(device.granularity == 2 && device.item_idx < (int)device.controller->GetLEDCount())
+    {
+        name += QStringLiteral(" - ") + FromStd(device.controller->GetLEDDisplayName((unsigned int)device.item_idx));
+    }
+    return name;
+}
 
-    return QStringLiteral("Controller %1").arg(index);
+QString PlacedDeviceEntry(const ControllerTransform& device)
+{
+    const QString name = PlacedDeviceName(device);
+    if(device.virtual_controller || device.saved_custom)
+    {
+        return name;
+    }
+    return (device.granularity == 1 ? QStringLiteral("[Zone] ")
+            : device.granularity == 2 ? QStringLiteral("[LED] ") : QStringLiteral("[Device] ")) + name;
 }
 
 } // namespace ControllerDisplay

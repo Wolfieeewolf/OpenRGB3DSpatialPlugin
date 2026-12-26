@@ -208,10 +208,6 @@ void CustomControllerGridItem::SetCellAt(int column, int row, const CustomContro
         return;
     }
     const int index = row * grid_width_ + column;
-    if(index < 0 || index >= cells_.size())
-    {
-        return;
-    }
     if(CellVisualEqual(cells_[index], visual))
     {
         return;
@@ -264,10 +260,6 @@ const CustomControllerGridCellVisual* CustomControllerGridItem::CellVisual(int c
         return nullptr;
     }
     const int index = row * grid_width_ + column;
-    if(index < 0 || index >= cells_.size())
-    {
-        return nullptr;
-    }
     return &cells_[index];
 }
 bool CustomControllerGridItem::CellAtScenePos(const QPointF& scene_pos, int* column, int* row) const
@@ -290,14 +282,6 @@ int CustomControllerGridItem::RowResizeIndexAtScenePos(const QPointF& scene_pos,
 {
     return CustomControllerGridLayoutMath::RowResizeIndexAtScenePos(
         row_heights_mm_, column_widths_mm_, grid_height_, scene_pos, hit_slop_scene, mm_per_unit_);
-}
-int CustomControllerGridItem::ColumnBorderIndexAtScenePos(const QPointF& scene_pos, qreal hit_slop_scene) const
-{
-    return ColumnResizeIndexAtScenePos(scene_pos, hit_slop_scene);
-}
-int CustomControllerGridItem::RowBorderIndexAtScenePos(const QPointF& scene_pos, qreal hit_slop_scene) const
-{
-    return RowResizeIndexAtScenePos(scene_pos, hit_slop_scene);
 }
 int CustomControllerGridItem::ColumnHeaderIndexAtScenePos(const QPointF& scene_pos) const
 {

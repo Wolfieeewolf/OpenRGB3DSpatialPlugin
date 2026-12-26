@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* One line per instance, drawn as a thin quad: wide lines don't exist on Direct3D and Metal, and
-   most OpenGL core drivers draw every line one pixel wide. */
+   graphics cards draw every plain line one pixel wide. */
 layout(location = 0) in vec3 a_from;
 layout(location = 1) in vec3 a_from_color;
 layout(location = 2) in vec3 a_to;

@@ -16,7 +16,6 @@ namespace Trigger
 
 #ifdef Q_OS_MACOS
 
-
 static void ScreenLockCallback(CFNotificationCenterRef /*center*/,
                         void* observer,
                         CFStringRef name,
@@ -62,7 +61,6 @@ static void PowerCallback(void* refCon, io_service_t /*service*/, natural_t mess
             break;
     }
 }
-
 
 MacTriggerSource::MacTriggerSource() = default;
 

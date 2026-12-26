@@ -9,6 +9,7 @@
 #include "MovieSyncSystemMedia.h"
 #include "MovieSyncPanel.h"
 
+#include <QPixmap>
 #include <QPointer>
 #include <map>
 #include <memory>
@@ -23,7 +24,6 @@ class QPushButton;
 class QTimer;
 class QNetworkAccessManager;
 class QNetworkReply;
-class QPixmap;
 struct MovieSyncArtWorkers;
 class OpenRGB3DSpatialTab;
 
@@ -38,7 +38,6 @@ public:
     EffectInfo3D GetEffectInfo() const override;
     void SetupCustomUI(QWidget* parent) override;
     QString CardStatusText(int& level) const override;
-    bool RequiresWorldSpaceCoordinates() const override { return false; }
     bool UsesSpatialSamplingQuantization() const override { return false; }
 
     nlohmann::json SaveSettings() const override;
@@ -49,10 +48,8 @@ private slots:
     void onAllowStrobeToggled(bool on);
     void onReloadCatalog();
     void onCategoryChanged(int index);
-    void onPreview();
     void onStopPreview();
     void onEffectSelectionChanged();
-    void onEffectDoubleClicked();
     void onTick();
     void onStreamTick();
 
@@ -84,7 +81,8 @@ private:
     void clearPreviewIfIdle();
     void restoreIdleStatus();
     QString effectDisplayName(const QString& effect_id) const;
-    QString humanizeRuntimeMessage(const std::string& msg) const;
+    /** Why the look the runtime was last asked for does not play; empty when it does. */
+    QString problemText(const std::string& effect_id) const;
     void startListener();
     void stopListener();
     void fireSelectedCatalogEffect();
@@ -147,7 +145,7 @@ private:
     std::int64_t vlc_last_ms_ = 0;
     std::string vlc_last_cue_;
     QLabel* now_art_ = nullptr;
-    QPixmap* art_original_ = nullptr; /* the picture before scaling to the card's width */
+    QPixmap art_original_; /* the picture before scaling to the card's width */
     int art_scaled_w_ = 0;
     void rescaleArtwork();
     QNetworkAccessManager* net_ = nullptr;

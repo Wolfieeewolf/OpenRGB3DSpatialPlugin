@@ -10,4 +10,3 @@ computer. How they talk (ports, messages, limits): [Documentation/LocalAPI.md](.
 
 They live in this repository so a change to a message and its sender land in one commit and
 ship in one release. Plugin effect layers for games stay under `engines/game/<Game>/`.
-Developer tools (the stream probe) are under `tools/`.

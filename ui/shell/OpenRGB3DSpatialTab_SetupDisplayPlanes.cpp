@@ -3,9 +3,6 @@
 #include "OpenRGB3DSpatialTab.h"
 #include "DisplayPlaneDialog.h"
 #include "DisplayPlaneManager.h"
-#include "ControllerLayout3D.h"
-#include "SpatialTabLedHelpers.h"
-#include "SpatialControllerCardList.h"
 #include "ScreenCaptureManager.h"
 #include "DisplayPlaneCaptureCombo.h"
 #include "DisplayPlaneCaptureLabels.h"
@@ -14,268 +11,67 @@
 #include "ObjectCreatorTabPanel.h"
 #include "SceneObjectEditHostPanel.h"
 #include "ui_OpenRGB3DSpatialTab.h"
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <cmath>
+#include <QComboBox>
 #include <vector>
 
-    static QString DisplayPlaneListLabel(const DisplayPlane3D& plane)
-    {
-        QString label = QString::fromStdString(plane.GetName()) +
-                        QString(" (%1 x %2 mm)")
-                            .arg(plane.GetWidthMM(), 0, 'f', 0)
-                            .arg(plane.GetHeightMM(), 0, 'f', 0);
-        const std::string& capture_id = plane.GetCaptureSourceId();
-        if(capture_id.empty())
-        {
-            return label;
-        }
-        QString capture = QString::fromStdString(plane.GetCaptureLabel());
-        if(capture.isEmpty())
-        {
-            capture = QString::fromStdString(capture_id);
-        }
-        return label + QStringLiteral(" — ") + capture;
-    }
-
-DisplayPlane3D* OpenRGB3DSpatialTab::GetSelectedDisplayPlane()
+static QString DisplayPlaneListLabel(const DisplayPlane3D& plane)
 {
-    if(current_display_plane_index >= 0 && current_display_plane_index < (int)display_planes.size())
+    QString label = QString::fromStdString(plane.GetName()) +
+                    QString(" (%1 x %2 mm)")
+                        .arg(plane.GetWidthMM(), 0, 'f', 0)
+                        .arg(plane.GetHeightMM(), 0, 'f', 0);
+    const std::string& capture_id = plane.GetCaptureSourceId();
+    if(capture_id.empty())
     {
-        return display_planes[current_display_plane_index].get();
+        return label;
     }
-
-    if(displayPlanesList())
+    QString capture = QString::fromStdString(plane.GetCaptureLabel());
+    if(capture.isEmpty())
     {
-        const int selected_row = displayPlanesList()->currentRow();
-        if(selected_row >= 0 && selected_row < (int)display_planes.size())
-        {
-            current_display_plane_index = selected_row;
-            return display_planes[selected_row].get();
-        }
+        capture = QString::fromStdString(capture_id);
     }
-    return nullptr;
+    return label + QStringLiteral(" — ") + capture;
 }
 
-void OpenRGB3DSpatialTab::SyncDisplayPlaneControls(DisplayPlane3D* plane)
+DisplayPlane3D* OpenRGB3DSpatialTab::SelectedDisplayPlane() const
 {
-    if(!plane)
-    {
-        return;
-    }
-
-    const Transform3D& transform = plane->GetTransform();
-    const double pos_x_mm = static_cast<double>(GridUnitsToMM(transform.position.x, kWorldUnitMm));
-    const double pos_y_mm = static_cast<double>(GridUnitsToMM(transform.position.y, kWorldUnitMm));
-    const double pos_z_mm = static_cast<double>(GridUnitsToMM(transform.position.z, kWorldUnitMm));
-
-    SetScenePositionControlsMm(pos_x_mm, pos_y_mm, pos_z_mm);
-
-    if(rotXSpin()) { QSignalBlocker block(rotXSpin()); rotXSpin()->setValue(transform.rotation.x); }
-    if(rotXSlider()) { QSignalBlocker block(rotXSlider()); rotXSlider()->setValue((int)std::lround(transform.rotation.x)); }
-
-    if(rotYSpin()) { QSignalBlocker block(rotYSpin()); rotYSpin()->setValue(transform.rotation.y); }
-    if(rotYSlider()) { QSignalBlocker block(rotYSlider()); rotYSlider()->setValue((int)std::lround(transform.rotation.y)); }
-
-    if(rotZSpin()) { QSignalBlocker block(rotZSpin()); rotZSpin()->setValue(transform.rotation.z); }
-    if(rotZSlider()) { QSignalBlocker block(rotZSlider()); rotZSlider()->setValue((int)std::lround(transform.rotation.z)); }
-}
-
-void OpenRGB3DSpatialTab::UpdateCurrentDisplayPlaneListItemLabel()
-{
-    DisplayPlane3D* plane = GetSelectedDisplayPlane();
-    if(!plane || !displayPlanesList() || current_display_plane_index < 0 ||
-       current_display_plane_index >= displayPlanesList()->count())
-    {
-        return;
-    }
-    QListWidgetItem* item = displayPlanesList()->item(current_display_plane_index);
-    if(!item)
-    {
-        return;
-    }
-    item->setText(DisplayPlaneListLabel(*plane));
+    return selected_object_.kind == SceneObjectKind::DisplayPlane && selected_object_.index >= 0
+               ? display_planes[(size_t)selected_object_.index].get()
+               : nullptr;
 }
 
 void OpenRGB3DSpatialTab::UpdateDisplayPlanesList()
 {
-    if(!displayPlanesList())
     {
-        return;
-    }
-
-    int desired_index = current_display_plane_index;
-
-    bool restore_signals = displayPlanesList()->blockSignals(true);
-    displayPlanesList()->clear();
-    for(size_t i = 0; i < display_planes.size(); i++)
-    {
-        const DisplayPlane3D* plane = display_planes[i].get();
-        if(!plane)
+        const QSignalBlocker block(displayPlanesList());
+        displayPlanesList()->clear();
+        for(const std::unique_ptr<DisplayPlane3D>& plane : display_planes)
         {
-            continue;
+            displayPlanesList()->addItem(DisplayPlaneListLabel(*plane));
         }
-        QListWidgetItem* item = new QListWidgetItem(DisplayPlaneListLabel(*plane), displayPlanesList());
-        item->setData(Qt::UserRole, plane->GetId());
     }
-
-    if(desired_index >= 0 && desired_index < (int)display_planes.size())
-    {
-        displayPlanesList()->setCurrentRow(desired_index);
-    }
-    else
-    {
-        displayPlanesList()->setCurrentRow(-1);
-    }
-
-    displayPlanesList()->blockSignals(restore_signals);
-
-    if(displayPlanesEmptyLabel())
-    {
-        displayPlanesEmptyLabel()->setVisible(displayPlanesList()->count() == 0);
-    }
-
-    if(display_planes.empty())
-    {
-        current_display_plane_index = -1;
-        if(viewport)
-        {
-            viewport->SelectDisplayPlane(-1);
-        }
-        RefreshDisplayPlaneDetails();
-        return;
-    }
-
-    if(desired_index >= 0 && desired_index < (int)display_planes.size())
-    {
-        current_display_plane_index = desired_index;
-        displayPlaneSelected(desired_index);
-    }
-    else
-    {
-        current_display_plane_index = -1;
-        displayPlaneSelected(-1);
-    }
-}
-
-void OpenRGB3DSpatialTab::RefreshDisplayPlaneDetails()
-{
-    const int row = displayPlanesList() ? displayPlanesList()->currentRow() : -1;
-    displayPlanesListSelectionChanged(row);
-
-    DisplayPlane3D* plane = GetSelectedDisplayPlane();
-    if(plane)
-    {
-        SyncDisplayPlaneControls(plane);
-    }
-}
-
-void OpenRGB3DSpatialTab::displayPlanesListSelectionChanged(int row)
-{
-    const bool has_plane = (row >= 0 && row < (int)display_planes.size());
-    if(editDisplayPlaneButton())
-    {
-        editDisplayPlaneButton()->setEnabled(has_plane);
-    }
-    if(removeDisplayPlaneButton())
-    {
-        removeDisplayPlaneButton()->setEnabled(has_plane);
-    }
-    SyncDisplayPlaneCaptureCombos();
+    displayPlanesEmptyLabel()->setVisible(display_planes.empty());
+    RefreshSceneObjectControls();
 }
 
 void OpenRGB3DSpatialTab::SyncDisplayPlaneManager()
 {
     std::vector<DisplayPlane3D*> plane_ptrs;
     plane_ptrs.reserve(display_planes.size());
-    for(size_t plane_index = 0; plane_index < display_planes.size(); plane_index++)
+    for(const std::unique_ptr<DisplayPlane3D>& plane : display_planes)
     {
-        std::unique_ptr<DisplayPlane3D>& plane = display_planes[plane_index];
-        if(plane)
-        {
-            plane_ptrs.push_back(plane.get());
-        }
+        plane_ptrs.push_back(plane.get());
     }
     DisplayPlaneManager::instance()->SetDisplayPlanes(plane_ptrs);
 }
 
 void OpenRGB3DSpatialTab::NotifyDisplayPlaneChanged()
 {
-    if(viewport)
-    {
-        viewport->NotifyDisplayPlaneChanged();
-    }
-
-    SyncDisplayPlaneManager();
+    viewport->UpdateGizmoPosition();
+    viewport->update();
     emit GridLayoutChanged();
-}
-
-void OpenRGB3DSpatialTab::displayPlaneSelected(int index)
-{
-    if(index < 0 || index >= (int)display_planes.size())
-    {
-        current_display_plane_index = -1;
-        RefreshDisplayPlaneDetails();
-        if(sceneControllerCards())
-        {
-            sceneControllerCards()->setSelectedSceneRow(-1, false);
-        }
-        if(viewport)
-        {
-            viewport->SelectDisplayPlane(-1);
-        }
-        MaybeHideSceneObjectEditOnDeselect();
-        return;
-    }
-
-    current_display_plane_index = index;
-
-    const int scene_row = FindSceneRowForDisplayPlane(index);
-    if(scene_row >= 0)
-    {
-        scene_controllers_.setCurrentRow(scene_row);
-    }
-    else
-    {
-        scene_controllers_.clearSelection();
-    }
-    if(sceneControllerCards())
-    {
-        sceneControllerCards()->setSelectedSceneRow(scene_row);
-    }
-
-    if(referencePointsList())
-    {
-        QSignalBlocker block(referencePointsList());
-        referencePointsList()->clearSelection();
-    }
-
-    DisplayPlane3D* plane = GetSelectedDisplayPlane();
-    if(plane)
-    {
-        SyncDisplayPlaneControls(plane);
-        RefreshDisplayPlaneDetails();
-        if(viewport)
-        {
-            if(plane->IsVisible())
-            {
-                viewport->SelectDisplayPlane(index);
-            }
-            else
-            {
-                viewport->SelectDisplayPlane(-1);
-            }
-        }
-    }
-    else
-    {
-        RefreshDisplayPlaneDetails();
-        if(viewport)
-        {
-            viewport->SelectDisplayPlane(-1);
-        }
-    }
 }
 
 void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
@@ -303,108 +99,27 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
         plane->SetCaptureLabel(dialog.captureSourceLabel());
         plane->SetVisible(false);
 
-        const float room_height_units = roomHeightSpin()
-                                            ? MMToGridUnits(static_cast<float>(roomHeightSpin()->value()), kWorldUnitMm)
-                                            : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, kWorldUnitMm);
-        const float room_depth_units = roomDepthSpin()
-                                           ? MMToGridUnits(static_cast<float>(roomDepthSpin()->value()), kWorldUnitMm)
-                                           : MMToGridUnits(DEFAULT_ROOM_SIZE_MM, kWorldUnitMm);
-
-        plane->GetTransform().position.x = 0.0f;
-        plane->GetTransform().position.y = -room_height_units * 0.25f;
-        plane->GetTransform().position.z = room_depth_units * 0.5f;
-
-        std::string ref_point_name = full_name + " Reference";
-        Vector3D plane_pos = plane->GetTransform().position;
-        std::unique_ptr<VirtualReferencePoint3D> ref_point = std::make_unique<VirtualReferencePoint3D>(
-            ref_point_name,
-            REF_POINT_MONITOR,
-            plane_pos.x,
-            plane_pos.y,
-            plane_pos.z
-        );
-        ref_point->SetDisplayColor(0x00FF00);
-        ref_point->SetVisible(false);
-
-        int ref_point_index = (int)reference_points.size();
-        reference_points.push_back(std::move(ref_point));
-        plane->SetReferencePointIndex(ref_point_index);
-
-        if(ref_point_index >= 0 && ref_point_index < (int)reference_points.size())
-        {
-            VirtualReferencePoint3D* ref_pt = reference_points[ref_point_index].get();
-            if(ref_pt)
-            {
-                ref_pt->SetRotation(plane->GetTransform().rotation);
-            }
-        }
-
+        plane->GetTransform().position = {MMToGridUnits(manual_room_width * 0.5f, kWorldUnitMm),
+                                          MMToGridUnits(manual_room_height * 0.5f, kWorldUnitMm),
+                                          MMToGridUnits(manual_room_depth * 0.5f, kWorldUnitMm)};
+        plane->SetReferencePointIndex(AddReferencePoint(full_name + " Reference", REF_POINT_MONITOR, 0x00FF00));
         display_planes.push_back(std::move(plane));
 
-        DisplayPlane3D* created_plane = display_planes.back().get();
-        SetLayoutDirty();
-
-        int new_plane_id = created_plane ? created_plane->GetId() : -1;
-
-        current_display_plane_index = (int)display_planes.size() - 1;
+        const SceneObject object{SceneObjectKind::DisplayPlane, (int)display_planes.size() - 1};
+        SyncReferencePointOf(object);
         UpdateDisplayPlanesList();
-        NotifyDisplayPlaneChanged();
-
-        UpdateAvailableControllersList();
         UpdateReferencePointsList();
-
-        if(new_plane_id >= 0)
-        {
-            SelectAvailableControllerEntry(-3, new_plane_id);
-        }
-
-        current_display_plane_index = (int)display_planes.size() - 1;
-        if(displayPlanesList() && current_display_plane_index >= 0)
-        {
-            QSignalBlocker block(displayPlanesList());
-            displayPlanesList()->setCurrentRow(current_display_plane_index);
-        }
-        if(DisplayPlane3D* selected = GetSelectedDisplayPlane())
-        {
-            SyncDisplayPlaneControls(selected);
-        }
-        RefreshDisplayPlaneDetails();
+        UpdateAvailableControllersList();
+        SelectAvailableControllerEntry(EntryDisplayPlane, display_planes.back()->GetId());
+        SelectSceneObject(object);
+        SetLayoutDirty();
+        NotifyDisplayPlaneChanged();
     });
 }
 
-void OpenRGB3DSpatialTab::editDisplayPlaneClicked()
+void OpenRGB3DSpatialTab::EditDisplayPlane(int plane_index)
 {
-    int plane_index = current_display_plane_index;
-    if(displayPlanesList())
-    {
-        const int list_row = displayPlanesList()->currentRow();
-        if(list_row >= 0)
-        {
-            plane_index = list_row;
-        }
-    }
-    if(plane_index < 0 || plane_index >= (int)display_planes.size())
-    {
-        QMessageBox::warning(this, tr("No Selection"), tr("Please select a display plane from the list to edit."));
-        return;
-    }
-
-    EditDisplayPlaneAtIndex(plane_index);
-}
-
-bool OpenRGB3DSpatialTab::EditDisplayPlaneAtIndex(int plane_index)
-{
-    if(plane_index < 0 || plane_index >= (int)display_planes.size())
-    {
-        return false;
-    }
-
-    DisplayPlane3D* plane = display_planes[plane_index].get();
-    if(!plane)
-    {
-        return false;
-    }
-
+    DisplayPlane3D* plane = display_planes[(size_t)plane_index].get();
     DisplayPlaneDialog* form = new DisplayPlaneDialog(this);
     form->setEditMode();
     form->loadFrom(*plane);
@@ -438,122 +153,35 @@ bool OpenRGB3DSpatialTab::EditDisplayPlaneAtIndex(int plane_index)
         plane->SetCaptureSourceId(dialog.captureSourceId());
         plane->SetCaptureLabel(dialog.captureSourceLabel());
 
-        SetLayoutDirty();
-        current_display_plane_index = plane_index;
-        UpdateDisplayPlanesList();
-        UpdateCurrentDisplayPlaneListItemLabel();
-        NotifyDisplayPlaneChanged();
-        UpdateAvailableControllersList();
-
-        if(displayPlanesList())
+        const SceneObject object{SceneObjectKind::DisplayPlane, plane_index};
+        const int ref_index = ReferencePointOf(object);
+        if(ref_index >= 0)
         {
-            QSignalBlocker block(displayPlanesList());
-            displayPlanesList()->setCurrentRow(plane_index);
+            reference_points[(size_t)ref_index]->SetName(name + " Reference");
         }
-        SyncDisplayPlaneControls(plane);
-        RefreshDisplayPlaneDetails();
+        scene_controllers_.setTextAt(SceneRowOf(object), SceneEntryText(object));
+        SetLayoutDirty();
+        UpdateDisplayPlanesList();
+        UpdateReferencePointsList();
+        UpdateAvailableControllersList();
+        SelectSceneObject(object);
+        NotifyDisplayPlaneChanged();
     });
-    return true;
 }
 
 void OpenRGB3DSpatialTab::removeDisplayPlaneClicked()
 {
-    int plane_index = current_display_plane_index;
-    if(displayPlanesList())
-    {
-        const int list_row = displayPlanesList()->currentRow();
-        if(list_row >= 0)
-        {
-            plane_index = list_row;
-        }
-    }
-    if(plane_index < 0 || plane_index >= (int)display_planes.size())
+    const SceneObject object = selected_object_;
+    if(object.kind != SceneObjectKind::DisplayPlane)
     {
         return;
     }
-    current_display_plane_index = plane_index;
-
-    int removed_plane_id = display_planes[current_display_plane_index]->GetId();
-
-    DisplayPlane3D* plane_to_remove = display_planes[current_display_plane_index].get();
-    if(plane_to_remove)
-    {
-        int ref_point_index = plane_to_remove->GetReferencePointIndex();
-        if(ref_point_index >= 0 && ref_point_index < (int)reference_points.size())
-        {
-            for(size_t i = 0; i < display_planes.size(); i++)
-            {
-                if(!display_planes[i])
-                {
-                    continue;
-                }
-                int plane_ref_idx = display_planes[i]->GetReferencePointIndex();
-                if(plane_ref_idx == ref_point_index)
-                {
-                    display_planes[i]->SetReferencePointIndex(-1);
-                }
-                else if(plane_ref_idx > ref_point_index)
-                {
-                    display_planes[i]->SetReferencePointIndex(plane_ref_idx - 1);
-                }
-            }
-            for(size_t i = 0; i < scene_props_.size(); i++)
-            {
-                if(!scene_props_[i])
-                {
-                    continue;
-                }
-                int prop_ref_idx = scene_props_[i]->GetReferencePointIndex();
-                if(prop_ref_idx == ref_point_index)
-                {
-                    scene_props_[i]->SetReferencePointIndex(-1);
-                }
-                else if(prop_ref_idx > ref_point_index)
-                {
-                    scene_props_[i]->SetReferencePointIndex(prop_ref_idx - 1);
-                }
-            }
-            for(size_t i = 0; i < controller_transforms.size(); i++)
-            {
-                ControllerTransform* ct = controller_transforms[i].get();
-                if(!ct)
-                {
-                    continue;
-                }
-                if(ct->linked_reference_point_index == ref_point_index)
-                {
-                    ct->linked_reference_point_index = -1;
-                }
-                else if(ct->linked_reference_point_index > ref_point_index)
-                {
-                    ct->linked_reference_point_index -= 1;
-                }
-            }
-            RemoveReferencePointControllerEntries(ref_point_index);
-            reference_points.erase(reference_points.begin() + ref_point_index);
-            UpdateReferencePointsList();
-        }
-    }
-
-    display_planes.erase(display_planes.begin() + current_display_plane_index);
-
-    SetLayoutDirty();
-
-    if(current_display_plane_index >= (int)display_planes.size())
-    {
-        current_display_plane_index = (int)display_planes.size() - 1;
-    }
-    if(current_display_plane_index < 0 && !display_planes.empty())
-    {
-        current_display_plane_index = 0;
-    }
-
-    RemoveDisplayPlaneControllerEntries(removed_plane_id);
+    SelectSceneObject({});
+    scene_controllers_.removeAt(SceneRowOf(object));
+    EraseReferencePoint(ReferencePointOf(object));
+    display_planes.erase(display_planes.begin() + object.index);
     UpdateDisplayPlanesList();
-    RefreshDisplayPlaneDetails();
-    NotifyDisplayPlaneChanged();
-    emit GridLayoutChanged();
-    UpdateAvailableControllersList();
+    SceneListChanged();
 }
 
 void OpenRGB3DSpatialTab::FillDisplayPlaneCaptureCombo(QComboBox* combo,
@@ -563,10 +191,6 @@ void OpenRGB3DSpatialTab::FillDisplayPlaneCaptureCombo(QComboBox* combo,
     std::vector<std::string> used_ids;
     for(const std::unique_ptr<DisplayPlane3D>& plane : display_planes)
     {
-        if(!plane)
-        {
-            continue;
-        }
         if(!plane->GetCaptureSourceId().empty())
         {
             used_ids.push_back(plane->GetCaptureSourceId());
@@ -581,20 +205,13 @@ void OpenRGB3DSpatialTab::FillDisplayPlaneCaptureCombo(QComboBox* combo,
 
 void OpenRGB3DSpatialTab::SyncDisplayPlaneCaptureCombos()
 {
-    DisplayPlane3D* plane = GetSelectedDisplayPlane();
+    DisplayPlane3D* plane = SelectedDisplayPlane();
     const bool has_plane = plane != nullptr;
     const std::string prefer = has_plane ? plane->GetCaptureSourceId() : std::string();
 
     auto sync_one = [&](QComboBox* combo, QPushButton* refresh) {
-        if(!combo)
-        {
-            return;
-        }
         combo->setEnabled(has_plane);
-        if(refresh)
-        {
-            refresh->setEnabled(has_plane);
-        }
+        refresh->setEnabled(has_plane);
         if(!has_plane)
         {
             QSignalBlocker block(combo);
@@ -606,16 +223,13 @@ void OpenRGB3DSpatialTab::SyncDisplayPlaneCaptureCombos()
     };
 
     sync_one(displayPlaneCaptureCombo(), displayPlaneCaptureRefreshButton());
-    if(ui && ui->sceneObjectEditHostPanel)
-    {
-        sync_one(ui->sceneObjectEditHostPanel->displayPlaneCaptureCombo(),
-                 ui->sceneObjectEditHostPanel->displayPlaneCaptureRefreshButton());
-    }
+    sync_one(ui->sceneObjectEditHostPanel->displayPlaneCaptureCombo(),
+             ui->sceneObjectEditHostPanel->displayPlaneCaptureRefreshButton());
 }
 
 void OpenRGB3DSpatialTab::displayPlaneCaptureComboChanged()
 {
-    DisplayPlane3D* plane = GetSelectedDisplayPlane();
+    DisplayPlane3D* plane = SelectedDisplayPlane();
     QComboBox* combo = qobject_cast<QComboBox*>(sender());
     if(!plane || !combo)
     {
@@ -623,119 +237,12 @@ void OpenRGB3DSpatialTab::displayPlaneCaptureComboChanged()
     }
     ApplyCaptureComboToPlane(plane, combo);
     SetLayoutDirty();
-    UpdateCurrentDisplayPlaneListItemLabel();
+    UpdateDisplayPlanesList();
     NotifyDisplayPlaneChanged();
-    SyncDisplayPlaneCaptureCombos();
 }
 
 void OpenRGB3DSpatialTab::refreshDisplayPlaneCaptureComboClicked()
 {
     SyncDisplayPlaneCaptureCombos();
-}
-
-void OpenRGB3DSpatialTab::displayPlanePositionSignal(int index, float x, float y, float z)
-{
-    if(index < 0)
-    {
-        // Viewport deselect only — keep Object Creator list selection for edit/delete.
-        return;
-    }
-
-    if(index >= (int)display_planes.size())
-    {
-        return;
-    }
-
-    current_display_plane_index = index;
-    if(displayPlanesList())
-    {
-        QSignalBlocker block(displayPlanesList());
-        displayPlanesList()->setCurrentRow(index);
-    }
-    scene_controllers_.clearSelection();
-    if(referencePointsList())
-    {
-        QSignalBlocker block(referencePointsList());
-        referencePointsList()->clearSelection();
-    }
-
-    DisplayPlane3D* plane = display_planes[index].get();
-    if(!plane)
-    {
-        return;
-    }
-
-    Transform3D& transform = plane->GetTransform();
-    transform.position.x = x;
-    transform.position.y = y;
-    transform.position.z = z;
-    SetLayoutDirty();
-
-    int ref_index = plane->GetReferencePointIndex();
-    if(ref_index >= 0 && ref_index < (int)reference_points.size())
-    {
-        VirtualReferencePoint3D* ref_point = reference_points[ref_index].get();
-        if(ref_point)
-        {
-            ref_point->SetPosition({x, y, z});
-        }
-    }
-
-    SyncDisplayPlaneControls(plane);
-    RefreshDisplayPlaneDetails();
-    emit GridLayoutChanged();
-}
-
-void OpenRGB3DSpatialTab::displayPlaneRotationSignal(int index, float x, float y, float z)
-{
-    if(index < 0)
-    {
-        return;
-    }
-
-    if(index >= (int)display_planes.size())
-    {
-        return;
-    }
-
-    current_display_plane_index = index;
-    if(displayPlanesList())
-    {
-        QSignalBlocker block(displayPlanesList());
-        displayPlanesList()->setCurrentRow(index);
-    }
-    scene_controllers_.clearSelection();
-    if(referencePointsList())
-    {
-        QSignalBlocker block(referencePointsList());
-        referencePointsList()->clearSelection();
-    }
-
-    DisplayPlane3D* plane = display_planes[index].get();
-    if(!plane)
-    {
-        return;
-    }
-
-    Transform3D& transform = plane->GetTransform();
-    transform.rotation.x = x;
-    transform.rotation.y = y;
-    transform.rotation.z = z;
-    SetLayoutDirty();
-
-    int ref_index = plane->GetReferencePointIndex();
-    if(ref_index >= 0 && ref_index < (int)reference_points.size())
-    {
-        VirtualReferencePoint3D* ref_point = reference_points[ref_index].get();
-        if(ref_point)
-        {
-            Rotation3D ref_rot = {x, y, z};
-            ref_point->GetTransform().rotation = ref_rot;
-        }
-    }
-
-    SyncDisplayPlaneControls(plane);
-    RefreshDisplayPlaneDetails();
-    emit GridLayoutChanged();
 }
 

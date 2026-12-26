@@ -1,4 +1,4 @@
-# gui-private and shadertools-private: QRhi, which draws through Direct3D, Metal or OpenGL. Its classes
+# gui-private and shadertools-private: QRhi, which draws through Direct3D, Metal or Vulkan. Its classes
 # may change between Qt minor versions, so build with the minor version OpenRGB runs (see GpuSupport).
 QT += core gui gui-private widgets network shadertools shadertools-private
 
@@ -10,7 +10,6 @@ CONFIG -= debug_and_release debug_and_release_target
 
 msvc {
     QMAKE_CXXFLAGS += /utf-8 /bigobj
-    greaterThan(QT_MAJOR_VERSION, 5): QMAKE_CXXFLAGS += /wd4996 /Zm300
 }
 
 win32:DEFINES += NOMINMAX WIN32_LEAN_AND_MEAN
@@ -32,22 +31,12 @@ isEmpty(VERSION_NUM) {
 
 VERSION_STR = $$VERSION_NUM
 SUFFIX = git
-VERSION_DEB = $$VERSION_NUM
-VERSION_WIX = $$VERSION_NUM
-VERSION_AUR = $$VERSION_NUM
-VERSION_RPM = $$VERSION_NUM
 
 equals(SUFFIX, "git") {
     SHORTHASH = $$system("git rev-parse --short=7 HEAD")
     VERSION_STR = $$VERSION_STR"+ ("$$SUFFIX$$SHORTHASH")"
-    VERSION_DEB = $$VERSION_DEB"~git"$$SHORTHASH
-    VERSION_AUR = $$VERSION_AUR".g"$$SHORTHASH
-    VERSION_RPM = $$VERSION_RPM"^git"$$SHORTHASH
 } else:!isEmpty(SUFFIX) {
     VERSION_STR = $$VERSION_STR"+ ("$$SUFFIX")"
-    VERSION_DEB = $$VERSION_DEB"~"$$SUFFIX
-    VERSION_AUR = $$VERSION_AUR"."$$SUFFIX
-    VERSION_RPM = $$VERSION_RPM"^"$$SUFFIX
 }
 
 win32:BUILDDATE = $$system(date /t)
@@ -106,6 +95,9 @@ HEADERS += \
     OpenRGB/RGBController/RGBController.h \
     OpenRGB/LogManager.h \
     OpenRGB/dependencies/ColorWheel/ColorWheel.h \
+    shared/utils/FilePaths.h \
+    shared/utils/JsonFile.h \
+    shared/utils/ListIndex.h \
     shared/utils/PluginLog.h
 
 RESOURCES += \
@@ -159,7 +151,6 @@ HEADERS += \
     shared/effects/EffectVolume3D.h \
     shared/effects/EffectListManager3D.h \
     shared/effects/LightSmoothing.h \
-    shared/effects/EffectRegisterer3D.h \
     shared/effects/EffectInstance3D.h \
     shared/GpuRoomGridOverlay.h \
     shared/effects/StackPreset3D.h \
@@ -174,7 +165,8 @@ HEADERS += \
     shared/scene/DisplayPlaneManager.h \
     shared/scene/ScenePropManager.h \
     engines/screen-mirror/ScreenCaptureManager.h \
-    engines/screen-mirror/ScreenCaptureDownscale.h \
+    engines/screen-mirror/ScreenCaptureSize.h \
+    engines/screen-mirror/ScreenGrabWindows.h \
     engines/screen-mirror/DisplayPlaneCaptureLabels.h \
     shared/zones/Geometry3DUtils.h \
     shared/utils/TransformJson.h \
@@ -212,20 +204,14 @@ HEADERS += \
     engines/game/Minecraft/MinecraftGame.h \
     engines/game/Minecraft/MinecraftGameSettings.h \
     engines/game/Minecraft/MinecraftSubEffect3D.h \
-    engines/game/Minecraft/MinecraftHealth/MinecraftHealthEffect3D.h \
-    engines/game/Minecraft/MinecraftHunger/MinecraftHungerEffect3D.h \
-    engines/game/Minecraft/MinecraftAir/MinecraftAirEffect3D.h \
-    engines/game/Minecraft/MinecraftDurability/MinecraftDurabilityEffect3D.h \
-    engines/game/Minecraft/MinecraftDamage/MinecraftDamageEffect3D.h \
-    engines/game/Minecraft/MinecraftRoomAmbilight/MinecraftRoomAmbilightEffect3D.h \
     engines/actions/Action.h \
     engines/actions/ActionMedia.h \
     engines/actions/ActionMediaGpu.h \
     engines/actions/ActionPlayer.h \
+    engines/actions/ActionPlays.h \
     engines/actions/ActionApplier.h \
     engines/actions/ActionApplierDetail.h \
     engines/actions/ActionColorMath.h \
-    engines/actions/ActionClipEval.h \
     engines/actions/ActionDetail.h \
     engines/actions/ActionScript.h \
     engines/volume-field/ActionField.h \
@@ -249,11 +235,11 @@ HEADERS += \
     shared/SpatialLighting/LightOutput.h \
     shared/SpatialLighting/RoomLight.h \
     shared/SpatialLighting/RoomLightScene.h \
-    shared/SpatialLighting/EmitterLocalSampling.h \
     shared/SpatialLighting/SpatialLightingSceneProvider.h \
     shared/SpatialLighting/RoomSpatialLightingUi.h \
     ui/shell/PluginSettingsPaths.h \
     ui/shell/GridSettingsPanel.h \
+    ui/viewport/SceneObject.h \
     ui/viewport/SceneTransformPanel.h \
     ui/viewport/SceneObjectSpacingPanel.h \
     ui/viewport/SceneObjectEditHostPanel.h \
@@ -280,14 +266,12 @@ HEADERS += \
     ui/shell/ZonesPanel.h \
     ui/effects/EffectGlobalSettingsPanel.h \
     ui/audio/AudioInputPanel.h \
-    ui/audio/AudioAnalyzerSettings.h \
     ui/effects/EffectControlsHostPanel.h \
     ui/shell/OpenRGB3DSpatialTab.h \
     ui/shell/SpatialTabLedHelpers.h \
     ui/controllers/ControllerDisplayUtils.h \
     ui/viewport/LEDViewport3D.h \
     ui/viewport/ViewportOverlay.h \
-    ui/viewport/LEDViewport3D_Internal.h \
     ui/controllers/ZoneControllerPickerDialog.h \
     ui/controllers/CustomControllerTypes.h \
     ui/controllers/CustomControllerMappingUtils.h \
@@ -309,7 +293,6 @@ HEADERS += \
     ui/custom-controller-grid/CustomControllerGridCell.h \
     ui/custom-controller-grid/CustomControllerGridLayoutMath.h \
     ui/custom-controller-grid/CustomControllerGridItem.h \
-    ui/custom-controller-grid/CustomControllerGridScene.h \
     ui/custom-controller-grid/CustomControllerLayoutGrid.h \
     ui/controllers/CustomControllerSourceRef.h \
     ui/controllers/CustomControllerDeviceList.h \
@@ -323,6 +306,7 @@ HEADERS += \
     ui/widgets/PluginClickableLabel.h \
     ui/viewport/Gizmo3D.h \
     ui/viewport/ViewportMath.h \
+    ui/viewport/ViewportRay.h \
     shared/gpu/EffectGpu.h \
     shared/gpu/EffectLayer.h \
     shared/gpu/GpuField.h \
@@ -384,7 +368,7 @@ HEADERS += \
     engines/reactive/ReactiveKeyMap.h \
     engines/reactive/ReactiveInputManager.h \
     engines/reactive/ReactiveInputLinux.h \
-    engines/reactive/SensitiveFieldWatch.h \
+    engines/reactive/TypingPrivacyGuard.h \
     engines/reactive/Reactive.h \
     engines/folder-volume/FolderVolumeEffect.h \
     engines/screen-mirror/ScreenMirror.h \
@@ -417,6 +401,7 @@ SOURCES += \
     shared/scene/DisplayPlane3D.cpp \
     shared/scene/SceneProp3D.cpp \
     engines/screen-mirror/ScreenCaptureManager.cpp \
+    engines/screen-mirror/ScreenGrabWindows.cpp \
     ui/widgets/MinecraftStatusCard.cpp \
     ui/widgets/GameWrapperStatusCard.cpp \
     ui/widgets/GameWrapperLightPicker.cpp \
@@ -445,14 +430,9 @@ SOURCES += \
     ui/effects/MinecraftGame_UI.cpp \
     engines/game/Minecraft/MinecraftGameSettings.cpp \
     engines/game/Minecraft/MinecraftSubEffect3D.cpp \
-    engines/game/Minecraft/MinecraftHealth/MinecraftHealthEffect3D.cpp \
-    engines/game/Minecraft/MinecraftHunger/MinecraftHungerEffect3D.cpp \
-    engines/game/Minecraft/MinecraftAir/MinecraftAirEffect3D.cpp \
-    engines/game/Minecraft/MinecraftDurability/MinecraftDurabilityEffect3D.cpp \
-    engines/game/Minecraft/MinecraftDamage/MinecraftDamageEffect3D.cpp \
-    engines/game/Minecraft/MinecraftRoomAmbilight/MinecraftRoomAmbilightEffect3D.cpp \
     engines/actions/Action.cpp \
     engines/actions/ActionMedia.cpp \
+    engines/actions/ActionPlays.cpp \
     engines/actions/ActionMediaGpu.cpp \
     engines/actions/ActionSerialize.cpp \
     engines/actions/ActionClipEvalAxis.cpp \
@@ -479,10 +459,8 @@ SOURCES += \
     shared/SpatialLighting/RelayReceivers.cpp \
     shared/SpatialLighting/RoomLight.cpp \
     shared/SpatialLighting/RoomLightScene.cpp \
-    shared/SpatialLighting/EmitterLocalSampling.cpp \
     shared/SpatialLighting/SpatialLightingSceneProvider.cpp \
     shared/SpatialLighting/RoomSpatialLightingUi.cpp \
-    ui/shell/PluginSettingsPaths.cpp \
     ui/shell/GridSettingsPanel.cpp \
     ui/viewport/SceneTransformPanel.cpp \
     ui/viewport/SceneObjectSpacingPanel.cpp \
@@ -512,11 +490,11 @@ SOURCES += \
     ui/shell/ZonesPanel.cpp \
     ui/effects/EffectGlobalSettingsPanel.cpp \
     ui/audio/AudioInputPanel.cpp \
-    ui/audio/AudioAnalyzerSettings.cpp \
+    ui/widgets/AudioReactiveUi.cpp \
     ui/effects/EffectControlsHostPanel.cpp \
     ui/shell/OpenRGB3DSpatialTab.cpp \
     ui/shell/PluginTheme.cpp \
-    ui/shell/OpenRGB3DSpatialTab_Audio.cpp \
+    ui/shell/OpenRGB3DSpatialTab_SceneObjects.cpp \
     ui/shell/OpenRGB3DSpatialTab_Setup.cpp \
     ui/shell/SpatialTabLedHelpers.cpp \
     ui/shell/OpenRGB3DSpatialTab_SetupDisplayPlanes.cpp \
@@ -557,7 +535,6 @@ SOURCES += \
     ui/viewport/ScenePropPreviewWidget.cpp \
     ui/screen/DisplayPlaneCaptureCombo.cpp \
     ui/custom-controller-grid/CustomControllerGridItem.cpp \
-    ui/custom-controller-grid/CustomControllerGridScene.cpp \
     ui/custom-controller-grid/CustomControllerLayoutGrid.cpp \
     ui/controllers/ControllerCards.cpp \
     ui/controllers/ControllerDisplayUtils.cpp \
@@ -568,9 +545,11 @@ SOURCES += \
     ui/viewport/Gizmo3D.cpp \
     ui/viewport/Gizmo3D_Mesh.cpp \
     ui/viewport/ViewportMath.cpp \
+    ui/viewport/ViewportRay.cpp \
     shared/gpu/EffectGpu.cpp \
     shared/gpu/EffectLayer.cpp \
     shared/gpu/GpuField.cpp \
+    shared/utils/JsonFile.cpp \
     shared/gpu/GpuSupport.cpp \
     ui/viewport/ViewportRenderer.cpp \
     ui/viewport/ViewportLabels.cpp \
@@ -610,7 +589,7 @@ SOURCES += \
     engines/reactive/ReactiveKeyMap.cpp \
     engines/reactive/ReactiveInputManager.cpp \
     engines/reactive/ReactiveInputLinux.cpp \
-    engines/reactive/SensitiveFieldWatch.cpp \
+    engines/reactive/TypingPrivacyGuard.cpp \
     engines/screen-mirror/ScreenMirror.cpp \
     ui/effects/ScreenMirror_UI.cpp \
     engines/screen-mirror/ScreenMirror_Render.cpp \
@@ -619,14 +598,14 @@ SOURCES += \
     shared/SpatialPatternKernels/SpatialPatternKernels.cpp \
     shared/SpatialPatternKernels/SpatialPatternPalettes.cpp \
     engines/audio/AudioInputManager.cpp \
+    engines/audio/AudioReactiveCommon.cpp \
     engines/audio/AudioInputManager_Wasapi.cpp \
     engines/audio/AudioInputManager_Unix.cpp
 
-win32:CONFIG += QTPLUGIN
 win32:LIBS += \
     -lOle32 -lOleAut32 -lAvrt -lMmdevapi -lPropsys -luuid \
     -lgdi32 -luser32 -ld3d11 -ldxgi -ld3dcompiler \
-    -lws2_32 -lWtsapi32 -lwindowsapp -lwinhttp -lwindowscodecs -lole32
+    -lws2_32 -lWtsapi32 -lwindowsapp -lwinhttp -lwindowscodecs
 
 # Assimp (scene-prop mesh import). Default: build into $$OUT_PWD/_deps on first link
 # via scripts/build-assimp.* (PRE_TARGETDEPS). Override ASSIMP_DIR to use a system prefix
@@ -654,10 +633,7 @@ win32 {
         LIBS += -lzlibstatic
     }
 }
-unix:!macx {
-    LIBS += -L$$ASSIMP_LIBDIR -lassimp -lz
-}
-macx {
+unix {
     LIBS += -L$$ASSIMP_LIBDIR -lassimp -lz
 }
 
@@ -725,7 +701,6 @@ win32 {
 }
 
 win32:DEFINES += \
-    _MBCS \
     WIN32 \
     _CRT_SECURE_NO_WARNINGS \
     _WINSOCK_DEPRECATED_NO_WARNINGS
@@ -781,7 +756,7 @@ FORMS += \
 unix:!macx {
     QT += dbus
     # Q_OBJECT helper - only moc on Linux (header is #ifdef Q_OS_LINUX).
-    HEADERS += engines/triggers/LinuxLoginWatcher.h engines/reactive/SensitiveFieldWatchLinux.h
+    HEADERS += engines/triggers/LinuxLoginWatcher.h engines/reactive/TypingPrivacyGuardLinux.h
     # Screen Mirror on Wayland: needs only the PipeWire headers; libpipewire is loaded at runtime.
     PIPEWIRE_CFLAGS = $$system(pkg-config --cflags libpipewire-0.3 2>/dev/null)
     !isEmpty(PIPEWIRE_CFLAGS) {
@@ -801,14 +776,11 @@ unix:!macx {
 
 QMAKE_MACOSX_DEPLOYMENT_TARGET = 10.15
 macx:LIBS += -lobjc -framework CoreFoundation -framework IOKit
-# Qt 6.8's OpenGL libs pull in AGL, which macOS 26 removed and we never use: drop any
-# library nothing in the plugin references.
+# Qt 6.8 links AGL, which macOS 26 removed: drop every library the plugin doesn't use.
 macx:QMAKE_LFLAGS += -Wl,-dead_strip_dylibs
 # Find Qt frameworks OpenRGB.app does not ship next to the plugin.
 macx:QMAKE_LFLAGS += -Wl,-rpath,@loader_path
 
 message("VERSION_NUM: "$$VERSION_NUM)
 message("VERSION_STR: "$$VERSION_STR)
-message("VERSION_DEB: "$$VERSION_DEB)
-message("VERSION_RPM: "$$VERSION_RPM)
 message("QT_VERSION:  "$$QT_VERSION)

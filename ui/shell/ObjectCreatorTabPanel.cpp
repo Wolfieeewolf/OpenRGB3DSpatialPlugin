@@ -30,11 +30,7 @@
    The page's trailing spacer goes; a stretch below the tile replaces it. */
 static void TilePage(QWidget* page, const QString& title)
 {
-    QBoxLayout* layout = page ? qobject_cast<QBoxLayout*>(page->layout()) : nullptr;
-    if(!layout)
-    {
-        return;
-    }
+    QBoxLayout* layout = static_cast<QBoxLayout*>(page->layout());
     PluginCardSection* tile = new PluginCardSection(title, page);
     while(layout->count() > 0)
     {
@@ -75,17 +71,14 @@ ObjectCreatorTabPanel::ObjectCreatorTabPanel(QWidget* parent)
     for(QWidget* panel : {static_cast<QWidget*>(ui->zonesPanel), static_cast<QWidget*>(ui->actionsPanel),
                           static_cast<QWidget*>(ui->triggersPanel)})
     {
-        if(panel && panel->layout())
+        panel->layout()->setContentsMargins(0, 0, 0, 0);
+        /* Like TilePage: spacers go, or they take the card's spare height as a gap under the buttons. */
+        QLayout* layout = panel->layout();
+        for(int i = layout->count() - 1; i >= 0; --i)
         {
-            panel->layout()->setContentsMargins(0, 0, 0, 0);
-            /* Like TilePage: spacers go, or they take the card's spare height as a gap under the buttons. */
-            QLayout* layout = panel->layout();
-            for(int i = layout->count() - 1; i >= 0; --i)
+            if(layout->itemAt(i)->spacerItem())
             {
-                if(layout->itemAt(i)->spacerItem())
-                {
-                    delete layout->takeAt(i);
-                }
+                delete layout->takeAt(i);
             }
         }
         /* The tile already names the page: no second "Zones" / "Triggers" heading inside it. */
@@ -154,22 +147,13 @@ void ObjectCreatorTabPanel::applyVisualStyles()
     PluginUiApplyItalicSecondaryLabel(ui->displayPlanesEmptyLabel->label());
     ui->displayPlanesEmptyLabel->label()->setAlignment(Qt::AlignHCenter);
 
-    if(scene_props_empty_label_)
-    {
-        PluginUiApplyItalicSecondaryLabel(scene_props_empty_label_->label());
-        scene_props_empty_label_->setAlignment(Qt::AlignHCenter);
-    }
+    PluginUiApplyItalicSecondaryLabel(scene_props_empty_label_->label());
+    scene_props_empty_label_->setAlignment(Qt::AlignHCenter);
 }
 
 void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
 {
-    if(!tab || bound_)
-    {
-        return;
-    }
-
     host_tab_ = tab;
-    bound_ = true;
 
     ui->importCustomControllerButton->setToolTip(
         tr("Copy portable preset .json files into the controllers folder (see OpenRGB3DSpatialPresets on GitHub). "
@@ -206,63 +190,47 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->deleteCustomControllerButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::deleteCustomControllerClicked);
 
-    connect(ui->referencePointsList, &QListWidget::currentRowChanged, this,
-            &ObjectCreatorTabPanel::onReferencePointListRowChanged);
     connect(ui->referencePointsList, &QListWidget::currentRowChanged, tab,
             &OpenRGB3DSpatialTab::referencePointsListSelectionChanged);
     connect(ui->createReferencePointButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::addRefPointClicked);
     connect(ui->editReferencePointButton, &QPushButton::clicked, tab,
-            &OpenRGB3DSpatialTab::editReferencePointClicked);
+            &OpenRGB3DSpatialTab::EditSelectedSceneObject);
     connect(ui->removeRefPointButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::removeRefPointClicked);
 
-    connect(ui->displayPlanesList, &QListWidget::currentRowChanged, tab,
-            &OpenRGB3DSpatialTab::displayPlaneSelected);
     connect(ui->displayPlanesList, &QListWidget::currentRowChanged, tab,
             &OpenRGB3DSpatialTab::displayPlanesListSelectionChanged);
     connect(ui->createDisplayPlaneButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::addDisplayPlaneClicked);
     connect(ui->editDisplayPlaneButton, &QPushButton::clicked, tab,
-            &OpenRGB3DSpatialTab::editDisplayPlaneClicked);
+            &OpenRGB3DSpatialTab::EditSelectedSceneObject);
     connect(ui->removeDisplayPlaneButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::removeDisplayPlaneClicked);
 
-    if(create_scene_prop_button_)
-    {
-        connect(create_scene_prop_button_, &QPushButton::clicked, tab,
-                &OpenRGB3DSpatialTab::addScenePropClicked);
-        connect(edit_scene_prop_button_, &QPushButton::clicked, tab,
-                &OpenRGB3DSpatialTab::editScenePropClicked);
-        connect(remove_scene_prop_button_, &QPushButton::clicked, tab,
-                &OpenRGB3DSpatialTab::removeScenePropClicked);
-        connect(scene_props_list_, &QListWidget::currentRowChanged, tab,
-                &OpenRGB3DSpatialTab::scenePropsListSelectionChanged);
-    }
-    connect(ui->displayCaptureCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), tab,
+    connect(create_scene_prop_button_, &QPushButton::clicked, tab,
+            &OpenRGB3DSpatialTab::addScenePropClicked);
+    connect(edit_scene_prop_button_, &QPushButton::clicked, tab,
+            &OpenRGB3DSpatialTab::EditSelectedSceneObject);
+    connect(remove_scene_prop_button_, &QPushButton::clicked, tab,
+            &OpenRGB3DSpatialTab::removeScenePropClicked);
+    connect(scene_props_list_, &QListWidget::currentRowChanged, tab,
+            &OpenRGB3DSpatialTab::scenePropsListSelectionChanged);
+    connect(ui->displayCaptureCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::displayPlaneCaptureComboChanged);
     connect(ui->displayCaptureRefreshButton, &QPushButton::clicked, tab,
             &OpenRGB3DSpatialTab::refreshDisplayPlaneCaptureComboClicked);
 
-    if(ui->zonesPanel)
-    {
-        ui->zonesPanel->bindTab(tab);
-    }
-    if(ui->actionsPanel)
-    {
-        ui->actionsPanel->bindTab(tab);
-    }
-    if(ui->triggersPanel)
-    {
-        ui->triggersPanel->bindTab(tab);
-    }
+    ui->zonesPanel->bindTab(tab);
+    ui->actionsPanel->bindTab(tab);
+    ui->triggersPanel->bindTab(tab);
 
     PluginUiWireListDestructiveDelete(
         ui->customControllersList,
         ui->deleteCustomControllerButton,
         tr("Delete controller"),
         tr("Delete selected custom controller"),
-        tr("Remove selected custom controller from library (remove from 3D scene first if in use)."));
+        tr("Delete the selected custom controller from the library, and from the 3D scene if it is there."));
     PluginUiWireListDestructiveDelete(
         ui->referencePointsList,
         ui->removeRefPointButton,
@@ -275,15 +243,12 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
         tr("Delete display plane"),
         tr("Delete selected display plane"),
         tr("Delete selected display plane."));
-    if(scene_props_list_ && remove_scene_prop_button_)
-    {
-        PluginUiWireListDestructiveDelete(
-            scene_props_list_,
-            remove_scene_prop_button_,
-            tr("Delete scene prop"),
-            tr("Delete selected scene prop"),
-            tr("Delete selected scene prop."));
-    }
+    PluginUiWireListDestructiveDelete(
+        scene_props_list_,
+        remove_scene_prop_button_,
+        tr("Delete scene prop"),
+        tr("Delete selected scene prop"),
+        tr("Delete selected scene prop."));
 
     tab_bar_->onCurrentChanged([this](int i) { onObjectTypeChanged(tab_bar_->tabData(i).toInt()); });
     onObjectTypeChanged(tab_bar_->tabData(tab_bar_->currentIndex()).toInt());
@@ -291,11 +256,6 @@ void ObjectCreatorTabPanel::bindTab(OpenRGB3DSpatialTab* tab)
 
 void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
 {
-    if(!host_tab_)
-    {
-        return;
-    }
-
     inline_editor_->cancel();
     switch(index)
     {
@@ -308,13 +268,9 @@ void ObjectCreatorTabPanel::onObjectTypeChanged(int index)
         case ObjectTypeDisplayPlane:
             ui->contentStack->setCurrentWidget(ui->displayPage);
             host_tab_->UpdateDisplayPlanesList();
-            host_tab_->RefreshDisplayPlaneDetails();
             break;
         case ObjectTypeSceneProp:
-            if(scene_props_page_)
-            {
-                ui->contentStack->setCurrentWidget(scene_props_page_);
-            }
+            ui->contentStack->setCurrentWidget(scene_props_page_);
             host_tab_->UpdateScenePropsList();
             break;
         case ObjectTypeZone:
@@ -376,18 +332,8 @@ void ObjectCreatorTabPanel::showZoneSection()
     setObjectTypeIndex(ObjectTypeZone);
 }
 
-void ObjectCreatorTabPanel::onReferencePointListRowChanged(int list_row)
-{
-    if(!host_tab_)
-    {
-        return;
-    }
-    host_tab_->refPointSelected(host_tab_->ReferencePointIndexFromListRow(list_row));
-}
-
 void ObjectCreatorTabPanel::buildScenePropsPage()
 {
-
     scene_props_page_ = new QWidget(ui->contentStack);
     QVBoxLayout* layout = new QVBoxLayout(scene_props_page_);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -439,19 +385,16 @@ QPushButton* ObjectCreatorTabPanel::editCustomControllerButton() const { return 
 QPushButton* ObjectCreatorTabPanel::deleteCustomControllerButton() const { return ui->deleteCustomControllerButton; }
 QListWidget* ObjectCreatorTabPanel::referencePointsList() const { return ui->referencePointsList; }
 QWidget* ObjectCreatorTabPanel::refPointsEmptyLabel() const { return ui->refPointsEmptyLabel; }
-QPushButton* ObjectCreatorTabPanel::createReferencePointButton() const { return ui->createReferencePointButton; }
 QPushButton* ObjectCreatorTabPanel::editReferencePointButton() const { return ui->editReferencePointButton; }
 QPushButton* ObjectCreatorTabPanel::removeRefPointButton() const { return ui->removeRefPointButton; }
 QListWidget* ObjectCreatorTabPanel::displayPlanesList() const { return ui->displayPlanesList; }
 QWidget* ObjectCreatorTabPanel::displayPlanesEmptyLabel() const { return ui->displayPlanesEmptyLabel; }
-QPushButton* ObjectCreatorTabPanel::createDisplayPlaneButton() const { return ui->createDisplayPlaneButton; }
 QPushButton* ObjectCreatorTabPanel::editDisplayPlaneButton() const { return ui->editDisplayPlaneButton; }
 QPushButton* ObjectCreatorTabPanel::removeDisplayPlaneButton() const { return ui->removeDisplayPlaneButton; }
 QComboBox* ObjectCreatorTabPanel::displayPlaneCaptureCombo() const { return ui->displayCaptureCombo; }
 QPushButton* ObjectCreatorTabPanel::displayPlaneCaptureRefreshButton() const { return ui->displayCaptureRefreshButton; }
 QListWidget* ObjectCreatorTabPanel::scenePropsList() const { return scene_props_list_; }
 QWidget* ObjectCreatorTabPanel::scenePropsEmptyLabel() const { return scene_props_empty_label_; }
-QPushButton* ObjectCreatorTabPanel::createScenePropButton() const { return create_scene_prop_button_; }
 QPushButton* ObjectCreatorTabPanel::editScenePropButton() const { return edit_scene_prop_button_; }
 QPushButton* ObjectCreatorTabPanel::removeScenePropButton() const { return remove_scene_prop_button_; }
 ZonesPanel* ObjectCreatorTabPanel::zonesPanel() const { return ui->zonesPanel; }

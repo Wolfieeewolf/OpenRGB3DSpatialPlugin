@@ -2,24 +2,11 @@
 
 #include "ActionUserCurves.h"
 #include "ActionCatalog.h"
-
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <system_error>
+#include "JsonFile.h"
+#include "PluginLog.h"
 
 namespace ActionUserCurves
 {
-
-static QString PathToQString(const filesystem::path& path)
-{
-#ifdef _WIN32
-    return QString::fromStdWString(path.wstring());
-#else
-    return QString::fromStdString(path.string());
-#endif
-}
 
 static std::vector<Action::CurvePoint> BuiltinPoints(const char* id)
 {
@@ -31,106 +18,83 @@ static std::vector<Action::CurvePoint> BuiltinPoints(const char* id)
 static std::vector<Entry> Defaults()
 {
     std::vector<Entry> entries;
-    for(const ActionCatalog::CurveEntry& curve : ActionCatalog::CurveEntries())
+    for(const ActionCatalog::PresetEntry& curve : ActionCatalog::CurveEntries())
     {
         Entry entry;
-        entry.id = QString::fromUtf8(curve.id ? curve.id : "");
-        entry.label = QString::fromUtf8(curve.label ? curve.label : curve.id);
+        entry.id = QString::fromUtf8(curve.id);
+        entry.label = QString::fromUtf8(curve.label);
         entry.points = BuiltinPoints(curve.id);
         entries.push_back(std::move(entry));
     }
     return entries;
 }
 
-static QJsonArray PointsToJson(const std::vector<Action::CurvePoint>& points)
+static nlohmann::json PointsToJson(const std::vector<Action::CurvePoint>& points)
 {
-    QJsonArray arr;
+    nlohmann::json out = nlohmann::json::array();
     for(const Action::CurvePoint& point : points)
     {
-        arr.push_back(QJsonObject{
-            {QStringLiteral("pos"), point.pos},
-            {QStringLiteral("value"), point.value},
-        });
+        out.push_back({{"pos", point.pos}, {"value", point.value}});
     }
-    return arr;
+    return out;
 }
 
-static std::vector<Action::CurvePoint> PointsFromJson(const QJsonArray& arr)
+static std::vector<Action::CurvePoint> PointsFromJson(const nlohmann::json& in)
 {
     std::vector<Action::CurvePoint> points;
-    for(const QJsonValue item : arr)
+    for(const nlohmann::json& item : in)
     {
-        const QJsonObject obj = item.toObject();
-        if(!obj.contains(QStringLiteral("pos")) || !obj.contains(QStringLiteral("value")))
-        {
-            continue;
-        }
-        points.push_back({(float)obj.value(QStringLiteral("pos")).toDouble(),
-                          (float)obj.value(QStringLiteral("value")).toDouble()});
+        points.push_back({item.at("pos").get<float>(), item.at("value").get<float>()});
     }
     return points;
 }
 
 static bool Write(const filesystem::path& path, const std::vector<Entry>& entries)
 {
-    std::error_code ec;
-    filesystem::create_directories(path.parent_path(), ec);
-    QJsonArray arr;
+    nlohmann::json curves = nlohmann::json::array();
     for(const Entry& entry : entries)
     {
-        arr.push_back(QJsonObject{
-            {QStringLiteral("id"), entry.id},
-            {QStringLiteral("label"), entry.label},
-            {QStringLiteral("points"), PointsToJson(entry.points)},
-        });
+        curves.push_back({{"id", entry.id.toStdString()},
+                          {"label", entry.label.toStdString()},
+                          {"points", PointsToJson(entry.points)}});
     }
-    QFile file(PathToQString(path));
-    if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-    {
-        return false;
-    }
-    file.write(QJsonDocument(QJsonObject{{QStringLiteral("curves"), arr}}).toJson());
-    return true;
+    return JsonFile::Write(path, {{"curves", curves}});
 }
 
-
+/** The user's curves; the built-in ones until some are saved. */
 std::vector<Entry> Load(const filesystem::path& path)
 {
-    QFile file(PathToQString(path));
-    if(!file.open(QIODevice::ReadOnly))
-    {
-        /* Builtins only — do not create curves.json until Upsert/Save. */
-        return Defaults();
-    }
-    if(file.size() > (qint64)Action::kMaxPackJsonBytes)
+    nlohmann::json root;
+    if(!JsonFile::Read(path, &root))
     {
         return Defaults();
     }
-    const QJsonArray arr = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("curves")).toArray();
     std::vector<Entry> entries;
-    for(const QJsonValue item : arr)
+    try
     {
-        const QJsonObject obj = item.toObject();
-        Entry entry;
-        entry.id = obj.value(QStringLiteral("id")).toString();
-        entry.label = obj.value(QStringLiteral("label")).toString(entry.id);
-        entry.points = PointsFromJson(obj.value(QStringLiteral("points")).toArray());
-        if(entry.id.isEmpty())
+        for(const nlohmann::json& item : root.at("curves"))
         {
-            continue;
+            Entry entry;
+            entry.id = QString::fromStdString(item.at("id").get<std::string>());
+            entry.label = QString::fromStdString(item.value("label", item.at("id").get<std::string>()));
+            entry.points = PointsFromJson(item.at("points"));
+            if(!entry.id.isEmpty())
+            {
+                entries.push_back(std::move(entry));
+            }
         }
-        entries.push_back(std::move(entry));
     }
-    if(entries.empty())
+    catch(const nlohmann::json::exception& e)
     {
+        LOG_WARNING("[3DSpatial] The saved curves are damaged: %s", e.what());
         return Defaults();
     }
-    return entries;
+    return entries.empty() ? Defaults() : entries;
 }
 
 bool Apply(Action::Clip* clip, const QString& preset_id, const filesystem::path& path)
 {
-    if(!clip || preset_id.isEmpty())
+    if(preset_id.isEmpty())
     {
         return false;
     }

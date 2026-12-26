@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
+#include "ListIndex.h"
 
 #include "Colors.h"
 #include "RoomSpatialLightingUi.h"
 #include "PluginLog.h"
-#include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "ui/widgets/EffectRoomOutputPanel.h"
 #include "ui/widgets/EffectSliderPromote.h"
 #include "ui/widgets/EffectSurfacesPanel.h"
@@ -65,6 +65,12 @@ void SpatialEffect3D::setRoomReceiverControllerIndex(int index, bool enabled)
     }
 }
 
+void SpatialEffect3D::ControllerErased(int index)
+{
+    EraseListIndex(effect_emitter_controller_indices_, index);
+    EraseListIndex(effect_receiver_controller_indices_, index);
+}
+
 bool SpatialEffect3D::isRoomEmitterController(int index) const
 {
     return std::find(effect_emitter_controller_indices_.begin(),
@@ -92,19 +98,6 @@ bool SpatialEffect3D::appliesRoomOutputToController(int controller_index) const
     default:
         return true;
     }
-}
-
-SpatialRoom::SpatialRoomMode SpatialEffect3D::GetSpatialRoomMode() const
-{
-    if(effect_room_output_role_ == SpatialRoom::SpatialRoomOutputRole::EmitterRelay)
-    {
-        return SpatialRoom::SpatialRoomMode::EmissiveRelay;
-    }
-    if(effect_room_coordinate_mode_ == SpatialRoom::SpatialRoomCoordinateMode::RoomMapped)
-    {
-        return SpatialRoom::SpatialRoomMode::RoomMappedPattern;
-    }
-    return SpatialRoom::SpatialRoomMode::OriginField;
 }
 
 void SpatialEffect3D::RefreshRoomOutputControllerLists()
@@ -140,42 +133,12 @@ void SpatialEffect3D::SetColors(const std::vector<RGBColor>& new_colors)
     RefreshHuePaletteSwatches();
 }
 
-std::vector<RGBColor> SpatialEffect3D::GetColors() const
-{
-    return colors;
-}
-
-void SpatialEffect3D::SetRainbowMode(bool enabled)
-{
-    rainbow_mode = enabled;
-    color_source_ = enabled ? ColorSourceRainbow : (color_source_ == ColorSourceRainbow ? ColorSourceCustom : color_source_);
-    SyncColorSourceUi();
-    SyncColorControlVisibilityForPatternMode();
-}
-
-bool SpatialEffect3D::GetRainbowMode() const
-{
-    return rainbow_mode || color_source_ == ColorSourceRainbow;
-}
-
 void SpatialEffect3D::SetColorSource(int source)
 {
     color_source_ = std::clamp(source, 0, 2);
-    if(color_source_ == ColorSourceLook)
+    if(color_source_ == ColorSourceLook && !look_colors_.empty())
     {
-        rainbow_mode = false;
-        if(!look_colors_.empty())
-        {
-            SetColors(look_colors_);
-        }
-    }
-    else if(color_source_ == ColorSourceRainbow)
-    {
-        rainbow_mode = true;
-    }
-    else
-    {
-        rainbow_mode = false;
+        SetColors(look_colors_);
     }
     SyncColorSourceUi();
     SyncColorControlVisibilityForPatternMode();
@@ -261,7 +224,7 @@ void SpatialEffect3D::EnrichPaletteForRich(std::vector<RGBColor>& stops, int tar
     const int n = (int)stops.size();
     for(int i = 0; i < target_stops; ++i)
     {
-        const float t = (target_stops == 1) ? 0.0f : (float)i / (float)(target_stops - 1);
+        const float t = (float)i / (float)(target_stops - 1);
         const float pos = t * (float)(n - 1);
         const int i0 = (int)std::floor(pos);
         const int i1 = std::min(i0 + 1, n - 1);
@@ -288,45 +251,6 @@ void SpatialEffect3D::SetDetail(unsigned int detail)
     SyncEffectSliderValue(detail_slider, (int)detail);
 }
 
-void SpatialEffect3D::SetReferenceMode(ReferenceMode mode)
-{
-    reference_mode = mode;
-    use_custom_reference = (mode == REF_MODE_CUSTOM_POINT);
-    SyncRoomCoordinateModeFromReference();
-}
-
-void SpatialEffect3D::SyncRoomCoordinateModeFromReference()
-{
-    effect_room_coordinate_mode_ =
-        (reference_mode == REF_MODE_ROOM_CENTER) ? SpatialRoom::SpatialRoomCoordinateMode::RoomMapped
-                                                 : SpatialRoom::SpatialRoomCoordinateMode::EffectOrigin;
-}
-
-ReferenceMode SpatialEffect3D::GetReferenceMode() const
-{
-    return reference_mode;
-}
-
-void SpatialEffect3D::SetGlobalReferencePoint(const Vector3D& point)
-{
-    global_reference_point = point;
-}
-
-void SpatialEffect3D::SetCustomReferencePoint(const Vector3D& point)
-{
-    custom_reference_point = point;
-}
-
-void SpatialEffect3D::SetUseCustomReference(bool use_custom)
-{
-    use_custom_reference = use_custom;
-}
-
-unsigned int SpatialEffect3D::GetTargetFPS() const
-{
-    return effect_fps;
-}
-
 void SpatialEffect3D::SetSurfaceMaskFlag(int flag, bool enabled)
 {
     if(enabled)
@@ -350,9 +274,7 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["detail"] = effect_detail;
     j["size"] = effect_size;
     j["scale_value"] = effect_scale;
-    j["scale_inverted"] = scale_inverted;
     j["effect_bounds_mode"] = effect_bounds_mode;
-    j["rainbow_mode"] = rainbow_mode || color_source_ == ColorSourceRainbow;
     j["color_source"] = color_source_;
     j["material_rich"] = material_rich_;
     j["color_hue_shift_deg"] = color_hue_shift_deg_;
@@ -361,9 +283,6 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["sharpness"] = effect_sharpness;
     j["smoothing"] = effect_smoothing;
     j["sampling_resolution"] = effect_sampling_resolution;
-    j["edge_profile"] = effect_edge_profile;
-    j["edge_thickness"] = effect_edge_thickness;
-    j["glow_level"] = effect_glow_level;
     j["axis_scale_x"] = effect_scale_x;
     j["axis_scale_y"] = effect_scale_y;
     j["axis_scale_z"] = effect_scale_z;
@@ -374,9 +293,6 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["shear_xz"] = effect_shear_xz;
     j["shear_yz"] = effect_shear_yz;
     j["volume_shape"] = effect_volume_shape;
-    j["axis_scale_rotation_yaw"] = effect_axis_scale_rotation_yaw;
-    j["axis_scale_rotation_pitch"] = effect_axis_scale_rotation_pitch;
-    j["axis_scale_rotation_roll"] = effect_axis_scale_rotation_roll;
 
     nlohmann::json colors_array = nlohmann::json::array();
     for(size_t i = 0; i < colors.size(); i++)
@@ -403,13 +319,9 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["offset_z"] = effect_offset_z;
 
     j["reference_mode"] = (int)reference_mode;
-    j["global_ref_x"] = global_reference_point.x;
-    j["global_ref_y"] = global_reference_point.y;
-    j["global_ref_z"] = global_reference_point.z;
     j["custom_ref_x"] = custom_reference_point.x;
     j["custom_ref_y"] = custom_reference_point.y;
     j["custom_ref_z"] = custom_reference_point.z;
-    j["use_custom_ref"] = use_custom_reference;
 
     j["room_output_role"] = (int)effect_room_output_role_;
     RoomSpatialLightingUi::SaveParamsToJson(j, "room_relay_light", effect_room_relay_params_);
@@ -503,18 +415,9 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
         SetDetail(settings["detail"].get<unsigned int>());
     }
 
-    if(settings.contains("rainbow_mode"))
-    {
-        SetRainbowMode(settings["rainbow_mode"].get<bool>());
-    }
-
     if(settings.contains("color_source") && settings["color_source"].is_number_integer())
     {
         SetColorSource(settings["color_source"].get<int>());
-    }
-    else if(settings.contains("rainbow_mode"))
-    {
-        SetColorSource(rainbow_mode ? ColorSourceRainbow : ColorSourceCustom);
     }
 
     if(settings.contains("material_rich") && settings["material_rich"].is_number_integer())
@@ -555,19 +458,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         effect_sampling_resolution = std::clamp(settings["sampling_resolution"].get<unsigned int>(), 0u, 100u);
     }
-    if(settings.contains("edge_profile"))
-    {
-        effect_edge_profile = std::clamp(settings["edge_profile"].get<int>(), 0, 4);
-    }
-    if(settings.contains("edge_thickness"))
-    {
-        effect_edge_thickness = std::clamp(settings["edge_thickness"].get<unsigned int>(), 0u, 100u);
-    }
-    if(settings.contains("glow_level"))
-    {
-        effect_glow_level = std::clamp(settings["glow_level"].get<unsigned int>(), 0u, 100u);
-    }
-
     if(settings.contains("axis_scale_x"))
     {
         effect_scale_x = std::clamp(settings["axis_scale_x"].get<unsigned int>(), 1u, 400u);
@@ -622,30 +512,13 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
         effect_volume_shape = std::clamp(settings["volume_shape"].get<int>(),
                                          (int)VOLUME_SHAPE_BOX, (int)VOLUME_SHAPE_TETRA);
     }
-    if(settings.contains("axis_scale_rotation_yaw"))
-    {
-        effect_axis_scale_rotation_yaw = std::clamp(settings["axis_scale_rotation_yaw"].get<float>(), -180.0f, 180.0f);
-    }
-    if(settings.contains("axis_scale_rotation_pitch"))
-    {
-        effect_axis_scale_rotation_pitch = std::clamp(settings["axis_scale_rotation_pitch"].get<float>(), -180.0f, 180.0f);
-    }
-    if(settings.contains("axis_scale_rotation_roll"))
-    {
-        effect_axis_scale_rotation_roll = std::clamp(settings["axis_scale_rotation_roll"].get<float>(), -180.0f, 180.0f);
-    }
-
     if(settings.contains("size"))
     {
         effect_size = std::clamp(settings["size"].get<unsigned int>(), 0u, 200u);
     }
     if(settings.contains("scale_value"))
     {
-        effect_scale = std::clamp(settings["scale_value"].get<unsigned int>(), 0u, 300u);
-    }
-    if(settings.contains("scale_inverted"))
-    {
-        scale_inverted = settings["scale_inverted"].get<bool>();
+        effect_scale = std::clamp(settings["scale_value"].get<unsigned int>(), 1u, 200u);
     }
     if(settings.contains("fps"))
     {
@@ -671,19 +544,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         SetReferenceMode((ReferenceMode)settings["reference_mode"].get<int>());
     }
-    else
-    {
-        SyncRoomCoordinateModeFromReference();
-    }
-
-    if(settings.contains("global_ref_x") && settings.contains("global_ref_y") && settings.contains("global_ref_z"))
-    {
-        Vector3D ref_point;
-        ref_point.x = settings["global_ref_x"].get<float>();
-        ref_point.y = settings["global_ref_y"].get<float>();
-        ref_point.z = settings["global_ref_z"].get<float>();
-        SetGlobalReferencePoint(ref_point);
-    }
 
     if(settings.contains("custom_ref_x") && settings.contains("custom_ref_y") && settings.contains("custom_ref_z"))
     {
@@ -693,13 +553,6 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
         ref_point.z = settings["custom_ref_z"].get<float>();
         SetCustomReferencePoint(ref_point);
     }
-
-    if(settings.contains("use_custom_ref"))
-    {
-        SetUseCustomReference(settings["use_custom_ref"].get<bool>());
-    }
-
-    SyncRoomCoordinateModeFromReference();
 
     if(settings.contains("room_output_role") && settings["room_output_role"].is_number_integer())
     {
@@ -833,4 +686,3 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
 
     LoadEffectStripColormapSettings(settings);
 }
-

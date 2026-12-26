@@ -22,24 +22,6 @@
 #include <set>
 #include <system_error>
 
-static QString PathToQString(const filesystem::path& path)
-{
-#ifdef _WIN32
-    return QString::fromStdWString(path.wstring());
-#else
-    return QString::fromStdString(path.string());
-#endif
-}
-
-static filesystem::path QStringToPath(const QString& s)
-{
-#ifdef _WIN32
-    return filesystem::path(s.toStdWString());
-#else
-    return filesystem::path(s.toStdString());
-#endif
-}
-
 static bool IsActionFilename(const QString& name)
 {
     return name.endsWith(QString::fromUtf8(Action::kFileSuffix), Qt::CaseInsensitive);
@@ -89,18 +71,13 @@ ActionsPanel::~ActionsPanel()
 
 void ActionsPanel::bindTab(OpenRGB3DSpatialTab* tab)
 {
-    if(!tab || bound_)
-    {
-        return;
-    }
     tab_ = tab;
-    bound_ = true;
 
     PluginUiApplyMutedSecondaryLabel(ui->hintLabel);
     PluginUiApplyMutedSecondaryLabel(ui->statusLabel);
 
     connect(ui->refreshButton, &QPushButton::clicked, this, &ActionsPanel::onRefresh);
-    connect(ui->categoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(ui->categoryCombo, &QComboBox::currentIndexChanged,
             this, &ActionsPanel::onCategoryFilterChanged);
     connect(ui->previewButton, &QPushButton::clicked, this, &ActionsPanel::onPreview);
     connect(ui->stopButton, &QPushButton::clicked, this, &ActionsPanel::onStop);
@@ -130,14 +107,10 @@ void ActionsPanel::bindTab(OpenRGB3DSpatialTab* tab)
 
 filesystem::path ActionsPanel::triggerEffectsDir() const
 {
-    if(!tab_ || !tab_->resource_manager)
-    {
-        return {};
-    }
     return PluginSettingsPaths::TriggerEffectsDir(tab_->resource_manager);
 }
 
-QString ActionsPanel::pathFromItem(QListWidgetItem* item) const
+QString ActionsPanel::pathFromItem(const QListWidgetItem* item) const
 {
     return item ? item->data(Qt::UserRole).toString() : QString();
 }
@@ -156,61 +129,29 @@ void ActionsPanel::selectPathInList(const QString& path)
 
 QString ActionsPanel::selectedCategoryFilter() const
 {
-    if(!ui || !ui->categoryCombo)
-    {
-        return QString::fromUtf8(kCategoryAll);
-    }
     return ui->categoryCombo->currentData().toString();
 }
 
 filesystem::path ActionsPanel::selectedEffectsSaveDir() const
 {
-    const filesystem::path root = triggerEffectsDir();
-    if(root.empty())
-    {
-        return {};
-    }
     const QString filter = selectedCategoryFilter();
-    if(filter.isEmpty() || filter == QLatin1String(kCategoryAll))
-    {
-        return root;
-    }
-    const filesystem::path cat = QStringToPath(filter);
-    if(cat.empty() || cat.is_absolute() || PluginSettingsPaths::PathHasDotDot(cat)
-       || !PluginSettingsPaths::IsSafePathLeaf(cat.generic_string()))
-    {
-        return {};
-    }
-    const filesystem::path dest = root / cat;
-    if(!PluginSettingsPaths::PathStaysUnderRoot(root, dest))
-    {
-        return {};
-    }
-    return dest;
+    return filter == QLatin1String(kCategoryAll) ? triggerEffectsDir() : triggerEffectsDir() / FilePaths::FromQString(filter);
 }
 
 void ActionsPanel::rebuildCategoryCombo()
 {
-    if(!ui || !ui->categoryCombo)
-    {
-        return;
-    }
     const QString previous = selectedCategoryFilter();
     QSignalBlocker blocker(ui->categoryCombo);
     ui->categoryCombo->clear();
     ui->categoryCombo->addItem(tr("All"), QString::fromUtf8(kCategoryAll));
     ui->categoryCombo->addItem(tr("(root)"), QString());
 
-    const filesystem::path dir = triggerEffectsDir();
     std::set<std::string> cats;
-    if(!dir.empty())
+    for(const Action::ActionListEntry& e : Action::ListActions(triggerEffectsDir()))
     {
-        for(const Action::ActionListEntry& e : Action::ListActions(dir))
+        if(!e.category.empty())
         {
-            if(!e.category.empty())
-            {
-                cats.insert(e.category);
-            }
+            cats.insert(e.category);
         }
     }
     for(const std::string& cat : cats)
@@ -218,43 +159,20 @@ void ActionsPanel::rebuildCategoryCombo()
         ui->categoryCombo->addItem(QString::fromStdString(cat), QString::fromStdString(cat));
     }
 
-    int idx = ui->categoryCombo->findData(previous);
-    if(idx < 0)
-    {
-        idx = 0;
-    }
-    ui->categoryCombo->setCurrentIndex(idx);
+    ui->categoryCombo->setCurrentIndex(std::max(0, ui->categoryCombo->findData(previous)));
 }
 
 void ActionsPanel::populateList()
 {
     ui->packList->clear();
-    const filesystem::path dir = triggerEffectsDir();
-    if(dir.empty())
-    {
-        ui->statusLabel->setText(tr("No plugin data path"));
-        return;
-    }
-
     const QString filter = selectedCategoryFilter();
-    const std::vector<Action::ActionListEntry> packs = Action::ListActions(dir);
     int shown = 0;
-    for(const Action::ActionListEntry& entry : packs)
+    for(const Action::ActionListEntry& entry : Action::ListActions(triggerEffectsDir()))
     {
         const QString cat = QString::fromStdString(entry.category);
-        if(filter != QLatin1String(kCategoryAll))
+        if(filter != QLatin1String(kCategoryAll) && cat != filter)
         {
-            if(filter.isEmpty())
-            {
-                if(!entry.category.empty())
-                {
-                    continue;
-                }
-            }
-            else if(cat != filter)
-            {
-                continue;
-            }
+            continue;
         }
 
         QString label = tr("%1 (%2 ms, %3)")
@@ -266,9 +184,7 @@ void ActionsPanel::populateList()
             label = tr("[%1] %2").arg(cat, label);
         }
         QListWidgetItem* item = new QListWidgetItem(label);
-        item->setData(Qt::UserRole, PathToQString(entry.path));
-        item->setData(Qt::UserRole + 1, QString::fromStdString(entry.id));
-        item->setData(Qt::UserRole + 2, cat);
+        item->setData(Qt::UserRole, FilePaths::ToQString(entry.path));
         ui->packList->addItem(item);
         ++shown;
     }
@@ -287,10 +203,7 @@ void ActionsPanel::setPlayingUi(bool playing)
 {
     ui->stopButton->setEnabled(playing);
     ui->refreshButton->setEnabled(!playing);
-    if(ui->categoryCombo)
-    {
-        ui->categoryCombo->setEnabled(!playing);
-    }
+    ui->categoryCombo->setEnabled(!playing);
     ui->newButton->setEnabled(!playing);
     ui->importButton->setEnabled(!playing);
     onSelectionChanged();
@@ -299,20 +212,14 @@ void ActionsPanel::setPlayingUi(bool playing)
 void ActionsPanel::stopPreview(const QString& status)
 {
     const bool was_playing = player_.IsPlaying();
-    if(timer_ && timer_->isActive())
-    {
-        timer_->stop();
-    }
+    timer_->stop();
     player_.Stop();
     if(was_playing && tab_)
     {
-        tab_->ClearActionPreview(true);
+        tab_->ClearActionPreview();
     }
     setPlayingUi(false);
-    if(ui)
-    {
-        ui->statusLabel->setText(status.isEmpty() ? tr("Stopped") : status);
-    }
+    ui->statusLabel->setText(status.isEmpty() ? tr("Stopped") : status);
 }
 
 void ActionsPanel::releaseTab()
@@ -327,10 +234,6 @@ void ActionsPanel::releaseTab()
 
 ActionEditorDialog* ActionsPanel::ensureEditor()
 {
-    if(!tab_ || !tab_->resource_manager)
-    {
-        return nullptr;
-    }
     if(!editor_)
     {
         editor_ = new ActionEditorDialog(tab_, tab_);
@@ -357,17 +260,15 @@ void ActionsPanel::onExport()
     QListWidgetItem* item = ui->packList->currentItem();
     if(!item)
     {
-        QMessageBox::information(this, QStringLiteral("Actions"),
-                                 QStringLiteral("Select a pack to export."));
         return;
     }
 
-    const filesystem::path src = QStringToPath(pathFromItem(item));
-    const QString default_name = PathToQString(src.filename());
+    const filesystem::path src = FilePaths::FromQString(pathFromItem(item));
+    const QString default_name = FilePaths::ToQString(src.filename());
     const QString dest_q = QFileDialog::getSaveFileName(
         this,
         QStringLiteral("Export Actions"),
-        PathToQString(triggerEffectsDir() / src.filename()),
+        FilePaths::ToQString(triggerEffectsDir() / src.filename()),
         QStringLiteral("Actions (*%1);;All Files (*)").arg(QString::fromUtf8(Action::kFileSuffix)));
     if(dest_q.isEmpty())
     {
@@ -380,7 +281,7 @@ void ActionsPanel::onExport()
         dest_path += QString::fromUtf8(Action::kFileSuffix);
     }
 
-    const QString src_q = PathToQString(src);
+    const QString src_q = FilePaths::ToQString(src);
     if(QFileInfo(src_q).canonicalFilePath().compare(QFileInfo(dest_path).canonicalFilePath(), Qt::CaseInsensitive) == 0)
     {
         ui->statusLabel->setText(QStringLiteral("Already at %1").arg(default_name));
@@ -403,17 +304,13 @@ void ActionsPanel::onExport()
 void ActionsPanel::onImport()
 {
     const filesystem::path dir = selectedEffectsSaveDir();
-    if(dir.empty())
-    {
-        return;
-    }
     std::error_code ec;
     filesystem::create_directories(dir, ec);
 
     const QStringList sources = QFileDialog::getOpenFileNames(
         this,
         QStringLiteral("Import Actions"),
-        PathToQString(dir),
+        FilePaths::ToQString(dir),
         QStringLiteral("Actions (*%1);;All Files (*)").arg(QString::fromUtf8(Action::kFileSuffix)));
     if(sources.isEmpty())
     {
@@ -434,26 +331,14 @@ void ActionsPanel::onImport()
 
         Action::Pack pack;
         std::string err;
-        if(!Action::LoadActionByPath(QStringToPath(src_q), &pack, &err))
+        if(!Action::LoadFromFile(FilePaths::FromQString(src_q), &pack, &err))
         {
             ++failed;
             continue;
         }
 
-        const filesystem::path leaf = QStringToPath(src_info.fileName());
-        if(leaf.empty() || leaf.is_absolute() || PluginSettingsPaths::PathHasDotDot(leaf)
-           || !PluginSettingsPaths::IsSafePathLeaf(leaf.generic_string()))
-        {
-            ++failed;
-            continue;
-        }
-        const filesystem::path dest = dir / leaf;
-        if(!PluginSettingsPaths::PathStaysUnderRoot(dir, dest))
-        {
-            ++failed;
-            continue;
-        }
-        const QString dest_q = PathToQString(dest);
+        const filesystem::path dest = dir / FilePaths::FromQString(src_info.fileName());
+        const QString dest_q = FilePaths::ToQString(dest);
         if(src_info.canonicalFilePath().compare(QFileInfo(dest_q).canonicalFilePath(), Qt::CaseInsensitive) == 0)
         {
             last_path = dest_q;
@@ -497,55 +382,27 @@ void ActionsPanel::onImport()
     if(copied == 1 && !last_path.isEmpty())
     {
         stopPreview();
-        if(ActionEditorDialog* editor = ensureEditor())
-        {
-            editor->EditPack(QStringToPath(last_path));
-        }
+        ensureEditor()->EditPack(FilePaths::FromQString(last_path));
     }
 }
 
 void ActionsPanel::onNew()
 {
-    if(!tab_ || !tab_->resource_manager)
-    {
-        QMessageBox::warning(this, QStringLiteral("Actions"),
-                             QStringLiteral("Plugin data path is not available."));
-        return;
-    }
-    ActionEditorDialog* editor = ensureEditor();
-    if(!editor)
-    {
-        return;
-    }
     stopPreview();
     const filesystem::path save_dir = selectedEffectsSaveDir();
-    if(save_dir.empty())
-    {
-        QMessageBox::warning(this, QStringLiteral("Actions"),
-                             QStringLiteral("Cannot create a pack outside the triggers effects folder."));
-        return;
-    }
     std::error_code ec;
     filesystem::create_directories(save_dir, ec);
-    editor->NewPack(save_dir);
+    ensureEditor()->NewPack(save_dir);
 }
 
 void ActionsPanel::onEdit()
 {
-    QListWidgetItem* item = ui->packList->currentItem();
-    if(!item)
+    const QListWidgetItem* item = ui->packList->currentItem();
+    if(item)
     {
-        QMessageBox::information(this, QStringLiteral("Actions"),
-                                 QStringLiteral("Select a pack to edit, or click New."));
-        return;
+        stopPreview();
+        ensureEditor()->EditPack(FilePaths::FromQString(pathFromItem(item)));
     }
-    ActionEditorDialog* editor = ensureEditor();
-    if(!editor)
-    {
-        return;
-    }
-    stopPreview();
-    editor->EditPack(QStringToPath(pathFromItem(item)));
 }
 
 void ActionsPanel::onEditorSaved(const QString& path)
@@ -558,23 +415,14 @@ void ActionsPanel::onEditorSaved(const QString& path)
 void ActionsPanel::onEditorPreviewStarted()
 {
     stopPreview();
-    if(tab_)
-    {
-        tab_->PrepareActionPreview();
-    }
+    tab_->PrepareActionPreview();
 }
 
 void ActionsPanel::onPreview()
 {
-    if(!tab_ || !tab_->resource_manager)
-    {
-        return;
-    }
-    QListWidgetItem* item = ui->packList->currentItem();
+    const QListWidgetItem* item = ui->packList->currentItem();
     if(!item)
     {
-        QMessageBox::information(this, tr("Actions"),
-                                 tr("Select a pack to preview."));
         return;
     }
 
@@ -583,10 +431,10 @@ void ActionsPanel::onPreview()
         editor_->stopPreview();
     }
 
-    const filesystem::path path = QStringToPath(pathFromItem(item));
+    const filesystem::path path = FilePaths::FromQString(pathFromItem(item));
     Action::Pack pack;
     std::string err;
-    if(!Action::LoadActionByPath(path, &pack, &err))
+    if(!Action::LoadFromFile(path, &pack, &err))
     {
         QMessageBox::warning(this, tr("Actions"),
                              tr("Failed to load pack:\n%1").arg(QString::fromStdString(err)));
@@ -660,7 +508,7 @@ void ActionsPanel::onDelete()
 
 void ActionsPanel::onTick()
 {
-    if(!tab_ || !tab_->resource_manager || !player_.IsPlaying())
+    if(!tab_ || !player_.IsPlaying())
     {
         stopPreview();
         return;
@@ -676,9 +524,7 @@ void ActionsPanel::onTick()
         return;
     }
 
-    Action::SetGpuAnimMs(player_.ElapsedMs());
-    tab_->ApplyActionPreviewFrame(player_.GetPack(), player_.LocalMs());
-    Action::SetGpuAnimMs(-1);
+    tab_->ApplyActionPreviewFrame(player_);
 
     const int local = player_.LocalMs();
     const int dur = std::max(1, player_.GetPack().duration_ms);

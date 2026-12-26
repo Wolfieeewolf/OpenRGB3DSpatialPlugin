@@ -14,7 +14,7 @@ void TriggerSourceRegistry::BuildForPlatform()
     sources_.clear();
     manual_ = nullptr;
 
-    std::unique_ptr<Trigger::ManualTriggerSource> manual = std::make_unique<ManualTriggerSource>();
+    std::unique_ptr<ManualTriggerSource> manual = std::make_unique<ManualTriggerSource>();
     manual_ = manual.get();
     sources_.push_back(std::move(manual));
 
@@ -36,10 +36,7 @@ void TriggerSourceRegistry::SetListener(EventSignalFn fn)
 {
     for(std::unique_ptr<EventSource>& src : sources_)
     {
-        if(src)
-        {
-            src->SetListener(fn);
-        }
+        src->SetListener(fn);
     }
 }
 
@@ -47,10 +44,7 @@ void TriggerSourceRegistry::StartAll()
 {
     for(std::unique_ptr<EventSource>& src : sources_)
     {
-        if(src)
-        {
-            src->Start();
-        }
+        src->Start();
     }
 }
 
@@ -58,10 +52,7 @@ void TriggerSourceRegistry::StopAll()
 {
     for(std::unique_ptr<EventSource>& src : sources_)
     {
-        if(src)
-        {
-            src->Stop();
-        }
+        src->Stop();
     }
 }
 
@@ -69,7 +60,7 @@ EventSource* TriggerSourceRegistry::Find(const std::string& source_id) const
 {
     for(const std::unique_ptr<EventSource>& src : sources_)
     {
-        if(src && source_id == src->id())
+        if(source_id == src->id())
         {
             return src.get();
         }

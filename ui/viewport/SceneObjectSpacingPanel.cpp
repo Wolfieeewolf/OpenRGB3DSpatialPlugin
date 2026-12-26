@@ -16,19 +16,15 @@ SceneObjectSpacingPanel::SceneObjectSpacingPanel(QWidget* parent)
 {
     ui->setupUi(this);
 
-    const auto style_spin = [](QDoubleSpinBox* spin) {
-        if(!spin)
-        {
-            return;
-        }
+    for(QDoubleSpinBox* spin : {ui->spacingXSpin, ui->spacingYSpin, ui->spacingZSpin})
+    {
         spin->setRange(0.0, 1000.0);
         spin->setDecimals(1);
         spin->setSingleStep(0.1);
         spin->setSuffix(QStringLiteral(" mm"));
-    };
-    style_spin(ui->spacingXSpin);
-    style_spin(ui->spacingYSpin);
-    style_spin(ui->spacingZSpin);
+        connect(spin, &QDoubleSpinBox::valueChanged, this,
+                &SceneObjectSpacingPanel::onSpacingChanged);
+    }
     ui->spacingXSpin->setAccessibleName(tr("LED spacing X"));
     ui->spacingYSpin->setAccessibleName(tr("LED spacing Y"));
     ui->spacingZSpin->setAccessibleName(tr("LED spacing Z"));
@@ -49,6 +45,9 @@ SceneObjectSpacingPanel::SceneObjectSpacingPanel(QWidget* parent)
     light_spin_->setSpecialValueText(tr("Auto"));
     light_spin_->setToolTip(tr("Light output of the whole device at full white, in lumens (from the spec "
                                "sheet). Auto = a typical figure for this kind of device."));
+    connect(light_spin_, &QDoubleSpinBox::valueChanged, this, [this](double lm) {
+        tab_->SetTransformLightOutputLm(transform_index_, (float)lm);
+    });
     QLabel* light_label = new QLabel(tr("Light:"), this);
     light_label->setToolTip(light_spin_->toolTip());
     const int row = ui->spacingLayout->rowCount();
@@ -58,11 +57,8 @@ SceneObjectSpacingPanel::SceneObjectSpacingPanel(QWidget* parent)
 
 void SceneObjectSpacingPanel::setLightOutputLm(float lm)
 {
-    if(light_spin_)
-    {
-        QSignalBlocker blocker(light_spin_);
-        light_spin_->setValue((double)std::max(0.0f, lm));
-    }
+    QSignalBlocker blocker(light_spin_);
+    light_spin_->setValue(lm);
 }
 
 SceneObjectSpacingPanel::~SceneObjectSpacingPanel()
@@ -73,27 +69,6 @@ SceneObjectSpacingPanel::~SceneObjectSpacingPanel()
 void SceneObjectSpacingPanel::bindTab(OpenRGB3DSpatialTab* tab)
 {
     tab_ = tab;
-
-    auto connect_spin = [this](QDoubleSpinBox* spin) {
-        if(!spin)
-        {
-            return;
-        }
-        connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-                [this](double) { onSpacingChanged(); });
-    };
-    connect_spin(ui->spacingXSpin);
-    connect_spin(ui->spacingYSpin);
-    connect_spin(ui->spacingZSpin);
-    if(light_spin_)
-    {
-        connect(light_spin_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double v) {
-            if(tab_ && transform_index_ >= 0)
-            {
-                tab_->SetTransformLightOutputLm(transform_index_, (float)v);
-            }
-        });
-    }
 }
 
 void SceneObjectSpacingPanel::setTransformIndex(int transform_index)
@@ -104,10 +79,6 @@ void SceneObjectSpacingPanel::setTransformIndex(int transform_index)
 void SceneObjectSpacingPanel::setSpacingMm(float x_mm, float y_mm, float z_mm)
 {
     const auto set_spin = [](QDoubleSpinBox* spin, float value) {
-        if(!spin)
-        {
-            return;
-        }
         QSignalBlocker blocker(spin);
         spin->setValue((double)value);
     };
@@ -116,19 +87,8 @@ void SceneObjectSpacingPanel::setSpacingMm(float x_mm, float y_mm, float z_mm)
     set_spin(ui->spacingZSpin, z_mm);
 }
 
-void SceneObjectSpacingPanel::setSpacingEnabled(bool enabled)
-{
-    ui->spacingGroup->setEnabled(enabled);
-    setVisible(enabled);
-}
-
 void SceneObjectSpacingPanel::onSpacingChanged()
 {
-    if(!tab_ || transform_index_ < 0)
-    {
-        return;
-    }
-
     tab_->ApplyLedSpacingToTransform(transform_index_,
                                      (float)ui->spacingXSpin->value(),
                                      (float)ui->spacingYSpin->value(),

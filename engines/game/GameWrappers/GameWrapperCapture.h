@@ -22,7 +22,7 @@ namespace GameWrapperCapture
 {
 
 /** Spatial-band destinations for one game channel (bit N = enum value N).
- *  Values 7–12 are stable for saved profile JSON (1–6 were retired type-bits). */
+ *  The values are saved in profiles: never renumber them. */
 enum class TargetDevice : int
 {
     WholeRoom = 7,
@@ -40,14 +40,9 @@ inline constexpr TargetMask TargetBit(TargetDevice t)
     return 1u << static_cast<unsigned>(t);
 }
 
-inline constexpr TargetMask kSpatialDestinationBits =
-    TargetBit(TargetDevice::WholeRoom) | TargetBit(TargetDevice::Desk) | TargetBit(TargetDevice::Floor) |
-    TargetBit(TargetDevice::Ceiling) | TargetBit(TargetDevice::Left) | TargetBit(TargetDevice::Right);
-
 /** Lights one game colour plays on: placed controllers and/or parts of the room. */
 struct LightPick
 {
-    /** Spatial room bands only (WholeRoom…Right). */
     TargetMask targets = 0;
     /** Placed scene controllers (AmbxPinKey) that play this channel. */
     std::vector<std::string> controllers;
@@ -69,36 +64,15 @@ struct LightPick
         }
     }
 
-    void ClearTargets()
-    {
-        targets = 0;
-    }
-
-    void ClearControllers()
-    {
-        controllers.clear();
-    }
-
     void ClearDestinations()
     {
-        ClearTargets();
-        ClearControllers();
+        targets = 0;
+        controllers.clear();
     }
 
     bool HasController(const std::string& key) const
     {
-        if(key.empty())
-        {
-            return false;
-        }
-        for(const std::string& k : controllers)
-        {
-            if(k == key)
-            {
-                return true;
-            }
-        }
-        return false;
+        return std::find(controllers.begin(), controllers.end(), key) != controllers.end();
     }
 
     void SetController(const std::string& key, bool on)
@@ -121,15 +95,10 @@ struct LightPick
         }
     }
 
-    bool HasAnySpatialTarget() const
-    {
-        return (targets & kSpatialDestinationBits) != 0;
-    }
-
     /** Controllers and/or spatial bands. Empty = silent. */
     bool HasAnyDestination() const
     {
-        return !controllers.empty() || HasAnySpatialTarget();
+        return !controllers.empty() || targets != 0;
     }
 
     std::vector<TargetDevice> ListedSpatialTargets() const
@@ -241,13 +210,13 @@ std::string PreferredSystemForGame(const Settings& settings, const std::string& 
 
 enum class FeedMode : int
 {
-    Hub = 0,
-    Ambx = 1,
-    Logitech = 2,
-    Razer = 3,
-    LightFx = 4,   /**< Alienware LightFX: the 27 positions of its SDK, front to rear */
-    Icue = 5,      /**< CgSDK cues → shared Wash/Cue/Event destination map */
-    Msi = 7,       /**< MSI Ambient Link → wash map (shim TBD) */
+    Hub,     /**< no game */
+    Ambx,
+    Logitech,
+    Razer,
+    LightFx, /**< Alienware LightFX: the 27 positions of its SDK, front to rear */
+    Icue,    /**< CgSDK cues, on the lights chosen for the one shared channel */
+    Msi,     /**< MSI Ambient Link: one colour, on the same channel (no wrapper sends it yet) */
 };
 
 FeedMode DetectFeedMode(const std::string& source);

@@ -14,6 +14,7 @@ public:
     {
         pack_ = pack;
         elapsed_ms_ = 0;
+        local_ms_ = 0;
         playing_ = false;
     }
 
@@ -34,7 +35,6 @@ public:
         playing_ = false;
         elapsed_ms_ = 0;
     }
-    void Pause() { playing_ = false; }
 
     bool IsPlaying() const { return playing_; }
     int ElapsedMs() const { return elapsed_ms_; }

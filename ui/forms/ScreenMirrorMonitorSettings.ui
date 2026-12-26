@@ -29,18 +29,12 @@
      </item>
      <item>
       <widget class="QComboBox" name="captureCombo">
-       <property name="toolTip">
-        <string/>
-       </property>
       </widget>
      </item>
      <item>
       <widget class="QPushButton" name="captureRefreshButton">
        <property name="text">
         <string>Refresh</string>
-       </property>
-       <property name="toolTip">
-        <string/>
        </property>
       </widget>
      </item>
@@ -109,9 +103,6 @@
      <property name="title">
       <string>Brightness</string>
      </property>
-     <property name="objectName">
-      <string>ScreenMirror_BrightnessGroup</string>
-     </property>
      <layout class="QFormLayout" name="brightnessForm">
       <property name="leftMargin">
        <number>8</number>
@@ -174,9 +165,6 @@
       </item>
       <item row="4" column="1">
        <widget class="QWidget" name="ledTrimHost" native="true">
-        <property name="objectName">
-         <string>ledTrimHost</string>
-        </property>
        </widget>
       </item>
       <item row="5" column="0">

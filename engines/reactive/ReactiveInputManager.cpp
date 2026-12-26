@@ -3,7 +3,7 @@
 #include "ReactiveInputManager.h"
 #include "PluginLog.h"
 #include "ReactiveKeyMap.h"
-#include "SensitiveFieldWatch.h"
+#include "TypingPrivacyGuard.h"
 #ifdef __linux__
 #include "ReactiveInputLinux.h"
 #endif
@@ -21,7 +21,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -65,9 +64,12 @@ static bool WantsKind(unsigned wanted, ReactiveSourceKind kind)
 static std::string ToLowerCopy(const std::string& s)
 {
     std::string out = s;
-    for(char& c : out)
+    for(std::size_t i = 0; i < out.size(); ++i)
     {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const unsigned char c = static_cast<unsigned char>(out[i]);
+        const unsigned char before = i > 0 ? static_cast<unsigned char>(out[i - 1]) : 0;
+        const bool accented_capital = before == 0xC3 && c >= 0x80 && c <= 0x9E && c != 0x97; /* UTF-8 */
+        out[i] = static_cast<char>(accented_capital ? c + 0x20 : c < 0x80 ? std::tolower(c) : c);
     }
     return out;
 }
@@ -163,84 +165,51 @@ static uint64_t MakeSourceKey(uint32_t packed, uint16_t vid, uint16_t pid)
            static_cast<uint64_t>(packed);
 }
 
-static bool KeyNumericSuffix(const std::string& lower, int* out_number)
+/** "Key: 7" and "Key: 07" are both 7; -1 for a name that isn't a number. */
+static int KeyNumber(const std::string& lower)
 {
-    if(!out_number)
+    const std::size_t from = lower.compare(0, 5, "key: ") == 0 ? 5 : 0;
+    const std::string digits = lower.substr(from);
+    if(digits.empty() || digits.size() > 3 || digits.find_first_not_of("0123456789") != std::string::npos)
     {
-        return false;
+        return -1;
     }
-    std::size_t i = 0;
-    if(lower.size() >= 4 && lower.compare(0, 4, "key:") == 0)
-    {
-        i = 4;
-    }
-    while(i < lower.size() && lower[i] == ' ')
-    {
-        ++i;
-    }
-    if(i >= lower.size() || !std::isdigit(static_cast<unsigned char>(lower[i])))
-    {
-        return false;
-    }
-    int n = 0;
-    while(i < lower.size() && std::isdigit(static_cast<unsigned char>(lower[i])))
-    {
-        n = n * 10 + (lower[i] - '0');
-        ++i;
-    }
-    while(i < lower.size() && lower[i] == ' ')
-    {
-        ++i;
-    }
-    if(i != lower.size())
-    {
-        return false;
-    }
-    *out_number = n;
-    return true;
+    return std::stoi(digits);
 }
 
-static bool NameEqualsKey(const std::string& lower_led, const char* key_name)
+/** "Key: \xC3\x84 \xC3\x98", "Key: \\ (ANSI)": one of the characters printed on the key. */
+static bool LabelHasCharacter(const std::string& lower_led, const std::string& lower_want)
 {
-    if(!key_name || key_name[0] == '\0')
+    const std::string want = lower_want.substr(5);
+    const bool one_symbol = !want.empty() && want.size() <= 4 && !std::isalnum(static_cast<unsigned char>(want[0]))
+                            && want.find(' ') == std::string::npos;
+    if(!one_symbol)
     {
         return false;
     }
-    const std::string want = ToLowerCopy(std::string(key_name));
-    if(lower_led == want)
+    std::size_t start = 5;
+    while(start < lower_led.size())
     {
-        return true;
-    }
-    constexpr char kPrefix[] = "key: ";
-    if(want.size() > 5 && want.compare(0, 5, kPrefix) == 0)
-    {
-        if(lower_led == want.substr(5))
+        const std::size_t end = std::min(lower_led.find_first_of(" /", start), lower_led.size());
+        if(lower_led.compare(start, end - start, want) == 0)
         {
             return true;
         }
-    }
-    if(lower_led.size() > 5 && lower_led.compare(0, 5, kPrefix) == 0)
-    {
-        if(lower_led.substr(5) == want)
-        {
-            return true;
-        }
-    }
-    int led_n = 0;
-    int want_n = 0;
-    if(KeyNumericSuffix(lower_led, &led_n) && KeyNumericSuffix(want, &want_n))
-    {
-        return led_n == want_n;
+        start = end + 1;
     }
     return false;
 }
 
+/** With or without "Key: " in front. */
+static bool NameEqualsKey(const std::string& lower_led, const std::string& lower_want)
+{
+    const std::string led  = lower_led.compare(0, 5, "key: ") == 0 ? lower_led.substr(5) : lower_led;
+    const std::string want = lower_want.compare(0, 5, "key: ") == 0 ? lower_want.substr(5) : lower_want;
+    return led == want;
+}
+
 static void AppendTokens(const std::string& lower, std::vector<std::string>* tokens)
 {
-    if(!tokens)
-    {
-        return;
-    }
     std::string cur;
     for(char c : lower)
     {
@@ -260,16 +229,12 @@ static void AppendTokens(const std::string& lower, std::vector<std::string>* tok
     }
 }
 
-static bool TokensMatchAlias(const std::string& lower_led, const char* alias)
+static bool TokensMatchAlias(const std::string& lower_led, const std::string& lower_alias)
 {
-    if(!alias || alias[0] == '\0')
-    {
-        return false;
-    }
     std::vector<std::string> led_tokens;
     std::vector<std::string> want_tokens;
     AppendTokens(lower_led, &led_tokens);
-    AppendTokens(ToLowerCopy(std::string(alias)), &want_tokens);
+    AppendTokens(lower_alias, &want_tokens);
     if(want_tokens.empty() || led_tokens.empty())
     {
         return false;
@@ -281,16 +246,7 @@ static bool TokensMatchAlias(const std::string& lower_led, const char* alias)
     }
     for(const std::string& want : want_tokens)
     {
-        bool found = false;
-        for(const std::string& tok : led_tokens)
-        {
-            if(tok == want)
-            {
-                found = true;
-                break;
-            }
-        }
-        if(!found)
+        if(std::find(led_tokens.begin(), led_tokens.end(), want) == led_tokens.end())
         {
             return false;
         }
@@ -319,13 +275,14 @@ public:
         OriginHit hit{};
     };
     mutable std::unordered_map<uint64_t, ResolvedHit> resolved;
-    std::atomic<unsigned long long> last_press_ms{0};
-    std::atomic<uint32_t> last_press_vk{0};
-    std::atomic<uint32_t> last_press_vidpid{0};
+    /* The last key pressed, briefly: a second device may report it too. Under mutex. */
+    unsigned long long last_press_ms = 0;
+    uint32_t last_press_vk = 0;
+    uint32_t last_press_vidpid = 0;
     unsigned wanted_kinds = 0;
     /* Keyboard focus is in a password field: keys are dropped before they reach any effect. */
     std::atomic<bool> in_password_field{false};
-    SensitiveFieldWatch password_watch;
+    TypingPrivacyGuard typing_guard;
 #ifdef _WIN32
     int raw_registered = 0;
     RAWINPUTDEVICE raw_devices[3]{};
@@ -693,18 +650,18 @@ public:
         {
             const uint32_t vk = UnpackVk(packed);
             const unsigned long long now_ms = NowMs();
-            const unsigned long long prev_ms = last_press_ms.load();
-            const uint32_t prev_vk = last_press_vk.load();
-            const uint32_t prev_id = last_press_vidpid.load();
+            const unsigned long long prev_ms = last_press_ms;
+            const uint32_t prev_vk = last_press_vk;
+            const uint32_t prev_id = last_press_vidpid;
             const uint32_t id = (static_cast<uint32_t>(vid) << 16) | pid;
             if(prev_ms != 0 && now_ms >= prev_ms && (now_ms - prev_ms) < kDuplicatePressMs &&
                prev_vk == vk && prev_id != 0 && id != prev_id)
             {
                 return;
             }
-            last_press_ms.store(now_ms);
-            last_press_vk.store(vk);
-            last_press_vidpid.store(id);
+            last_press_ms = now_ms;
+            last_press_vk = vk;
+            last_press_vidpid = id;
         }
         const uint64_t source = MakeSourceKey(packed, vid, pid);
         const bool was_down = down.find(source) != down.end();
@@ -768,9 +725,9 @@ public:
                 ++it;
             }
         }
-        last_press_ms.store(0);
-        last_press_vk.store(0);
-        last_press_vidpid.store(0);
+        last_press_ms = 0;
+        last_press_vk = 0;
+        last_press_vidpid = 0;
     }
 
     void WipeLocked()
@@ -784,9 +741,9 @@ public:
         down.clear();
         samples.clear();
         resolved.clear();
-        last_press_ms.store(0);
-        last_press_vk.store(0);
-        last_press_vidpid.store(0);
+        last_press_ms = 0;
+        last_press_vk = 0;
+        last_press_vidpid = 0;
 #ifdef _WIN32
         hid_vidpid.clear();
         pad_buttons.fill(0);
@@ -889,34 +846,22 @@ public:
         const ReactiveLedSample* hit = nullptr;
         if(kind == ReactiveSourceKind::Keyboard)
         {
-            const char* names[12] = {};
-            const int n = ReactiveKeyMap::FillKeyboardLedNames(UnpackVk(packed),
-                                                               UnpackMake(packed),
-                                                               UnpackExtended(packed),
-                                                               UnpackPausePrefix(packed),
-                                                               names,
-                                                               11);
-            if(n <= 0)
-            {
-                return false;
-            }
-            const char* const* extra = (n > 2) ? (names + 2) : nullptr;
-            hit = FindNamed(kind, names[0], n > 1 ? names[1] : nullptr, vid, pid, extra);
+            const std::vector<std::string> names =
+                ReactiveKeyMap::KeyboardLedNames(UnpackVk(packed), UnpackMake(packed), UnpackExtended(packed),
+                                                 UnpackPausePrefix(packed));
+            hit = FindNamed(kind, names, vid, pid);
         }
-        else if(kind == ReactiveSourceKind::Mouse)
+        else
         {
-            const char* primary = ReactiveKeyMap::MousePrimaryName(payload);
-            const char* const* aliases = ReactiveKeyMap::MouseAliasNames(payload);
-            hit = FindNamed(kind, primary, nullptr, vid, pid, aliases);
-            if(!hit)
+            const char* const* aliases = kind == ReactiveSourceKind::Mouse
+                ? ReactiveKeyMap::MouseAliasNames(payload)
+                : ReactiveKeyMap::GamepadAliasNames(static_cast<uint16_t>(payload));
+            std::vector<std::string> names;
+            for(; aliases && *aliases; ++aliases)
             {
-                hit = FindSpatialOnDevice(kind, payload, vid, pid);
+                names.push_back(*aliases);
             }
-        }
-        else if(kind == ReactiveSourceKind::Gamepad)
-        {
-            const char* const* aliases = ReactiveKeyMap::GamepadAliasNames(static_cast<uint16_t>(payload));
-            hit = FindNamed(kind, aliases ? aliases[0] : nullptr, nullptr, vid, pid, aliases);
+            hit = FindNamed(kind, names, vid, pid);
             if(!hit)
             {
                 hit = FindSpatialOnDevice(kind, payload, vid, pid);
@@ -925,98 +870,67 @@ public:
         return FillHit(hit, out);
     }
 
-    static int NameMatchScore(const std::string& lower, const char* key)
+    static int NameMatchScore(const std::string& lower, const std::string& lower_want)
     {
-        if(!key || key[0] == '\0' || lower.empty())
-        {
-            return 0;
-        }
-        const bool key_named = (lower.size() >= 4 && lower.compare(0, 4, "key:") == 0);
-        const bool want_key = (std::strncmp(key, "Key:", 4) == 0 || std::strncmp(key, "key:", 4) == 0);
-        if(NameEqualsKey(lower, key))
+        const bool key_named = lower.compare(0, 4, "key:") == 0;
+        const bool want_key  = lower_want.compare(0, 4, "key:") == 0;
+        if(NameEqualsKey(lower, lower_want))
         {
             return key_named ? 100 : 80;
         }
-        /* "Key: Enter" must not match "Key: Number Pad Enter". */
         if(key_named && want_key)
         {
-            return 0;
+            /* "Key: Enter" must not match "Key: Number Pad Enter". */
+            if(LabelHasCharacter(lower, lower_want))
+            {
+                return 70;
+            }
+            const int number = KeyNumber(lower);
+            return number >= 0 && number == KeyNumber(lower_want) ? 60 : 0;
         }
-        if(TokensMatchAlias(lower, key))
+        if(TokensMatchAlias(lower, lower_want))
         {
             return key_named ? 70 : 40;
         }
         return 0;
     }
 
-    const ReactiveLedSample* FindNamed(ReactiveSourceKind kind,
-                                       const char* primary,
-                                       const char* secondary,
-                                       uint16_t vid,
-                                       uint16_t pid,
-                                       const char* const* aliases = nullptr) const
+    /** The LED for the first of `names` that any has: on the very device pressed, else on any of its kind. */
+    const ReactiveLedSample* FindNamed(ReactiveSourceKind kind, const std::vector<std::string>& names,
+                                       uint16_t vid, uint16_t pid) const
     {
-        auto score_sample = [&](const ReactiveLedSample& s) -> int {
-            if(!TypeMatchesKind(s.type, kind) || s.name.empty())
-            {
-                return 0;
-            }
-            const std::string lower = ToLowerCopy(s.name);
-            int score = NameMatchScore(lower, primary);
-            score = std::max(score, NameMatchScore(lower, secondary));
-            if(aliases)
-            {
-                for(const char* const* a = aliases; *a; ++a)
-                {
-                    score = std::max(score, NameMatchScore(lower, *a));
-                }
-            }
-            if(score <= 0)
-            {
-                return 0;
-            }
-            if(vid != 0 && pid != 0 && s.vid == vid && s.pid == pid)
-            {
-                score += 2000;
-            }
-            return score;
-        };
-
-        const ReactiveLedSample* best = nullptr;
-        int best_score = 0;
-        if(vid != 0 && pid != 0)
+        const bool known_device = vid != 0 && pid != 0;
+        for(const bool same_device : {true, false})
         {
-            for(const ReactiveLedSample& s : samples)
+            if(same_device && !known_device)
             {
-                if(s.vid != vid || s.pid != pid)
-                {
-                    continue;
-                }
-                const int score = score_sample(s);
-                if(score > best_score)
-                {
-                    best_score = score;
-                    best = &s;
-                }
+                continue;
             }
-            if(best)
+            for(const std::string& name : names)
             {
-                return best;
+                const ReactiveLedSample* best = nullptr;
+                int best_score = 0;
+                const std::string want = ToLowerCopy(name);
+                for(const ReactiveLedSample& s : samples)
+                {
+                    if(!TypeMatchesKind(s.type, kind) || (same_device && (s.vid != vid || s.pid != pid)))
+                    {
+                        continue;
+                    }
+                    const int score = NameMatchScore(ToLowerCopy(s.name), want);
+                    if(score > best_score)
+                    {
+                        best_score = score;
+                        best = &s;
+                    }
+                }
+                if(best)
+                {
+                    return best;
+                }
             }
         }
-
-        best = nullptr;
-        best_score = 0;
-        for(const ReactiveLedSample& s : samples)
-        {
-            const int score = score_sample(s);
-            if(score > best_score)
-            {
-                best_score = score;
-                best = &s;
-            }
-        }
-        return best;
+        return nullptr;
     }
 
     std::uintptr_t LargestDevice(ReactiveSourceKind kind, uint16_t vid, uint16_t pid) const
@@ -1274,7 +1188,7 @@ void ReactiveInputManager::start()
                                               &Impl::DesktopSwitched, 0, 0, WINEVENT_OUTOFCONTEXT);
 #endif
         Impl* watched = impl_;
-        impl_->password_watch.Start([watched](bool in_field) { watched->SetInPasswordField(in_field); });
+        impl_->typing_guard.Start([watched](bool in_field) { watched->SetInPasswordField(in_field); });
     }
 #ifdef __linux__
     Impl* impl = impl_;
@@ -1295,7 +1209,7 @@ void ReactiveInputManager::stop()
         return;
     }
     impl_->running.store(false);
-    impl_->password_watch.Stop();
+    impl_->typing_guard.Stop();
     impl_->in_password_field.store(false);
 #ifdef _WIN32
     for(int i = 0; i < impl_->raw_registered; ++i)
@@ -1385,11 +1299,11 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
         impl_->edges.fill(EdgeSlot{});
         impl_->edge_head = 0;
         impl_->edge_count = 0;
-        if(now_ms - impl_->last_press_ms.load() >= kDuplicatePressMs)
+        if(now_ms - impl_->last_press_ms >= kDuplicatePressMs)
         {
-            impl_->last_press_ms.store(0);
-            impl_->last_press_vk.store(0);
-            impl_->last_press_vidpid.store(0);
+            impl_->last_press_ms = 0;
+            impl_->last_press_vk = 0;
+            impl_->last_press_vidpid = 0;
         }
         impl_->edge_frame_key = frame_key;
         impl_->edge_frame_valid = true;

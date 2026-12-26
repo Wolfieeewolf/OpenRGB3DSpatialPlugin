@@ -21,26 +21,11 @@ enum class BlendMode
     MIN
 };
 
-inline const char* BlendModeToString(BlendMode mode)
-{
-    switch(mode)
-    {
-        case BlendMode::NO_BLEND:  return "No Blend";
-        case BlendMode::REPLACE:   return "Replace";
-        case BlendMode::ADD:       return "Add";
-        case BlendMode::MULTIPLY:  return "Multiply";
-        case BlendMode::SCREEN:    return "Screen";
-        case BlendMode::MAX:       return "Max";
-        case BlendMode::MIN:       return "Min";
-        default:                   return "Unknown";
-    }
-}
-
 struct EffectInstance3D
 {
     std::string name;
     std::string effect_class_name;
-    std::unique_ptr<SpatialEffect3D> effect;
+    std::unique_ptr<SpatialEffect3D> effect;   /* always there for a layer in the stack; a preset has none */
     int zone_index;
     BlendMode blend_mode;
     bool enabled;
@@ -49,19 +34,14 @@ struct EffectInstance3D
      * the layer model; when false they stay locked for the standard fill-grid feel.
      */
     bool volume_tools_unlocked;
-    int id;
-    std::unique_ptr<nlohmann::json> saved_settings;
+    nlohmann::json saved_settings;   /* until `effect` is made; from then on it has them itself */
 
     EffectInstance3D()
         : name("New Effect")
-        , effect_class_name("")
-        , effect(nullptr)
         , zone_index(-1)
         , blend_mode(BlendMode::NO_BLEND)
         , enabled(true)
         , volume_tools_unlocked(false)
-        , id(0)
-        , saved_settings(nullptr)
     {
     }
 
@@ -70,35 +50,13 @@ struct EffectInstance3D
         return (effect && enabled) ? effect->GetTargetFPS() : 0;
     }
 
-    std::string GetDisplayName() const
-    {
-        std::string zone_name = (zone_index == -1) ? "All" : "Zone " + std::to_string(zone_index);
-        return GetEffectTypeName() + " - " + zone_name + " - " + BlendModeToString(blend_mode);
-    }
-
     std::string GetEffectTypeName() const
     {
-        std::string effect_type;
-        if(effect)
-        {
-            effect_type = effect->GetEffectInfo().effect_name;
-        }
-        else if(!name.empty() && name != "New Effect")
-        {
-            effect_type = name;
-        }
-        else if(!effect_class_name.empty())
-        {
-            EffectRegistration3D info = EffectListManager3D::get()->GetEffectInfo(effect_class_name);
-            effect_type = info.ui_name.empty() ? effect_class_name : info.ui_name;
-        }
-        else
-        {
-            effect_type = "None";
-        }
-
-        return effect_type;
+        return effect ? effect->GetEffectInfo().effect_name : name;
     }
+
+    /** Makes `effect` with its saved settings. False: that effect is not installed. */
+    bool CreateEffect();
 
     nlohmann::json ToJson() const;
     static std::unique_ptr<EffectInstance3D> FromJson(const nlohmann::json& j);

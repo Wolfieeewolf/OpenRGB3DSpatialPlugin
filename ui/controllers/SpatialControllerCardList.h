@@ -21,14 +21,13 @@ class SpatialControllerCardList : public QWidget
     Q_OBJECT
 
 public:
-    explicit SpatialControllerCardList(SpatialControllerCardWidget::Mode mode, QWidget* parent = nullptr);
+    explicit SpatialControllerCardList(QWidget* parent = nullptr);
     ~SpatialControllerCardList() override;
 
     void rebuildAvailable(OpenRGB3DSpatialTab* host);
     void rebuildInScene(OpenRGB3DSpatialTab* host);
 
-    void refreshAvailableFromHost();
-    void setSelectedSceneRow(int scene_list_row, bool scroll_into_view = true);
+    void setSelectedSceneRow(int scene_list_row);
     void setSelectedAvailableKey(const SpatialControllerEntryKey& key);
 
 signals:
@@ -42,7 +41,6 @@ private:
     SpatialControllerCardWidget* widgetForSceneRow(int scene_list_row) const;
 
     Ui::SpatialControllerCardList*             ui = nullptr;
-    SpatialControllerCardWidget::Mode          mode_;
     QScrollArea*                               scroll_area_;
     QWidget*                                   content_widget_;
     QVBoxLayout*                               content_layout_;

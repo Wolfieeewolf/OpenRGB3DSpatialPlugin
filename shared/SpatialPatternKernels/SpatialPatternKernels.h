@@ -8,11 +8,11 @@
 
 int SpatialPatternKernelCount();
 int SpatialPatternKernelClamp(int id);
-/** Stable id = library/patterns/<id>.kernel stem (survives reorder / display-name edits). */
+/** Stable id = effects/patterns/<id>.kernel (survives reorder / display-name edits). */
 const char* SpatialPatternKernelId(int kernel_id);
 const char* SpatialPatternKernelDisplayName(int kernel_id);
 const char* SpatialPatternKernelPaletteName(int kernel_id);
-/** Resolve runtime index from stable id (or display name). Returns -1 if unknown. */
+/** Where the pattern with this id is now, or -1. */
 int SpatialPatternKernelFindById(const std::string& id);
 QString SpatialPatternKernelShader();
 

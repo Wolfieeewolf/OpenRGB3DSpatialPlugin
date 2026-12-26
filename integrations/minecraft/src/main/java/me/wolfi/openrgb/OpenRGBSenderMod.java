@@ -22,7 +22,6 @@ import org.slf4j.LoggerFactory;
 public class OpenRGBSenderMod implements ClientModInitializer
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("openrgb-sender");
-    private static final long DAMAGE_DIR_MAX_AGE_MS = 450L;
     /** LED colours are published at most this often (one per new picture, frame rate at most). */
     private static final long PUBLISH_INTERVAL_NS = 1_000_000_000L / 240;
 
@@ -54,15 +53,6 @@ public class OpenRGBSenderMod implements ClientModInitializer
         OpenRGBSenderConfig.get();
         ClientTickEvents.END_CLIENT_TICK.register(OpenRGBSenderMod::onClientTick);
         SixViewCapture.onNewFace = this::publishLedColours;
-    }
-
-    /** Host or port changed: connect to OpenRGB again. */
-    public static void linkSettingsChanged()
-    {
-        if(instance != null)
-        {
-            instance.link.settingsChanged();
-        }
     }
 
     /** What Room Ambilight is doing right now (Mod Menu screen; main thread). */
@@ -163,13 +153,10 @@ public class OpenRGBSenderMod implements ClientModInitializer
 
     private void tickSendTelemetry(Minecraft client)
     {
-        if(client.player == null || client.level == null)
-        {
-            return;
-        }
         final OpenRGBSenderConfig cfg = OpenRGBSenderConfig.get();
-        if(!cfg.enabled)
+        if(client.player == null || client.level == null || !cfg.enabled)
         {
+            lastHealth = -1.0f; /* the next world's lower health is not a hit */
             return;
         }
         clientTickCounter++;
@@ -328,7 +315,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
         {
             return;
         }
-        /* The player's facing, once per publish (it was worked out again for every LED). */
+        /* The player's facing, once for all LEDs. */
         final double yaw = Math.toRadians(client.player.getYRot());
         final double fx = -Math.sin(yaw);
         final double fz = Math.cos(yaw);
@@ -374,29 +361,14 @@ public class OpenRGBSenderMod implements ClientModInitializer
         if(lastHealth >= 0.0f && health < lastHealth)
         {
             float amount = Math.max(0.0f, lastHealth - health);
-            long age = System.currentTimeMillis() - DamageTelemetryState.lastPacketMs;
-            float dx;
-            float dy;
-            float dz;
-            if(age >= 0L && age <= DAMAGE_DIR_MAX_AGE_MS)
-            {
-                dx = DamageTelemetryState.lastDirX;
-                dy = DamageTelemetryState.lastDirY;
-                dz = DamageTelemetryState.lastDirZ;
-            }
-            else
-            {
-                dx = 0.0f;
-                dy = 0.0f;
-                dz = 1.0f;
-            }
+            Vec3 from = DamageTelemetryState.recentDirection();
             String json = String.format(Locale.US,
                     "{\"version\":1,\"type\":\"damage_event\",\"timestamp_ms\":%d,\"source\":\"minecraft-fabric\",\"amount\":%.4f,\"dir_x\":%.5f,\"dir_y\":%.5f,\"dir_z\":%.5f}",
                     System.currentTimeMillis(),
                     amount,
-                    dx,
-                    dy,
-                    dz);
+                    from.x,
+                    from.y,
+                    from.z);
             link.sendTelemetry(json);
         }
         lastHealth = health;

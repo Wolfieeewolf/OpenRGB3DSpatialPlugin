@@ -26,8 +26,6 @@ struct ActionListEntry
  */
 std::vector<ActionListEntry> ListActions(const filesystem::path& dir);
 
-bool LoadActionByPath(const filesystem::path& path, Pack* out, std::string* error);
-
 bool LoadActionById(const filesystem::path& dir, const std::string& id, Pack* out, std::string* error);
 
 } // namespace Action

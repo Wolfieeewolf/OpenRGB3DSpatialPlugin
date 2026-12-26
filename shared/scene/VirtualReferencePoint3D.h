@@ -16,9 +16,7 @@ class VirtualReferencePoint3D
 public:
     VirtualReferencePoint3D(const std::string& name, ReferencePointType type,
                            float x = 0.0f, float y = 0.0f, float z = 0.0f);
-    ~VirtualReferencePoint3D();
 
-    int GetId() const { return id; }
     std::string GetName() const { return name; }
     ReferencePointType GetType() const { return type; }
     bool IsVisible() const { return visible; }
@@ -30,12 +28,12 @@ public:
     void SetDisplayColor(RGBColor color) { display_color = color; }
 
     Vector3D GetPosition() const { return transform.position; }
-    Rotation3D GetRotation() const { return transform.rotation; }
 
     void SetPosition(const Vector3D& pos) { transform.position = pos; }
     void SetRotation(const Rotation3D& rot) { transform.rotation = rot; }
 
-    Transform3D GetTransform() const { return transform; }
+    Transform3D& GetTransform() { return transform; }
+    const Transform3D& GetTransform() const { return transform; }
 
     static const char* GetTypeName(ReferencePointType type);
     static RGBColor GetDefaultColor(ReferencePointType type);
@@ -46,13 +44,11 @@ public:
     static std::vector<std::string> GetTypeNames();
 
 private:
-    int id;
     std::string name;
     ReferencePointType type;
     Transform3D transform;
     bool visible;
     RGBColor display_color;
-    static int next_id;
 };
 
 #endif

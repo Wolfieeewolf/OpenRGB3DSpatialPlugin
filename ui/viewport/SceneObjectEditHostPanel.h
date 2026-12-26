@@ -25,19 +25,17 @@ public:
     ~SceneObjectEditHostPanel() override;
 
     void bindTab(OpenRGB3DSpatialTab* tab);
-    void syncFromSceneRow(int scene_list_row);
-    int  sceneListRow() const { return scene_list_row_; }
+    /** The page for whatever is selected in the room. */
+    void showSelectedObject();
 
     SceneObjectSpacingPanel* spacingPanel() const;
     SceneTransformPanel*     transformPanel() const;
     QComboBox*               displayPlaneCaptureCombo() const;
     QPushButton*             displayPlaneCaptureRefreshButton() const;
-    QWidget*                 displayPlaneCaptureRow() const;
 
 private:
     Ui::SceneObjectEditHostPanel* ui = nullptr;
     OpenRGB3DSpatialTab*          tab_ = nullptr;
-    int                           scene_list_row_ = -1;
 };
 
 #endif

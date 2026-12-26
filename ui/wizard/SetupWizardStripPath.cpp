@@ -18,7 +18,7 @@ SetupWizardStripPath::SetupWizardStripPath(QWidget* parent)
 {
     setCursor(Qt::CrossCursor);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    setToolTip(tr("Click to add the next corner, drag a corner to move it, right-click a corner to remove it."));
+    setToolTip(tr("Click where the chosen point is, or drag any point to move it."));
 }
 
 void SetupWizardStripPath::SetStrip(const SetupWizardStrip& strip)

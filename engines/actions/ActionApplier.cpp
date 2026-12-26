@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionApplier.h"
+#include "ZoneGrid3D.h"
 #include "ActionField.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
@@ -25,7 +26,6 @@
 namespace Action
 {
 
-
 static std::int64_t SteadyNowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -38,7 +38,6 @@ static unsigned int g_frame_id = 0;
 static bool g_composite_active = false;
 /* Every pack of a composite frame goes to the GPU together (see FrameScope). */
 static std::optional<EffectGpu::FrameScope> g_composite_gpu;
-static bool g_composite_force_hw = false;
 static std::unordered_set<RGBControllerInterface*> g_composite_touched;
 static int g_trail_clock_ms = 0;
 
@@ -55,7 +54,7 @@ static void RunPostPaintHook(std::unordered_set<RGBControllerInterface*>& touche
 /* The frame goes to each device's sender thread (DeviceLedSender), the same path as the effect
    loop: a busy device never holds up the window thread, unchanged LEDs are skipped, and each
    device is paced by how fast it takes frames. */
-static void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched, bool /*force*/)
+static void FlushControllers(const std::unordered_set<RGBControllerInterface*>& touched)
 {
     for(RGBControllerInterface* c : touched)
     {
@@ -65,7 +64,6 @@ static void FlushControllers(const std::unordered_set<RGBControllerInterface*>& 
         }
     }
 }
-
 
 void SetPostPaintHook(PostPaintHook hook)
 {
@@ -96,12 +94,11 @@ void BeginCompositeFrame()
     }
     ++g_frame_id;
     g_composite_active = true;
-    g_composite_force_hw = false;
     g_composite_touched.clear();
     g_trail_clock_ms = (int)(SteadyNowMs() & 0x3FFFFFFF);
 }
 
-void EndCompositeFrame(bool force_hw_update)
+void EndCompositeFrame()
 {
     if(!g_composite_active)
     {
@@ -110,7 +107,7 @@ void EndCompositeFrame(bool force_hw_update)
     g_composite_active = false;
     g_composite_touched.erase(nullptr);
     RunPostPaintHook(g_composite_touched);
-    FlushControllers(g_composite_touched, force_hw_update || g_composite_force_hw);
+    FlushControllers(g_composite_touched);
     g_composite_touched.clear();
     g_composite_gpu.reset();
 }
@@ -178,7 +175,7 @@ void ApplyToLeds(RGBControllerInterface* c, const std::vector<int>& indices, RGB
 
 } // namespace applier_detail
 
-void PrepareControllersForPreview(const std::vector<RGBControllerInterface*>& controllers)
+void SetDirectMode(const std::vector<RGBControllerInterface*>& controllers)
 {
     for(RGBControllerInterface* c : controllers)
     {
@@ -201,16 +198,6 @@ void PrepareControllersForPreview(const std::vector<RGBControllerInterface*>& co
     }
 }
 
-ApplyStats ApplyPackFrame(const Pack& pack,
-                          int local_ms,
-                          const std::vector<RGBControllerInterface*>& controllers,
-                          std::vector<std::unique_ptr<ControllerTransform>>* transforms,
-                          bool force_hw_update,
-                          ZoneManager3D* zone_manager)
-{
-    return ApplyPackFrame(pack, local_ms, controllers, transforms, force_hw_update, zone_manager, nullptr);
-}
-
 static bool LayerZoneIncludesTransform(int layer_zone_index,
                                        int transform_index,
                                        ZoneManager3D* zone_manager)
@@ -219,9 +206,9 @@ static bool LayerZoneIncludesTransform(int layer_zone_index,
     {
         return true;
     }
-    if(layer_zone_index <= -1000)
+    if(layer_zone_index <= kDeviceTargetBase)
     {
-        return transform_index == -(layer_zone_index + 1000);
+        return transform_index == kDeviceTargetBase - layer_zone_index;
     }
     if(zone_manager && layer_zone_index >= 0)
     {
@@ -234,28 +221,24 @@ static bool LayerZoneIncludesTransform(int layer_zone_index,
     return true;
 }
 
-ApplyStats ApplyPackFrame(const Pack& pack,
-                          int local_ms,
-                          const std::vector<RGBControllerInterface*>& controllers,
-                          std::vector<std::unique_ptr<ControllerTransform>>* transforms,
-                          bool force_hw_update,
-                          ZoneManager3D* zone_manager,
-                          const ApplySpatialContext* spatial,
-                          std::vector<GpuRoomGridOverlayLayer>* overlay_out)
+void ApplyPackFrame(const Pack& pack,
+                    int local_ms,
+                    const std::vector<RGBControllerInterface*>& controllers,
+                    std::vector<std::unique_ptr<ControllerTransform>>* transforms,
+                    ZoneManager3D* zone_manager,
+                    const ApplySpatialContext* spatial,
+                    std::vector<GpuRoomGridOverlayLayer>* overlay_out)
 {
-    ApplyStats stats;
     /* OpenRGB is rescanning devices: they may be freed, so this frame touches none of them. */
     if(DeviceLedSender::IsPaused())
     {
-        return stats;
+        return;
     }
     EffectGpu::FrameScope gpu_frame;
     std::unordered_set<RGBControllerInterface*> touched;
     const bool use_transforms = transforms && !transforms->empty();
     const RGBColor off = ToRGBColor(0, 0, 0);
     const int layer_zone = spatial ? spatial->layer_zone_index : -1;
-    static std::uint64_t s_field_sequence = 0;
-    const std::uint64_t field_sequence = ++s_field_sequence;
     /* A lone pack is a frame of its own; inside a composite frame the first pack to
        reach an LED clears it and later packs blend over what is there. */
     const bool first_in_frame = !g_composite_active || g_composite_touched.empty();
@@ -314,17 +297,12 @@ ApplyStats ApplyPackFrame(const Pack& pack,
     }
     /* Every clip that plays now, asked of the GPU together and painted after that, in this order: each
        one blends over the ones before it. */
-    struct Playing
-    {
-        applier_detail::ClipBatch batch;
-        const Track* track;
-    };
-    std::vector<Playing> batches;
+    std::vector<applier_detail::ClipBatch> batches;
     std::deque<Clip> moving;
     static std::vector<std::unique_ptr<EffectGpu::Output>> outputs;
-    for(const Track* track_ptr : track_order)
+    for(const Track* ordered_track : track_order)
     {
-        const Track& track = *track_ptr;
+        const Track& track = *ordered_track;
         if(use_transforms)
         {
             /* Muted lanes (or lanes outside a solo) skip. */
@@ -355,7 +333,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                 if(want_track_union)
                 {
                     std::vector<std::pair<ControllerTransform*, LEDPosition3D*>> ordered;
-                    applier_detail::BuildOrderedSequenceLeds(pack, track, transforms, zone_manager, &ordered);
+                    applier_detail::BuildOrderedSequenceLeds(pack, track, *transforms, zone_manager, &ordered);
                     for(const std::pair<ControllerTransform*, LEDPosition3D*>& pair : ordered)
                     {
                         if(pair.second)
@@ -394,7 +372,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                 }
                 if(IsMediaClip(*top))
                 {
-                    PrepareMediaForClip(*top, local_ms, field_sequence);
+                    PrepareMediaForClip(*top, local_ms);
                 }
                 if(want_room_box)
                 {
@@ -414,7 +392,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                 if(want_sequence)
                 {
                     std::vector<std::pair<ControllerTransform*, LEDPosition3D*>> ordered;
-                    applier_detail::BuildOrderedSequenceLeds(pack, track, transforms, zone_manager, &ordered);
+                    applier_detail::BuildOrderedSequenceLeds(pack, track, *transforms, zone_manager, &ordered);
                     // Sequence march must match the zone filter used when painting, or visible
                     // LEDs get the wrong slice of the 0..1 wipe.
                     if(layer_zone != -1)
@@ -463,7 +441,7 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                     outputs.push_back(std::make_unique<EffectGpu::Output>());
                 }
                 batch.Ask(*outputs[batches.size()]);
-                batches.push_back({std::move(batch), track_ptr});
+                batches.push_back(std::move(batch));
             }
             continue;
         }
@@ -474,7 +452,6 @@ ApplyStats ApplyPackFrame(const Pack& pack,
         {
             continue;
         }
-        ++stats.tracks_applied;
 
         switch(track.target.kind)
         {
@@ -529,26 +506,13 @@ ApplyStats ApplyPackFrame(const Pack& pack,
                 break;
             case TargetKind::SceneZone:
                 break;
-            default:
-            {
-                const TargetKind unused = track.target.kind;
-                (void)unused;
-                break;
-            }
         }
     }
 
     std::vector<float> room_mix;
-    const Track* last_painted = nullptr;
-    for(Playing& playing : batches)
+    for(applier_detail::ClipBatch& batch : batches)
     {
-        const int painted = playing.batch.Paint(&touched, overlay_out ? &room_mix : nullptr);
-        stats.viewport_leds_painted += painted;
-        if(painted > 0 && last_painted != playing.track)
-        {
-            last_painted = playing.track;
-            ++stats.tracks_applied;
-        }
+        batch.Paint(&touched, overlay_out ? &room_mix : nullptr);
     }
 
     if(use_transforms)
@@ -594,12 +558,10 @@ ApplyStats ApplyPackFrame(const Pack& pack,
         applier_detail::AppendRoomOverlay(room_mix, *spatial, overlay_out);
     }
 
-    stats.controllers_touched = (int)touched.size();
     if(g_composite_active)
     {
         /* Flushed once in EndCompositeFrame, after every pack has painted. */
         g_composite_touched.insert(touched.begin(), touched.end());
-        g_composite_force_hw = g_composite_force_hw || force_hw_update;
         if(g_composite_touched.empty())
         {
             g_composite_touched.insert(nullptr); /* mark "a pack ran" for first_in_frame */
@@ -608,10 +570,8 @@ ApplyStats ApplyPackFrame(const Pack& pack,
     else
     {
         RunPostPaintHook(touched);
-        FlushControllers(touched, force_hw_update);
+        FlushControllers(touched);
     }
-    return stats;
 }
-
 
 } // namespace Action

@@ -363,7 +363,7 @@ uint64_t Reactive::PulseKey(uint64_t source_key, const Vector3D& origin)
 Reactive::Reactive(QWidget* parent)
     : SpatialEffect3D(parent)
 {
-    SetRainbowMode(true);
+    SetColorSource(ColorSourceRainbow);
     SetSpeed(80);
 }
 
@@ -371,34 +371,18 @@ EffectInfo3D Reactive::GetEffectInfo() const
 {
     EffectInfo3D info{};
     info.effect_name = "Reactive";
-    info.effect_description =
-        "A pulse from the key or button you press. Mix Spread, Orientation, Shape, and Look. "
-        "Rainbow hues follow distance from the press; Size sets rainbow cycles across Travel. "
-        "Colours and Patterns (strip colormap) and the global colour gradient are supported. "
-        "Input is used only while running.";
     info.category = "Reactive";
-    info.effect_type = SPATIAL_EFFECT_REACTIVE;
-    info.is_reversible = false;
-    info.supports_random = false;
-    info.max_speed = 200;
-    info.min_speed = 0;
-    info.user_colors = 1;
-    info.has_custom_settings = true;
-    info.needs_3d_origin = false;
-    info.needs_frequency = true;
-    info.use_size_parameter = true;
+    info.keeps_own_origin = true; /* device and key positions */
     info.show_speed_control = true;
     info.show_brightness_control = true;
     info.show_frequency_control = true;
     info.show_size_control = true;
     info.show_color_controls = true;
     info.supports_height_bands = true;
-    info.supports_strip_colormap = true;
     info.show_thickness_control = true;
     info.show_detail_control = UseEffectStripColormap(); /* only the patterns have detail */
     return info;
 }
-
 
 bool Reactive::SourceEnabled(ReactiveSourceKind kind) const
 {
@@ -416,17 +400,7 @@ bool Reactive::SourceEnabled(ReactiveSourceKind kind) const
 
 bool Reactive::ShouldSpawnOnEdge(bool down) const
 {
-    switch(trigger_mode_)
-    {
-    case TRIGGER_PRESS:
-        return down;
-    case TRIGGER_RELEASE:
-        return !down;
-    case TRIGGER_WHILE_HELD:
-        return down;
-    default:
-        return down;
-    }
+    return trigger_mode_ == TRIGGER_RELEASE ? !down : down;
 }
 
 bool Reactive::UsesHeldRepeats() const
@@ -527,7 +501,7 @@ void Reactive::SpawnWave(const Vector3D& origin,
     last_spawn_time_[PulseKey(source_key, origin)] = time;
 }
 
-void Reactive::TickWaves(float time, const GridContext3D& grid, std::uint64_t frame_key)
+void Reactive::TickWaves(float time, const GridContext3D& grid)
 {
     ReactiveInputManager* mgr = ReactiveInputManager::instance();
     if(!mgr || !mgr->isRunning())
@@ -551,7 +525,7 @@ void Reactive::TickWaves(float time, const GridContext3D& grid, std::uint64_t fr
     }
 
     const float zone_diag = std::sqrt(grid.width * grid.width + grid.height * grid.height + grid.depth * grid.depth);
-    const std::uint64_t key = frame_key != 0 ? frame_key
+    const std::uint64_t key = grid.render_sequence != 0 ? grid.render_sequence
         : (static_cast<std::uint64_t>(std::llround(time * 240.0)) | (1ull << 63));
     const bool same_time = have_tick_time_ && std::fabs(time - last_tick_time_) < 1e-5f;
     const bool apply_edges = !have_edges_frame_key_ || last_edges_frame_key_ != key;
@@ -667,9 +641,9 @@ void Reactive::TickWaves(float time, const GridContext3D& grid, std::uint64_t fr
                  waves_.end());
 }
 
-void Reactive::PrepareGpuFields(std::uint64_t render_sequence, float time_sec, const GridContext3D& grid)
+void Reactive::PrepareGpuFields(float time_sec, const GridContext3D& grid)
 {
-    TickWaves(time_sec, grid, render_sequence);
+    TickWaves(time_sec, grid);
 }
 
 nlohmann::json Reactive::SaveSettings() const
@@ -697,68 +671,24 @@ void Reactive::LoadSettings(const nlohmann::json& settings)
 {
     SpatialEffect3D::LoadSettings(settings);
     ShowCommonControl("detail", UseEffectStripColormap());
-    if(settings.contains("listen_keyboard"))
-    {
-        listen_keyboard_ = settings["listen_keyboard"].get<bool>();
-    }
-    if(settings.contains("listen_mouse"))
-    {
-        listen_mouse_ = settings["listen_mouse"].get<bool>();
-    }
-    if(settings.contains("listen_gamepad"))
-    {
-        listen_gamepad_ = settings["listen_gamepad"].get<bool>();
-    }
-    if(settings.contains("trigger_mode"))
-    {
-        trigger_mode_ = std::clamp(settings["trigger_mode"].get<int>(), 0, TRIGGER_COUNT - 1);
-    }
-    if(settings.contains("wave_mode"))
-    {
-        wave_mode_ = std::clamp(settings["wave_mode"].get<int>(), 0, WAVE_COUNT - 1);
-    }
-    if(settings.contains("repeat_rate_deci_hz"))
-    {
-        repeat_rate_deci_hz_ = std::clamp(settings["repeat_rate_deci_hz"].get<int>(),
-                                          kMinRepeatDeciHz,
-                                          kMaxRepeatDeciHz);
-    }
-    if(settings.contains("spread_mode"))
-    {
-        spread_mode_ = std::clamp(settings["spread_mode"].get<int>(), 0, SPREAD_COUNT - 1);
-    }
-    if(settings.contains("spread_orient"))
-    {
-        spread_orient_ = std::clamp(settings["spread_orient"].get<int>(), 0, SPREAD_ORIENT_COUNT - 1);
-    }
-    if(settings.contains("look_mode"))
-    {
-        look_mode_ = std::clamp(settings["look_mode"].get<int>(), 0, LOOK_COUNT - 1);
-    }
-    if(settings.contains("footprint_shape"))
-    {
-        footprint_shape_ = std::clamp(settings["footprint_shape"].get<int>(), 0, SHAPE_COUNT - 1);
-    }
-    if(settings.contains("travel_pct"))
-    {
-        travel_pct_ = std::clamp(settings["travel_pct"].get<int>(), 0, 100);
-    }
-    if(settings.contains("accel_pct"))
-    {
-        accel_pct_ = std::clamp(settings["accel_pct"].get<int>(), 0, 100);
-    }
-    if(settings.contains("distance_fade_pct"))
-    {
-        distance_fade_pct_ = std::clamp(settings["distance_fade_pct"].get<int>(), 0, 100);
-    }
-    if(settings.contains("press_glow_pct"))
-    {
-        press_glow_pct_ = std::clamp(settings["press_glow_pct"].get<int>(), 0, 100);
-    }
-    if(settings.contains("press_glow_deci_sec"))
-    {
-        press_glow_deci_sec_ = std::clamp(settings["press_glow_deci_sec"].get<int>(), 1, 120);
-    }
+    listen_keyboard_ = settings.value("listen_keyboard", listen_keyboard_);
+    listen_mouse_ = settings.value("listen_mouse", listen_mouse_);
+    listen_gamepad_ = settings.value("listen_gamepad", listen_gamepad_);
+    const auto read = [&settings](const char* key, int& value, int low, int high) {
+        value = std::clamp(settings.value(key, value), low, high);
+    };
+    read("trigger_mode", trigger_mode_, 0, TRIGGER_COUNT - 1);
+    read("wave_mode", wave_mode_, 0, WAVE_COUNT - 1);
+    read("repeat_rate_deci_hz", repeat_rate_deci_hz_, kMinRepeatDeciHz, kMaxRepeatDeciHz);
+    read("spread_mode", spread_mode_, 0, SPREAD_COUNT - 1);
+    read("spread_orient", spread_orient_, 0, SPREAD_ORIENT_COUNT - 1);
+    read("look_mode", look_mode_, 0, LOOK_COUNT - 1);
+    read("footprint_shape", footprint_shape_, 0, SHAPE_COUNT - 1);
+    read("travel_pct", travel_pct_, 0, 100);
+    read("accel_pct", accel_pct_, 0, 100);
+    read("distance_fade_pct", distance_fade_pct_, 0, 100);
+    read("press_glow_pct", press_glow_pct_, 0, 100);
+    read("press_glow_deci_sec", press_glow_deci_sec_, 1, 120);
     if(thickness_slider)
     {
         thickness_slider->setValue((int)effect_band_thickness);
@@ -768,23 +698,19 @@ void Reactive::LoadSettings(const nlohmann::json& settings)
 
 void RegisterReactiveEngine()
 {
-    EffectListManager3D::get()->RegisterEffect(
+    EffectListManager3D::get()->RegisterEffect({
         "Reactive",
         "Reactive",
         "Reactive",
         "",
         "",
-        []() { return new Reactive; });
+        []() { return new Reactive; }});
 }
 
 bool Reactive::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
                                               const GridContext3D& grid,
                                               float time_sec)
 {
-    if(!OverlayLayerAbiOk(out))
-    {
-        return false; /* caller built against another layout — skip, never overwrite */
-    }
     out = GpuRoomGridOverlayLayer{};
     out.kind = GpuRoomGridOverlayLayer::KindReactive;
     FillOverlayVolumeFrame(out, grid);

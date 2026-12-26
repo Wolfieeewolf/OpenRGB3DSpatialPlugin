@@ -3,6 +3,7 @@
 #include "LampArrayLayouts.h"
 #include "PluginLog.h"
 
+#include <cctype>
 #include <chrono>
 #include <thread>
 
@@ -105,9 +106,6 @@ static void ReadOnThisThread(std::vector<LampArrayLayout>& out)
             layout.hardware_version = lamp_array.HardwareVersion();
             layout.min_update_interval_ms =
                 std::chrono::duration<double, std::milli>(lamp_array.MinUpdateInterval()).count();
-            layout.is_enabled = lamp_array.IsEnabled();
-            layout.is_connected = lamp_array.IsConnected();
-            layout.brightness_level = lamp_array.BrightnessLevel();
             layout.supports_virtual_keys = lamp_array.SupportsVirtualKeys();
             const winrt::Windows::Foundation::Numerics::float3 box = lamp_array.BoundingBox();
             layout.width_mm = box.x * 1000.0f;

@@ -88,10 +88,10 @@
         <item>
          <widget class="QComboBox" name="sourceCombo">
           <property name="toolTip">
-           <string>Look = authored effect ramp. Custom = your colour stops. Rainbow = full spectrum. Mouse, keyboard (Tab/arrows), and the Colors context menu all change this.</string>
+           <string>Look = authored effect ramp. Custom = your colour stops. Rainbow = full spectrum. Mouse, keyboard (Tab/arrows), and the Colours context menu all change this.</string>
           </property>
           <property name="accessibleName">
-           <string>Color source</string>
+           <string>Colour source</string>
           </property>
           <item>
            <property name="text">
@@ -123,10 +123,10 @@
         <item>
          <widget class="QComboBox" name="styleCombo">
           <property name="toolTip">
-           <string>Flat = simple colour × intensity (Basic). Rich = shade, highlights, and denser materials. Both stay available — pick what you like. Mouse, keyboard, and the Colors context menu.</string>
+           <string>Flat = simple colour × intensity (Basic). Rich = shade, highlights, and denser materials. Both stay available — pick what you like. Mouse, keyboard, and the Colours context menu.</string>
           </property>
           <property name="accessibleName">
-           <string>Color style</string>
+           <string>Colour style</string>
           </property>
           <item>
            <property name="text">
@@ -171,10 +171,10 @@
            <string>Reset to Look</string>
           </property>
           <property name="toolTip">
-           <string>Restore the effect's authored Look colours and Source=Look. Click, Enter when focused, or Colors menu → Reset to Look.</string>
+           <string>Restore the effect's authored Look colours and Source=Look. Click, Enter when focused, or Colours menu → Reset to Look.</string>
           </property>
           <property name="accessibleName">
-           <string>Reset to Look colors</string>
+           <string>Reset to Look colours</string>
           </property>
          </widget>
         </item>
@@ -223,10 +223,10 @@
             <string>+</string>
            </property>
            <property name="toolTip">
-            <string>Add a color stop (mouse). Keyboard: focus then Enter/Space. Colors menu → Add stop.</string>
+            <string>Add a colour stop (mouse). Keyboard: focus then Enter/Space. Colours menu → Add stop.</string>
            </property>
            <property name="accessibleName">
-            <string>Add color stop</string>
+            <string>Add colour stop</string>
            </property>
           </widget>
          </item>
@@ -242,10 +242,10 @@
             <string>-</string>
            </property>
            <property name="toolTip">
-            <string>Remove the last color stop (mouse). Keyboard: Delete while stops focused. Colors menu → Remove stop.</string>
+            <string>Remove the last colour stop (mouse). Keyboard: Delete while stops focused. Colours menu → Remove stop.</string>
            </property>
            <property name="accessibleName">
-            <string>Remove color stop</string>
+            <string>Remove colour stop</string>
            </property>
           </widget>
          </item>

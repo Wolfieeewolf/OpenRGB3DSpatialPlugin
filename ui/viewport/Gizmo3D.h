@@ -7,12 +7,9 @@
 
 #include <vector>
 
-#include "LEDPosition3D.h"
-#include "ControllerLayout3D.h"
-#include "VirtualReferencePoint3D.h"
-#include "DisplayPlane3D.h"
-#include "SceneProp3D.h"
 #include "EffectVolume3D.h"
+#include "LEDPosition3D.h"
+#include "viewport/ViewportRay.h"
 
 enum GizmoMode
 {
@@ -32,176 +29,108 @@ enum GizmoAxis
     GIZMO_AXIS_CENTER   = 3
 };
 
-struct Ray3D
-{
-    float origin[3];
-    float direction[3];
-};
-
-struct Box3D
-{
-    float min[3];
-    float max[3];
-};
-
 class QMouseEvent;
+struct ViewportFrame;
 
-/** Line batches + triangles for mesh draw helpers (local gizmo space).
- *  Vertices are interleaved PosColor: xyz rgb (6 floats per vertex). */
+/** What to draw, around the gizmo's own middle. Vertices are x y z r g b. */
 struct GizmoDrawMesh
 {
-    struct LineBatch
-    {
-        float                   width = 1.0f;
-        std::vector<float>      interleaved;
-    };
-
-    std::vector<LineBatch>  line_batches;
-    std::vector<float>      triangle_interleaved;
-
-    void clear();
-    LineBatch& lineBatchForWidth(float width);
+    std::vector<float> triangles;
+    std::vector<float> lines;   /* the turn readout's arc */
 };
 
+/** The handles on the selected object: move, turn, size, skew and free move. */
 class Gizmo3D
 {
 public:
-    Gizmo3D();
-    ~Gizmo3D();
-
     void SetMode(GizmoMode mode);
-    void CycleMode();
-    void SetPosition(float x, float y, float z);
-    void SetTarget(ControllerTransform* target);
-    void SetTarget(VirtualReferencePoint3D* target);
-    void SetTarget(DisplayPlane3D* target);
-    void SetTarget(SceneProp3D* target);
+    void SetTarget(Transform3D* target);
+    /** An effect's volume: the only thing Size and Skew work on. */
     void SetTarget(EffectVolume3D* target);
+    void ClearTarget();
     /** Drop in-progress drag/hover so a retarget cannot keep writing the old gesture. */
     void CancelDrag();
-    /** Framebuffer size plus widget devicePixelRatio (HiDPI pick/drag feel). */
-    void SetViewportSize(int fb_width, int fb_height, qreal device_pixel_ratio = 1.0);
-    void SetGridSnap(bool enabled, float grid_size = 1.0f);
-    /** Sticky 15° rotate snap (checkbox). Shift still snaps when this is off. */
-    void SetRotateSnapEnabled(bool enabled);
-    bool IsRotateSnapEnabled() const { return rotate_snap_enabled; }
-    /**
-     * World-space half-extent of the selected object (longest axis).
-     * When > 0, SetScreenScale sizes rings just outside that extent (with soft
-     * screen clamps). Pass 0 for screen-constant sizing (ref points, etc.).
-     */
-    void SetObjectRadius(float world_half_extent);
-    /** Pass eye→gizmo distance and vertical FOV (degrees); uses SetObjectRadius. */
-    void SetScreenScale(float eye_distance, float fovy_degrees);
+    void SetDevicePixelRatio(float ratio) { device_pixel_ratio_ = ratio; }
+    void SetGridSnap(bool enabled, float step);
+    /** Snap turning to 15 degrees. Holding Shift does too. */
+    void SetRotateSnapEnabled(bool enabled) { rotate_snap_enabled_ = enabled; }
+    /** Fit the handles to the object (its half size; 0 = the same size on screen always), kept between a
+        small and a large part of the view. view_height: how much of the room the view shows, top to
+        bottom, at the gizmo's distance. */
+    void SetSize(float object_radius, float view_height);
 
-    bool HandleMousePress(QMouseEvent* event, int gl_win_x, int gl_win_y,
-                          const float* modelview, const float* projection, const int* viewport);
-    bool HandleMouseMove(QMouseEvent* event, int gl_win_x, int gl_win_y,
-                         const float* modelview, const float* projection, const int* viewport);
-    bool HandleMouseRelease(QMouseEvent* event);
+    bool HandleMousePress(const QMouseEvent* event, int win_x, int win_y, const ViewportFrame& frame);
+    bool HandleMouseMove(const QMouseEvent* event, int win_x, int win_y, const ViewportFrame& frame);
+    bool HandleMouseRelease();
 
-    void buildDrawMesh(GizmoDrawMesh& mesh) const;
+    void BuildDrawMesh(GizmoDrawMesh& mesh) const;
 
-    bool IsActive() const { return active; }
-    bool IsDragging() const { return dragging; }
-    GizmoAxis GetSelectedAxis() const { return selected_axis; }
-    GizmoAxis GetHoverAxis() const { return hover_axis; }
-    GizmoMode GetMode() const { return mode; }
-    float GetRotateAccumDegrees() const { return rot_drag_accum_degrees; }
-    bool IsRotateSnapActive() const { return rotate_snap_active; }
-    void GetPosition(float& x, float& y, float& z) const { x = gizmo_x; y = gizmo_y; z = gizmo_z; }
+    bool IsActive() const { return target_ != nullptr; }
+    bool IsDragging() const { return dragging_; }
+    GizmoAxis GetSelectedAxis() const { return selected_axis_; }
+    GizmoAxis GetHoverAxis() const { return hover_axis_; }
+    GizmoMode GetMode() const { return mode_; }
+    float GetRotateAccumDegrees() const { return turned_degrees_; }
+    bool IsRotateSnapActive() const { return rotate_snap_active_; }
+    const Vector3D& GetPosition() const { return position_; }
 
 private:
-    /** Keep drag readout / arc in (-360, 360] so multi-turn spins do not explode mesh/HUD. */
-    void accumulateRotateDegrees(float delta_deg);
-    Ray3D GenerateRay(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
-    bool RayBoxIntersect(const Ray3D& ray, const Box3D& box, float& distance);
-    bool RaySphereIntersect(const Ray3D& ray, float sphere_x, float sphere_y, float sphere_z, float radius, float& distance);
+    GizmoAxis PickAxis(const Ray3D& ray) const;
+    void BeginDrag(GizmoAxis axis, const Ray3D& ray, const ViewportFrame& frame);
+    void Drag(const Ray3D& ray, int win_x, int win_y);
+    void DragTurn(const Ray3D& ray, int win_x, int win_y);
+    void DragSize(float along);
+    void DragSkew(float along);
+    void MoveTo(const Vector3D& position);
+    void Turn(float degrees);
+    /** Where on the ring being turned the ray points, in radians. False when the ring is seen edge-on. */
+    bool RingAngle(const Ray3D& ray, float& angle) const;
 
-    GizmoAxis PickGizmoAxis(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
+    void AppendArrows(GizmoDrawMesh& mesh) const;
+    void AppendRings(GizmoDrawMesh& mesh) const;
+    void AppendSizeArms(GizmoDrawMesh& mesh) const;
+    void AppendSkewArms(GizmoDrawMesh& mesh) const;
+    void AppendFreeMove(GizmoDrawMesh& mesh) const;
+    /** The handle's colour: lit under the mouse, dimmed when another one is. */
+    Vector3D HandleColor(GizmoAxis axis) const;
 
-    void UpdateTransform(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
-    void captureDragStartPosition();
-    void setTargetWorldPosition(float x, float y, float z);
-    void ApplyRotation(float delta_x, float delta_y, float delta_z);
-    void ApplyScaleAlongAxis(float along);
-    void ApplyUniformScale(float along);
-    void ApplySkewAlongAxis(float along);
-    void ApplyFreeroamMovement(float delta_x, float delta_y, const float* modelview, const float* /*projection*/, const int* /*viewport*/);
-    void ApplyFreeroamDragRayPlane(int mouse_x, int mouse_y, const float* modelview, const float* projection, const int* viewport);
-    bool hasAnyTarget() const;
+    GizmoMode       mode_ = GIZMO_MODE_MOVE;
+    GizmoAxis       selected_axis_ = GIZMO_AXIS_NONE;
+    GizmoAxis       hover_axis_ = GIZMO_AXIS_NONE;
+    bool            dragging_ = false;
+    bool            centre_pressed_ = false;   /* a click there goes to the next tool */
 
-    void appendMoveGizmoMesh(GizmoDrawMesh& mesh) const;
-    void appendRotateGizmoMesh(GizmoDrawMesh& mesh) const;
-    void appendScaleGizmoMesh(GizmoDrawMesh& mesh) const;
-    void appendSkewGizmoMesh(GizmoDrawMesh& mesh) const;
-    void appendFreeroamGizmoMesh(GizmoDrawMesh& mesh) const;
+    Transform3D*    target_ = nullptr;
+    EffectVolume3D* volume_ = nullptr;         /* the same object, when it is a volume */
+    Vector3D        position_{0.0f, 0.0f, 0.0f};
 
-    float SnapToGrid(float value);
-    float Dot3(const float a[3], const float b[3]);
-    float ClosestAxisParamToRay(const float axis_origin[3], const float axis_dir_unit[3], const Ray3D& ray);
+    float           device_pixel_ratio_ = 1.0f;
+    QPoint          last_win_pos_;
 
-private:
-    bool                    active;
-    bool                    dragging;
-    GizmoMode              mode;
-    GizmoAxis              selected_axis;
-    GizmoAxis              hover_axis;
+    /* Sizes in the room, worked out by SetSize. */
+    float           size_ = 1.5f;
+    float           shaft_radius_ = 0.03f;
+    float           tip_radius_ = 0.08f;
+    float           centre_half_ = 0.1f;
+    float           grab_radius_ = 0.2f;
 
-    ControllerTransform*        target_transform;
-    VirtualReferencePoint3D*    target_ref_point;
-    DisplayPlane3D*             target_display_plane;
-    SceneProp3D*                target_scene_prop;
-    EffectVolume3D*             target_effect_volume;
+    bool            grid_snap_enabled_ = false;
+    float           grid_step_ = 1.0f;
+    bool            rotate_snap_enabled_ = false;
+    bool            rotate_snap_active_ = false;
 
-    float                  gizmo_x;
-    float                  gizmo_y;
-    float                  gizmo_z;
-
-    QPoint                 last_mouse_pos;
-    QPoint                 last_gl_mouse_pos;
-    QPoint                 drag_start_pos;
-
-    int                    viewport_width;
-    int                    viewport_height;
-    float                  device_pixel_ratio_;
-
-    float                  gizmo_size;
-    float                  object_radius_;
-    float                  axis_thickness;
-    float                  axis_hit_thickness_;
-    float                  center_sphere_radius;
-    float                  center_hit_radius_;
-    float                  rotate_ring_hit_thickness_;
-
-    float                  color_x_axis[3];
-    float                  color_y_axis[3];
-    float                  color_z_axis[3];
-    float                  color_center[3];
-    float                  color_highlight[3];
-
-    bool                   grid_snap_enabled;
-    bool                   rotate_snap_enabled;
-    float                  grid_size;
-
-    float                  drag_axis_t0;
-    float                  drag_axis_t_begin;
-    float                  drag_start_position[3];
-    float                  drag_start_scale[3];
-    float                  drag_axis_dir[3];
-    float                  drag_plane_normal[3];
-    float                  drag_start_world[3];
-    float                  drag_grab_offset[3];
-    bool                   center_press_pending;
-    float                  rot_plane_normal[3];
-    float                  rot_u[3];
-    float                  rot_v[3];
-    float                  rot_angle0;
-    float                  rot_drag_start_angle;
-    float                  rot_drag_accum_degrees;
-    float                  rot_snap_remainder_degrees;
-    bool                   rotate_snap_active;
-    float                  rotate_snap_step_degrees;
+    /* The drag, from where it began. */
+    Vector3D        drag_axis_{1.0f, 0.0f, 0.0f};
+    float           drag_along_ = 0.0f;
+    Vector3D        drag_position_{0.0f, 0.0f, 0.0f};
+    Vector3D        drag_scale_{1.0f, 1.0f, 1.0f};
+    Vector3D        drag_shear_{0.0f, 0.0f, 0.0f};   /* xy, xz, yz */
+    Vector3D        drag_plane_normal_{0.0f, 1.0f, 0.0f};
+    Vector3D        drag_grab_{0.0f, 0.0f, 0.0f};    /* from the middle to where it was grabbed */
+    float           ring_start_angle_ = 0.0f;
+    float           ring_angle_ = 0.0f;
+    float           turned_degrees_ = 0.0f;
+    float           snap_left_over_degrees_ = 0.0f;
 };
 
 #endif

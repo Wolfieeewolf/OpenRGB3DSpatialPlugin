@@ -3,19 +3,17 @@
 #ifndef SCREENMIRROR_INTERNAL_H
 #define SCREENMIRROR_INTERNAL_H
 
+#include "ScreenMirror.h"
 #include "ScreenCaptureManager.h"
 #include "DisplayPlane3D.h"
 #include "DisplayPlaneManager.h"
-#include "ScreenMirrorWaveMath.h"
+#include "PluginCardSection.h"
 
 #include <QCheckBox>
-#include <QGroupBox>
-#include "PluginCardSection.h"
 #include <QString>
 #include <QWidget>
 
-#include <algorithm>
-#include <cstdint>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -25,18 +23,42 @@ constexpr float kWhiteRolloffStoredMax = static_cast<float>(kWhiteRolloffSliderM
 constexpr std::size_t kMaxCaptureZonesPerMonitor = 64u;
 constexpr std::size_t kMaxCaptureZoneNameChars = 128u;
 
+/** A slider of a display's page and the setting it is saved as: position = setting x scale, low..high. */
+struct SliderSetting
+{
+    const char* key;
+    float ScreenMirror::MonitorSettings::*value;
+    QPointer<QSlider> ScreenMirror::MonitorSettings::Widgets::*slider;
+    float scale;
+    int low;
+    int high;
+};
+
+inline constexpr SliderSetting kSliderSettings[] = {
+#define SLIDER_SETTING(setting, slider, scale, low, high) \
+    {#setting, &ScreenMirror::MonitorSettings::setting, &ScreenMirror::MonitorSettings::Widgets::slider, scale, low, high}
+    SLIDER_SETTING(scale,                       scale,                100.0f, 0,  100),
+    SLIDER_SETTING(smoothing_time_ms,           smoothing,            1.0f,   0,  500),
+    SLIDER_SETTING(brightness_multiplier,       brightness,           100.0f, 0,  100),
+    SLIDER_SETTING(brightness_threshold,        brightness_threshold, 1.0f,   0,  255),
+    SLIDER_SETTING(white_rolloff,               white_rolloff,        100.0f, 0,  kWhiteRolloffSliderMax),
+    SLIDER_SETTING(vibrance,                    vibrance,             100.0f, 0,  200),
+    SLIDER_SETTING(led_output_gain_r,           gain_r,               100.0f, 50, 200),
+    SLIDER_SETTING(led_output_gain_g,           gain_g,               100.0f, 50, 200),
+    SLIDER_SETTING(led_output_gain_b,           gain_b,               100.0f, 50, 200),
+    SLIDER_SETTING(black_bar_top_percent,       black_bar_top,        1.0f,   0,  49),
+    SLIDER_SETTING(black_bar_bottom_percent,    black_bar_bottom,     1.0f,   0,  49),
+    SLIDER_SETTING(black_bar_left_percent,      black_bar_left,       1.0f,   0,  49),
+    SLIDER_SETTING(black_bar_right_percent,     black_bar_right,      1.0f,   0,  49),
+    SLIDER_SETTING(edge_softness,               softness,             1.0f,   0,  100),
+    SLIDER_SETTING(propagation_speed_mm_per_ms, propagation_speed,    1.0f,   0,  100),
+    SLIDER_SETTING(falloff_curve_exponent,      falloff_curve,        100.0f, 50, 200),
+#undef SLIDER_SETTING
+};
+
 inline bool CaptureSourceIdIsPrimary(const std::string& source_id)
 {
-    if(source_id.empty())
-    {
-        return false;
-    }
-    ScreenCaptureManager& mgr = ScreenCaptureManager::Instance();
-    if(!mgr.IsInitialized())
-    {
-        return false;
-    }
-    for(const CaptureSourceInfo& info : mgr.GetAvailableSources())
+    for(const CaptureSourceInfo& info : ScreenCaptureManager::Instance().GetAvailableSources())
     {
         if(info.id == source_id)
         {

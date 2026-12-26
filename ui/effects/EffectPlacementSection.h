@@ -3,7 +3,9 @@
 
 #include "PluginCardSection.h"
 
+class PluginSegmentButton;
 class QDoubleSpinBox;
+class QLabel;
 class QSlider;
 class QPushButton;
 class QWidget;
@@ -47,8 +49,6 @@ signals:
     /** The user picked Move, Size or Turn. */
     void toolChanged(int tool);
 
-protected:
-
 private:
     void updateSummary();
 
@@ -60,12 +60,12 @@ private:
     QSlider* size_slider_[3] = {};
     QSlider* rot_slider_[3] = {};
     QWidget* pages_[3] = {};
-    class PluginSegmentButton* tool_buttons_[3] = {};
+    PluginSegmentButton* tool_buttons_[3] = {};
     Tool tool_ = Move;
-    class PluginSegmentButton* whole_room_ = nullptr;
-    class PluginSegmentButton* in_box_ = nullptr;
+    PluginSegmentButton* whole_room_ = nullptr;
+    PluginSegmentButton* in_box_ = nullptr;
     QWidget* box_rows_ = nullptr;
-    class QLabel* room_hint_ = nullptr;
+    QLabel* room_hint_ = nullptr;
     QPushButton* fit_zone_ = nullptr;
     bool fills_room_ = true;
     bool volume_visible_ = true;

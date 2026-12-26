@@ -15,11 +15,7 @@ namespace Action
 {
 
 constexpr int kFormatVersion = 5;
-/** Oldest pack version FromJson/LoadFromFile still accept (defaults filled in memory). */
-constexpr int kMinLoadFormatVersion = 4;
 constexpr int kMaxDurationMs = 60000;
-/** Fail-closed ceiling for pack JSON on disk / HTTP-adjacent loads. */
-constexpr std::size_t kMaxPackJsonBytes = 2u * 1024u * 1024u;
 constexpr const char* kFormatId = "openrgb3d.action";
 constexpr const char* kFileSuffix = ".action.json";
 
@@ -95,9 +91,6 @@ enum class ClipBlend
 
 /** Longest light trail a clip may leave behind (ms). */
 constexpr int kMaxTrailMs = 10000;
-
-const char* ClipBlendToString(ClipBlend blend);
-bool ClipBlendFromString(const std::string& s, ClipBlend* out);
 
 struct Target
 {
@@ -238,8 +231,7 @@ struct Clip
     bool motion_linear = false;
 };
 
-/** Most layer lanes one track may hold. */
-/* Safety cap only: rows take as many layers as there are effects to stack. */
+/** Most layer lanes in one track. Only a safety cap: a row takes as many as there are effects to stack. */
 constexpr int kMaxTrackLayers = 256;
 
 /** One effect layer inside a track (xLights / Vixen style). */
@@ -308,7 +300,7 @@ float ClipSpanProgress(const Clip& clip, int local_ms);
  * gradient fallbacks — once finishes early when speed > 1 instead of restarting.
  */
 float ClipSweepProgress(const Clip& clip, int local_ms);
-/** Period-curve phase; uses GpuAnimMs when set so forever/while_active wraps stay smooth. */
+/** Period-curve phase; uses SetGpuAnimMs() when set so forever/while_active wraps stay smooth. */
 float ClipPeriodProgress(const Clip& clip, int local_ms);
 void ModulateClipIntensity(const Clip& clip, float clip_progress, float period_progress, float* intensity);
 /**
@@ -325,6 +317,7 @@ int GpuAnimMsOr(int local_ms);
  * over earlier ones instead of clearing them, and controllers are flushed once.
  */
 void BeginCompositeFrame();
+void EndCompositeFrame();
 
 /** Playback tick for Action previews and runtimes (~60 fps). */
 constexpr int kPlaybackTickMs = 16;
@@ -332,7 +325,6 @@ constexpr int kPlaybackTickMs = 16;
 /** Wall-clock frame step for a playback timer: the real time since the last tick,
     or one nominal tick after a pause (so resuming never jumps ahead). */
 int MeasureTickMs(std::int64_t* last_tick_ms);
-void EndCompositeFrame(bool force_hw_update);
 
 /** Runs after a frame has painted every LED and right before it is flushed to the
     hardware (once per composite frame). The Emitter + relay pass uses it to light its
@@ -371,14 +363,8 @@ bool EvaluateClipAtLed(const Clip& clip,
                         RGBColor* out_color,
                         float* out_intensity);
 
+/** One colour for the whole track, for devices that are not in the room. */
 bool EvaluateTrackColor(const Track& track, int local_ms, RGBColor* out_color, float* out_intensity);
-
-bool EvaluateTrackColorAtLed(const Track& track,
-                             int local_ms,
-                             int led_index,
-                             int led_count,
-                             RGBColor* out_color,
-                             float* out_intensity);
 
 /** Placement at a fraction of the clip (0..1) with its motion keys applied (needs keys). */
 MotionKey SampleClipMotion(const Clip& clip, float at);
@@ -473,6 +459,7 @@ void SetActiveClipOrigin01(const ClipOrigin01& origin);
 ClipOrigin01 GetActiveClipOrigin01();
 
 nlohmann::json ToJson(const Pack& pack);
+/** False, with the reason in `error`, for anything that is not a pack of this version. */
 bool FromJson(const nlohmann::json& j, Pack* out, std::string* error);
 bool LoadFromFile(const filesystem::path& path, Pack* out, std::string* error);
 bool SaveToFile(const filesystem::path& path, const Pack& pack, std::string* error);

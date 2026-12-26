@@ -14,7 +14,6 @@
 #include <QPixmap>
 #include <QString>
 #include <QStringList>
-#include <QVariant>
 
 /** Action Editor Tools catalog (`action-editor/toolbox/<section>/<name>.fx`). */
 namespace ActionCatalog
@@ -29,10 +28,7 @@ struct Entry
     QColor swatch = QColor(180, 180, 190);
     bool knob_color_to = false;
     bool knob_direction = false;
-    bool knob_speed = false;
-    bool knob_period = false;
     bool knob_pulse = false;
-    bool knob_min_intensity = false;
     bool knob_media_path = false;
     bool knob_media_text = false;
     QStringList icon;
@@ -44,22 +40,17 @@ struct ColorEntry
     QColor color;
 };
 
-struct GradientEntry
+/** A built-in gradient or curve. */
+struct PresetEntry
 {
     const char* label = nullptr;
     const char* id = nullptr;
 };
 
-struct CurveEntry
-{
-    const char* label = nullptr;
-    const char* id = nullptr;
-};
-
-inline const char* kEffectMimeType = "application/x-openrgb3d-effect-type";
-inline const char* kColorMimeType = "application/x-openrgb3d-rgb-color";
-inline const char* kGradientPresetMimeType = "application/x-openrgb3d-gradient-preset";
-inline const char* kCurvePresetMimeType = "application/x-openrgb3d-curve-preset";
+inline constexpr const char* kEffectMimeType = "application/x-openrgb3d-effect-type";
+inline constexpr const char* kColorMimeType = "application/x-openrgb3d-rgb-color";
+inline constexpr const char* kGradientPresetMimeType = "application/x-openrgb3d-gradient-preset";
+inline constexpr const char* kCurvePresetMimeType = "application/x-openrgb3d-curve-preset";
 
 QList<Entry> LoadEntries(const filesystem::path& dir);
 
@@ -76,90 +67,36 @@ inline QList<Entry> EntriesFor(const QList<Entry>& entries, const QString& secti
     return out;
 }
 
+/** The sections there are: Basic, Pixel, Volume and Media first, then the user's own by name. */
 inline QStringList SectionOrder(const QList<Entry>& entries)
 {
+    const QStringList first = {"basic", "pixel", "volume", "media"};
     QStringList order;
-    auto add = [&](const QString& section) {
-        for(const QString& have : order)
-        {
-            if(have.compare(section, Qt::CaseInsensitive) == 0)
-            {
-                return;
-            }
-        }
-        order.push_back(section);
-    };
-    for(const char* preferred : {"basic", "pixel", "volume", "media"})
-    {
-        for(const Entry& e : entries)
-        {
-            if(e.section.compare(QString::fromUtf8(preferred), Qt::CaseInsensitive) == 0)
-            {
-                add(e.section);
-                break;
-            }
-        }
-    }
-    QStringList rest;
     for(const Entry& e : entries)
     {
-        bool known = false;
-        for(const QString& have : order)
+        if(!order.contains(e.section, Qt::CaseInsensitive))
         {
-            if(have.compare(e.section, Qt::CaseInsensitive) == 0)
-            {
-                known = true;
-                break;
-            }
-        }
-        if(!known)
-        {
-            rest.push_back(e.section);
+            order.push_back(e.section);
         }
     }
-    rest.sort(Qt::CaseInsensitive);
-    for(const QString& section : rest)
-    {
-        add(section);
-    }
+    order.sort(Qt::CaseInsensitive);
+    std::stable_sort(order.begin(), order.end(), [&first](const QString& a, const QString& b) {
+        const int at_a = first.indexOf(a.toLower());
+        const int at_b = first.indexOf(b.toLower());
+        return (at_a < 0 ? first.size() : at_a) < (at_b < 0 ? first.size() : at_b);
+    });
     return order;
 }
 
 inline QString SectionLabel(const QString& section)
 {
-    const QString key = section.trimmed().toLower();
-    if(key == QStringLiteral("basic"))
-    {
-        return QStringLiteral("Basic");
-    }
-    if(key == QStringLiteral("pixel"))
-    {
-        return QStringLiteral("Pixel");
-    }
-    if(key == QStringLiteral("volume"))
-    {
-        return QStringLiteral("Volume");
-    }
-    if(key == QStringLiteral("media"))
-    {
-        return QStringLiteral("Media");
-    }
-    if(section.trimmed().isEmpty())
-    {
-        return QStringLiteral("Effects");
-    }
-    return section.trimmed();
+    return section.left(1).toUpper() + section.mid(1);
 }
 
 inline QString EffectTooltip(const Entry& e)
 {
-    const QString name = e.name.isEmpty() ? QStringLiteral("Effect") : e.name;
-    const QString desc = e.description;
-    if(desc.isEmpty())
-    {
-        return name + QStringLiteral(" — drag onto a timeline row");
-    }
-    return name + QStringLiteral(" — ") + desc + QStringLiteral(" — drag onto a timeline row");
+    return e.name + (e.description.isEmpty() ? QString() : QStringLiteral(" — ") + e.description)
+        + QStringLiteral(" — drag onto a timeline row");
 }
 
 /** Human label for a toolbox effect id; falls back to the id when unknown. */
@@ -173,7 +110,7 @@ inline QString EffectNameForId(const QList<Entry>& entries, const QString& id)
     {
         if(e.id.compare(id, Qt::CaseInsensitive) == 0)
         {
-            return e.name.isEmpty() ? id : e.name;
+            return e.name;
         }
     }
     return id;
@@ -192,18 +129,18 @@ inline QList<ColorEntry> ColorEntries()
         {"Cyan", QColor(0, 255, 255)},
         {"Orange", QColor(255, 128, 0)},
         {"Purple", QColor(128, 0, 255)},
-        {"Dim Gray", QColor(48, 48, 52)},
+        {"Dim Grey", QColor(48, 48, 52)},
         {"Black", QColor(0, 0, 0)},
     };
 }
 
-inline QList<GradientEntry> GradientEntries()
+inline QList<PresetEntry> GradientEntries()
 {
     return {
-        {"Color", "solid"},
+        {"Colour", "solid"},
         {"Rainbow", "rainbow"},
         {"Red→Blue", "red_blue"},
-        {"White→Color", "white_color"},
+        {"White→Colour", "white_color"},
         {"Fire", "fire"},
         {"Ice", "ice"},
         {"Forest", "forest"},
@@ -212,7 +149,7 @@ inline QList<GradientEntry> GradientEntries()
     };
 }
 
-inline QList<CurveEntry> CurveEntries()
+inline QList<PresetEntry> CurveEntries()
 {
     return {
         {"Flat", "flat"},
@@ -226,7 +163,7 @@ inline QList<CurveEntry> CurveEntries()
 }
 
 /** Period-local waveform presets (shape of each blink/strobe/pulse cycle). */
-inline QList<CurveEntry> PeriodCurveEntries()
+inline QList<PresetEntry> PeriodCurveEntries()
 {
     return {
         {"Flat", "flat"},
@@ -238,77 +175,6 @@ inline QList<CurveEntry> PeriodCurveEntries()
         {"Pulse", "pulse_curve"},
         {"Sine", "sine"},
     };
-}
-
-inline QPixmap MakeGradientPreview(const char* id, int w = 34, int h = 16)
-{
-    QPixmap pm(w, h);
-    QPainter p(&pm);
-    QLinearGradient grad(0, 0, w, 0);
-    const QString sid = QString::fromUtf8(id ? id : "");
-    if(sid == QStringLiteral("solid"))
-    {
-        grad.setColorAt(0.0, QColor(255, 80, 40));
-        grad.setColorAt(1.0, QColor(255, 80, 40));
-    }
-    else if(sid == QStringLiteral("rainbow"))
-    {
-        grad.setColorAt(0.0, QColor(255, 0, 0));
-        grad.setColorAt(0.2, QColor(255, 128, 0));
-        grad.setColorAt(0.4, QColor(255, 255, 0));
-        grad.setColorAt(0.6, QColor(0, 255, 0));
-        grad.setColorAt(0.8, QColor(0, 128, 255));
-        grad.setColorAt(1.0, QColor(180, 0, 255));
-    }
-    else if(sid == QStringLiteral("red_blue"))
-    {
-        grad.setColorAt(0.0, QColor(255, 0, 0));
-        grad.setColorAt(1.0, QColor(0, 80, 255));
-    }
-    else if(sid == QStringLiteral("white_color"))
-    {
-        grad.setColorAt(0.0, QColor(255, 255, 255));
-        grad.setColorAt(1.0, QColor(255, 80, 40));
-    }
-    else if(sid == QStringLiteral("fire"))
-    {
-        grad.setColorAt(0.0, QColor(20, 0, 0));
-        grad.setColorAt(0.35, QColor(255, 40, 0));
-        grad.setColorAt(0.7, QColor(255, 160, 0));
-        grad.setColorAt(1.0, QColor(255, 255, 180));
-    }
-    else if(sid == QStringLiteral("ice"))
-    {
-        grad.setColorAt(0.0, QColor(20, 40, 80));
-        grad.setColorAt(0.5, QColor(120, 200, 255));
-        grad.setColorAt(1.0, QColor(240, 250, 255));
-    }
-    else if(sid == QStringLiteral("forest"))
-    {
-        grad.setColorAt(0.0, QColor(10, 40, 10));
-        grad.setColorAt(0.5, QColor(40, 160, 60));
-        grad.setColorAt(1.0, QColor(180, 255, 120));
-    }
-    else if(sid == QStringLiteral("sunset"))
-    {
-        grad.setColorAt(0.0, QColor(40, 20, 80));
-        grad.setColorAt(0.4, QColor(255, 80, 40));
-        grad.setColorAt(0.75, QColor(255, 180, 60));
-        grad.setColorAt(1.0, QColor(255, 240, 200));
-    }
-    else if(sid == QStringLiteral("cyber"))
-    {
-        grad.setColorAt(0.0, QColor(0, 255, 180));
-        grad.setColorAt(0.5, QColor(0, 120, 255));
-        grad.setColorAt(1.0, QColor(200, 0, 255));
-    }
-    else
-    {
-        grad.setColorAt(0.0, QColor(80, 80, 90));
-        grad.setColorAt(1.0, QColor(200, 200, 210));
-    }
-    p.fillRect(pm.rect(), grad);
-    return pm;
 }
 
 inline QRectF IconBox(const QRect& r, float x, float y, float w, float h)
@@ -474,7 +340,7 @@ inline QMimeData* MakeEffectMime(const QString& effect_id)
 
 inline QString EffectIdFromMime(const QMimeData* mime)
 {
-    if(!mime || !mime->hasFormat(QString::fromUtf8(kEffectMimeType)))
+    if(!mime->hasFormat(QString::fromUtf8(kEffectMimeType)))
     {
         return QString();
     }
@@ -498,10 +364,6 @@ inline QMimeData* MakeColorMime(RGBColor color)
 
 inline bool ColorFromMime(const QMimeData* mime, RGBColor* out)
 {
-    if(!mime || !out)
-    {
-        return false;
-    }
     if(mime->hasFormat(QString::fromUtf8(kColorMimeType)))
     {
         const QByteArray bytes = mime->data(QString::fromUtf8(kColorMimeType));
@@ -533,7 +395,7 @@ inline QMimeData* MakeGradientPresetMime(const QString& preset_id)
 
 inline bool GradientPresetFromMime(const QMimeData* mime, QString* out)
 {
-    if(!mime || !out || !mime->hasFormat(QString::fromUtf8(kGradientPresetMimeType)))
+    if(!mime->hasFormat(QString::fromUtf8(kGradientPresetMimeType)))
     {
         return false;
     }
@@ -551,7 +413,7 @@ inline QMimeData* MakeCurvePresetMime(const QString& preset_id)
 
 inline bool CurvePresetFromMime(const QMimeData* mime, QString* out)
 {
-    if(!mime || !out || !mime->hasFormat(QString::fromUtf8(kCurvePresetMimeType)))
+    if(!mime->hasFormat(QString::fromUtf8(kCurvePresetMimeType)))
     {
         return false;
     }

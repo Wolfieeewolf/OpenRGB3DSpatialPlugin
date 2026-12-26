@@ -10,73 +10,16 @@
 #include <cmath>
 #include <algorithm>
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 #include "LEDViewport3D.h"
-#include "LEDViewport3D_Internal.h"
-#include "ControllerLayout3D.h"
-#include "Geometry3DUtils.h"
 #include "VirtualReferencePoint3D.h"
 #include "ScreenCaptureManager.h"
-#include "viewport/ViewportMath.h"
 #include "viewport/ViewportLabels.h"
 #include "gpu/GpuSupport.h"
 
-#ifdef near
-#undef near
-#endif
-#ifdef far
-#undef far
-#endif
-
 LEDViewport3D::LEDViewport3D(QWidget *parent)
     : QRhiWidget(parent)
-    , controller_transforms(nullptr)
-    , selected_controller_idx(-1)
-    , grid_x(10)
-    , grid_y(10)
-    , grid_z(10)
-    , grid_snap_enabled(false)
-    , grid_scale_mm(10.0f)
-    , room_width(1000.0f)
-    , room_depth(1000.0f)
-    , room_height(1000.0f)
-    , use_manual_room_dimensions(true)
-    , reference_points(nullptr)
-    , display_planes(nullptr)
-    , selected_display_plane_idx(-1)
-    , selected_ref_point_idx(-1)
-    , show_screen_preview(false)
-    , show_calibration_pattern(false)
-    , show_room_grid_overlay(false)
-    , room_grid_brightness(1.0f)
-    , room_grid_point_size(3.0f)
-    , room_grid_step(4)
-    , room_grid_overlay_use_bounds(false)
-    , room_grid_overlay_min_x(0), room_grid_overlay_max_x(0)
-    , room_grid_overlay_min_y(0), room_grid_overlay_max_y(0)
-    , room_grid_overlay_min_z(0), room_grid_overlay_max_z(0)
-    , screen_preview_refresh_timer(nullptr)
-    , camera_distance(20.0f)
-    , camera_yaw(45.0f)
-    , camera_pitch(30.0f)
-    , camera_target_x(0.0f)
-    , camera_target_y(0.0f)
-    , camera_target_z(0.0f)
-    , dragging_rotate(false)
-    , dragging_pan(false)
-    , dragging_grab(false)
-    , dragging_room_turntable(false)
-    , room_viewport_selected_(false)
-    , room_turntable_yaw_deg(0.0f)
-    , room_turntable_pitch_deg(0.0f)
-    , last_gizmo_hover_axis(GIZMO_AXIS_NONE)
-    , cached_floor_grid_max_x(-1.0f)
-    , cached_floor_grid_max_z(-1.0f)
 {
-    setApi(GpuSupport::WidgetApi());
+    setApi(GpuSupport::kWidgetApi);
     setSampleCount(4);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
@@ -91,74 +34,20 @@ LEDViewport3D::LEDViewport3D(QWidget *parent)
     });
 }
 
-LEDViewport3D::~LEDViewport3D()
+bool LEDViewport3D::ScreenShows(const DisplayPlane3D& screen, bool test_picture) const
 {
-    if(screen_preview_refresh_timer)
-    {
-        screen_preview_refresh_timer->stop();
-        delete screen_preview_refresh_timer;
-        screen_preview_refresh_timer = nullptr;
-    }
+    return screen_preview_query_ && screen_preview_query_(screen.GetName(), test_picture);
 }
 
-bool LEDViewport3D::PlaneWantsScreenPreview(DisplayPlane3D* plane) const
+bool LEDViewport3D::AnyScreenShowsPreview() const
 {
-    if(!plane)
-    {
-        return false;
-    }
-    if(per_plane_preview_query)
-    {
-        return per_plane_preview_query(plane->GetName());
-    }
-    return show_screen_preview;
+    return display_planes
+        && std::any_of(display_planes->begin(), display_planes->end(),
+                       [this](const std::unique_ptr<DisplayPlane3D>& plane) { return ScreenShows(*plane, false); });
 }
 
-bool LEDViewport3D::PlaneWantsCalibrationPattern(DisplayPlane3D* plane) const
+void LEDViewport3D::RefreshScreenPreviews()
 {
-    if(!plane)
-    {
-        return false;
-    }
-    if(per_plane_calibration_pattern_query)
-    {
-        return per_plane_calibration_pattern_query(plane->GetName());
-    }
-    return show_calibration_pattern;
-}
-
-bool LEDViewport3D::AnyDisplayPlaneWantsScreenPreview() const
-{
-    if(!per_plane_preview_query)
-    {
-        return show_screen_preview;
-    }
-    if(!display_planes)
-    {
-        return false;
-    }
-    for(const std::unique_ptr<DisplayPlane3D>& plane_ptr : *display_planes)
-    {
-        DisplayPlane3D* plane = plane_ptr.get();
-        if(!plane)
-        {
-            continue;
-        }
-        if(per_plane_preview_query(plane->GetName()))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-void LEDViewport3D::SetShowScreenPreview(bool show)
-{
-    if(show_screen_preview == show)
-    {
-        return;
-    }
-    show_screen_preview = show;
     SyncScreenPreviewTimer();
     update();
 }
@@ -175,53 +64,29 @@ void LEDViewport3D::SetEffectRenderOwnsScreenPreviewUploads(bool owns)
 
 void LEDViewport3D::SyncScreenPreviewTimer()
 {
-    if(!viewport_paint_enabled_ || effect_render_owns_preview_uploads_)
+    const bool wanted = viewport_paint_enabled_ && !effect_render_owns_preview_uploads_ && AnyScreenShowsPreview();
+    if(wanted == screen_preview_timer_.isActive())
     {
-        if(screen_preview_refresh_timer && screen_preview_refresh_timer->isActive())
-        {
-            screen_preview_refresh_timer->stop();
-        }
         return;
     }
-
-    const bool wants_preview = AnyDisplayPlaneWantsScreenPreview();
-    if(wants_preview)
+    if(wanted)
     {
-        if(!screen_preview_refresh_timer)
-        {
-            screen_preview_refresh_timer = new QTimer(this);
-            connect(screen_preview_refresh_timer, &QTimer::timeout, this, [this]() {
-                if(!viewport_paint_enabled_ || effect_render_owns_preview_uploads_)
-                {
-                    return;
-                }
-                if(screen_preview_tick_cb)
-                {
-                    screen_preview_tick_cb();
-                }
-                update();
-            });
-        }
-        if(!screen_preview_refresh_timer->isActive())
-        {
-            screen_preview_refresh_timer->start(kScreenPreviewTimerMs);
-        }
+        screen_preview_timer_.start(kScreenPreviewTimerMs, this);
     }
     else
     {
-        if(screen_preview_refresh_timer)
-        {
-            screen_preview_refresh_timer->stop();
-        }
+        screen_preview_timer_.stop();
     }
 }
 
-void LEDViewport3D::SetPerPlanePreviewQuery(PerPlaneFlagQuery preview_query, PerPlaneFlagQuery calibration_pattern_query)
+void LEDViewport3D::timerEvent(QTimerEvent* event)
 {
-    per_plane_preview_query = std::move(preview_query);
-    per_plane_calibration_pattern_query = std::move(calibration_pattern_query);
-    SyncScreenPreviewTimer();
-    update();
+    if(event->timerId() == screen_preview_timer_.timerId())
+    {
+        update();
+        return;
+    }
+    QRhiWidget::timerEvent(event);
 }
 
 void LEDViewport3D::SetGridScaleMM(float mm_per_unit)
@@ -231,6 +96,7 @@ void LEDViewport3D::SetGridScaleMM(float mm_per_unit)
     {
         grid_scale_mm = next_scale;
         cached_floor_grid_max_x = -1.0f;   /* grid line spacing in units changed */
+        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
     }
 }
 
@@ -255,7 +121,7 @@ void LEDViewport3D::SetControllerTransforms(std::vector<std::unique_ptr<Controll
     {
         selected_controller_idx = -1;
         selected_controller_indices.clear();
-        gizmo.SetTarget(static_cast<DisplayPlane3D*>(nullptr));
+        UpdateGizmoPosition();
         update();
         return;
     }
@@ -267,8 +133,7 @@ void LEDViewport3D::SetControllerTransforms(std::vector<std::unique_ptr<Controll
     }
     if(selected_controller_idx >= 0)
     {
-        ControllerTransform* selected = (*controller_transforms)[selected_controller_idx].get();
-        if(!selected || selected->hidden_by_virtual)
+        if((*controller_transforms)[selected_controller_idx]->hidden_by_virtual)
         {
             selected_controller_idx = -1;
         }
@@ -278,85 +143,95 @@ void LEDViewport3D::SetControllerTransforms(std::vector<std::unique_ptr<Controll
     valid_selected_indices.reserve(selected_controller_indices.size());
     for(int idx : selected_controller_indices)
     {
-        if(idx < 0 || idx >= controller_count)
+        if(idx >= 0 && idx < controller_count && !(*controller_transforms)[idx]->hidden_by_virtual)
         {
-            continue;
+            valid_selected_indices.push_back(idx);
         }
-        ControllerTransform* selected = (*controller_transforms)[idx].get();
-        if(!selected || selected->hidden_by_virtual)
-        {
-            continue;
-        }
-        valid_selected_indices.push_back(idx);
     }
     selected_controller_indices.swap(valid_selected_indices);
 
     UpdateGizmoPosition();
-
     update();
+}
+
+ControllerTransform* LEDViewport3D::selectedController() const
+{
+    if(!controller_transforms || selected_controller_idx < 0 || selected_controller_idx >= (int)controller_transforms->size())
+    {
+        return nullptr;
+    }
+    ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
+    return ctrl->hidden_by_virtual ? nullptr : ctrl;
+}
+
+VirtualReferencePoint3D* LEDViewport3D::selectedReferencePoint() const
+{
+    return reference_points && selected_ref_point_idx >= 0 && selected_ref_point_idx < (int)reference_points->size()
+               ? (*reference_points)[selected_ref_point_idx].get()
+               : nullptr;
+}
+
+DisplayPlane3D* LEDViewport3D::selectedDisplayPlane() const
+{
+    return display_planes && selected_display_plane_idx >= 0 && selected_display_plane_idx < (int)display_planes->size()
+               ? (*display_planes)[selected_display_plane_idx].get()
+               : nullptr;
+}
+
+SceneProp3D* LEDViewport3D::selectedSceneProp() const
+{
+    return scene_props_ && selected_scene_prop_idx_ >= 0 && selected_scene_prop_idx_ < (int)scene_props_->size()
+               ? (*scene_props_)[selected_scene_prop_idx_].get()
+               : nullptr;
 }
 
 void LEDViewport3D::SelectController(int index)
 {
-    if(controller_transforms && index >= 0 && index < (int)controller_transforms->size())
+    if(!controller_transforms || index < 0 || index >= (int)controller_transforms->size())
     {
-        ControllerTransform* ctrl = (*controller_transforms)[index].get();
-        if(ctrl && ctrl->hidden_by_virtual)
-        {
-            selected_controller_idx = -1;
-            return;
-        }
-
-        deselectRoomViewport();
-        gizmo.CancelDrag();
-        effect_volume_active_ = false;
-        effect_volume_grid_.reset();
-        selected_display_plane_idx = -1;
-        selected_scene_prop_idx_ = -1;
-        selected_ref_point_idx = -1;
-        selected_controller_idx = index;
-
-        /* Selecting one controller replaces the selection (Ctrl+click in the view adds instead). */
-        selected_controller_indices.clear();
-        AddControllerToSelection(index);
-
-        gizmo.SetTarget(ctrl);
-        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
-        UpdateGizmoPosition();
-
-        update();
-    }
-}
-
-void LEDViewport3D::SelectReferencePoint(int index)
-{
-    if(index < 0)
-    {
-        selected_ref_point_idx = -1;
-        gizmo.SetTarget(static_cast<DisplayPlane3D*>(nullptr));
-        update();
         return;
     }
-
-    if(reference_points && index >= 0 && index < (int)reference_points->size())
+    ClearSelection();
+    if(!(*controller_transforms)[index]->hidden_by_virtual)
     {
-        deselectRoomViewport();
-        gizmo.CancelDrag();
-        effect_volume_active_ = false;
-        effect_volume_grid_.reset();
-        selected_controller_indices.clear();
-        selected_controller_idx = -1;
-        selected_display_plane_idx = -1;
-        selected_scene_prop_idx_ = -1;
-        selected_ref_point_idx = index;
-
-        VirtualReferencePoint3D* ref_point = (*reference_points)[index].get();
-        gizmo.SetTarget(ref_point);
-        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
-        UpdateGizmoPosition();
-
-        update();
+        AddControllerToSelection(index);
     }
+    UpdateGizmoPosition();
+}
+
+SceneObject LEDViewport3D::SelectedObject() const
+{
+    if(selectedController())
+    {
+        return {SceneObjectKind::Device, selected_controller_idx};
+    }
+    if(selectedReferencePoint())
+    {
+        return {SceneObjectKind::ReferencePoint, selected_ref_point_idx};
+    }
+    if(selectedDisplayPlane())
+    {
+        return {SceneObjectKind::DisplayPlane, selected_display_plane_idx};
+    }
+    if(selectedSceneProp())
+    {
+        return {SceneObjectKind::SceneProp, selected_scene_prop_idx_};
+    }
+    return {};
+}
+
+void LEDViewport3D::SelectObject(const SceneObject& object)
+{
+    if(object.kind == SceneObjectKind::Device)
+    {
+        SelectController(object.index);
+        return;
+    }
+    ClearSelection();
+    selected_ref_point_idx     = object.kind == SceneObjectKind::ReferencePoint ? object.index : -1;
+    selected_display_plane_idx = object.kind == SceneObjectKind::DisplayPlane ? object.index : -1;
+    selected_scene_prop_idx_   = object.kind == SceneObjectKind::SceneProp ? object.index : -1;
+    UpdateGizmoPosition();
 }
 
 void LEDViewport3D::SetViewportPaintingEnabled(bool enabled)
@@ -409,116 +284,30 @@ void LEDViewport3D::RedrawForEffects()
     });
 }
 
-bool LEDViewport3D::FocusSelectionInView()
+bool LEDViewport3D::canFrameSelection() const
 {
-    float focus_x = camera_target_x;
-    float focus_y = camera_target_y;
-    float focus_z = camera_target_z;
-    float span_units = 2.0f;
-
-    if(display_planes && selected_display_plane_idx >= 0 &&
-       selected_display_plane_idx < (int)display_planes->size())
-    {
-        DisplayPlane3D* plane = (*display_planes)[selected_display_plane_idx].get();
-        if(plane)
-        {
-            const Transform3D& t = plane->GetTransform();
-            focus_x = t.position.x;
-            focus_y = t.position.y;
-            focus_z = t.position.z;
-            const float w = MMToGridUnits(plane->GetWidthMM(), grid_scale_mm);
-            const float h = MMToGridUnits(plane->GetHeightMM(), grid_scale_mm);
-            span_units = std::max(w, h) * 1.25f;
-        }
-    }
-    else if(reference_points && selected_ref_point_idx >= 0 &&
-       selected_ref_point_idx < (int)reference_points->size())
-    {
-        VirtualReferencePoint3D* ref_point = (*reference_points)[selected_ref_point_idx].get();
-        if(ref_point)
-        {
-            const Vector3D pos = ref_point->GetPosition();
-            focus_x = pos.x;
-            focus_y = pos.y;
-            focus_z = pos.z;
-            span_units = 1.5f;
-        }
-    }
-    else if(controller_transforms && selected_controller_idx >= 0 &&
-       selected_controller_idx < (int)controller_transforms->size())
-    {
-        ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
-        if(ctrl && !ctrl->hidden_by_virtual)
-        {
-            const Vector3D center = GetControllerCenter(ctrl);
-            focus_x = center.x;
-            focus_y = center.y;
-            focus_z = center.z;
-
-            const Vector3D size = GetControllerSize(ctrl);
-            const float sx = size.x * std::max(ctrl->transform.scale.x, 0.001f);
-            const float sy = size.y * std::max(ctrl->transform.scale.y, 0.001f);
-            const float sz = size.z * std::max(ctrl->transform.scale.z, 0.001f);
-            span_units = std::max(sx, std::max(sy, sz)) * 2.2f;
-        }
-    }
-    else if(scene_props_ && selected_scene_prop_idx_ >= 0 &&
-            selected_scene_prop_idx_ < (int)scene_props_->size())
-    {
-        SceneProp3D* prop = (*scene_props_)[(size_t)selected_scene_prop_idx_].get();
-        if(prop)
-        {
-            const Transform3D& t = prop->GetTransform();
-            focus_x = t.position.x;
-            focus_y = t.position.y;
-            focus_z = t.position.z;
-            const float w = MMToGridUnits(prop->GetWidthMM(), grid_scale_mm)
-                            * std::max(t.scale.x, 0.001f);
-            const float h = MMToGridUnits(prop->GetHeightMM(), grid_scale_mm)
-                            * std::max(t.scale.y, 0.001f);
-            const float d = MMToGridUnits(prop->GetDepthMM(), grid_scale_mm)
-                            * std::max(t.scale.z, 0.001f);
-            span_units = std::max(w, std::max(h, d)) * 1.25f;
-        }
-    }
-    else
-    {
-        if(room_viewport_selected_)
-        {
-            const GridExtents extents = GetRoomExtents();
-            focus_x = extents.width_units * 0.5f;
-            focus_y = extents.height_units * 0.5f;
-            focus_z = extents.depth_units * 0.5f;
-            span_units = std::max(extents.width_units, std::max(extents.height_units, extents.depth_units)) * 1.1f;
-        }
-        else
-        {
-            return false;
-        }
-    }
-
-    span_units = std::max(span_units, 1.5f);
-    camera_target_x = focus_x;
-    camera_target_y = focus_y;
-    camera_target_z = focus_z;
-
-    const float fov_rad = 45.0f * (float)M_PI / 180.0f;
-    float distance = (span_units * 0.55f) / tanf(fov_rad * 0.5f);
-    distance = std::max(2.0f, std::min(50000.0f, distance));
-    camera_distance = distance;
-    camera_yaw = 45.0f;
-    camera_pitch = 30.0f;
-    update();
-    return true;
+    return gizmo.IsActive() || room_viewport_selected_;
 }
 
-void LEDViewport3D::SetGridDimensions(int x, int y, int z)
+bool LEDViewport3D::FocusSelectionInView()
 {
-    grid_x = x;
-    grid_y = y;
-    grid_z = z;
-    cached_floor_grid_max_x = -1.0f;
-    update();
+    if(!canFrameSelection())
+    {
+        return false;
+    }
+    if(!gizmo.IsActive())
+    {
+        const Vector3D extents = GetRoomExtents();
+        lookAt({extents.x * 0.5f, extents.y * 0.5f, extents.z * 0.5f},
+               std::max({extents.x, extents.y, extents.z}) * 1.1f);
+        return true;
+    }
+    /* A device with more around it: it is the lights near it that say where it is. */
+    const Vector3D half = selectedHalfSize();
+    const float size = 2.0f * std::max({half.x, half.y, half.z});
+    lookAt(gizmo.GetPosition(), size > 0.0f ? size * (selectedController() ? 2.2f : 1.25f)
+                                            : MMToGridUnits(600.0f, grid_scale_mm));
+    return true;
 }
 
 void LEDViewport3D::SetRotateSnapEnabled(bool enabled)
@@ -535,15 +324,16 @@ void LEDViewport3D::SetGridSnapEnabled(bool enabled)
     }
     grid_snap_enabled = enabled;
     gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
+    update();
     emit GridSnapChanged(enabled);
 }
 
-void LEDViewport3D::SetRoomDimensions(float width, float depth, float height, bool use_manual)
+void LEDViewport3D::SetRoomDimensions(float width, float depth, float height, bool room)
 {
     room_width = width;
     room_depth = depth;
     room_height = height;
-    use_manual_room_dimensions = use_manual;
+    has_room_walls_ = room;
     cached_floor_grid_max_x = -1.0f;
     update();
 }
@@ -553,70 +343,27 @@ void LEDViewport3D::UpdateGizmoPosition()
     if(effect_volume_active_)
     {
         gizmo.SetTarget(&effect_volume_);
-        gizmo.SetPosition(effect_volume_.transform.position.x,
-                          effect_volume_.transform.position.y,
-                          effect_volume_.transform.position.z);
-        return;
     }
-
-    if(scene_props_ && selected_scene_prop_idx_ >= 0 &&
-       selected_scene_prop_idx_ < (int)scene_props_->size())
+    else if(SceneProp3D* prop = selectedSceneProp())
     {
-        SceneProp3D* prop = (*scene_props_)[(size_t)selected_scene_prop_idx_].get();
-        if(prop)
-        {
-            Transform3D& transform = prop->GetTransform();
-            gizmo.SetTarget(prop);
-            gizmo.SetPosition(transform.position.x,
-                              transform.position.y,
-                              transform.position.z);
-            return;
-        }
+        gizmo.SetTarget(&prop->GetTransform());
     }
-
-    if(display_planes && selected_display_plane_idx >= 0 &&
-       selected_display_plane_idx < (int)display_planes->size())
+    else if(DisplayPlane3D* plane = selectedDisplayPlane())
     {
-        DisplayPlane3D* plane = (*display_planes)[selected_display_plane_idx].get();
-        if(plane)
-        {
-            Transform3D& transform = plane->GetTransform();
-            gizmo.SetTarget(plane);
-            gizmo.SetPosition(transform.position.x,
-                              transform.position.y,
-                              transform.position.z);
-                return;
-            }
-        }
-
-    if(reference_points && selected_ref_point_idx >= 0 &&
-       selected_ref_point_idx < (int)reference_points->size())
-    {
-        VirtualReferencePoint3D* ref_point = (*reference_points)[selected_ref_point_idx].get();
-        if(ref_point)
-        {
-            Vector3D pos = ref_point->GetPosition();
-                gizmo.SetTarget(ref_point);
-            gizmo.SetPosition(pos.x, pos.y, pos.z);
-            return;
-        }
+        gizmo.SetTarget(&plane->GetTransform());
     }
-
-    if(controller_transforms && selected_controller_idx >= 0 &&
-       selected_controller_idx < (int)controller_transforms->size())
+    else if(VirtualReferencePoint3D* point = selectedReferencePoint())
     {
-        ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
-        if(ctrl && !ctrl->hidden_by_virtual)
-        {
-                        gizmo.SetTarget(ctrl);
-            gizmo.SetPosition(ctrl->transform.position.x,
-                              ctrl->transform.position.y,
-                              ctrl->transform.position.z);
-                return;
-            }
-        }
-
-    gizmo.SetTarget(static_cast<DisplayPlane3D*>(nullptr));
+        gizmo.SetTarget(&point->GetTransform());
+    }
+    else if(ControllerTransform* ctrl = selectedController())
+    {
+        gizmo.SetTarget(&ctrl->transform);
+    }
+    else
+    {
+        gizmo.ClearTarget();
+    }
 }
 
 bool LEDViewport3D::IsGizmoDragging() const
@@ -629,87 +376,11 @@ void LEDViewport3D::emitGizmoDragCompleted()
     if(effect_volume_active_)
     {
         emit EffectVolumeChanged(effect_volume_.stack_index);
-        return;
     }
-    if(selected_controller_idx >= 0 && controller_transforms &&
-       selected_controller_idx < (int)controller_transforms->size())
+    else
     {
-        ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
-        if(ctrl)
-        {
-            emit ControllerPositionChanged(selected_controller_idx,
-                                           ctrl->transform.position.x,
-                                           ctrl->transform.position.y,
-                                           ctrl->transform.position.z);
-            emit ControllerRotationChanged(selected_controller_idx,
-                                           ctrl->transform.rotation.x,
-                                           ctrl->transform.rotation.y,
-                                           ctrl->transform.rotation.z);
-        }
+        emit SceneObjectMoved();
     }
-    else if(selected_ref_point_idx >= 0 && reference_points &&
-            selected_ref_point_idx < (int)reference_points->size())
-    {
-        VirtualReferencePoint3D* ref_point = (*reference_points)[selected_ref_point_idx].get();
-        if(ref_point)
-        {
-            const Vector3D pos = ref_point->GetPosition();
-            emit ReferencePointPositionChanged(selected_ref_point_idx, pos.x, pos.y, pos.z);
-        }
-    }
-    else if(display_planes && selected_display_plane_idx >= 0 &&
-            selected_display_plane_idx < (int)display_planes->size())
-    {
-        DisplayPlane3D* plane = (*display_planes)[selected_display_plane_idx].get();
-        if(plane)
-        {
-            const Transform3D& transform = plane->GetTransform();
-            emit DisplayPlanePositionChanged(selected_display_plane_idx,
-                                             transform.position.x,
-                                             transform.position.y,
-                                             transform.position.z);
-            emit DisplayPlaneRotationChanged(selected_display_plane_idx,
-                                             transform.rotation.x,
-                                             transform.rotation.y,
-                                             transform.rotation.z);
-        }
-    }
-    else if(scene_props_ && selected_scene_prop_idx_ >= 0 &&
-            selected_scene_prop_idx_ < (int)scene_props_->size())
-    {
-        SceneProp3D* prop = (*scene_props_)[(size_t)selected_scene_prop_idx_].get();
-        if(prop)
-        {
-            const Transform3D& transform = prop->GetTransform();
-            emit ScenePropPositionChanged(selected_scene_prop_idx_,
-                                          transform.position.x,
-                                          transform.position.y,
-                                          transform.position.z);
-            emit ScenePropRotationChanged(selected_scene_prop_idx_,
-                                          transform.rotation.x,
-                                          transform.rotation.y,
-                                          transform.rotation.z);
-        }
-    }
-}
-
-void LEDViewport3D::NotifyControllerTransformChanged()
-{
-    if(!controller_transforms)
-    {
-        return;
-    }
-    if(selected_controller_idx >= 0 && selected_controller_idx < (int)controller_transforms->size())
-    {
-        ControllerTransform* ctrl = (*controller_transforms)[selected_controller_idx].get();
-        if(ctrl && !ctrl->hidden_by_virtual)
-        {
-            ControllerLayout3D::MarkWorldPositionsDirty(ctrl);
-        }
-    }
-
-    UpdateGizmoPosition();
-    update();
 }
 
 void LEDViewport3D::initialize(QRhiCommandBuffer* /*commands*/)
@@ -758,18 +429,6 @@ void LEDViewport3D::update()
     QRhiWidget::update();
 }
 
-int LEDViewport3D::viewportFramebufferWidth(int logical_w) const
-{
-    const qreal dpr = devicePixelRatioF();
-    return std::max(1, qRound((qreal)std::max(1, logical_w) * dpr));
-}
-
-int LEDViewport3D::viewportFramebufferHeight(int logical_h) const
-{
-    const qreal dpr = devicePixelRatioF();
-    return std::max(1, qRound((qreal)std::max(1, logical_h) * dpr));
-}
-
 void LEDViewport3D::resizeEvent(QResizeEvent* event)
 {
     QRhiWidget::resizeEvent(event);
@@ -778,7 +437,7 @@ void LEDViewport3D::resizeEvent(QResizeEvent* event)
 
 void LEDViewport3D::syncViewSize()
 {
-    gizmo.SetViewportSize(viewportFramebufferWidth(width()), viewportFramebufferHeight(height()), devicePixelRatioF());
+    gizmo.SetDevicePixelRatio(devicePixelRatioF());
     refreshLabels();
 }
 
@@ -790,69 +449,22 @@ bool LEDViewport3D::event(QEvent* event)
         const QNativeGestureEvent* gesture = static_cast<QNativeGestureEvent*>(event);
         if(gesture->gestureType() == Qt::ZoomNativeGesture)
         {
-            camera_distance *= std::clamp(1.0f - (float)gesture->value(), 0.5f, 2.0f);
-            camera_distance = std::clamp(camera_distance, 1.0f, 50000.0f);
-            pick_matrices_valid_ = false;
-            update();
+            zoomBy(std::clamp(1.0f - (float)gesture->value(), 0.5f, 2.0f));
             return true;
         }
     }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     if(event->type() == QEvent::DevicePixelRatioChange)
     {
         syncViewSize();
         update();
     }
-#endif
     return QRhiWidget::event(event);
 }
 
-GridExtents LEDViewport3D::GetRoomExtents() const
+Vector3D LEDViewport3D::GetRoomExtents() const
 {
-    ManualRoomSettings settings = MakeManualRoomSettings(use_manual_room_dimensions,
-                                                         room_width,
-                                                         room_height,
-                                                         room_depth);
-    GridDimensionDefaults defaults = MakeGridDefaults(grid_x, grid_y, grid_z);
-    return ResolveGridExtents(settings, grid_scale_mm, defaults);
-}
-
-Vector3D LEDViewport3D::TransformLocalToWorld(const Vector3D& local_pos, const Transform3D& transform)
-{
-    Vector3D scaled = {
-        local_pos.x * transform.scale.x,
-        local_pos.y * transform.scale.y,
-        local_pos.z * transform.scale.z
-    };
-
-    Vector3D rotated = scaled;
-
-    float rx = transform.rotation.x * M_PI / 180.0f;
-    float ry = transform.rotation.y * M_PI / 180.0f;
-    float rz = transform.rotation.z * M_PI / 180.0f;
-
-    float temp_y = rotated.y * cosf(rx) - rotated.z * sinf(rx);
-    float temp_z = rotated.y * sinf(rx) + rotated.z * cosf(rx);
-    rotated.y = temp_y;
-    rotated.z = temp_z;
-
-    float temp_x = rotated.x * cosf(ry) + rotated.z * sinf(ry);
-    temp_z = -rotated.x * sinf(ry) + rotated.z * cosf(ry);
-    rotated.x = temp_x;
-    rotated.z = temp_z;
-
-    temp_x = rotated.x * cosf(rz) - rotated.y * sinf(rz);
-    temp_y = rotated.x * sinf(rz) + rotated.y * cosf(rz);
-    rotated.x = temp_x;
-    rotated.y = temp_y;
-
-    Vector3D world = {
-        rotated.x + transform.position.x,
-        rotated.y + transform.position.y,
-        rotated.z + transform.position.z
-    };
-
-    return world;
+    return {MMToGridUnits(room_width, grid_scale_mm), MMToGridUnits(room_height, grid_scale_mm),
+            MMToGridUnits(room_depth, grid_scale_mm)};
 }
 
 void LEDViewport3D::AddControllerToSelection(int index)
@@ -862,14 +474,10 @@ void LEDViewport3D::AddControllerToSelection(int index)
         return;
     }
 
-    for(unsigned int i = 0; i < selected_controller_indices.size(); i++)
+    if(IsControllerSelected(index))
     {
-        if(selected_controller_indices[i] == index)
-        {
-            return;
-        }
+        return;
     }
-
     selected_controller_indices.push_back(index);
     selected_controller_idx = index;
 }
@@ -892,21 +500,16 @@ void LEDViewport3D::ClearSelection()
 {
     clearSceneObjectSelection();
     deselectRoomViewport();
+    update();
 }
 
 void LEDViewport3D::SelectEffectVolume(const EffectVolume3D& volume, const GridContext3D& grid)
 {
-    /* Always end an in-flight drag first — effect_volume_ address is stable, so
-       SetTarget alone would not notice a stack-index change mid-gesture. */
-    gizmo.CancelDrag();
-    clearSceneObjectSelection();
-    deselectRoomViewport();
+    ClearSelection(); /* ends a drag of another layer's volume too: it is the same object */
     effect_volume_ = volume;
     effect_volume_grid_ = std::make_unique<GridContext3D>(grid);
     effect_volume_active_ = true;
-    gizmo.SetTarget(&effect_volume_);
-    gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
-    update();
+    UpdateGizmoPosition();
 }
 
 void LEDViewport3D::ClearEffectVolumeSelection()
@@ -915,10 +518,10 @@ void LEDViewport3D::ClearEffectVolumeSelection()
     {
         return;
     }
-    gizmo.CancelDrag();
     effect_volume_active_ = false;
     effect_volume_grid_.reset();
-    gizmo.SetTarget(static_cast<EffectVolume3D*>(nullptr));
+    gizmo.CancelDrag();
+    UpdateGizmoPosition();
     update();
 }
 
@@ -939,80 +542,17 @@ bool LEDViewport3D::IsControllerSelected(int index) const
 void LEDViewport3D::SetReferencePoints(std::vector<std::unique_ptr<VirtualReferencePoint3D>>* ref_points)
 {
     reference_points = ref_points;
+    UpdateGizmoPosition();
+    update();
 }
 
 void LEDViewport3D::SetDisplayPlanes(std::vector<std::unique_ptr<DisplayPlane3D>>* planes)
 {
     display_planes = planes;
-    if(!display_planes)
+    if(!selectedDisplayPlane())
     {
         selected_display_plane_idx = -1;
     }
-    else if(selected_display_plane_idx >= (int)display_planes->size())
-    {
-        selected_display_plane_idx = -1;
-    }
-
-    UpdateGizmoPosition();
-    update();
-}
-
-void LEDViewport3D::SelectDisplayPlane(int index)
-{
-    if(display_planes && index >= 0 && index < (int)display_planes->size())
-    {
-        deselectRoomViewport();
-        gizmo.CancelDrag();
-        effect_volume_active_ = false;
-        effect_volume_grid_.reset();
-        selected_controller_indices.clear();
-        selected_controller_idx = -1;
-        selected_ref_point_idx = -1;
-        selected_scene_prop_idx_ = -1;
-        selected_display_plane_idx = index;
-        gizmo.SetTarget((*display_planes)[index].get());
-        gizmo.SetGridSnap(grid_snap_enabled, GridStepUnits());
-        UpdateGizmoPosition();
-    }
-    else
-    {
-        selected_display_plane_idx = -1;
-
-        if(selected_controller_idx < 0 && selected_ref_point_idx < 0 && selected_scene_prop_idx_ < 0)
-        {
-            gizmo.SetTarget(static_cast<DisplayPlane3D*>(nullptr));
-        }
-    }
-
-    NotifyDisplayPlaneChanged();
-    update();
-}
-
-void LEDViewport3D::NotifyDisplayPlaneChanged()
-{
-    if(display_planes && selected_display_plane_idx >= 0 &&
-       selected_display_plane_idx < (int)display_planes->size())
-    {
-        DisplayPlane3D* plane = (*display_planes)[selected_display_plane_idx].get();
-        if(plane)
-        {
-            Transform3D& transform = plane->GetTransform();
-            emit DisplayPlanePositionChanged(selected_display_plane_idx,
-                                             transform.position.x,
-                                             transform.position.y,
-                                             transform.position.z);
-            emit DisplayPlaneRotationChanged(selected_display_plane_idx,
-                                             transform.rotation.x,
-                                             transform.rotation.y,
-                                             transform.rotation.z);
-        }
-    }
-    else
-    {
-        emit DisplayPlanePositionChanged(-1, 0.0f, 0.0f, 0.0f);
-        emit DisplayPlaneRotationChanged(-1, 0.0f, 0.0f, 0.0f);
-    }
-
     UpdateGizmoPosition();
     update();
 }

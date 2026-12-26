@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameLightingBridge.h"
-#include "GameLightingFormat.h"
 
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstring>
-#include <string>
+#include <mutex>
+#include <utility>
 
-static std::atomic<std::uint64_t> g_lighting_data_revision{0};
-
-static unsigned long long NowMs()
+namespace GameLightingBridge
 {
-    return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
 
 /** A different source may take the room only after the current one has been silent this long.
  *  Short, so a game started right after another shows at once; two games sending together only
@@ -29,99 +23,95 @@ constexpr unsigned long long kSamePictureMs = 15;
 constexpr unsigned long long kSlowestFrameMs = 400;
 constexpr unsigned int kAfterPauseBlendMs = 100;
 
-/** Group wire sources by vendor: every amBX variant is one owner, others are their own. */
-static std::string LowerCopy(const std::string& s)
+/** An event sent again after this long is a new one; before that it is the same one still going. */
+constexpr unsigned long long kEventMs = 1200;
+
+/** A source quiet for longer than this is no longer live. */
+constexpr unsigned long long kConnectedMs = 5000;
+
+static std::atomic<std::uint64_t> g_revision{0};
+static std::mutex g_mutex; /* guards everything below */
+static Stats g_stats;
+static LightingSnapshot g_snapshot;
+static std::map<std::string, std::string> g_preferred;
+
+static unsigned long long NowMs()
 {
-    std::string out = s;
-    for(char& c : out)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
+    return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
 }
 
-static bool IsAmbxFamily(const std::string& lower_source)
+static std::string Lower(std::string s)
 {
-    return lower_source.compare(0, 4, "ambx") == 0;
-}
-
-/**
- * Strict owner check for arbitration and slot wiping: identical source, or both amBX
- * variants (amBX, amBX.update, amBX:exe). "logi:Terraria.exe" and "lfx:Terraria.exe"
- * are different vendors and must not merge their device slots.
- */
-static bool SameOwner(const std::string& a, const std::string& b)
-{
-    const std::string la = LowerCopy(a);
-    const std::string lb = LowerCopy(b);
-    return la == lb || (IsAmbxFamily(la) && IsAmbxFamily(lb));
-}
-
-/** "amBX:Biahh.exe" / "logi:Terraria.exe" / "Terraria.exe" -> "biahh" / "terraria". */
-static std::string BareGameName(const std::string& source)
-{
-    std::string s = LowerCopy(source);
-    const std::size_t colon = s.find(':');
-    if(colon != std::string::npos)
-        s.erase(0, colon + 1);
-    if(s.size() > 4 && s.compare(s.size() - 4, 4, ".exe") == 0)
-        s.erase(s.size() - 4);
-    const std::size_t hash = s.rfind('#');
-    if(hash != std::string::npos && s.size() - hash == 5)
-        s.erase(hash);
+    for(char& c : s)
+    {
+        c = (char)std::tolower((unsigned char)c);
+    }
     return s;
 }
 
-/** Match GameWrapperCapture preferred_system ids. */
-static std::string VendorSystemId(const std::string& source)
+std::string SystemOf(const std::string& source)
 {
-    const std::string s = LowerCopy(source);
-    if(s.compare(0, 4, "ambx") == 0)
+    static const std::map<std::string, std::string> kByPrefix = {
+        {"logi", "logitech"}, {"lfx", "lightfx"}, {"cg", "icue"}, {"msi", "msi"}};
+    const std::string s = Lower(source);
+    if(s.compare(0, 4, "ambx") == 0) /* amBX, amBX.update, amBX:game.exe */
+    {
         return "ambx";
-    if(s.compare(0, 5, "logi:") == 0)
-        return "logitech";
-    if(s.compare(0, 4, "lfx:") == 0)
-        return "lightfx";
-    if(s.compare(0, 3, "cg:") == 0)
-        return "icue";
-    if(s.compare(0, 4, "msi:") == 0)
-        return "msi";
-    return "chroma";
+    }
+    const std::map<std::string, std::string>::const_iterator it = kByPrefix.find(s.substr(0, s.find(':')));
+    return it != kByPrefix.end() ? it->second : "chroma";
 }
 
-static std::string PreferredForKey(const std::map<std::string, std::string>& prefs, const std::string& game_key)
+std::string GameOf(const std::string& source)
 {
-    if(game_key.empty())
-        return "auto";
-    const std::map<std::string, std::string>::const_iterator it = prefs.find(game_key);
-    if(it == prefs.end() || it->second.empty())
-        return "auto";
-    const std::string id = LowerCopy(it->second);
-    if(id == "auto" || id == "chroma" || id == "ambx" || id == "logitech" || id == "lightfx"
-       || id == "icue" || id == "msi")
-        return id;
-    return "auto";
+    std::string s = Lower(source);
+    const std::size_t colon = s.find(':');
+    if(colon != std::string::npos)
+    {
+        s.erase(0, colon + 1);
+    }
+    if(s.size() > 4 && s.compare(s.size() - 4, 4, ".exe") == 0)
+    {
+        s.erase(s.size() - 4);
+    }
+    /* Long names are cut to fit and end in a hash: "...#abcd". */
+    const std::size_t hash = s.rfind('#');
+    if(hash != std::string::npos && s.size() - hash == 5)
+    {
+        s.erase(hash);
+    }
+    return s;
 }
 
-/**
- * Lenient match for end-of-session: the ender may be a bare exe (session watcher) while the
- * snapshot carries a vendor-prefixed, possibly 23-char-truncated name.
- */
-static bool EndedSourceMatches(const std::string& ended_by, const std::string& snapshot_source)
+/** The same source, or two of amBX's. "logi:Terraria.exe" and "lfx:Terraria.exe" are two owners:
+ *  their pictures must not mix. */
+static bool SameOwner(const std::string& a, const std::string& b)
 {
-    if(SameOwner(ended_by, snapshot_source))
+    return Lower(a) == Lower(b) || (SystemOf(a) == "ambx" && SystemOf(b) == "ambx");
+}
+
+/** `ended_by` may be a plain exe name while the source has a prefix and is cut to 23 characters. */
+static bool EndedBy(const std::string& ended_by, const std::string& source)
+{
+    if(SameOwner(ended_by, source))
+    {
         return true;
-    const std::string a = BareGameName(ended_by);
-    const std::string b = BareGameName(snapshot_source);
+    }
+    const std::string a = GameOf(ended_by);
+    const std::string b = GameOf(source);
     if(a.empty() || b.empty())
+    {
         return false;
-    if(a == b)
-        return true;
+    }
     const std::string& shorter = a.size() <= b.size() ? a : b;
     const std::string& longer = a.size() <= b.size() ? b : a;
-    return shorter.size() >= 8 && longer.compare(0, shorter.size(), shorter) == 0;
+    return a == b || (shorter.size() >= 8 && longer.compare(0, shorter.size(), shorter) == 0);
 }
 
 /** Average of the lit cells. */
-static void UpdateAverage(GameLightingBridge::DeviceSample& sample)
+static void UpdateAverage(DeviceSample& sample)
 {
     const std::size_t cells = (std::size_t)sample.grid_rows * (std::size_t)sample.grid_cols;
     double ar = 0.0, ag = 0.0, ab = 0.0;
@@ -144,7 +134,7 @@ static void UpdateAverage(GameLightingBridge::DeviceSample& sample)
     sample.b = (float)(ab * scale);
 }
 
-static bool BlendDevice(GameLightingBridge::DeviceSample& sample, unsigned long long now_ms)
+static bool BlendDevice(DeviceSample& sample, unsigned long long now_ms)
 {
     const unsigned long long age = now_ms > sample.received_ms ? now_ms - sample.received_ms : 0;
     if(!sample.has_grid || age >= sample.blend_ms)
@@ -160,283 +150,41 @@ static bool BlendDevice(GameLightingBridge::DeviceSample& sample, unsigned long 
     return true;
 }
 
-std::mutex GameLightingBridge::stats_mutex;
-GameLightingBridge::Stats GameLightingBridge::stats;
-GameLightingBridge::LightingSnapshot GameLightingBridge::snapshot;
-std::map<std::string, std::string> GameLightingBridge::preferred_systems_;
-
-GameLightingBridge::GameLightingBridge() = default;
-
-GameLightingBridge::~GameLightingBridge() = default;
-
-bool GameLightingBridge::Register(OpenRGBPluginAPIInterface* api)
+/** Text from a fixed-size field that need not end in a zero. */
+static std::string FieldText(const char* p, std::size_t size)
 {
-    (void)api;
-    return true;
+    std::size_t length = 0;
+    while(length < size && p[length] != '\0')
+    {
+        ++length;
+    }
+    return std::string(p, length);
 }
 
-void GameLightingBridge::Unregister(OpenRGBPluginAPIInterface* api)
+/** One game has the room at a time: the one sending keeps it until it has been quiet for a moment.
+ *  The user's preferred system for a game takes over at once, and keeps the room from the others. */
+static bool MayTakeRoom(const std::string& source)
 {
-    (void)api;
+    const std::map<std::string, std::string>::const_iterator preferred = g_preferred.find(GameOf(source));
+    if(preferred != g_preferred.end())
+    {
+        if(SystemOf(source) == preferred->second)
+        {
+            return true;
+        }
+        if(SystemOf(g_snapshot.source) == preferred->second)
+        {
+            return false;
+        }
+    }
+    return NowMs() - g_snapshot.received_ms >= kSourceHandoverMs;
 }
 
-bool GameLightingBridge::IngestFrame(const char* data, std::size_t size)
+static void TakeDeviceGrid(const GameLightingFormat::DeviceGridHeader& hdr, const char* pixels, bool blend)
 {
-    std::string source;
-    bool superseded = false;
-    if(!ProcessIncomingFrame(data, size, source, superseded))
-        return false;
-    /* A valid frame from a source that lost arbitration is consumed quietly: reporting
-     * it as a failure made the client drop its socket and back off. */
-    if(!superseded)
-        g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
-    return true;
-}
-
-bool GameLightingBridge::ProcessIncomingFrame(const char* data,
-                                              std::size_t size,
-                                              std::string& out_source,
-                                              bool& out_superseded)
-{
-    out_superseded = false;
-    std::lock_guard<std::mutex> guard(stats_mutex);
-    stats.packets_total++;
-
-    if(!GameLightingFormat::IsMagic(data, size) || size < GameLightingFormat::kDeviceGridHeaderSize)
-    {
-        stats.packets_error++;
-        return false;
-    }
-
-    const GameLightingFormat::FrameType frame_type =
-        static_cast<GameLightingFormat::FrameType>(static_cast<std::uint8_t>(data[16]));
-
-    char src_buf[25]{};
-    std::memcpy(src_buf, data + 17, 24);
-    src_buf[24] = '\0';
-    for(char& ch : src_buf)
-    {
-        if(ch != '\0' && (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) > 0x7E))
-            ch = '?';
-    }
-    out_source = src_buf;
-
-    GameLightingFormat::DeviceGridHeader hdr{};
-    std::memcpy(&hdr, data, sizeof(hdr));
-
-    /* Session model: idle (empty snapshot) → one owner in-game → ClearSnapshot on
-     * pkt 13 → idle. The current source keeps the room while it is still sending, and
-     * a different vendor/game only takes over after a short quiet window. Empty
-     * snapshot = clean start (no arbitration). amBX-family sources count as one owner.
-     * preferred_system: matching vendor may take over immediately; non-matching is
-     * held off while the preferred owner is still fresh (fallback after sticky). */
-    const bool new_owner =
-        !out_source.empty() && !snapshot.source.empty() && !SameOwner(out_source, snapshot.source);
-    if(new_owner && snapshot.received_ms != 0)
-    {
-        const std::string game_key = BareGameName(out_source);
-        const std::string pref = PreferredForKey(preferred_systems_, game_key);
-        const std::string in_vendor = VendorSystemId(out_source);
-        const std::string cur_vendor = VendorSystemId(snapshot.source);
-        const bool pref_active = pref != "auto";
-        const bool incoming_preferred = pref_active && in_vendor == pref;
-        const bool current_preferred = pref_active && cur_vendor == pref;
-
-        if(incoming_preferred)
-        {
-            /* User chose this system — take the room now. */
-        }
-        else
-        {
-            const unsigned long long now = NowMs();
-            const unsigned long long age = now >= snapshot.received_ms ? now - snapshot.received_ms : 0;
-            const bool block = current_preferred || age < kSourceHandoverMs;
-            if(block)
-            {
-                out_superseded = true;
-                if(!out_source.empty())
-                    stats.last_source = out_source;
-                return true;
-            }
-        }
-    }
-
-    /* New owner — drop the previous game's device slots (Cat Quest matrices were
-     * sticking around under source=amBX and washing the room). Applied only once the
-     * frame has validated, so a malformed packet cannot blank the room. */
-    const auto drop_previous_owner = [&]() {
-        if(!new_owner)
-            return;
-        for(std::uint8_t i = 0; i < GameLightingFormat::kDeviceCount; ++i)
-            snapshot.devices[i] = DeviceSample{};
-        snapshot.has_ambx_aux = false;
-        snapshot.has_ambx_waveforms = false;
-        snapshot.has_devices = false;
-        snapshot.has_frame = false;
-        snapshot.semantic_cue = SemanticCueSample{};
-    };
-
-    if(frame_type == GameLightingFormat::FrameType::SemanticCue)
-    {
-        if(size < GameLightingFormat::kSemanticCueHeaderSize)
-        {
-            stats.packets_error++;
-            return false;
-        }
-        GameLightingFormat::SemanticCueHeader cue_hdr{};
-        std::memcpy(&cue_hdr, data, sizeof(cue_hdr));
-        if(cue_hdr.active_count > GameLightingFormat::kMaxSemanticCueActives)
-        {
-            stats.packets_error++;
-            return false;
-        }
-        const std::size_t need = GameLightingFormat::kSemanticCueHeaderSize +
-                                 (std::size_t)cue_hdr.active_count * GameLightingFormat::kSemanticCueActiveEntrySize;
-        if(size < need)
-        {
-            stats.packets_error++;
-            return false;
-        }
-
-        drop_previous_owner();
-
-        SemanticCueSample cue;
-        cue.present = true;
-        cue.winner_kind = cue_hdr.winner_kind;
-        cue.winner_priority = cue_hdr.winner_priority;
-        cue.has_wash = (cue_hdr.flags & GameLightingFormat::kSemanticCueFlagHasWash) != 0;
-        cue.wash_r = cue_hdr.wash_r;
-        cue.wash_g = cue_hdr.wash_g;
-        cue.wash_b = cue_hdr.wash_b;
-        auto nz = [](const char* p, std::size_t n) -> std::string {
-            std::size_t len = 0;
-            while(len < n && p[len] != '\0')
-                ++len;
-            return std::string(p, len);
-        };
-        cue.game = nz(cue_hdr.game, sizeof(cue_hdr.game));
-        cue.winner = nz(cue_hdr.winner, sizeof(cue_hdr.winner));
-        cue.actives.reserve(cue_hdr.active_count);
-        const GameLightingFormat::SemanticCueActiveEntry* entries =
-            reinterpret_cast<const GameLightingFormat::SemanticCueActiveEntry*>(
-            data + GameLightingFormat::kSemanticCueHeaderSize);
-        for(std::uint8_t i = 0; i < cue_hdr.active_count; ++i)
-        {
-            SemanticCueSample::Active a;
-            a.name = nz(entries[i].name, sizeof(entries[i].name));
-            a.kind = entries[i].kind;
-            a.priority = entries[i].priority;
-            cue.actives.push_back(std::move(a));
-        }
-        snapshot.semantic_cue = std::move(cue);
-
-        /* Synthesize Keyboard 1×1 wash so Cue destination map / RenderColor keep working. */
-        if(snapshot.semantic_cue.has_wash)
-        {
-            DeviceSample& kb = snapshot.devices[static_cast<std::size_t>(GameLightingFormat::DeviceId::Keyboard)];
-            kb.active = true;
-            kb.has_grid = true;
-            kb.grid_rows = 1;
-            kb.grid_cols = 1;
-            kb.grid_rgb.fill(0);
-            kb.grid_rgb[0] = snapshot.semantic_cue.wash_r;
-            kb.grid_rgb[1] = snapshot.semantic_cue.wash_g;
-            kb.grid_rgb[2] = snapshot.semantic_cue.wash_b;
-            kb.r = snapshot.semantic_cue.wash_r / 255.f;
-            kb.g = snapshot.semantic_cue.wash_g / 255.f;
-            kb.b = snapshot.semantic_cue.wash_b / 255.f;
-            snapshot.has_devices = true;
-            snapshot.has_frame = true;
-            snapshot.r = kb.r;
-            snapshot.g = kb.g;
-            snapshot.b = kb.b;
-        }
-        else if(!snapshot.semantic_cue.winner.empty())
-        {
-            snapshot.has_frame = true;
-        }
-
-        snapshot.sequence = cue_hdr.sequence;
-        snapshot.timestamp_ms = cue_hdr.timestamp_ms;
-        snapshot.received_ms = NowMs();
-        if(!out_source.empty())
-            snapshot.source = out_source;
-        stats.packets_valid++;
-        stats.last_source = out_source.empty() ? snapshot.source : out_source;
-        return true;
-    }
-
-    if(frame_type == GameLightingFormat::FrameType::AmbxAux)
-    {
-        if(hdr.rows != 1 || hdr.cols != 9)
-        {
-            stats.packets_error++;
-            return false;
-        }
-        const std::size_t need = GameLightingFormat::kDeviceGridHeaderSize + 9u * 3u;
-        if(size < need)
-        {
-            stats.packets_error++;
-            return false;
-        }
-        drop_previous_owner();
-        const std::uint8_t* rgb = reinterpret_cast<const std::uint8_t*>(data + GameLightingFormat::kDeviceGridHeaderSize);
-        for(int i = 0; i < 9; ++i)
-        {
-            snapshot.ambx_fan[(size_t)i] = rgb[i * 3 + 0] / 255.f;
-            snapshot.ambx_rumble[(size_t)i] = rgb[i * 3 + 1] / 255.f;
-            snapshot.ambx_rumble_speed[(size_t)i] = rgb[i * 3 + 2] / 255.f;
-            snapshot.ambx_rumble_wave[(size_t)i] = 0;
-        }
-        snapshot.has_ambx_aux = true;
-        snapshot.has_ambx_waveforms = false;
-        const std::size_t with_waves = need + 9u;
-        if(size >= with_waves)
-        {
-            const std::uint8_t* waves = rgb + 9 * 3;
-            for(int i = 0; i < 9; ++i)
-                snapshot.ambx_rumble_wave[(size_t)i] = waves[i];
-            snapshot.has_ambx_waveforms = true;
-        }
-        snapshot.received_ms = NowMs();
-        if(!out_source.empty())
-            snapshot.source = out_source;
-        stats.packets_valid++;
-        stats.last_source = out_source.empty() ? snapshot.source : out_source;
-        return true;
-    }
-
-    if(frame_type != GameLightingFormat::FrameType::DeviceGrid)
-    {
-        stats.packets_error++;
-        return false;
-    }
-
-    if(hdr.device_id >= GameLightingFormat::kDeviceCount || hdr.rows == 0 || hdr.cols == 0)
-    {
-        stats.packets_error++;
-        return false;
-    }
-    if(hdr.rows > GameLightingFormat::kMaxGridRows || hdr.cols > GameLightingFormat::kMaxGridCols)
-    {
-        stats.packets_error++;
-        return false;
-    }
-
-    const std::size_t cells = (std::size_t)hdr.rows * (std::size_t)hdr.cols;
-    const std::size_t need = GameLightingFormat::kDeviceGridHeaderSize + cells * 3u;
-    if(size < need || cells > GameLightingFormat::kMaxGridCells)
-    {
-        stats.packets_error++;
-        return false;
-    }
-
-    drop_previous_owner();
-    DeviceSample& out = snapshot.devices[hdr.device_id];
-    /* amBX games send many small steps and time their own fades. */
-    const bool blend = out.has_grid && VendorSystemId(out_source) != "ambx";
+    DeviceSample& out = g_snapshot.devices[hdr.device_id];
     const unsigned long long now = NowMs();
-    if(blend)
+    if(blend && out.has_grid)
     {
         BlendDevice(out, now);
         for(std::size_t row = 0; row < hdr.rows; ++row)
@@ -450,7 +198,9 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
         }
         const unsigned long long gap = now - out.received_ms;
         if(gap >= kSamePictureMs)
+        {
             out.blend_ms = gap > kSlowestFrameMs ? kAfterPauseBlendMs : (unsigned int)gap;
+        }
     }
     else
     {
@@ -462,36 +212,141 @@ bool GameLightingBridge::ProcessIncomingFrame(const char* data,
     out.grid_rows = hdr.rows;
     out.grid_cols = hdr.cols;
     out.grid_rgb.fill(0);
-    std::memcpy(out.grid_rgb.data(), data + GameLightingFormat::kDeviceGridHeaderSize, cells * 3u);
-
+    std::memcpy(out.grid_rgb.data(), pixels, (std::size_t)hdr.rows * hdr.cols * 3u);
     UpdateAverage(out);
 
-    snapshot.has_frame = true;
-    snapshot.has_devices = true;
-    snapshot.sequence = hdr.sequence;
-    snapshot.timestamp_ms = hdr.timestamp_ms;
-    snapshot.received_ms = NowMs();
-    if(!out_source.empty())
-        snapshot.source = out_source;
-    snapshot.r = out.r;
-    snapshot.g = out.g;
-    snapshot.b = out.b;
+    g_snapshot.has_devices = true;
+    g_snapshot.sequence = hdr.sequence;
+    g_snapshot.timestamp_ms = hdr.timestamp_ms;
+}
 
-    stats.packets_valid++;
-    stats.last_source = snapshot.source;
+static void TakeAmbxAux(const std::uint8_t* levels, const std::uint8_t* waves)
+{
+    for(std::size_t i = 0; i < 9; ++i)
+    {
+        g_snapshot.ambx_fan[i] = levels[i * 3u + 0] / 255.f;
+        g_snapshot.ambx_rumble[i] = levels[i * 3u + 1] / 255.f;
+        g_snapshot.ambx_rumble_speed[i] = levels[i * 3u + 2] / 255.f;
+        g_snapshot.ambx_rumble_wave[i] = waves ? waves[i] : (std::uint8_t)0;
+    }
+    g_snapshot.has_ambx_aux = true;
+    g_snapshot.has_ambx_waveforms = waves != nullptr;
+}
+
+static void TakeSemanticCue(const GameLightingFormat::SemanticCueHeader& hdr, const char* entries)
+{
+    const unsigned long long now = NowMs();
+    const SemanticCueSample& before = g_snapshot.semantic_cue;
+    SemanticCueSample cue;
+    cue.present = true;
+    cue.has_wash = (hdr.flags & GameLightingFormat::kSemanticCueFlagHasWash) != 0;
+    cue.winner_kind = hdr.winner_kind;
+    cue.winner_priority = hdr.winner_priority;
+    cue.wash_r = hdr.wash_r;
+    cue.wash_g = hdr.wash_g;
+    cue.wash_b = hdr.wash_b;
+    cue.game = FieldText(hdr.game, sizeof(hdr.game));
+    cue.winner = FieldText(hdr.winner, sizeof(hdr.winner));
+    const bool event = cue.winner_kind == (std::uint8_t)GameLightingFormat::SemanticCueKind::Event;
+    const bool going_on = before.present && before.winner == cue.winner &&
+                          !(event && now - before.winner_since_ms >= kEventMs);
+    cue.winner_since_ms = going_on ? before.winner_since_ms : now;
+    for(std::size_t i = 0; i < hdr.active_count; ++i)
+    {
+        GameLightingFormat::SemanticCueActiveEntry entry{};
+        std::memcpy(&entry, entries + i * sizeof(entry), sizeof(entry));
+        cue.actives.push_back({FieldText(entry.name, sizeof(entry.name)), entry.kind, entry.priority});
+    }
+
+    /* Its colour also goes in as a keyboard of one cell: what the light choices are for. */
+    DeviceSample& keyboard = g_snapshot.devices[(std::size_t)GameLightingFormat::DeviceId::Keyboard];
+    keyboard = DeviceSample{};
+    if(cue.has_wash)
+    {
+        keyboard.active = true;
+        keyboard.has_grid = true;
+        keyboard.grid_rows = 1;
+        keyboard.grid_cols = 1;
+        keyboard.grid_rgb[0] = cue.wash_r;
+        keyboard.grid_rgb[1] = cue.wash_g;
+        keyboard.grid_rgb[2] = cue.wash_b;
+        UpdateAverage(keyboard);
+        g_snapshot.has_devices = true;
+    }
+    g_snapshot.semantic_cue = std::move(cue);
+    g_snapshot.sequence = hdr.sequence;
+    g_snapshot.timestamp_ms = hdr.timestamp_ms;
+}
+
+bool IngestFrame(const char* data, std::size_t size)
+{
+    using namespace GameLightingFormat;
+    std::lock_guard<std::mutex> guard(g_mutex);
+    if(FrameSize(data, size) == 0)
+    {
+        g_stats.packets_error++;
+        return false;
+    }
+    DeviceGridHeader hdr{};
+    std::memcpy(&hdr, data, sizeof(hdr));
+    std::string source = FieldText(hdr.source, sizeof(hdr.source));
+    for(char& c : source)
+    {
+        if((unsigned char)c < 0x20 || (unsigned char)c > 0x7E)
+        {
+            c = '?';
+        }
+    }
+
+    if(!source.empty())
+    {
+        g_stats.last_source = source;
+        if(!g_snapshot.source.empty() && !SameOwner(source, g_snapshot.source))
+        {
+            if(!MayTakeRoom(source))
+            {
+                return true; /* a good frame, just not its turn: an error would make the game's side back off */
+            }
+            g_snapshot = LightingSnapshot{}; /* nothing of the last game's stays behind */
+        }
+        g_snapshot.source = source;
+    }
+
+    const char* const payload = data + kDeviceGridHeaderSize;
+    switch((FrameType)hdr.frame_type)
+    {
+        case FrameType::DeviceGrid:
+            /* amBX games send many small steps and time their own fades. */
+            TakeDeviceGrid(hdr, payload, SystemOf(source) != "ambx");
+            break;
+        case FrameType::AmbxAux:
+        {
+            const std::uint8_t* const levels = reinterpret_cast<const std::uint8_t*>(payload);
+            const bool waves = FrameSize(data, size) == kDeviceGridHeaderSize + kAmbxAuxLevels + kAmbxAuxWaves;
+            TakeAmbxAux(levels, waves ? levels + kAmbxAuxLevels : nullptr);
+            break;
+        }
+        case FrameType::SemanticCue:
+        {
+            SemanticCueHeader cue{};
+            std::memcpy(&cue, data, sizeof(cue));
+            TakeSemanticCue(cue, data + kSemanticCueHeaderSize);
+            break;
+        }
+    }
+    g_snapshot.received_ms = NowMs();
+    g_stats.packets_valid++;
+    g_revision.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
-GameLightingBridge::LightingSnapshot GameLightingBridge::GetSnapshot()
+LightingSnapshot GetSnapshot()
 {
-    std::lock_guard<std::mutex> guard(stats_mutex);
-    /* Return the last ingest as-is. Chroma titles often pause seconds/minutes
-     * between SetEffect calls; blanking here made the room go black while the
-     * UI still looked "live". Game exit clears via ClearSnapshot (pkt 13). */
-    return snapshot;
+    std::lock_guard<std::mutex> guard(g_mutex);
+    return g_snapshot;
 }
 
-bool GameLightingBridge::BlendFrames(LightingSnapshot& snap, unsigned long long now_ms)
+bool BlendFrames(LightingSnapshot& snap, unsigned long long now_ms)
 {
     bool running = false;
     for(DeviceSample& sample : snap.devices)
@@ -501,57 +356,45 @@ bool GameLightingBridge::BlendFrames(LightingSnapshot& snap, unsigned long long 
     return running;
 }
 
-std::uint64_t GameLightingBridge::DataRevision()
+std::uint64_t DataRevision()
 {
-    return g_lighting_data_revision.load(std::memory_order_relaxed);
+    return g_revision.load(std::memory_order_relaxed);
 }
 
-void GameLightingBridge::GetStats(unsigned int& packets_total,
-                                  unsigned int& packets_valid,
-                                  unsigned int& packets_error,
-                                  std::string& last_source)
+Stats GetStats()
 {
-    std::lock_guard<std::mutex> guard(stats_mutex);
-    packets_total = stats.packets_total;
-    packets_valid = stats.packets_valid;
-    packets_error = stats.packets_error;
-    last_source = stats.last_source;
+    std::lock_guard<std::mutex> guard(g_mutex);
+    return g_stats;
 }
 
-unsigned long long GameLightingBridge::SnapshotAgeMs()
+unsigned long long SnapshotAgeMs()
 {
-    std::lock_guard<std::mutex> guard(stats_mutex);
-    if(snapshot.received_ms == 0 ||
-       (!snapshot.has_frame && !snapshot.has_ambx_aux && !snapshot.has_devices &&
-        !snapshot.semantic_cue.present))
-        return ~0ull;
-    const unsigned long long now = NowMs();
-    if(now < snapshot.received_ms)
-        return 0;
-    return now - snapshot.received_ms;
+    std::lock_guard<std::mutex> guard(g_mutex);
+    return g_snapshot.HasContent() ? NowMs() - g_snapshot.received_ms : ~0ull;
 }
 
-bool GameLightingBridge::IsConnected(unsigned long long stale_ms)
+bool IsConnected()
 {
-    const unsigned long long age = SnapshotAgeMs();
-    return age != ~0ull && age <= stale_ms;
+    return SnapshotAgeMs() <= kConnectedMs;
 }
 
-void GameLightingBridge::ClearSnapshot(const char* ended_by)
+void ClearSnapshot(const std::string& ended_by)
 {
-    std::lock_guard<std::mutex> guard(stats_mutex);
-    /* A source that is not driving the room must not blank it when it exits. */
-    if(ended_by && ended_by[0] && !snapshot.source.empty() && !EndedSourceMatches(ended_by, snapshot.source))
+    std::lock_guard<std::mutex> guard(g_mutex);
+    /* A source that does not have the room must not darken it when it ends. */
+    if(!ended_by.empty() && !g_snapshot.source.empty() && !EndedBy(ended_by, g_snapshot.source))
+    {
         return;
-    snapshot = LightingSnapshot{};
-    /* Do not stuff "exe:end" into last_source — the capture UI treats that as a
-     * live game key (and the 24-char wire name already truncates Shipping). */
-    stats.last_source.clear();
-    g_lighting_data_revision.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_snapshot = LightingSnapshot{};
+    g_stats.last_source.clear();
+    g_revision.fetch_add(1, std::memory_order_relaxed);
 }
 
-void GameLightingBridge::SetPreferredSystems(const std::map<std::string, std::string>& by_game_key)
+void SetPreferredSystems(const std::map<std::string, std::string>& by_game)
 {
-    std::lock_guard<std::mutex> guard(stats_mutex);
-    preferred_systems_ = by_game_key;
+    std::lock_guard<std::mutex> guard(g_mutex);
+    g_preferred = by_game;
 }
+
+} // namespace GameLightingBridge

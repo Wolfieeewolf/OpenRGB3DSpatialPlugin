@@ -4,7 +4,6 @@
 #include "Action.h"
 #include "gpu/EffectGpu.h"
 
-#include <string>
 #include <vector>
 
 namespace Action
@@ -51,15 +50,11 @@ MediaPoint MediaPointOnStrip(float axis01);
 /** Ask for the picture at all these points: RGBA8, with alpha 0 where it is see-through. */
 bool AskMedia(const Clip& clip, int local_ms, const std::vector<MediaPoint>& points, EffectGpu::Output& output);
 
-/**
- * Pin the current image/GIF/text frame once per pack frame for true UV sampling at LEDs.
- * Avoids reloading the source on every LED sample.
- */
-bool PrepareMediaForClip(const Clip& clip, int local_ms, std::uint64_t render_sequence);
-void ResetMediaGpu();
+/** Load the clip's picture for this moment, for EvaluateMediaAtUv and AskMedia (which see to it by
+ *  themselves too). False when there is none. */
+bool PrepareMediaForClip(const Clip& clip, int local_ms);
 
-void InvalidateMediaCache(const std::string& path = {});
-/** Drop rasterized marquee text only (leave image/GIF frames cached). */
-void InvalidateMediaTextCache();
+/** Read every picture again. */
+void InvalidateMediaCache();
 
 } // namespace Action

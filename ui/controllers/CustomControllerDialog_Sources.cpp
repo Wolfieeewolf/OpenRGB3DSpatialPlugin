@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <iterator>
 #include <set>
 #include <unordered_set>
 #include <utility>
@@ -63,16 +65,12 @@ bool CustomControllerDialog::selectedGridCellValid() const
 
 CustomControllerSourceRef CustomControllerDialog::currentSourceSelection() const
 {
-    if(device_list)
-    {
-        return device_list->selectedSource();
-    }
-    return {};
+    return device_list->selectedSource();
 }
 
 RGBControllerInterface* CustomControllerDialog::controllerForSource(const CustomControllerSourceRef& source) const
 {
-    if(!source.isValid() || !resource_manager)
+    if(!source.isValid())
     {
         return nullptr;
     }
@@ -107,10 +105,7 @@ bool CustomControllerDialog::IsSourceItemOnGrid(const CustomControllerSourceRef&
 
 void CustomControllerDialog::refreshDeviceList(int controller_index)
 {
-    if(device_list)
-    {
-        device_list->refreshFromHost(controller_index);
-    }
+    device_list->refreshFromHost(controller_index);
 }
 
 void CustomControllerDialog::EnsureGridAnchorSelected()
@@ -120,27 +115,21 @@ void CustomControllerDialog::EnsureGridAnchorSelected()
         return;
     }
 
-    if(!width_spin || !height_spin || width_spin->value() < 1 || height_spin->value() < 1)
+    if(width_spin->value() < 1 || height_spin->value() < 1)
     {
         return;
     }
 
     selected_col = 0;
     selected_row = 0;
-    if(layout_grid)
-    {
-        layout_grid->SelectCellAt(0, 0);
-        layout_grid->SetAnchorCell(0, 0);
-    }
-    if(device_list)
-    {
-        device_list->refreshEnableButtonsOnly();
-    }
+    layout_grid->SelectCellAt(0, 0);
+    layout_grid->SetAnchorCell(0, 0);
+    device_list->refreshEnableButtonsOnly();
 }
 
 void CustomControllerDialog::PopulateDeviceItemCombo(int controller_index, int granularity, QComboBox* combo) const
 {
-    if(!combo || !resource_manager || granularity <= 0)
+    if(!combo || granularity <= 0)
     {
         return;
     }
@@ -181,7 +170,7 @@ void CustomControllerDialog::PopulateDeviceItemCombo(int controller_index, int g
 void CustomControllerDialog::removeSourceFromGrid(const CustomControllerSourceRef& source)
 {
     RGBControllerInterface* controller = controllerForSource(source);
-    if(!controller || !resource_manager)
+    if(!controller)
     {
         return;
     }
@@ -339,10 +328,7 @@ bool CustomControllerDialog::assignSource(const CustomControllerSourceRef& sourc
         {
             return false;
         }
-        if(fill_order_combo)
-        {
-            fill_order_combo->setCurrentIndex(static_cast<int>(layout_choice.wiring));
-        }
+        fill_order_combo->setCurrentIndex(static_cast<int>(layout_choice.wiring));
     }
     else
     {
@@ -466,7 +452,7 @@ CustomControllerDialog::PlaceLayoutChoice CustomControllerDialog::PromptPlaceLay
 
 bool CustomControllerDialog::EnsureGridFitsFrom(int start_x, int start_y, int span_w, int span_h)
 {
-    if(!width_spin || !height_spin || span_w <= 0 || span_h <= 0)
+    if(span_w <= 0 || span_h <= 0)
     {
         return false;
     }
@@ -499,13 +485,34 @@ bool CustomControllerDialog::EnsureGridFitsFrom(int start_x, int start_y, int sp
     return true;
 }
 
+/* One LED on the current layer; what was in the cell goes. */
+void CustomControllerDialog::PlaceLedAt(RGBControllerInterface* controller, unsigned int zone_idx, unsigned int led_idx,
+                                        int x, int y)
+{
+    std::vector<GridLEDMapping> replaced_mappings;
+    CollectMappingsAtCell(led_mappings, x, y, current_layer, replaced_mappings);
+    RestoreIdentifyForMappings(replaced_mappings);
+    RemoveMappingsAtCell(led_mappings, x, y, current_layer);
+
+    GridLEDMapping mapping;
+    mapping.x = x;
+    mapping.y = y;
+    mapping.z = current_layer;
+    mapping.controller = controller;
+    mapping.zone_idx = zone_idx;
+    mapping.led_idx = led_idx;
+    mapping.granularity = 2;
+    CustomControllerMapping::SyncIdentity(mapping);
+    led_mappings.push_back(mapping);
+}
+
 bool CustomControllerDialog::PlaceOpenRgbMatrixMaps(RGBControllerInterface* controller,
                                                     int granularity,
                                                     int item_idx,
                                                     int start_x,
                                                     int start_y)
 {
-    if(!controller || !resource_manager)
+    if(!controller)
     {
         return false;
     }
@@ -531,21 +538,7 @@ bool CustomControllerDialog::PlaceOpenRgbMatrixMaps(RGBControllerInterface* cont
         {
             return false;
         }
-        std::vector<GridLEDMapping> replaced_mappings;
-        CollectMappingsAtCell(led_mappings, x, y, current_layer, replaced_mappings);
-        RestoreIdentifyForMappings(replaced_mappings);
-        RemoveMappingsAtCell(led_mappings, x, y, current_layer);
-
-        GridLEDMapping mapping;
-        mapping.x = x;
-        mapping.y = y;
-        mapping.z = current_layer;
-        mapping.controller = controller;
-        mapping.zone_idx = zone_idx;
-        mapping.led_idx = led_idx;
-        mapping.granularity = 2;
-        CustomControllerMapping::FinalizeMapping(mapping);
-        led_mappings.push_back(mapping);
+        PlaceLedAt(controller, zone_idx, led_idx, x, y);
         return true;
     };
 
@@ -644,7 +637,7 @@ bool CustomControllerDialog::PlaceLinearWiringLayout(RGBControllerInterface* con
                                                      int start_y,
                                                      MatrixWiringOrder fill_order)
 {
-    if(!controller || !resource_manager)
+    if(!controller)
     {
         return false;
     }
@@ -655,7 +648,7 @@ bool CustomControllerDialog::PlaceLinearWiringLayout(RGBControllerInterface* con
     int grid_h = height_spin->value();
 
     const std::vector<LEDPosition3D> positions =
-        ControllerLayout3D::GenerateCustomGridLayout(controller, grid_w, grid_h, false, fill_order, false);
+        ControllerLayout3D::GenerateCustomGridLayout(controller, grid_w, false, fill_order, false);
 
     const ProfileLayoutBounds bounds =
         ComputeProfileLayoutBounds(PositionsForLayoutBounds(positions, granularity, item_idx));
@@ -687,21 +680,7 @@ bool CustomControllerDialog::PlaceLinearWiringLayout(RGBControllerInterface* con
             return false;
         }
 
-        std::vector<GridLEDMapping> replaced_mappings;
-        CollectMappingsAtCell(led_mappings, x, y, current_layer, replaced_mappings);
-        RestoreIdentifyForMappings(replaced_mappings);
-        RemoveMappingsAtCell(led_mappings, x, y, current_layer);
-
-        GridLEDMapping mapping;
-        mapping.x = x;
-        mapping.y = y;
-        mapping.z = current_layer;
-        mapping.controller = controller;
-        mapping.zone_idx = pos.zone_idx;
-        mapping.led_idx = pos.led_idx;
-        mapping.granularity = 2;
-        CustomControllerMapping::FinalizeMapping(mapping);
-        led_mappings.push_back(mapping);
+        PlaceLedAt(controller, pos.zone_idx, pos.led_idx, x, y);
         return true;
     };
 
@@ -728,21 +707,7 @@ bool CustomControllerDialog::PlaceLinearWiringLayout(RGBControllerInterface* con
                 return false;
             }
 
-            std::vector<GridLEDMapping> replaced_mappings;
-            CollectMappingsAtCell(led_mappings, start_x, start_y, current_layer, replaced_mappings);
-            RestoreIdentifyForMappings(replaced_mappings);
-            RemoveMappingsAtCell(led_mappings, start_x, start_y, current_layer);
-
-            GridLEDMapping mapping;
-            mapping.x = start_x;
-            mapping.y = start_y;
-            mapping.z = current_layer;
-            mapping.controller = controller;
-            mapping.zone_idx = positions[p].zone_idx;
-            mapping.led_idx = positions[p].led_idx;
-            mapping.granularity = 2;
-            CustomControllerMapping::FinalizeMapping(mapping);
-            led_mappings.push_back(mapping);
+            PlaceLedAt(controller, positions[p].zone_idx, positions[p].led_idx, start_x, start_y);
             UpdateGridDisplay();
             return true;
         }
@@ -864,158 +829,69 @@ bool CustomControllerDialog::PlaceProfileLayout(RGBControllerInterface* controll
 
 void CustomControllerDialog::resetGridViewClicked()
 {
-    if(layout_grid)
-    {
-        layout_grid->FitGridInView();
-    }
+    layout_grid->FitGridInView();
 }
 
 void CustomControllerDialog::fitDeviceLayoutClicked()
 {
-    int min_x = 0;
-    int min_y = 0;
-    int max_x = 0;
-    int max_y = 0;
-    bool has_mappings = false;
-
-    for(const GridLEDMapping& mapping : led_mappings)
+    if(led_mappings.empty())
     {
-        if(mapping.z != current_layer)
-        {
-            continue;
-        }
-
-        if(!has_mappings)
-        {
-            min_x = max_x = mapping.x;
-            min_y = max_y = mapping.y;
-            has_mappings = true;
-        }
-        else
-        {
-            min_x = std::min(min_x, mapping.x);
-            min_y = std::min(min_y, mapping.y);
-            max_x = std::max(max_x, mapping.x);
-            max_y = std::max(max_y, mapping.y);
-        }
-    }
-
-    if(!has_mappings)
-    {
-        QMessageBox::warning(this, tr("No LEDs placed"),
-                             tr("Place LEDs on this layer first, then use Fit layout."));
+        QMessageBox::warning(this, tr("No LEDs placed"), tr("Place some LEDs first, then use Fit layout."));
         return;
     }
 
+    /* All layers share one width and height, so everything on every layer has to stay inside. */
+    int min_x = led_mappings.front().x;
+    int min_y = led_mappings.front().y;
+    int max_x = min_x;
+    int max_y = min_y;
+    const std::function<void(int, int)> include_cell = [&](int x, int y) {
+        min_x = std::min(min_x, x);
+        min_y = std::min(min_y, y);
+        max_x = std::max(max_x, x);
+        max_y = std::max(max_y, y);
+    };
+    for(const GridLEDMapping& mapping : led_mappings)
+    {
+        include_cell(mapping.x, mapping.y);
+    }
+    for(const uint64_t key : light_blocker_cells_)
+    {
+        int x = 0;
+        int y = 0;
+        DecodeGridCellKey3D(key, &x, &y, nullptr);
+        include_cell(x, y);
+    }
+
     RecordUndoPoint();
-    const int new_w = max_x - min_x + 1;
-    const int new_h = max_y - min_y + 1;
+    EnsureDialogGridSizeArrays();
 
-    if(min_x != 0 || min_y != 0)
+    /* Empty matrix cells outside the new size go; the rest moves along with the LEDs. */
+    for(std::unordered_set<uint64_t>::iterator it = matrix_hole_cells.begin(); it != matrix_hole_cells.end();)
     {
-        for(GridLEDMapping& mapping : led_mappings)
-        {
-            if(mapping.z == current_layer)
-            {
-                mapping.x -= min_x;
-                mapping.y -= min_y;
-            }
-        }
-
-        if(!matrix_hole_cells.empty())
-        {
-            std::unordered_set<uint64_t> shifted_holes;
-            shifted_holes.reserve(matrix_hole_cells.size());
-            for(const uint64_t key : matrix_hole_cells)
-            {
-                int x = 0;
-                int y = 0;
-                int z = 0;
-                DecodeGridCellKey3D(key, &x, &y, &z);
-                if(z != current_layer)
-                {
-                    shifted_holes.insert(key);
-                    continue;
-                }
-                const int nx = x - min_x;
-                const int ny = y - min_y;
-                if(nx >= 0 && nx < new_w && ny >= 0 && ny < new_h)
-                {
-                    shifted_holes.insert(GridCellKey3D(nx, ny, z));
-                }
-            }
-            matrix_hole_cells = std::move(shifted_holes);
-        }
-
-        if(!light_blocker_cells_.empty())
-        {
-            std::unordered_set<uint64_t> shifted_blockers;
-            shifted_blockers.reserve(light_blocker_cells_.size());
-            for(const uint64_t key : light_blocker_cells_)
-            {
-                int x = 0;
-                int y = 0;
-                int z = 0;
-                DecodeGridCellKey3D(key, &x, &y, &z);
-                if(z != current_layer)
-                {
-                    shifted_blockers.insert(key);
-                    continue;
-                }
-                const int nx = x - min_x;
-                const int ny = y - min_y;
-                if(nx >= 0 && nx < new_w && ny >= 0 && ny < new_h)
-                {
-                    shifted_blockers.insert(GridCellKey3D(nx, ny, z));
-                }
-            }
-            light_blocker_cells_ = std::move(shifted_blockers);
-        }
+        int x = 0;
+        int y = 0;
+        DecodeGridCellKey3D(*it, &x, &y, nullptr);
+        it = (x < min_x || x > max_x || y < min_y || y > max_y) ? matrix_hole_cells.erase(it) : std::next(it);
     }
-    else if(!matrix_hole_cells.empty())
-    {
-        std::unordered_set<uint64_t> clipped_holes;
-        clipped_holes.reserve(matrix_hole_cells.size());
-        for(const uint64_t key : matrix_hole_cells)
-        {
-            int x = 0;
-            int y = 0;
-            int z = 0;
-            DecodeGridCellKey3D(key, &x, &y, &z);
-            if(z != current_layer)
-            {
-                clipped_holes.insert(key);
-                continue;
-            }
-            if(x >= 0 && x < new_w && y >= 0 && y < new_h)
-            {
-                clipped_holes.insert(key);
-            }
-        }
-        matrix_hole_cells = std::move(clipped_holes);
-    }
-
-    width_spin->blockSignals(true);
-    height_spin->blockSignals(true);
-    width_spin->setValue(std::max(1, new_w));
-    height_spin->setValue(std::max(1, new_h));
-    width_spin->blockSignals(false);
-    height_spin->blockSignals(false);
+    MoveAllCells([min_x, min_y](int& x, int& y) {
+        x -= min_x;
+        y -= min_y;
+    });
+    column_widths_mm_.resize(std::max(column_widths_mm_.size(), (size_t)max_x + 1), CustomControllerGridLayoutMath::kDefaultCellSizeMm);
+    row_heights_mm_.resize(std::max(row_heights_mm_.size(), (size_t)max_y + 1), CustomControllerGridLayoutMath::kDefaultCellSizeMm);
+    column_widths_mm_ = std::vector<float>(column_widths_mm_.begin() + min_x, column_widths_mm_.begin() + max_x + 1);
+    row_heights_mm_   = std::vector<float>(row_heights_mm_.begin() + min_y, row_heights_mm_.begin() + max_y + 1);
 
     selected_col = 0;
     selected_row = 0;
-    if(layout_grid)
-    {
-        layout_grid->SetAnchorCell(0, 0);
-        layout_grid->SetSelectedCells({std::make_pair(0, 0)});
-    }
+    layout_grid->SetAnchorCell(0, 0);
+    layout_grid->SetSelectedCells({std::make_pair(0, 0)});
 
-    RebuildLayerTabs();
-    UpdateGridDisplay();
+    FinishGridTransform();
     UpdateCellInfo();
     refreshDeviceList();
     UpdateIdentifyButtonUi();
-    CommitHistoryBaseline();
 }
 
 /* Devices OpenRGB has right now. Identify keeps device pointers while the dialog is open; one
@@ -1023,7 +899,7 @@ void CustomControllerDialog::fitDeviceLayoutClicked()
 static std::unordered_set<RGBControllerInterface*> LiveControllers(OpenRGBPluginAPIInterface* resource_manager)
 {
     std::unordered_set<RGBControllerInterface*> live;
-    if(!resource_manager || DeviceLedSender::IsPaused())
+    if(DeviceLedSender::IsPaused())
     {
         return live;
     }
@@ -1173,20 +1049,12 @@ void CustomControllerDialog::SetIdentifyForCells(const std::set<std::pair<int, i
 
 void CustomControllerDialog::UpdateIdentifyButtonUi()
 {
-    if(!identify_button)
-    {
-        return;
-    }
-
     const std::set<std::pair<int, int>> selected_cells = SelectedGridCells();
     const IdentifyUiState ui_state = EvaluateIdentifyUiState(selected_cells, current_layer, led_mappings, identified_leds);
 
     switch(ui_state)
     {
     case IdentifyUiState::NoSelection:
-        identify_button->setEnabled(false);
-        identify_button->setText(tr("Identify · Off"));
-        break;
     case IdentifyUiState::NoMapped:
         identify_button->setEnabled(false);
         identify_button->setText(tr("Identify · Off"));
@@ -1273,16 +1141,10 @@ void CustomControllerDialog::removeAllLedsClicked()
     if(reply == QMessageBox::Yes)
     {
         RecordUndoPoint();
-        const size_t removed_count = led_mappings.size();
         RestoreAllIdentifiedLeds();
         led_mappings.clear();
         matrix_hole_cells.clear();
         light_blocker_cells_.clear();
-
-        QMessageBox::information(this,
-                                 tr("Removed"),
-                                 tr("Cleared %1 LED assignment(s) and all light blockers.")
-                                     .arg(static_cast<int>(removed_count)));
 
         EnsureGridAnchorSelected();
         UpdateGridDisplay();
@@ -1319,50 +1181,25 @@ void CustomControllerDialog::addLightBlockerClicked()
 
 void CustomControllerDialog::saveClicked()
 {
-    if(name_edit->text().isEmpty())
+    if(name_edit->text().trimmed().isEmpty())
     {
-        QMessageBox::warning(this, "No Name", "Please enter a name for the custom controller");
+        QMessageBox::warning(this, tr("No name"), tr("Please enter a name for the custom controller."));
         return;
     }
 
-    int w = width_spin->value();
-    int h = height_spin->value();
-    int d = depth_spin->value();
-    size_t removed = 0;
-
-    for(std::vector<GridLEDMapping>::iterator it = led_mappings.begin(); it != led_mappings.end(); )
+    const int grid_w = width_spin->value();
+    const int grid_h = height_spin->value();
+    const int grid_d = depth_spin->value();
+    const std::vector<GridLEDMapping>::iterator outside =
+        std::remove_if(led_mappings.begin(), led_mappings.end(), [=](const GridLEDMapping& m) {
+            return m.x < 0 || m.x >= grid_w || m.y < 0 || m.y >= grid_h || m.z < 0 || m.z >= grid_d;
+        });
+    if(outside != led_mappings.end())
     {
-        if(it->x < 0 || it->x >= w || it->y < 0 || it->y >= h || it->z < 0 || it->z >= d)
-        {
-            it = led_mappings.erase(it);
-            removed++;
-        }
-        else
-        {
-            ++it;
-        }
+        led_mappings.erase(outside, led_mappings.end());
+        QMessageBox::information(this, tr("LEDs removed"), tr("Some LEDs sat outside the grid and were removed."));
     }
-    if(removed > 0)
-    {
-        QMessageBox::information(this, "Mappings Cleaned",
-            QString("Some invalid mappings (outside current grid bounds) were removed."));
-    }
-
-    for(std::unordered_set<uint64_t>::iterator it = light_blocker_cells_.begin(); it != light_blocker_cells_.end();)
-    {
-        int x = 0;
-        int y = 0;
-        int z = 0;
-        DecodeGridCellKey3D(*it, &x, &y, &z);
-        if(x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d)
-        {
-            it = light_blocker_cells_.erase(it);
-        }
-        else
-        {
-            ++it;
-        }
-    }
+    TrimLightBlockerCells(grid_w, grid_h, grid_d);
 
     if(led_mappings.empty() && light_blocker_cells_.empty())
     {
@@ -1400,7 +1237,6 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
         return false;
     }
 
-    const std::vector<GridLEDMapping>& mappings = led_mappings;
     std::vector<RGBControllerInterface*> controllers;
     bool controllers_loaded = false;
 
@@ -1410,7 +1246,7 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
         {
             return true;
         }
-        if(mapping.controller || !resource_manager)
+        if(mapping.controller)
         {
             return false;
         }
@@ -1424,9 +1260,9 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
 
     if(granularity == 0)
     {
-        for(unsigned int i = 0; i < mappings.size(); i++)
+        for(unsigned int i = 0; i < led_mappings.size(); i++)
         {
-            if(mapping_owned_by_controller(mappings[i]))
+            if(mapping_owned_by_controller(led_mappings[i]))
             {
                 return true;
             }
@@ -1434,9 +1270,9 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
     }
     else if(granularity == 1)
     {
-        for(unsigned int i = 0; i < mappings.size(); i++)
+        for(unsigned int i = 0; i < led_mappings.size(); i++)
         {
-            if(mapping_owned_by_controller(mappings[i]) && mappings[i].zone_idx == (unsigned int)item_idx)
+            if(mapping_owned_by_controller(led_mappings[i]) && led_mappings[i].zone_idx == (unsigned int)item_idx)
             {
                 return true;
             }
@@ -1448,14 +1284,14 @@ bool CustomControllerDialog::IsItemAssigned(RGBControllerInterface* controller, 
         {
             return true;
         }
-        for(unsigned int i = 0; i < mappings.size(); i++)
+        for(unsigned int i = 0; i < led_mappings.size(); i++)
         {
-            if(!mapping_owned_by_controller(mappings[i]))
+            if(!mapping_owned_by_controller(led_mappings[i]))
             {
                 continue;
             }
             unsigned int global_led_idx = 0;
-            if(!TryGetDialogGlobalLedIndex(controller, mappings[i].zone_idx, mappings[i].led_idx, &global_led_idx))
+            if(!TryGetDialogGlobalLedIndex(controller, led_mappings[i].zone_idx, led_mappings[i].led_idx, &global_led_idx))
             {
                 continue;
             }
@@ -1495,16 +1331,10 @@ void CustomControllerDialog::LoadExistingController(const std::string& name,
     width_spin->setValue(width);
     height_spin->setValue(height);
     depth_spin->setValue(depth);
-    if(leds_per_section_combo)
-    {
-        leds_per_section_combo->setCurrentIndex((leds_per_cluster > 1) ? 1 : 0);
-    }
+    leds_per_section_combo->setCurrentIndex((leds_per_cluster > 1) ? 1 : 0);
     led_mappings = mappings;
-    if(resource_manager)
-    {
-        std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
-        CustomControllerMapping::RebindAll(led_mappings, controllers);
-    }
+    std::vector<RGBControllerInterface*> controllers = resource_manager->GetRGBControllers();
+    CustomControllerMapping::RebindAll(led_mappings, controllers);
     light_blocker_cells_.clear();
     for(const CustomControllerLightBlocker& blocker : light_blockers)
     {
@@ -1610,11 +1440,7 @@ QColor CustomControllerDialog::GetAverageDeviceColor(RGBControllerInterface* con
         total_b += RGBGetBValue(c);
     }
 
-    size_t count = controller->GetLEDCount();
-    if(count == 0)
-    {
-        return QColor(0, 0, 0);
-    }
+    const size_t count = controller->GetLEDCount();
     return QColor(static_cast<int>(total_r / count), static_cast<int>(total_g / count), static_cast<int>(total_b / count));
 }
 
@@ -1745,10 +1571,6 @@ QString CustomControllerDialog::GetMappingDescription(const GridLEDMapping& mapp
            global_led_idx < mapping.controller->GetLEDCount())
         {
             led_name = QString::fromStdString(mapping.controller->GetLEDName(global_led_idx));
-        }
-
-        if(TryGetDialogGlobalLedIndex(mapping.controller, mapping.zone_idx, mapping.led_idx, &global_led_idx))
-        {
             return tr("Assigned: %1, LED %3: %2 (global %4)")
                 .arg(name, led_name)
                 .arg(MappingDisplayLedNumber(mapping))
@@ -1775,15 +1597,11 @@ QString CustomControllerDialog::GetMappingDescription(const GridLEDMapping& mapp
 
 void CustomControllerDialog::InferMappingGranularity()
 {
-    for(unsigned int i = 0; i < led_mappings.size(); i++)
+    for(GridLEDMapping& mapping : led_mappings)
     {
-        if(led_mappings[i].granularity < 0 || led_mappings[i].granularity > 2)
+        if(mapping.granularity < 0 || mapping.granularity > 2 || MappingHasZoneLed(mapping))
         {
-            led_mappings[i].granularity = 2;
-        }
-        if(MappingHasZoneLed(led_mappings[i]))
-        {
-            led_mappings[i].granularity = 2;
+            mapping.granularity = 2;
         }
     }
 }
@@ -1795,4 +1613,3 @@ QColor CustomControllerDialog::RGBToQColor(unsigned int rgb_value)
     unsigned int b = (rgb_value >> 16) & 0xFF;
     return QColor(r, g, b);
 }
-

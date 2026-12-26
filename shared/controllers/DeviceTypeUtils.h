@@ -5,8 +5,9 @@
 
 #pragma once
 
-#include <string>
 #include "PluginLog.h"
+
+#include <string>
 
 inline std::string PluginDeviceTypeToString(device_type type)
 {

@@ -41,6 +41,8 @@ private:
     QRect barRect() const;
     void sortStops();
     void editStopColor(int index);
+    void addStop(float pos);
+    void moveStop(int index, float pos);
     void removeStopAt(int index);
     void showStopContextMenu(const QPoint& local_pos);
     int selectedStopIndex() const;

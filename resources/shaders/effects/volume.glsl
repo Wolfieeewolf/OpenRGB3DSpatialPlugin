@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 /* After the author's volumeMain(out vec4 out_color, in vec3 p01): at the points, or as slices one above the
    other for the room grid: row (slice * u_res + y) holds p01 = (x, y, slice) / u_res. */
 void main()

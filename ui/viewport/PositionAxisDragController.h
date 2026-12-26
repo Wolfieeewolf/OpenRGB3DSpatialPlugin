@@ -7,7 +7,6 @@
 
 class QSlider;
 class QDoubleSpinBox;
-class QMouseEvent;
 class QWheelEvent;
 class OpenRGB3DSpatialTab;
 
@@ -19,8 +18,7 @@ public:
     PositionAxisDragController(OpenRGB3DSpatialTab* tab,
                                QSlider* slider,
                                QDoubleSpinBox* spin,
-                               int axis,
-                               bool clamp_non_negative);
+                               int axis);
 
     void setCurrentMm(double mm);
 
@@ -28,9 +26,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void fetchLimits(double& min_mm, double& max_mm) const;
     void applyMm(double mm);
-    void syncSliderVisual();
     bool sliderHandleContains(const QPoint& pos) const;
     double mmPerPixel() const;
     void onDragDelta(int delta_px, Qt::KeyboardModifiers modifiers);
@@ -40,7 +36,6 @@ private:
     QSlider*               slider_;
     QDoubleSpinBox*        spin_;
     int                    axis_;
-    bool                   clamp_non_negative_;
     bool                   dragging_      = false;
     int                    last_global_x_ = 0;
     double                 current_mm_    = 0.0;

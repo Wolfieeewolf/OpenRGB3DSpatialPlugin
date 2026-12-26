@@ -23,7 +23,7 @@ static QString FormatRepeatRate(int deci_hz)
 static QString FormatTravel(int pct)
 {
     const int v = std::clamp(pct, 0, 100);
-    const char* label = "Device";
+    const char* label = "Room";
     if(v <= 12)
     {
         label = "1 key";
@@ -39,10 +39,6 @@ static QString FormatTravel(int pct)
     else if(v <= 82)
     {
         label = "Around";
-    }
-    else
-    {
-        label = "Room";
     }
     return QString::number(v) + QStringLiteral(" · ") + QString::fromUtf8(label);
 }
@@ -79,31 +75,37 @@ static QString FormatFade(int pct)
     return QString::number(v) + QStringLiteral("%");
 }
 
-static QString FormatPressGlow(int pct)
-{
-    const int v = std::clamp(pct, 0, 100);
-    if(v <= 0)
-    {
-        return QStringLiteral("0 · Off");
-    }
-    return QString::number(v) + QStringLiteral("%");
-}
-
 static QString FormatPressGlowTime(int deci_sec)
 {
     const int v = std::clamp(deci_sec, 1, 120);
     return QString::number(v / 10.0, 'f', 1) + QStringLiteral(" s");
 }
 
+/** The directions the chosen spread can have; one greyed-out entry when it has none. */
+void Reactive::ShowOrientations(QComboBox* combo) const
+{
+    const QSignalBlocker blocker(combo);
+    const bool choice = spread_mode_ == SPREAD_PLANE || spread_mode_ == SPREAD_AXIS || spread_mode_ == SPREAD_CROSS;
+    combo->clear();
+    if(choice)
+    {
+        for(int o = 0; o < SPREAD_ORIENT_COUNT; ++o)
+        {
+            combo->addItem(QString::fromUtf8(SpreadOrientName(spread_mode_, o)));
+        }
+        combo->setCurrentIndex(std::clamp(spread_orient_, 0, SPREAD_ORIENT_COUNT - 1));
+    }
+    else
+    {
+        combo->addItem(QString::fromUtf8(SpreadOrientName(spread_mode_, spread_orient_)));
+    }
+    combo->setEnabled(choice);
+}
 
 void Reactive::SetupCustomUI(QWidget* parent)
 {
     QWidget* w = EffectUiRows::NewEffectPanel("ReactiveEffectSettings");
     QVBoxLayout* layout = EffectUiRows::PanelLayout(w);
-    if(!layout)
-    {
-        return;
-    }
     const auto on_changed = [this]() { emit ParametersChanged(); };
     connect(this, &SpatialEffect3D::ParametersChanged, this, [this]() { ShowCommonControl("detail", UseEffectStripColormap()); });
 
@@ -131,15 +133,12 @@ void Reactive::SetupCustomUI(QWidget* parent)
         QStringLiteral("Allow reading keys and buttons"),
         input->isInputAllowed(),
         QStringLiteral("For all Reactive effects. Off: the plugin never reads your keyboard, mouse or gamepad, and Reactive effects make no waves."));
-    if(allow_row && allow_row->checkBox())
-    {
-        QCheckBox* box = allow_row->checkBox();
-        QObject::connect(box, &QCheckBox::toggled, input, [input](bool on) { input->setInputAllowed(on); });
-        QObject::connect(input, &ReactiveInputManager::inputAllowedChanged, box, [box](bool on) {
-            const QSignalBlocker block(box);
-            box->setChecked(on);
-        });
-    }
+    QCheckBox* box = allow_row->checkBox();
+    QObject::connect(box, &QCheckBox::toggled, input, [input](bool on) { input->setInputAllowed(on); });
+    QObject::connect(input, &ReactiveInputManager::inputAllowedChanged, box, [box](bool on) {
+        const QSignalBlocker block(box);
+        box->setChecked(on);
+    });
 
     EffectCheckRow* keyboard_row = EffectUiRows::AppendCheckRow(
         layout,
@@ -147,10 +146,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         listen_keyboard_,
         QStringLiteral("Waves from the named LED on the keyboard or keypad that sent the press."));
     keyboard_row->setObjectName(QStringLiteral("listenKeyboardRow"));
-    if(keyboard_row->checkBox())
-    {
-        keyboard_row->checkBox()->setObjectName(QStringLiteral("listenKeyboardCheck"));
-    }
+    keyboard_row->checkBox()->setObjectName(QStringLiteral("listenKeyboardCheck"));
     keyboard_row->bindToggled(this, [this](bool on) { listen_keyboard_ = on; }, on_changed);
 
     EffectCheckRow* mouse_row = EffectUiRows::AppendCheckRow(
@@ -159,10 +155,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         listen_mouse_,
         QStringLiteral("Waves from the left, right, or middle mouse-button LED in the 3D layout."));
     mouse_row->setObjectName(QStringLiteral("listenMouseRow"));
-    if(mouse_row->checkBox())
-    {
-        mouse_row->checkBox()->setObjectName(QStringLiteral("listenMouseCheck"));
-    }
+    mouse_row->checkBox()->setObjectName(QStringLiteral("listenMouseCheck"));
     mouse_row->bindToggled(this, [this](bool on) { listen_mouse_ = on; }, on_changed);
 
     EffectCheckRow* pad_row = EffectUiRows::AppendCheckRow(
@@ -171,10 +164,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         listen_gamepad_,
         QStringLiteral("Waves from the pressed controller button LED in the 3D layout."));
     pad_row->setObjectName(QStringLiteral("listenGamepadRow"));
-    if(pad_row->checkBox())
-    {
-        pad_row->checkBox()->setObjectName(QStringLiteral("listenGamepadCheck"));
-    }
+    pad_row->checkBox()->setObjectName(QStringLiteral("listenGamepadCheck"));
     pad_row->bindToggled(this, [this](bool on) { listen_gamepad_ = on; }, on_changed);
 
     EffectLabeledComboRow* trigger_row = EffectUiRows::AppendComboRow(layout, QStringLiteral("Trigger:"));
@@ -189,7 +179,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         "On press: fire when the key or button goes down.\n"
         "On release: fire when it comes up.\n"
         "While held: treat the down state as the trigger (pairs with 2 pulses, 4 pulses, or Continual)."));
-    connect(trigger_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    connect(trigger_combo, &QComboBox::currentIndexChanged, this, [this](int idx) {
         trigger_mode_ = std::clamp(idx, 0, TRIGGER_COUNT - 1);
         emit ParametersChanged();
     });
@@ -226,7 +216,7 @@ void Reactive::SetupCustomUI(QWidget* parent)
         FormatRepeatRate,
         on_changed);
     rate_row->setEnabled(wave_mode_ != WAVE_ONCE);
-    connect(wave_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    connect(wave_combo, &QComboBox::currentIndexChanged, this,
             [this, rate_row](int idx) {
         wave_mode_ = std::clamp(idx, 0, WAVE_COUNT - 1);
         rate_row->setEnabled(wave_mode_ != WAVE_ONCE);
@@ -367,53 +357,32 @@ void Reactive::SetupCustomUI(QWidget* parent)
             press_glow_pct_ = std::clamp(v, 0, 100);
             glow_time_row->setEnabled(press_glow_pct_ > 0);
         },
-        FormatPressGlow,
+        FormatFade,
         on_changed);
 
-    const auto repopulate_orient = [orient_combo, this]() {
-        orient_combo->blockSignals(true);
-        orient_combo->clear();
-        const int spread = std::clamp(spread_mode_, 0, SPREAD_COUNT - 1);
-        if(spread == SPREAD_PLANE || spread == SPREAD_AXIS || spread == SPREAD_CROSS)
-        {
-            for(int o = 0; o < SPREAD_ORIENT_COUNT; ++o)
-            {
-                orient_combo->addItem(QString::fromUtf8(SpreadOrientName(spread, o)));
-            }
-            orient_combo->setCurrentIndex(std::clamp(spread_orient_, 0, SPREAD_ORIENT_COUNT - 1));
-            orient_combo->setEnabled(true);
-        }
-        else
-        {
-            orient_combo->addItem(QString::fromUtf8(SpreadOrientName(spread, spread_orient_)));
-            orient_combo->setCurrentIndex(0);
-            orient_combo->setEnabled(false);
-        }
-        orient_combo->blockSignals(false);
-    };
     const auto sync_shape_enabled = [shape_row, this]() {
         shape_row->setEnabled(spread_mode_ == SPREAD_SHELL || spread_mode_ == SPREAD_PLANE);
     };
-    connect(spread_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            [this, repopulate_orient, sync_shape_enabled](int idx) {
+    connect(spread_combo, &QComboBox::currentIndexChanged, this,
+            [this, orient_combo, sync_shape_enabled](int idx) {
         spread_mode_ = std::clamp(idx, 0, SPREAD_COUNT - 1);
-        repopulate_orient();
+        ShowOrientations(orient_combo);
         sync_shape_enabled();
         emit ParametersChanged();
     });
-    connect(orient_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    connect(orient_combo, &QComboBox::currentIndexChanged, this, [this](int idx) {
         spread_orient_ = std::clamp(idx, 0, SPREAD_ORIENT_COUNT - 1);
         emit ParametersChanged();
     });
-    connect(look_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    connect(look_combo, &QComboBox::currentIndexChanged, this, [this](int idx) {
         look_mode_ = std::clamp(idx, 0, LOOK_COUNT - 1);
         emit ParametersChanged();
     });
-    connect(shape_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    connect(shape_combo, &QComboBox::currentIndexChanged, this, [this](int idx) {
         footprint_shape_ = std::clamp(idx, 0, SHAPE_COUNT - 1);
         emit ParametersChanged();
     });
-    repopulate_orient();
+    ShowOrientations(orient_combo);
     sync_shape_enabled();
 
     AddWidgetToParent(w, parent);
@@ -437,7 +406,7 @@ void Reactive::SyncCustomUiFromModel()
             EffectUiSync::setSliderValue(fx, "travelRow", travel_pct_, FormatTravel);
             EffectUiSync::setSliderValue(fx, "accelRow", accel_pct_, FormatAccel);
             EffectUiSync::setSliderValue(fx, "distanceFadeRow", distance_fade_pct_, FormatFade);
-            EffectUiSync::setSliderValue(fx, "pressGlowRow", press_glow_pct_, FormatPressGlow);
+            EffectUiSync::setSliderValue(fx, "pressGlowRow", press_glow_pct_, FormatFade);
             EffectUiSync::setSliderValue(fx, "pressGlowTimeRow", press_glow_deci_sec_, FormatPressGlowTime);
             if(EffectSliderRow* rate_row = EffectUiSync::sliderRow(fx, "repeatRateRow"))
             {
@@ -449,29 +418,7 @@ void Reactive::SyncCustomUiFromModel()
             }
             if(EffectLabeledComboRow* orient_row = EffectUiSync::comboRow(fx, "orientRow"))
             {
-                QComboBox* orient_combo = orient_row->combo();
-                if(orient_combo)
-                {
-                    orient_combo->blockSignals(true);
-                    orient_combo->clear();
-                    const int spread = std::clamp(spread_mode_, 0, SPREAD_COUNT - 1);
-                    if(spread == SPREAD_PLANE || spread == SPREAD_AXIS || spread == SPREAD_CROSS)
-                    {
-                        for(int o = 0; o < SPREAD_ORIENT_COUNT; ++o)
-                        {
-                            orient_combo->addItem(QString::fromUtf8(SpreadOrientName(spread, o)));
-                        }
-                        orient_combo->setCurrentIndex(std::clamp(spread_orient_, 0, SPREAD_ORIENT_COUNT - 1));
-                        orient_combo->setEnabled(true);
-                    }
-                    else
-                    {
-                        orient_combo->addItem(QString::fromUtf8(SpreadOrientName(spread, spread_orient_)));
-                        orient_combo->setCurrentIndex(0);
-                        orient_combo->setEnabled(false);
-                    }
-                    orient_combo->blockSignals(false);
-                }
+                ShowOrientations(orient_row->combo());
             }
             if(EffectLabeledComboRow* shape_row = EffectUiSync::comboRow(fx, "shapeRow"))
             {
@@ -480,4 +427,3 @@ void Reactive::SyncCustomUiFromModel()
         }
     }
 }
-

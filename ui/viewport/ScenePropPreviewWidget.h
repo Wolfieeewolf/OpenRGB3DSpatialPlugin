@@ -9,7 +9,6 @@
 #include <QPoint>
 #include <QRhiWidget>
 #include <QString>
-#include <vector>
 
 /** The small turnable picture of an object beside its settings. */
 class ScenePropPreviewWidget : public QRhiWidget
@@ -52,7 +51,8 @@ private:
 
     float yaw_deg_ = 35.0f;
     float pitch_deg_ = 25.0f;
-    float distance_ = 3.0f;
+    float fit_distance_ = 3.0f;   /* the whole object in view */
+    float zoom_ = 1.0f;
     QPoint last_mouse_;
 
     bool geometry_stale_ = true;

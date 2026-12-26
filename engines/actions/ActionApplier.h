@@ -14,20 +14,12 @@ struct GpuRoomGridOverlayLayer; /* shared/GpuRoomGridOverlay.h (global namespace
 namespace Action
 {
 
-struct ApplyStats
-{
-    int tracks_applied = 0;
-    int controllers_touched = 0;
-    int viewport_leds_painted = 0;
-};
-
 bool NameMatches(const std::string& haystack, const std::string& needle);
 bool ControllerMatchesDevice(RGBControllerInterface* c, const std::string& device_name);
 int FindZoneIndex(RGBControllerInterface* c, const std::string& zone_name);
 bool PackIncludesTransform(const Pack& pack, ControllerTransform* transform);
 bool TransformMatchesDevice(ControllerTransform* transform, const std::string& device_name);
-bool TransformInSceneZone(ControllerTransform* transform,
-                          int transform_index,
+bool TransformInSceneZone(int transform_index,
                           const Target& target,
                           ZoneManager3D* zone_manager);
 bool TrackAppliesToTransform(const Pack& pack,
@@ -90,36 +82,33 @@ bool RoomGridFieldUv(const Clip& clip,
     are already origin-local. */
 void BindClipOrigin(const Clip& clip, const ApplySpatialContext* ctx);
 
-void BuildSpatialAxesForTarget(const Pack& pack,
-                               const Target& target,
-                               const Clip& sample,
-                               std::vector<std::unique_ptr<ControllerTransform>>* transforms,
-                               std::vector<float>* out_axes,
-                               std::vector<int>* out_seeds,
-                               std::vector<float>* out_nx = nullptr,
-                               std::vector<float>* out_ny = nullptr,
-                               std::vector<float>* out_nz = nullptr,
-                               ZoneManager3D* zone_manager = nullptr,
-                               /** Required when sample.play_bounds is RoomBox. */
-                               const ApplySpatialContext* room_bounds = nullptr);
+/** Where a target's lights are for a clip, one entry per light. */
+struct TargetLights
+{
+    std::vector<float> axes;  /* along the clip's direction */
+    std::vector<int>   seeds;
+    std::vector<float> nx;    /* in the box the clip plays in, 0..1 */
+    std::vector<float> ny;
+    std::vector<float> nz;
+};
+/** room is needed for clips that fill the room; without it they have no lights. */
+TargetLights LightsOfTarget(const Pack& pack,
+                            const Target& target,
+                            const Clip& sample,
+                            const std::vector<std::unique_ptr<ControllerTransform>>& transforms,
+                            ZoneManager3D* zone_manager,
+                            const ApplySpatialContext* room);
 
-ApplyStats ApplyPackFrame(const Pack& pack,
-                          int local_ms,
-                          const std::vector<RGBControllerInterface*>& controllers,
-                          std::vector<std::unique_ptr<ControllerTransform>>* transforms = nullptr,
-                          bool force_hw_update = false,
-                          ZoneManager3D* zone_manager = nullptr);
+void ApplyPackFrame(const Pack& pack,
+                    int local_ms,
+                    const std::vector<RGBControllerInterface*>& controllers,
+                    std::vector<std::unique_ptr<ControllerTransform>>* transforms = nullptr,
+                    ZoneManager3D* zone_manager = nullptr,
+                    const ApplySpatialContext* spatial = nullptr,
+                    /** Optional: room-grid overlay layers for RoomBox field clips. */
+                    std::vector<::GpuRoomGridOverlayLayer>* overlay_out = nullptr);
 
-ApplyStats ApplyPackFrame(const Pack& pack,
-                          int local_ms,
-                          const std::vector<RGBControllerInterface*>& controllers,
-                          std::vector<std::unique_ptr<ControllerTransform>>* transforms,
-                          bool force_hw_update,
-                          ZoneManager3D* zone_manager,
-                          const ApplySpatialContext* spatial,
-                          /** Optional: room-grid overlay layers for RoomBox field clips. */
-                          std::vector<::GpuRoomGridOverlayLayer>* overlay_out = nullptr);
-
-void PrepareControllersForPreview(const std::vector<RGBControllerInterface*>& controllers);
+/** So that the devices show what is sent to them, and not an effect of their own. */
+void SetDirectMode(const std::vector<RGBControllerInterface*>& controllers);
 
 } // namespace Action

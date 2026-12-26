@@ -43,9 +43,6 @@ struct LampArrayLayout
     float depth_mm = 0.0f;
     unsigned int hardware_version = 0;
     double min_update_interval_ms = 0.0;
-    bool is_enabled = false;        /* Dynamic Lighting on for this device */
-    bool is_connected = false;
-    double brightness_level = 1.0;  /* Dynamic Lighting brightness, 0..1 */
     bool supports_virtual_keys = false;
     std::vector<LampArrayLamp> lamps;
 };

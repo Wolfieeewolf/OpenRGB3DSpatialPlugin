@@ -12,12 +12,6 @@
  *  Atlas texels are what volumeMain gives — finish_mode maps them to display RGB. */
 struct GpuRoomGridOverlayLayer
 {
-    /** ABI guard — MUST stay the first member. Each translation unit stamps its own
-     *  sizeof; fillers check it (OverlayLayerAbiOk) before writing. A partially rebuilt
-     *  plugin (one .obj compiled against an older version of this struct) then skips the
-     *  layer instead of overwriting memory (crash seen 2026-11-22 after a mixed build). */
-    unsigned int abi_size = (unsigned int)sizeof(GpuRoomGridOverlayLayer);
-
     static constexpr int kMaxLayers = 4;
     static constexpr int kMaxPalette = 8;
 
@@ -134,8 +128,7 @@ struct GpuRoomGridOverlayLayer
 
     /** Colors and patterns: the strip pattern supplies the colour and the effect value stays
      *  the brightness mask.
-     *  Width is spatial/LUT sample count (not colour bit depth). 512:
-     *  smoother long-strip Patterns; still a 1×N bake (no real GPU bottleneck). */
+     *  The width is how many samples the strip and the ramp have. */
     static constexpr int kPatternWidth = 512;
     bool pattern_on = false;
     int pattern_unfold = 0;          /* StripPatternSurface::UnfoldMode */
@@ -168,9 +161,3 @@ struct GpuRoomGridOverlayLayer
     int volume_shape = 0; /* VOLUME_SHAPE_* */
     bool volume_tools = false;
 };
-
-/** True when the caller's layer object has this translation unit's layout (see abi_size). */
-inline bool OverlayLayerAbiOk(const GpuRoomGridOverlayLayer& layer)
-{
-    return layer.abi_size == (unsigned int)sizeof(GpuRoomGridOverlayLayer);
-}

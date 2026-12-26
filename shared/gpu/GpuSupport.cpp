@@ -4,7 +4,6 @@
 #include "PluginLog.h"
 #include "PluginSettingsPaths.h"
 
-#include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -17,8 +16,6 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #endif
-
-extern OpenRGBPluginAPIInterface* g_3dspatial_plugin_api;
 
 static const char* const kShaderPrefix =
     "#version 440\n"
@@ -40,36 +37,6 @@ bool GpuSupport::QtMatches()
 }
 
 #ifdef Q_OS_WIN
-static bool WantsOpenGL()
-{
-    if(PluginSettingsPaths::ReadSettings(g_3dspatial_plugin_api).value("graphics_api", std::string()) == "opengl")
-    {
-        return true;
-    }
-    for(const QWidget* widget : QApplication::allWidgets())
-    {
-        if(widget->inherits("QOpenGLWidget"))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-#endif
-
-QRhiWidget::Api GpuSupport::WidgetApi()
-{
-#if defined(Q_OS_WIN)
-    static const bool opengl = WantsOpenGL(); /* one answer for all our widgets */
-    return opengl ? QRhiWidget::Api::OpenGL : QRhiWidget::Api::Direct3D11;
-#elif defined(Q_OS_MACOS)
-    return QRhiWidget::Api::Metal;
-#else
-    return QRhiWidget::Api::OpenGL;
-#endif
-}
-
-#ifdef Q_OS_WIN
 /** Direct3D: swap the HLSL text for what Microsoft's compiler makes of it. That takes up to seconds for
  *  a big shader, and this way the result is kept on disk too. */
 static bool CompileHlsl(QShader& shader, QString* error)
@@ -77,8 +44,7 @@ static bool CompileHlsl(QShader& shader, QString* error)
     const QShaderKey text_key(QShader::HlslShader, QShaderVersion(50));
     const QShaderKey code_key(QShader::DxbcShader, QShaderVersion(50));
     const QShaderCode text = shader.shader(text_key);
-    const char* const target = shader.stage() == QShader::VertexStage    ? "vs_5_0"
-                               : shader.stage() == QShader::ComputeStage ? "cs_5_0" : "ps_5_0";
+    const char* const target = shader.stage() == QShader::VertexStage ? "vs_5_0" : "ps_5_0";
     Microsoft::WRL::ComPtr<ID3DBlob> code;
     Microsoft::WRL::ComPtr<ID3DBlob> errors;
     if(FAILED(D3DCompile(text.shader().constData(), (SIZE_T)text.shader().size(), nullptr, nullptr, nullptr,
@@ -121,22 +87,13 @@ QByteArray GpuSupport::ShaderFile(const QString& name)
     return text;
 }
 
-static QList<QShaderBaker::GeneratedShader> TargetsFor(QRhi::Implementation api)
-{
-    switch(api)
-    {
-        case QRhi::D3D11:
-        case QRhi::D3D12:
-            return {{QShader::HlslShader, QShaderVersion(50)}};
-        case QRhi::Metal:
-            return {{QShader::MslShader, QShaderVersion(20)}};
-        case QRhi::OpenGLES2:
-            return {{QShader::GlslShader, QShaderVersion(330)},
-                    {QShader::GlslShader, QShaderVersion(300, QShaderVersion::GlslEs)}};
-        default:
-            return {{QShader::SpirvShader, QShaderVersion(100)}};
-    }
-}
+#if defined(Q_OS_WIN)
+static const QShaderBaker::GeneratedShader kTarget{QShader::HlslShader, QShaderVersion(50)};
+#elif defined(Q_OS_MACOS)
+static const QShaderBaker::GeneratedShader kTarget{QShader::MslShader, QShaderVersion(20)};
+#else
+static const QShaderBaker::GeneratedShader kTarget{QShader::SpirvShader, QShaderVersion(100)};
+#endif
 
 /** Where a baked shader is kept; empty when there is no settings folder. */
 static QString CacheFile(const QString& name)
@@ -146,20 +103,19 @@ static QString CacheFile(const QString& name)
     {
         return QString();
     }
-    const QString dir = QString::fromStdU16String((root / "shader-cache").u16string());
+    const QString dir = FilePaths::ToQString(root / "shader-cache");
     return QDir().mkpath(dir) ? dir + QLatin1Char('/') + name + QStringLiteral(".qsb") : QString();
 }
 
-QShader GpuSupport::Bake(QRhi::Implementation api, QShader::Stage stage, const QString& name, const QByteArray& source,
-                         QString* error)
+QShader GpuSupport::Bake(QShader::Stage stage, const QString& name, const QByteArray& source, QString* error)
 {
     const QByteArray text = QByteArray(kShaderPrefix) + source;
 
     /* The file starts with the hash of everything that decides the result: an edited shader or
-       another Qt or API bakes again, into the same file. */
+       another Qt bakes again, into the same file. */
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(text);
-    hash.addData(QByteArray(qVersion()) + '/' + QByteArray::number((int)api) + '/' + QByteArray::number((int)stage));
+    hash.addData(QByteArray(qVersion()) + '/' + QByteArray::number((int)stage));
     const QByteArray key = hash.result();
 
     const QString path = CacheFile(name);
@@ -179,11 +135,11 @@ QShader GpuSupport::Bake(QRhi::Implementation api, QShader::Stage stage, const Q
     QShaderBaker baker;
     baker.setSourceString(text, stage, name);
     baker.setGeneratedShaderVariants({QShader::StandardShader});
-    baker.setGeneratedShaders(TargetsFor(api));
+    baker.setGeneratedShaders({kTarget});
     QShader shader = baker.bake();
     QString reason = shader.isValid() ? QString() : baker.errorMessage();
 #ifdef Q_OS_WIN
-    if(shader.isValid() && (api == QRhi::D3D11 || api == QRhi::D3D12) && !CompileHlsl(shader, &reason))
+    if(shader.isValid() && !CompileHlsl(shader, &reason))
     {
         shader = QShader();
     }

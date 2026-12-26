@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cmath>
 
-
 static QColor ToQc(RGBColor c)
 {
     return QColor(RGBGetRValue(c), RGBGetGValue(c), RGBGetBValue(c));
@@ -26,7 +25,6 @@ static RGBColor FromQc(const QColor& c)
 {
     return ToRGBColor(c.red(), c.green(), c.blue());
 }
-
 
 ActionGradientBar::ActionGradientBar(QWidget* parent)
     : QWidget(parent)
@@ -40,7 +38,8 @@ ActionGradientBar::ActionGradientBar(QWidget* parent)
     });
     setToolTip(QStringLiteral(
         "Drop a colour to recolour the stop under the cursor. Ctrl+drop adds a stop.\n"
-        "Remove stop: right-click → Delete stop, or Delete / Backspace when a stop is selected."));
+        "Keys: Left / Right pick a stop, Shift+Left / Right move it, Enter changes its colour, Insert adds one, "
+        "Delete removes it. Right-click for the menu."));
     setMinimumHeight(bar_h_ + marker_h_ + 8);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     stops_ = {
@@ -115,10 +114,6 @@ int ActionGradientBar::hitTestStop(const QPoint& pos) const
 
 int ActionGradientBar::nearestStop(const QPoint& pos) const
 {
-    if(stops_.empty())
-    {
-        return -1;
-    }
     int best = 0;
     int best_dist = std::abs(posToX(stops_.front().pos) - pos.x());
     for(int i = 1; i < (int)stops_.size(); ++i)
@@ -179,11 +174,6 @@ void ActionGradientBar::dropEvent(QDropEvent* event)
         {
             index = nearestStop(pt);
         }
-        if(index < 0)
-        {
-            event->ignore();
-            return;
-        }
         stops_[(size_t)index].color = color;
     }
     emit stopsChanged();
@@ -239,7 +229,7 @@ void ActionGradientBar::showStopContextMenu(const QPoint& local_pos)
     QMenu menu(this);
     QAction* delete_act = menu.addAction(QStringLiteral("Delete stop"));
     delete_act->setEnabled(stops_.size() > 1 && selectedStopIndex() >= 0);
-    QAction* color_act = menu.addAction(QStringLiteral("Edit stop color…"));
+    QAction* color_act = menu.addAction(QStringLiteral("Edit stop colour…"));
     color_act->setEnabled(selectedStopIndex() >= 0);
 
     QAction* chosen = menu.exec(mapToGlobal(local_pos));
@@ -255,17 +245,36 @@ void ActionGradientBar::showStopContextMenu(const QPoint& local_pos)
 
 void ActionGradientBar::keyPressEvent(QKeyEvent* event)
 {
-    if(event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace)
+    const int selected = selectedStopIndex();
+    const int key = event->key();
+    const int step = key == Qt::Key_Left ? -1 : key == Qt::Key_Right ? 1 : 0;
+    if(key == Qt::Key_Delete || key == Qt::Key_Backspace)
     {
-        const int idx = selectedStopIndex();
-        if(idx >= 0 && stops_.size() > 1)
-        {
-            removeStopAt(idx);
-            event->accept();
-            return;
-        }
+        removeStopAt(selected);
     }
-    QWidget::keyPressEvent(event);
+    else if(key == Qt::Key_Return || key == Qt::Key_Enter)
+    {
+        editStopColor(selected);
+    }
+    else if(key == Qt::Key_Insert)
+    {
+        const size_t from = (size_t)std::max(0, selected);
+        const float next = from + 1 < stops_.size() ? stops_[from + 1].pos : 1.0f;
+        addStop((stops_[from].pos + next) * 0.5f);
+    }
+    else if(step && !(event->modifiers() & Qt::ShiftModifier))
+    {
+        selected_stop_index_ = std::clamp(selected + step, 0, (int)stops_.size() - 1);
+        update();
+    }
+    else if(step && selected >= 0)
+    {
+        moveStop(selected, stops_[(size_t)selected].pos + step * 0.01f);
+    }
+    else
+    {
+        QWidget::keyPressEvent(event);
+    }
 }
 
 void ActionGradientBar::editStopColor(int index)
@@ -275,7 +284,7 @@ void ActionGradientBar::editStopColor(int index)
         return;
     }
     const QColor picked = QColorDialog::getColor(ToQc(stops_[(size_t)index].color), this,
-                                                 QStringLiteral("Gradient stop color"));
+                                                 QStringLiteral("Gradient stop colour"));
     if(!picked.isValid())
     {
         return;
@@ -334,10 +343,6 @@ void ActionGradientBar::paintEvent(QPaintEvent*)
 void ActionGradientBar::mousePressEvent(QMouseEvent* event)
 {
     const QPoint pt = event->position().toPoint();
-    if(event->button() == Qt::RightButton)
-    {
-        return;
-    }
     if(event->button() != Qt::LeftButton)
     {
         return;
@@ -353,17 +358,8 @@ void ActionGradientBar::mousePressEvent(QMouseEvent* event)
     const QRect br = barRect();
     if(br.adjusted(0, 0, 0, marker_h_ + 4).contains(pt))
     {
-        Action::GradientStop stop;
-        stop.pos = xToPos(pt.x());
-        Action::Clip tmp;
-        tmp.gradient = stops_;
-        stop.color = Action::SampleGradient(tmp, stop.pos);
-        stops_.push_back(stop);
-        sortStops();
-        drag_index_ = hitTestStop(pt);
-        selected_stop_index_ = drag_index_;
-        emit stopsChanged();
-        update();
+        addStop(xToPos(pt.x()));
+        drag_index_ = selected_stop_index_;
     }
 }
 
@@ -377,19 +373,39 @@ void ActionGradientBar::mouseMoveEvent(QMouseEvent* event)
     {
         return;
     }
-    stops_[(size_t)drag_index_].pos = xToPos(event->position().toPoint().x());
-    while(drag_index_ > 0
-          && stops_[(size_t)drag_index_].pos < stops_[(size_t)drag_index_ - 1].pos)
+    moveStop(drag_index_, xToPos(event->position().toPoint().x()));
+    drag_index_ = selected_stop_index_;
+}
+
+/* Adds a stop in the colour the gradient has there, and selects it. */
+void ActionGradientBar::addStop(float pos)
+{
+    Action::Clip clip;
+    clip.gradient = stops_;
+    const std::vector<Action::GradientStop>::iterator at =
+        std::find_if(stops_.begin(), stops_.end(), [pos](const Action::GradientStop& s) { return s.pos > pos; });
+    selected_stop_index_ = (int)(stops_.insert(at, {pos, Action::SampleGradient(clip, pos)}) - stops_.begin());
+    emit stopsChanged();
+    update();
+}
+
+/* Moves a stop past others if need be, and selects it. */
+void ActionGradientBar::moveStop(int index, float pos)
+{
+    stops_[(size_t)index].pos = std::clamp(pos, 0.0f, 1.0f);
+    while(index > 0
+          && stops_[(size_t)index].pos < stops_[(size_t)index - 1].pos)
     {
-        std::swap(stops_[(size_t)drag_index_], stops_[(size_t)drag_index_ - 1]);
-        --drag_index_;
+        std::swap(stops_[(size_t)index], stops_[(size_t)index - 1]);
+        --index;
     }
-    while(drag_index_ + 1 < (int)stops_.size()
-          && stops_[(size_t)drag_index_].pos > stops_[(size_t)drag_index_ + 1].pos)
+    while(index + 1 < (int)stops_.size()
+          && stops_[(size_t)index].pos > stops_[(size_t)index + 1].pos)
     {
-        std::swap(stops_[(size_t)drag_index_], stops_[(size_t)drag_index_ + 1]);
-        ++drag_index_;
+        std::swap(stops_[(size_t)index], stops_[(size_t)index + 1]);
+        ++index;
     }
+    selected_stop_index_ = index;
     emit stopsChanged();
     update();
 }
@@ -402,7 +418,6 @@ void ActionGradientBar::mouseReleaseEvent(QMouseEvent* event)
         drag_index_ = -1;
         if(was_dragging)
         {
-            sortStops();
             emit stopsChanged(); // sync primary colours after drag finishes
         }
         update();

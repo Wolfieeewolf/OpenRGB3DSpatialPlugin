@@ -3,66 +3,68 @@
 #ifndef SCREENCAPTUREMANAGER_H
 #define SCREENCAPTUREMANAGER_H
 
-#include <memory>
-#include <string>
-#include <vector>
-#include <map>
-#include <mutex>
 #include <atomic>
-#include <thread>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 /** How often a screen preview in the UI redraws (20 times a second). */
 inline constexpr int kScreenPreviewTimerMs = 50;
 
 struct CaptureSourceInfo
 {
-    std::string     id;
-    std::string     name;
-    int             width = 0;
-    int             height = 0;
-    int             x = 0;
-    int             y = 0;
-    int             display_number = 0;
-    bool            is_primary = false;
-    bool            is_available = false;
+    std::string id;                 /* "screen_0", ... */
+    std::string name;
+    int         width = 0;          /* real pixels */
+    int         height = 0;
+    int         x = 0;
+    int         y = 0;
+    int         display_number = 0; /* from 1 */
+    bool        is_primary = false;
 };
 
+/** One picture of a screen: RGBA8, top row first. */
 struct CapturedFrame
 {
-    std::vector<uint8_t>    data;
-    int                     width;
-    int                     height;
-    uint64_t                frame_id;
-    uint64_t                timestamp_ms;
-    bool                    valid;
-
-    CapturedFrame()
-        : width(0), height(0), frame_id(0), timestamp_ms(0), valid(false)
-    {}
+    std::vector<uint8_t> data;
+    int                  width = 0;
+    int                  height = 0;
+    uint64_t             frame_id = 0; /* never the same twice */
 };
 
+/** Captures screens, one thread each, while a Screen Mirror effect plays. */
 class ScreenCaptureManager
 {
 public:
     static ScreenCaptureManager& Instance();
-    bool Initialize();
-    void Shutdown();
-    bool IsInitialized() const { return initialized; }
+
+    /** GUI thread. */
     void RefreshSources();
     std::vector<CaptureSourceInfo> GetAvailableSources() const;
+
+    /** GUI thread. Off: stops every capture and forgets its pictures. */
+    void SetCaptureSessionActive(bool active);
+    bool IsCaptureSessionActive() const { return capture_session_active.load(); }
+
+    /** Only while the session is active. */
     bool StartCapture(const std::string& source_id);
     bool IsCapturing(const std::string& source_id) const;
     std::shared_ptr<CapturedFrame> GetLatestFrame(const std::string& source_id) const;
 
+    /** Between the two, GetLatestFrame() gives everyone the same picture. */
     void BeginRenderTickSnapshot();
     void EndRenderTickSnapshot();
+
     void SetDownscaleResolution(int width, int height);
     void SetTargetFPS(int fps);
+    /** Windows only: 0 desktop duplication (DXGI) with GDI to fall back on, 1 DXGI only, 2 GDI only. */
     void SetWindowsCaptureBackendMode(int mode);
-    void SetCaptureSessionActive(bool active);
-    bool IsCaptureSessionActive() const { return capture_session_active.load(); }
 
     /* Wayland: the portal's restore token remembers which monitors the user agreed to share,
        so the dialog only appears once. The saver is called whenever the portal issues a new one. */
@@ -70,36 +72,40 @@ public:
     void SetScreenShareTokenSaver(std::function<void(const std::string&)> saver) { screen_share_token_saver = std::move(saver); }
 
 private:
-    ScreenCaptureManager();
+    ScreenCaptureManager() = default;
     ~ScreenCaptureManager();
 
     ScreenCaptureManager(const ScreenCaptureManager&) = delete;
     ScreenCaptureManager& operator=(const ScreenCaptureManager&) = delete;
 
-    bool InitializePlatform();
-    void ShutdownPlatform();
-    void EnumerateSourcesPlatform();
-    bool StartCapturePlatform(const std::string& source_id);
-    void StopCapturePlatform(const std::string& source_id);
-    void CaptureThreadFunction(const std::string& source_id);
-    std::atomic<bool>                       initialized;
-    std::atomic<bool>                       capture_session_active;
-    std::atomic<int>                        target_width;
-    std::atomic<int>                        target_height;
-    std::atomic<int>                        target_fps;
-    std::atomic<int>                        windows_capture_backend_mode;
+    void StopAll();
+    void StartPlatform();
+    void StopPlatform();
+    void CaptureThread(const CaptureSourceInfo& source, const std::atomic<bool>& running);
+    void Publish(const std::string& source_id, const std::shared_ptr<CapturedFrame>& frame);
 
-    mutable std::mutex                      sources_mutex;
+    std::atomic<bool> capture_session_active{false};
+    std::atomic<int>  target_width{480};
+    std::atomic<int>  target_height{270};
+    std::atomic<int>  target_fps{30};
+    std::atomic<int>  windows_capture_backend_mode{0};
+
+    mutable std::mutex                       sources_mutex;
     std::map<std::string, CaptureSourceInfo> sources;
 
-    mutable std::mutex                      frames_mutex;
+    mutable std::mutex                                    frames_mutex;
     std::map<std::string, std::shared_ptr<CapturedFrame>> latest_frames;
-    mutable bool                            render_tick_snapshot_active;
-    mutable std::map<std::string, std::shared_ptr<CapturedFrame>> render_tick_snapshot;
+    bool                                                  render_tick_snapshot_active = false;
+    std::map<std::string, std::shared_ptr<CapturedFrame>> render_tick_snapshot;
+    uint64_t                                              next_frame_id = 1;
 
-    mutable std::mutex                      threads_mutex;
-    std::map<std::string, std::thread>      capture_threads;
-    std::map<std::string, std::atomic<bool>> capture_active;
+    struct Capture
+    {
+        std::atomic<bool> running{true};
+        std::thread       thread;
+    };
+    mutable std::mutex             captures_mutex;
+    std::map<std::string, Capture> captures;
 
     std::string                             screen_share_token;
     std::function<void(const std::string&)> screen_share_token_saver;

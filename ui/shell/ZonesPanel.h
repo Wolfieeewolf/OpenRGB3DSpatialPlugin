@@ -25,13 +25,11 @@ public:
     void bindTab(OpenRGB3DSpatialTab* tab);
 
     QListWidget* zonesList() const;
-    QPushButton* createZoneButton() const;
     QPushButton* editZoneButton() const;
     QPushButton* deleteZoneButton() const;
 
 private:
     Ui::ZonesPanel* ui = nullptr;
-    bool bound_ = false;
 };
 
 #endif

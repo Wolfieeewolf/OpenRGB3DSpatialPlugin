@@ -20,10 +20,6 @@ void FillDisplayPlaneCaptureCombo(QComboBox* combo,
     }
 
     ScreenCaptureManager& capture_mgr = ScreenCaptureManager::Instance();
-    if(!capture_mgr.IsInitialized())
-    {
-        capture_mgr.Initialize();
-    }
     capture_mgr.RefreshSources();
     std::vector<CaptureSourceInfo> sources = capture_mgr.GetAvailableSources();
     SortCaptureSourcesByDisplayNumber(sources);
@@ -42,15 +38,6 @@ void FillDisplayPlaneCaptureCombo(QComboBox* combo,
     if(select_id.empty() && empty_policy == CaptureComboEmptyPolicy::SelectSuggested)
     {
         select_id = SuggestCaptureSourceId(sources, used_ids);
-    }
-    else if(select_id.empty())
-    {
-        switch(empty_policy)
-        {
-            case CaptureComboEmptyPolicy::SelectNone:
-            case CaptureComboEmptyPolicy::SelectSuggested:
-                break;
-        }
     }
 
     if(!select_id.empty())

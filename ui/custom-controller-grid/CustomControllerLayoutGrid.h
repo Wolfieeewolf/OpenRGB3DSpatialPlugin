@@ -8,7 +8,6 @@
 #include <utility>
 #include "CustomControllerGridCell.h"
 class CustomControllerGridItem;
-class CustomControllerGridScene;
 class QFocusEvent;
 class QKeyEvent;
 class QLabel;
@@ -32,7 +31,6 @@ public:
     void FitGridInView();
     /* View only: select and look, but no moving, nudging, resizing or context menu. */
     void SetReadOnly(bool read_only);
-    void ClearSelection();
     void SelectCellAt(int column, int row);
     bool CellAtViewPos(const QPoint& view_pos, int* column, int* row) const;
     bool HeaderAtViewPos(const QPoint& view_pos, int* column_header, int* row_header) const;
@@ -70,10 +68,9 @@ private:
         Column,
         Row,
     };
-    CustomControllerGridScene* scene_ = nullptr;
-    CustomControllerGridItem*  grid_item_ = nullptr;
-    QRubberBand*               rubber_band_overlay_ = nullptr;
-    QLabel*                    drag_ghost_ = nullptr;
+    CustomControllerGridItem* grid_item_ = nullptr;
+    QRubberBand* rubber_band_overlay_ = nullptr;
+    QLabel* drag_ghost_ = nullptr;
     std::set<std::pair<int, int>> selected_cells_;
     std::set<std::pair<int, int>> draggable_cells_;
     int anchor_col_ = -1;
@@ -86,7 +83,6 @@ private:
     int  cell_drag_hover_col_  = -1;
     int  cell_drag_hover_row_  = -1;
     QPoint rubber_band_origin_;
-    QRect rubber_band_rect_;
     bool needs_fit_     = true;
     int  last_grid_w_   = 0;
     int  last_grid_h_   = 0;
@@ -104,13 +100,12 @@ private:
     void EndGridLineResize(bool emit_ended);
     void EndPointerGesture();
     void EndCellContentDrag(bool commit_drop, int drop_col, int drop_row);
-    void PreviewCellDragHover(int column, int row);
     bool CellIsDraggable(int column, int row) const;
     void ApplySelectionToItem();
     void SelectSingleCell(int column, int row);
     void ToggleCellInSelection(int column, int row);
-    void SelectRect(int col_a, int row_a, int col_b, int row_b, bool replace);
-    void FinishRubberBandSelection(bool add_to_selection);
+    void SelectRect(int col_a, int row_a, int col_b, int row_b);
+    void FinishRubberBandSelection(const QRect& band, bool add_to_selection);
     void UpdateHoverTooltip(const QPoint& view_pos);
     void GrabPointer();
     void ReleasePointer();

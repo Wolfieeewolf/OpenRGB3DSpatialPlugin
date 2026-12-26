@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "project.glsl"
 /* After the author's spatialMain(out vec4 out_color, in vec2 frag_coord): at the points, or the whole picture. */
 void main()

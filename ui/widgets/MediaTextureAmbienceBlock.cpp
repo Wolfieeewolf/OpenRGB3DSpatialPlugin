@@ -25,6 +25,5 @@ EffectSliderRow* MediaTextureAmbienceBlock::ambiencePropRow() const { return ui-
 EffectSliderRow* MediaTextureAmbienceBlock::motionScrollRow() const { return ui->motionScrollRow; }
 EffectSliderRow* MediaTextureAmbienceBlock::motionWarpRow() const { return ui->motionWarpRow; }
 EffectSliderRow* MediaTextureAmbienceBlock::motionPhaseRow() const { return ui->motionPhaseRow; }
-EffectCheckRow* MediaTextureAmbienceBlock::tileRepeatRow() const { return ui->tileRepeatRow; }
 QCheckBox* MediaTextureAmbienceBlock::tileRepeatCheck() const { return ui->tileRepeatRow->checkBox(); }
 EffectSliderRow* MediaTextureAmbienceBlock::mediaResolutionRow() const { return ui->mediaResolutionRow; }

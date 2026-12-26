@@ -4,7 +4,6 @@
 #include "CustomControllerDialog.h"
 #include "ControllerLayout3D.h"
 #include "LEDViewport3D.h"
-#include "GridSpaceUtils.h"
 #include "PluginUiUtils.h"
 #include "VirtualController3D.h"
 #include "ui_CustomControllerPreviewDialog.h"
@@ -65,59 +64,16 @@ CustomControllerPreviewDialog::CustomControllerPreviewDialog(QWidget* parent)
     viewport->SetShowRoomGridOverlay(false);
     viewport->SetReferencePoints(nullptr);
     viewport->SetDisplayPlanes(nullptr);
-    viewport->SetRoomDimensions(0.0f, 0.0f, 0.0f, false);
     viewport_layout->addWidget(viewport);
 
-    connect(viewport, &LEDViewport3D::ControllerPositionChanged, this,
-            [this](int, float x, float y, float z)
-            {
-                if(transforms.empty() || !transforms[0])
-                {
-                    return;
-                }
-
-                transforms[0]->transform.position.x = x;
-                transforms[0]->transform.position.y = y;
-                transforms[0]->transform.position.z = z;
-                ClampTransformToPreviewGrid();
-                viewport->UpdateGizmoPosition();
-                viewport->update();
-            });
-    connect(viewport, &LEDViewport3D::ControllerRotationChanged, this,
-            [this](int, float x, float y, float z)
-            {
-                if(transforms.empty() || !transforms[0])
-                {
-                    return;
-                }
-
-                transforms[0]->transform.rotation.x = x;
-                transforms[0]->transform.rotation.y = y;
-                transforms[0]->transform.rotation.z = z;
-                ControllerLayout3D::MarkWorldPositionsDirty(transforms[0].get());
-                ControllerLayout3D::UpdateWorldPositions(transforms[0].get());
-                viewport->update();
-            });
-
-    connect(ui->refreshButton, &QPushButton::clicked, this, [this]()
+    connect(viewport, &LEDViewport3D::SceneObjectMoved, this, [this]()
     {
-        if(!source_editor)
-        {
-            return;
-        }
-        UpdatePreview(
-            source_editor,
-            source_editor->GetControllerName().trimmed().toStdString(),
-            source_editor->GetGridWidth(),
-            source_editor->GetGridHeight(),
-            source_editor->GetGridDepth(),
-            source_editor->GetSpacingX(),
-            source_editor->GetSpacingY(),
-            source_editor->GetSpacingZ(),
-            source_editor->GetLayoutGridScaleMm(),
-            source_editor->GetLEDMappings(),
-            false);
+        ClampTransformToPreviewGrid();
+        viewport->UpdateGizmoPosition();
+        viewport->update();
     });
+
+    connect(ui->refreshButton, &QPushButton::clicked, this, &CustomControllerPreviewDialog::RefreshPreviewFromEditor);
     connect(ui->closeButton, &QPushButton::clicked, this, &QDialog::close);
 
     color_timer = new QTimer(this);
@@ -128,27 +84,18 @@ CustomControllerPreviewDialog::CustomControllerPreviewDialog(QWidget* parent)
 
 CustomControllerPreviewDialog::~CustomControllerPreviewDialog()
 {
-    if(color_timer)
-    {
-        color_timer->stop();
-    }
-
-    source_editor = nullptr;
+    color_timer->stop();
 
     delete ui;
-    ui = nullptr;
 }
 
 void CustomControllerPreviewDialog::showEvent(QShowEvent* event)
 {
     QDialog::showEvent(event);
-    if(viewport)
-    {
-        viewport->SetViewportPaintingEnabled(true);
-        viewport->setFocus(Qt::OtherFocusReason);
-        viewport->update();
-    }
-    if(color_timer && !color_timer->isActive())
+    viewport->SetViewportPaintingEnabled(true);
+    viewport->setFocus(Qt::OtherFocusReason);
+    viewport->update();
+    if(!color_timer->isActive())
     {
         color_timer->start();
     }
@@ -157,14 +104,8 @@ void CustomControllerPreviewDialog::showEvent(QShowEvent* event)
 void CustomControllerPreviewDialog::hideEvent(QHideEvent* event)
 {
     QDialog::hideEvent(event);
-    if(viewport)
-    {
-        viewport->SetViewportPaintingEnabled(false);
-    }
-    if(color_timer)
-    {
-        color_timer->stop();
-    }
+    viewport->SetViewportPaintingEnabled(false);
+    color_timer->stop();
 }
 
 void CustomControllerPreviewDialog::UpdatePreview(CustomControllerDialog* editor,
@@ -186,18 +127,13 @@ void CustomControllerPreviewDialog::UpdatePreview(CustomControllerDialog* editor
 
 void CustomControllerPreviewDialog::RefreshPreviewColors()
 {
-    if(!viewport)
-    {
-        return;
-    }
-
     viewport->UpdateColors();
     viewport->update();
 }
 
 void CustomControllerPreviewDialog::RefreshPreviewFromEditor()
 {
-    if(!source_editor || !viewport)
+    if(!source_editor)
     {
         return;
     }
@@ -311,8 +247,9 @@ void CustomControllerPreviewDialog::RebuildPreviewScene(const std::string& name,
 
     transforms.push_back(std::move(transform));
 
-    viewport->SetGridDimensions(preview_grid_x, preview_grid_y, preview_grid_z);
     viewport->SetGridScaleMM(preview_scale_mm);
+    viewport->SetRoomDimensions(preview_grid_x * preview_scale_mm, preview_grid_z * preview_scale_mm,
+                                preview_grid_y * preview_scale_mm, false);
     viewport->SetGridSnapEnabled(false);
     viewport->SetControllerTransforms(&transforms);
     viewport->SelectController(0); /* gizmo on, to move it about */

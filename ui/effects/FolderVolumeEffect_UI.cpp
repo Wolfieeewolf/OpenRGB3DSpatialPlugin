@@ -7,7 +7,6 @@
 #include "ShaderErrorLabel.h"
 #include "StripKernelColormapPanel.h"
 #include "AudioReactiveUi.h"
-#include "SpatialPatternKernels/SpatialPatternKernels.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -17,10 +16,10 @@
 #include <QMovie>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
-
 
 static bool IsMediaAmbienceSliderKey(const std::string& key)
 {
@@ -44,11 +43,11 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 
     if(spec_.uses_audio)
     {
-        AudioReactiveUi::AppendStandardFrequencyBandSection(layout, audio_settings, this, on_changed);
+        AudioReactiveUi::AppendListenSection(layout, audio_settings, this, on_changed);
 
-        if(spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch")
+        if(HasPulses())
         {
-            AudioReactiveUi::AppendStandardBeatWaveSection(layout, audio_settings, this, on_changed);
+            AudioReactiveUi::AppendWaveSection(layout, audio_settings, this, on_changed);
         }
 
         if(!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty())
@@ -104,7 +103,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             const int start = std::clamp(combo_values[(size_t)step.index], 0, combo_count - 1);
             box->setCurrentIndex(start);
             combo_values[(size_t)step.index] = start;
-            connect(box, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, index = step.index](int value) {
+            connect(box, &QComboBox::currentIndexChanged, this, [this, index = step.index](int value) {
                 combo_values[(size_t)index] = std::clamp(value, 0, std::max(0, (int)spec_.combos[(size_t)index].options.size() - 1));
                 ShowControlsForMode();
                 emit ParametersChanged();
@@ -127,7 +126,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             const int pattern_count = std::max(1, pattern_combo->count());
             pattern_combo->setCurrentIndex(std::clamp(pattern_index, 0, pattern_count - 1));
             pattern_index = pattern_combo->currentIndex();
-            connect(pattern_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
+            connect(pattern_combo, &QComboBox::currentIndexChanged, this, [this](int index) {
                 pattern_index = std::clamp(index, 0, std::max(0, pattern_combo->count() - 1));
                 ShowControlsForMode();
                 emit ParametersChanged();
@@ -162,35 +161,25 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     }
     if(spec_.uses_audio)
     {
-        AudioReactiveUi::AudioResponseUiOptions response_opts;
+        AudioReactiveUi::FeelOptions feel;
+        feel.beats = HasPulses();
         if(spec_.audio_preset == "level")
         {
-            response_opts.include_falloff = true;
-            response_opts.falloff_label = QStringLiteral("Fill edge:");
-            response_opts.falloff_tooltip =
-                QStringLiteral("Steepness of the lit region versus dark below the fill boundary.");
-        }
-        else if(spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch")
-        {
-            response_opts.use_onset_smoothing_label = true;
+            feel.edge_label = QStringLiteral("Fill edge:");
+            feel.edge_tip = QStringLiteral("Steepness of the lit region versus dark below the fill boundary.");
         }
         else if(spec_.audio_preset == "high_sparkle")
         {
-            response_opts.include_falloff = true;
-            response_opts.falloff_label = QStringLiteral("Shell edge:");
-            response_opts.falloff_tooltip =
-                QStringLiteral("Thickness / steepness of the hull and particle glow.");
+            feel.edge_label = QStringLiteral("Shell edge:");
+            feel.edge_tip = QStringLiteral("Thickness / steepness of the hull and particle glow.");
         }
         else if(UsesParam("audio_falloff") || UsesParam("audio_bar_edge"))
         {
-            response_opts.include_falloff = true;
-            response_opts.falloff_label = QStringLiteral("Bar edge:");
-            response_opts.falloff_tooltip = QStringLiteral("How sharp the tops of the bars are.");
+            feel.edge_label = QStringLiteral("Bar edge:");
+            feel.edge_tip = QStringLiteral("How sharp the tops of the bars are.");
         }
-        AudioReactiveUi::AppendStandardResponseSection(layout, audio_settings, this, on_changed, response_opts);
-
-        AudioReactiveUi::AppendAudioSectionBody(layout, QStringLiteral("Color"));
-        AudioReactiveUi::AppendAudioPulseColorModeRow(layout, audio_settings, this, on_changed);
+        AudioReactiveUi::AppendFeelSection(layout, audio_settings, this, on_changed, feel);
+        AudioReactiveUi::AppendColorSection(layout, audio_settings, this, on_changed);
     }
     error_label = new ShaderErrorLabel(panel);
     layout->addWidget(error_label);
@@ -269,10 +258,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return (float)pattern_index;
     }
-    if(name == "frequency")
-    {
-        return GetNormalizedFrequency();
-    }
     if(name == "freq_scale")
     {
         return std::min(8.0f, detail * 0.8f / std::fmax(0.1f, size));
@@ -298,10 +283,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
         }
         return time_sec * GetColorCycleHz() * speed_mul;
     }
-    if(name == "progress_tau")
-    {
-        return CalculateProgress(time_sec) * 6.2831853f;
-    }
     if(name == "plane")
     {
         return (float)GetPlane();
@@ -318,18 +299,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name.rfind("sign ", 0) == 0)
     {
         return ComboIndex(name.substr(5)) == 0 ? 1.0f : -1.0f;
-    }
-    if(name == "time")
-    {
-        return time_sec;
-    }
-    if(name == "motion")
-    {
-        return GetSpeed01();
-    }
-    if(name == "motion_hz")
-    {
-        return GetMotionHz();
     }
     if(name.rfind("combo ", 0) == 0)
     {
@@ -351,41 +320,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return SliderRaw(name.substr(4)) * 0.017453292f;
     }
-    if(name == "flow_mul" || name == "flow_progress")
+    if(name == "flow_mul")
     {
-        float mul = 1.0f;
-        if(!spec_.flow.empty())
-        {
-            const int index = std::clamp(pattern_index, 0, (int)spec_.flow.size() - 1);
-            mul = spec_.flow[(size_t)index];
-        }
-        if(name == "flow_mul")
-        {
-            return mul;
-        }
-        return CalculateProgress(time_sec) * mul;
-    }
-    if(name == "progress_raw")
-    {
-        return CalculateProgress(time_sec);
-    }
-    if(name == "progress_wrap")
-    {
-        return std::fmod(progress + 1000.0f, 1.0f);
-    }
-    if(name == "progress_wrap1")
-    {
-        return std::fmod(progress + 1.0f, 1.0f);
-    }
-    if(name == "travel_progress")
-    {
-        float p = progress + phase_shift;
-        p = std::fmod(p, 1.0f);
-        if(p < 0.0f)
-        {
-            p += 1.0f;
-        }
-        return p;
+        return spec_.flow.empty() ? 1.0f : spec_.flow[(size_t)std::clamp(pattern_index, 0, (int)spec_.flow.size() - 1)];
     }
     if(name == "size_star")
     {
@@ -399,22 +336,9 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return std::clamp(size, 0.15f, 2.5f);
     }
-    if(name == "anim_time")
-    {
-        return GetSpeed() == 0 ? 0.0f : time_sec;
-    }
-    if(name == "hue_scroll1")
-    {
-        const float anim = GetSpeed() == 0 ? 0.0f : time_sec;
-        return std::fmod(anim * GetColorCycleHz() + 1.0f, 1.0f);
-    }
     if(name == "hue_scroll_s")
     {
         return std::fmod(time_sec * GetColorCycleHz() * speed_mul + 1000.0f, 1.0f);
-    }
-    if(name == "phase37")
-    {
-        return std::fmod(GetMotionSeconds(time_sec) * 0.37f * speed_mul + 1000.0f, 1.0f);
     }
     if(name == "ndetail")
     {
@@ -517,12 +441,7 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "surface_mask")
     {
-        int mask = GetSurfaceMask();
-        if(mask == 0)
-        {
-            mask = 1;
-        }
-        return (float)mask;
+        return (float)std::max(1, GetSurfaceMask());
     }
     if(name == "shell_sigma")
     {
@@ -558,7 +477,7 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "sa_freq")
     {
-        const float d = std::max(0.05f, detail) ;
+        const float d = std::max(0.05f, detail);
         return std::clamp(0.28f + d * 0.22f, 0.22f, 3.0f);
     }
     if(name == "own_colors")
@@ -596,14 +515,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "ball_sim")
     {
         return time_sec * GetMotionHz() * 2.8f * speed_mul;
-    }
-    if(name == "ball_radius")
-    {
-        return std::clamp(0.045f + 0.11f * size, 0.03f, 0.22f);
-    }
-    if(name == "const1")
-    {
-        return 1.0f;
     }
     if(name == "dna_radius")
     {
@@ -667,10 +578,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return std::clamp(std::clamp(SliderRaw("max_radius") / 100.0f, 0.5f, 3.5f) * size * 0.28f, 0.06f, 0.72f);
     }
-    if(name == "depth_pos")
-    {
-        return std::fmod(CalculateProgress(time_sec) + time_sec * GetColorCycleHz() * 0.35f + 1000.0f, 1.0f);
-    }
     if(name == "travel_freq")
     {
         return std::min(6.0f, std::max(0.02f, 0.15f + GetNormalizedFrequency() * 2.4f));
@@ -680,11 +587,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
         /* u_time already carries Speed (GetMotionSeconds); this is the Speed-100 rate × flow. */
         const float flow = std::clamp(SliderRaw("harmonic_flow_amount") / 100.0f, 0.4f, 2.5f);
         return std::clamp(MotionHzAtSpeed100() * flow, 0.0f, 2.5f);
-    }
-    if(name == "motion_hz_ref")
-    {
-        /* Speed-100 motion rate. Multiply u_time by this to get motion cycles. */
-        return MotionHzAtSpeed100();
     }
     if(name == "harmonic_freq")
     {
@@ -711,7 +613,7 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "audio_band_count")  { return audio_band_count_cached; }
     if(name == "audio_roll_phase")  { return audio_roll_phase_cached; }
     if(name == "audio_bar_edge")    { return audio_bar_edge_cached; }
-    if(name == "audio_falloff")     { return std::clamp(audio_settings.falloff, 0.2f, 5.0f); }
+    if(name == "audio_falloff")     { return audio_settings.falloff; }
     if(name == "audio_beat_mode")   { return (float)audio_settings.beat_wave_mode; }
     if(name == "audio_pulse_speed") { return audio_pulse_speed_cached; }
     if(name == "audio_radius_basis"){ return audio_radius_basis_cached; }
@@ -727,10 +629,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     }
     if(name == "size_audio")
     {
-        if(spec_.class_name == "AudioPaintBrush")
-        {
-            return std::clamp(GetNormalizedSize(), 0.35f, 2.5f);
-        }
         return std::max(0.35f, GetNormalizedSize());
     }
     if(name == "audio_wave_freq")
@@ -752,10 +650,6 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "audio_tboost")
     {
         return audio_time_boost;
-    }
-    if(name == "audio_hue_scroll")
-    {
-        return std::fmod(time_sec * GetColorCycleHz() * speed_mul + 1000.0f, 1.0f);
     }
     return 0.0f;
 }
@@ -839,7 +733,7 @@ void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)
     media->setObjectName(QStringLiteral("mediaBlock"));
     layout->addWidget(media);
 
-    auto bind_slider = [&](EffectSliderRow* row, const char* key, const QString& caption, const QString& tip) {
+    const auto bind_slider = [&](EffectSliderRow* row, const char* key, const QString& caption, const QString& tip) {
         int idx = -1;
         for(size_t i = 0; i < spec_.sliders.size(); ++i)
         {
@@ -849,15 +743,12 @@ void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)
                 break;
             }
         }
-        if(idx < 0 || !row)
+        if(idx < 0)
         {
             return;
         }
         const FolderVolumeSpec::Slider& spec_slider = spec_.sliders[(size_t)idx];
-        if((size_t)idx < slider_rows_.size())
-        {
-            slider_rows_[(size_t)idx] = row;
-        }
+        slider_rows_[(size_t)idx] = row;
         row->setCaptionText(caption);
         row->configure(spec_slider.min, spec_slider.max, slider_values[(size_t)idx], tip);
         row->bindValueChanged(
@@ -902,7 +793,7 @@ void FolderVolumeEffect::OnBrowseMedia()
         this,
         tr("Open image or GIF"),
         QString(),
-        tr("Images (*.png *.jpg *.jpeg *.bmp *.webp);;GIF (*.gif);;All files (*.*)"));
+        tr("Images and GIFs (*.png *.jpg *.jpeg *.bmp *.webp *.gif);;All files (*)"));
     if(path.isEmpty())
     {
         return;
@@ -912,21 +803,14 @@ void FolderVolumeEffect::OnBrowseMedia()
 
 void FolderVolumeEffect::OnGifFrameTimerTimeout()
 {
-    if(!movie || !media_is_gif)
+    /* The timer runs only while a GIF is open. */
+    const int frames = movie->frameCount();
+    if(frames <= 0)
     {
+        gif_frame_timer->stop();
         return;
     }
-    const int fc = movie->frameCount();
-    if(fc <= 0)
-    {
-        if(gif_frame_timer)
-        {
-            gif_frame_timer->stop();
-        }
-        return;
-    }
-    const int cur = movie->currentFrameNumber();
-    const int next = (cur + 1) % fc;
+    const int next = (movie->currentFrameNumber() + 1) % frames;
     previous_display_frame = display_frame;
     last_gif_step_ms = QDateTime::currentMSecsSinceEpoch();
     [[maybe_unused]] const bool jumped = movie->jumpToFrame(next);
@@ -942,11 +826,9 @@ void FolderVolumeEffect::ClearMovie()
     if(movie)
     {
         movie->stop();
-        disconnect(movie, nullptr, this, nullptr);
         delete movie;
         movie = nullptr;
     }
-    media_is_gif = false;
     last_gif_step_ms = 0;
     gif_step_interval_ms = 0;
     previous_display_frame = QImage();
@@ -959,6 +841,14 @@ void FolderVolumeEffect::PublishDisplayFrame(const QImage& src)
                         ? src.scaled(kEdge, kEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation)
                         : src;
     display_frame.convertTo(QImage::Format_RGB32);
+}
+
+void FolderVolumeEffect::ShowMediaError()
+{
+    if(path_label)
+    {
+        path_label->setText(tr("Can't open %1").arg(media_path));
+    }
 }
 
 void FolderVolumeEffect::LoadMediaFile(const QString& path)
@@ -986,14 +876,10 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
         {
             delete movie;
             movie = nullptr;
-            if(path_label)
-            {
-                path_label->setText(tr("Invalid or unsupported GIF"));
-            }
+            ShowMediaError();
             emit ParametersChanged();
             return;
         }
-        media_is_gif = true;
         movie->start();
         movie->setPaused(true);
         [[maybe_unused]] const bool jumped = movie->jumpToFrame(0);
@@ -1005,6 +891,7 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
         QImage img(path);
         if(img.isNull())
         {
+            ShowMediaError();
             emit ParametersChanged();
             return;
         }
@@ -1016,27 +903,14 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
 
 void FolderVolumeEffect::ApplyGifPlaybackSpeed()
 {
-    if(!movie || !media_is_gif || !gif_frame_timer)
-    {
-        if(gif_frame_timer)
-        {
-            gif_frame_timer->stop();
-        }
-        return;
-    }
+    /* Speed is the frames a second; 0 holds the frame. */
     const unsigned int fps = GetSpeed();
-    if(fps == 0)
+    if(!movie || fps == 0)
     {
         gif_frame_timer->stop();
-        movie->setPaused(true);
         gif_step_interval_ms = 0;
         return;
     }
-    movie->setPaused(true);
-    const int interval_ms = std::max(1, (int)std::lround(1000.0 / (double)fps));
-    gif_frame_timer->stop();
-    gif_frame_timer->setInterval(interval_ms);
-    gif_step_interval_ms = interval_ms;
-    gif_frame_timer->start();
+    gif_step_interval_ms = std::max(1, (int)std::lround(1000.0 / (double)fps));
+    gif_frame_timer->start(gif_step_interval_ms);
 }
-

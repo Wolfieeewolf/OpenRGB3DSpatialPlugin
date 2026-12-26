@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MovieSync.h"
 #include "PluginCardSection.h"
@@ -15,6 +15,8 @@
 #include "SpatialEffectTypes.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QImage>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -24,6 +26,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTimer>
 #include <algorithm>
 #include <chrono>
@@ -33,9 +36,6 @@
 #include <cmath>
 #include <set>
 #include <nlohmann/json.hpp>
-
-// Stable local type id; library identity is class_name "MovieSync" (do not add to SpatialEffectTypes.h).
-static constexpr SpatialEffectType kMovieSyncEffectType = static_cast<SpatialEffectType>(36);
 
 QString MovieSyncEffect::effectDisplayName(const QString& effect_id) const
 {
@@ -47,48 +47,47 @@ QString MovieSyncEffect::effectDisplayName(const QString& effect_id) const
     return effect_id;
 }
 
-QString MovieSyncEffect::humanizeRuntimeMessage(const std::string& msg) const
+QString MovieSyncEffect::problemText(const std::string& effect_id) const
 {
-    if(msg.empty())
+    const QString name = effectDisplayName(QString::fromStdString(effect_id));
+    switch(runtime_.LastProblem())
     {
-        return {};
+        case MovieSync::CueRuntime::Problem::None:
+            break;
+        case MovieSync::CueRuntime::Problem::Unknown:
+            return tr("Unknown look: %1").arg(name);
+        case MovieSync::CueRuntime::Problem::Photosensitive:
+            return tr("Blocked photosensitive look \u201c%1\u201d (enable Allow photosensitive looks).").arg(name);
+        case MovieSync::CueRuntime::Problem::Broken:
+            return tr("%1 does not load: %2").arg(name, QString::fromStdString(runtime_.Detail()));
     }
-    const QString q = QString::fromStdString(msg);
-    if(msg == "effect_id required")
+    return {};
+}
+
+/** Which of the looks for a service's marks (intro, recap, credits) a mark gets; -1 for the others. */
+static int MarkerIndex(const std::string& kind)
+{
+    static const char* const kKinds[] = {"intro", "recap", "credits"};
+    for(int i = 0; i < 3; ++i)
     {
-        return tr("Look id required");
-    }
-    const QString unknown_prefix = QStringLiteral("unknown effect_id: ");
-    if(q.startsWith(unknown_prefix))
-    {
-        return tr("Unknown look: %1").arg(effectDisplayName(q.mid(unknown_prefix.size())));
-    }
-    // "Blocked photosensitive effect 'id' (...)"
-    if(q.startsWith(QStringLiteral("Blocked photosensitive effect '"))
-       && q.contains(QLatin1Char('\'')))
-    {
-        const int start = QStringLiteral("Blocked photosensitive effect '").size();
-        const int end = q.indexOf(QLatin1Char('\''), start);
-        if(end > start)
+        if(kind == kKinds[i])
         {
-            const QString id = q.mid(start, end - start);
-            return tr("Blocked photosensitive look \u201c%1\u201d (enable Allow photosensitive looks).")
-                .arg(effectDisplayName(id));
+            return i;
         }
     }
-    return q;
+    return -1;
 }
 
 void RegisterMovieSyncEngine()
 {
-    EffectListManager3D::get()->RegisterEffect(
+    EffectListManager3D::get()->RegisterEffect({
         "MovieSync",
         "Movie Sync",
         "Movie Sync",
         "",
         "",
         []() { return new MovieSyncEffect; },
-        SpatialEffectSettingsLayout::CustomOnly);
+        SpatialEffectSettingsLayout::CustomOnly});
 }
 
 MovieSyncEffect::MovieSyncEffect(QWidget* parent)
@@ -147,9 +146,7 @@ MovieSyncEffect::~MovieSyncEffect()
     }
     stream_player_.SetEdgeHandler(nullptr);
     stopListener();
-    runtime_.StopAll();
-    delete art_original_;
-    art_original_ = nullptr;
+    runtime_.plays().StopAll();
 }
 
 void MovieSyncEffect::handleCueEdge(const std::string& effect_id, const std::string& edge, bool active, bool from_vlc)
@@ -173,18 +170,13 @@ void MovieSyncEffect::handleCueEdge(const std::string& effect_id, const std::str
     const QString from = from_vlc ? tr(" (VLC)") : QString();
     if(from_vlc)
     {
-        vlc_last_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(
-                           std::chrono::steady_clock::now().time_since_epoch())
-                           .count();
+        vlc_last_ms_ = SteadyNowMs();
         vlc_last_cue_ = effect_id;
     }
-    if(!runtime_.lastWarning().empty())
+    const QString problem = problemText(effect_id);
+    if(!problem.isEmpty())
     {
-        logEvent(MovieSyncLog::Kind::Warn, humanizeRuntimeMessage(runtime_.lastWarning()) + from, !from_vlc);
-    }
-    else if(!runtime_.lastError().empty())
-    {
-        logEvent(MovieSyncLog::Kind::Warn, humanizeRuntimeMessage(runtime_.lastError()) + from, !from_vlc);
+        logEvent(MovieSyncLog::Kind::Warn, problem + from, !from_vlc);
     }
     else if(edge == "level")
     {
@@ -196,13 +188,9 @@ void MovieSyncEffect::handleCueEdge(const std::string& effect_id, const std::str
         logEvent(MovieSyncLog::Kind::Cue, name + from, !from_vlc);
     }
 
-    if(!runtime_.lastWarning().empty())
+    if(!problem.isEmpty())
     {
-        setStatus(humanizeRuntimeMessage(runtime_.lastWarning()));
-    }
-    else if(!runtime_.lastError().empty())
-    {
-        setStatus(humanizeRuntimeMessage(runtime_.lastError()));
+        setStatus(problem);
     }
     else if(playing && active)
     {
@@ -214,9 +202,9 @@ void MovieSyncEffect::handleCueEdge(const std::string& effect_id, const std::str
             tick_timer_->start();
         }
     }
-    else if(listener_->isListening())
+    else if(!playing)
     {
-        setStatus(tr("Listening on 127.0.0.1:%1").arg(listener_->port()));
+        restoreIdleStatus();
     }
 }
 
@@ -409,7 +397,7 @@ void MovieSyncEffect::onStreamTick()
             logEvent(MovieSyncLog::Kind::Info,
                      tr("Now playing %1 (%2): cue file %3, %4")
                          .arg(what, QString::fromStdString(st.service),
-                              QString::fromStdString(stream_file_->path.filename().string()),
+                              FilePaths::ToQString(stream_file_->path.filename()),
                               QString::fromStdString(match_how_)),
                      false);
         }
@@ -501,7 +489,7 @@ void MovieSyncEffect::onStreamTick()
                 return k == "intro" ? tr("Intro") : k == "recap" ? tr("Recap") : k == "credits" ? tr("End credits") : tr("Preview");
             };
             const auto look = [this](const std::string& k) {
-                const int i = k == "intro" ? 0 : k == "recap" ? 1 : k == "credits" ? 2 : -1;
+                const int i = MarkerIndex(k);
                 return i >= 0 && !marker_look_[i].empty() ? effectDisplayName(QString::fromStdString(marker_look_[i])) : QString();
             };
             if(!in.empty())
@@ -538,7 +526,7 @@ void MovieSyncEffect::resetStream()
 
 const MovieSync::StreamCueFile* MovieSyncEffect::rebuildPlayFile(const MovieSync::StreamState& st, bool* changed)
 {
-    std::string sig = stream_match_key_ + "|" + (stream_file_ ? stream_file_->path.string() : std::string());
+    std::string sig = stream_match_key_ + "|" + (stream_file_ ? stream_file_->path.u8string() : std::string());
     for(const std::string& l : marker_look_)
     {
         sig += "|" + l;
@@ -559,7 +547,7 @@ const MovieSync::StreamCueFile* MovieSyncEffect::rebuildPlayFile(const MovieSync
         int added = 0;
         for(const MovieSync::StreamMarker& m : st.meta.markers)
         {
-            const int i = m.kind == "intro" ? 0 : m.kind == "recap" ? 1 : m.kind == "credits" ? 2 : -1;
+            const int i = MarkerIndex(m.kind);
             if(i < 0 || marker_look_[i].empty())
             {
                 continue;
@@ -688,7 +676,7 @@ void MovieSyncEffect::updateArtwork(const MovieSync::StreamState& st)
     {
         if(stream_file_)
         {
-            const std::string name = stream_file_->path.filename().string();
+            const std::string name = stream_file_->path.filename().u8string();
             const std::string base = name.size() > 16 ? name.substr(0, name.size() - 16) : name;
             for(const char* ext : {".jpg", ".jpeg", ".png"})
             {
@@ -696,7 +684,7 @@ void MovieSyncEffect::updateArtwork(const MovieSync::StreamState& st)
                 const filesystem::path p = stream_file_->path.parent_path() / (base + ext);
                 if(filesystem::exists(p, ec))
                 {
-                    cands.push_back("file:" + p.string());
+                    cands.push_back("file:" + p.u8string());
                     break;
                 }
             }
@@ -753,21 +741,13 @@ void MovieSyncEffect::tryArtwork(std::size_t index)
         artworkFailed(index, want, "failed a moment ago");
         return;
     }
-    /* Keep a decoded picture (scaled down, at most 24 in memory); false if it did not decode. */
+    /* Show and keep a picture; false if it did not decode. */
     const auto keep = [this](const std::string& url, const QImage& img) {
         if(img.isNull())
         {
             return false;
         }
-        QPixmap px = QPixmap::fromImage(img.width() > 1200 || img.height() > 1200
-                                            ? img.scaled(1200, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                                            : img);
-        if(art_cache_.size() >= 24)
-        {
-            art_cache_.erase(art_cache_.begin());
-        }
-        art_cache_[url] = px;
-        showArtwork(px);
+        showArtwork(storeArtwork(url, img));
         return true;
     };
     if(want.rfind("file:", 0) == 0)
@@ -960,20 +940,7 @@ EffectInfo3D MovieSyncEffect::GetEffectInfo() const
 {
     EffectInfo3D info = {};
     info.effect_name = "Movie Sync";
-    info.effect_description =
-        "Script API listener for VLC movie sync. Sidecar .movie_sync.json next to the video; shared looks in movie-sync/.";
     info.category = "Movie Sync";
-    info.effect_type = kMovieSyncEffectType;
-    info.is_reversible = false;
-    info.supports_random = false;
-    info.max_speed = 100;
-    info.min_speed = 0;
-    info.user_colors = 0;
-    info.has_custom_settings = true;
-    info.needs_3d_origin = true;
-    info.needs_direction = false;
-    info.needs_frequency = false;
-    info.use_size_parameter = false;
     info.show_color_controls = false;
     info.show_speed_control = false;
     info.show_brightness_control = false;
@@ -1057,7 +1024,7 @@ void MovieSyncEffect::onApiToggled(bool on)
     else
     {
         stopListener();
-        runtime_.StopAll();
+        runtime_.plays().StopAll();
         tick_timer_->stop();
         setPlayingUi(false);
         clearPreviewIfIdle();
@@ -1093,7 +1060,7 @@ void MovieSyncEffect::onReloadCatalog()
     std::error_code catalog_ec;
     if(!MovieSync::LoadCatalog(catalog_path, &catalog_, &err) && filesystem::exists(catalog_path, catalog_ec))
     {
-        LOG_WARNING("[3DSpatial] Movie Sync: could not load %s: %s", catalog_path.string().c_str(), err.c_str());
+        LOG_WARNING("[3DSpatial] Movie Sync: could not load %s: %s", catalog_path.u8string().c_str(), err.c_str());
     }
     MovieSync::ScanCategoryFolders(movie_dir, &catalog_);
 
@@ -1112,33 +1079,13 @@ void MovieSyncEffect::onReloadCatalog()
 
     refreshCategoryCombo();
     refreshEffectList();
-    if(listener_ && listener_->isListening())
-    {
-        setStatus(tr("Listening on 127.0.0.1:%1 — %2 Movie Sync look(s)")
-                      .arg(listener_->port())
-                      .arg(catalog_.effects.size()));
-    }
-    else
-    {
-        if(catalog_.effects.empty())
-        {
-            setStatus(tr("No looks in movie-sync/"));
-        }
-        else
-        {
-            setStatus(tr("Catalog: %1 Movie Sync look(s)").arg(catalog_.effects.size()));
-        }
-    }
-}
-
-void MovieSyncEffect::onPreview()
-{
-    fireSelectedCatalogEffect();
+    refreshMarkerCombos();
+    restoreIdleStatus();
 }
 
 void MovieSyncEffect::onStopPreview()
 {
-    runtime_.StopAll();
+    runtime_.plays().StopAll();
     stream_player_.ForgetLevels();
     tick_timer_->stop();
     setPlayingUi(false);
@@ -1154,7 +1101,7 @@ void MovieSyncEffect::onTick()
     {
         dt = 0;
     }
-    if(!runtime_.Tick(dt))
+    if(!runtime_.plays().Tick(dt))
     {
         tick_timer_->stop();
         setPlayingUi(false);
@@ -1198,17 +1145,17 @@ void MovieSyncEffect::bindTab()
     {
         return;
     }
-    runtime_.SetApplyCallbacks(
+    runtime_.plays().SetCallbacks(
         [this]() {
             if(tab_)
             {
                 tab_->PrepareActionPreview();
             }
         },
-        [this](const Action::Pack& pack, int local_ms, bool force_hw) {
+        [this](const Action::Pack& pack, int local_ms) {
             if(tab_)
             {
-                tab_->ApplyActionPreviewFrame(pack, local_ms, force_hw, this);
+                tab_->ApplyActionPreviewFrame(pack, local_ms, this);
             }
         });
 }
@@ -1233,7 +1180,7 @@ void MovieSyncEffect::clearPreviewIfIdle()
 {
     if(tab_ && !runtime_.IsPlaying())
     {
-        tab_->ClearActionPreview(true, this);
+        tab_->ClearActionPreview(this);
     }
 }
 
@@ -1273,9 +1220,7 @@ void MovieSyncEffect::startListener()
         return;
     }
     port_ = listener_->port();
-    setStatus(tr("Listening on 127.0.0.1:%1 — %2 Movie Sync look(s)")
-                  .arg(port_)
-                  .arg(catalog_.effects.size()));
+    restoreIdleStatus();
     system_media_.Start();
     if(stream_timer_ && !stream_timer_->isActive())
     {
@@ -1305,26 +1250,17 @@ void MovieSyncEffect::fireSelectedCatalogEffect()
         setStatus(tr("Select a look first"));
         return;
     }
-    if(!api_enabled_ || !listener_->isListening())
-    {
-        startListener();
-    }
     bindTab();
     runtime_.SetAllowPhotosensitive(allow_photosensitive_);
-    runtime_.StopAll();
+    runtime_.plays().StopAll();
     stream_player_.ForgetLevels();
     clearPreviewIfIdle();
     runtime_.OnEffect(id.toStdString(), "pulse", true);
-    if(!runtime_.lastWarning().empty())
+    const QString problem = problemText(id.toStdString());
+    if(!problem.isEmpty())
     {
         setPlayingUi(false);
-        setStatus(humanizeRuntimeMessage(runtime_.lastWarning()));
-        return;
-    }
-    if(!runtime_.lastError().empty())
-    {
-        setPlayingUi(false);
-        setStatus(humanizeRuntimeMessage(runtime_.lastError()));
+        setStatus(problem);
         return;
     }
     setStatus(tr("Preview: %1").arg(effectDisplayName(id)));

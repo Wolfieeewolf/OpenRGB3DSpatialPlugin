@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Action.h"
-#include "ActionClipEval.h"
 #include "ActionDetail.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
@@ -11,7 +10,6 @@
 
 namespace Action
 {
-using detail::ScaleIntensity;
 using detail::AxisPos;
 using detail::NormOnAxis;
 
@@ -127,6 +125,30 @@ float WorldSpinAngle(Direction dir,
     return invert ? (1.0f - t) : t;
 }
 
+bool EvaluateScript(script::LedView* led, RGBColor* out_color, float* out_intensity)
+{
+    const Clip& clip = *led->clip;
+    const std::string id = script::FileId(clip);
+    if(!script::Run(id, led))
+    {
+        if(script::Has(id))
+        {
+            return false;
+        }
+        led->color = SampleGradient(clip, led->progress); /* an effect that is not in the toolbox: its colours */
+    }
+    ModulateClipIntensity(clip, ClipSpanProgress(clip, led->local_ms), ClipPeriodProgress(clip, led->local_ms),
+                          &led->intensity);
+    if(out_color)
+    {
+        *out_color = detail::ScaleIntensity(led->color, led->intensity);
+    }
+    if(out_intensity)
+    {
+        *out_intensity = led->intensity;
+    }
+    return true;
+}
 
 bool EvaluateClipAtAxis(const Clip& clip,
                          int local_ms,
@@ -163,36 +185,7 @@ bool EvaluateClipAtAxis(const Clip& clip,
     led.seed = twinkle_seed;
     led.intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
     led.color = clip.color;
-    led.turned_off = false;
-    const std::string effect_id = script::FileId(clip);
-    if(!script::Run(effect_id, &led))
-    {
-        if(led.turned_off)
-        {
-            return false;
-        }
-        // Script present but failed this LED → stay dark. No script → soft colour preview.
-        if(script::Has(effect_id))
-        {
-            return false;
-        }
-        Clip sample = clip;
-        EnsureClipGradient(&sample);
-        led.color = sample.gradient.empty() ? sample.color : SampleGradient(sample, led.progress);
-        led.intensity = std::clamp(clip.intensity, 0.0f, 1.0f);
-    }
-    ModulateClipIntensity(clip, ClipSpanProgress(clip, local_ms),
-                          ClipPeriodProgress(clip, local_ms), &led.intensity);
-
-    if(out_color)
-    {
-        *out_color = ScaleIntensity(led.color, led.intensity);
-    }
-    if(out_intensity)
-    {
-        *out_intensity = led.intensity;
-    }
-    return true;
+    return EvaluateScript(&led, out_color, out_intensity);
 }
 
 bool EvaluateClipAtLed(const Clip& clip,

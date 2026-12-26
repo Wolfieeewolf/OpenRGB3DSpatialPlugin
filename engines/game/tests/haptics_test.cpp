@@ -5,7 +5,6 @@
 #include "check.h"
 
 #include <array>
-#include <cstdio>
 #include <cstdlib>
 using namespace AmbxHapticsOutput;
 using A = std::array<float, 9>;

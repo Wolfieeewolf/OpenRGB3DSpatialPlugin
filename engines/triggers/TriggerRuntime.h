@@ -3,62 +3,32 @@
 
 #include "TriggerBinding.h"
 #include "TriggerSource.h"
-#include "Action.h"
-#include "ActionPlayer.h"
+#include "ActionPlays.h"
 #include "filesystem.h"
-#include <functional>
+
 #include <string>
-#include <vector>
 
 namespace Trigger
 {
 
+/** Plays the actions that are bound to an event. */
 class TriggerRuntime
 {
 public:
-    using ApplyFn = std::function<void(const Action::Pack& pack, int local_ms, bool force_hw)>;
-    using PrepareFn = std::function<void()>;
-
     void SetEffectsDir(const filesystem::path& dir) { effects_dir_ = dir; }
     void SetDocument(Document doc) { doc_ = std::move(doc); }
 
-    void SetApplyCallbacks(PrepareFn prepare, ApplyFn apply)
-    {
-        prepare_ = std::move(prepare);
-        apply_ = std::move(apply);
-    }
-
     void OnEvent(const std::string& source, const std::string& event, bool active, EventEdge edge);
     void StopBinding(const std::string& binding_id);
-    void StopAll();
 
-    bool Tick(int dt_ms);
-
-    bool IsPlaying() const { return !plays_.empty(); }
+    Action::Plays& plays() { return plays_; }
+    bool IsPlaying() const { return plays_.IsPlaying(); }
     const std::string& lastError() const { return last_error_; }
 
 private:
-    struct ActivePlay
-    {
-        std::string binding_id;
-        std::string source;
-        std::string event;
-        Action::Pack pack;
-        Action::Player player;
-        bool event_active = true;
-    };
-
-    void StartBinding(const Binding& binding, bool event_active, EventEdge edge);
-    void StopMatching(const std::string& source, const std::string& event);
-    void ApplyPlays(bool force_hw);
-
     filesystem::path effects_dir_;
     Document doc_;
-    std::vector<ActivePlay> plays_;
-    PrepareFn prepare_;
-    ApplyFn apply_;
-    bool prepared_ = false;
-    bool push_hw_ = false;
+    Action::Plays plays_;
     std::string last_error_;
 };
 

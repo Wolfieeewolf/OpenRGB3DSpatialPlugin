@@ -25,9 +25,7 @@
 #elif defined(__linux__)
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
 #include <QDBusMessage>
-#include <QDBusReply>
 #include <QDBusVariant>
 #include <QStringList>
 #include <QUrl>
@@ -37,14 +35,22 @@
 namespace MovieSync
 {
 
-
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 static std::int64_t SteadyMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
+static std::string Lower(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return s;
+}
+
+#endif
+
+#ifdef _WIN32
 /* Wait at most `ms` for a WinRT call into another app: a hung app must never hang OpenRGB
    (Stop() joins this thread on the UI thread). */
 template<typename Op>
@@ -64,15 +70,10 @@ static bool WaitFor(const Op& op, int ms)
     }
     return false;
 }
+
 static std::string Narrow(const winrt::hstring& s)
 {
     return winrt::to_string(s);
-}
-
-static std::string Lower(std::string s)
-{
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-    return s;
 }
 
 /* Which service an app is, from its app ID (e.g. 4DF9E0F8.Netflix_...!Netflix.App). */
@@ -146,27 +147,26 @@ static std::string ServiceFromApp(const std::string& app)
     return "app:" + app;
 }
 #elif defined(__linux__)
-static std::int64_t SteadyMs()
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
-
-static std::string Lower(std::string s)
-{
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-    return s;
-}
-
 /* Which service: an app that names it (a desktop web app), else the player app itself. */
-static std::string ServiceFromPlayer(const std::string& bus_name, const std::string& identity, const std::string& title)
+static std::string ServiceFromPlayer(const std::string& bus_name, const std::string& identity)
 {
     const std::string a = Lower(bus_name + " " + identity);
-    if(a.find("netflix") != std::string::npos) return "netflix";
-    if(a.find("primevideo") != std::string::npos || a.find("prime video") != std::string::npos) return "prime";
-    if(a.find("crunchyroll") != std::string::npos) return "crunchyroll";
-    if(a.find("vlc") != std::string::npos) return "vlc";
-    (void)title;
+    if(a.find("netflix") != std::string::npos)
+    {
+        return "netflix";
+    }
+    if(a.find("primevideo") != std::string::npos || a.find("prime video") != std::string::npos)
+    {
+        return "prime";
+    }
+    if(a.find("crunchyroll") != std::string::npos)
+    {
+        return "crunchyroll";
+    }
+    if(a.find("vlc") != std::string::npos)
+    {
+        return "vlc";
+    }
     /* org.mpris.MediaPlayer2.firefox.instance_1_42 -> app:firefox */
     std::string app = bus_name.substr(std::string("org.mpris.MediaPlayer2.").size());
     const std::size_t dot = app.find('.');
@@ -194,7 +194,6 @@ static QVariant Unwrap(const QVariant& v)
     return v.canConvert<QDBusVariant>() ? v.value<QDBusVariant>().variant() : v;
 }
 #endif
-
 
 SystemMediaReader::~SystemMediaReader()
 {
@@ -493,7 +492,7 @@ void SystemMediaReader::Run()
                     st.episode = st.title;
                     st.title = artists.front().toStdString();
                 }
-                st.service = ServiceFromPlayer(name.toStdString(), identity.toStdString(), st.title);
+                st.service = ServiceFromPlayer(name.toStdString(), identity.toStdString());
                 st.paused = status != QStringLiteral("Playing");
                 bool rate_ok = false;
                 const double rate = Unwrap(p.value(QStringLiteral("Rate"))).toDouble(&rate_ok);

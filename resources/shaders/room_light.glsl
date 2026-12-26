@@ -66,6 +66,12 @@ vec3 lightAt(int i, vec3 place, float reach, float core2, bool shadows)
     return color * amount;
 }
 
+/* Linear light, 0..1, as a screen or a LED shows it (sRGB). */
+vec3 toDisplay(vec3 c)
+{
+    return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
 /* Linear light to 0..1; the hue stays. */
 vec3 toneMap(vec3 light, float exposure)
 {

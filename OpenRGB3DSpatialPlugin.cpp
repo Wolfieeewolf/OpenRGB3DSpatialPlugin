@@ -2,10 +2,8 @@
 
 #include "OpenRGB3DSpatialPlugin.h"
 #include "OpenRGB3DSpatialTab.h"
-#include "FolderVolumeEffect.h"
 #include "PlayerEngines.h"
 #include "Game/GameTelemetryBridge.h"
-#include "Game/GameLightingBridge.h"
 #include "Game/AmbxHapticsOutput.h"
 #include "Game/GameWrapperSdk.h"
 #include "MovieSyncListener.h"
@@ -92,15 +90,9 @@ void OpenRGB3DSpatialPlugin::Load(OpenRGBPluginAPIInterface* plugin_api_ptr)
                     QT_VERSION_STR, qVersion());
     }
 
-    if(!game_lighting_bridge)
-    {
-        game_lighting_bridge = std::make_unique<GameLightingBridge>();
-    }
-    game_lighting_bridge->Register(APIPointer);
     AmbxHapticsOutput::Start(APIPointer);
     DeviceLedSender::Start();
 
-    RegisterFolderVolumeEffects();
     RegisterPlayerEngines();
 
     ui = new OpenRGB3DSpatialTab(APIPointer);
@@ -145,12 +137,6 @@ void OpenRGB3DSpatialPlugin::Unload()
 
     DeviceLedSender::Shutdown();
     GameTelemetryBridge::SetWanted(false); /* drop the game's SDK packets from here on */
-
-    if(game_lighting_bridge)
-    {
-        game_lighting_bridge->Unregister(APIPointer);
-        game_lighting_bridge.reset();
-    }
 }
 
 void OpenRGB3DSpatialPlugin::OnProfileAboutToLoad()
@@ -212,7 +198,7 @@ void OpenRGB3DSpatialPlugin::ProfileManagerUpdated(unsigned int update_reason)
 
     if(update_reason == PROFILEMANAGER_UPDATE_REASON_ACTIVE_PROFILE_CHANGED)
     {
-        QMetaObject::invokeMethod(ui, "TryAttachMissingLayoutControllers", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(ui, &OpenRGB3DSpatialTab::TryResumeProfilePlayback, Qt::QueuedConnection);
     }
 }
 
@@ -247,9 +233,7 @@ void OpenRGB3DSpatialPlugin::ResourceManagerUpdated(unsigned int update_reason)
 
     if(list_settled)
     {
-        QMetaObject::invokeMethod(ui, "UpdateDeviceList", Qt::QueuedConnection);
-        OpenRGB3DSpatialTab::OnOpenRgbDetectionEnded(ui);
-        QMetaObject::invokeMethod(ui, "TryAttachMissingLayoutControllers", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(ui, &OpenRGB3DSpatialTab::OnDeviceListChanged, Qt::QueuedConnection);
         /* Queued after the rebuild above, so senders only ever get the new devices. */
         QMetaObject::invokeMethod(ui, []() { DeviceLedSender::Resume(); }, Qt::QueuedConnection);
     }
