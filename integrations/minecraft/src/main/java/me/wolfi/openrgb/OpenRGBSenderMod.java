@@ -44,7 +44,7 @@ public class OpenRGBSenderMod implements ClientModInitializer
     private long roomLastPublishNs;
     private long roomFramesSent;
     private final org.joml.Vector4f projScratch = new org.joml.Vector4f();
-    private final int[] rgbScratch = new int[3];
+    private final int[] rgbaScratch = new int[4];
 
     @Override
     public void onInitializeClient()
@@ -287,11 +287,11 @@ public class OpenRGBSenderMod implements ClientModInitializer
             rgba[o + 3] = 0;
             return;
         }
-        SixViewCapture.sampleAtUv(best, bestU, bestV, rgbScratch);
-        rgba[o] = (byte)rgbScratch[0];
-        rgba[o + 1] = (byte)rgbScratch[1];
-        rgba[o + 2] = (byte)rgbScratch[2];
-        rgba[o + 3] = (byte)255;
+        SixViewCapture.sampleAtUv(best, bestU, bestV, rgbaScratch);
+        rgba[o] = (byte)rgbaScratch[0];
+        rgba[o + 1] = (byte)rgbaScratch[1];
+        rgba[o + 2] = (byte)rgbaScratch[2];
+        rgba[o + 3] = (byte)rgbaScratch[3];
     }
 
     /** A new picture arrived (render thread, up to frame rate): recolour every LED and publish. */

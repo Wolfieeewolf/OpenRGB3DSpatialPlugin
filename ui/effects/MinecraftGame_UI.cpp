@@ -256,6 +256,11 @@ static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, std::uint32_t
             s.room_ambilight_facing = 1;
             s.room_ambilight_facing_display_id = facing->itemData(idx).toInt();
         });
+        AddPctSlider(room_layout, panel, QStringLiteral("Real distance"), &s.room_ambilight_real_distance)
+            ->setToolTip(QStringLiteral(
+                "Puts the game in your room at its real size, 1 block = 1 metre: walls, ground and torches light up "
+                "where they are, air stays dark, and the sky and far view show at the ceiling. "
+                "0% = every light shows what the game has in its direction, however far away."));
         /* LED colours come from six pictures the game draws around the player. */
         QComboBox* size = AddComboRow(room_layout, QStringLiteral("Picture size"));
         size->setToolTip(QStringLiteral(

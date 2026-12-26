@@ -54,6 +54,7 @@ void SettingsToJson(const Settings& s, nlohmann::json& j)
     put_i(j, "room_ambilight_six_view_size", s.room_ambilight_six_view_size);
     put_i(j, "room_ambilight_six_view_read", s.room_ambilight_six_view_read);
     put_f(j, "room_ambilight_colour_boost", s.room_ambilight_colour_boost);
+    put_f(j, "room_ambilight_real_distance", s.room_ambilight_real_distance);
     put_f(j, "damage_flash_strength", s.damage_flash_strength);
     put_bool(j, "health_per_heart_strip", s.health_per_heart_strip);
     put_bool(j, "health_per_heart_indexed", s.health_per_heart_indexed);
@@ -81,6 +82,8 @@ void SettingsFromJson(const nlohmann::json& j, Settings& s)
                                                 {64, 128, 256, 512, 1024});
     s.room_ambilight_colour_boost = std::clamp(get_f(j, "room_ambilight_colour_boost", s.room_ambilight_colour_boost),
                                                0.0f, 1.0f);
+    s.room_ambilight_real_distance = std::clamp(get_f(j, "room_ambilight_real_distance", s.room_ambilight_real_distance),
+                                                0.0f, 1.0f);
     s.damage_flash_strength = get_f(j, "damage_flash_strength", s.damage_flash_strength);
     s.health_per_heart_strip = get_bool(j, "health_per_heart_strip", s.health_per_heart_strip);
     s.health_per_heart_indexed = get_bool(j, "health_per_heart_indexed", s.health_per_heart_indexed);

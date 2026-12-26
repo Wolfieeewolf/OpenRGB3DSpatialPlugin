@@ -35,6 +35,9 @@ struct Settings
     int room_ambilight_six_view_read = 256;
     /** How far pale colours go back to their full colour, 0..1. They stay as bright; white stays white. */
     float room_ambilight_colour_boost = 0.6f;
+    /** How much a light shows only what is as close in the game as the light is in the room, 0..1.
+     *  0 = whatever the game shows in its direction, however far away. */
+    float room_ambilight_real_distance = 1.0f;
     float damage_flash_strength = 1.0f;
     bool health_per_heart_strip = false;
     bool health_per_heart_indexed = false;

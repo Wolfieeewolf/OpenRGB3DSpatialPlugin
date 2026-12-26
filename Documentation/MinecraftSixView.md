@@ -17,12 +17,18 @@ mobs, grass, particles, lighting and (in principle) shader packs, 1:1.
    `render3dHud` (hand, screen effects) is skipped. If the redirect ever fails, the capture switches
    itself off instead of drawing on the screen.
 4. **Shrunk on the GPU**: the picture ("Picture size", 32..2048) is averaged down to the "Read-back
-   size" (16..2048, default 256) by exact 2x2 halving passes (`RenderPipelines.TRACY_BLIT`), then
+   size" (16..2048, default 256) by exact 2x2 halving passes (`RenderPipelines.TRACY_BLIT`); the last pass (`colour_and_distance.fsh`) also puts the distance in
+   alpha: blocks from the eyes x 8, 255 = 32 blocks or more. The result is
    copied to a buffer and read a frame later (the game never waits).
 5. **LED colours**: each LED's direction (player-local, yaw-locked) becomes a world point; it is
    projected with each face's own camera (stored with the face). The face showing it most centrally
    is used, clamped to its edge (faces drawn a few frames apart can leave a hair-thin gap at the
    joins: never black). LEDs are recoloured and published every time a face arrives.
+
+6. **Real distance** (plugin, `mcAtLight` in `minecraft.frag`): 1 block = 1 m from the layer's anchor. A light
+   shows its direction's colour in full when that block is as close as the light, and less the further
+   behind the light it is, so air is dark. Whatever is far, sky included, shows up near the ceiling.
+   The setting blends it with the plain picture (0%).
 
 The room grid (3D view, "Effect field") shows places without a light too. While it draws, the plugin
 adds a cube of 32 x 32 directions per face (`GridTexelFlat`) to the LED directions it asks for, so the

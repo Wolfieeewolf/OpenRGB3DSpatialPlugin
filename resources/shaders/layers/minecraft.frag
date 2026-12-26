@@ -40,6 +40,19 @@ float mcStripBr(vec3 world, float fill_end, float total_slots)
     return clamp(overlap, 0.0, 1.0);
 }
 
+/* How much of what the game shows in a light's direction belongs at the light itself, 1 block = 1 m:
+   all of it where the block is as close as the light, less the further behind the light it is. In front
+   of the distant view and the sky there is only air; they show up at the ceiling.
+   code: the mod's distance, blocks x 8 / 255. */
+float mcAtLight(float code, float light_blocks, float height)
+{
+    float gap = max(0.0, code * 255.0 / 8.0 - light_blocks - 0.5) / 3.0;
+    float near = 1.0 / (1.0 + gap * gap);
+    float span = u_layer.room_max.y - u_mc[15].y;
+    float up = span > 1e-4 ? smoothstep(0.3, 0.9, (height - u_mc[15].y) / span) : step(0.0, height - u_mc[15].y);
+    return mix(1.0, max(near, up), u_mc[18].z);
+}
+
 bool mcRoomSample(vec3 world, out vec3 rgb)
 {
     rgb = vec3(0.0);
@@ -82,7 +95,7 @@ bool mcRoomSample(vec3 world, out vec3 rgb)
     int iu0 = clamp(int(clamp(u, 0.0, 1.0) * float(S)), 0, S - 1);
     int iv0 = clamp(int(clamp(v, 0.0, 1.0) * float(S)), 0, S - 1);
     vec4 t = mcTexel(ivec2(iu0, face * S + iv0));
-    if(t.a > 0.02) { rgb = t.rgb; return true; }
+    if(t.a > 0.02) { rgb = t.rgb * mcAtLight(t.a, len, world.y); return true; }
     KEEP_LOOP for(int r = 1; r <= 3; ++r)
     {
         KEEP_LOOP for(int dv = -r; dv <= r; ++dv)
@@ -94,7 +107,7 @@ bool mcRoomSample(vec3 world, out vec3 rgb)
                 int iv = iv0 + dv;
                 if(iu < 0 || iv < 0 || iu >= S || iv >= S) continue;
                 t = mcTexel(ivec2(iu, face * S + iv));
-                if(t.a > 0.02) { rgb = t.rgb; return true; }
+                if(t.a > 0.02) { rgb = t.rgb * mcAtLight(t.a, len, world.y); return true; }
             }
         }
     }

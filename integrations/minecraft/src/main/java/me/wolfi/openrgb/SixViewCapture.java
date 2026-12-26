@@ -11,6 +11,11 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -25,6 +30,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +47,18 @@ import org.slf4j.LoggerFactory;
 final class SixViewCapture
 {
     private static final Logger LOGGER = LoggerFactory.getLogger("openrgb-sender");
+    /** The last shrink: colour, with the distance in alpha (colour_and_distance.fsh). */
+    private static final RenderPipeline COLOUR_AND_DISTANCE = RenderPipeline.builder()
+            .withLocation(Identifier.fromNamespaceAndPath("openrgb-minecraft-sender", "pipeline/colour_and_distance"))
+            .withVertexShader("core/screenquad")
+            .withFragmentShader(Identifier.fromNamespaceAndPath("openrgb-minecraft-sender", "core/colour_and_distance"))
+            .withBindGroupLayout(BindGroupLayout.builder()
+                    .withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("DepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
+                    .build())
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .build();
     /** Face size in pixels, from the plugin's "Picture size" (how detailed the game draws it). */
     static volatile int faceSize = 128;
     /** Read-back size in pixels, from the plugin's "Read-back size": the picture is averaged down to
@@ -94,8 +112,8 @@ final class SixViewCapture
     {
     }
 
-    /** Bilinear colour of a picture at (u, v), clamped to the picture, v = 0 at the bottom. */
-    static void sampleAtUv(Picture f, float u, float v, int[] rgbOut)
+    /** Bilinear colour and distance (as colour_and_distance.fsh packs it) of a picture at (u, v), clamped to the picture, v = 0 at the bottom. */
+    static void sampleAtUv(Picture f, float u, float v, int[] rgbaOut)
     {
         final float px = Math.max(0.0f, Math.min(1.0f, u)) * f.width - 0.5f;
         final float py = Math.max(0.0f, Math.min(1.0f, v)) * f.height - 0.5f;
@@ -105,11 +123,11 @@ final class SixViewCapture
         final int y1 = Math.min(f.height - 1, y0 + 1);
         final float fx = Math.max(0.0f, Math.min(1.0f, px - x0));
         final float fy = Math.max(0.0f, Math.min(1.0f, py - y0));
-        for(int c = 0; c < 3; c++)
+        for(int c = 0; c < 4; c++)
         {
             final float a = texel(f, x0, y0, c) * (1 - fx) + texel(f, x1, y0, c) * fx;
             final float b = texel(f, x0, y1, c) * (1 - fx) + texel(f, x1, y1, c) * fx;
-            rgbOut[c] = Math.round(a * (1 - fy) + b * fy);
+            rgbaOut[c] = Math.round(a * (1 - fy) + b * fy);
         }
     }
 
@@ -210,10 +228,7 @@ final class SixViewCapture
                 w /= 2;
                 addStage(device, w, false);
             }
-            if(read < size)
-            {
-                addStage(device, read, true);
-            }
+            addStage(device, read, true);
             for(int i = 0; i < 6; i++)
             {
                 readBuffers[i] = device.createBuffer(() -> "OpenRGB six-view read-back",
@@ -268,18 +283,25 @@ final class SixViewCapture
             slotViewProj[face].set(cam.projectionMatrix).mul(cam.viewRotationMatrix);
             final CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
             GpuTextureView source = target.getColorTextureView();
-            for(GpuTextureView dst : chainViews)
+            for(int i = 0; i < chainViews.size(); i++)
             {
+                final GpuTextureView dst = chainViews.get(i);
+                final boolean last = i == chainViews.size() - 1;
                 try(RenderPass pass = encoder.createRenderPass(() -> "OpenRGB six-view shrink", dst, Optional.empty()))
                 {
                     RenderSystem.bindDefaultUniforms(pass);
-                    pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
+                    pass.setPipeline(RenderSystem.getCompiledPipeline(last ? COLOUR_AND_DISTANCE : RenderPipelines.TRACY_BLIT));
                     pass.setUniform("InSampler", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+                    if(last)
+                    {
+                        pass.setUniform("DepthSampler", target.getDepthTextureView(),
+                                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                    }
                     pass.draw(3, 1, 0, 0);
                 }
                 source = dst;
             }
-            final GpuTexture readFrom = chain.isEmpty() ? target.getColorTexture() : chain.get(chain.size() - 1);
+            final GpuTexture readFrom = chain.get(chain.size() - 1);
             slotDone[face] = false;
             slotPending[face] = true;
             final int copyGeneration = generation;

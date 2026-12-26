@@ -44,6 +44,9 @@
 - A layer whose game or player is linked says **not started** on its card while nothing plays.
 - **Minecraft Room Ambilight** has a **Colour boost** (Colour tab, 60% to start with): the game's pale blue sky
   looked white on LEDs. 0% gives the game's exact colours.
+- **Minecraft Room Ambilight** puts the game in your room at its real size, 1 block = 1 metre: walls, ground and
+  torches light up where they are, air stays dark, and the sky and far view show at the ceiling instead of in
+  front of your face. **Real distance** sets how much; 0% is the old way. Needs Minecraft mod 0.13.0.
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
   room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.

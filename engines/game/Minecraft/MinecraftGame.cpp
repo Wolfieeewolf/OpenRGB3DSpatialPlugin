@@ -274,7 +274,7 @@ static void Set(::GpuRoomGridOverlayLayer& out, int slot, RGBColor c)
  *  4..6  hunger / air / durability colour        7..9  (mix, as a bar, active)
  *  10..12 (fill end, total slots)                13 damage (flash, dir mix, sharpness)
  *   14 damage dir (in the room)                   15 cubemap origin    16 (scale, cubemap edge, has_frame)
- *  17 effect origin                              18 heading (degrees) */
+ *  17 effect origin                              18 (heading in degrees, colour boost, real distance) */
 void FillLayer(::GpuRoomGridOverlayLayer& out,
                const GameTelemetryBridge::TelemetrySnapshot& t,
                const GridContext3D& grid,
@@ -407,7 +407,7 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
         }
         Set(out, 15, rs.effect_origin_x, rs.effect_origin_y, rs.effect_origin_z);
         Set(out, 16, std::clamp(rs.room_to_world_scale, 0.005f, 0.80f), (float)(for_lights ? rs.size_x : kGridEdge), 1.0f);
-        Set(out, 18, rs.heading_offset_deg, s.room_ambilight_colour_boost, 0.0f);
+        Set(out, 18, rs.heading_offset_deg, s.room_ambilight_colour_boost, s.room_ambilight_real_distance);
     }
     if(out.atlas_rgba.empty())
     {
