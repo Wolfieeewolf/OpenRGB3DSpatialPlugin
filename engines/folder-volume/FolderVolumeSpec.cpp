@@ -2,6 +2,7 @@
 
 #include "FolderVolumeEffect.h"
 #include "EffectListManager3D.h"
+#include "HexColor.h"
 #include "OpenRGB3DSpatialPlugin.h"
 #include "PlayerEngines.h"
 #include "PluginSettingsPaths.h"
@@ -19,11 +20,7 @@ static RGBColor ColorFromHex(const QString& text)
 {
     bool ok = false;
     const unsigned int rgb = text.toUInt(&ok, 16);
-    if(!ok)
-    {
-        return 0;
-    }
-    return ToRGBColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    return ok ? ColorFromHexValue(rgb) : 0;
 }
 
 /** `@chooser:0,2,5` on a control: it shows only while the chooser is on one of those entries. */
@@ -94,6 +91,10 @@ static void ReadFinish(const QString& value, FolderVolumeSpec& spec)
     else if(value == QLatin1String("rgb"))
     {
         spec.finish_rgb = true;
+    }
+    else if(value == QLatin1String("light"))
+    {
+        spec.finish_light = true;
     }
     else if(value == QLatin1String("hex"))
     {
@@ -244,10 +245,18 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         {
             spec.sample_room = val == QLatin1String("room");
         }
+        else if(key == QLatin1String("speed"))
+        {
+            spec.speed = std::clamp(val.toInt(), 0, 200);
+        }
         else if(key == QLatin1String("resolution"))
         {
             /* How fine the room grid's picture is; the lights run the shader where they are. */
             spec.resolution = std::clamp(val.toInt(), 0, GpuField::kMaxVolumeEdge);
+        }
+        else if(key == QLatin1String("particles"))
+        {
+            spec.particles = std::clamp(val.toInt(), 0, GpuField::kMaxParticles);
         }
         else if(key == QLatin1String("rainbow"))
         {

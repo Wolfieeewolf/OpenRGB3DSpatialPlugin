@@ -77,6 +77,10 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
 
 Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
 {
+    if(UseLightsGrid())
+    {
+        return {grid.center_x, grid.center_y, grid.center_z};
+    }
     switch(reference_mode)
     {
         case REF_MODE_CUSTOM_POINT:
@@ -139,14 +143,14 @@ float SpatialEffect3D::GetNormalizedFrequency() const
 float SpatialEffect3D::GetNormalizedDetail() const
 {
     float normalized = std::clamp(effect_detail / 200.0f, 0.0f, 1.0f);
-    return std::pow(normalized, 1.35f);
+    return std::pow(normalized, 1.35f) * fineness_;
 }
 
 float SpatialEffect3D::GetNormalizedSize() const
 {
     /* Feature size inside the effect (ring width, blob radius, shader zoom). Not occupancy.
      * Slider 100 = 1.0, 200 = 2.0. */
-    return std::max(0.05f, effect_size / 100.0f);
+    return std::max(0.05f, effect_size / 100.0f) / std::sqrt(fineness_);
 }
 
 float SpatialEffect3D::GetNormalizedScale() const

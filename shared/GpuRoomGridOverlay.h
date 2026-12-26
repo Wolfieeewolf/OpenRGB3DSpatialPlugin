@@ -26,6 +26,7 @@ struct GpuRoomGridOverlayLayer
         FinishHexAtlas = 6,  /* xy→hue via atan2, z=value */
         FinishAudio = 7,     /* r=intensity, g=gradient → palette/rainbow(g) * a lifted r */
         FinishHexPalette = 8, /* r=value, g=hue01 → palette(hue01) * value (finish_hex, Rainbow off) */
+        FinishLight = 9,     /* r=how much light, g=its colour, b=how white hot: fades to black as light does */
     };
     /** finish_depth: darker with the distance from the anchor. */
     bool depth_shade = false;

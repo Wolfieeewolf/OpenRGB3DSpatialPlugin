@@ -63,10 +63,10 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     }
 
     ui->zoneCombo->setToolTip(
-        tr("Target selection for the selected layer. "
-           "Target zone bounds (below) needs a real zone or a meaningful selection so the local grid can be built."));
+        tr("The lights this layer is for: all of them, one zone or one device."));
     ui->originCombo->setToolTip(
         tr("Spatial Anchor for this layer (fixed hubs, like Room box / world origin). "
+           "Not used while the effect fills its space automatically. "
            "Default: your User reference point (where you sit), else Room box center. "
            "Room box center: geometric centre of the room. "
            "Mapped lights center: baked centre of controllers on the layout so desk clusters "
@@ -74,9 +74,7 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
            "Rebaked when you start effects, load a layout, add/remove controllers, or pick this mode. "
            "Target zone center anchors to the zone box."));
     ui->boundsCombo->setToolTip(
-        tr("Global: sample using the normal room (or world) grid. "
-           "Target zone: sample positions mapped across the zone (or target) bounding box so motion and detail read on "
-           "that volume (zone box co-moves with those controllers)."));
+        tr("The space this layer's effect fills. Automatic suits most setups, from one keyboard to a whole room."));
 
     tab->PopulateZoneTargetCombo(ui->zoneCombo, -1);
     connect(ui->zoneCombo, &QComboBox::currentIndexChanged, tab,
@@ -89,17 +87,16 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->originCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectOriginChanged);
 
-    ui->boundsCombo->addItem(tr("Global bounds"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_GLOBAL));
+    ui->boundsCombo->addItem(tr("Automatic"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_LIGHTS));
     ui->boundsCombo->setItemData(
         0,
-        tr("Use the full room or world grid bounds for this layer's pattern math (same space as the 3D viewport)."),
+        tr("Fits the effect round the lights it is for and suits it to how many there are and how close together. "
+           "It follows when you move, add or remove a device."),
         Qt::ToolTipRole);
-    ui->boundsCombo->addItem(tr("Target zone bounds"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_TARGET_ZONE));
-    ui->boundsCombo->setItemData(
-        1,
-        tr("Build a local grid from the Zone target's bounding box and sample the effect in that space\u2014useful when LEDs "
-           "only cover part of the room."),
-        Qt::ToolTipRole);
+    ui->boundsCombo->addItem(tr("Whole room"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_GLOBAL));
+    ui->boundsCombo->setItemData(1, tr("The effect fills the room, also where there are no lights."), Qt::ToolTipRole);
+    ui->boundsCombo->addItem(tr("Tight round the zone"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_TARGET_ZONE));
+    ui->boundsCombo->setItemData(2, tr("The effect ends exactly at the outermost lights of the layer's zone."), Qt::ToolTipRole);
     connect(ui->boundsCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectBoundsChanged);
 

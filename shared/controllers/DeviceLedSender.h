@@ -33,8 +33,9 @@ bool ZoneRange(RGBControllerInterface* controller, unsigned int zone, unsigned i
    loop, Actions and the 3D view check this and skip their frame. Any thread. */
 bool IsPaused();
 
-/* Effect loop / Actions (window thread): stage one LED's colour for this frame. */
-void Set(RGBControllerInterface* controller, unsigned int led, RGBColor color);
+/* Effect loop / Actions (window thread): stage one LED's colour for this frame. Returns the colour it
+   will show: a light that flashes too fast to be safe is held back (FlashLimiter), always. */
+RGBColor Set(RGBControllerInterface* controller, unsigned int led, RGBColor color);
 
 /* Effect loop: the frame for this device is complete; its sender thread writes it.
    A frame the device has not taken yet is merged into (newest colour per LED wins). */

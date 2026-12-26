@@ -638,7 +638,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
             unsigned int led_global_idx = 0;
             if(DeviceLedSender::GlobalLedIndex(controller, led.zone_idx, led.led_idx, &led_global_idx))
             {
-                DeviceLedSender::Set(controller, led_global_idx, final_color);
+                led.preview_color = DeviceLedSender::Set(controller, led_global_idx, final_color);
             }
         }
     }

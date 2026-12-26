@@ -48,6 +48,15 @@ struct GridContext3D
     Vector3D mapped_lights;
     Vector3D zone_centre;
 
+    /** Places of the lights this is for, spread evenly over all of them, so that effects can go where the
+     *  lights are. Empty: not known. */
+    static constexpr std::size_t kLightSpots = 32;
+    std::vector<Vector3D> light_spots;
+    /** How fine a pattern those lights can show: 1 for a keyboard or a strip, less when there are few. */
+    float light_fineness = 1.0f;
+
+    float Longest() const { return std::max({width, height, depth}); }
+
     /** Which running frame this is. 0, or kPreviewSequence and up: a single preview picture. */
     uint64_t render_sequence = 0;
     static constexpr uint64_t kPreviewSequence = 1ULL << 62;
@@ -252,7 +261,8 @@ public:
     enum EffectBoundsMode
     {
         BOUNDS_MODE_GLOBAL = 0,
-        BOUNDS_MODE_TARGET_ZONE = 1
+        BOUNDS_MODE_TARGET_ZONE = 1,
+        BOUNDS_MODE_LIGHTS = 2 /* automatic: round the lights it is for, tuned to how close together they are */
     };
 
     /** Hard volume shape for occupancy clip + gizmo wireframe (tight fit, no exterior buffer). */
@@ -452,8 +462,13 @@ public:
     const RoomSpatialLightingUi::RoomSpatialLightParams& roomRelayParams() const { return effect_room_relay_params_; }
 
     bool UseZoneGrid() const { return effect_bounds_mode == (int)BOUNDS_MODE_TARGET_ZONE; }
+    /** A box the user drew in the room stays where it is. */
+    bool UseLightsGrid() const
+    {
+        return effect_bounds_mode == (int)BOUNDS_MODE_LIGHTS && !effect_volume_tools_unlocked && !HasVolumeWorldOrigin();
+    }
     int GetEffectBoundsMode() const { return effect_bounds_mode; }
-    void SetEffectBoundsMode(int mode) { effect_bounds_mode = std::clamp(mode, (int)BOUNDS_MODE_GLOBAL, (int)BOUNDS_MODE_TARGET_ZONE); }
+    void SetEffectBoundsMode(int mode) { effect_bounds_mode = std::clamp(mode, (int)BOUNDS_MODE_GLOBAL, (int)BOUNDS_MODE_LIGHTS); }
 
     int GetVolumeShape() const { return effect_volume_shape; }
     void SetVolumeShape(int shape)
@@ -523,7 +538,7 @@ protected:
     }
     /** A layer's shader at a set of lights. Each `slot` is an answer of its own; nothing asked, or
      *  not possible: empty. */
-    void AskLayerAtLights(const struct GpuRoomGridOverlayLayer& layer, const LightSet& set,
+    void AskLayerAtLights(const struct GpuRoomGridOverlayLayer& layer, const std::vector<float>& points,
                           const std::vector<float>& about, int slot);
     QByteArray TakeLayerAtLights(int slot);
 
@@ -592,6 +607,9 @@ protected:
     unsigned int        effect_sharpness = 0;
     unsigned int        effect_smoothing = 0;
     LightSmoothing      light_smoothing_[2]; /* the room's lights and a relay's emitters */
+    /* Where each light's samples start in what was asked for last, and their end. The same two sets. */
+    std::vector<std::size_t> light_samples_[2];
+    float               fineness_ = 1.0f; /* TuneToLights */
     unsigned int        effect_sampling_resolution = 100;
     unsigned int        effect_scale_x = 100;
     unsigned int        effect_scale_y = 100;
@@ -678,6 +696,8 @@ protected:
     /** Speed mapped to 0..1 for consumers that clamp (Reactive wave speed, the `motion` token). */
     float GetSpeed01() const;
     float GetNormalizedFrequency() const;
+    /** Each frame, before Detail and Size are read: larger and simpler shapes where there are few lights. */
+    void TuneToLights(const GridContext3D& grid) { fineness_ = UseLightsGrid() ? grid.light_fineness : 1.0f; }
     float GetNormalizedDetail() const;
     float GetNormalizedSize() const;
     float GetNormalizedScale() const;

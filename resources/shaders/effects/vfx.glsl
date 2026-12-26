@@ -186,6 +186,18 @@ vec2 vfxCurl2(vec2 p, float t)
     float ny = vfxNoise3(vec3(p + vec2(0.0, e), t));
     return vec2(ny - n0, n0 - nx) / e;
 }
+/* Swirling air: which way it goes here, about 1 long at most. It never piles up or thins out, so what drifts
+   along with it stays spread like smoke does. */
+vec3 vfxCurl3(vec3 p)
+{
+    const float e = 0.15;
+    vec3 q = p + vec3(31.7, 17.3, 53.9);
+    float a = vfxNoise3(p);
+    float b = vfxNoise3(q);
+    vec3 da = vec3(vfxNoise3(p + vec3(e, 0.0, 0.0)), vfxNoise3(p + vec3(0.0, e, 0.0)), vfxNoise3(p + vec3(0.0, 0.0, e))) - a;
+    vec3 db = vec3(vfxNoise3(q + vec3(e, 0.0, 0.0)), vfxNoise3(q + vec3(0.0, e, 0.0)), vfxNoise3(q + vec3(0.0, 0.0, e))) - b;
+    return cross(da, db) / (e * e);
+}
 float vfxPulse01(float t, float sharpness)
 {
     float s = max(sharpness, 0.5);
@@ -226,3 +238,20 @@ void vfxAddLight(inout vec3 sum, float value, float hue01)
     sum = vec3(max(sum.x, v) + 0.4 * min(sum.x, v) * (1.0 - max(sum.x, v)), sum.y + w * hue01, sum.z + w);
 }
 float vfxLightHue(vec3 sum) { return sum.y / max(sum.z, 1e-6); }
+
+/* One of the lights' places, 0..1 in the box: r (0..1) picks which. Only when u_light_count > 0. */
+vec3 vfxLightPlace(float r) { return u_lights[int(min(r * u_lights_low.w, u_lights_low.w - 1.0))].xyz; }
+
+/* 1 where lights are, 0 well away from all of them (or when none are known): light that belongs on things
+   rather than in the air shows there. */
+float vfxLightsNear(vec3 p01)
+{
+    float gap = max(u_light_gap, 0.03);
+    float nearest = 1e6;
+    KEEP_LOOP for(int i = 0; i < u_light_count; ++i)
+    {
+        vec3 off = (p01 - u_lights[i].xyz) * u_shape.xyz;
+        nearest = min(nearest, dot(off, off));
+    }
+    return smoothstep(2.2 * gap, 1.1 * gap, sqrt(nearest));
+}

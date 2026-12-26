@@ -474,6 +474,7 @@ GridContext3D OpenRGB3DSpatialTab::MakeRoomGridWithMappedLightsAnchor()
     {
         grid.mapped_lights = mapped_lights_anchor_;
     }
+    grid.light_spots = LightSpots(zone_manager.get(), controller_transforms, -1, ControllersUnderVirtuals(controller_transforms));
     return grid;
 }
 

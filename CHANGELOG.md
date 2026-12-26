@@ -32,6 +32,11 @@
 ### Changed
 - **Hex Lattice, Breathing Sphere and DNA Helix** are brighter towards the edge of the effect. A fade
   you could not see or change is gone.
+- **Effects tune themselves to your setup.** Volume, Audio, Media and Shader Field effects fill the space round
+  your lights, whether that is one keyboard or a whole room, and follow when you move, add or remove a device.
+  They look at each device too: a light far from the next one shows what happens all round it, and with few
+  lights the shapes get larger and simpler. Layers you saved before do this as well. For the whole room, set
+  **Effect fills** to **Whole room** under **Bounds and shape**.
 - **Height bands** change the colours the way their settings say, for every effect, Reactive too.
 - **Audio** effects colour the lights as they colour the grid, and **Pulse colour** works in all of them.
 - **Emitter + relay:** devices cast softer shadows, and the room's walls count when you switch
@@ -40,13 +45,19 @@
   you have, so places without lights showed the wrong part of the game. The lights are as they were.
 - A device that drops off USB no longer freezes every light and the 3D view for seconds: the others carry on.
 - **Logitech G560:** effects no longer make the speaker drop off USB, with its sound. Its light colours now change at most
-  15 times a second; all other devices keep their full speed.
+  18 times a second; all other devices keep their full speed.
 - A layer whose game or player is linked says **not started** on its card while nothing plays.
 - **Minecraft Room Ambilight** has a **Colour boost** (Colour tab, 60% to start with): the game's pale blue sky
   looked white on LEDs. 0% gives the game's exact colours.
 - **Minecraft Room Ambilight** puts the game in your room at its real size, 1 block = 1 metre: walls, ground and
   torches light up where they are, air stays dark, and the sky and far view show at the ceiling instead of in
   front of your face. **Real distance** sets how much; 0% is the old way. Needs the new Minecraft mod.
+- Lights can no longer strobe: more than three flashes a second glide into a steady glow instead, in every
+  effect, action, film and game.
+- A particle engine on the graphics card: thousands of sparks and flames that drift, swirl and light the whole
+  room (`particles:`).
+- Looks can be real light that reaches every LED in the room (`finish: light`), and can start moving at once
+  (`speed:`).
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
   room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.
@@ -114,6 +125,7 @@
   - A replaced layout came back after a restart. A name of only spaces is refused.
   - Importing a second model with the same file names replaced the first one's files.
 - **Effects**
+  - An effect's own colours and saved action colours came out grey.
   - Effects loaded with a profile didn't show their box, placement and zone until you picked them again.
   - Screen Mirror read the wrong part of a scaled or turned screen.
   - The Minecraft damage flash came from the wrong side.

@@ -322,7 +322,7 @@ void ScreenMirror::AskLights(const LightSet& set, float /*time*/, const GridCont
         layer.screen_planes.push_back(PlaneFor(*monitor.plane, *monitor.settings, monitor.max_distance_mm, tick_scale_mm_));
         layer.screen_planes[0].frame_w = screen.picture->width;
         layer.screen_planes[0].frame_h = screen.picture->height;
-        AskLayerAtLights(layer, set, {}, screen.slot);
+        AskLayerAtLights(layer, set.points, {}, screen.slot);
     }
 }
 

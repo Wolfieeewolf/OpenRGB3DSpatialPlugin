@@ -132,6 +132,7 @@ Finish readFinish(vec3 samp)
         return Finish(clamp(samp.y, 0.0, 1.0), x01, clamp(0.08 + 0.92 * pow(x01, 0.88), 0.0, 1.15), gloss, 0.04, either,
                       true);
     }
+    if(mode == 9) return Finish(clamp(samp.y, 0.0, 1.0), x01, x01, gloss, 0.002, either, true);
     return Finish(clamp(samp.y, 0.0, 1.0), x, x, gloss, 0.01, either, true); /* 8 */
 }
 
@@ -154,8 +155,11 @@ vec3 finishColor(Finish f)
     }
     else
     {
-        color = rich ? spectralIridescent(f.t + scroll, f.value, f.gloss) : rainbowHue((f.t + scroll) * 360.0);
+        /* Light mostly lies in the middle of its colours: twice round, so that every hue is there. */
+        float hue = u_layer.finish == 9 ? 2.0 * f.t : f.t;
+        color = (rich && u_layer.finish != 9) ? spectralIridescent(f.t + scroll, f.value, f.gloss) : rainbowHue((hue + scroll) * 360.0);
     }
+    if(u_layer.finish == 9) return (rich ? mix(color, vec3(1.0), f.gloss) : color) * f.lift;
     return rich ? litMaterial(color, f.lift, f.gloss) : color * f.lift;
 }
 

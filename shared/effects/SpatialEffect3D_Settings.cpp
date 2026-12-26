@@ -274,7 +274,7 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["detail"] = effect_detail;
     j["size"] = effect_size;
     j["scale_value"] = effect_scale;
-    j["effect_bounds_mode"] = effect_bounds_mode;
+    j["effect_bounds"] = effect_bounds_mode;
     j["color_source"] = color_source_;
     j["material_rich"] = material_rich_;
     j["color_hue_shift_deg"] = color_hue_shift_deg_;
@@ -433,13 +433,9 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
         SetColorSatMul(settings["color_sat_mul"].get<float>());
     }
 
-    if(settings.contains("effect_bounds_mode"))
+    if(settings.contains("effect_bounds"))
     {
-        effect_bounds_mode = std::clamp(settings["effect_bounds_mode"].get<int>(), (int)BOUNDS_MODE_GLOBAL, (int)BOUNDS_MODE_TARGET_ZONE);
-    }
-    else
-    {
-        effect_bounds_mode = (int)BOUNDS_MODE_GLOBAL;
+        SetEffectBoundsMode(settings["effect_bounds"].get<int>());
     }
 
     if(settings.contains("intensity"))

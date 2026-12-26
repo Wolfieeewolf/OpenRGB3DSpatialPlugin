@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 /* Window thread only (effect loop, editors); see ControllerLayout3D::LayoutRevision. */
@@ -673,6 +674,37 @@ Vector3D ControllerLayout3D::GetControllerCenterWorld(const ControllerTransform*
     return ctrl_transform->transform.position;
 }
 
+static float UsualGap(const std::vector<LEDPosition3D>& lights)
+{
+    constexpr std::size_t kMostLooked = 48;
+    constexpr float kSamePlace = 1e-6f;
+    std::vector<float> gaps;
+    for(std::size_t i = 0; i < lights.size(); i += lights.size() / kMostLooked + 1)
+    {
+        const Vector3D& at = lights[i].world_position;
+        float nearest = std::numeric_limits<float>::max();
+        for(const LEDPosition3D& other : lights)
+        {
+            const float dx = other.world_position.x - at.x;
+            const float dy = other.world_position.y - at.y;
+            const float dz = other.world_position.z - at.z;
+            const float away = dx * dx + dy * dy + dz * dz;
+            nearest = away > kSamePlace ? std::min(nearest, away) : nearest;
+        }
+        if(nearest < std::numeric_limits<float>::max())
+        {
+            gaps.push_back(nearest);
+        }
+    }
+    if(gaps.empty())
+    {
+        return 0.0f;
+    }
+    const std::vector<float>::iterator middle = gaps.begin() + (std::ptrdiff_t)(gaps.size() / 2);
+    std::nth_element(gaps.begin(), middle, gaps.end());
+    return std::sqrt(*middle);
+}
+
 void ControllerLayout3D::UpdateWorldPositions(ControllerTransform* ctrl_transform)
 {
     if(!ctrl_transform)
@@ -706,6 +738,7 @@ void ControllerLayout3D::UpdateWorldPositions(ControllerTransform* ctrl_transfor
         led_pos->world_position.z = rotated.z + ctrl_transform->transform.position.z;
     }
 
+    ctrl_transform->light_gap = UsualGap(ctrl_transform->led_positions);
     ctrl_transform->world_positions_dirty = false;
     ctrl_transform->world_positions_from = ctrl_transform->transform;
     ctrl_transform->world_positions_led_count = ctrl_transform->led_positions.size();

@@ -457,6 +457,8 @@ private:
     void RefreshPlacement();
     void PlacementBoxEdited();
     void PlacementFillRoom();
+    /** An effect that fits itself round the lights has its middle there: no Spatial Anchor to pick. */
+    void ShowAnchorIfUsed();
     void PlacementFitToZone();
     void PlacementPlaceBox();
     void LoadStackEffectControls(EffectInstance3D* instance);

@@ -4,6 +4,7 @@
 #define GPUFIELD_H
 
 #include "EffectGpu.h"
+#include "LEDPosition3D.h"
 
 #include <QImage>
 
@@ -14,6 +15,8 @@
  * - Strip: stripMain(out vec4, in float s01), values along a line.
  * A body can also have particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d): worked out once a
  * frame for up to 64 things that move, for the main function to read back with particle(i, 0..3).
+ * A Volume can have thousands (SetParticles): they are drawn into a volume of light, which the main function reads
+ * at one place with particlesAt(p01), and particlesLight(p01) for what arrives there from all over the room.
  * Each frame: Prepare once, then ask for colours. Without the GPU everything stays dark.
  */
 class GpuField
@@ -28,10 +31,18 @@ public:
     static constexpr int kMaxParams     = 64;
     static constexpr int kMaxVolumeEdge = 64;
     static constexpr int kMaxMediaEdge  = 1024;
-    static constexpr int kMaxParticles  = 64; /* particles.glsl */
+    static constexpr int kFewParticles  = 64;
+    static constexpr int kMaxParticles  = 16384;
+    static constexpr int kMaxLights     = 32;
 
     explicit GpuField(Kind kind) : kind_(kind) {}
 
+    /** Volume: this many glowing particles (see swarm.glsl), instead of a few to read one by one. Before SetBody. */
+    void SetParticles(int count);
+    /** How long the box is each way, for light and round things in it. */
+    void SetProportions(float x, float y, float z);
+    /** Volume: where lights are, 0..1 in the box, and the room's corners there. After SetProportions. */
+    void SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high);
     /** `label` names the shader in the log. */
     void SetBody(const QString& body, const QString& label);
     /** Volume: cells along one edge of the room grid's box. */
@@ -72,7 +83,11 @@ private:
 
     const Kind                         kind_;
     std::shared_ptr<EffectGpu::Shader> shader_;
-    std::shared_ptr<EffectGpu::Shader> table_shader_; /* particleMain; mostly null */
+    int                                swarm_ = 0;  /* SetParticles; 0: none */
+    float                              proportions_[3] = {1.0f, 1.0f, 1.0f};
+    /* field.glsl: u_lights, u_lights_low, u_lights_high */
+    float                              lights_[kMaxLights + 2][4] = {};
+    std::vector<EffectGpu::Stage>      stages_;     /* particleMain and what follows from it; mostly empty */
     std::uint64_t                      revision_ = 0; /* part of every key: no old shader's colours */
     bool                               ready_    = false;
     QSize                              size_{32, 32 * 32};

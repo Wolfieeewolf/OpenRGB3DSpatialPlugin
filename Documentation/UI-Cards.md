@@ -102,13 +102,13 @@ so every tab is equally compact.
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
 - **Zone and Anchor** sit under the quick sliders, always in view: which LEDs the layer uses and
-  where the effect is centred.
+  where the effect is centred. Anchor is hidden while the effect fits itself to the lights.
 - **Placement tile** (`ui/effects/EffectPlacementSection`), on the Placement tab: first a choice,
-  **Whole room** or **Box in the room** (also on the layer row's right-click menu). For a box,
+  **All lights** or **Box in the room** (also on the layer row's right-click menu). For a box,
   **Move | Size | Turn** picks which three sliders show: centre (left-right, height, front-back, in cm
   from the room's front-left floor corner), size (width, height, depth) or rotation (tilt, turn,
   roll). The sliders run wall to wall; the value beside each can be typed past that. The choice is
   the same as the 3D gizmo's tool: picking Turn switches the gizmo to rotate, and W / E / R switch
   the buttons. The numbers follow the box while you drag it. The mouse wheel only changes a slider or
-  field you clicked into. Skew is only on the gizmo. Under it, **Bounds and shape** holds target
-  bounds, volume shape and room output.
+  field you clicked into. Skew is only on the gizmo. Under it, **Bounds and shape** holds **Effect
+  fills** (**Automatic**: the effect suits itself to the lights), volume shape and room output.

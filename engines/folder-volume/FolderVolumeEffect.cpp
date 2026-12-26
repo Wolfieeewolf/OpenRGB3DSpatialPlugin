@@ -22,6 +22,8 @@ FolderVolumeEffect::FolderVolumeEffect(FolderVolumeSpec spec, QWidget* parent)
     , spec_(std::move(spec))
 {
     pattern_index = spec_.pattern_index_default;
+    SpatialEffect3D::SetSpeed((unsigned int)spec_.speed);
+    SetEffectBoundsMode(BOUNDS_MODE_LIGHTS);
     combo_values.resize(spec_.combos.size());
     for(size_t i = 0; i < spec_.combos.size(); ++i)
     {
@@ -66,6 +68,7 @@ FolderVolumeEffect::FolderVolumeEffect(FolderVolumeSpec spec, QWidget* parent)
     const QString shader_id = spec_.shader_override.empty()
         ? QString::fromStdString(spec_.shader_id)
         : QString::fromStdString(spec_.shader_override);
+    volume_field_.SetParticles(spec_.particles);
     volume_field_.SetBody(SpatialShaderCatalog::LoadEffectShader(shader_id), shader_id);
     if(spec_.resolution > 0)
     {
@@ -110,6 +113,10 @@ int FolderVolumeEffect::FinishMode() const
     if(spec_.finish_rgb || (spec_.finish_surface && ComboIndex("style") > 0 && GetColorSource() == ColorSourceLook))
     {
         return GpuRoomGridOverlayLayer::FinishRgb; /* the look paints its own colours */
+    }
+    if(spec_.finish_light)
+    {
+        return GpuRoomGridOverlayLayer::FinishLight;
     }
     if(spec_.finish_surface)
     {
@@ -628,6 +635,7 @@ static Vector3D PlaceOf(const GpuField::Place& place, const Vector3D& p)
 void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& grid)
 {
     this->time_sec = time_sec;
+    TuneToLights(grid);
     const EffectStratumBlend::BandBlendScalars middle =
         EffectStratumBlend::MiddleBand(GetStratumLayoutMode(), GetStratumTuning());
     speed_mul = middle.speed_mul;
@@ -641,6 +649,7 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     atlas_sx = std::max(0.25f, 2.0f * half.hw / med);
     atlas_sy = std::max(0.25f, 2.0f * half.hh / med);
     atlas_sz = std::max(0.25f, 2.0f * half.hd / med);
+    volume_field_.SetProportions(atlas_sx, atlas_sy, atlas_sz);
     const float wide = std::max({half.hw, half.hd, 1e-4f});
     atlas_ax = std::clamp(half.hw / wide, 0.15f, 1.0f);
     atlas_az = std::clamp(half.hd / wide, 0.15f, 1.0f);
@@ -654,6 +663,12 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     room_xmax = high.x;
     room_ymax = high.y;
     room_zmax = high.z;
+    std::vector<Vector3D> lights;
+    for(const Vector3D& spot : grid.light_spots)
+    {
+        lights.push_back(PlaceOf(place, spot));
+    }
+    volume_field_.SetLights(lights, low, high);
 
     const float detail = std::max(0.05f, GetScaledDetail()) * tight_mul;
     const float size = GetNormalizedSize();

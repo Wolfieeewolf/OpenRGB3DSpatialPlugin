@@ -97,6 +97,7 @@ HEADERS += \
     OpenRGB/dependencies/ColorWheel/ColorWheel.h \
     shared/utils/FilePaths.h \
     shared/utils/JsonFile.h \
+    shared/utils/HexColor.h \
     shared/utils/ListIndex.h \
     shared/utils/PluginLog.h
 
@@ -156,6 +157,7 @@ HEADERS += \
     shared/effects/StackPreset3D.h \
     shared/controllers/VirtualController3D.h \
     shared/controllers/DeviceLedSender.h \
+    shared/controllers/FlashLimiter.h \
     shared/controllers/LampArrayLayouts.h \
     shared/scene/VirtualReferencePoint3D.h \
     shared/zones/Zone3D.h \
@@ -394,6 +396,7 @@ SOURCES += \
     shared/effects/StackPreset3D.cpp \
     shared/controllers/VirtualController3D.cpp \
     shared/controllers/DeviceLedSender.cpp \
+    shared/controllers/FlashLimiter.cpp \
     shared/controllers/LampArrayLayouts.cpp \
     shared/scene/VirtualReferencePoint3D.cpp \
     shared/zones/Zone3D.cpp \

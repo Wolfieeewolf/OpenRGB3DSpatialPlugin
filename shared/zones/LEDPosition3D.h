@@ -122,6 +122,8 @@ struct ControllerTransform
     Transform3D         world_positions_from = {};
     size_t              world_positions_led_count = 0;
     bool                world_positions_valid = false;
+    /** How far its lights usually are from the next one, in the room (UpdateWorldPositions); 0 for a single light. */
+    float               light_gap = 0.0f;
 
     /** This placed device's light output at full white, lumens (0 = not set). For custom
         controllers their own setting wins; this covers regular devices. */

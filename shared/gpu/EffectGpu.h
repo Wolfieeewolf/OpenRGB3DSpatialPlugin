@@ -55,11 +55,11 @@ bool TakeSkipped();
 /** Points and list entries are laid out in rows of this many texels (kRow in points.glsl). */
 constexpr int kRow = 1024;
 
-/** A fragment shader. The same text always gives the same object. */
+/** A fragment shader, or a stage's vertex shader. The same text always gives the same object. */
 class Shader;
 /** `source` as for GpuSupport::Bake; its uniform block starts with "ivec4 u_run" (see points.glsl).
  *  `label` names it in the log. Nothing is compiled before it is first needed. */
-std::shared_ptr<Shader> MakeShader(const QByteArray& source, const QString& label);
+std::shared_ptr<Shader> MakeShader(const QByteArray& source, const QString& label, bool vertex = false);
 /** Starts the compile when needed. */
 State StateOf(const std::shared_ptr<Shader>& shader);
 QString ErrorOf(const std::shared_ptr<Shader>& shader);
@@ -82,6 +82,20 @@ typedef std::shared_ptr<const Input> InputRef;
 /** `texels` list entries (four floats each), padded to whole rows. */
 std::shared_ptr<Input> MakeList(int texels);
 
+/** A picture a job draws for itself before its colours, four floats per texel. */
+struct Stage
+{
+    std::shared_ptr<Shader> shader;
+    QSize                   size;
+    /** Whole floats, read texel by texel; otherwise half ones, read smoothly. */
+    bool                    exact = false;
+    /** Null: the shader runs for the whole picture. Else this vertex shader places `count` rectangles
+     *  (INSTANCE_ID, and VERTEX_ID 0 to 5 for two triangles), whose colours add up. u_run.z is 1 when
+     *  rows count upwards in gl_Position.y, else -1. */
+    std::shared_ptr<Shader> corners;
+    int                     count = 0;
+};
+
 struct Job
 {
     std::shared_ptr<Shader> shader;
@@ -89,8 +103,9 @@ struct Job
     std::vector<InputRef>   inputs;    /* TEXTURE(1) and up; null: one black texel */
     int                     count = 0; /* how many points, or */
     QSize                   picture;   /* a whole picture */
-    std::shared_ptr<Shader> table_shader; /* or null. Drawn first, with the same values and inputs, into */
-    QSize                   table;     /* a picture of four floats per texel, that `shader` finds after the inputs */
+    /** Drawn first, in this order, with the same values and inputs. Each finds the ones before it after the
+     *  inputs, and `shader` finds them all there. */
+    std::vector<Stage>      stages;
     /** Points only, or null: drawn over this one, at the same points; its colours are the ones that
      *  arrive. It finds what this one drew, texel for texel, as its input number `below`. */
     std::shared_ptr<const Job> over;

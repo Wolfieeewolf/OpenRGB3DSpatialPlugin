@@ -265,7 +265,7 @@ void OpenRGB3DSpatialTab::ApplyRoomRelayReceivers(std::unordered_set<RGBControll
         {
             /* Effect loop and Action / trigger / Movie Sync frames alike stage it for the device's
                sender; an Action frame's own flush (touched) sends it with the rest. */
-            DeviceLedSender::Set(led.controller, global, c);
+            led.preview_color = DeviceLedSender::Set(led.controller, global, c);
             if(touched)
             {
                 touched->insert(led.controller);

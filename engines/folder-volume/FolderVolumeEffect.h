@@ -35,6 +35,8 @@ struct FolderVolumeSpec
     bool finish_depth = false;
     bool finish_hex = false;
     bool finish_rgb = false;
+    bool finish_light = false;
+    int speed = 0; /* what Speed starts at */
     bool uses_media = false;
     bool rainbow = false;
     bool show_speed = false;
@@ -56,6 +58,8 @@ struct FolderVolumeSpec
     bool uses_audio = false;
     bool sample_room = false;
     int resolution = 0;
+    /** Header `particles:` - how many glowing particles particleMain gives (swarm.glsl); 0: a few to read one by one. */
+    int particles = 0;
     bool height_bands = false;
     bool pattern_from_kernels = false;
     std::string audio_preset;

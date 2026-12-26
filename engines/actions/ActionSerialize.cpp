@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Action.h"
+#include "HexColor.h"
 #include "JsonFile.h"
 
 #include <algorithm>
@@ -122,7 +123,7 @@ static RGBColor Color(const nlohmann::json& j, const char* key, RGBColor otherwi
     {
         return otherwise;
     }
-    return ToRGBColor((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF);
+    return ColorFromHexValue(value);
 }
 
 static nlohmann::json CurveToJson(const std::vector<CurvePoint>& curve)

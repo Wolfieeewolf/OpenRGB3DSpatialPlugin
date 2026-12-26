@@ -870,8 +870,7 @@ void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
     layer_has_placement_ = visible;
     effectZoneLabel()->setVisible(visible);
     effectZoneCombo()->setVisible(visible);
-    originLabel()->setVisible(visible);
-    effectOriginCombo()->setVisible(visible);
+    ShowAnchorIfUsed();
     effectBoundsLabel()->setVisible(visible);
     placement_->setVolumeControlsVisible(visible);
     effectBoundsCombo()->setVisible(visible);
@@ -881,10 +880,19 @@ void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
         visible && current_effect_ui && current_effect_ui->GetEffectInfo().show_room_output_control);
 }
 
+void OpenRGB3DSpatialTab::ShowAnchorIfUsed()
+{
+    const EffectInstance3D* layer = SelectedLayer();
+    const bool used = layer_has_placement_ && !(layer && layer->effect->UseLightsGrid());
+    originLabel()->setVisible(used);
+    effectOriginCombo()->setVisible(used);
+}
+
 void OpenRGB3DSpatialTab::setStackLayerVolumeToolsChromeVisible(bool unlocked)
 {
     effectVolumeShapeLabel()->setVisible(unlocked);
     effectVolumeShapeCombo()->setVisible(unlocked);
+    ShowAnchorIfUsed();
 }
 
 bool OpenRGB3DSpatialTab::PlaybackUsesScreenMirror() const

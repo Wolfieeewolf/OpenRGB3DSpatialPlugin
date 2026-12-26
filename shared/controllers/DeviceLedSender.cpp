@@ -6,6 +6,7 @@
 \*---------------------------------------------------------*/
 
 #include "DeviceLedSender.h"
+#include "FlashLimiter.h"
 #include "Game/AmbxHapticsOutput.h"
 
 #include <atomic>
@@ -142,12 +143,13 @@ static void UnwatchAll()
 /* The shortest time between two updates of a device, for devices that break when updated flat out.
    Zero = as fast as the device takes them.
    Logitech G560: its light chip restarts the whole speaker, sound included, when one write to its
-   lamps fails, and constant updates (about 23 a second) make that happen within a minute. */
+   lamps fails, and constant updates make that happen: 25 a second within about a minute, 20 a
+   second not in an hour. 56 ms is about 18 a second. */
 static std::chrono::milliseconds ShortestUpdateInterval(RGBControllerInterface* controller)
 {
     if(controller->GetName().find("G560") != std::string::npos)
     {
-        return std::chrono::milliseconds(67);
+        return std::chrono::milliseconds(56);
     }
     return std::chrono::milliseconds(0);
 }
@@ -245,6 +247,7 @@ struct Staged
 {
     std::vector<unsigned int> leds;
     std::vector<RGBColor> colors;
+    FlashLimiter limiter;
 };
 } // namespace
 
@@ -344,15 +347,19 @@ bool IsPaused()
     return g_output_paused.load();
 }
 
-void Set(RGBControllerInterface* controller, unsigned int led, RGBColor color)
+RGBColor Set(RGBControllerInterface* controller, unsigned int led, RGBColor color)
 {
     if(!controller)
     {
-        return;
+        return color;
     }
+    const std::chrono::steady_clock::duration now = std::chrono::steady_clock::now().time_since_epoch();
     Staged& s = g_staged[controller];
+    const RGBColor shown =
+        s.limiter.Limit(led, color, std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
     s.leds.push_back(led);
-    s.colors.push_back(color);
+    s.colors.push_back(shown);
+    return shown;
 }
 
 void Flush(RGBControllerInterface* controller)
@@ -363,6 +370,7 @@ void Flush(RGBControllerInterface* controller)
         return;
     }
     Staged& staged = it->second;
+    staged.limiter.NextFrame();
 
     std::lock_guard<std::mutex> lock(g_mu);
     if(g_paused || g_shut_down)

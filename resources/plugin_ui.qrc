@@ -7,6 +7,11 @@
         <file>shaders/effects/field.glsl</file>
         <file>shaders/effects/media.frag</file>
         <file>shaders/effects/particles.glsl</file>
+        <file>shaders/effects/swarm.glsl</file>
+        <file>shaders/effects/swarm_coarse.frag</file>
+        <file>shaders/effects/swarm_draw.frag</file>
+        <file>shaders/effects/swarm_draw.vert</file>
+        <file>shaders/effects/swarm_reach.frag</file>
         <file>shaders/effects/points.glsl</file>
         <file>shaders/effects/relay.frag</file>
         <file>shaders/effects/screen.glsl</file>

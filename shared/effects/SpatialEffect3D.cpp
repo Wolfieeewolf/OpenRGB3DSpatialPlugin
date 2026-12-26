@@ -207,14 +207,14 @@ void SpatialEffect3D::FillOverlayBands(GpuRoomGridOverlayLayer& out, float time)
     out.own[GpuRoomGridOverlayLayer::kBandSlots + 6][0] = 1.0f;
 }
 
-void SpatialEffect3D::AskLayerAtLights(const GpuRoomGridOverlayLayer& layer, const LightSet& set,
+void SpatialEffect3D::AskLayerAtLights(const GpuRoomGridOverlayLayer& layer, const std::vector<float>& points,
                                        const std::vector<float>& about, int slot)
 {
     while((int)layer_lights_.size() <= slot)
     {
         layer_lights_.push_back(std::make_unique<EffectLayer::Lights>());
     }
-    layer_lights_[(std::size_t)slot]->Ask(layer, set.points, about);
+    layer_lights_[(std::size_t)slot]->Ask(layer, points, about);
 }
 
 QByteArray SpatialEffect3D::TakeLayerAtLights(int slot)
@@ -222,13 +222,80 @@ QByteArray SpatialEffect3D::TakeLayerAtLights(int slot)
     return slot < (int)layer_lights_.size() ? layer_lights_[(std::size_t)slot]->Take() : QByteArray();
 }
 
+/** How far round itself a light looks: half way to the next one. 0: just where it is. */
+static float ReachOfLight(const ControllerTransform* device, float longest)
+{
+    constexpr float kMost  = 0.1f; /* of the longest side; a single light stands for this much */
+    constexpr float kLeast = 0.015f;
+    if(!device)
+    {
+        return 0.0f;
+    }
+    const float reach = device->light_gap > 0.0f ? std::min(device->light_gap * 0.5f, longest * kMost) : longest * kMost;
+    return reach < longest * kLeast ? 0.0f : reach;
+}
+
 void SpatialEffect3D::AskLights(const LightSet& set, float time, const GridContext3D& grid, bool canvas)
 {
+    std::vector<std::size_t>& samples = light_samples_[canvas ? 1 : 0];
+    samples.clear();
     GpuRoomGridOverlayLayer layer;
     if(FillLightsLayer(layer, grid, time))
     {
         layer.brightness = 1.0f; /* PostProcessColorGrid sees to it */
-        AskLayerAtLights(layer, set, DescribeLights(set, grid, time), canvas ? 1 : 0);
+        const std::vector<float> about = DescribeLights(set, grid, time);
+        if(!UseLightsGrid() || !about.empty())
+        {
+            AskLayerAtLights(layer, set.points, about, canvas ? 1 : 0);
+            return;
+        }
+        /* A light shows what is round it too, so that nothing slips between lights far apart. */
+        const float low[3]  = {grid.min_x, grid.min_y, grid.min_z};
+        const float high[3] = {grid.max_x, grid.max_y, grid.max_z};
+        const float longest = grid.Longest();
+        std::vector<float> points;
+        for(std::size_t i = 0; i < set.lights.size(); ++i)
+        {
+            const float* const at = &set.points[i * 3u];
+            const float reach = ReachOfLight(set.lights[i].device, longest);
+            samples.push_back(points.size() / 3u);
+            points.insert(points.end(), at, at + 3);
+            for(int side = 0; side < 6 && reach > 0.0f; ++side)
+            {
+                const int axis = side / 2;
+                const float moved = at[axis] + (side % 2 ? reach : -reach);
+                points.insert(points.end(), at, at + 3);
+                points[points.size() - 3u + (std::size_t)axis] =
+                    std::max(std::min(moved, std::max(high[axis], at[axis])), std::min(low[axis], at[axis]));
+            }
+        }
+        samples.push_back(points.size() / 3u);
+        AskLayerAtLights(layer, points, {}, canvas ? 1 : 0);
+    }
+}
+
+/** What a light shows of `count` RGBA samples, its own place first: as bright as all of them together, in its own
+ *  colour. Mixing the colours too would turn a rainbow grey. */
+static void MixSamples(const uchar* samples, std::size_t count, float* rgb)
+{
+    float mean[3] = {};
+    for(int c = 0; c < 3; ++c)
+    {
+        for(std::size_t k = 0; k < count; ++k)
+        {
+            const float value = samples[k * 4u + (std::size_t)c];
+            mean[c] += value * value; /* of light, not of its numbers: a small bright thing still shows */
+        }
+        mean[c] = std::sqrt(mean[c] / (float)count);
+    }
+    const float level = std::max({mean[0], mean[1], mean[2]});
+    const float own   = std::max({samples[0], samples[1], samples[2]});
+    /* The darker its own place, the more the colour comes from round it. */
+    const float keep  = level > 0.0f ? std::min(1.0f, own / level) : 0.0f;
+    for(int c = 0; c < 3; ++c)
+    {
+        const float mine = own > 0.0f ? samples[c] * level / own : 0.0f;
+        rgb[c] = mean[c] + (mine - mean[c]) * keep;
     }
 }
 
@@ -236,7 +303,16 @@ std::vector<RGBColor> SpatialEffect3D::TakeLights(const LightSet& set, bool canv
 {
     std::vector<float> rgb(set.lights.size() * 3u, 0.0f);
     const QByteArray rgba = TakeLayerAtLights(canvas ? 1 : 0);
-    if(rgba.size() == (qsizetype)set.lights.size() * 4)
+    const std::vector<std::size_t>& samples = light_samples_[canvas ? 1 : 0];
+    if(samples.size() == set.lights.size() + 1u && rgba.size() == (qsizetype)samples.back() * 4)
+    {
+        const uchar* const from = reinterpret_cast<const uchar*>(rgba.constData());
+        for(std::size_t light = 0; light < set.lights.size(); ++light)
+        {
+            MixSamples(from + samples[light] * 4u, samples[light + 1u] - samples[light], &rgb[light * 3u]);
+        }
+    }
+    else if(samples.empty() && rgba.size() == (qsizetype)set.lights.size() * 4)
     {
         const uchar* from = reinterpret_cast<const uchar*>(rgba.constData());
         for(std::size_t i = 0; i < rgb.size(); i += 3u, from += 4)

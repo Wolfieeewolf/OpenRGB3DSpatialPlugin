@@ -26,6 +26,12 @@ constexpr int kDeviceTargetBase = -1000;
     single one, 0 and up a zone. */
 bool ZoneTargetHasController(ZoneManager3D* zone_manager, int zone_index, int controller_index);
 
+/** Up to GridContext3D::kLightSpots places for GridContext3D::light_spots: of the lights a layer is aimed at. */
+std::vector<Vector3D> LightSpots(ZoneManager3D* zone_manager,
+                                 const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,
+                                 int zone_index,
+                                 const std::unordered_set<RGBControllerInterface*>& under_virtuals);
+
 /** The box around the lights a layer is aimed at, or null when there are none. `under_virtuals`:
     ControllersUnderVirtuals. */
 std::unique_ptr<GridContext3D> MakeZoneGrid(ZoneManager3D* zone_manager,
@@ -34,8 +40,8 @@ std::unique_ptr<GridContext3D> MakeZoneGrid(ZoneManager3D* zone_manager,
                                             const std::unordered_set<RGBControllerInterface*>& under_virtuals,
                                             float grid_scale_mm);
 
-/** The grid of its own that a layer needs: its target's box when its bounds are the target, or the room with
-    the target's middle when the Spatial Anchor is there. Null: it uses `room` as it is. */
+/** The grid of its own that a layer needs: its target's box when its bounds are the target, a roomier box round
+    the target's lights when they are the lights, else the room with the target's middle and lights. Null: it uses `room` as it is. */
 std::unique_ptr<GridContext3D> MakeLayerGrid(const SpatialEffect3D& effect,
                                              ZoneManager3D* zone_manager,
                                              const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,

@@ -29,6 +29,7 @@ class Shader
 public:
     QByteArray source;
     QString    label;
+    bool       vertex = false;
     /* Below: under g_mutex. */
     bool       started = false;
     State      state   = State::Compiling;
@@ -92,6 +93,20 @@ private:
         std::unique_ptr<QRhiTexture>             texture;
         std::unique_ptr<QRhiTextureRenderTarget> target;
     };
+    struct KeptStage
+    {
+        Target                                      target;
+        bool                                        exact = false;
+        std::unique_ptr<QRhiShaderResourceBindings> bindings;
+    };
+    /** What a texture holds: a byte, half a float or a whole one per channel. */
+    enum Texel
+    {
+        Bytes,
+        Halves,
+        Floats,
+        TexelKinds
+    };
     /** What an Output keeps on the GPU from one frame to the next. */
     struct Kept
     {
@@ -103,8 +118,7 @@ private:
         QRhiTexture*                                below = nullptr; /* Job::below */
         std::unique_ptr<Kept>                       over;
         Target                                      picture;
-        Target                                      table;
-        std::unique_ptr<QRhiShaderResourceBindings> table_bindings;
+        std::vector<KeptStage>                      stages;
     };
     struct Pipeline
     {
@@ -114,26 +128,28 @@ private:
     /** One draw call of the current frame. */
     struct Call
     {
-        Kept*                 kept     = nullptr;
-        QRhiGraphicsPipeline* pipeline = nullptr; /* null: skip */
-        QRhiGraphicsPipeline* table    = nullptr; /* null: none needed */
-        QRhiGraphicsPipeline* over     = nullptr;
-        int                   row      = 0;
-        int                   rows     = 0;
+        Kept*                              kept     = nullptr;
+        QRhiGraphicsPipeline*              pipeline = nullptr; /* null: skip */
+        std::vector<QRhiGraphicsPipeline*> stages;
+        QRhiGraphicsPipeline*              over     = nullptr;
+        int                                row      = 0;
+        int                                rows     = 0;
     };
 
     bool Start();
     void Drop();
     void Fail();
-    bool MakeTarget(Target* target, const QSize& size, bool floats = false);
-    std::unique_ptr<QRhiShaderResourceBindings> Bind(const Kept& kept, QRhiTexture* table);
+    bool MakeTarget(Target* target, const QSize& size, Texel texel = Bytes);
+    std::unique_ptr<QRhiShaderResourceBindings> Bind(const Kept& kept, std::size_t stages);
     bool FillBuffer(std::unique_ptr<QRhiBuffer>* buffer, const QByteArray& bytes, QRhiResourceUpdateBatch* updates);
     bool Load(Kept* kept, const Job& job, int row, int count, QRhiTexture* below, QRhiResourceUpdateBatch* updates);
+    bool MakeStages(Kept* kept, const Job& job);
     bool LoadInputs(Kept* kept, const Job& job, QRhiResourceUpdateBatch* updates);
     QRhiSampler* SamplerFor(const Input& input);
     QRhiGraphicsPipeline* PipelineFor(const std::shared_ptr<Shader>& shader, QRhiShaderResourceBindings* bindings,
-                                      bool floats = false);
+                                      Texel texel = Bytes, const std::shared_ptr<Shader>& corners = nullptr);
     void Quad(QRhiCommandBuffer* commands, const QSize& target, const Call& call, QRhiShaderResourceBindings* bindings);
+    void DrawStages(QRhiCommandBuffer* commands, const Job& job, const Call& call, QRhiResourceUpdateBatch** updates);
     void Record(QRhiCommandBuffer* commands, const std::vector<Request>& requests, std::vector<Call>* calls,
                 QRhiReadbackResult* colours, QRhiReadbackResult* over, std::vector<QRhiReadbackResult>* pictures);
     void Forget();
@@ -142,7 +158,7 @@ private:
     std::chrono::steady_clock::time_point            retry_at_;
     std::unique_ptr<QRhi>                            rhi_; /* before everything made with it */
     QShader                                          vertex_;
-    std::unique_ptr<QRhiRenderPassDescriptor>        passes_[2]; /* colours, floats */
+    std::unique_ptr<QRhiRenderPassDescriptor>        passes_[TexelKinds];
     std::unique_ptr<QRhiSampler>                     samplers_[4];
     Target                                           colours_;  /* every job's points, row by row */
     Target                                           over_;     /* the same rows, for what is drawn over them */
@@ -186,8 +202,10 @@ void EffectRenderer::Drop()
     pipelines_.clear();
     colours_ = Target();
     over_    = Target();
-    passes_[0].reset();
-    passes_[1].reset();
+    for(std::unique_ptr<QRhiRenderPassDescriptor>& pass : passes_)
+    {
+        pass.reset();
+    }
     for(std::unique_ptr<QRhiSampler>& sampler : samplers_)
     {
         sampler.reset();
@@ -212,9 +230,11 @@ void EffectRenderer::Fail()
     g_skipped = true;
 }
 
-bool EffectRenderer::MakeTarget(Target* target, const QSize& size, bool floats)
+bool EffectRenderer::MakeTarget(Target* target, const QSize& size, Texel texel)
 {
-    if(target->texture && target->texture->pixelSize() == size)
+    static constexpr QRhiTexture::Format kFormats[TexelKinds] = {QRhiTexture::RGBA8, QRhiTexture::RGBA16F,
+                                                                QRhiTexture::RGBA32F};
+    if(target->texture && target->texture->pixelSize() == size && target->texture->format() == kFormats[texel])
     {
         return true;
     }
@@ -224,7 +244,7 @@ bool EffectRenderer::MakeTarget(Target* target, const QSize& size, bool floats)
     {
         return false;
     }
-    std::unique_ptr<QRhiTexture> texture(rhi_->newTexture(floats ? QRhiTexture::RGBA32F : QRhiTexture::RGBA8, size, 1,
+    std::unique_ptr<QRhiTexture> texture(rhi_->newTexture(kFormats[texel], size, 1,
                                                           QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
     if(!texture->create())
     {
@@ -232,7 +252,7 @@ bool EffectRenderer::MakeTarget(Target* target, const QSize& size, bool floats)
     }
     std::unique_ptr<QRhiTextureRenderTarget> made(
         rhi_->newTextureRenderTarget(QRhiTextureRenderTargetDescription(QRhiColorAttachment(texture.get()))));
-    std::unique_ptr<QRhiRenderPassDescriptor>& pass = passes_[floats ? 1 : 0];
+    std::unique_ptr<QRhiRenderPassDescriptor>& pass = passes_[texel];
     if(!pass)
     {
         pass.reset(made->newCompatibleRenderPassDescriptor());
@@ -288,23 +308,26 @@ static const InputRef& BlackTexel()
     return black;
 }
 
-/** The uniform block, the inputs and, unless null, the table. Null when the driver refuses. */
-std::unique_ptr<QRhiShaderResourceBindings> EffectRenderer::Bind(const Kept& kept, QRhiTexture* table)
+/** The uniform block, the inputs and the first `stages` stages. Null when the driver refuses. */
+std::unique_ptr<QRhiShaderResourceBindings> EffectRenderer::Bind(const Kept& kept, std::size_t stages)
 {
-    QVarLengthArray<QRhiShaderResourceBinding, 5> list;
-    list.append(QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage, kept.values.get()));
+    const QRhiShaderResourceBinding::StageFlags seen =
+        QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage;
+    QVarLengthArray<QRhiShaderResourceBinding, 8> list;
+    list.append(QRhiShaderResourceBinding::uniformBuffer(0, seen, kept.values.get()));
     for(std::size_t i = 0; i < kept.textures.size(); ++i)
     {
         const bool below = !kept.textures[i];
-        list.append(QRhiShaderResourceBinding::sampledTexture((int)i + 1, QRhiShaderResourceBinding::FragmentStage,
+        list.append(QRhiShaderResourceBinding::sampledTexture((int)i + 1, seen,
                                                               below ? kept.below : kept.textures[i].get(),
                                                               SamplerFor(below ? Input() : *kept.inputs[i])));
     }
-    if(table)
+    for(std::size_t i = 0; i < stages; ++i)
     {
-        list.append(QRhiShaderResourceBinding::sampledTexture((int)kept.textures.size() + 1,
-                                                              QRhiShaderResourceBinding::FragmentStage, table,
-                                                              SamplerFor(Input())));
+        Input like;
+        like.smooth = !kept.stages[i].exact;
+        list.append(QRhiShaderResourceBinding::sampledTexture((int)(kept.textures.size() + i) + 1, seen,
+                                                              kept.stages[i].target.texture.get(), SamplerFor(like)));
     }
     std::unique_ptr<QRhiShaderResourceBindings> bindings(rhi_->newShaderResourceBindings());
     bindings->setBindings(list.cbegin(), list.cend());
@@ -356,31 +379,59 @@ bool EffectRenderer::LoadInputs(Kept* kept, const Job& job, QRhiResourceUpdateBa
     {
         return true;
     }
-    kept->table_bindings = job.table_shader ? Bind(*kept, nullptr) : nullptr;
-    kept->bindings       = Bind(*kept, job.table_shader ? kept->table.texture.get() : nullptr);
-    return kept->bindings && (kept->table_bindings || !job.table_shader);
+    for(std::size_t i = 0; i < kept->stages.size(); ++i)
+    {
+        kept->stages[i].bindings = Bind(*kept, i);
+        if(!kept->stages[i].bindings)
+        {
+            return false;
+        }
+    }
+    kept->bindings = Bind(*kept, kept->stages.size());
+    return kept->bindings != nullptr;
+}
+
+/** The pictures the job draws for itself. */
+bool EffectRenderer::MakeStages(Kept* kept, const Job& job)
+{
+    if(kept->stages.size() != job.stages.size())
+    {
+        kept->bindings.reset();
+        kept->stages.clear();
+        kept->stages.resize(job.stages.size());
+    }
+    for(std::size_t i = 0; i < job.stages.size(); ++i)
+    {
+        KeptStage& stage = kept->stages[i];
+        const QRhiTexture* const old = stage.target.texture.get();
+        stage.exact = job.stages[i].exact;
+        if(!MakeTarget(&stage.target, job.stages[i].size, stage.exact ? Floats : Halves))
+        {
+            return false;
+        }
+        if(old != stage.target.texture.get())
+        {
+            kept->bindings.reset();
+        }
+    }
+    return true;
 }
 
 /** Everything one job needs, except the pipeline. */
 bool EffectRenderer::Load(Kept* kept, const Job& job, int row, int count, QRhiTexture* below,
                           QRhiResourceUpdateBatch* updates)
 {
-    const int run[4] = {row, count, 0, 0};
-    const QRhiBuffer* const  old_values = kept->values.get();
-    const QRhiTexture* const old_table  = kept->table.texture.get();
+    const int run[4] = {row, count, rhi_->isYUpInNDC() == rhi_->isYUpInFramebuffer() ? 1 : -1, 0};
+    const QRhiBuffer* const old_values = kept->values.get();
     if(!FillBuffer(&kept->values, QByteArray(reinterpret_cast<const char*>(run), kHeaderBytes) + job.values, updates))
     {
         return false;
     }
-    if(!job.table_shader)
-    {
-        kept->table = Target();
-    }
-    else if(!MakeTarget(&kept->table, job.table, true))
+    if(!MakeStages(kept, job))
     {
         return false;
     }
-    if(old_values != kept->values.get() || old_table != kept->table.texture.get() || kept->below != below)
+    if(old_values != kept->values.get() || kept->below != below)
     {
         kept->bindings.reset();
     }
@@ -389,7 +440,8 @@ bool EffectRenderer::Load(Kept* kept, const Job& job, int row, int count, QRhiTe
 }
 
 QRhiGraphicsPipeline* EffectRenderer::PipelineFor(const std::shared_ptr<Shader>& shader,
-                                                  QRhiShaderResourceBindings* bindings, bool floats)
+                                                  QRhiShaderResourceBindings* bindings, Texel texel,
+                                                  const std::shared_ptr<Shader>& corners)
 {
     const std::unordered_map<const Shader*, Pipeline>::iterator found = pipelines_.find(shader.get());
     if(found != pipelines_.end() && found->second.shader.lock() == shader)
@@ -399,10 +451,21 @@ QRhiGraphicsPipeline* EffectRenderer::PipelineFor(const std::shared_ptr<Shader>&
     Pipeline& entry = pipelines_[shader.get()];
     entry.shader = shader;
     entry.pipeline.reset(rhi_->newGraphicsPipeline());
-    entry.pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertex_}, {QRhiShaderStage::Fragment, shader->code}});
+    entry.pipeline->setShaderStages({{QRhiShaderStage::Vertex, corners ? corners->code : vertex_},
+                                     {QRhiShaderStage::Fragment, shader->code}});
+    if(corners)
+    {
+        QRhiGraphicsPipeline::TargetBlend add;
+        add.enable   = true;
+        add.srcColor = QRhiGraphicsPipeline::One;
+        add.dstColor = QRhiGraphicsPipeline::One;
+        add.srcAlpha = QRhiGraphicsPipeline::One;
+        add.dstAlpha = QRhiGraphicsPipeline::One;
+        entry.pipeline->setTargetBlends({add});
+    }
     entry.pipeline->setVertexInputLayout(QRhiVertexInputLayout());
     entry.pipeline->setShaderResourceBindings(bindings);
-    entry.pipeline->setRenderPassDescriptor(passes_[floats ? 1 : 0].get());
+    entry.pipeline->setRenderPassDescriptor(passes_[texel].get());
     if(!entry.pipeline->create())
     {
         LOG_WARNING("[3DSpatial] Effect shader %s: the graphics driver refused it", shader->label.toUtf8().constData());
@@ -421,6 +484,32 @@ void EffectRenderer::Quad(QRhiCommandBuffer* commands, const QSize& target, cons
     commands->setViewport(QRhiViewport(0.0f, (float)y, (float)target.width(), (float)call.rows));
     commands->setShaderResources(bindings);
     commands->draw(3); /* fill.vert */
+}
+
+void EffectRenderer::DrawStages(QRhiCommandBuffer* commands, const Job& job, const Call& call,
+                                QRhiResourceUpdateBatch** updates)
+{
+    for(std::size_t i = 0; i < job.stages.size(); ++i)
+    {
+        const Stage&     stage = job.stages[i];
+        const KeptStage& kept  = call.kept->stages[i];
+        commands->beginPass(kept.target.target.get(), QColor(0, 0, 0, 0), {1.0f, 0}, std::exchange(*updates, nullptr));
+        if(stage.corners)
+        {
+            commands->setGraphicsPipeline(call.stages[i]);
+            commands->setViewport(QRhiViewport(0.0f, 0.0f, (float)stage.size.width(), (float)stage.size.height()));
+            commands->setShaderResources(kept.bindings.get());
+            commands->draw(6, (quint32)stage.count);
+        }
+        else
+        {
+            Call whole;
+            whole.pipeline = call.stages[i];
+            whole.rows     = stage.size.height();
+            Quad(commands, stage.size, whole, kept.bindings.get());
+        }
+        commands->endPass();
+    }
 }
 
 void EffectRenderer::Record(QRhiCommandBuffer* commands, const std::vector<Request>& requests,
@@ -473,13 +562,15 @@ void EffectRenderer::Record(QRhiCommandBuffer* commands, const std::vector<Reque
             continue;
         }
         call.kept = &kept;
-        if(job.table_shader)
+        for(std::size_t s = 0; s < job.stages.size(); ++s)
         {
-            call.table = PipelineFor(job.table_shader, kept.table_bindings.get(), true);
-            if(!call.table)
-            {
-                continue;
-            }
+            const Stage& stage = job.stages[s];
+            call.stages.push_back(PipelineFor(stage.shader, kept.stages[s].bindings.get(),
+                                              stage.exact ? Floats : Halves, stage.corners));
+        }
+        if(std::count(call.stages.begin(), call.stages.end(), nullptr) > 0)
+        {
+            continue;
         }
         if(job.over)
         {
@@ -502,18 +593,10 @@ void EffectRenderer::Record(QRhiCommandBuffer* commands, const std::vector<Reque
 
     for(std::size_t i = 0; i < requests.size(); ++i)
     {
-        const Call& call = (*calls)[i];
-        if(!call.pipeline || !call.table)
+        if((*calls)[i].pipeline)
         {
-            continue;
+            DrawStages(commands, requests[i].job, (*calls)[i], &updates);
         }
-        Call table;
-        table.pipeline = call.table;
-        table.rows     = requests[i].job.table.height();
-        commands->beginPass(call.kept->table.target.get(), QColor(0, 0, 0, 0), {1.0f, 0}, updates);
-        updates = nullptr;
-        Quad(commands, requests[i].job.table, table, call.kept->table_bindings.get());
-        commands->endPass();
     }
 
     QRhiResourceUpdateBatch* reads = rhi_->nextResourceUpdateBatch();
@@ -716,7 +799,8 @@ static void Compile(const std::shared_ptr<Shader>& shader)
 {
     const QByteArray hash = QCryptographicHash::hash(shader->source, QCryptographicHash::Sha256).toHex().left(16);
     QString error;
-    const QShader code = GpuSupport::Bake(QShader::FragmentStage, QStringLiteral("effect-") + QString::fromLatin1(hash),
+    const QShader code = GpuSupport::Bake(shader->vertex ? QShader::VertexStage : QShader::FragmentStage,
+                                          QStringLiteral("effect-") + QString::fromLatin1(hash),
                                           shader->source, &error);
     if(!code.isValid())
     {
@@ -829,7 +913,7 @@ bool EffectGpu::TakeSkipped()
     return std::exchange(g_skipped, false);
 }
 
-std::shared_ptr<Shader> EffectGpu::MakeShader(const QByteArray& source, const QString& label)
+std::shared_ptr<Shader> EffectGpu::MakeShader(const QByteArray& source, const QString& label, bool vertex)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_shaders.removeIf([](const QHash<QByteArray, std::weak_ptr<Shader>>::iterator& it) { return it.value().expired(); });
@@ -840,6 +924,7 @@ std::shared_ptr<Shader> EffectGpu::MakeShader(const QByteArray& source, const QS
         shader = std::make_shared<Shader>();
         shader->source = source;
         shader->label  = label;
+        shader->vertex = vertex;
         known = shader;
     }
     return shader;
@@ -886,10 +971,14 @@ static bool Queue(const std::shared_ptr<Output::Slot>& slot, const Job& job, std
         return false;
     }
     /* Ask for all of them at once: they compile side by side. */
-    const bool ready = Need(job.shader) == State::Ready;
-    const bool table = !job.table_shader || Need(job.table_shader) == State::Ready;
-    const bool over  = !job.over || Need(job.over->shader) == State::Ready;
-    if(!ready || !table || !over)
+    bool ready = Need(job.shader) == State::Ready;
+    for(const Stage& stage : job.stages)
+    {
+        ready = Need(stage.shader) == State::Ready && ready;
+        ready = (!stage.corners || Need(stage.corners) == State::Ready) && ready;
+    }
+    const bool over = !job.over || Need(job.over->shader) == State::Ready;
+    if(!ready || !over)
     {
         return false;
     }

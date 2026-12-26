@@ -48,16 +48,16 @@ static QSlider* MakeSlider(QWidget* parent, int min, int max, const QString& tip
 EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     : PluginCardSection(tr("Placement"), parent)
 {
-    setHeaderToolTip(tr("Where this layer lights: the whole room, or a box you can drag in the 3D view."));
+    setHeaderToolTip(tr("Where this layer lights: all its lights, or a box you can drag in the 3D view."));
 
     volume_rows_ = new QWidget(this);
     QVBoxLayout* rows = new QVBoxLayout(volume_rows_);
     rows->setContentsMargins(0, 0, 0, 0);
     rows->setSpacing(8);
 
-    /* Whole room | Box in the room */
-    whole_room_ = new PluginSegmentButton(tr("Whole room"), volume_rows_);
-    whole_room_->setToolTip(tr("The layer lights every LED in the room (or its zone)."));
+    /* All lights | Box in the room */
+    whole_room_ = new PluginSegmentButton(tr("All lights"), volume_rows_);
+    whole_room_->setToolTip(tr("The layer lights every LED it is for."));
     in_box_ = new PluginSegmentButton(tr("Box in the room"), volume_rows_);
     in_box_->setToolTip(tr("The layer only lights inside a box. Drag the box in the 3D view or use the sliders."));
     rows->addLayout(PluginMakeSegmented({whole_room_, in_box_}, this));
@@ -74,7 +74,7 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
         }
     });
 
-    room_hint_ = new QLabel(tr("Lights the whole room. Choose \"Box in the room\" to light only part of it."),
+    room_hint_ = new QLabel(tr("Lights every light it is for. Choose \"Box in the room\" to light only part of the room."),
                             volume_rows_);
     room_hint_->setWordWrap(true);
     room_hint_->setForegroundRole(QPalette::PlaceholderText);
@@ -272,7 +272,7 @@ void EffectPlacementSection::updateSummary()
     }
     else if(fills_room_)
     {
-        setSummary(tr("Whole room"));
+        setSummary(tr("All lights"));
     }
     else
     {

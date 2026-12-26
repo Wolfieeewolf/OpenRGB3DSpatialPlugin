@@ -56,6 +56,7 @@ ShaderField::ShaderField(ShaderFieldSpec spec, QWidget* parent)
 {
     /* The room grid's picture; the lights run the shader where they are. */
     field_.SetSize(QSize(1024, 576));
+    SetEffectBoundsMode(BOUNDS_MODE_LIGHTS);
     LoadShaderBody();
 }
 
@@ -71,8 +72,9 @@ void ShaderField::LoadShaderBody()
     field_.SetBody(look.body, QFileInfo(spec_.path).fileName());
 }
 
-void ShaderField::PrepareGpuFields(float time_sec, const GridContext3D& /*grid*/)
+void ShaderField::PrepareGpuFields(float time_sec, const GridContext3D& grid)
 {
+    TuneToLights(grid);
     if(!SyncUniforms(time_sec) && error_label)
     {
         error_label->ShowError(field_.Error());

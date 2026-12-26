@@ -1188,6 +1188,7 @@ void OpenRGB3DSpatialTab::effectBoundsChanged(int index)
     if(layer && index >= 0)
     {
         layer->effect->SetEffectBoundsMode(effectBoundsCombo()->itemData(index).toInt());
+        ShowAnchorIfUsed();
         LayerSettingsChanged(*layer);
     }
 }

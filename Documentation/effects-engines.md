@@ -81,12 +81,35 @@ category: Volume
 | Header keys | Meaning |
 |-------------|---------|
 | `media_layout:` | `projection` or `omni` selects the shared media prepare codec (required on those media looks — not inferred from `class_name`) |
+| `finish: light` | `out_color` = how much light, its place on the colours, how white hot: fades to black the way light does, no lift or gloss. For looks that light the room |
+| `speed:` | What Speed starts at (0 when left out) |
+| `particles:` | Thousands of glowing particles (up to 16384) drawn into the room, see below |
 | `instances:` | When >0, forces the effect instance count (e.g. searchlight cone default) |
 | `sample: room` | Wall/floor/ceiling UV (`RoomPlace`); default is origin-local occupancy |
 
 Body: `void volumeMain(out vec4 out_color, in vec3 p01)`. `p01` is origin-local UV (anchor at 0.5) unless `sample: room`. `u_params[0]` = progress (Speed-scaled cycles); `u_time` = Speed-scaled seconds.
 
-**Things that move (`particleMain`):** a look with bubbles, balls, sparks or stars works each one out **once a frame**, not again for every LED. Add `void particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d)` (up to 64 of them, the numbers are yours: place, colour, size, ...) and read them back in `volumeMain` with `particle(i, 0)` to `particle(i, 3)`. Skip the ones too far away first, write the loop as `KEEP_LOOP for(...)`, and gather them with `vfxAddLight` / `vfxLightHue` so colours glide where two meet. Example: `effects/volume/bouncing-ball.fs`.
+**Things that move (`particleMain`):** a look with bubbles, balls, sparks or stars works each one out **once a frame**, not again for every LED. Add `void particleMain(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d)` (up to 64 of them, or thousands with `particles:`; the numbers are yours: place, colour, size, ...) and read them back in `volumeMain` with `particle(i, 0)` to `particle(i, 3)`. Skip the ones too far away first, write the loop as `KEEP_LOOP for(...)`, and gather them with `vfxAddLight` / `vfxLightHue` so colours glide where two meet. Example: `effects/volume/bouncing-ball.fs`.
+
+**Thousands of glowing particles (`particles: 6144`):** for fire, sparks, dust and stars. `particleMain` then says for each one: `a` = place in the box (0..1) and radius, `b` = how much light, its place on the colours, how white hot, `c` = where its tail ends (0..1) and 1 when it has one. The engine draws them all into a volume and works out how their light spreads. `volumeMain` reads both at its own place, at a small fixed cost however many there are:
+
+- `particlesAt(p01)`: the particles right here,
+- `particlesLight(p01)`: the light that arrives here from all of them, so far walls glow too.
+
+Both give light, place on the colours, how white hot, ready for `finish: light`. `p01 * u_shape.xyz` measures the same in every direction (radii and light use it). Nothing is remembered between frames: give each particle its own clock from `u_time` and follow it from its birth in a few steps; `vfxCurl3` is the swirling air for that.
+
+**Where the lights are:** Volume, Audio, Media and Shader Field layers tune themselves to the setup (**Effect fills: Automatic**), so a look suits a desk as well as a whole room without knowing about it:
+
+- they fill a box round the lights they are for; its middle replaces the Spatial Anchor,
+- each light is as bright as the space half way to its neighbours (`ControllerTransform::light_gap`), in the colour of its own place, so small things don't slip between lights far apart; a device with one light stands for a tenth of the box,
+- with few lights along the box (`GridContext3D::light_fineness`) Detail is lowered and Size raised. The sliders stay where the user put them.
+
+A box the user drew stays as it is. For looks that aim at lights, a Volume body can also read:
+
+- `u_light_count`, `u_lights[i].xyz`: up to 32 places (0..1 in the box) spread evenly over the lights; the count is 0 when none are known, so always have an answer for that,
+- `vfxLightPlace(r)`: one of them, picked with r = 0..1,
+- `vfxLightsNear(p01)`: 1 at the lights, 0 away from them. Light that lands on things belongs there and on the walls, not in the air,
+- `u_lights_low.xyz`, `u_lights_high.xyz`: the box they fill, and `u_light_gap`, the usual gap between places (measured like `u_shape`): make nothing much thinner than that, or it slips between them.
 
 **Spatial Anchor:** Volume (incl. Grid Kit), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 
