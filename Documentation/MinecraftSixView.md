@@ -24,6 +24,10 @@ mobs, grass, particles, lighting and (in principle) shader packs, 1:1.
    is used, clamped to its edge (faces drawn a few frames apart can leave a hair-thin gap at the
    joins: never black). LEDs are recoloured and published every time a face arrives.
 
+The room grid (3D view, "Effect field") shows places without a light too. While it draws, the plugin
+adds a cube of 32 x 32 directions per face (`GridTexelFlat`) to the LED directions it asks for, so the
+grid shows the game's own picture. Hidden, it asks for the lights only.
+
 Plugin ↔ mod: config option bit `kOptSixView` (2), `reserved[24..27]` picture size,
 `reserved[28..31]` read-back size. Frame header `reserved[0..11]`: game fps, extra pictures/s,
 ms per picture ×100, picture size (uint16 each), read-back KB/s (uint32), shown on the status card.

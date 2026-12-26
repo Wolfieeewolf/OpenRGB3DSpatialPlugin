@@ -36,6 +36,9 @@
 - **Audio** effects colour the lights as they colour the grid, and **Pulse colour** works in all of them.
 - **Emitter + relay:** devices cast softer shadows, and the room's walls count when you switch
   on **Walls count too** (this switch did nothing before).
+- **Minecraft Room Ambilight:** the room grid shows the game all around you. It used to guess from the lights
+  you have, so places without lights showed the wrong part of the game. The lights are as they were.
+- A layer whose game or player is linked says **not started** on its card while nothing plays.
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
   room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.

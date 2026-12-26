@@ -62,8 +62,10 @@ constexpr int kCubemapFaceCount = 6;
 /** LED directions are published as texels of a cube this many pixels per side (about 0.18 degree
     steps): the precision of each LED's direction, not a fill cost. */
 constexpr int kCubemapFaceSizeMax = 512;
-/** reserved[0..3] = important count. reserved[4..7] and [12..23] are unused. */
+/** reserved[0..3] = important count. reserved[12..23] are unused. */
 constexpr std::size_t kReservedImportantCountOffset = 0;
+/** uint32: how many of those are lights. The rest are the room grid's (GridTexelFlat). For the status card. */
+constexpr std::size_t kReservedLightCountOffset = 4;
 /** uint32 option bits (below). */
 constexpr std::size_t kReservedOptionsOffset = 8;
 /** Option bit: LEDs from six game pictures around the player (cube of 90-degree views). */
@@ -149,6 +151,16 @@ inline bool TryComputeRgbaBytes(int sx, int sy, int sz, std::size_t& out_bytes)
     }
     out_bytes = ux * uy * uz * 4u;
     return out_bytes / 4u <= kMaxCells;
+}
+
+/** The room grid's own cube of directions, asked for next to the lights' while the grid shows. */
+constexpr int kGridCubeEdge = 32;
+/** Texel (x, y) of a face of that cube, as a flat index of the cube of `face_size` the mod knows. */
+inline std::uint32_t GridTexelFlat(int face, int x, int y, int face_size)
+{
+    const int u = (2 * x + 1) * face_size / (2 * kGridCubeEdge);
+    const int v = (2 * y + 1) * face_size / (2 * kGridCubeEdge);
+    return (std::uint32_t)((u * face_size + v) * kCubemapFaceCount + face);
 }
 
 /** Sparse LED payload: uint32 count + count × (uint32 flat, u8 r,g,b,a). */

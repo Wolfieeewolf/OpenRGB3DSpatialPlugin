@@ -27,6 +27,8 @@ static std::uint64_t g_frame_led_revision = 0; /* bumped when the LED positions 
 static std::vector<unsigned char> g_config_bytes;
 /* Steady-clock ms of the last PublishIfNeeded call: a Room Ambilight layer is running. */
 static std::atomic<unsigned long long> g_last_publish_call_ms{0};
+/* Steady-clock ms the room grid last drew the game. */
+static std::atomic<unsigned long long> g_grid_drawn_ms{0};
 
 static unsigned long long NowMs()
 {
@@ -111,6 +113,29 @@ static void BuildImportantCubemapTexels(const RoomSampleFrameProtocol::ConfigHea
     std::sort(out.begin(), out.end());
 }
 
+/** The directions all around the room grid needs, next to the lights'. */
+static void AddGridTexels(int face_size, std::vector<std::uint32_t>& cells)
+{
+    constexpr int kEdge = RoomSampleFrameProtocol::kGridCubeEdge;
+    constexpr int kFaces = RoomSampleFrameProtocol::kCubemapFaceCount;
+    if(cells.size() + (std::size_t)(kEdge * kEdge * kFaces) > RoomSampleFrameProtocol::kMaxImportantCells)
+    {
+        return;
+    }
+    for(int face = 0; face < kFaces; ++face)
+    {
+        for(int x = 0; x < kEdge; ++x)
+        {
+            for(int y = 0; y < kEdge; ++y)
+            {
+                cells.push_back(RoomSampleFrameProtocol::GridTexelFlat(face, x, y, face_size));
+            }
+        }
+    }
+    std::sort(cells.begin(), cells.end());
+    cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+}
+
 static std::uint32_t HashConfig(const RoomSampleFrameProtocol::ConfigHeader& h,
                                 const std::vector<std::uint32_t>& important_cells)
 {
@@ -163,6 +188,11 @@ void SetFrameLedRoomPositions(const float* xyz_triplets, std::size_t triplet_cou
     g_frame_led_xyz.assign(xyz_triplets, xyz_triplets + n * 3u);
 }
 
+void NoteGridDrawn()
+{
+    g_grid_drawn_ms.store(NowMs(), std::memory_order_relaxed);
+}
+
 void PublishIfNeeded(const GridContext3D& grid,
                      const MinecraftGame::Settings& settings,
                      float effect_origin_x,
@@ -175,6 +205,7 @@ void PublishIfNeeded(const GridContext3D& grid,
     static bool have_written = false;
     const unsigned long long now = NowMs();
     g_last_publish_call_ms.store(now, std::memory_order_relaxed);
+    const bool grid_shows = now - std::min(now, g_grid_drawn_ms.load(std::memory_order_relaxed)) < 2000ULL;
 
     GridContext3D publish_grid = grid;
     std::uint64_t led_revision = 0;
@@ -228,7 +259,7 @@ void PublishIfNeeded(const GridContext3D& grid,
                               facing_pick ? facing_pick->GetTransform().position.z : 0.0f};
         const int in_i[] = {settings.room_ambilight_facing, settings.room_ambilight_facing_display_id,
                             settings.room_ambilight_six_view_size, settings.room_ambilight_six_view_read,
-                            facing_pick ? 1 : 0};
+                            facing_pick ? 1 : 0, grid_shows ? 1 : 0};
         mix(&led_revision, sizeof(led_revision));
         mix(in_f, sizeof(in_f));
         mix(in_i, sizeof(in_i));
@@ -296,6 +327,11 @@ void PublishIfNeeded(const GridContext3D& grid,
 
     std::vector<std::uint32_t> important_cells;
     BuildImportantCubemapTexels(hdr, led_xyz, important_cells);
+    const std::size_t mapped_texels = important_cells.size();
+    if(grid_shows)
+    {
+        AddGridTexels(face, important_cells);
+    }
     if(!important_cells.empty())
     {
         hdr.flags |= RoomSampleFrameProtocol::kFlagImportantCells;
@@ -303,6 +339,8 @@ void PublishIfNeeded(const GridContext3D& grid,
         std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedImportantCountOffset,
                     &count,
                     sizeof(count));
+        const std::uint32_t lights = (std::uint32_t)mapped_texels;
+        std::memcpy(hdr.reserved + RoomSampleFrameProtocol::kReservedLightCountOffset, &lights, sizeof(lights));
     }
 
     const std::uint32_t hash = HashConfig(hdr, important_cells);
@@ -323,7 +361,6 @@ void PublishIfNeeded(const GridContext3D& grid,
     have_written = true;
     last_input_key = input_key;
 
-    const std::size_t mapped_texels = important_cells.size();
     {
         /* Read from OpenRGB's SDK threads (the mod) and the status card too. */
         std::lock_guard<std::mutex> lock(g_mu);

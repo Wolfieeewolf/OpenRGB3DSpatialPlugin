@@ -373,7 +373,8 @@ public:
     QWidget* TakeQuickControls(QWidget* parent);
 
     /** Short state for the layer card's chip ("Mod linked", "Capturing"). level: 0 off, 1 active,
-        2 warning, 3 error (PluginTheme::Status). Empty text: the card shows Running / Stopped. */
+        2 warning, 3 error (PluginTheme::Status). Empty text: the card shows Running / Stopped.
+        While nothing plays the card adds "not started" to an active one. */
     virtual QString CardStatusText(int& level) const { level = 0; return QString(); }
 
     QWidget* GetCustomSettingsHost() const { return custom_effect_settings_host; }

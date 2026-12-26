@@ -28,6 +28,9 @@ void SetPublishRoomGrid(const GridContext3D& room_grid);
 /** xyz triplets in room space for every LED that Room Ambilight should cover this frame. */
 void SetFrameLedRoomPositions(const float* xyz_triplets, std::size_t triplet_count);
 
+/** The room grid draws the game now: ask the mod for colours all around, not only where lights are. */
+void NoteGridDrawn();
+
 void PublishIfNeeded(const GridContext3D& grid,
                      const MinecraftGame::Settings& settings,
                      float effect_origin_x,

@@ -200,7 +200,7 @@ void MinecraftStatusCard::refresh()
     std::uint32_t led_texels = 0;
     if(have_cfg)
     {
-        std::memcpy(&led_texels, cfg.reserved + RoomSampleFrameProtocol::kReservedImportantCountOffset, sizeof(led_texels));
+        std::memcpy(&led_texels, cfg.reserved + RoomSampleFrameProtocol::kReservedLightCountOffset, sizeof(led_texels));
     }
     std::uint32_t six_size = 0;
     if(have_cfg)

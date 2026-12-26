@@ -128,51 +128,74 @@ static Vector3D TexelDirection(int face, int x, int y, int edge)
     return {dx, dy, dz};
 }
 
-/** Room Ambilight for the room grid: the mod only sends colours for the directions the lights point in,
- *  so every direction takes the colour of the light nearest to it. Which light that is gets worked out
- *  once per layout; each new frame is then a plain copy of colours. */
-static const std::vector<unsigned char>& FilledCubemap(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
-                                                       std::size_t layout, int edge)
+/** Which of the mod's colours each texel of the room grid's cube takes. The mod sends one for each
+ *  while the grid shows; until it does, a direction takes the colour of the light nearest to it. */
+static std::vector<std::uint32_t> GridEntries(const GameTelemetryBridge::RoomSampleFrameChannel& rs)
 {
-    static std::vector<std::uint32_t>                      nearest; /* cubemap texel -> entry of the mod's list */
-    static std::size_t                                     nearest_layout = 0;
+    constexpr int kEdge = RoomSampleFrameProtocol::kGridCubeEdge;
+    const std::vector<std::uint32_t>& flats = *rs.texel_flats; /* sorted */
+    std::vector<std::uint32_t> entries;
+    entries.reserve((std::size_t)(kEdge * kEdge * 6));
+    std::vector<Vector3D> sent; /* only worked out when needed */
+    for(int i = 0; i < kEdge * kEdge * 6; ++i)
+    {
+        const int face = i / (kEdge * kEdge);
+        const int x    = i % kEdge;
+        const int y    = i / kEdge % kEdge;
+        const std::uint32_t flat = RoomSampleFrameProtocol::GridTexelFlat(face, x, y, rs.size_x);
+        const std::vector<std::uint32_t>::const_iterator found = std::lower_bound(flats.begin(), flats.end(), flat);
+        if(found != flats.end() && *found == flat)
+        {
+            entries.push_back((std::uint32_t)(found - flats.begin()));
+            continue;
+        }
+        if(sent.empty())
+        {
+            for(const std::uint32_t light : flats) /* (x * size + y) * 6 + face */
+            {
+                const int cell = (int)(light / 6u);
+                sent.push_back(TexelDirection((int)(light % 6u), cell / rs.size_x, cell % rs.size_x, rs.size_x));
+            }
+        }
+        const Vector3D d = TexelDirection(face, x, y, kEdge);
+        float         best    = -2.0f;
+        std::uint32_t nearest = 0;
+        for(std::size_t light = 0; light < sent.size(); ++light)
+        {
+            const float closeness = d.x * sent[light].x + d.y * sent[light].y + d.z * sent[light].z;
+            if(closeness > best)
+            {
+                best    = closeness;
+                nearest = (std::uint32_t)light;
+            }
+        }
+        entries.push_back(nearest);
+    }
+    return entries;
+}
+
+/** Room Ambilight for the room grid. Which colour goes where only changes with the layout; each new
+ *  frame is then a plain copy. */
+static const std::vector<unsigned char>& GridCubemap(const GameTelemetryBridge::RoomSampleFrameChannel& rs,
+                                                     std::size_t layout)
+{
+    static std::vector<std::uint32_t>                      entries;
+    static std::size_t                                     entries_layout = 0;
     static std::vector<unsigned char>                      cubemap;
     static std::weak_ptr<const std::vector<unsigned char>> cubemap_of;
 
-    const std::size_t texels = (std::size_t)edge * (std::size_t)edge * 6u;
-    if(nearest.size() != texels || nearest_layout != layout)
+    if(entries.empty() || entries_layout != layout)
     {
-        std::vector<Vector3D> lights;
-        for(const std::uint32_t flat : *rs.texel_flats) /* (x * size + y) * 6 + face */
-        {
-            const int cell = (int)(flat / 6u);
-            lights.push_back(TexelDirection((int)(flat % 6u), cell / rs.size_x, cell % rs.size_x, rs.size_x));
-        }
-        nearest.assign(texels, 0u);
-        nearest_layout = layout;
+        entries        = GridEntries(rs);
+        entries_layout = layout;
         cubemap_of.reset();
-        for(std::size_t i = 0; i < texels; ++i)
-        {
-            const int row = (int)(i / (std::size_t)edge);
-            const Vector3D d = TexelDirection(row / edge, (int)(i % (std::size_t)edge), row % edge, edge);
-            float best = -2.0f;
-            for(std::size_t light = 0; light < lights.size(); ++light)
-            {
-                const float closeness = d.x * lights[light].x + d.y * lights[light].y + d.z * lights[light].z;
-                if(closeness > best)
-                {
-                    best       = closeness;
-                    nearest[i] = (std::uint32_t)light;
-                }
-            }
-        }
     }
     if(cubemap_of.lock() != rs.rgba)
     {
-        cubemap.resize(texels * 4u);
-        for(std::size_t i = 0; i < texels; ++i)
+        cubemap.resize(entries.size() * 4u);
+        for(std::size_t i = 0; i < entries.size(); ++i)
         {
-            std::memcpy(&cubemap[i * 4u], &(*rs.rgba)[(std::size_t)nearest[i] * 4u], 4u);
+            std::memcpy(&cubemap[i * 4u], &(*rs.rgba)[(std::size_t)entries[i] * 4u], 4u);
         }
         cubemap_of = rs.rgba;
     }
@@ -262,6 +285,10 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
                float origin_z,
                bool for_lights)
 {
+    if(!for_lights && HasChannel(channels, ChRoomAmbilight))
+    {
+        RoomSampleConfigPublisher::NoteGridDrawn();
+    }
     const float lph = (float)std::clamp(s.health_leds_per_heart, 1, 32);
     /* A bar along each device's own lights has no place on the room grid: that shows one plain colour. */
     const bool usable = !s.health_per_heart_indexed && HealthStripMappingUsable(grid, s.health_strip_axis);
@@ -366,7 +393,7 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
         {
             layout = layout * 31u + flat;
         }
-        constexpr int kGridEdge = 64;
+        constexpr int kGridEdge = RoomSampleFrameProtocol::kGridCubeEdge;
         if(for_lights)
         {
             out.lights_picture = CubemapEntries(rs, layout);
@@ -376,7 +403,7 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
         {
             out.tex_w      = kGridEdge;
             out.tex_h      = kGridEdge * 6;
-            out.atlas_rgba = FilledCubemap(rs, layout, kGridEdge);
+            out.atlas_rgba = GridCubemap(rs, layout);
         }
         Set(out, 15, rs.effect_origin_x, rs.effect_origin_y, rs.effect_origin_z);
         Set(out, 16, std::clamp(rs.room_to_world_scale, 0.005f, 0.80f), (float)(for_lights ? rs.size_x : kGridEdge), 1.0f);

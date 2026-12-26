@@ -313,6 +313,12 @@ void OpenRGB3DSpatialTab::RefreshLayerCard()
             text = effect_running ? tr("Running") : tr("Stopped");
             level = effect_running ? 1 : 0;
         }
+        else if(!effect_running && level == 1)
+        {
+            /* Linked to its game or player, but no light shows it yet. */
+            text = tr("%1, not started").arg(text);
+            level = 2;
+        }
     }
     layer_card_->setStatus(text, (PluginTheme::Status)std::clamp(level, 0, 3));
     const bool playing = effect_running && instance->enabled;
