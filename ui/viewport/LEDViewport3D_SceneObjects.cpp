@@ -24,8 +24,8 @@ static constexpr float kPi = 3.14159265f;
 
 float LEDViewport3D::ReferencePointRadius(const VirtualReferencePoint3D* point) const
 {
-    const float real_mm = (point->GetType() == REF_POINT_USER) ? 100.0f : 25.0f;
-    return std::max(MMToGridUnits(real_mm, grid_scale_mm), ViewHeightAt(point->GetPosition()) * 0.008f);
+    const float real_mm = (point->GetType() == REF_POINT_USER) ? 100.0f : 8.0f;
+    return std::max(MMToGridUnits(real_mm, grid_scale_mm), ViewHeightAt(point->GetPosition()) * 0.003f);
 }
 
 void LEDViewport3D::DrawLightBlockerLayers()

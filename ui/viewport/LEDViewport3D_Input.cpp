@@ -400,9 +400,11 @@ int LEDViewport3D::PickReferencePoint(const Ray3D& ray) const
     for(size_t i = 0; reference_points && i < reference_points->size(); i++)
     {
         const VirtualReferencePoint3D* point = (*reference_points)[i].get();
+        /* The markers are small: a near miss counts too. */
+        const float reach = std::max(ReferencePointRadius(point), ViewHeightAt(point->GetPosition()) * 0.01f);
         float distance = 0.0f;
         if(point->IsVisible()
-           && ViewportRay::HitsSphere(ray, point->GetPosition(), ReferencePointRadius(point), distance)
+           && ViewportRay::HitsSphere(ray, point->GetPosition(), reach, distance)
            && distance < closest)
         {
             closest = distance;
