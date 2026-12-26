@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "ScreenMirror.h"
+#include "ScreenMirror_Internal.h"
 #include "EffectListManager3D.h"
 #include "PlayerEngines.h"
 
-#include <QGroupBox>
 #include <QString>
 
+#include <vector>
 
 void RegisterScreenMirrorEngine()
 {
@@ -53,19 +53,41 @@ QString ScreenMirror::CardStatusText(int& level) const
     return tr("Not capturing");
 }
 
-bool ScreenMirror::MonitorSettings::IsOn() const
+/** One display to begin with, and again in a room that has none of the displays added: the main one. */
+void ScreenMirror::EnsureOneDisplay()
 {
-    return widgets.group_box ? widgets.group_box->isChecked() : enabled;
+    const std::vector<DisplayPlane3D*> planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
+    DisplayPlane3D* main_display = nullptr;
+    for(DisplayPlane3D* plane : planes)
+    {
+        if(!plane)
+        {
+            continue;
+        }
+        if(monitor_settings.count(plane->GetName()) != 0)
+        {
+            return;
+        }
+        if(!main_display || (!CaptureSourceIdIsPrimary(main_display->GetCaptureSourceId())
+                             && CaptureSourceIdIsPrimary(plane->GetCaptureSourceId())))
+        {
+            main_display = plane;
+        }
+    }
+    if(main_display)
+    {
+        monitor_settings.emplace(main_display->GetName(), MonitorSettings());
+    }
 }
 
 bool ScreenMirror::ShouldShowCalibrationPattern(const std::string& plane_name) const
 {
     const std::map<std::string, MonitorSettings>::const_iterator it = monitor_settings.find(plane_name);
-    return it != monitor_settings.end() && it->second.show_calibration_pattern && it->second.IsOn();
+    return it != monitor_settings.end() && it->second.show_calibration_pattern && it->second.enabled;
 }
 
 bool ScreenMirror::ShouldShowScreenPreview(const std::string& plane_name) const
 {
     const std::map<std::string, MonitorSettings>::const_iterator it = monitor_settings.find(plane_name);
-    return it != monitor_settings.end() && it->second.show_screen_preview && it->second.IsOn();
+    return it != monitor_settings.end() && it->second.show_screen_preview && it->second.enabled;
 }

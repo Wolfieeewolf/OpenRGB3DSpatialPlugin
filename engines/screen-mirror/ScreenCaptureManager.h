@@ -4,6 +4,7 @@
 #define SCREENCAPTUREMANAGER_H
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -36,6 +37,16 @@ struct CapturedFrame
     int                  width = 0;
     int                  height = 0;
     uint64_t             frame_id = 0; /* never the same twice */
+    const char*          way = "";     /* how it was captured, when there is a choice: "DXGI" or "GDI" */
+};
+
+/** What an effect wants of the captures. */
+struct CaptureWish
+{
+    int width = 0;           /* pictures no bigger than this */
+    int height = 0;
+    int fps = 0;
+    int windows_backend = 0; /* 0 desktop duplication (DXGI) with GDI to fall back on, 1 DXGI only, 2 GDI only */
 };
 
 /** Captures screens, one thread each, while a Screen Mirror effect plays. */
@@ -55,16 +66,16 @@ public:
     /** Only while the session is active. */
     bool StartCapture(const std::string& source_id);
     bool IsCapturing(const std::string& source_id) const;
+    /** A screen nobody asks a picture of rests until somebody does again. */
     std::shared_ptr<CapturedFrame> GetLatestFrame(const std::string& source_id) const;
 
     /** Between the two, GetLatestFrame() gives everyone the same picture. */
     void BeginRenderTickSnapshot();
     void EndRenderTickSnapshot();
 
-    void SetDownscaleResolution(int width, int height);
-    void SetTargetFPS(int fps);
-    /** Windows only: 0 desktop duplication (DXGI) with GDI to fall back on, 1 DXGI only, 2 GDI only. */
-    void SetWindowsCaptureBackendMode(int mode);
+    /** Every playing effect, once per rendered frame. From the next frame on captures are as big and as
+     *  fast as any of them wants. */
+    void Ask(const CaptureWish& wish);
 
     /* Wayland: the portal's restore token remembers which monitors the user agreed to share,
        so the dialog only appears once. The saver is called whenever the portal issues a new one. */
@@ -81,7 +92,9 @@ private:
     void StopAll();
     void StartPlatform();
     void StopPlatform();
-    void CaptureThread(const CaptureSourceInfo& source, const std::atomic<bool>& running);
+    struct Capture;
+    void CaptureThread(const CaptureSourceInfo& source, const Capture& capture);
+    bool IsResting(const std::string& source_id, const Capture& capture);
     void Publish(const std::string& source_id, const std::shared_ptr<CapturedFrame>& frame);
 
     std::atomic<bool> capture_session_active{false};
@@ -98,10 +111,12 @@ private:
     bool                                                  render_tick_snapshot_active = false;
     std::map<std::string, std::shared_ptr<CapturedFrame>> render_tick_snapshot;
     uint64_t                                              next_frame_id = 1;
+    CaptureWish                                           wished; /* so far this rendered frame */
 
     struct Capture
     {
         std::atomic<bool> running{true};
+        mutable std::atomic<std::chrono::steady_clock::time_point> asked{std::chrono::steady_clock::now()};
         std::thread       thread;
     };
     mutable std::mutex             captures_mutex;

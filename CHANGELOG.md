@@ -37,6 +37,10 @@
 - **Emitter + relay:** devices cast softer shadows, and the room's walls count when you switch
   on **Walls count too** (this switch did nothing before).
 - Screen Mirror lost its **Wave decay** setting, which did nothing useful.
+- **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
+  room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.
+  Its settings are tiles like every other effect's, and the page tells what is really being captured.
+  Resolutions over 1080p are gone: lights never showed them.
 - Game wrapper cues swell and fade; none of them flash.
 - The tetrahedron volume shape shows on the room grid.
 - Rooms and profiles last saved before 0.4.0 can no longer be opened, and are left untouched. To keep one, open and

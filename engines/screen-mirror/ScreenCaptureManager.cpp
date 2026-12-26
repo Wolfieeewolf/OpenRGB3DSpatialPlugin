@@ -24,6 +24,9 @@
 
 using Clock = std::chrono::steady_clock;
 
+/** How often a resting capture looks whether it is wanted again. */
+constexpr std::chrono::milliseconds kRest(50);
+
 ScreenCaptureManager& ScreenCaptureManager::Instance()
 {
     static ScreenCaptureManager instance;
@@ -135,7 +138,7 @@ bool ScreenCaptureManager::StartCapture(const std::string& source_id)
     if(!captures.count(source_id))
     {
         Capture& capture = captures[source_id];
-        capture.thread = std::thread([this, source, &capture]() { CaptureThread(source, capture.running); });
+        capture.thread = std::thread([this, source, &capture]() { CaptureThread(source, capture); });
     }
     return true;
 }
@@ -153,8 +156,29 @@ void ScreenCaptureManager::Publish(const std::string& source_id, const std::shar
     latest_frames[source_id] = frame;
 }
 
+/** Nobody wanted a picture lately. Its last one is forgotten, so an old one never shows up later. */
+bool ScreenCaptureManager::IsResting(const std::string& source_id, const Capture& capture)
+{
+    constexpr std::chrono::seconds kPatience(2);
+    if(Clock::now() - capture.asked.load() < kPatience)
+    {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(frames_mutex);
+    latest_frames.erase(source_id);
+    return true;
+}
+
 std::shared_ptr<CapturedFrame> ScreenCaptureManager::GetLatestFrame(const std::string& source_id) const
 {
+    {
+        std::lock_guard<std::mutex> lock(captures_mutex);
+        const std::map<std::string, Capture>::const_iterator capture = captures.find(source_id);
+        if(capture != captures.end())
+        {
+            capture->second.asked.store(Clock::now());
+        }
+    }
     std::lock_guard<std::mutex> lock(frames_mutex);
     for(const std::map<std::string, std::shared_ptr<CapturedFrame>>* frames : {&render_tick_snapshot, &latest_frames})
     {
@@ -176,6 +200,14 @@ void ScreenCaptureManager::BeginRenderTickSnapshot()
     std::lock_guard<std::mutex> lock(frames_mutex);
     render_tick_snapshot = latest_frames;
     render_tick_snapshot_active = true;
+    if(wished.width > 0)
+    {
+        target_width.store(wished.width);
+        target_height.store(wished.height);
+        target_fps.store(std::clamp(wished.fps, 1, 360));
+        windows_capture_backend_mode.store(wished.windows_backend);
+        wished = CaptureWish();
+    }
 }
 
 void ScreenCaptureManager::EndRenderTickSnapshot()
@@ -185,20 +217,13 @@ void ScreenCaptureManager::EndRenderTickSnapshot()
     render_tick_snapshot.clear();
 }
 
-void ScreenCaptureManager::SetDownscaleResolution(int width, int height)
+void ScreenCaptureManager::Ask(const CaptureWish& wish)
 {
-    target_width.store(std::max(32, width));
-    target_height.store(std::max(32, height));
-}
-
-void ScreenCaptureManager::SetTargetFPS(int fps)
-{
-    target_fps.store(std::clamp(fps, 1, 360));
-}
-
-void ScreenCaptureManager::SetWindowsCaptureBackendMode(int mode)
-{
-    windows_capture_backend_mode.store(std::clamp(mode, 0, 2));
+    std::lock_guard<std::mutex> lock(frames_mutex);
+    wished.width           = std::max(wished.width, wish.width);
+    wished.height          = std::max(wished.height, wish.height);
+    wished.fps             = std::max(wished.fps, wish.fps);
+    wished.windows_backend = wish.windows_backend; /* there can only be one: the last layer's */
 }
 
 #ifdef _WIN32
@@ -211,7 +236,7 @@ void ScreenCaptureManager::StopPlatform()
 {
 }
 
-void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const std::atomic<bool>& running)
+void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const Capture& capture)
 {
     /* Duplication that gives no first picture for this long won't. */
     constexpr std::chrono::milliseconds kFirstFrame(1500);
@@ -223,15 +248,34 @@ void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const 
     constexpr int kGdiOnly = 2;
 
     ScreenGrabWindows screen;
+    int asked_mode   = -1;
+    int asked_width  = 0;
+    int asked_height = 0;
     Clock::time_point opened;
     Clock::time_point next_open; /* not before this */
     bool warned = false;
-    while(running.load())
+    while(capture.running.load())
     {
         const Clock::time_point start = Clock::now();
         const int mode   = windows_capture_backend_mode.load();
         const int width  = target_width.load();
         const int height = target_height.load();
+        if(IsResting(source.id, capture))
+        {
+            screen.Close();
+            std::this_thread::sleep_for(kRest);
+            continue;
+        }
+        if(mode != asked_mode || width != asked_width || height != asked_height)
+        {
+            /* Duplication only gives a picture when the screen changes, and one when it is opened. */
+            asked_mode   = mode;
+            asked_width  = width;
+            asked_height = height;
+            next_open    = start;
+            warned       = false;
+            screen.Close();
+        }
         RECT area{};
         const HMONITOR monitor = ScreenGrabWindows::MonitorAt(source.x, source.y, area);
         const std::shared_ptr<CapturedFrame> frame = std::make_shared<CapturedFrame>();
@@ -251,6 +295,7 @@ void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const 
         {
             const ScreenGrabWindows::Result result = screen.Grab(width, height, *frame);
             got_frame = result == ScreenGrabWindows::Result::Frame;
+            frame->way = "DXGI";
             if(result == ScreenGrabWindows::Result::Unchanged && !screen.HasFrame() && start - opened >= kFirstFrame)
             {
                 screen.Close();
@@ -263,6 +308,7 @@ void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const 
         if(!screen.IsOpen() && monitor && mode != kDxgiOnly)
         {
             got_frame = ScreenGrabWindows::GrabGdi(area, width, height, *frame);
+            frame->way = "GDI";
         }
 
         if(got_frame)
@@ -366,13 +412,15 @@ static void WaitUntilStopped(const std::atomic<bool>& running)
     }
 }
 
-void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const std::atomic<bool>& running)
+void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const Capture& capture)
 {
     const int screen_index = source.display_number - 1;
     const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
 #if defined(Q_OS_LINUX) && defined(SPATIAL_HAVE_PIPEWIRE)
     WaylandScreenCast* const screen_cast = g_screen_cast;
     uint64_t cast_serial = 0;
+    int asked_width  = 0;
+    int asked_height = 0;
 #else
     constexpr std::nullptr_t screen_cast = nullptr;
 #endif
@@ -381,13 +429,18 @@ void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const 
         /* Wayland has no direct screen grab: frames come from the ScreenCast portal over PipeWire. */
         LOG_WARNING("[ScreenCapture] Wayland screen capture needs PipeWire and xdg-desktop-portal; "
                     "Screen Mirror stays dark.");
-        WaitUntilStopped(running);
+        WaitUntilStopped(capture.running);
         return;
     }
 
     bool warned = false;
-    while(running.load())
+    while(capture.running.load())
     {
+        if(IsResting(source.id, capture))
+        {
+            std::this_thread::sleep_for(kRest);
+            continue;
+        }
         const Clock::time_point start = Clock::now();
         const int fps = target_fps.load();
         int width  = target_width.load();
@@ -401,8 +454,14 @@ void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const 
             screen_cast->RequestSession();
             if(screen_cast->HasFailed())
             {
-                WaitUntilStopped(running);
+                WaitUntilStopped(capture.running);
                 return;
+            }
+            if(width != asked_width || height != asked_height)
+            {
+                asked_width  = width;
+                asked_height = height;
+                cast_serial  = 0; /* the picture it has once more, in the new size */
             }
             /* Compositors only send a frame when the screen changes; the last one stays shown. */
             if(!screen_cast->TakeFrame(screen_index, cast_serial, image))
@@ -414,11 +473,11 @@ void ScreenCaptureManager::CaptureThread(const CaptureSourceInfo& source, const 
         else
 #endif
         {
-            image = GrabScreenFromWorker(screen_index, running);
+            image = GrabScreenFromWorker(screen_index, capture.running);
         }
         if(image.isNull())
         {
-            if(!warned && running.load())
+            if(!warned && capture.running.load())
             {
                 LOG_WARNING("[ScreenCapture] No picture of screen %d (macOS needs Screen Recording permission)",
                             source.display_number);

@@ -68,33 +68,6 @@ inline bool CaptureSourceIdIsPrimary(const std::string& source_id)
     return false;
 }
 
-inline bool DefaultMonitorEnabledForPlane(DisplayPlane3D* plane)
-{
-    std::vector<DisplayPlane3D*> planes = DisplayPlaneManager::instance()->GetDisplayPlanes();
-    if(!plane || planes.empty())
-    {
-        return true;
-    }
-    DisplayPlane3D* primary_plane = nullptr;
-    for(DisplayPlane3D* p : planes)
-    {
-        if(!p)
-        {
-            continue;
-        }
-        if(CaptureSourceIdIsPrimary(p->GetCaptureSourceId()))
-        {
-            primary_plane = p;
-            break;
-        }
-    }
-    if(primary_plane)
-    {
-        return plane == primary_plane;
-    }
-    return plane == planes[0];
-}
-
 inline DisplayPlane3D* FindDisplayPlaneByName(const std::string& name)
 {
     for(DisplayPlane3D* p : DisplayPlaneManager::instance()->GetDisplayPlanes())

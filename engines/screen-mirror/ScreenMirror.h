@@ -19,14 +19,14 @@
 
 class CaptureZonesWidget;
 class DisplayPlane3D;
+class PluginCardSection;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
-class QGroupBox;
 class QLabel;
+class QPushButton;
 class QSlider;
 class QStackedWidget;
-class QVBoxLayout;
 class ScreenMirrorMonitorPanel;
 
 /** A part of the screen lights may show: 0..1, v up. */
@@ -74,11 +74,12 @@ public:
     bool ShouldShowCalibrationPattern(const std::string& plane_name) const;
     bool ShouldShowScreenPreview(const std::string& plane_name) const;
 
+    /** How one display lights the room. The effect has these for the displays added to it only. */
     struct MonitorSettings
     {
-        bool enabled = false;
+        bool enabled = true;
 
-        float scale = 0.55f;
+        float scale = 1.0f;
         bool scale_inverted = true;
 
         float smoothing_time_ms = 0.0f;
@@ -109,8 +110,7 @@ public:
         /** The controls of its page, while there is one. The sliders: kSliderSettings. */
         struct Widgets
         {
-            QPointer<QGroupBox> group_box;
-            QPointer<QComboBox> capture_combo;
+            QPointer<QWidget> page;
             QPointer<QSlider> scale;
             QPointer<QCheckBox> scale_invert;
             QPointer<QSlider> smoothing;
@@ -136,34 +136,43 @@ public:
             QPointer<CaptureZonesWidget> zones;
         };
         Widgets widgets;
-
-        /** Whether it lights anything: a page without a picture to show is switched off. */
-        bool IsOn() const;
     };
+
+signals:
+    /** A display was added or removed, so there are other boxes on the page. */
+    void DisplaysChanged();
 
 private slots:
     void OnParameterChanged();
 
 private:
     void RefreshFrameCache(const GridContext3D& grid);
-    void CreateMonitorSettingsUI(DisplayPlane3D* plane, MonitorSettings& settings);
-    void EnsureMonitorPicker();
-    void SyncMonitorPicker();
+    void EnsureOneDisplay();
+    void AddDisplay(const std::string& plane_name);
+    void RemoveDisplay(const std::string& plane_name);
+    void RemoveDisplayPage(MonitorSettings& settings);
+    void FillAddDisplayMenu();
+    std::string ShownDisplay() const;
+    void ShowDisplay();
+    void SyncDisplayPicker();
     void UpdateStatusText();
-    void ShowMonitorSettingsPage(const std::string& plane_name);
     void SyncMonitorSettingsToUI(MonitorSettings& msettings);
-    void SelectCaptureQualityCombo(int quality);
 
     int capture_quality = 5;
     int capture_backend_mode = 0;
     QPointer<QComboBox> capture_quality_combo;
     QPointer<QComboBox> capture_backend_combo;
-    QPointer<QLabel> monitor_status_label;
-    QPointer<QLabel> no_planes_label;
-    QPointer<QVBoxLayout> monitors_layout;
-    QPointer<QComboBox> monitor_select_combo;
-    QPointer<QStackedWidget> monitor_stack;
-    std::map<std::string, MonitorSettings> monitor_settings; /* by display plane name; entries stay put */
+    /* The Display tile: which of the displays added the tiles under it are about, and that one's basics. */
+    QPointer<PluginCardSection> display_tile;
+    QPointer<QLabel> no_displays_label;
+    QPointer<QComboBox> display_combo;
+    QPointer<QComboBox> source_combo;
+    QPointer<QCheckBox> display_enabled_check;
+    QPointer<QPushButton> add_display_button;
+    QPointer<QPushButton> remove_display_button;
+    QPointer<QLabel> display_status_label;
+    QPointer<QStackedWidget> display_stack;
+    std::map<std::string, MonitorSettings> monitor_settings; /* the displays added, by display plane name */
     bool in_parameter_change_ = false;
 
     std::uint64_t frame_cache_sequence_ = 0;

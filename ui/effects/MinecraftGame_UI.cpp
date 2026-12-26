@@ -9,12 +9,10 @@
 #include "PluginCardSection.h"
 #include "PluginUiUtils.h"
 #include "SpatialEffect3D.h"
-#include "ui_MinecraftGameSettingsScroll.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
-#include <QScrollArea>
 #include <QSlider>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -120,12 +118,9 @@ static void AddStripDirectionRows(QVBoxLayout* layout, QWidget* panel, Settings&
 
 static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, std::uint32_t channels)
 {
-    QScrollArea* scroll = new QScrollArea(parent);
-    scroll->setWidgetResizable(true);
-    Ui::MinecraftGameSettingsScroll scroll_ui;
-    scroll_ui.setupUi(scroll);
-    QVBoxLayout* content_layout = scroll_ui.contentLayout;
-    QWidget* panel = scroll_ui.scrollContents;
+    QWidget* const panel = new QWidget(parent);
+    QVBoxLayout* const content_layout = new QVBoxLayout(panel);
+    content_layout->setContentsMargins(0, 0, 0, 0);
 
     QVBoxLayout* vitals_layout = content_layout;
     if(HasChannel(channels, ChHealth) || HasChannel(channels, ChHunger) || HasChannel(channels, ChAir) || HasChannel(channels, ChDurability))
@@ -287,7 +282,7 @@ static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, std::uint32_t
         });
     }
 
-    return scroll;
+    return panel;
 }
 
 QWidget* CreateEffectWidget(QWidget* parent,

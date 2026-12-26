@@ -2,8 +2,6 @@
 
 #include "ScreenMirrorMonitorPanel.h"
 #include "CaptureZonesWidget.h"
-#include "DisplayPlaneCaptureCombo.h"
-#include "DisplayPlaneCaptureUi.h"
 #include "EffectSliderPromote.h"
 #include "EffectSliderRow.h"
 #include "PluginCardSection.h"
@@ -11,19 +9,15 @@
 #include "ui_ScreenMirrorMonitorSettings.h"
 
 #include <QCheckBox>
-#include <QComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
-#include <QHBoxLayout>
 #include <QLabel>
-#include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
-#include <string>
 
 static void MoveFormRowTo(QFormLayout* src, QWidget* field, QFormLayout* dest)
 {
@@ -49,11 +43,9 @@ ScreenMirrorMonitorPanel::ScreenMirrorMonitorPanel(ScreenMirror* effect, ScreenM
     const QString percent = QStringLiteral("%");
     Widgets& w = settings.widgets;
 
-    WireCapture(plane);
-
     WireRow(ui->scaleRow, &Widgets::scale,
             tr("Ambilight fill radius as % of room corner distance from this display plane's centre (not Room light "
-               "reach mm). Start near 55%; raise only if far walls stay dark. Edge softness / Falloff curve shape "
+               "reach mm). 100% fills the room; lower keeps the light near the screen. Edge softness / Falloff curve shape "
                "the fade."),
             percent);
     w.scale_invert = ui->scaleInvertCheck;
@@ -78,7 +70,6 @@ ScreenMirrorMonitorPanel::ScreenMirrorMonitorPanel(ScreenMirror* effect, ScreenM
             percent);
     WireRow(ui->vibranceRow, &Widgets::vibrance,
             tr("Saturation (0-200%). 100% = no change, below = more muted, above = more vivid."), percent);
-    WireGains();
     WireRow(ui->smoothingRow, &Widgets::smoothing, tr("Smooths changes over time to reduce flicker (0-500 ms)."),
             QStringLiteral(" ms"));
 
@@ -118,35 +109,6 @@ ScreenMirrorMonitorPanel::~ScreenMirrorMonitorPanel()
     delete ui;
 }
 
-void ScreenMirrorMonitorPanel::WireCapture(const DisplayPlane3D& plane)
-{
-    ui->captureCaption->setText(DisplayPlaneCaptureUi::Caption());
-    ApplyRightAlignedCaption(ui->captureCaption, ui->captureCaption->sizeHint().width());
-    ui->captureRefreshButton->setToolTip(DisplayPlaneCaptureUi::RefreshToolTip());
-
-    QComboBox* const combo = ui->captureCombo;
-    settings_.widgets.capture_combo = combo;
-    combo->setToolTip(DisplayPlaneCaptureUi::ComboToolTip());
-    combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    combo->setMinimumContentsLength(8);
-    FillDisplayPlaneCaptureCombo(combo, plane.GetCaptureSourceId());
-
-    /* By name: the plane may be deleted while this page is open. */
-    const std::string plane_name = plane.GetName();
-    connect(combo, &QComboBox::currentIndexChanged, effect_, [effect = effect_, plane_name, combo](int) {
-        if(DisplayPlane3D* const chosen = FindDisplayPlaneByName(plane_name))
-        {
-            ApplyCaptureComboToPlane(chosen, combo);
-            DisplayPlaneManager::instance()->NotifyEdited();
-            effect->RefreshMonitorStatus();
-        }
-    });
-    connect(ui->captureRefreshButton, &QPushButton::clicked, this, [plane_name, combo]() {
-        const DisplayPlane3D* const chosen = FindDisplayPlaneByName(plane_name);
-        FillDisplayPlaneCaptureCombo(combo, chosen ? chosen->GetCaptureSourceId() : std::string());
-    });
-}
-
 /** A row that shows and sets the setting of that slider (kSliderSettings). */
 void ScreenMirrorMonitorPanel::WireRow(EffectSliderRow* row, SliderOf slider, const QString& tooltip, const QString& suffix)
 {
@@ -169,23 +131,20 @@ void ScreenMirrorMonitorPanel::WireCheck(QCheckBox* box, bool checked, const QSt
     connect(box, &QCheckBox::toggled, effect_, &ScreenMirror::OnParameterChanged);
 }
 
-void ScreenMirrorMonitorPanel::WireGains()
+void ScreenMirrorMonitorPanel::AddGains(QFormLayout* form)
 {
     typedef ScreenMirror::MonitorSettings::Widgets Widgets;
-    QHBoxLayout* const layout = new QHBoxLayout(ui->ledTrimHost);
-    layout->setContentsMargins(0, 0, 0, 0);
-    const auto add = [this, layout](const QString& title, SliderOf slider) {
-        EffectSliderRow* const channel = new EffectSliderRow(ui->ledTrimHost);
-        channel->setCaptionText(title);
-        WireRow(channel, slider,
+    const auto add = [this, form](const QString& caption, SliderOf slider) {
+        EffectSliderRow* const row = new EffectSliderRow(form->parentWidget());
+        WireRow(row, slider,
                 tr("Per-channel multiplier for this display (50-200%). 100% = neutral. "
                    "Lower green slightly if oranges read yellow on the strip."),
                 QStringLiteral("%"));
-        layout->addWidget(channel, 1);
+        form->addRow(caption, row);
     };
-    add(QStringLiteral("R"), &Widgets::gain_r);
-    add(QStringLiteral("G"), &Widgets::gain_g);
-    add(QStringLiteral("B"), &Widgets::gain_b);
+    add(tr("Red trim:"), &Widgets::gain_r);
+    add(tr("Green trim:"), &Widgets::gain_g);
+    add(tr("Blue trim:"), &Widgets::gain_b);
 }
 
 /** Two opposite bars that keep the same size while `link` is ticked. */
@@ -222,7 +181,7 @@ void ScreenMirrorMonitorPanel::ArrangeTiles()
     MoveFormRowTo(ui->brightnessForm, ui->brightnessThresholdRow, colour_form);
     MoveFormRowTo(ui->brightnessForm, ui->whiteRolloffRow, colour_form);
     MoveFormRowTo(ui->brightnessForm, ui->vibranceRow, colour_form);
-    MoveFormRowTo(ui->brightnessForm, ui->ledTrimHost, colour_form);
+    AddGains(colour_form);
     ui->brightnessCaption->setText(tr("Display brightness:"));
 
     const CaptureZonesWidget* const zones = settings_.widgets.zones;

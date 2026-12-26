@@ -7,7 +7,7 @@
 
 #include <QCheckBox>
 #include <QDoubleSpinBox>
-#include <QGroupBox>
+#include <QComboBox>
 #include <QSignalBlocker>
 #include <QSlider>
 
@@ -15,6 +15,7 @@
 #include <cmath>
 #include <string>
 #include <utility>
+#include <vector>
 
 nlohmann::json ScreenMirror::SaveSettings() const
 {
@@ -77,13 +78,9 @@ void ScreenMirror::SyncMonitorSettingsToUI(MonitorSettings& msettings)
         msettings.propagation_speed_mm_per_ms = 0.0f;
     }
     MonitorSettings::Widgets& w = msettings.widgets;
-    if(!w.group_box)
+    if(!w.page)
     {
         return;
-    }
-    {
-        const QSignalBlocker blocker(w.group_box);
-        w.group_box->setChecked(msettings.enabled);
     }
     for(const SliderSetting& s : kSliderSettings)
     {
@@ -107,16 +104,20 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
     if(settings.contains("capture_quality"))
     {
         capture_quality = ScreenMirrorClampQuality(settings["capture_quality"].get<int>());
-        SelectCaptureQualityCombo(capture_quality);
+        if(capture_quality_combo)
+        {
+            const QSignalBlocker blocker(capture_quality_combo);
+            capture_quality_combo->setCurrentIndex(capture_quality);
+        }
     }
     if(settings.contains("capture_backend_mode"))
     {
         capture_backend_mode = std::clamp(settings["capture_backend_mode"].get<int>(), 0, 2);
         if(capture_backend_combo)
         {
+            const QSignalBlocker blocker(capture_backend_combo);
             capture_backend_combo->setCurrentIndex(capture_backend_mode);
         }
-        ScreenCaptureManager::Instance().SetWindowsCaptureBackendMode(capture_backend_mode);
     }
 
     if(!settings.contains("monitor_settings"))
@@ -126,17 +127,23 @@ void ScreenMirror::LoadSettings(const nlohmann::json& settings)
 
     const MonitorSettings defaults;
     const nlohmann::json& monitors = settings["monitor_settings"];
+    std::vector<std::string> removed;
+    for(const std::pair<const std::string, MonitorSettings>& monitor : monitor_settings)
+    {
+        if(!monitors.contains(monitor.first))
+        {
+            removed.push_back(monitor.first);
+        }
+    }
+    for(const std::string& plane_name : removed)
+    {
+        RemoveDisplay(plane_name);
+    }
     for(nlohmann::json::const_iterator it = monitors.begin(); it != monitors.end(); ++it)
     {
         const nlohmann::json& saved = it.value();
-        const bool had_entry = monitor_settings.count(it.key()) != 0;
         MonitorSettings& mon = monitor_settings[it.key()];
-        if(!had_entry && !saved.contains("enabled"))
-        {
-            DisplayPlane3D* const plane = FindDisplayPlaneByName(it.key());
-            mon.enabled = plane && DefaultMonitorEnabledForPlane(plane);
-        }
-        mon.enabled = saved.value("enabled", mon.enabled);
+        mon.enabled = saved.value("enabled", defaults.enabled);
 
         for(const SliderSetting& s : kSliderSettings)
         {
@@ -204,11 +211,10 @@ void ScreenMirror::OnParameterChanged()
     {
         MonitorSettings& settings = it->second;
         const MonitorSettings::Widgets& w = settings.widgets;
-        if(!w.group_box)
+        if(!w.page)
         {
             continue;
         }
-        settings.enabled = w.group_box->isChecked();
         for(const SliderSetting& s : kSliderSettings)
         {
             if(const QSlider* const slider = w.*s.slider)
@@ -222,12 +228,6 @@ void ScreenMirror::OnParameterChanged()
         settings.wave_time_to_edge_sec     = (float)w.wave_time_to_edge->value();
         settings.show_calibration_pattern  = w.calibration_pattern->isChecked();
         settings.show_screen_preview       = w.screen_preview->isChecked();
-        if((settings.show_calibration_pattern || settings.show_screen_preview) && !settings.enabled)
-        {
-            const QSignalBlocker block(w.group_box);
-            w.group_box->setChecked(true);
-            settings.enabled = true;
-        }
         w.zones->update();
     }
 

@@ -53,6 +53,10 @@ public:
     /** setTab() on the section that holds this widget (or is it). */
     static void SetTabFor(QWidget* inside, const QString& tab);
     QString tab() const { return tab_; }
+    /** For a tile above the ones of several tabs, as one that picks what they are about: it shows on all
+        of the effect's tabs. */
+    void setOnEveryTab(bool on) { every_tab_ = on; }
+    bool isOnEveryTab() const { return every_tab_; }
     bool isFlat() const { return flat_; }
     /** Hidden because another card tab is showing; separate from the tile's own show/hide. */
     void setTabHidden(bool hidden);
@@ -83,6 +87,7 @@ private:
     QString summary_;
     bool changed_ = false;
     QString tab_;
+    bool every_tab_ = false;
     QString help_;
     bool flat_ = false;
     bool wanted_ = true;

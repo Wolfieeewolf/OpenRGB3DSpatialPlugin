@@ -4,42 +4,20 @@
  <widget class="QWidget" name="ScreenMirrorMonitorSettings">
   <layout class="QVBoxLayout" name="mainLayout">
    <property name="leftMargin">
-    <number>8</number>
+    <number>0</number>
    </property>
    <property name="topMargin">
-    <number>4</number>
+    <number>0</number>
    </property>
    <property name="rightMargin">
-    <number>8</number>
+    <number>0</number>
    </property>
    <property name="bottomMargin">
-    <number>4</number>
+    <number>0</number>
    </property>
    <property name="spacing">
     <number>8</number>
    </property>
-   <item>
-    <layout class="QHBoxLayout" name="captureRow">
-     <item>
-      <widget class="QLabel" name="captureCaption">
-       <property name="text">
-        <string>Screen capture:</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QComboBox" name="captureCombo">
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="captureRefreshButton">
-       <property name="text">
-        <string>Refresh</string>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
    <item>
     <widget class="QGroupBox" name="reachGroup">
      <property name="title">
@@ -156,17 +134,6 @@
       <item row="3" column="1">
        <widget class="EffectSliderRow" name="vibranceRow" native="true"/>
       </item>
-      <item row="4" column="0">
-       <widget class="QLabel" name="ledTrimCaption">
-        <property name="text">
-         <string>LED output trim:</string>
-        </property>
-       </widget>
-      </item>
-      <item row="4" column="1">
-       <widget class="QWidget" name="ledTrimHost" native="true">
-       </widget>
-      </item>
       <item row="5" column="0">
        <widget class="QLabel" name="smoothingCaption">
         <property name="text">
@@ -224,7 +191,7 @@
       <item row="2" column="0" colspan="2">
        <widget class="QCheckBox" name="blackBarLinkVerticalCheck">
         <property name="text">
-         <string>Link top &amp; bottom</string>
+         <string>Link top &amp;&amp; bottom</string>
         </property>
         <property name="checked">
          <bool>true</bool>
@@ -257,7 +224,7 @@
       <item row="5" column="0" colspan="2">
        <widget class="QCheckBox" name="blackBarLinkHorizontalCheck">
         <property name="text">
-         <string>Link left &amp; right</string>
+         <string>Link left &amp;&amp; right</string>
         </property>
         <property name="checked">
          <bool>true</bool>

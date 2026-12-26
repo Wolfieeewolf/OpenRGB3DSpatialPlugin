@@ -752,7 +752,7 @@ void OpenRGB3DSpatialTab::RefreshLayerTabs()
             shown = section ? section->isWanted() : !w->isHidden();
         }
         const QString tab = TileTab(tile, first_tab);
-        if(shown && !names.contains(tab))
+        if(shown && !tile->isOnEveryTab() && !names.contains(tab))
         {
             names.push_back(tab);
         }
@@ -761,7 +761,10 @@ void OpenRGB3DSpatialTab::RefreshLayerTabs()
     {
         names.push_back(first_tab);
     }
-    names.push_back(tr("Placement"));
+    if(layer_has_placement_)
+    {
+        names.push_back(tr("Placement"));
+    }
 
     QStringList current;
     for(int i = 0; i < layer_tabs_->count(); ++i)
@@ -794,7 +797,7 @@ void OpenRGB3DSpatialTab::ApplyLayerTab()
     anchor_tile_->setTabHidden(!placement);
     for(PluginCardSection* tile : CardTiles(layer_content_))
     {
-        tile->setTabHidden(placement || TileTab(tile, tr("Look")) != tab);
+        tile->setTabHidden(placement || (!tile->isOnEveryTab() && TileTab(tile, tr("Look")) != tab));
     }
 }
 
@@ -819,6 +822,7 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
     if(ScreenMirror* screen_mirror = dynamic_cast<ScreenMirror*>(ui_effect))
     {
         connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
+        connect(screen_mirror, &ScreenMirror::DisplaysChanged, this, &OpenRGB3DSpatialTab::RefreshLayerTabs);
         QTimer::singleShot(200, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
     }
 
@@ -857,6 +861,7 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
 
 void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
 {
+    layer_has_placement_ = visible;
     effectZoneLabel()->setVisible(visible);
     effectZoneCombo()->setVisible(visible);
     originLabel()->setVisible(visible);

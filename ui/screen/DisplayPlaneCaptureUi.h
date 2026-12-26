@@ -43,8 +43,8 @@ inline QString ScreenMirrorAssignHint()
 {
     return QCoreApplication::translate(
         "DisplayPlaneCaptureUi",
-        "Each display plane picks a screen capture source (Monitor 1, Monitor 2, \u2026). "
-        "Assign it here or on the plane in Object Creator / Scene object edit — same setting.");
+        "Each display added lights the room with its own settings. What it shows is the same setting as on "
+        "its display plane under Setup.");
 }
 
 } // namespace DisplayPlaneCaptureUi

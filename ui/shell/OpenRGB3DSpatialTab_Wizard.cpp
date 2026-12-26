@@ -821,7 +821,7 @@ std::vector<ControllerTransform*> OpenRGB3DSpatialTab::ApplySetupWizard(const Se
             }
             if(!plane)
             {
-                display_planes.push_back(std::make_unique<DisplayPlane3D>(screen.name));
+                display_planes.push_back(std::make_unique<DisplayPlane3D>(FreeDisplayPlaneName(screen.name)));
                 plane = display_planes.back().get();
                 plane->SetVisible(false);
             }

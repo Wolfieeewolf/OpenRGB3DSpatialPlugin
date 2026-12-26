@@ -87,25 +87,27 @@ inline void PluginUiConfigureEmbeddedScrollArea(QScrollArea* scroll)
     }
 }
 
-/** A stack is as tall as its tallest page; this makes it as tall as the page showing.
- *  Each page's contents move into an inner widget that is hidden with its page: Qt still
- *  measures the wrapped text of hidden pages, but not of hidden widgets inside them. */
+/** A stack is as tall as its tallest page. Hiding the widget that fills each page that isn't showing
+ *  makes the stack as tall as the page that is: Qt still measures the wrapped text of hidden pages,
+ *  but not of hidden widgets inside them. */
+inline void PluginUiHideOtherPages(const QStackedWidget* stack)
+{
+    for(int i = 0; i < stack->count(); ++i)
+    {
+        if(QLayoutItem* inner = stack->widget(i)->layout() ? stack->widget(i)->layout()->itemAt(0) : nullptr)
+        {
+            inner->widget()->setVisible(i == stack->currentIndex());
+        }
+    }
+}
+
+/** Keeps a stack as tall as the page showing. Each page's contents move into an inner widget. */
 inline void PluginUiFitStackToPage(QStackedWidget* stack)
 {
     if(!stack)
     {
         return;
     }
-    const auto fit = [stack]()
-    {
-        for(int i = 0; i < stack->count(); ++i)
-        {
-            if(QLayoutItem* inner = stack->widget(i)->layout() ? stack->widget(i)->layout()->itemAt(0) : nullptr)
-            {
-                inner->widget()->setVisible(i == stack->currentIndex());
-            }
-        }
-    };
     for(int i = 0; i < stack->count(); ++i)
     {
         QWidget* page = stack->widget(i);
@@ -119,8 +121,8 @@ inline void PluginUiFitStackToPage(QStackedWidget* stack)
         outer->setContentsMargins(0, 0, 0, 0);
         outer->addWidget(inner);
     }
-    QObject::connect(stack, &QStackedWidget::currentChanged, stack, fit);
-    fit();
+    QObject::connect(stack, &QStackedWidget::currentChanged, stack, [stack]() { PluginUiHideOtherPages(stack); });
+    PluginUiHideOtherPages(stack);
 }
 
 /** Lists nested inside an outer scroll.

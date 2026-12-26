@@ -744,10 +744,8 @@ FORMS += \
     ui/forms/EffectInfoLabel.ui \
     ui/forms/EffectSectionHeading.ui \
     ui/forms/RoomSpatialLightSettingsPanel.ui \
-    ui/forms/ScreenMirrorCapturePanel.ui \
+    ui/forms/ScreenMirrorPanel.ui \
     ui/forms/ScreenMirrorMonitorSettings.ui \
-    ui/forms/ScreenMirrorEffectShell.ui \
-    ui/forms/MinecraftGameSettingsScroll.ui \
     ui/forms/GameWrapperCapturePanel.ui \
     ui/forms/GameWrapperStatusCard.ui \
     ui/forms/GameWrapperMapControls.ui \

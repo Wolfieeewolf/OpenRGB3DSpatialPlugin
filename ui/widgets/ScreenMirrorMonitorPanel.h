@@ -9,6 +9,7 @@
 
 class DisplayPlane3D;
 class EffectSliderRow;
+class QFormLayout;
 
 namespace Ui {
 class ScreenMirrorMonitorSettings;
@@ -25,10 +26,9 @@ public:
 private:
     typedef QPointer<QSlider> ScreenMirror::MonitorSettings::Widgets::*SliderOf;
 
-    void WireCapture(const DisplayPlane3D& plane);
     void WireRow(EffectSliderRow* row, SliderOf slider, const QString& tooltip, const QString& suffix = QString());
     void WireCheck(QCheckBox* box, bool checked, const QString& tooltip = QString());
-    void WireGains();
+    void AddGains(QFormLayout* form);
     void WireLinkedBars(EffectSliderRow* a, EffectSliderRow* b, QCheckBox* link);
     void ArrangeTiles();
 

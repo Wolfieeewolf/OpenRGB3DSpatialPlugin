@@ -14,6 +14,9 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QComboBox>
+#include <algorithm>
+#include <memory>
+#include <string>
 #include <vector>
 
 static QString DisplayPlaneListLabel(const DisplayPlane3D& plane)
@@ -33,6 +36,51 @@ static QString DisplayPlaneListLabel(const DisplayPlane3D& plane)
         capture = QString::fromStdString(capture_id);
     }
     return label + QStringLiteral(" — ") + capture;
+}
+
+/** `name`, or with the first free number after it: Screen Mirror tells displays apart by name. */
+std::string OpenRGB3DSpatialTab::FreeDisplayPlaneName(const std::string& name, const DisplayPlane3D* renamed) const
+{
+    const auto taken = [this, renamed](const std::string& candidate) {
+        return std::any_of(display_planes.begin(), display_planes.end(), [&](const std::unique_ptr<DisplayPlane3D>& plane) {
+            return plane.get() != renamed && plane->GetName() == candidate;
+        });
+    };
+    std::string free_name = name;
+    for(int number = 2; taken(free_name); ++number)
+    {
+        free_name = name + " " + std::to_string(number);
+    }
+    return free_name;
+}
+
+/** Screen Mirror layers keep their settings of a display that got another name. */
+void OpenRGB3DSpatialTab::RenameScreenMirrorDisplay(const std::string& from, const std::string& to)
+{
+    for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
+    {
+        if(layer->effect_class_name != "ScreenMirror")
+        {
+            continue;
+        }
+        nlohmann::json settings = layer->effect ? layer->effect->SaveSettings() : layer->saved_settings;
+        if(!settings.contains("monitor_settings") || !settings["monitor_settings"].contains(from))
+        {
+            continue;
+        }
+        nlohmann::json& displays = settings["monitor_settings"];
+        displays[to] = displays[from];
+        displays.erase(from);
+        if(layer->effect)
+        {
+            layer->effect->ApplySavedSettings(settings);
+            LayerSettingsChanged(*layer);
+        }
+        else
+        {
+            layer->saved_settings = settings;
+        }
+    }
 }
 
 DisplayPlane3D* OpenRGB3DSpatialTab::SelectedDisplayPlane() const
@@ -76,8 +124,13 @@ void OpenRGB3DSpatialTab::NotifyDisplayPlaneChanged()
 
 void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
 {
-    const int suffix = (int)display_planes.size() + 1;
-    const QString suggested_name = QString("Display Plane %1").arg(suffix);
+    int number = (int)display_planes.size() + 1;
+    while(FreeDisplayPlaneName("Display Plane " + std::to_string(number))
+          != "Display Plane " + std::to_string(number))
+    {
+        ++number;
+    }
+    const QString suggested_name = QString("Display Plane %1").arg(number);
 
     DisplayPlaneDialog* form = new DisplayPlaneDialog(this);
     form->setCreateMode();
@@ -91,6 +144,7 @@ void OpenRGB3DSpatialTab::addDisplayPlaneClicked()
         {
             full_name = suggested_name.toStdString();
         }
+        full_name = FreeDisplayPlaneName(full_name);
 
         std::unique_ptr<DisplayPlane3D> plane = std::make_unique<DisplayPlane3D>(full_name);
         plane->SetWidthMM(dialog.widthMm());
@@ -147,7 +201,13 @@ void OpenRGB3DSpatialTab::EditDisplayPlane(int plane_index)
             name = plane->GetName();
         }
 
+        name = FreeDisplayPlaneName(name, plane);
+        const std::string old_name = plane->GetName();
         plane->SetName(name);
+        if(name != old_name)
+        {
+            RenameScreenMirrorDisplay(old_name, name);
+        }
         plane->SetWidthMM(dialog.widthMm());
         plane->SetHeightMM(dialog.heightMm());
         plane->SetCaptureSourceId(dialog.captureSourceId());

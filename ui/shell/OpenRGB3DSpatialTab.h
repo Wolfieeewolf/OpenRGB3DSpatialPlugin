@@ -634,6 +634,7 @@ private:
     EffectPlacementSection*     placement_ = nullptr;
     QPointer<QWidget>           layer_quick_controls_;
     QTabBar*                    layer_tabs_ = nullptr;
+    bool                  layer_has_placement_ = true; /* the Placement tab has something on it */
     PluginCardSection*    anchor_tile_ = nullptr;     /* zone / anchor / bounds rows */
     QWidget*                    layer_content_ = nullptr;   /* effect controls + audio input */
     QString                     layer_tab_choice_;
@@ -675,6 +676,8 @@ private:
     void UpdateDisplayPlanesList();
     void UpdateScenePropsList();
     void SyncDisplayPlaneManager();
+    std::string FreeDisplayPlaneName(const std::string& name, const DisplayPlane3D* renamed = nullptr) const;
+    void RenameScreenMirrorDisplay(const std::string& from, const std::string& to);
     void NotifyDisplayPlaneChanged();
     void NotifyScenePropChanged();
     /** Our effects stopped: forget the colours they showed, so the 3D view shows each

@@ -94,9 +94,11 @@ so every tab is equally compact.
   of them), where it comes from (category or game) and a status chip, then the quick sliders
   (Brightness, plus Speed when the effect uses it), then tabs. Each tab is a page of open tiles; there
   are no folding sections. Every effect gets **Look** (its own settings and Motion), **Colour**
-  (Colours, Output) and **Room** (Surfaces, Height bands) when it uses them, then **Placement**.
+  (Colours, Output) and **Room** (Surfaces, Height bands) when it uses them, then **Placement** when the
+  effect can be placed.
   Engines add their own tabs: Screen Mirror **Screen**, Minecraft **Game**, Movie Sync **Looks** and
-  **Setup**. The blend is set from the layer row's blend button. An engine can report its own state for the chip
+  **Setup**. A tile that picks what the others are about, as Screen Mirror's **Display**, stays in view on
+  all of them (`PluginCardSection::setOnEveryTab`). The blend is set from the layer row's blend button. An engine can report its own state for the chip
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
 - **Zone and Anchor** sit under the quick sliders, always in view: which LEDs the layer uses and

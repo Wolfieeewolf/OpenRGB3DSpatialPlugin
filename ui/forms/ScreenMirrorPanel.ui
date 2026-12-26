@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ScreenMirrorPanel</class>
+ <widget class="QWidget" name="ScreenMirrorPanel">
+  <layout class="QVBoxLayout" name="mainLayout">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item>
+    <widget class="QLabel" name="noDisplaysLabel">
+     <property name="text">
+      <string>No display planes in the room yet. Add one first.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="displayGroup">
+     <property name="title">
+      <string>Display</string>
+     </property>
+     <layout class="QVBoxLayout" name="displayLayout">
+      <item>
+       <layout class="QFormLayout" name="displayForm">
+        <item row="0" column="0">
+         <widget class="QLabel" name="displayCaption">
+          <property name="text">
+           <string>Settings of</string>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QComboBox" name="displayCombo"/>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="sourceCaption">
+          <property name="text">
+           <string>Shows</string>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <layout class="QHBoxLayout" name="sourceRow" stretch="1,0">
+          <item>
+           <widget class="QComboBox" name="sourceCombo"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="sourceRefreshButton">
+            <property name="text">
+             <string>Refresh</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="buttonRow">
+        <item>
+         <widget class="QCheckBox" name="enabledCheck">
+          <property name="text">
+           <string>Enabled</string>
+          </property>
+          <property name="toolTip">
+           <string>Whether this display lights the room. Its settings stay either way.</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="buttonSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>8</width>
+            <height>0</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="addButton">
+          <property name="text">
+           <string>Add</string>
+          </property>
+          <property name="accessibleName">
+           <string>Add display</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removeButton">
+          <property name="text">
+           <string>Remove</string>
+          </property>
+          <property name="accessibleName">
+           <string>Remove display</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="displayStatusLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="captureGroup">
+     <property name="title">
+      <string>Capture</string>
+     </property>
+     <layout class="QFormLayout" name="captureForm">
+      <item row="0" column="0">
+        <widget class="QLabel" name="qualityCaption">
+         <property name="text">
+          <string>Resolution</string>
+         </property>
+        </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="qualityCombo"/>
+      </item>
+      <item row="1" column="0">
+        <widget class="QLabel" name="backendCaption">
+         <property name="text">
+          <string>Capture API</string>
+         </property>
+        </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QComboBox" name="backendCombo"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QStackedWidget" name="displayStack"/>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

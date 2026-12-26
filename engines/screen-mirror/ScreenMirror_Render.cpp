@@ -59,12 +59,11 @@ void ScreenMirror::RefreshFrameCache(const GridContext3D& grid)
     }
 
     std::unordered_set<std::string> seen_capture_ids;
-    /* Capture as often as the effect updates (its FPS setting, at least 60). */
-    capture_mgr.SetTargetFPS((int)std::max(60u, GetTargetFPS()));
-    int cap_w = 0;
-    int cap_h = 0;
-    ScreenMirrorQualityToSize(capture_quality, cap_w, cap_h);
-    capture_mgr.SetDownscaleResolution(cap_w, cap_h);
+    CaptureWish wish;
+    ScreenMirrorQualityToSize(capture_quality, wish.width, wish.height);
+    wish.fps             = (int)std::max(60u, GetTargetFPS()); /* as often as the effect updates */
+    wish.windows_backend = capture_backend_mode;
+    capture_mgr.Ask(wish);
     for(DisplayPlane3D* plane : DisplayPlaneManager::instance()->GetDisplayPlanes())
     {
         if(!plane || plane->GetCaptureSourceId().empty())
@@ -75,7 +74,7 @@ void ScreenMirror::RefreshFrameCache(const GridContext3D& grid)
            effect either (a capture thread, a GPU copy and a read-back per frame). The 3D view's
            screen preview starts its own capture when it wants one. */
         const std::map<std::string, MonitorSettings>::const_iterator settings_it = monitor_settings.find(plane->GetName());
-        if(settings_it == monitor_settings.end() ? !DefaultMonitorEnabledForPlane(plane) : !settings_it->second.IsOn())
+        if(settings_it == monitor_settings.end() || !settings_it->second.enabled)
         {
             continue;
         }
@@ -107,6 +106,7 @@ void ScreenMirror::RefreshFrameCache(const GridContext3D& grid)
 
 void ScreenMirror::PrepareGpuFields(float, const GridContext3D& grid)
 {
+    EnsureOneDisplay();
     RefreshFrameCache(grid);
     smooth_ms_ = 0.0f;
     sample_tick_.clear();
@@ -122,20 +122,13 @@ void ScreenMirror::PrepareGpuFields(float, const GridContext3D& grid)
         {
             continue;
         }
-        std::string plane_name = plane->GetName();
-        std::map<std::string, MonitorSettings>::iterator settings_it = monitor_settings.find(plane_name);
-        if(settings_it == monitor_settings.end())
-        {
-            settings_it = monitor_settings.emplace(plane_name, MonitorSettings()).first;
-            settings_it->second.enabled = DefaultMonitorEnabledForPlane(plane);
-        }
-        MonitorSettings& mon_settings = settings_it->second;
-        EnsureDefaultZones(mon_settings);
-
-        if(!mon_settings.IsOn())
+        const std::map<std::string, MonitorSettings>::iterator settings_it = monitor_settings.find(plane->GetName());
+        if(settings_it == monitor_settings.end() || !settings_it->second.enabled)
         {
             continue;
         }
+        MonitorSettings& mon_settings = settings_it->second;
+        EnsureDefaultZones(mon_settings);
 
         SampleMonitor sm;
         sm.plane = plane;
