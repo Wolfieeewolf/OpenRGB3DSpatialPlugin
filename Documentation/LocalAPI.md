@@ -11,6 +11,9 @@ OpenRGB's SDK server, which OpenRGB runs and configures.
 | Game telemetry and Room Ambilight (OpenRGB SDK, plugin packets 1–3) | OpenRGB's SDK server, default `127.0.0.1:6742` | Minecraft Fabric mod | `OnSDKCommand` → `engines/game/Game/GameTelemetryBridge.cpp` |
 | Game-wrapper GW01 push/poll (OpenRGB SDK, packets 11–13) | OpenRGB's SDK server, default `127.0.0.1:6742` | Chroma / amBX shims, `ambx_play` | `OnSDKCommand` → `GameWrapperSdk` → `GameLightingBridge` |
 
+The plugin's protocol version in OpenRGB's plugin list (`PLUGINMANAGER_GET_PLUGIN_LIST`) is **0**: these
+messages may still change.
+
 Change a message here and in its sender in the same commit (they live in this repository for
 that reason: `integrations/browser-extension`, `integrations/minecraft`).
 

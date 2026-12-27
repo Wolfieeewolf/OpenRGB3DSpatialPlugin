@@ -64,6 +64,9 @@ OpenRGBPluginInfo OpenRGB3DSpatialPlugin::GetPluginInfo()
     info.Label          = "Spatial";
     info.Location       = OPENRGB_PLUGIN_LOCATION_TOP;
 
+    /* SDK clients read this in the plugin list. 0: our packets may still change (Documentation/LocalAPI.md). */
+    info.ProtocolVersion = 0;
+
     info.Icon.load(":/images/OpenRGB3DSpatialPlugin.png");
 
     return info;
