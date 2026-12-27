@@ -32,6 +32,13 @@ struct Entry
     bool knob_media_path = false;
     bool knob_media_text = false;
     QStringList icon;
+    /** `colors:` what a new clip begins with, first to last; its swatch when there are none. */
+    QList<QColor> colors;
+    /** `seconds:` how long a new clip is. */
+    double seconds = 1.0;
+    /** `towards:` where in the room it goes at first: left, right, up, down, forward (the front wall) or back. */
+    bool towards_room = false;
+    Action::Direction towards = Action::Direction::Left;
 };
 
 struct ColorEntry
@@ -53,6 +60,8 @@ inline constexpr const char* kGradientPresetMimeType = "application/x-openrgb3d-
 inline constexpr const char* kCurvePresetMimeType = "application/x-openrgb3d-curve-preset";
 
 QList<Entry> LoadEntries(const filesystem::path& dir);
+/** Gives the clip the colours its effect starts with. */
+void SetStartColors(Action::Clip* clip, const Entry& entry);
 
 inline QList<Entry> EntriesFor(const QList<Entry>& entries, const QString& section)
 {
@@ -67,10 +76,10 @@ inline QList<Entry> EntriesFor(const QList<Entry>& entries, const QString& secti
     return out;
 }
 
-/** The sections there are: Basic, Pixel, Volume and Media first, then the user's own by name. */
+/** The sections there are: Movie, Basic, Pixel, Volume and Media first, then the user's own by name. */
 inline QStringList SectionOrder(const QList<Entry>& entries)
 {
-    const QStringList first = {"basic", "pixel", "volume", "media"};
+    const QStringList first = {"movie", "basic", "pixel", "volume", "media"};
     QStringList order;
     for(const Entry& e : entries)
     {

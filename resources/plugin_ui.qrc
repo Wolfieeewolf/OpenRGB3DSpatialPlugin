@@ -20,20 +20,7 @@
         <file>shaders/effects/pattern_color.glsl</file>
         <file>shaders/effects/vfx.glsl</file>
         <file>shaders/effects/volume.glsl</file>
-        <file>shaders/effects/actions/arc.glsl</file>
-        <file>shaders/effects/actions/burst.glsl</file>
-        <file>shaders/effects/actions/cables.glsl</file>
-        <file>shaders/effects/actions/colorwash.glsl</file>
-        <file>shaders/effects/actions/embers.glsl</file>
-        <file>shaders/effects/actions/fire.glsl</file>
-        <file>shaders/effects/actions/fireflies.glsl</file>
-        <file>shaders/effects/actions/helix.glsl</file>
-        <file>shaders/effects/actions/meteor.glsl</file>
-        <file>shaders/effects/actions/plasma.glsl</file>
-        <file>shaders/effects/actions/rain.glsl</file>
-        <file>shaders/effects/actions/snow.glsl</file>
-        <file>shaders/effects/actions/swarm.glsl</file>
-        <file>shaders/effects/actions/sweep.glsl</file>
+        <file>shaders/effects/clip.glsl</file>
         <file>shaders/layers/bands.glsl</file>
         <file>shaders/layers/finish.glsl</file>
         <file>shaders/project.glsl</file>

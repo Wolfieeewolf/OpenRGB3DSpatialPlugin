@@ -3,6 +3,7 @@
 
 #include "Action.h"
 #include "ActionApplier.h"
+#include "ActionField.h"
 #include "LEDPosition3D.h"
 #include "filesystem.h"
 #include <QHash>
@@ -17,11 +18,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-
-namespace Action
-{
-class ActionField;
-}
 
 class QMenu;
 class QMimeData;
@@ -263,9 +259,8 @@ private:
     {
         QString key;
         Action::Clip clip;
-        std::vector<float> xyz;
+        Action::field::Points points;
         int width = 0;
-        Action::ActionField* field = nullptr;
     };
 
     struct ClipLights;
@@ -392,7 +387,7 @@ private:
     static void PaintMotionKeys(QPainter& p, const QRect& r, const Action::Clip& clip);
     const Action::ApplySpatialContext* room() const;
     ClipLights lightsOf(const PaintClip& pc, const Action::Clip& clip) const;
-    std::vector<float> fieldPoints(const PaintClip& pc, const Action::Clip& clip, int max_rows) const;
+    Action::field::Points fieldPoints(const PaintClip& pc, const Action::Clip& clip, int max_rows) const;
     QImage drawScriptThumb(const PaintClip& pc, const Action::Clip& clip, int width, int max_rows) const;
     /** Null while its shader is still compiling. */
     QImage drawFieldThumb(const ThumbRequest& req) const;

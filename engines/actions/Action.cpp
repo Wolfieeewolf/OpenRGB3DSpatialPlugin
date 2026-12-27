@@ -190,6 +190,12 @@ int DirectionPreferredAxis(Direction dir)
     return 0;
 }
 
+float SettingOf(const Clip& clip, const std::string& key, float otherwise)
+{
+    const std::map<std::string, float>::const_iterator set = clip.settings.find(key);
+    return set == clip.settings.end() ? otherwise : set->second;
+}
+
 void EnsureClipGradient(Clip* clip)
 {
     if(!clip || !clip->gradient.empty())

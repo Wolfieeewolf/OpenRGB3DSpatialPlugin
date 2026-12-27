@@ -22,11 +22,9 @@ static constexpr int kOverlayEdge = 20;
 ClipBatch::ClipBatch(const Clip& clip, int local_ms) : clip_(clip), local_ms_(local_ms)
 {
     const std::string id = script::FileId(clip);
-    field_ = FieldForEffect(id);
-    if(field_)
+    if(field::Uses(id))
     {
-        /* On the GPU, or not at all. */
-        source_ = field_->IsAvailable() ? Source::Field : Source::Nothing;
+        source_ = Source::Field;
     }
     else if(IsMediaClip(clip))
     {
@@ -43,7 +41,7 @@ void ClipBatch::AddFieldPoint(const Vector3D& in_box, bool outside)
     float u = in_box.x;
     float v = in_box.y;
     ApplyClipUvTransform(clip_, &u, &v);
-    xyz_.insert(xyz_.end(), {u, v, in_box.z});
+    field_.xyz.insert(field_.xyz.end(), {u, v, in_box.z});
     outside_.push_back(outside ? 1 : 0);
 }
 
@@ -52,7 +50,7 @@ void ClipBatch::AddDevice(ControllerTransform* transform,
                           const SampleBounds* shared_box,
                           const std::vector<float>* sequence_axes)
 {
-    if(!transform || source_ == Source::Nothing)
+    if(!transform)
     {
         return;
     }
@@ -104,6 +102,9 @@ void ClipBatch::AddDevice(ControllerTransform* transform,
             const ApplySpatialContext* const room = box.room_ctx;
             const bool room_grid = ClipFieldUsesRoomGrid(clip_, room);
             const Vector3D origin = room_grid ? ResolveClipOriginGrid(clip_, *room) : Vector3D{};
+            field_.box = room_grid ? ClipBoxOf(clip_, *room)
+                                   : field::Box{{box.max_x - box.min_x, box.max_y - box.min_y, box.max_z - box.min_z}};
+            field_.lights += n;
             for(std::size_t i = 0; i < n; ++i)
             {
                 if(room_grid)
@@ -164,8 +165,6 @@ void ClipBatch::AddDevice(ControllerTransform* transform,
             }
             break;
         }
-        case Source::Nothing:
-            break;
     }
 }
 
@@ -222,8 +221,15 @@ void ClipBatch::Ask(EffectGpu::Output& output)
     switch(source_)
     {
         case Source::Field:
-            asked = field_->Ask(xyz_.data(), (int)xyz_.size() / 3, output);
+        {
+            std::vector<unsigned char> beyond;
+            asked = field::Ask(clip_, local_ms_, field_, output, &beyond);
+            for(std::size_t i = 0; i < beyond.size(); ++i)
+            {
+                outside_[i] |= beyond[i];
+            }
             break;
+        }
         case Source::Picture:
             asked = AskMedia(clip_, local_ms_, media_, output);
             break;
@@ -231,7 +237,6 @@ void ClipBatch::Ask(EffectGpu::Output& output)
             asked = script::AskBatch(script::FileId(clip_), clip_, local_ms_, script_, output);
             break;
         case Source::Interpreter:
-        case Source::Nothing:
             break;
     }
     output_ = asked ? &output : nullptr;
@@ -275,7 +280,7 @@ void ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std:
     {
         colours_ = output_->Take();
     }
-    const std::size_t points = std::max(std::max(xyz_.size() / 3u, media_.size()), std::max(script_.size(), leds_.size()));
+    const std::size_t points = std::max(std::max(field_.xyz.size() / 3u, media_.size()), std::max(script_.size(), leds_.size()));
     if(points == 0 || (std::size_t)colours_.size() != points * 4u)
     {
         return;
@@ -283,6 +288,10 @@ void ClipBatch::Paint(std::unordered_set<RGBControllerInterface*>* touched, std:
     float intensity = 1.0f; /* scripts see to it by themselves */
     if(source_ == Source::Field || source_ == Source::Picture)
     {
+        if(source_ == Source::Field)
+        {
+            field::Colour(clip_, &colours_);
+        }
         intensity = std::clamp(clip_.intensity, 0.0f, 1.0f);
         ModulateClipIntensity(clip_, ClipSpanProgress(clip_, local_ms_), ClipPeriodProgress(clip_, local_ms_), &intensity);
     }

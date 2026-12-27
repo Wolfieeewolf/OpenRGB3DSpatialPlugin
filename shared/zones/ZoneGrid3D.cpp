@@ -111,8 +111,7 @@ static float FinenessOf(const std::vector<const ControllerTransform*>& devices, 
     return 1.0f;
 }
 
-/** The first is the light furthest out, then always the one furthest from all before it. */
-static std::vector<Vector3D> SpreadOut(const std::vector<Vector3D>& lights)
+std::vector<Vector3D> SpreadOut(const std::vector<Vector3D>& lights)
 {
     constexpr std::size_t kMostLooked = 1024;
     constexpr float kSamePlace = 0.01f;

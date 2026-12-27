@@ -12,7 +12,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Shader Field** | `effects/shader-field/*.fs` | Authors — thin `.fs` |
 | **Patterns** | `effects/patterns/*.kernel` | Authors — pattern kernels |
 | **Triggers / Actions** | `triggers/effects/*.action.json` | Action Editor → Save for Triggers |
-| **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools; optional `shader:`/`field_*`, `particles:`/`particle_*`, or `ribbons:`/`ribbon_*`. LED apply runs **true** `volumeMain` at each LED on the GPU (without the GPU it paints nothing). Sibling tools share one header skeleton; `shader:`+`pulse` → `.fs` `u_params[2]`. Built-in GPU covers `plasma` / `fire` / `snow` / `colorwash` when no toolbox `shader:` is set. Media samples the full prepared frame at LED UVs. |
+| **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools: a script, or `shader:` with a `.fs` beside it that runs `volumeMain` at each LED on the GPU, with sliders of its own ([effect-event-maker.md](effect-event-maker.md)). Media samples the full prepared frame at LED UVs. |
 | **Reactive** | Player codec (no Effect Library folder) | HID input + waves |
 | **Ambilight** | Player codec (no Effect Library folder) | Screen Mirror capture |
 | **Movie Sync** | Player codec + `movie-sync/effects/`, `movie-sync/streams/` | Script API, VLC sidecars, browser extension (streaming), system media controls |
@@ -114,7 +114,7 @@ A box the user drew stays as it is. For looks that aim at lights, a Volume body 
 
 **Spatial Anchor:** Volume (incl. Neon Grid), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 
-**Shared VFX lib (`resources/shaders/effects/vfx.glsl`):** injected ahead of every Volume / particle / ribbon / strip / Shader Field body. Opt-in `vfx*` helpers — SDF primitives (sphere/box/torus/capsule/plane/octahedron/hex), smooth min/max, rotations, domain warp, ridge/fbm, curl, streak, pulse/once envelopes, heat/palette colours, `vfxCoreRim` / `vfxShell`, `vfxDetailWidth` (Detail 0..1 → calm soft → hologram sharp). Prefer core+rim over a single fat blob for showcase looks. Action particle/ribbon builtins use the lib. A `.fs` does not have to use any of it.
+**Shared VFX lib (`resources/shaders/effects/vfx.glsl`):** injected ahead of every Volume / Action / strip / Shader Field body. Opt-in `vfx*` helpers — SDF primitives (sphere/box/torus/capsule/plane/octahedron/hex), smooth min/max, rotations, domain warp, ridge/fbm, curl, streak, pulse/once envelopes, heat/palette colours, `vfxCoreRim` / `vfxShell`, `vfxDetailWidth` (Detail 0..1 → calm soft → hologram sharp). Prefer core+rim over a single fat blob for showcase looks. A `.fs` does not have to use any of it.
 
 **Volume overlay atlas:** `kMaxResolution` = 64 (LEDs still point-eval). Default assist resolution 32. Set `resolution:` in the `.fs` header up to 64 for denser room-grid preview.
 
@@ -215,12 +215,12 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 | Minecraft LEDs | Yes | `layers/minecraft.frag`; Room Ambilight sends only the texels the lights use |
 | Game wrapper LEDs | Yes | `layers/game_wrapper.frag`; the game's calls are sorted into sources on the CPU |
 | Emitter + relay receivers | Yes | `effects/relay.frag`, with the same light model as the Real light room grid (`room_light.glsl`). Rays against props and walls are worked out only when something moves |
-| Action field / particle / ribbon | Yes | One draw per clip for all devices |
-| Action `.fx` scripts and built-in clips | Yes — scripts are translated to GLSL at load | Clips of one frame go together (`ActionClipBatch`). Per-LED inputs (axis, world sample, `sample_axis`) are built on the CPU. The CPU interpreter fills in without the GPU and while a script's shader compiles |
+| Action effects with a shader | Yes | One draw per clip for all devices |
+| Action `.fx` scripts | Yes — scripts are translated to GLSL at load | Clips of one frame go together (`ActionClipBatch`). Per-LED inputs (axis, world sample, `sample_axis`) are built on the CPU. The CPU interpreter fills in without the GPU and while a script's shader compiles |
 | Action Media LEDs | Yes | NEAREST + alpha; the brightest of each column for 1D |
 | Patterns strip bake | Yes | 512×1, used by every layer shader |
 | Room grid | Yes | The same layer shaders. At most a frame or two old while running; a still preview waits for its own picture |
-| Editor timeline thumbnails | Fields, particles, ribbons: yes | Scripts and media: CPU |
+| Editor timeline thumbnails | Effects with a shader: yes | Scripts and media: CPU |
 | Ambilight capture | DXGI GPU | GDI, Linux and macOS grab on the CPU |
 
 **Frame rules:** every effect frame and Action frame runs inside an `EffectGpu::FrameScope`. All GPU jobs of the frame are drawn together on the effects thread, all points into one picture that is read back once, so ten layers cost about one wait, not ten. Running layers take the newest finished colours and never wait; results are keyed to the exact sample points, so one never lands on another point set.

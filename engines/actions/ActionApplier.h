@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Action.h"
+#include "ActionField.h"
 #include "LEDPosition3D.h"
 #include "RGBControllerInterface.h"
 #include <memory>
@@ -61,7 +62,7 @@ struct ApplySpatialContext
     float anchor_z = 0.0f;
 };
 
-/** True when a field clip (volume / particle / ribbon / built-in GPU) samples the room
+/** True when a clip with a shader samples the room
     with the stack-effect origin-local mapping: RoomBox play bounds + a room grid. */
 bool ClipFieldUsesRoomGrid(const Clip& clip, const ApplySpatialContext* ctx);
 
@@ -77,6 +78,9 @@ bool RoomGridFieldUv(const Clip& clip,
                      const Vector3D& room_position,
                      float* u, float* v, float* w);
 
+/** That box, for its shader. */
+field::Box ClipBoxOf(const Clip& clip, const ApplySpatialContext& ctx);
+
 /** Resolve the clip origin and bind it for scripts (SetActiveClipOrigin01) and the GPU
     field samplers. Room-grid field clips get an identity remap because their sample UVs
     are already origin-local. */
@@ -90,6 +94,7 @@ struct TargetLights
     std::vector<float> nx;    /* in the box the clip plays in, 0..1 */
     std::vector<float> ny;
     std::vector<float> nz;
+    field::Box         box;
 };
 /** room is needed for clips that fill the room; without it they have no lights. */
 TargetLights LightsOfTarget(const Pack& pack,

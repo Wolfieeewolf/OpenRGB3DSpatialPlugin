@@ -218,6 +218,10 @@ static nlohmann::json ClipToJson(const Clip& clip)
     {
         j["rotate_quarters"] = ((clip.rotate_quarters % 4) + 4) % 4;
     }
+    if(!clip.settings.empty())
+    {
+        j["settings"] = clip.settings;
+    }
     if(!clip.media_path.empty())
     {
         j["media_path"] = clip.media_path;
@@ -301,6 +305,17 @@ static Clip ClipFromJson(const nlohmann::json& j, const Target& target)
     clip.flip_h = j.value("flip_h", false);
     clip.flip_v = j.value("flip_v", false);
     clip.rotate_quarters = ((j.value("rotate_quarters", 0) % 4) + 4) % 4;
+    const nlohmann::json::const_iterator settings = j.find("settings");
+    if(settings != j.end() && settings->is_object())
+    {
+        for(const auto& [key, value] : settings->items())
+        {
+            if(value.is_number() && clip.settings.size() < kMaxSettings)
+            {
+                clip.settings[key] = std::clamp(value.get<float>(), 0.0f, 100.0f);
+            }
+        }
+    }
     clip.media_path = Text(j, "media_path");
     clip.media_text = Text(j, "media_text");
     clip.media_scroll = j.value("media_scroll", false);

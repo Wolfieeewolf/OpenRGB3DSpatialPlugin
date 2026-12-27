@@ -27,7 +27,7 @@ namespace Action
 
 static bool ClipIsFieldClip(const Clip& clip)
 {
-    return FieldForEffect(script::FileId(clip)) != nullptr;
+    return field::Uses(script::FileId(clip));
 }
 
 bool ClipFieldUsesRoomGrid(const Clip& clip, const ApplySpatialContext* ctx)
@@ -58,19 +58,39 @@ Vector3D ResolveClipOriginGrid(const Clip& clip, const ApplySpatialContext& ctx)
     return origin;
 }
 
+static GridContext3D RoomGridOf(const ApplySpatialContext& ctx)
+{
+    return GridContext3D(ctx.grid_min_x, ctx.grid_max_x, ctx.grid_min_y, ctx.grid_max_y, ctx.grid_min_z, ctx.grid_max_z);
+}
+
+static EffectGridAxisHalfExtents ClipHalfExtents(const Clip& clip, const ApplySpatialContext& ctx)
+{
+    /* Clip size plays the role of Scale (occupancy), same clamp as ResolveClipOrigin01. */
+    return MakeEffectGpuAtlasHalfExtents(RoomGridOf(ctx), ResolveClipOriginGrid(clip, ctx), std::clamp(clip.effect_size, 0.05f, 2.0f));
+}
+
+field::Box ClipBoxOf(const Clip& clip, const ApplySpatialContext& ctx)
+{
+    const EffectGridAxisHalfExtents half = ClipHalfExtents(clip, ctx);
+    const Vector3D centre = ResolveClipOriginGrid(clip, ctx);
+    const Vector3D size{2.0f * half.hw, 2.0f * half.hh, 2.0f * half.hd};
+    return {size,
+            {0.5f + (ctx.grid_min_x - centre.x) / size.x, 0.5f + (ctx.grid_min_y - centre.y) / size.y,
+             0.5f + (ctx.grid_min_z - centre.z) / size.z},
+            {0.5f + (ctx.grid_max_x - centre.x) / size.x, 0.5f + (ctx.grid_max_y - centre.y) / size.y,
+             0.5f + (ctx.grid_max_z - centre.z) / size.z}};
+}
+
 bool RoomGridFieldUv(const Clip& clip,
                      const ApplySpatialContext& ctx,
                      const Vector3D& clip_origin,
                      const Vector3D& room_position,
                      float* u, float* v, float* w)
 {
-    const GridContext3D grid(ctx.grid_min_x, ctx.grid_max_x,
-                             ctx.grid_min_y, ctx.grid_max_y,
-                             ctx.grid_min_z, ctx.grid_max_z);
     /* Clip size plays the role of Scale (occupancy), same clamp as ResolveClipOrigin01. */
     const float scale = std::clamp(clip.effect_size, 0.05f, 2.0f);
     return SampleGpuVolumeOriginLocal01(room_position.x, room_position.y, room_position.z,
-                                        grid, clip_origin, scale, u, v, w);
+                                        RoomGridOf(ctx), clip_origin, scale, u, v, w);
 }
 
 void BindClipOrigin(const Clip& clip, const ApplySpatialContext* ctx)
@@ -92,13 +112,13 @@ void BindClipOrigin(const Clip& clip, const ApplySpatialContext* ctx)
 
     /* Room-grid field clips already sample origin-local UV (anchor = 0.5, size in the
        half-extents), so the field samplers must not shift or rescale again. */
-    ClipOrigin01 field = origin;
+    ClipOrigin01 in_field = origin;
     if(ClipFieldUsesRoomGrid(clip, ctx))
     {
-        field.ox = field.oy = field.oz = 0.5f;
-        field.size = 1.0f;
+        in_field.ox = in_field.oy = in_field.oz = 0.5f;
+        in_field.size = 1.0f;
     }
-    SetFieldOrigin01(field);
+    field::SetOrigin(in_field);
 }
 
 namespace applier_detail
@@ -423,6 +443,7 @@ TargetLights LightsOfTarget(const Pack& pack,
         /* Same field mapping as ClipBatch so thumbnails match the LEDs. */
         const bool room_grid = ClipFieldUsesRoomGrid(sample, room);
         const Vector3D clip_origin = room_grid ? ResolveClipOriginGrid(sample, *room) : Vector3D{};
+        lights.box = room_grid ? ClipBoxOf(sample, *room) : field::Box{{max_x - min_x, max_y - min_y, max_z - min_z}};
         for(int i = 0; i < (int)matching.size(); ++i)
         {
             const Vector3D& p = sample_pos[(size_t)i];
@@ -434,11 +455,7 @@ TargetLights LightsOfTarget(const Pack& pack,
                 {
                     /* Outside the clip box: thumbnails have no unlit mask, so pin to the
                        nearest face (the LED itself stays dark in ClipBatch). */
-                    const GridContext3D grid(room->grid_min_x, room->grid_max_x,
-                                             room->grid_min_y, room->grid_max_y,
-                                             room->grid_min_z, room->grid_max_z);
-                    const EffectGridAxisHalfExtents e = MakeEffectGpuAtlasHalfExtents(
-                        grid, clip_origin, std::clamp(sample.effect_size, 0.05f, 2.0f));
+                    const EffectGridAxisHalfExtents e = ClipHalfExtents(sample, *room);
                     const Vector3D& rp = matching[(size_t)i]->world_position;
                     EffectGpuAtlasUvFromGrid(rp.x, rp.y, rp.z, clip_origin, e, &u, &v, &w);
                     u = std::clamp(u, 0.0f, 1.0f);

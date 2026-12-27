@@ -111,11 +111,12 @@ QShader GpuSupport::Bake(QShader::Stage stage, const QString& name, const QByteA
 {
     const QByteArray text = QByteArray(kShaderPrefix) + source;
 
-    /* The file starts with the hash of everything that decides the result: an edited shader or
-       another Qt bakes again, into the same file. */
+    /* The file starts with the hash of everything that decides the result: an edited shader, another Qt
+       or settings copied from another system bake again, into the same file. */
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(text);
-    hash.addData(QByteArray(qVersion()) + '/' + QByteArray::number((int)stage));
+    hash.addData(QByteArray(qVersion()) + '/' + QByteArray::number((int)stage) + '/'
+                 + QByteArray::number((int)kTarget.first));
     const QByteArray key = hash.result();
 
     const QString path = CacheFile(name);

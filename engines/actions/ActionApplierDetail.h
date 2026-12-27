@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ActionApplier.h"
+#include "ActionField.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
 #include "LEDPosition3D.h"
@@ -17,7 +18,6 @@
 namespace Action
 {
 
-class ActionField;
 namespace applier_detail
 {
 
@@ -87,7 +87,7 @@ using SeqAxesMap = std::unordered_map<ControllerTransform*, std::vector<float>>;
 class ClipBatch
 {
 public:
-    /** `clip` has to outlive this. Bind its origin and prepare its field or picture first. */
+    /** `clip` has to outlive this. Bind its origin and prepare its picture first. */
     ClipBatch(const Clip& clip, int local_ms);
 
     void AddDevice(ControllerTransform* transform,
@@ -105,7 +105,6 @@ public:
 private:
     enum class Source
     {
-        Nothing,
         Field,
         Picture,
         Script,
@@ -117,12 +116,11 @@ private:
 
     const Clip&  clip_;
     int          local_ms_;
-    Source       source_ = Source::Nothing;
-    ActionField* field_  = nullptr;
+    Source       source_;
     std::vector<LEDPosition3D*>          leds_;
     std::vector<RGBControllerInterface*> controllers_;
     /* The points, LEDs first, in the list for this kind of clip. */
-    std::vector<float>               xyz_;
+    field::Points                    field_;
     std::vector<unsigned char>       outside_;
     std::vector<MediaPoint>          media_;
     std::vector<script::GpuLedInput> script_;

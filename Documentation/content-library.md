@@ -53,7 +53,7 @@ Each feature owns its tree.
 
 ## Rule
 
-New looks go in the presets repo, then get copied into AppData. Never add stock content (`.fs`, `.fx`, `.kernel`, packs, controller JSON) under the plugin checkout. Engine runtime GLSL, the Action builtins (`plasma` / `fire` / `snow` / `colorwash`), Minecraft game packs and `integrations/minecraft` stay in the plugin.
+New looks go in the presets repo, then get copied into AppData. Never add stock content (`.fs`, `.fx`, `.kernel`, packs, controller JSON) under the plugin checkout. Engine runtime GLSL, Minecraft game packs and `integrations/minecraft` stay in the plugin.
 
 ## Related
 

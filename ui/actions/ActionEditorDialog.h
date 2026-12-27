@@ -120,6 +120,7 @@ private:
     /* The selected clip's form */
     static void showData(QComboBox* combo, int data);
     void applyClipToForm();
+    void showEffectSliders(const Action::Clip& clip);
     void applyFormToSelectedClip();
     void updatePropVisibility();
     void onClipFieldChanged();
@@ -259,6 +260,11 @@ private:
     PluginCardSection* direction_section_ = nullptr;
     QFormLayout* direction_form_ = nullptr;
     PluginCardSection* pulse_section_ = nullptr;
+    /* The effect's own sliders, made again for each effect. */
+    PluginCardSection* effect_section_ = nullptr;
+    QWidget* effect_sliders_ = nullptr;
+    std::vector<std::pair<std::string, QSpinBox*>> effect_spins_;
+    std::string effect_spins_of_;
     PluginCardSection* placement_section_ = nullptr;
     QLabel* placement_centre_label_ = nullptr;
     QTableWidget* motion_table_ = nullptr;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Action.h"
-#include "ActionBuiltinGpu.h"
 #include "ActionDetail.h"
+#include "ActionField.h"
 #include "ActionMedia.h"
 #include "ActionScript.h"
 
@@ -442,7 +442,7 @@ bool ClipUsesSequenceAxis(const Clip& clip)
         return false;
     }
     const std::string id = script::FileId(clip);
-    return !script::UsesWorld(id) && !FieldForEffect(id);
+    return !script::UsesWorld(id) && !field::Uses(id);
 }
 
 bool ClipUsesRoomBoxBounds(const Clip& clip)
@@ -558,7 +558,7 @@ bool EvaluateClipAtWorld(const Clip& clip,
     }
 
     /* Fields are drawn by the GPU alone (ClipBatch). */
-    if(FieldForEffect(script::FileId(clip)))
+    if(field::Uses(script::FileId(clip)))
     {
         return false;
     }

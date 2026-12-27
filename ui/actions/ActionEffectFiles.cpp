@@ -83,8 +83,39 @@ static bool ReadEntry(const filesystem::path& file, const QString& section, Entr
                 out->swatch = QColor(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt());
             }
         }
+        else if(key == QStringLiteral("colors"))
+        {
+            for(const QString& hex : val.split(' ', Qt::SkipEmptyParts))
+            {
+                out->colors.push_back(QColor(QLatin1Char('#') + hex));
+            }
+        }
+        else if(key == QStringLiteral("seconds"))
+        {
+            out->seconds = std::max(0.1, val.toDouble());
+        }
+        else if(key == QStringLiteral("towards"))
+        {
+            const QStringList ways = {"left", "right", "up", "down", "forward", "back"}; /* as in Action::Direction */
+            const qsizetype way = ways.indexOf(val);
+            out->towards_room = way >= 0;
+            out->towards = (Action::Direction)std::max<qsizetype>(0, way);
+        }
     }
     return true;
+}
+
+void SetStartColors(Action::Clip* clip, const Entry& entry)
+{
+    const QList<QColor> colors = entry.colors.isEmpty() ? QList<QColor>{entry.swatch} : entry.colors;
+    clip->gradient.clear();
+    for(qsizetype i = 0; i < colors.size(); ++i)
+    {
+        const QColor& c = colors.at(i);
+        clip->gradient.push_back({(float)i / (float)std::max<qsizetype>(1, colors.size() - 1), ToRGBColor(c.red(), c.green(), c.blue())});
+    }
+    clip->color = clip->color_from = clip->gradient.front().color;
+    clip->color_to = clip->gradient.back().color;
 }
 
 static void ReadEffectFiles(const filesystem::path& dir, const QString& section, QList<Entry>* out)

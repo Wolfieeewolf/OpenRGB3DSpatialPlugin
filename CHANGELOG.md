@@ -29,6 +29,18 @@
 - Imported models are drawn whole, however big they are, in the 3D view and in the small preview.
 - What you select in the 3D view has a thicker outline, so it is easier to spot.
 
+### Movies and actions all round you
+- The Action Editor has a new **Movie** section with 34 real 3D effects that fill the room round you: explosion,
+  gunfire, laser bolts, fly-by, hyperspace, meteors, portal, thunder, blizzard, tornado, underwater, a big wave,
+  fire, fog, police lights, heartbeat and more. Fire, rain, sparks and snow are made of thousands of particles.
+- They know where your lights are, so they work on a desk as well as in a whole room, and none of them strobes.
+- Each has sliders of its own under **This effect**.
+- 30 new Movie Sync looks in **Action**, **Space**, **Nature** and **Mood**, and 15 new trigger actions. Needs the
+  new `action-editor`, `movie-sync` and `triggers` files from the presets.
+- **Plane sweep**, **Solid flash** and **Sparse spark** are gone: use **Scan beam**, **White flash** and
+  **Camera flashes**.
+- Clip pictures on the timeline no longer stay black when the graphics card wasn't ready for them.
+
 ### Patterns at full size
 - **Patterns** is an effect of its own: pick one of the 62 patterns and it plays over your walls: fire, falling
   water, polar lights, a twister, night rockets and simple waves and stripes. Each has its own colours, or use

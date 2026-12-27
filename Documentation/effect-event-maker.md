@@ -79,9 +79,10 @@ Optional later: import **baked** channel data. Primary authoring stays in-plugin
 
 | Category | Types |
 |----------|--------|
-| Basic | `solid`, `fade`, `pulse`, `wipe`, `chase`, `twinkle`, `alternating`, `strobe`, `spin`, `candle`, `dissolve`, `wave`, `blink`, `cycle`, `colorwash`, `plane_sweep`, `solid_flash` |
-| Pixel | `plasma`, `snow`, `fire`, `balls`, `bars`, `scanner`, `sparse_spark` |
-| Volume | `spherewipe`, `orbit`, `ripple`, `meteor`, `noise3d`, `burst`, `fill`, `comet`, `confetti`, ... and the GPU families: `field_*` (a `shader:`), `particle_*` / `spark_burst` (`particles:`), `neon_*` / `ribbon_helix` / `helix` / `laser_sweep` (`ribbons:`) |
+| Basic | `solid`, `fade`, `pulse`, `wipe`, `chase`, `twinkle`, `alternating`, `strobe`, `spin`, `candle`, `dissolve`, `wave`, `blink`, `cycle`, `colorwash` |
+| Pixel | `plasma`, `snow`, `fire`, `balls`, `bars`, `scanner` |
+| Volume | `spherewipe`, `orbit`, `ripple`, `meteor`, `noise3d`, `burst`, `fill`, `comet`, `confetti`, `helix` |
+| Movie | Real 3D effects round you: explosion, fire, lightning, rain, blizzard, tornado, underwater, big wave, aurora, fireflies, gunfire, laser bolts, fly-by, hyperspace, meteors, portal, police lights, searchlight, heartbeat, fog, ... |
 | Media | `media_image`, `media_gif`, `media_text`  -  still/GIF/marquee mapped onto track UV (PixelScreen / xLights matrix style) |
 
 **Tools** (Basic / Pixel / Volume / Media) are **not** bundled  -  they load from `action-editor/toolbox/` after you install the presets pack. Editor chrome only: solid colors, gradients, and intensity/period curves in `ActionCatalog`.
@@ -102,13 +103,30 @@ Stack Spatial Anchor and Action `origin_ref` both read the **same layout referen
 
 **Content tiers (same movie, different ambition):** ship Basic / Intermediate / Advanced packs (folders/names only  -  no special engine). Basic ≈ room washes + simple L↔R; Intermediate ≈ more refs/zones; Advanced ≈ device tracks + layout share.
 
-### Action volume-field engine (Roomscape sample)
+### Effects with a shader
 
-World tools may declare `shader: <id>` (or `field:`) to bind a Volume-style `.fs` body (`volumeMain`). The Action applier prepares the program once per pack frame, then **evaluates `volumeMain` at each LED’s exact room-normalized XYZ** (without the GPU the clip paints nothing). `.fx` `field_*` / `field_paint()` sample the same GPU path. Bodies resolve from the toolbox tree (`<id>.fs` next to tools) or `effects/**/<id>.fs`.
+`shader: <name>` in a tool's header binds a Volume-style body, `<name>.fs` beside it in the toolbox. The GPU works out `volumeMain` at the place of every light in the room; without the GPU the clip paints nothing. Such a tool has no script. Several tools can share one body with other slider starts (rain, snow and embers are each a swarm of particles).
 
-World tools may declare `particles: burst` (also `rain` / `fireflies` / `meteors` / `embers` / `swarm`) for a room particle field. Particle motion lives in GLSL `volumeMain` (GPGPU); LED apply runs that shader at each LED. Without the GPU the clip paints nothing.
+| Header line | Meaning |
+|-------------|---------|
+| `slider: key 60 \| Label \| What it does` | A slider of its own, 0..100, under **This effect** in the editor. The body reads it as `set_key` (0..1) |
+| `colors: 1230B0 3A7BFF ...` | The colours a new clip starts with |
+| `seconds: 8` | How long a new clip is |
+| `towards: right` | The direction a new clip starts with |
+| `knobs: direction` | Shows the direction for a body that uses `clip_way` |
 
-World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a room ribbon/tube. Curve sampling lives in GLSL `volumeMain`; the same rules apply.
+The body can use everything a Volume look can ([effects-engines.md](effects-engines.md)): `particleMain`, `particles:`, `vfx*`, `u_lights`. It writes light, place on the clip's colours and how white hot. `resources/shaders/effects/clip.glsl` adds what a clip knows:
+
+| Name | Meaning |
+|------|---------|
+| `clip_progress`, `clip_seconds`, `clip_length` | Where the clip is: 0..1, seconds since its start, its length |
+| `clip_way` | Its direction |
+| `clip_low`, `clip_high` | The corners of the room in the clip's box |
+| `clipNear(p01)` | 1 at the lights and walls, 0 in open air: light lands on things |
+| `clipLight(r)`, `clipThick(wanted)` | One of the user's lights; a thickness that doesn't slip between them |
+| `clipSwarm(p01, gain, room)`, `clipShow(light, place, hot)` | Light of a swarm of particles; the result to write |
+
+Give each one **Near your lights** (`aim`) and **Room light** (`room`), so they work on a desk as well as in a whole room.
 
 **Script VFX functions:** `.fx` scripts can call the VFX vocabulary that `.fs` bodies get from `resources/shaders/effects/vfx.glsl`. Each has the same maths on the CPU interpreter and the GPU translation, so a script looks the same either way:
 
@@ -125,11 +143,11 @@ World tools may declare `ribbons: arc` (also `helix` / `sweep` / `cables`) for a
 
 Colour still comes from the clip's gradient (`paint`), so these shape the light and the user's palette stays in charge.
 
-**Thumbs:** timeline thumbs of field, particle, ribbon, and built-in GPU clips are drawn by the same GPU fields as the lights, a few at a time, and kept.
+**Thumbs:** timeline thumbs of effects with a shader are drawn by the same GPU code as the lights, a few at a time, and kept.
 
 **Clocks / progress:** once fades and envelopes use `ClipSpanProgress`; script `progress` uses `ClipSweepProgress`; forever / `while_active` ambient time uses `GpuAnimMs` / `GpuAnimMsOr` (continuous player elapsed — not wrapping `local_ms`).
 
-**Toolbox headers:** same-engine sibling `.fx` tools share one header skeleton (icons / knobs / paint). If an `.fx` has `shader:` and a `pulse` knob, the paired `.fs` must read size via `param: size` / `u_params[2]`. UI copy stays human-readable (no raw ids / placeholder junk).
+**Smooth light:** no strobes. A flash rises in about a tenth of a second and fades out slower, and there are never more than three a second.
 
 **Seamless play (once vs loop):**
 
@@ -137,7 +155,7 @@ Colour still comes from the clip's gradient (`paint`), so these shape the light 
 - **`loop: forever` / `while_active`**: animate from continuous `u_time` / script `time_ms` only (`GpuAnimMs` / `GpuAnimMsOr`), never wrapping `progress` or `local_ms`, which flashes at the pack seam.
 - Every path that empties the player (Stop, uncheck, level-off, natural end, Movie Sync / Triggers stop) calls `ClearActionPreview`.
 
-**Placement (world / field / particle / ribbon):** clip `origin_ref` (layout reference point name, or empty = room center), `origin_offset_x/y/z` (% of half-room), and `effect_size` (0.05–2.0). Scripts can read `ox` / `oy` / `oz` / `effect_size`. Sample normalize uses `play_bounds` (track LED AABB vs full room box).
+**Placement (world scripts and shaders):** clip `origin_ref` (layout reference point name, or empty = room center), `origin_offset_x/y/z` (% of half-room), and `effect_size` (0.05–2.0). Scripts can read `ox` / `oy` / `oz` / `effect_size`. Sample normalize uses `play_bounds` (track LED AABB vs full room box).
 
 ## Pack file schema (v5)
 
@@ -204,6 +222,7 @@ Hand-authored packs: pack identity -> playback -> tracks -> clip type / timing /
 | `target.scene_zone_name` | Required for `scene_zone` |
 | `target.flatten_leds` | Optional; synthetic All LEDs row under a scene zone |
 | `clips[].effect` | See table above |
+| `settings` | Optional: the effect's own sliders, `{ "key": 0...100 }`. One left out keeps its start |
 | `axis_space` | `device` \| `room` \| `sequence`  -  travel frame; default Room on All/scene_zone, else Device |
 | `play_bounds` | `track_lights` \| `room_box`  -  UV/world canvas; default by row, see below |
 | `origin_ref` | Layout reference point name; empty -> the row's default centre (below) |

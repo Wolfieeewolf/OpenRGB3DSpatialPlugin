@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -171,6 +172,8 @@ struct MotionKey
 
 /** Fail-closed ceiling on motion keys per clip read from a pack file. */
 constexpr std::size_t kMaxMotionKeys = 64;
+/** And on an effect's own sliders. */
+constexpr std::size_t kMaxSettings = 16;
 
 struct Clip
 {
@@ -216,6 +219,8 @@ struct Clip
     std::vector<CurvePoint> intensity_curve;
     /** Intensity waveform within each period_ms cycle. Empty = flat 1. */
     std::vector<CurvePoint> period_curve;
+    /** The effect's own sliders (`slider:` in its file), 0..100, by key. Only those that were moved. */
+    std::map<std::string, float> settings;
     std::string media_path;
     std::string media_text;
     bool media_scroll = false;
@@ -288,6 +293,8 @@ RGBColor SampleGradientStop(const Clip& clip, int index);
 int UniqueGradientStopCount(const Clip& clip);
 float SampleCurve(const std::vector<CurvePoint>& curve, float t);
 void EnsureClipGradient(Clip* clip);
+/** One of the clip's own sliders, or `otherwise` when it was never moved. */
+float SettingOf(const Clip& clip, const std::string& key, float otherwise);
 void ApplyBuiltinIntensityCurve(Clip* clip, const char* preset_id);
 const char* MatchBuiltinIntensityCurve(const std::vector<CurvePoint>& curve);
 void ApplyBuiltinPeriodCurve(Clip* clip, const char* preset_id);

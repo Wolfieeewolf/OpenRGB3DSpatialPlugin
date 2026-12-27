@@ -61,13 +61,17 @@ bool Has(const std::string& id);
 std::string FileId(const Clip& clip);
 /** `space: world`: it needs to know where in the room an LED is, not only how far along. */
 bool UsesWorld(const std::string& id);
-/** Non-empty when `.fx` declares `shader:` (GPU volume sample). */
+/** `shader: name`: the shader that draws it (ActionField.h) instead of a script; else empty. */
 std::string FieldShader(const std::string& id);
-bool UsesField(const std::string& id);
-/** Particle mode string (`burst` / `rain` / `fireflies` / `meteors` / `embers` / `swarm`); empty if unused. */
-std::string ParticlesMode(const std::string& id);
-/** Ribbon mode string (`arc` / `helix` / `sweep` / `cables`); empty if unused. */
-std::string RibbonsMode(const std::string& id);
+/** `slider: key 40 | Label | what it does`: a setting of the effect's own, 0..100, for its shader. */
+struct Slider
+{
+    std::string key;
+    float       start = 50.0f;
+    std::string label;
+    std::string tip;
+};
+std::vector<Slider> Sliders(const std::string& id);
 /** `color: ends`: it runs from the clip's first colour to its last. */
 bool ColorEnds(const std::string& id);
 /** `axis: angle`: its axis goes round the middle. */

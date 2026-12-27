@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionScript.h"
-#include "ActionBuiltinGpu.h"
-#include "ActionParticleField.h"
-#include "ActionRibbonField.h"
-#include "ActionVolumeField.h"
+#include "ActionField.h"
 #include "gpu/EffectGpu.h"
 #include "ActionDetail.h"
 #include "ActionMedia.h"
@@ -67,13 +64,10 @@ struct Program
     bool world = false;
     bool color_ends = false;
     bool axis_angle = false;
-    /** GPU volume body id (`shader:` header) — empty = no volume field. */
+    /** `shader:` and `slider:`: see ActionField.h. */
     std::string field_shader;
-    /** Particle field mode (`particles:` header) — GPGPU volumeMain; empty = off. */
-    std::string particles;
-    /** Ribbon/tube mode (`ribbons:` header) — GPGPU volumeMain; empty = off. */
-    std::string ribbons;
-    /** Fragment shader translated from the body at load; null = CPU only. */
+    std::vector<Slider> sliders;
+    /** The script as a shader; null while there is none. */
     std::shared_ptr<EffectGpu::Shader> gpu_shader;
 };
 } // namespace
@@ -152,7 +146,6 @@ enum Fn
     FnAxisY,
     FnAxisZ,
     FnSampleAxis,
-    FnField,
     /* VFX vocabulary (mirrors resources/shaders/effects/vfx.glsl; identical on CPU and GPU). */
     FnFbm,
     FnRidge,
@@ -319,7 +312,7 @@ struct FnWord
 {
     const char* name;
     Fn          fn;
-    const char* glsl; /* null: only effects with a field call it, and those are drawn by the field */
+    const char* glsl;
     int         arguments;
 };
 
@@ -360,15 +353,6 @@ static constexpr FnWord kFns[] = {
     {"len", FnLen, "fx_len", 3},
     {"beat", FnBeat, "fx_beat", 2},
     {"envelope", FnEnvelope, "fx_envelope", 1},
-    {"field_r", FnField, nullptr, 0},
-    {"field_g", FnField, nullptr, 0},
-    {"field_b", FnField, nullptr, 0},
-    {"field_a", FnField, nullptr, 0},
-    {"field_paint", FnField, nullptr, 0},
-    {"particle_d", FnField, nullptr, 0},
-    {"particle_paint", FnField, nullptr, 0},
-    {"ribbon_d", FnField, nullptr, 0},
-    {"ribbon_paint", FnField, nullptr, 0},
 };
 
 static const FnWord* FindFn(const std::string& name)
@@ -723,8 +707,8 @@ static std::vector<Tok> Tokenize(const std::string& body)
 /* ---------------------------------------------------------------------------
  * .fx -> GLSL translator, once for each effect when it is read. The fragment shader runs the script
  * for every LED in one draw (one texel each) and gives what the CPU Machine gives: divide-by-zero = 0,
- * C fmod, the same integer hashes and noise, the same gradient rounding. Effects with a field, particles
- * or ribbons are drawn by those instead.
+ * C fmod, the same integer hashes and noise, the same gradient rounding. Effects with a shader of their
+ * own are drawn by that instead.
  * ------------------------------------------------------------------------- */
 
 /* Per-LED inputs, 20 floats = 5 RGBA32F texels per LED (see GpuLedInput).
@@ -1298,6 +1282,24 @@ static std::string Trim(const std::string& s)
     return first == std::string::npos ? std::string() : s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
 }
 
+/** `key 40 | Label | what it does` */
+static Slider ReadSlider(const std::string& text)
+{
+    Slider slider;
+    std::istringstream parts(text);
+    std::string numbers;
+    std::getline(parts, numbers, '|');
+    std::getline(parts, slider.label, '|');
+    std::getline(parts, slider.tip);
+    std::istringstream words(numbers);
+    words.imbue(std::locale::classic());
+    words >> slider.key >> slider.start;
+    slider.start = std::clamp(slider.start, 0.0f, 100.0f);
+    slider.label = Trim(slider.label);
+    slider.tip   = Trim(slider.tip);
+    return slider;
+}
+
 /** `key: value` lines, then the script itself. */
 static void ReadProgram(const filesystem::path& file)
 {
@@ -1339,16 +1341,12 @@ static void ReadProgram(const filesystem::path& file)
         {
             prog.field_shader = value;
         }
-        else if(key == "particles")
+        else if(key == "slider")
         {
-            prog.particles = value;
-        }
-        else if(key == "ribbons")
-        {
-            prog.ribbons = value;
+            prog.sliders.push_back(ReadSlider(trimmed.substr(colon + 1)));
         }
     }
-    const bool field = !prog.field_shader.empty() || !prog.particles.empty() || !prog.ribbons.empty();
+    const bool field = !prog.field_shader.empty();
     prog.world = prog.world || field;
     if(!Compile(body, &prog))
     {
@@ -1414,7 +1412,6 @@ void SetDirectory(const filesystem::path& dir)
         }
         g_dir = dir;
     }
-    SetFieldToolboxDirectory(dir);
     ReloadDirectory();
 }
 
@@ -1428,7 +1425,7 @@ void ReloadDirectory()
             ScanDir(g_dir, 0);
         }
     }
-    ResetFields();
+    field::SetToolbox(g_dir);
     InvalidateMediaCache();
 }
 
@@ -1452,23 +1449,11 @@ std::string FieldShader(const std::string& id)
     return prog ? prog->field_shader : std::string();
 }
 
-bool UsesField(const std::string& id)
-{
-    return !FieldShader(id).empty();
-}
-
-std::string ParticlesMode(const std::string& id)
+std::vector<Slider> Sliders(const std::string& id)
 {
     std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
-    return prog ? prog->particles : std::string();
-}
-
-std::string RibbonsMode(const std::string& id)
-{
-    std::lock_guard<std::recursive_mutex> lock(g_mu);
-    const Program* prog = FindProgram(id);
-    return prog ? prog->ribbons : std::string();
+    return prog ? prog->sliders : std::vector<Slider>();
 }
 
 bool ColorEnds(const std::string& id)
@@ -1524,10 +1509,6 @@ bool Run(const std::string& id, LedView* led)
 
 bool GpuCapable(const std::string& id)
 {
-    if(BuiltinField().Uses(id))
-    {
-        return false;
-    }
     std::lock_guard<std::recursive_mutex> lock(g_mu);
     const Program* prog = FindProgram(id);
     /* While it compiles the interpreter does the work. */

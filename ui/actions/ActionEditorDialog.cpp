@@ -237,10 +237,10 @@ void ActionEditorDialog::buildUi()
         "Triggers -> triggers/effects/\n"
         "Movie Sync -> movie-sync/effects/<category>/"));
     movie_category_combo_ = new QComboBox();
-    for(const char* cat : {"explosions", "pulses", "washes", "wraps"})
-    {
-        movie_category_combo_->addItem(QString::fromUtf8(cat), QString::fromUtf8(cat));
-    }
+    movie_category_combo_->addItem(QStringLiteral("Action"), QStringLiteral("action"));
+    movie_category_combo_->addItem(QStringLiteral("Space"), QStringLiteral("space"));
+    movie_category_combo_->addItem(QStringLiteral("Nature"), QStringLiteral("nature"));
+    movie_category_combo_->addItem(QStringLiteral("Mood"), QStringLiteral("mood"));
     movie_category_combo_->setToolTip(QStringLiteral("Category folder under movie-sync/effects/"));
 
     pack_form->addRow(QStringLiteral("Name"), name_edit_);
@@ -372,6 +372,9 @@ void ActionEditorDialog::buildUi()
     color_sec->body()->addWidget(grad_help);
     clip_layout->addWidget(color_sec);
 
+    effect_section_ = MakeCard(QStringLiteral("This effect"));
+    clip_layout->addWidget(effect_section_);
+
     PluginCardSection* bright_sec = MakeCard(QStringLiteral("Brightness"));
     intensity_spin_ = new QSpinBox();
     intensity_spin_->setRange(1, 100);
@@ -471,7 +474,7 @@ void ActionEditorDialog::buildUi()
     play_bounds_combo_->setToolTip(
         QStringLiteral("Where the pattern is stretched (UV / world normalize).\n"
                        "This track's lights: keyboard marquee stays on the keyboard.\n"
-                       "Whole room: room washes and Roomscape across the full box.\n"
+                       "Whole room: effects that fill the full box.\n"
                        "Origin still uses layout reference points (me, screen, rear, \u2026)."));
     axis_mode_combo_ = new QComboBox();
     axis_mode_combo_->addItem(QStringLiteral("Preset direction"), (int)Action::AxisMode::Preset);

@@ -134,10 +134,7 @@ INCLUDEPATH += \
     engines/audio \
     engines/reactive \
     engines/screen-mirror \
-    engines/shader-field \
-    engines/volume-field \
-    engines/particle-field \
-    engines/ribbon-field
+    engines/shader-field
 
 HEADERS += \
     OpenRGB3DSpatialPlugin.h \
@@ -216,11 +213,7 @@ HEADERS += \
     engines/actions/ActionColorMath.h \
     engines/actions/ActionDetail.h \
     engines/actions/ActionScript.h \
-    engines/volume-field/ActionField.h \
-    engines/volume-field/ActionVolumeField.h \
-    engines/particle-field/ActionParticleField.h \
-    engines/ribbon-field/ActionRibbonField.h \
-    engines/actions/ActionBuiltinGpu.h \
+    engines/actions/ActionField.h \
     engines/actions/ActionLibrary.h \
     engines/triggers/TriggerBinding.h \
     engines/triggers/TriggerSource.h \
@@ -440,11 +433,7 @@ SOURCES += \
     engines/actions/ActionClipEvalAxis.cpp \
     engines/actions/ActionSpatial.cpp \
     engines/actions/ActionScript.cpp \
-    engines/volume-field/ActionField.cpp \
-    engines/volume-field/ActionVolumeField.cpp \
-    engines/particle-field/ActionParticleField.cpp \
-    engines/ribbon-field/ActionRibbonField.cpp \
-    engines/actions/ActionBuiltinGpu.cpp \
+    engines/actions/ActionField.cpp \
     engines/actions/ActionApplier.cpp \
     engines/actions/ActionApplierMatch.cpp \
     engines/actions/ActionApplierSpatial.cpp \

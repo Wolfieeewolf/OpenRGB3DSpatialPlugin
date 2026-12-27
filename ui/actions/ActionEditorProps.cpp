@@ -10,6 +10,7 @@
 #include "ActionToolBar.h"
 #include "ActionUserCurves.h"
 #include "ActionUserGradients.h"
+#include "EffectSliderRow.h"
 #include "OpenRGB3DSpatialTab.h"
 #include "PluginCardSection.h"
 
@@ -509,9 +510,6 @@ void ActionEditorDialog::updatePropVisibility()
     const ActionCatalog::Entry knobs = KnobsOf(clip, toolbox_dir_);
     const std::string effect_id = clip ? clip->effect_id : std::string();
     const bool placed = clip && (Action::script::UsesWorld(effect_id)
-                                 || Action::script::UsesField(effect_id)
-                                 || !Action::script::ParticlesMode(effect_id).empty()
-                                 || !Action::script::RibbonsMode(effect_id).empty()
                                  || Action::IsMediaClip(*clip)
                                  || clip->axis_space == Action::AxisSpace::Room
                                  || clip->play_bounds == Action::PlayBounds::RoomBox);
@@ -526,10 +524,43 @@ void ActionEditorDialog::updatePropVisibility()
     direction_form_->setRowVisible(axis_yaw_row_, directed && custom_axis);
     direction_form_->setRowVisible(axis_pitch_row_, directed && custom_axis);
     pulse_section_->setVisible(knobs.knob_pulse);
+    effect_section_->setVisible(!effect_spins_.empty());
     placement_section_->setVisible(placed);
     media_section_->setVisible(knobs.knob_media_path || knobs.knob_media_text);
     media_form_->setRowVisible(media_path_edit_->parentWidget(), knobs.knob_media_path);
     media_form_->setRowVisible(media_text_edit_, knobs.knob_media_text);
+}
+
+/** A slider for each setting of the clip's effect. */
+void ActionEditorDialog::showEffectSliders(const Action::Clip& clip)
+{
+    const std::string effect_id = Action::script::FileId(clip);
+    const std::vector<Action::script::Slider> sliders = Action::script::Sliders(effect_id);
+    if(effect_id != effect_spins_of_)
+    {
+        effect_spins_of_ = effect_id;
+        effect_spins_.clear();
+        delete effect_sliders_;
+        effect_sliders_ = new QWidget();
+        QFormLayout* const form = new QFormLayout(effect_sliders_);
+        form->setContentsMargins(0, 0, 0, 0);
+        form->setSpacing(6);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        for(const Action::script::Slider& slider : sliders)
+        {
+            EffectSliderRow* const row = new EffectSliderRow();
+            row->configure(0, 100, (int)std::lround(slider.start), QString::fromStdString(slider.tip));
+            row->setSuffix(QStringLiteral("%"));
+            form->addRow(QString::fromStdString(slider.label), row);
+            effect_spins_.push_back({slider.key, row->spinBox()});
+            connect(row->spinBox(), &QSpinBox::valueChanged, this, &ActionEditorDialog::onClipFieldChanged);
+        }
+        effect_section_->body()->addWidget(effect_sliders_);
+    }
+    for(std::size_t i = 0; i < effect_spins_.size() && i < sliders.size(); ++i)
+    {
+        effect_spins_[i].second->setValue((int)std::lround(Action::SettingOf(clip, sliders[i].key, sliders[i].start)));
+    }
 }
 
 void ActionEditorDialog::applyClipToForm()
@@ -552,6 +583,7 @@ void ActionEditorDialog::applyClipToForm()
         trail_spin_->setValue(clip->trail_ms);
         speed_spin_->setValue(clip->speed);
         pulse_length_spin_->setValue(Percent(clip->pulse_length));
+        showEffectSliders(*clip);
 
         origin_ref_combo_->clear();
         origin_ref_combo_->addItem(QString(), QString()); /* updateCentreReadout() names it */
@@ -640,6 +672,13 @@ void ActionEditorDialog::applyFormToSelectedClip()
     clip->trail_ms = trail_spin_->value();
     clip->speed = (float)speed_spin_->value();
     clip->pulse_length = pulse_length_spin_->value() / 100.0f;
+    if(effect_spins_of_ == Action::script::FileId(*clip))
+    {
+        for(const std::pair<std::string, QSpinBox*>& spin : effect_spins_)
+        {
+            clip->settings[spin.first] = (float)spin.second->value();
+        }
+    }
     clip->origin_ref = origin_ref_combo_->currentData().toString().toStdString();
     clip->direction = (Action::Direction)direction_combo_->currentData().toInt();
     clip->reverse = reverse_check_->isChecked();
@@ -690,26 +729,22 @@ void ActionEditorDialog::onTypeChanged()
     {
         return;
     }
-    applyFormToSelectedClip();
     Action::Clip* clip = selectedClip();
     if(!clip)
     {
         return;
     }
-    /* An effect that travels shows nothing of it in one colour: start it off with a rainbow. */
-    const ActionCatalog::Entry knobs = KnobsOf(clip, toolbox_dir_);
-    if((knobs.knob_direction || knobs.knob_pulse) && clip->gradient.size() == 2
-       && clip->gradient.front().color == clip->gradient.back().color)
+    /* Colours nobody chose change along with the effect. */
+    Action::Clip untouched = *clip;
+    ActionCatalog::SetStartColors(&untouched, KnobsOf(clip, toolbox_dir_));
+    const auto same = [](const Action::GradientStop& a, const Action::GradientStop& b) { return a.color == b.color; };
+    const bool own_colors = !std::equal(clip->gradient.begin(), clip->gradient.end(),
+                                        untouched.gradient.begin(), untouched.gradient.end(), same);
+    applyFormToSelectedClip();
+    clip->settings.clear();
+    if(!own_colors)
     {
-        clip->gradient = {
-            {0.0f, ToRGBColor(255, 0, 0)},
-            {0.2f, ToRGBColor(255, 128, 0)},
-            {0.4f, ToRGBColor(255, 255, 0)},
-            {0.6f, ToRGBColor(0, 255, 0)},
-            {0.8f, ToRGBColor(0, 128, 255)},
-            {1.0f, ToRGBColor(128, 0, 255)},
-        };
-        TakeColorsFromGradient(clip);
+        ActionCatalog::SetStartColors(clip, KnobsOf(clip, toolbox_dir_));
     }
     applyClipToForm();
 }

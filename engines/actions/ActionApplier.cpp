@@ -342,7 +342,6 @@ void ApplyPackFrame(const Pack& pack,
                         }
                     }
                 }
-                const std::string effect_id = script::FileId(*top);
                 /* A clip on its own lights (a scene zone, a device in room frame) is centred
                    on those lights: origin, offsets and size resolve against their box, so a
                    pulse on a "PC case" zone grows from the middle of the case. Reference
@@ -366,10 +365,6 @@ void ApplyPackFrame(const Pack& pack,
                     origin_ctx = &row_ctx;
                 }
                 BindClipOrigin(*top, origin_ctx);
-                if(ActionField* const field = FieldForEffect(effect_id))
-                {
-                    field->PrepareForClip(*top, local_ms);
-                }
                 if(IsMediaClip(*top))
                 {
                     PrepareMediaForClip(*top, local_ms);

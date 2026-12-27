@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -325,9 +326,13 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
     Action::Clip clip;
     clip.effect_id = effect_id.toStdString();
     clip.start_ms = std::clamp(ms, 0, pack_.duration_ms - 1);
-    clip.end_ms = std::min(pack_.duration_ms, clip.start_ms + 1000);
-    clip.color_from = clip.color;
-    clip.color_to = ToRGBColor(0, 128, 255);
+    ActionCatalog::Entry entry;
+    for(const ActionCatalog::Entry& known : ActionCatalog::LoadEntries(toolbox_dir_))
+    {
+        entry = known.id == effect_id ? known : entry;
+    }
+    clip.end_ms = std::min(pack_.duration_ms, clip.start_ms + (int)std::lround(entry.seconds * 1000.0));
+    ActionCatalog::SetStartColors(&clip, entry);
     clip.period_ms = 800;
     if(Action::IsMediaEffect(clip.effect_id))
     {
@@ -337,7 +342,6 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
         {
             clip.media_scroll = true;
             clip.media_text = "Hello";
-            clip.color = ToRGBColor(255, 220, 60);
             clip.direction = Action::Direction::Left;
         }
     }
@@ -345,8 +349,12 @@ void ActionEditorDialog::addClipAt(int row_index, int ms, const QString& effect_
     {
         clip.play_bounds = Action::DefaultPlayBoundsFor(row.target);
         clip.axis_space = Action::TargetIsMultiDeviceGroup(row.target) ? Action::AxisSpace::Room : Action::AxisSpace::Device;
+        if(entry.towards_room)
+        {
+            clip.axis_space = Action::AxisSpace::Room;
+            clip.direction = entry.towards;
+        }
     }
-    Action::EnsureClipGradient(&clip);
     const QString preset = gradient_preset_->currentData().toString();
     if(!preset.isEmpty())
     {

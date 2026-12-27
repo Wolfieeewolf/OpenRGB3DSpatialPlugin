@@ -50,7 +50,7 @@ Engines inject [`vfx.glsl`](../resources/shaders/effects/vfx.glsl) before author
 | `vfxFbm3` / `vfxRidge3` / `vfxCurl2` | Smoke / twist motion |
 | `vfxEnvOnce` / `vfxPulse01` / `vfxHeatRgb` / `vfxPalette3` | Timing + colour language |
 
-Particle and ribbon Action bodies compile through the Volume field engine and already call these helpers.
+Action Editor effects with a `shader:` compile through the Volume field engine and can call these helpers too.
 
 ## GPU vs CPU
 

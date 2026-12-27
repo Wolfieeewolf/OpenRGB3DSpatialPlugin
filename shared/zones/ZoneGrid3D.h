@@ -26,6 +26,9 @@ constexpr int kDeviceTargetBase = -1000;
     single one, 0 and up a zone. */
 bool ZoneTargetHasController(ZoneManager3D* zone_manager, int zone_index, int controller_index);
 
+/** Up to GridContext3D::kLightSpots of these places, far apart: first the one furthest out, then always the one
+ *  furthest from all before it. */
+std::vector<Vector3D> SpreadOut(const std::vector<Vector3D>& lights);
 /** Up to GridContext3D::kLightSpots places for GridContext3D::light_spots: of the lights a layer is aimed at. */
 std::vector<Vector3D> LightSpots(ZoneManager3D* zone_manager,
                                  const std::vector<std::unique_ptr<ControllerTransform>>& controller_transforms,

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ActionTimelineWidget.h"
-#include "ActionField.h"
 #include "ControllerLayout3D.h"
 #include "DeviceLedSender.h"
 #include "gpu/EffectGpu.h"
@@ -67,6 +66,10 @@ static quint32 HashClipLook(const Action::Clip& clip)
     {
         h = MixHash(h, v);
     }
+    for(const auto& [key, value] : clip.settings)
+    {
+        h = HashFloatBits(HashText(h, key), value);
+    }
     h = HashText(h, clip.origin_ref);
     h = HashText(h, clip.media_path);
     h = HashText(h, clip.media_text);
@@ -99,7 +102,7 @@ const Action::ApplySpatialContext* ActionTimelineWidget::room() const
 
 QImage ActionTimelineWidget::drawFieldThumb(const ThumbRequest& req) const
 {
-    const int rows = (int)req.xyz.size() / 3;
+    const int rows = (int)req.points.lights;
     QImage img(req.width, rows, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::black);
 
@@ -108,6 +111,10 @@ QImage ActionTimelineWidget::drawFieldThumb(const ThumbRequest& req) const
     const int moments = std::clamp(req.width, 4, kMostMoments);
     const int dur = std::max(1, req.clip.end_ms - req.clip.start_ms);
     std::vector<int> asked;
+    if(!Action::field::Prepare(Action::script::FileId(req.clip)) && EffectGpu::TakeSkipped())
+    {
+        return QImage(); /* its shader is still compiling */
+    }
     for(int k = 0; k < moments; ++k)
     {
         const int ms = std::min(req.clip.start_ms + (int)std::lround(k * (double)dur / (moments - 1)), req.clip.end_ms - 1);
@@ -115,11 +122,7 @@ QImage ActionTimelineWidget::drawFieldThumb(const ThumbRequest& req) const
         Action::Clip at = req.clip;
         Action::ApplyClipMotion(&at, ms);
         Action::BindClipOrigin(at, room());
-        if(!req.field->PrepareForClip(at, ms) && EffectGpu::TakeSkipped())
-        {
-            return QImage(); /* its shader is still compiling */
-        }
-        if(!req.field->Ask(req.xyz.data(), rows, outputs[k]))
+        if(!Action::field::Ask(at, ms, req.points, outputs[k]))
         {
             break;
         }
@@ -128,11 +131,16 @@ QImage ActionTimelineWidget::drawFieldThumb(const ThumbRequest& req) const
 
     for(int k = 0; k < (int)asked.size(); ++k)
     {
-        const QByteArray rgba = outputs[k].Take();
+        QByteArray rgba = outputs[k].Take();
         if(rgba.size() != (qsizetype)rows * 4)
         {
+            if(EffectGpu::TakeSkipped())
+            {
+                return QImage();
+            }
             break;
         }
+        Action::field::Colour(req.clip, &rgba);
         float intensity = std::clamp(req.clip.intensity, 0.0f, 1.0f);
         Action::ModulateClipIntensity(req.clip, Action::ClipSpanProgress(req.clip, asked[(size_t)k]),
                                       Action::ClipPeriodProgress(req.clip, asked[(size_t)k]), &intensity);
@@ -228,10 +236,11 @@ static int LightStep(int lights, int max_rows)
     return step > 1 && step % 2 == 0 ? step + 1 : step;
 }
 
-std::vector<float> ActionTimelineWidget::fieldPoints(const PaintClip& pc, const Action::Clip& clip, int max_rows) const
+Action::field::Points ActionTimelineWidget::fieldPoints(const PaintClip& pc, const Action::Clip& clip, int max_rows) const
 {
     const ClipLights lights = lightsOf(pc, clip);
-    std::vector<float> xyz;
+    Action::field::Points points;
+    points.box = lights.box;
     for(int slot = 0; slot < lights.count; slot += LightStep(lights.count, max_rows))
     {
         const int index = pc.single_led_row ? pc.led_index : slot;
@@ -247,9 +256,10 @@ std::vector<float> ActionTimelineWidget::fieldPoints(const PaintClip& pc, const 
             nz = lights.nz[light];
         }
         Action::ApplyClipUvTransform(clip, &nx, &ny);
-        xyz.insert(xyz.end(), {nx, ny, nz});
+        points.xyz.insert(points.xyz.end(), {nx, ny, nz});
+        ++points.lights;
     }
-    return xyz;
+    return points;
 }
 
 QImage ActionTimelineWidget::drawScriptThumb(const PaintClip& pc, const Action::Clip& clip, int width, int max_rows) const
@@ -332,7 +342,7 @@ QImage ActionTimelineWidget::drawScriptThumb(const PaintClip& pc, const Action::
 
 void ActionTimelineWidget::paintClipLights(QPainter& p, const QRect& br, const PaintClip& pc, const Action::Clip& clip)
 {
-    Action::ActionField* const field = Action::FieldForEffect(Action::script::FileId(clip));
+    const bool field = Action::field::Uses(Action::script::FileId(clip));
     const int width = std::min(br.width(), field ? 32 : 96);
     const int max_rows = pc.single_led_row ? 1 : std::clamp(br.height(), 2, field ? 8 : 16);
     const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9")
@@ -356,7 +366,7 @@ void ActionTimelineWidget::paintClipLights(QPainter& p, const QRect& br, const P
                                              [&](const ThumbRequest& req) { return req.key == key; });
             if(!waiting)
             {
-                thumb_queue_.push_back({key, clip, fieldPoints(pc, clip, max_rows), width, field});
+                thumb_queue_.push_back({key, clip, fieldPoints(pc, clip, max_rows), width});
             }
             return;
         }
