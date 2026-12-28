@@ -7,6 +7,8 @@
 #include "AudioInputManager.h"
 #include "PluginLog.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -147,7 +149,8 @@ private:
             return E_FAIL;
         }
         ComPtr<IMMDevice> endpoint;
-        HRESULT hr = enumerator->GetDevice(reinterpret_cast<LPCWSTR>(device.id.utf16()), &endpoint);
+        HRESULT hr = device.id.isEmpty() ? enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint)
+                                         : enumerator->GetDevice(reinterpret_cast<LPCWSTR>(device.id.utf16()), &endpoint);
         ComPtr<IAudioClient> client;
         if(SUCCEEDED(hr))
         {
@@ -250,6 +253,74 @@ private:
     std::thread thread; /* last: it uses all the others */
 };
 
+/** Windows tells it, on a thread of its own, when devices come and go. */
+class AudioInputManager::DeviceWatcher : public IMMNotificationClient
+{
+public:
+    explicit DeviceWatcher(AudioInputManager* mgr)
+        : manager(mgr)
+        , enumerator(Enumerator())
+    {
+        if(enumerator)
+        {
+            enumerator->RegisterEndpointNotificationCallback(this);
+        }
+    }
+
+    virtual ~DeviceWatcher()
+    {
+        if(enumerator)
+        {
+            enumerator->UnregisterEndpointNotificationCallback(this);
+        }
+    }
+
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return Tell(false); }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return Tell(false); }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return Tell(false); }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override
+    {
+        return flow == eRender && role == eConsole ? Tell(true) : S_OK;
+    }
+
+    /* The manager owns it, not Windows. */
+    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID wanted, void** out) override
+    {
+        const bool known = wanted == __uuidof(IUnknown) || wanted == __uuidof(IMMNotificationClient);
+        *out = known ? this : nullptr;
+        return known ? S_OK : E_NOINTERFACE;
+    }
+
+private:
+    HRESULT Tell(bool new_default)
+    {
+        AudioInputManager* const to = manager;
+        QMetaObject::invokeMethod(to, [to, new_default]() {
+            to->DevicesMoved(new_default && to->selected && to->selected->id.isEmpty());
+        }, Qt::QueuedConnection);
+        return S_OK;
+    }
+
+    AudioInputManager* const manager;
+    const ComPtr<IMMDeviceEnumerator> enumerator;
+};
+
+void AudioInputManager::Watch()
+{
+    watcher = std::make_shared<DeviceWatcher>(this);
+}
+
+void AudioInputManager::Unwatch()
+{
+    watcher.reset();
+    /* Nothing of it may run once the plugin is gone. */
+    QCoreApplication::removePostedEvents(this, QEvent::MetaCall);
+    moved_timer.stop();
+}
+
 QStringList AudioInputManager::listInputDevices()
 {
     QStringList names;
@@ -268,6 +339,12 @@ QStringList AudioInputManager::listInputDevices()
            || FAILED(endpoints->GetCount(&count)))
         {
             continue;
+        }
+        if(flow == eRender && count > 0)
+        {
+            /* First, so it is what a new user gets: it follows whatever output is current. */
+            names << QStringLiteral("Default output (Loopback)");
+            devices.push_back({QString(), true});
         }
         for(UINT i = 0; i < count; i++)
         {

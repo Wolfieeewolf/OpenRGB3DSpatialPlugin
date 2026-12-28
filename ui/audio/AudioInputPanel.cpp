@@ -12,6 +12,7 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
 
 #include <algorithm>
@@ -66,23 +67,15 @@ void AudioInputPanel::bindTab(OpenRGB3DSpatialTab* tab)
         "Each meter shows one part of the music while an audio effect runs. A fader makes that part count for more or "
         "less in every audio effect; at 0 it is off."));
 
-    device->addItems(audio->listInputDevices());
-    if(device->count() == 0)
-    {
-#if defined(__APPLE__)
-        device->addItem(QStringLiteral("Audio capture is not available on macOS yet"));
-#elif defined(__linux__)
-        device->addItem(QStringLiteral("No audio sources (needs pactl and parec)"));
-#else
-        device->addItem(QStringLiteral("No audio devices detected"));
-#endif
-        device->setEnabled(false);
-    }
     addMixer();
     loadSettings();
+    showDevices();
+    audio->Watch();
+    connect(audio, &AudioInputManager::DevicesChanged, this, &AudioInputPanel::showDevices);
 
     connect(&save_timer_, &QTimer::timeout, this, &AudioInputPanel::saveSettings);
-    connect(device, &QComboBox::currentIndexChanged, this, [this, audio](int index) {
+    connect(device, &QComboBox::currentIndexChanged, this, [this, audio, device](int index) {
+        wanted_device_ = device->currentText();
         audio->setDeviceByIndex(index);
         save_timer_.start();
     });
@@ -99,7 +92,32 @@ void AudioInputPanel::shutDown()
         save_timer_.stop();
         saveSettings();
     }
+    AudioInputManager::instance()->Unwatch();
     AudioInputManager::instance()->stop();
+}
+
+/** The devices there are now. The first one stands in while the one picked is not connected. */
+void AudioInputPanel::showDevices()
+{
+    AudioInputManager* const audio = AudioInputManager::instance();
+    QComboBox* const device = ui->deviceRow->combo();
+    const QSignalBlocker block(device);
+    device->clear();
+    device->addItems(audio->listInputDevices());
+    device->setEnabled(device->count() > 0);
+    if(device->count() == 0)
+    {
+#if defined(__APPLE__)
+        device->addItem(QStringLiteral("Audio capture is not available on macOS yet"));
+#elif defined(__linux__)
+        device->addItem(QStringLiteral("No audio sources (needs pactl and parec)"));
+#else
+        device->addItem(QStringLiteral("No audio devices detected"));
+#endif
+        return;
+    }
+    device->setCurrentIndex(std::max(device->findText(wanted_device_), 0));
+    audio->setDeviceByIndex(device->currentIndex());
 }
 
 void AudioInputPanel::addMixer()
@@ -125,15 +143,9 @@ void AudioInputPanel::loadSettings()
     const nlohmann::json settings = tab_->GetPluginSettings();
     const nlohmann::json saved = settings.contains("Audio") && settings["Audio"].is_object() ? settings["Audio"]
                                                                                              : nlohmann::json::object();
-    QComboBox* const device = ui->deviceRow->combo();
-    if(device->isEnabled())
-    {
-        /* By name: the order changes when devices come and go. */
-        const nlohmann::json name = saved.value("Device", nlohmann::json());
-        const int found = name.is_string() ? device->findText(QString::fromStdString(name.get<std::string>())) : 0;
-        device->setCurrentIndex(std::max(found, 0));
-        audio->setDeviceByIndex(device->currentIndex());
-    }
+    /* By name: the order changes when devices come and go. */
+    const nlohmann::json name = saved.value("Device", nlohmann::json());
+    wanted_device_ = name.is_string() ? QString::fromStdString(name.get<std::string>()) : QString();
     const nlohmann::json mixer = saved.value("Mixer", nlohmann::json());
     for(size_t channel = 0; channel < strips_.size(); ++channel)
     {
@@ -151,9 +163,9 @@ void AudioInputPanel::saveSettings()
         mixer[kStrips[channel].key] = strips_[channel]->fader()->value();
     }
     nlohmann::json audio = {{"Mixer", mixer}};
-    if(ui->deviceRow->combo()->isEnabled())
+    if(!wanted_device_.isEmpty())
     {
-        audio["Device"] = ui->deviceRow->combo()->currentText().toStdString();
+        audio["Device"] = wanted_device_.toStdString();
     }
     nlohmann::json settings = tab_->GetPluginSettings();
     settings["Audio"] = audio;

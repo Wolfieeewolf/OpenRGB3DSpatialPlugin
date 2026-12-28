@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QProcess;
@@ -26,6 +27,9 @@ public:
 
     /** Looks them up again. */
     QStringList listInputDevices();
+    /** Tells of devices that come and go (DevicesChanged), until Unwatch. */
+    void Watch();
+    void Unwatch();
     /** An entry of that list; goes on listening there when it was running. */
     void setDeviceByIndex(int index);
 
@@ -44,6 +48,7 @@ public:
     void SetSampleRate(int rate);
 
 signals:
+    void DevicesChanged(); /**< the list is another one now */
     void Heard(); /**< about 30 times a second, and once when it stops */
 
 private:
@@ -54,14 +59,19 @@ private:
     {
         QString id;
         bool loopback = false; /**< what an output plays */
+
+        bool operator==(const Device& other) const { return id == other.id && loopback == other.loopback; }
     };
+    void DevicesMoved(bool reopen);
     void StartCapture(const Device& device);
     void StopCapture();
 
     QTimer heard_timer;
     QTimer unused_timer;
     std::vector<Device> devices;
-    int selected_index = -1;
+    std::optional<Device> selected;
+    bool reopen_selected = false;
+    QTimer moved_timer; /**< devices come and go in bursts */
     bool running = false;
 
     AudioMixer mixer; /**< the capture's own */
@@ -74,9 +84,12 @@ private:
 #ifdef _WIN32
     class WasapiCapturer;
     std::shared_ptr<WasapiCapturer> capturer;
+    class DeviceWatcher;
+    std::shared_ptr<DeviceWatcher> watcher;
 #elif defined(__linux__)
     /* "parec" streams a PulseAudio or PipeWire source as 16-bit stereo. */
     QProcess* parec = nullptr;
+    QProcess* pactl_events = nullptr;
     QByteArray parec_pending;
     void readParec();
 #endif

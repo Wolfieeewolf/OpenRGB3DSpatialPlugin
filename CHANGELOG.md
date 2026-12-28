@@ -50,10 +50,15 @@
   tunnel, and a build-up that opens at the drop. Concert has a stage wash, spotlights, flame jets and a crowd with
   its lights up. Party has chasing bulbs, a mirror ball, confetti and jelly blobs. Chill is for the background and has a
   **Game mood** that follows what you play.
+- **Follow music** is new on every effect that isn't made for music: pick Kick, Bass, Vocals or another part, and the
+  effect hurries on and glows up with it. Choose movement, light or both, and how strong.
 - **Audio Stage** is new: bass at your floor lights, hi-hats at the ceiling and the rest in between. It works out where
   your lights are, and you can turn it round.
 - **Audio Paint Brush** lights far more of your lights, also on a desk.
 - **Audio Level** has waves across the top that move with **Speed**.
+- Fixed a crash that could happen when you picked another layer or effect.
+- Audio devices that you connect or switch on while OpenRGB runs, such as wireless headphones, show up by themselves.
+  On Windows the new **Default output** follows whatever you listen on. A device you picked is used again when it is back.
 - Listening starts by itself when an audio effect runs and stops a few seconds after the last one, so **Start
   Listening** and **Stop** are gone. So are the level bar and the spectrum picture: the mixer shows what it hears.
 - Audio effects have fewer settings, under **Effect**, **Music** and **Wave**. Gone are **Trigger lag**, **Fill edge**,

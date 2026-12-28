@@ -10,6 +10,7 @@ class QObject;
 class QVBoxLayout;
 class QWidget;
 struct AudioReactiveSettings3D;
+class FollowMusic;
 
 /** The audio settings of an effect. The rows write to `cfg`, which has to outlive them. */
 namespace AudioReactiveUi
@@ -29,6 +30,10 @@ void AppendWaveSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObjec
 /** What picks the colour, for the looks that leave that to the engine. */
 void AppendColorRow(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
                     const std::function<void()>& on_changed);
+
+/** Follow music, for effects that are not made for it. */
+void AppendFollowMusic(QVBoxLayout* layout, FollowMusic& follow, QObject* owner, const std::function<void()>& on_changed);
+void SyncFollowMusic(QWidget* host, const FollowMusic& follow);
 
 /** Shows `cfg` in the rows below `host`. */
 void SyncSettings(QWidget* host, const AudioReactiveSettings3D& cfg);

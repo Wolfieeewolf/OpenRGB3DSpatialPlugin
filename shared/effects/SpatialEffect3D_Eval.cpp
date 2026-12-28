@@ -274,7 +274,7 @@ float SpatialEffect3D::CalculateProgress(float time) const
 
 float SpatialEffect3D::OutputGain() const
 {
-    return std::pow(effect_intensity / 200.0f, 0.7f) * 1.7f;
+    return std::pow(effect_intensity / 200.0f, 0.7f) * 1.7f * follow_music_.Gain();
 }
 
 float SpatialEffect3D::OutputGamma() const

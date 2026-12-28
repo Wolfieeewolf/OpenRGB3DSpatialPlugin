@@ -40,6 +40,8 @@ public:
               std::vector<int>& receiver_controllers,
               const std::function<void()>& changed,
               const std::function<QString(int)>& transform_label = {});
+    /** Before the effect it is bound to goes. */
+    void unbind();
 
     void syncFromState(SpatialRoom::SpatialRoomOutputRole output_role,
                        const RoomSpatialLightingUi::RoomSpatialLightParams& relay_params);

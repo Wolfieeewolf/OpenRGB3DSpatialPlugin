@@ -83,7 +83,8 @@ static void ShowChoice(QComboBox* combo, int data)
 void OpenRGB3DSpatialTab::UpdateAudioPanelVisibility()
 {
     const bool show = std::any_of(effect_stack.begin(), effect_stack.end(), [](const std::unique_ptr<EffectInstance3D>& layer) {
-        return EffectListManager3D::get()->GetEffectInfo(layer->effect_class_name).category == "Audio";
+        return EffectListManager3D::get()->GetEffectInfo(layer->effect_class_name).category == "Audio"
+               || (layer->effect && layer->effect->FollowsMusic());
     });
     ui->audioInputPanel->setVisible(show);
 }
@@ -660,6 +661,7 @@ void OpenRGB3DSpatialTab::LoadStackEffectControls(EffectInstance3D* instance)
     if(current_effect_ui)
     {
         disconnect(current_effect_ui, nullptr, this, nullptr);
+        current_effect_ui->DisconnectStackRoomOutputPanel();
         current_effect_ui = nullptr;
     }
     QLayoutItem* layout_item;
@@ -856,6 +858,7 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
         SetLayoutDirty();
         RefreshEffectDisplay();
         SyncEffectPlaybackTimer();   /* its FPS setting */
+        UpdateAudioPanelVisibility(); /* it may follow the music */
     });
 
     effectControlsWidget()->updateGeometry();

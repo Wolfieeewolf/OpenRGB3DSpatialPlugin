@@ -196,7 +196,49 @@ void AudioInputManager::StopCapture()
     parec_pending.clear();
 }
 
+void AudioInputManager::Watch()
+{
+    pactl_events = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    pactl_events->setProcessEnvironment(env);
+    connect(pactl_events, &QProcess::readyReadStandardOutput, this, [this]() {
+        while(pactl_events->canReadLine())
+        {
+            /* "Event 'new' on source #5"; "on server" is another default. A changed source is only its volume. */
+            const QByteArray line = pactl_events->readLine();
+            if(line.contains("on server") || (line.contains("on source #") && !line.contains("'change'")))
+            {
+                DevicesMoved(true);
+            }
+        }
+    });
+    pactl_events->start(QStringLiteral("pactl"), {QStringLiteral("subscribe")});
+}
+
+void AudioInputManager::Unwatch()
+{
+    moved_timer.stop();
+    if(!pactl_events)
+    {
+        return;
+    }
+    pactl_events->disconnect(this);
+    pactl_events->kill();
+    pactl_events->waitForFinished(1000);
+    delete pactl_events;
+    pactl_events = nullptr;
+}
+
 #else // macOS
+
+void AudioInputManager::Watch()
+{
+}
+
+void AudioInputManager::Unwatch()
+{
+}
 
 QStringList AudioInputManager::listInputDevices()
 {

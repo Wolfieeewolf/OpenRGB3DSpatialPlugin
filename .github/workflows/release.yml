@@ -140,7 +140,7 @@ jobs:
 
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.11.0'  # what OpenRGB.app ships: the extra frameworks must match it
           host: mac
           target: desktop
           arch: clang_64

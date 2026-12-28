@@ -134,7 +134,7 @@ static void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
         /* Soft-fail per layer — one miss must not wipe a good previous overlay. */
         if(!slot.effect->TryFillGpuRoomGridOverlayLayer(layer,
                                                         *prepared_grids[effect_idx],
-                                                        effect_time))
+                                                        slot.effect->FrameTime(effect_time)))
         {
             continue;
         }
@@ -211,8 +211,9 @@ static std::vector<const GridContext3D*> PrepareLayers(const std::vector<RenderE
         }
         grids[i] = grid ? grid.get() : &room;
         own.push_back(std::move(grid));
-        effect->PrepareGpuFields(effect_time, *grids[i]);
-        effect->PreparePattern(effect_time, *grids[i]);
+        effect->StartFrame(effect_time, *grids[i]);
+        effect->PrepareGpuFields(effect->FrameTime(effect_time), *grids[i]);
+        effect->PreparePattern(effect->FrameTime(effect_time), *grids[i]);
     }
     return grids;
 }
@@ -590,11 +591,11 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         SpatialEffect3D* effect = active_effects[effect_idx].effect;
         if(!room_lights[effect_idx].lights.empty())
         {
-            effect->AskLights(room_lights[effect_idx], effect_time, *prepared_grids[effect_idx], false);
+            effect->AskLights(room_lights[effect_idx], effect->FrameTime(effect_time), *prepared_grids[effect_idx], false);
         }
         if(!canvas_lights[effect_idx].lights.empty())
         {
-            effect->AskLights(canvas_lights[effect_idx], effect_time, *emitter_canvas, true);
+            effect->AskLights(canvas_lights[effect_idx], effect->FrameTime(effect_time), *emitter_canvas, true);
         }
     }
     for(size_t effect_idx = 0; effect_idx < active_effects.size(); ++effect_idx)

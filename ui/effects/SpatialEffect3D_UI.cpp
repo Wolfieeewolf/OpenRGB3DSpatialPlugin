@@ -2,6 +2,7 @@
 
 #include "SpatialEffect3D.h"
 
+#include "AudioReactiveUi.h"
 #include "EffectColorPanel.h"
 #include "EffectColorWheelDialog.h"
 #include "EffectControlsRoot.h"
@@ -71,6 +72,17 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
                    QStringLiteral("How fast and how large the pattern moves."),
                    motion_pattern_group,
                    &motion_section);
+
+    if(GetEffectInfo().can_follow_music)
+    {
+        QWidget* const music = EffectUiRows::NewEffectPanel();
+        AudioReactiveUi::AppendFollowMusic(EffectUiRows::PanelLayout(music), follow_music_, this,
+                                           [this]() { emit ParametersChanged(); });
+        PluginUiAddSectionBlock(main_layout, QStringLiteral("Music"),
+                       QStringLiteral("Let the music move this effect and its light."),
+                       music,
+                       &follow_music_section);
+    }
 
     CreateColorControls();
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Colours"),
@@ -742,6 +754,10 @@ void SpatialEffect3D::ConnectStackRoomOutputPanel(EffectRoomOutputPanel* panel,
 
 void SpatialEffect3D::DisconnectStackRoomOutputPanel()
 {
+    if(room_output_panel_)
+    {
+        room_output_panel_->unbind();
+    }
     room_output_panel_ = nullptr;
 }
 

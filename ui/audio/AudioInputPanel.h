@@ -4,6 +4,7 @@
 #define AUDIOINPUTPANEL_H
 
 #include <QGroupBox>
+#include <QString>
 #include <QTimer>
 #include <vector>
 
@@ -30,6 +31,7 @@ public:
 
 private:
     void addMixer();
+    void showDevices();
     void loadSettings();
     void saveSettings();
     void resetMixer();
@@ -37,6 +39,7 @@ private:
 
     Ui::AudioInputPanel* ui = nullptr;
     OpenRGB3DSpatialTab* tab_ = nullptr;
+    QString wanted_device_; /**< the one picked, also while it is not connected */
     std::vector<AudioMixerStrip*> strips_; /**< in the order of AudioMixer::Channel */
     QTimer save_timer_; /**< one write per drag of a fader */
 };

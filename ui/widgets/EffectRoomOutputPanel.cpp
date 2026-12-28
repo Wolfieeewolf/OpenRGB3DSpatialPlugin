@@ -419,6 +419,18 @@ void EffectRoomOutputPanel::syncFromState(SpatialRoom::SpatialRoomOutputRole out
     refreshRolePanels();
 }
 
+void EffectRoomOutputPanel::unbind()
+{
+    output_combo_->disconnect(this);
+    bound_effect_       = nullptr;
+    bound_role_         = nullptr;
+    bound_relay_params_ = nullptr;
+    bound_emitters_     = nullptr;
+    bound_receivers_    = nullptr;
+    changed_callback_   = nullptr;
+    transform_label_fn_ = nullptr;
+}
+
 void EffectRoomOutputPanel::bind(SpatialEffect3D* effect,
                                  SpatialRoom::SpatialRoomOutputRole& output_role,
                                  RoomSpatialLightingUi::RoomSpatialLightParams& relay_params,
@@ -427,10 +439,7 @@ void EffectRoomOutputPanel::bind(SpatialEffect3D* effect,
                                  const std::function<void()>& changed,
                                  const std::function<QString(int)>& transform_label)
 {
-    if(output_combo_)
-    {
-        output_combo_->disconnect(this);
-    }
+    unbind();
 
     bound_effect_         = effect;
     bound_role_           = &output_role;

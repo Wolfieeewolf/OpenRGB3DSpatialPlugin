@@ -95,7 +95,7 @@ jobs:
       # The official AppImage, with the same extra Qt libraries the release ships.
       - name: Start OpenRGB with it
         run: |
-          sudo apt-get install -y -qq xvfb imagemagick xdotool openbox libxcb-cursor0 libfuse2t64
+          sudo apt-get install -y -qq xvfb imagemagick xdotool openbox libxcb-cursor0 libfuse2t64 mesa-vulkan-drivers
           for lib in Network ShaderTools; do
             cp -L "$QT_ROOT_DIR/lib/libQt6${lib}.so.6" .
             patchelf --set-rpath '$ORIGIN' "libQt6${lib}.so.6"
@@ -129,7 +129,7 @@ jobs:
 
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.11.0'  # what OpenRGB.app ships: the extra frameworks must match it
           host: mac
           target: desktop
           arch: clang_64

@@ -27,6 +27,7 @@
 #include "SpatialRoom/SpatialRoomTypes.h"
 #include "RoomSpatialLightingUi.h"
 #include "EffectStratumBlend.h"
+#include "FollowMusic.h"
 #include "gpu/GpuField.h"
 #include "StripPatternSurface.h"
 #include <nlohmann/json.hpp>
@@ -247,6 +248,8 @@ struct EffectInfo3D
     bool supports_height_bands = false;
     /** The effect knows where it starts (a screen, a key): the stack's Spatial Anchor leaves it alone. */
     bool keeps_own_origin = false;
+    /** Has the Music card: Follow music. */
+    bool can_follow_music = false;
 };
 
 class SpatialEffect3D;
@@ -302,6 +305,12 @@ public:
     virtual void AskLights(const LightSet& set, float time, const GridContext3D& grid, bool canvas);
     /** The colours of the set that was asked for last. */
     virtual std::vector<RGBColor> TakeLights(const LightSet& set, bool canvas);
+
+    /** Before the rest of a frame. */
+    void StartFrame(float time, const GridContext3D& grid) { follow_music_.Next(time, grid.IsPreview()); }
+    /** The effect's own time in this frame, for everything below that takes one. */
+    float FrameTime(float time) const { return follow_music_.Time(time); }
+    bool FollowsMusic() const { return follow_music_.on; }
 
     /** Once-per-frame GPU field prepare (program bind / uniforms for true point eval). */
     virtual void PrepareGpuFields(float /*time_sec*/, const GridContext3D& /*grid*/) {}
@@ -597,6 +606,9 @@ protected:
     int                 material_rich_ = 1; /* default Rich; Flat remains one click away */
     float               color_hue_shift_deg_ = 0.0f;
     float               color_sat_mul_ = 1.0f;
+
+    FollowMusic         follow_music_;
+    QWidget*            follow_music_section = nullptr;
 
     unsigned int        effect_speed = 0;
     unsigned int        effect_brightness = 100;

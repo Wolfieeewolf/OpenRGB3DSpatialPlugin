@@ -50,6 +50,9 @@ AudioReactiveSettings3D AudioReactiveDefaults(const std::string& preset);
 void AudioReactiveSaveToJson(nlohmann::json& j, const AudioReactiveSettings3D& cfg);
 void AudioReactiveLoadFromJson(AudioReactiveSettings3D& cfg, const nlohmann::json& settings);
 
+/** A source as it is saved, and back. */
+const char* AudioSourceName(AudioSource source);
+AudioSource AudioSourceNamed(const std::string& name, AudioSource otherwise);
 /** The channel with this name in a look (kick, snare, hats, bass, vocals, melody); -1 for none. */
 int AudioChannelNamed(const std::string& name);
 /** How loud the source is, 0..1. */

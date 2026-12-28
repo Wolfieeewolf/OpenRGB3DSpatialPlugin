@@ -114,6 +114,7 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
                                            return QString::fromStdString(combo.key).endsWith(QStringLiteral("_layout"));
                                        });
     info.supports_height_bands = spec_.height_bands;
+    info.can_follow_music = !spec_.uses_audio;
     return info;
 }
 

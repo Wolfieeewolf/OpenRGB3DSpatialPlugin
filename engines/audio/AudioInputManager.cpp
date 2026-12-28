@@ -19,17 +19,35 @@ AudioInputManager::AudioInputManager()
     unused_timer.setSingleShot(true);
     unused_timer.setInterval(3000);
     connect(&unused_timer, &QTimer::timeout, this, &AudioInputManager::stop);
+    moved_timer.setSingleShot(true);
+    moved_timer.setInterval(500);
+    connect(&moved_timer, &QTimer::timeout, this, [this]() {
+        if(reopen_selected && running)
+        {
+            StopCapture();
+            StartCapture(*selected);
+        }
+        reopen_selected = false;
+        emit DevicesChanged();
+    });
+}
+
+/** A device came or went. reopen: what is listened to may be another one now. */
+void AudioInputManager::DevicesMoved(bool reopen)
+{
+    reopen_selected |= reopen;
+    moved_timer.start();
 }
 
 void AudioInputManager::setDeviceByIndex(int index)
 {
-    if(index < 0 || index == selected_index)
+    if(index < 0 || index >= (int)devices.size() || selected == devices[(size_t)index])
     {
         return;
     }
     const bool was_running = running;
     stop();
-    selected_index = index;
+    selected = devices[(size_t)index];
     if(was_running)
     {
         start();
@@ -44,12 +62,12 @@ void AudioInputManager::Listen()
 
 void AudioInputManager::start()
 {
-    if(running || selected_index < 0 || selected_index >= (int)devices.size())
+    if(running || !selected)
     {
         return;
     }
     mixer = AudioMixer();
-    StartCapture(devices[(size_t)selected_index]);
+    StartCapture(*selected);
     running = true;
     heard_timer.start();
 }

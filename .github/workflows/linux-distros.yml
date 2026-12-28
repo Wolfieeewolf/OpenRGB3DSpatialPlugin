@@ -34,12 +34,12 @@ jobs:
           - name: Arch
             image: archlinux:latest
             setup: >-
-              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-shadertools qt6-tools vulkan-headers mesa libpipewire
+              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-shadertools qt6-tools vulkan-headers mesa vulkan-swrast libpipewire
               openrgb python xorg-server-xvfb imagemagick xdotool openbox ttf-dejavu
           - name: CachyOS
             image: cachyos/cachyos:latest
             setup: >-
-              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-shadertools qt6-tools vulkan-headers mesa libpipewire
+              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-shadertools qt6-tools vulkan-headers mesa vulkan-swrast libpipewire
               openrgb python xorg-server-xvfb imagemagick xdotool openbox ttf-dejavu
           - name: Fedora 44
             image: fedora:44

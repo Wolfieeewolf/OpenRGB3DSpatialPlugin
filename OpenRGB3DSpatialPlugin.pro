@@ -319,6 +319,7 @@ HEADERS += \
     shared/EffectStratumBlend.h \
     shared/EffectUiSync.h \
     engines/audio/AudioReactiveCommon.h \
+    engines/audio/FollowMusic.h \
     shared/SpatialKernelColormap.h \
     ui/widgets/StripKernelColormapPanel.h \
     ui/widgets/StratumBandPanel.h \
@@ -592,6 +593,7 @@ SOURCES += \
     engines/audio/AudioInputManager.cpp \
     engines/audio/AudioMixer.cpp \
     engines/audio/AudioReactiveCommon.cpp \
+    engines/audio/FollowMusic.cpp \
     engines/audio/AudioInputManager_Wasapi.cpp \
     engines/audio/AudioInputManager_Unix.cpp
 

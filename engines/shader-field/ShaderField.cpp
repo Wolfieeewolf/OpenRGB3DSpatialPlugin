@@ -87,6 +87,7 @@ EffectInfo3D ShaderField::GetEffectInfo() const
     info.effect_name = spec_.ui_name.c_str();
     info.category = "Shader Field";
     info.show_speed_control = true;
+    info.can_follow_music = true;
     info.show_brightness_control = true;
     info.show_frequency_control = true;
     info.show_size_control = true;

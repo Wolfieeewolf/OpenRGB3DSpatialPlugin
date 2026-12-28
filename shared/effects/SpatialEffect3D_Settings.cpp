@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
+#include "AudioReactiveUi.h"
 #include "RoomLayout.h"
 #include "ListIndex.h"
 
@@ -294,6 +295,10 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["shear_xz"] = effect_shear_xz;
     j["shear_yz"] = effect_shear_yz;
     j["volume_shape"] = effect_volume_shape;
+    if(GetEffectInfo().can_follow_music)
+    {
+        follow_music_.Save(j);
+    }
 
     nlohmann::json colors_array = nlohmann::json::array();
     for(size_t i = 0; i < colors.size(); i++)
@@ -693,4 +698,13 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     }
 
     LoadEffectStripColormapSettings(settings);
+
+    if(GetEffectInfo().can_follow_music)
+    {
+        follow_music_.Load(settings);
+        if(follow_music_section)
+        {
+            AudioReactiveUi::SyncFollowMusic(follow_music_section, follow_music_);
+        }
+    }
 }

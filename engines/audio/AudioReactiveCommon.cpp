@@ -40,7 +40,7 @@ AudioReactiveSettings3D AudioReactiveDefaults(const std::string& preset)
 
 void AudioReactiveSaveToJson(nlohmann::json& j, const AudioReactiveSettings3D& cfg)
 {
-    j["listen_to"] = kSourceNames[(size_t)cfg.source];
+    j["listen_to"] = AudioSourceName(cfg.source);
     j["low_hz"] = cfg.low_hz;
     j["high_hz"] = cfg.high_hz;
     /* Not "smoothing": that key is the Output shaping slider in the same JSON object. */
@@ -65,12 +65,9 @@ static void Read(const nlohmann::json& settings, const char* key, T low, T high,
 void AudioReactiveLoadFromJson(AudioReactiveSettings3D& cfg, const nlohmann::json& settings)
 {
     const nlohmann::json::const_iterator source = settings.find("listen_to");
-    for(size_t i = 0; source != settings.end() && i < std::size(kSourceNames); ++i)
+    if(source != settings.end() && source->is_string())
     {
-        if(*source == kSourceNames[i])
-        {
-            cfg.source = (AudioSource)i;
-        }
+        cfg.source = AudioSourceNamed(source->get<std::string>(), cfg.source);
     }
     Read(settings, "low_hz", 20, 20000, &cfg.low_hz);
     Read(settings, "high_hz", cfg.low_hz, 20000, &cfg.high_hz);
@@ -80,6 +77,23 @@ void AudioReactiveLoadFromJson(AudioReactiveSettings3D& cfg, const nlohmann::jso
     Read(settings, "wave_spread", 0.25f, 8.0f, &cfg.wave_spread);
     Read(settings, "wave_decay", 0.12f, 8.0f, &cfg.wave_decay);
     Read(settings, "wave_sharpness", 0.2f, 5.0f, &cfg.sharpness);
+}
+
+const char* AudioSourceName(AudioSource source)
+{
+    return kSourceNames[(size_t)source];
+}
+
+AudioSource AudioSourceNamed(const std::string& name, AudioSource otherwise)
+{
+    for(size_t i = 0; i < std::size(kSourceNames); ++i)
+    {
+        if(name == kSourceNames[i])
+        {
+            return (AudioSource)i;
+        }
+    }
+    return otherwise;
 }
 
 int AudioChannelNamed(const std::string& name)

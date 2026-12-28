@@ -4,6 +4,7 @@
 #include "AudioReactiveCommon.h"
 #include "EffectUiRows.h"
 #include "EffectUiSync.h"
+#include "FollowMusic.h"
 
 #include <QComboBox>
 #include <QSlider>
@@ -19,6 +20,16 @@ static constexpr const char* kSpreadRow = "audioSpreadRow";
 static constexpr const char* kDecayRow = "audioDecayRow";
 static constexpr const char* kSourceRow = "audioSourceRow";
 static constexpr const char* kColorRow = "audioColorRow";
+static constexpr const char* kFollowRow = "followMusicRow";
+static constexpr const char* kChangesRow = "followMusicChangesRow";
+static constexpr const char* kStrengthRow = "followMusicStrengthRow";
+
+/** In the order of AudioSource. */
+static QStringList SourceTitles()
+{
+    return {QStringLiteral("Everything"), QStringLiteral("Drums"), QStringLiteral("Kick"), QStringLiteral("Snare / clap"),
+            QStringLiteral("Hi-hats"), QStringLiteral("Bass"), QStringLiteral("Vocals"), QStringLiteral("Melody")};
+}
 
 static QString Hertz(int v)
 {
@@ -76,8 +87,7 @@ void AudioReactiveUi::AppendMusicSection(QVBoxLayout* layout, AudioReactiveSetti
     {
         QComboBox* const source = AppendChoiceRow(
             layout, kSourceRow, QStringLiteral("Listen to:"),
-            {QStringLiteral("Everything"), QStringLiteral("Drums"), QStringLiteral("Kick"), QStringLiteral("Snare / clap"),
-             QStringLiteral("Hi-hats"), QStringLiteral("Bass"), QStringLiteral("Vocals"), QStringLiteral("Melody")},
+            SourceTitles(),
             (int)cfg.source,
             QStringLiteral("Which part of the music this effect follows. The mixer below shows what each part hears."));
         QObject::connect(source, &QComboBox::currentIndexChanged, owner, [&cfg, on_changed](int index) {
@@ -138,6 +148,61 @@ void AudioReactiveUi::AppendColorRow(QVBoxLayout* layout, AudioReactiveSettings3
         cfg.pulse_color_mode = (AudioPulseColorMode)index;
         on_changed();
     });
+}
+
+/** The other rows are there only while it follows. */
+static void ShowFollowRows(QWidget* host, bool on)
+{
+    for(const char* name : {kChangesRow, kStrengthRow})
+    {
+        if(QWidget* const row = host->findChild<QWidget*>(QLatin1String(name)))
+        {
+            row->setVisible(on);
+        }
+    }
+}
+
+void AudioReactiveUi::AppendFollowMusic(QVBoxLayout* layout, FollowMusic& follow, QObject* owner,
+                                        const std::function<void()>& on_changed)
+{
+    QComboBox* const source = AppendChoiceRow(
+        layout, kFollowRow, QStringLiteral("Follow music:"), QStringList{QStringLiteral("Off")} + SourceTitles(),
+        follow.on ? (int)follow.source + 1 : 0,
+        QStringLiteral("Let the music drive this effect, and which part of it. The mixer below shows what each part hears."));
+    QComboBox* const changes = AppendChoiceRow(
+        layout, kChangesRow, QStringLiteral("Music changes:"),
+        {QStringLiteral("Movement and light"), QStringLiteral("Movement"), QStringLiteral("Light")}, follow.changes,
+        QStringLiteral("Movement: it hurries on when the music is loud. It needs some Speed.\n"
+                       "Light: it glows up with the music and dims in between."));
+    EffectSliderRow* const strength = EffectUiRows::AppendSliderRow(
+        layout, QStringLiteral("Strength:"), 0, 100, follow.strength, QStringLiteral("How much the music changes."));
+    strength->setObjectName(QLatin1String(kStrengthRow));
+    strength->setValueLabelMinimumWidth(44);
+    strength->bindValueChanged(owner, [&follow](int v) { follow.strength = v; }, Percent, on_changed);
+
+    QWidget* const host = layout->parentWidget();
+    QObject::connect(source, &QComboBox::currentIndexChanged, owner, [&follow, host, on_changed](int index) {
+        follow.on = index > 0;
+        if(follow.on)
+        {
+            follow.source = (AudioSource)(index - 1);
+        }
+        ShowFollowRows(host, follow.on);
+        on_changed();
+    });
+    QObject::connect(changes, &QComboBox::currentIndexChanged, owner, [&follow, on_changed](int index) {
+        follow.changes = index;
+        on_changed();
+    });
+    ShowFollowRows(host, follow.on);
+}
+
+void AudioReactiveUi::SyncFollowMusic(QWidget* host, const FollowMusic& follow)
+{
+    EffectUiSync::setComboIndex(host, kFollowRow, follow.on ? (int)follow.source + 1 : 0);
+    EffectUiSync::setComboIndex(host, kChangesRow, follow.changes);
+    EffectUiSync::setSliderValue(host, kStrengthRow, follow.strength, Percent);
+    ShowFollowRows(host, follow.on);
 }
 
 void AudioReactiveUi::SyncSettings(QWidget* host, const AudioReactiveSettings3D& cfg)
