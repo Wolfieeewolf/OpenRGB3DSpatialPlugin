@@ -27,6 +27,7 @@
 #include "PluginCard.h"
 #include "PluginChipButton.h"
 #include "EffectPlacementSection.h"
+#include "EffectSliderPromote.h"
 #include <QScopedValueRollback>
 #include <QApplication>
 #include <QCheckBox>
@@ -515,13 +516,14 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     QWidget* where_row = new QWidget(layer_card_);
     QFormLayout* where_form = new QFormLayout(where_row);
     where_form->setContentsMargins(0, 0, 0, 0);
-    where_form->setHorizontalSpacing(8);
+    where_form->setHorizontalSpacing(kCaptionGap);
     where_form->setVerticalSpacing(4);
     where_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     effectZoneLabel()->setText(tr("Lights"));
     where_form->addRow(effectZoneLabel(), effectZoneCombo());
     originLabel()->setText(tr("Centre"));
     where_form->addRow(originLabel(), effectOriginCombo());
+    AlignCaptionLabels({effectZoneLabel(), originLabel()});
     for(QComboBox* combo : {effectZoneCombo(), effectOriginCombo()})
     {
         combo->setSizePolicy(QSizePolicy::Expanding, combo->sizePolicy().verticalPolicy());
@@ -556,6 +558,8 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     anchor_tile_->body()->addWidget(ui->effectGlobalSettingsPanel);
     ui->effectGlobalSettingsPanel->setTitle(QString());
     ui->effectGlobalSettingsPanel->setFlat(true);
+    PluginCardSection::HideGroupBoxFrame(ui->effectGlobalSettingsPanel);
+    ui->effectGlobalSettingsPanel->layout()->setContentsMargins(0, 0, 0, 0);
     connect(placement_, &EffectPlacementSection::boxEdited, this, &OpenRGB3DSpatialTab::PlacementBoxEdited);
     connect(placement_, &EffectPlacementSection::fillRoomRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);
     connect(placement_, &PluginCardSection::resetRequested, this, &OpenRGB3DSpatialTab::PlacementFillRoom);

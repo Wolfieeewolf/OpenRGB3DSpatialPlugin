@@ -143,8 +143,7 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     AlignCaptionLabels({ui->speedCaption, ui->brightnessCaption, ui->frequencyCaption, ui->detailCaption,
                         ui->sizeCaption, ui->thicknessCaption,
                         ui->edgeFadeCaption, ui->countCaption, ui->pathCaption, ui->planeCaption,
-                        ui->roomLayoutCaption},
-                       96);
+                        ui->roomLayoutCaption});
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
 }
@@ -195,7 +194,7 @@ EffectOutputPanel::EffectOutputPanel(unsigned int intensity,
 
     AlignCaptionLabels(
         {ui->intensityCaption, ui->sharpnessCaption, ui->smoothingCaption, ui->samplingCaption,
-         ui->fpsCaption}, 110);
+         ui->fpsCaption});
 }
 
 EffectOutputPanel::~EffectOutputPanel()
@@ -228,7 +227,8 @@ EffectColorPanel::EffectColorPanel(int color_source, int material_rich, QWidget*
         heading.setBold(true);
         ui->colourSectionCaption->setFont(heading);
     }
-    AlignCaptionLabels({ui->sourceCaption, ui->styleCaption}, 60);
+    AlignCaptionLabels({ui->sourceCaption});
+    ui->styleCaption->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     initCombos(color_source, material_rich);
 }
 

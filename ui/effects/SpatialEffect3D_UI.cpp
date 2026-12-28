@@ -138,7 +138,8 @@ QWidget* SpatialEffect3D::TakeQuickControls(QWidget* parent)
     QWidget* quick = new QWidget(parent);
     QFormLayout* form = new QFormLayout(quick);
     form->setContentsMargins(0, 0, 0, 0);
-    form->setSpacing(4);
+    form->setHorizontalSpacing(kCaptionGap);
+    form->setVerticalSpacing(4);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     const auto move_row = [form](QSlider* slider, const QString& caption_text)

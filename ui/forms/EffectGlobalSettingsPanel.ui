@@ -13,7 +13,7 @@
   </property>
   <layout class="QGridLayout" name="settingsGrid">
    <property name="horizontalSpacing">
-    <number>8</number>
+    <number>6</number>
    </property>
    <property name="verticalSpacing">
     <number>6</number>

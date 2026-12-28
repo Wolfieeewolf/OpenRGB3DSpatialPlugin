@@ -3,6 +3,9 @@
  <class>EffectLabeledComboRow</class>
  <widget class="QWidget" name="EffectLabeledComboRow">
   <layout class="QHBoxLayout" name="rowLayout">
+   <property name="spacing">
+    <number>6</number>
+   </property>
    <property name="leftMargin">
     <number>0</number>
    </property>

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectGlobalSettingsPanel.h"
+#include "EffectSliderPromote.h"
 #include "OpenRGB3DSpatialTab.h"
 #include "SpatialEffect3D.h"
 #include "ui_EffectGlobalSettingsPanel.h"
@@ -36,7 +37,7 @@ void EffectGlobalSettingsPanel::alignSettingsLabelColumn()
         ui->roomOutputSectionLabel,
     };
 
-    int max_width = 0;
+    int max_width = kCaptionWidth;
     for(QLabel* label : labels)
     {
         max_width = std::max(max_width, label->sizeHint().width());

@@ -229,9 +229,12 @@ void PluginCardSection::TidyPanel(QWidget* root)
             }
         }
     }
-    for(QLabel* label : root->findChildren<QLabel*>(QStringLiteral("captionLabel")))
+    for(QLabel* label : root->findChildren<QLabel*>())
     {
-        TidyCaption(label);
+        if(label->objectName().endsWith(QLatin1String("Caption")) || label->objectName() == QLatin1String("captionLabel"))
+        {
+            TidyCaption(label);
+        }
     }
     for(QLabel* label : root->findChildren<QLabel*>())
     {

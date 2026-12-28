@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EffectPlacementSection.h"
+#include "EffectSliderPromote.h"
 #include "PluginUiUtils.h"
 #include "PluginSegmented.h"
 #include "PluginTheme.h"
@@ -46,6 +47,12 @@ static QSlider* MakeSlider(QWidget* parent, int min, int max, const QString& tip
     slider->setMinimumWidth(0);
     return slider;
 }
+
+/* Quick spots. Left to right, up and front to back: where the middle is and how long, as a part of the room. */
+static constexpr double kSpots[][6] = {{0.25, 0.5, 0.5, 0.5, 1.0, 1.0}, {0.75, 0.5, 0.5, 0.5, 1.0, 1.0},
+                                       {0.5, 0.5, 0.25, 1.0, 1.0, 0.5}, {0.5, 0.5, 0.75, 1.0, 1.0, 0.5},
+                                       {0.5, 0.25, 0.5, 1.0, 0.5, 1.0}, {0.5, 0.75, 0.5, 1.0, 0.5, 1.0},
+                                       {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}};
 
 EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     : PluginCardSection(tr("Placement"), parent)
@@ -96,13 +103,16 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     quick_spot_ = new QComboBox(box_rows_);
     quick_spot_->setAccessibleName(tr("Quick spot"));
     quick_spot_->setToolTip(tr("Puts the box in one part of the room"));
-    quick_spot_->addItems({tr("Choose..."), tr("Left half"), tr("Right half"), tr("Front half"), tr("Back half"), tr("Lower half"),
+    quick_spot_->addItems({tr("My own place"), tr("Left half"), tr("Right half"), tr("Front half"), tr("Back half"), tr("Lower half"),
                            tr("Upper half"), tr("Middle of the room")});
     PluginUiGuardWheel(quick_spot_);
     connect(quick_spot_, &QComboBox::activated, this, &EffectPlacementSection::putInQuickSpot);
     QHBoxLayout* quick_row = new QHBoxLayout();
     quick_row->setContentsMargins(0, 0, 0, 0);
-    quick_row->addWidget(new QLabel(tr("Quick spot"), box_rows_));
+    QLabel* const quick_caption = new QLabel(tr("Quick spot"), box_rows_);
+    quick_caption->setMinimumWidth(kCaptionWidth);
+    quick_row->setSpacing(kCaptionGap);
+    quick_row->addWidget(quick_caption);
     quick_row->addWidget(quick_spot_, 1);
     box_layout->addLayout(quick_row);
 
@@ -137,7 +147,7 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
         pages_[page] = new QWidget(box_rows_);
         QGridLayout* grid = new QGridLayout(pages_[page]);
         grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(8);
+        grid->setHorizontalSpacing(kCaptionGap);
         grid->setVerticalSpacing(6);
         for(int i = 0; i < 3; i++)
         {
@@ -160,7 +170,7 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
                 slider = rot_slider_[i] = MakeSlider(pages_[page], -180, 180, tips[page][i]);
             }
             QLabel* caption = new QLabel(names[page][i], pages_[page]);
-            caption->setMinimumWidth(68);
+            caption->setMinimumWidth(kCaptionWidth);
             grid->addWidget(caption, i, 0);
             grid->addWidget(slider, i, 1);
             grid->addWidget(spin, i, 2);
@@ -231,18 +241,8 @@ void EffectPlacementSection::setRoomSize(double width_cm, double height_cm, doub
 }
 
 /** `spot`: its place in the list. */
-void EffectPlacementSection::putInQuickSpot(int spot)
+EffectPlacementSection::Box EffectPlacementSection::quickSpotBox(int spot) const
 {
-    /* Left to right, up and front to back: where the middle is and how long, as a part of the room. */
-    static const double kSpots[][6] = {{0.25, 0.5, 0.5, 0.5, 1.0, 1.0}, {0.75, 0.5, 0.5, 0.5, 1.0, 1.0},
-                                       {0.5, 0.5, 0.25, 1.0, 1.0, 0.5}, {0.5, 0.5, 0.75, 1.0, 1.0, 0.5},
-                                       {0.5, 0.25, 0.5, 1.0, 0.5, 1.0}, {0.5, 0.75, 0.5, 1.0, 0.5, 1.0},
-                                       {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}};
-    quick_spot_->setCurrentIndex(0);
-    if(spot < 1 || spot > (int)std::size(kSpots))
-    {
-        return;
-    }
     const double* const at = kSpots[spot - 1];
     Box b;
     b.x_cm = at[0] * room_cm_[0];
@@ -251,8 +251,37 @@ void EffectPlacementSection::putInQuickSpot(int spot)
     b.w_cm = at[3] * room_cm_[0];
     b.h_cm = at[4] * room_cm_[1];
     b.d_cm = at[5] * room_cm_[2];
-    setBox(b, false);
+    return b;
+}
+
+void EffectPlacementSection::putInQuickSpot(int spot)
+{
+    if(spot < 1 || spot > (int)std::size(kSpots))
+    {
+        showQuickSpot();
+        return;
+    }
+    setBox(quickSpotBox(spot), false);
     emit boxEdited();
+}
+
+/* The list says which spot the box is in now, or that it is none of them. */
+void EffectPlacementSection::showQuickSpot()
+{
+    const Box now = box();
+    int spot = (int)std::size(kSpots);
+    for(; spot > 0; --spot)
+    {
+        const Box b = quickSpotBox(spot);
+        const double off[] = {now.x_cm - b.x_cm, now.y_cm - b.y_cm, now.z_cm - b.z_cm, now.w_cm - b.w_cm, now.h_cm - b.h_cm,
+                              now.d_cm - b.d_cm, now.pitch,         now.yaw,           now.roll};
+        if(std::all_of(std::begin(off), std::end(off), [](double d) { return std::abs(d) < 1.0; }))
+        {
+            break;
+        }
+    }
+    const QSignalBlocker block(quick_spot_);
+    quick_spot_->setCurrentIndex(spot);
 }
 
 void EffectPlacementSection::setBox(const Box& b, bool fills_room)
@@ -312,6 +341,7 @@ void EffectPlacementSection::updateSummary()
     }
     room_hint_->setVisible(fills_room_);
     box_rows_->setVisible(!fills_room_);
+    showQuickSpot();
     setChanged(volume_visible_ && !fills_room_);
     if(!volume_visible_)
     {

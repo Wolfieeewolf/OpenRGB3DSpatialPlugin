@@ -201,7 +201,7 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         }
         else if(key == QLatin1String("option") && !spec.combos.empty())
         {
-            spec.combos.back().options.push_back({val, QString()});
+            spec.combos.back().options.push_back({val.section(QLatin1Char('|'), 0, 0).trimmed(), val.section(QLatin1Char('|'), 1).trimmed()});
         }
         else if(key == QLatin1String("pattern") && !val.isEmpty())
         {

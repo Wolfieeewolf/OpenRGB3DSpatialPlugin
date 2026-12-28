@@ -23,6 +23,34 @@ static QLabel* MakeHint(const QString& text, QWidget* parent)
     return hint;
 }
 
+/* Places in the "Start from" list. */
+static constexpr int kOwnSettings = 0;
+static constexpr int kExamples = 5;
+
+static EffectStratumBlend::BandTuningPct ExampleTuning(int example)
+{
+    EffectStratumBlend::BandTuningPct tuning;
+    if(example == 2)
+    {
+        tuning.phase_deg = {{-110, 0, 110}};
+    }
+    else if(example == 3)
+    {
+        tuning.motion_kind = {{4, 0, 5}};
+        tuning.motion_rate = {{150, 100, 150}};
+    }
+    else if(example == 4)
+    {
+        tuning.motion_kind = {{0, 0, 6}};
+        tuning.motion_rate = {{100, 100, 200}};
+    }
+    else if(example == 5)
+    {
+        tuning.tight = {{250, 100, 40}};
+    }
+    return tuning;
+}
+
 StratumBandPanel::StratumBandPanel(QWidget* parent)
     : QWidget(parent)
 {
@@ -52,7 +80,7 @@ StratumBandPanel::StratumBandPanel(QWidget* parent)
     rows->setSpacing(6);
     example_ = EffectUiRows::AppendComboRow(rows, tr("Start from:"));
     example_->combo()->setToolTip(tr("Sets all three heights to an example that you can change after"));
-    example_->combo()->addItems({tr("Choose an example..."), tr("All the same"), tr("Layers of colour"),
+    example_->combo()->addItems({tr("My own settings"), tr("All the same"), tr("Layers of colour"),
                                  tr("Ceiling against floor"), tr("Swirling ceiling"), tr("Fine floor, wide ceiling")});
     connect(example_->combo(), &QComboBox::activated, this, &StratumBandPanel::useExample);
 
@@ -86,11 +114,12 @@ StratumBandPanel::StratumBandPanel(QWidget* parent)
     spread_->setSuffix(QStringLiteral("%"));
     speed_->setSuffix(QStringLiteral("%"));
     AlignCaptionLabels({example_->captionLabel(), movement_->captionLabel(), amount_->captionLabel(), shift_->captionLabel(),
-                        spread_->captionLabel(), speed_->captionLabel()}, 96);
+                        spread_->captionLabel(), speed_->captionLabel()});
 
     connect(movement_->combo(), &QComboBox::currentIndexChanged, this, [this](int kind) {
         tuning_.motion_kind[(std::size_t)band_] = kind;
         amount_->setVisible(kind != 0);
+        showExample();
         emit bandParametersChanged();
     });
     const std::pair<EffectSliderRow*, std::array<int, 3>*> sliders[] = {{amount_, &tuning_.motion_rate},
@@ -102,40 +131,33 @@ StratumBandPanel::StratumBandPanel(QWidget* parent)
         std::array<int, 3>* const values = row.second;
         connect(row.first->slider(), &QSlider::valueChanged, this, [this, values](int value) {
             (*values)[(std::size_t)band_] = value;
+            showExample();
             emit bandParametersChanged();
         });
     }
     syncWidgetsFromModel();
 }
 
-/** `example`: its place in the list. */
 void StratumBandPanel::useExample(int example)
 {
-    if(example == 0)
+    if(example != kOwnSettings)
     {
-        return;
-    }
-    tuning_ = {};
-    if(example == 2)
-    {
-        tuning_.phase_deg = {{-110, 0, 110}};
-    }
-    else if(example == 3)
-    {
-        tuning_.motion_kind = {{4, 0, 5}};
-        tuning_.motion_rate = {{150, 100, 150}};
-    }
-    else if(example == 4)
-    {
-        tuning_.motion_kind = {{0, 0, 6}};
-        tuning_.motion_rate = {{100, 100, 200}};
-    }
-    else if(example == 5)
-    {
-        tuning_.tight = {{250, 100, 40}};
+        tuning_ = ExampleTuning(example);
+        emit bandParametersChanged();
     }
     syncWidgetsFromModel();
-    emit bandParametersChanged();
+}
+
+/* The list says which example is set now, or that it is none of them. */
+void StratumBandPanel::showExample()
+{
+    int example = kExamples;
+    while(example != kOwnSettings && !(ExampleTuning(example) == tuning_))
+    {
+        --example;
+    }
+    const QSignalBlocker block(example_->combo());
+    example_->combo()->setCurrentIndex(example);
 }
 
 void StratumBandPanel::setLayoutMode(int m)
@@ -158,11 +180,10 @@ void StratumBandPanel::syncWidgetsFromModel()
     band_buttons_[band_]->setChecked(true);
     const std::size_t band = (std::size_t)band_;
     {
-        const QSignalBlocker block(example_->combo());
         const QSignalBlocker block_movement(movement_->combo());
-        example_->combo()->setCurrentIndex(0);
         movement_->combo()->setCurrentIndex(std::clamp(tuning_.motion_kind[band], 0, 6));
     }
+    showExample();
     amount_->setVisible(tuning_.motion_kind[band] != 0);
     SyncEffectSliderValue(amount_->slider(), tuning_.motion_rate[band]);
     SyncEffectSliderValue(shift_->slider(), tuning_.phase_deg[band]);

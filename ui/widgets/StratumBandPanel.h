@@ -32,6 +32,7 @@ signals:
 private:
     void syncWidgetsFromModel();
     void useExample(int example);
+    void showExample();
 
     int layout_mode_ = 0;
     int band_ = 2; /* the height on screen: 0 floor, 1 middle, 2 ceiling */

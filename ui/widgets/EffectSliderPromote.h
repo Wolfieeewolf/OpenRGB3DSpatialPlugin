@@ -21,9 +21,13 @@
 #include <initializer_list>
 #include <vector>
 
+/* The names beside the controls on a settings card, and the space after them. */
+static constexpr int kCaptionWidth = EffectDoubleSliderRow::kCaptionWidth;
+static constexpr int kCaptionGap = 6;
+
 /**
  * Plugin form layout norm (Qt QFormLayout / desktop settings panels):
- * - Captions: right-aligned in a shared-width column
+ * - Captions: in a shared-width column. In a card, PluginCardSection::TidyPanel puts them on the left without a colon
  * - Controls: left edge lined up, expanding to the right
  * - Not centre-aligned; not ragged left captions of uneven width
  */
@@ -37,11 +41,13 @@ inline void ApplyRightAlignedCaption(QLabel* caption, int min_width = 0)
     if(min_width > 0)
     {
         caption->setMinimumWidth(min_width);
+        /* It takes no share of a wide row: all of that is the control's. */
+        caption->setSizePolicy(QSizePolicy::Fixed, caption->sizePolicy().verticalPolicy());
     }
 }
 
 /** Equalize caption widths and right-align so control columns share one left edge. */
-inline void AlignCaptionLabels(std::initializer_list<QLabel*> labels, int min_floor = 96)
+inline void AlignCaptionLabels(std::initializer_list<QLabel*> labels, int min_floor = kCaptionWidth)
 {
     int width = min_floor;
     for(QLabel* label : labels)
@@ -58,7 +64,7 @@ inline void AlignCaptionLabels(std::initializer_list<QLabel*> labels, int min_fl
 }
 
 /** Treat item 0 of each HBox as the caption; stretch item 1 as the control. */
-inline void AlignHBoxRowCaptions(std::initializer_list<QHBoxLayout*> rows, int min_floor = 96)
+inline void AlignHBoxRowCaptions(std::initializer_list<QHBoxLayout*> rows, int min_floor = kCaptionWidth)
 {
     std::vector<QLabel*> labels;
     labels.reserve(rows.size());
@@ -89,7 +95,7 @@ inline void AlignHBoxRowCaptions(std::initializer_list<QHBoxLayout*> rows, int m
 }
 
 /** Right-align every QLabel in column 0 of a QGridLayout; stretch the next column. */
-inline void AlignGridCaptionColumn(QGridLayout* grid, int caption_col = 0, int min_floor = 96)
+inline void AlignGridCaptionColumn(QGridLayout* grid, int caption_col = 0, int min_floor = kCaptionWidth)
 {
     if(!grid)
     {

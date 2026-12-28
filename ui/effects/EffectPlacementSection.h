@@ -52,6 +52,8 @@ signals:
 
 private:
     void putInQuickSpot(int spot);
+    void showQuickSpot();
+    Box quickSpotBox(int spot) const;
 
     QComboBox* quick_spot_ = nullptr;
     double room_cm_[3] = {100.0, 100.0, 100.0};

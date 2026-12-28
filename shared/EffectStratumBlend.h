@@ -23,6 +23,12 @@ struct BandTuningPct
     std::array<int, 3> phase_deg{{0, 0, 0}};
     std::array<int, 3> motion_kind{{0, 0, 0}};
     std::array<int, 3> motion_rate{{100, 100, 100}};
+
+    bool operator==(const BandTuningPct& o) const
+    {
+        return speed == o.speed && tight == o.tight && phase_deg == o.phase_deg && motion_kind == o.motion_kind
+               && motion_rate == o.motion_rate;
+    }
 };
 
 struct BandBlendScalars
