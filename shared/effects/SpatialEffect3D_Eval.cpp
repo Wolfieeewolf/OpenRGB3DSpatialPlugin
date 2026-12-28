@@ -79,10 +79,6 @@ RGBColor SpatialEffect3D::GetColorAtPosition(float position) const
 
 Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
 {
-    if(UseLightsGrid())
-    {
-        return {grid.center_x, grid.center_y, grid.center_z};
-    }
     switch(reference_mode)
     {
         case REF_MODE_CUSTOM_POINT:
@@ -94,6 +90,8 @@ Vector3D SpatialEffect3D::GetReferencePointGrid(const GridContext3D& grid) const
         case REF_MODE_LED_CENTROID:
             return grid.mapped_lights;
         case REF_MODE_ROOM_CENTER:
+            return grid.room_centre;
+        case REF_MODE_BOX_CENTER:
         default:
             return {grid.center_x, grid.center_y, grid.center_z};
     }
@@ -188,12 +186,47 @@ void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridCo
     z = grid.min_z + nz * sz;
 }
 
+/** Whether a place in the effect's box (0..1) is in its shape, see shapeNd in layers/layer.glsl. */
+static bool InsideShape(const Vector3D& p01, int shape)
+{
+    constexpr float kEdge = 1.0001f; /* a light right on the edge is inside */
+    const float x = 2.0f * p01.x - 1.0f;
+    const float y = 2.0f * p01.y - 1.0f;
+    const float z = 2.0f * p01.z - 1.0f;
+    const float round = std::sqrt(x * x + z * z);
+    const float high = std::fabs(y);
+    switch(shape)
+    {
+    case 1:
+        return std::sqrt(x * x + y * y + z * z) <= kEdge;
+    case 2:
+        return std::max(round, high) <= kEdge;
+    case 3:
+        return std::max(round / std::max(std::clamp(0.5f * (1.0f - y), 0.0f, 1.0f), 1e-4f), high) <= kEdge;
+    case 4:
+        return std::max({x + y + z, x - y - z, y - x - z, z - x - y}) <= kEdge;
+    default:
+        return std::max({std::fabs(x), high, std::fabs(z)}) <= kEdge;
+    }
+}
+
 void SpatialEffect3D::SnapToSampling(float& x, float& y, float& z, const GridContext3D& grid) const
 {
     /* A relay's emitters are sampled exactly where they are. */
-    if(effect_room_output_role_ != SpatialRoom::SpatialRoomOutputRole::EmitterRelay && UsesSpatialSamplingQuantization())
+    if(effect_room_output_role_ == SpatialRoom::SpatialRoomOutputRole::EmitterRelay || !UsesSpatialSamplingQuantization()
+       || GetSamplingResolution() >= 100u)
     {
-        ApplySpatialSamplingQuantization(x, y, z, grid, GetSamplingResolution());
+        return;
+    }
+    Vector3D middle{x, y, z};
+    ApplySpatialSamplingQuantization(middle.x, middle.y, middle.z, grid, GetSamplingResolution());
+    const GpuField::Place place = VolumePlace(grid);
+    const int shape = effect_volume_tools_unlocked ? effect_volume_shape : (int)VOLUME_SHAPE_BOX;
+    if(InsideShape(PlaceOf(place, middle), shape) == InsideShape(PlaceOf(place, {x, y, z}), shape))
+    {
+        x = middle.x;
+        y = middle.y;
+        z = middle.z;
     }
 }
 
@@ -256,6 +289,8 @@ void SpatialEffect3D::FillOverlayOutput(GpuRoomGridOverlayLayer& out, const Grid
     out.output_gamma = OutputGamma();
     out.output_cells = UsesSpatialSamplingQuantization() ? (float)Geometry3D::SamplingBlocks(effect_sampling_resolution) : 0.0f;
     out.surfaces     = effect_surface_mask;
+    /* An anchor away from the middle moves where the effect comes from, not what it fills. */
+    out.inside_box   = UseLightsGrid() && reference_mode != REF_MODE_BOX_CENTER;
     const float low[3]  = {grid.min_x, grid.min_y, grid.min_z};
     const float high[3] = {grid.max_x, grid.max_y, grid.max_z};
     std::copy(low, low + 3, out.room_min);

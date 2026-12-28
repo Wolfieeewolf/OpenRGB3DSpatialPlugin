@@ -34,7 +34,7 @@ struct Layer
     vec4 room_min;
     vec4 room_max;
     vec4 shear;
-    vec4 after;          /* overlay only, Output and Surfaces: gain, gamma, blocks across the room, SURF_* */
+    vec4 after;          /* overlay only, Output and Surfaces: gain, gamma, blocks across the room, SURF_* (+ 64: nothing outside the box) */
     vec4 rot[3];         /* columns */
     vec4 palette[16];    /* the effect's, then the pattern's */
 };
@@ -227,9 +227,14 @@ vec3 afterOutput(vec3 color)
 bool onSurface(vec3 world)
 {
     int mask = int(u_layer.after.w + 0.5);
-    if(mask == 63) return true;
     vec3 low = world - u_layer.room_min.xyz;
     vec3 high = u_layer.room_max.xyz - world;
+    if(mask >= 64)
+    {
+        if(any(lessThan(min(low, high), vec3(-1e-3)))) return false;
+        mask -= 64;
+    }
+    if(mask == 63) return true;
     float best = low.y;
     int side = 1;
     if(high.y < best) { best = high.y; side = 2; }
@@ -240,14 +245,17 @@ bool onSurface(vec3 world)
     return (mask / side) % 2 == 1;
 }
 
-/* Like ApplySpatialSamplingQuantization: everything in one block shows the colour of its middle. */
+/* Like SpatialEffect3D::SnapToSampling: everything in one block shows the colour of its middle, but no block
+   carries a place across the edge of the effect. */
 vec3 blockMiddle(vec3 world)
 {
     float cells = u_layer.after.z;
     if(cells <= 0.0) return world;
     vec3 size = max(u_layer.room_max.xyz - u_layer.room_min.xyz, vec3(1e-4));
-    vec3 at = clamp((world - u_layer.room_min.xyz) / size, 0.0, 1.0);
-    return u_layer.room_min.xyz + (min(floor(at * cells), cells - 1.0) + 0.5) / cells * size;
+    vec3 at = (world - u_layer.room_min.xyz) / size;
+    vec3 middle = u_layer.room_min.xyz + (floor(at * cells) + 0.5) / cells * size;
+    vec3 p01;
+    return worldToP01(middle, p01) == worldToP01(world, p01) ? middle : world;
 }
 
 void main()

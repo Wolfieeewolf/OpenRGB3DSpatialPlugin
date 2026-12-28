@@ -119,7 +119,7 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
 
 bool FolderVolumeEffect::HasPulses() const
 {
-    return spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch";
+    return spec_.audio_preset == "beat" || spec_.audio_preset == "low_punch" || spec_.audio_preset == "notes";
 }
 
 int FolderVolumeEffect::FinishMode() const
@@ -208,62 +208,26 @@ static float StopPosition(float beat, int stops)
     return turn > 1.0f ? 2.0f - turn : turn;
 }
 
-/** "Pulse colour": what picks the colour (pulseColor in layers/volume.frag). */
+/** "Music picks" (musicColor in layers/volume.frag): along the look's own shape, or one colour for all of it. */
 void FolderVolumeEffect::FillPulseColors(GpuRoomGridOverlayLayer& out, int stops) const
 {
-    enum From
-    {
-        FromLook = 0,      /* along the shape */
-        FromSparkle = 1,   /* along the shape, sparkles */
-        FromOne = 2,       /* the same everywhere */
-        FromPulse = 3,     /* each pulse its own */
-        FromNote = 4,      /* each note its own */
-        FromAlongPulse = 5,
-        FromNoteHue = 6    /* the hue of the note */
-    };
     const AudioPulseColorMode mode = audio_settings.pulse_color_mode;
-    const bool sparkle = spec_.audio_preset == "high_sparkle";
-    const bool pulses  = HasPulses();
-    float spots[12] = {};
-    From  from      = sparkle ? FromSparkle : pulses ? FromAlongPulse : FromLook;
-    bool  hues      = false;
-    if(mode == AudioPulseColorMode::Uniform)
+    if(mode == AudioPulseColorMode::AlongShape || (mode == AudioPulseColorMode::FollowNotes && GetRainbowMode()))
     {
-        from = FromOne;
+        return;
     }
-    else if(mode == AudioPulseColorMode::PerBeatCycle && sparkle)
+    out.own[0][1] = 1.0f;
+    if(mode == AudioPulseColorMode::PerBeatCycle)
     {
-        from = FromNote;
-        for(int i = 0; i < 12; ++i)
-        {
-            spots[i] = StopPosition((float)i, stops);
-        }
+        out.own[0][2] = StopPosition(audio_beat_color, stops);
     }
-    else if(mode == AudioPulseColorMode::PerBeatCycle && pulses)
+    else if(mode == AudioPulseColorMode::FollowNotes)
     {
-        from = FromPulse;
-        for(int i = 0; i < kPulses; ++i)
-        {
-            spots[i] = StopPosition((float)audio_packed_color_slots[i], stops);
-        }
-    }
-    else if(mode == AudioPulseColorMode::PerBeatCycle)
-    {
-        from = FromOne;
-        spots[0] = StopPosition(audio_beat_color, stops);
-    }
-    else if(mode == AudioPulseColorMode::FollowNotes && !GetRainbowMode())
-    {
-        from = sparkle ? FromNoteHue : FromOne;
         /* The note is a hue, or a place in the user's own colours. */
-        hues = GetColorSource() != ColorSourceCustom;
-        spots[0] = hues ? audio_note_hue : 1.0f - std::fabs(2.0f * audio_note_hue - 1.0f);
+        const bool hues = GetColorSource() != ColorSourceCustom;
+        out.own[0][2] = hues ? audio_note_hue : 1.0f - std::fabs(2.0f * audio_note_hue - 1.0f);
+        out.own[0][3] = hues ? 1.0f : 0.0f;
     }
-    const bool classic = audio_settings.beat_wave_mode == AudioBeatWaveMode::ClassicWave;
-    out.own[0][1] = (float)from;
-    out.own[0][2] = !pulses ? 1.0f : classic ? 1.45f : 1.22f;
-    out.own[0][3] = hues ? 1.0f : 0.0f;
-    std::copy(spots, spots + 12, &out.own[1][0]);
 }
 
 bool FolderVolumeEffect::TryFillGpuRoomGridOverlayLayer(GpuRoomGridOverlayLayer& out,
@@ -402,20 +366,21 @@ void FolderVolumeEffect::PrepareMedia(float size)
     PrepareLook(vp, 13);
 }
 
-/** Which of `count` bands, spread evenly for the ear from f_min to f_max, a frequency is in. */
-static int BandOfHz(int hz, const AudioInputManager::FrequencyRange& range, int count)
+/** Which column of the spectrum a frequency is in. */
+static int ColumnOfHz(int hz)
 {
-    const float t = std::log(std::clamp((float)hz, range.low, range.high) / range.low) / std::log(range.high / range.low);
-    return std::min((int)(t * (float)count), count - 1);
+    const float t = std::log(std::clamp((float)hz, AudioMixer::kLowHz, AudioMixer::kHighHz) / AudioMixer::kLowHz)
+                    / std::log(AudioMixer::kHighHz / AudioMixer::kLowHz);
+    return std::min((int)(t * (float)AudioMixer::kColumns), AudioMixer::kColumns - 1);
 }
 
-/** Levels as grey pixels: noise taken away and boosted, so that the shader needs neither. */
+/** Levels as grey pixels, boosted. */
 static void PaintLevels(QImage& picture, int row, const std::vector<float>& levels, float boost)
 {
     for(int x = 0; x < picture.width(); ++x)
     {
         const float level = x < (int)levels.size() ? levels[(size_t)x] : 0.0f;
-        const int g = (int)std::lround(std::clamp(AudioNoiseGate(level) * boost, 0.0f, 1.0f) * 255.0f);
+        const int g = (int)std::lround(std::clamp(level * boost, 0.0f, 1.0f) * 255.0f);
         picture.setPixel(x, row, qRgba(g, g, g, 255));
     }
 }
@@ -424,79 +389,64 @@ static void PaintLevels(QImage& picture, int row, const std::vector<float>& leve
  *  its own. dt: seconds since the frame before; 0 for the first, and for a second picture of the same moment. */
 void FolderVolumeEffect::PrepareAudioLevels(float dt)
 {
-    AudioInputManager* const audio = AudioInputManager::instance();
-    const float amplitude = SampleAudioVisualLevel(audio_settings);
-    const float keep = audio_settings.smoothing;
-    if(dt != 0.0f || audio_last_time == std::numeric_limits<float>::lowest())
+    const AudioMixer::Sound sound = AudioInputManager::instance()->Hear();
+    const float level = AudioSourceLevel(sound, audio_settings.source);
+    const float lag = audio_settings.smoothing;
+    const std::array<float, AudioMixer::kChannels>& channels = sound.channels;
+    audio_smoothed = FollowAudio(audio_smoothed, level, lag, dt);
+    audio_band_lo  = FollowAudio(audio_band_lo, std::max(channels[AudioMixer::Kick], 0.6f * channels[AudioMixer::Bass]), lag, dt);
+    audio_band_mid = FollowAudio(audio_band_mid, 0.5f * (channels[AudioMixer::Vocals] + channels[AudioMixer::Melody]), lag, dt);
+    audio_band_hi  = FollowAudio(audio_band_hi, std::max(channels[AudioMixer::Snare], channels[AudioMixer::Hats]), lag, dt);
+    for(size_t channel = 0; channel < audio_parts.size(); ++channel)
     {
-        audio_smoothed = keep * audio_smoothed + (1.0f - keep) * amplitude;
-
-        const float band_keep = std::min(keep, 0.95f);
-        /* Bass, middle and treble: thirds of the range the look listens to. Note Sparkle listens to high notes
-           only and still breathes with the bass. */
-        float from[4] = {40.0f, 200.0f, 2500.0f, 12000.0f};
-        if(spec_.audio_preset != "high_sparkle")
-        {
-            const float bottom = std::max(20.0f, (float)audio_settings.low_hz);
-            const float third  = std::cbrt(std::max(1.0f, (float)audio_settings.high_hz / bottom));
-            for(int i = 0; i < 4; ++i)
-            {
-                from[i] = bottom * std::pow(third, (float)i);
-            }
-        }
-        const float low  = audio->getBandSlowEnergyHz(from[0], from[1]);
-        const float mid  = audio->getBandSlowEnergyHz(from[1], from[2]);
-        const float high = audio->getBandSlowEnergyHz(from[2], from[3]);
-        audio_band_lo  = band_keep * audio_band_lo + (1.0f - band_keep) * low;
-        audio_band_mid = band_keep * audio_band_mid + (1.0f - band_keep) * mid;
-        audio_band_hi  = band_keep * audio_band_hi + (1.0f - band_keep) * high;
-
-        const float drive = ApplyAudioVisualIntensity(amplitude, audio_settings);
-        audio_time_boost = std::fmod(audio_time_boost
-                                         + (0.35f + 1.8f * audio_band_lo + 0.4f * drive) * GetNormalizedSpeed()
-                                               * speed_mul * dt,
-                                     1000.0f);
-
-        const bool running = audio->isRunning();
-        const int trigger = SliderRaw("onset_trigger"); /* only looks with pulses have the slider */
-        const float strength =
-            running ? audio_beat_detector.Next(dt, audio_settings, trigger > 0 ? std::clamp(trigger / 100.0f, 0.05f, 0.95f) : 0.32f)
-                    : 0.0f;
-        if(strength > 0.0f)
-        {
-            audio_pulses.push_back({time_sec, strength, audio_beats++});
-        }
-        const float follow = 1.0f - std::exp(-dt * 8.0f);
-        audio_beat_color += ((float)audio_beats - audio_beat_color) * follow;
-        if(running)
-        {
-            const float turn = audio->getDominantNoteHue01() - audio_note_hue;
-            audio_note_hue += (turn - std::round(turn)) * follow; /* the short way round */
-            audio_note_hue -= std::floor(audio_note_hue);
-        }
+        audio_parts[channel] = FollowAudio(audio_parts[channel], channels[channel], lag, dt);
     }
-    audio_fill_cached = ApplyAudioIntensity(keep > 0.0f ? audio_smoothed : amplitude, audio_settings);
+    std::array<float, 12> notes{};
+    for(const AudioMixer::Note& note : sound.notes)
+    {
+        /* Between two notes it is some of both. */
+        const float at = std::max(0.0f, note.mean);
+        const size_t low = (size_t)at;
+        notes[low % notes.size()] += note.amp * (1.0f - (at - (float)low));
+        notes[(low + 1) % notes.size()] += note.amp * (at - (float)low);
+    }
+    for(size_t i = 0; i < notes.size(); ++i)
+    {
+        audio_notes[i] = FollowAudio(audio_notes[i], std::min(notes[i], 1.0f), 0.86f, dt);
+    }
+    audio_time_boost =
+        std::fmod(audio_time_boost + (0.35f + 1.8f * audio_band_lo + 0.4f * level) * GetNormalizedSpeed() * speed_mul * dt, 1000.0f);
+
+    audio_drop_detector.Next(dt, sound);
+    const int trigger = SliderRaw("onset_trigger"); /* only looks with pulses have the slider */
+    const float strength = audio_beat_detector.Next(dt, sound, audio_settings,
+                                                    trigger > 0 ? std::clamp(trigger / 100.0f, 0.05f, 0.95f) : 0.32f);
+    if(strength > 0.0f)
+    {
+        audio_pulses.push_back({time_sec, strength, audio_beats++, sound.note_hue});
+    }
+    const float follow = 1.0f - std::exp(-dt * 8.0f);
+    audio_beat_color += ((float)audio_beats - audio_beat_color) * follow;
+    const float turn = sound.note_hue - audio_note_hue;
+    audio_note_hue += (turn - std::round(turn)) * follow; /* the short way round */
+    audio_note_hue -= std::floor(audio_note_hue);
+    audio_fill_cached = ApplyAudioIntensity(audio_smoothed, audio_settings);
 }
 
 /** One pixel per band of the spectrum. */
 void FolderVolumeEffect::PrepareAudioBands(float dt)
 {
-    AudioInputManager* const audio = AudioInputManager::instance();
-    const std::vector<float> levels = audio->getBands();
-    const AudioInputManager::FrequencyRange range = audio->getRange();
-    const int a = BandOfHz(audio_settings.low_hz, range, AudioInputManager::kBands);
-    const int b = BandOfHz(audio_settings.high_hz, range, AudioInputManager::kBands);
-    const int first = std::min(a, b);
-    const int count = std::abs(b - a) + 1;
+    constexpr int kPerBar = 4;
+    const AudioMixer::Sound sound = AudioInputManager::instance()->Hear();
+    const int first = ColumnOfHz(std::min(audio_settings.low_hz, audio_settings.high_hz)) / kPerBar;
+    const int last = ColumnOfHz(std::max(audio_settings.low_hz, audio_settings.high_hz)) / kPerBar;
+    const int count = last - first + 1;
     audio_smoothed_bands.resize((size_t)count, 0.0f);
-    if(dt != 0.0f)
+    for(int i = 0; i < count; ++i)
     {
-        const float keep = audio_settings.smoothing;
-        for(int i = 0; i < count; ++i)
-        {
-            audio_smoothed_bands[(size_t)i] =
-                keep * audio_smoothed_bands[(size_t)i] + (1.0f - keep) * levels[(size_t)(first + i)];
-        }
+        const std::array<float, AudioMixer::kColumns>::const_iterator bar = sound.spectrum.begin() + (first + i) * kPerBar;
+        float& level = audio_smoothed_bands[(size_t)i];
+        level = FollowAudio(level, *std::max_element(bar, bar + kPerBar), audio_settings.smoothing, dt);
     }
     QImage picture(count, 1, QImage::Format_RGBA8888);
     PaintLevels(picture, 0, audio_smoothed_bands, audio_settings.peak_boost);
@@ -509,7 +459,7 @@ void FolderVolumeEffect::PrepareAudioBands(float dt)
 /** The spectrum now, or how it was: newest in the top row. */
 void FolderVolumeEffect::PrepareAudioSpectrogram()
 {
-    constexpr int kColumns = 64;
+    constexpr int kColumns = AudioMixer::kColumns;
     constexpr int kRows = 72;
     const bool history = ComboIndex("display_mode") == 1;
     /* Scroll speed 50 lets one row in 60 times a second. */
@@ -522,32 +472,24 @@ void FolderVolumeEffect::PrepareAudioSpectrogram()
         audio_last_spectrogram_push = std::numeric_limits<float>::lowest();
     }
 
-    AudioInputManager* const audio = AudioInputManager::instance();
     const bool jumped_back = time_sec < audio_last_spectrogram_push;
     if(jumped_back || time_sec - audio_last_spectrogram_push >= push_interval)
     {
+        const float dt = jumped_back ? 0.0f : std::min(time_sec - audio_last_spectrogram_push, 0.1f);
         audio_last_spectrogram_push = time_sec;
-        const std::vector<float> spectrum = audio->getSpectrum(kColumns);
-        const AudioInputManager::FrequencyRange range = audio->getRange();
-        const int a = BandOfHz(audio_settings.low_hz, range, kColumns);
-        const int b = BandOfHz(audio_settings.high_hz, range, kColumns);
-        const float keep = audio_settings.smoothing;
+        const AudioMixer::Sound sound = AudioInputManager::instance()->Hear();
+        const int first = ColumnOfHz(std::min(audio_settings.low_hz, audio_settings.high_hz));
+        const int last = ColumnOfHz(std::max(audio_settings.low_hz, audio_settings.high_hz));
         audio_spectrogram_newest = (audio_spectrogram_newest + 1) % kRows;
         std::vector<float>& row = audio_spectrogram_history[(size_t)audio_spectrogram_newest];
         for(int col = 0; col < kColumns; ++col)
         {
-            float level = 0.0f;
-            if(col >= std::min(a, b) && col <= std::max(a, b))
-            {
-                const int eq = col * AudioInputManager::kBands / kColumns;
-                level = std::min(spectrum[(size_t)col] * audio->getEqGain(eq), 1.0f);
-            }
+            const float level = col >= first && col <= last ? sound.spectrum[(size_t)col] : 0.0f;
             row[(size_t)col] = level;
-            audio_column_smoothed[(size_t)col] = keep * audio_column_smoothed[(size_t)col] + (1.0f - keep) * level;
+            float& smoothed = audio_column_smoothed[(size_t)col];
+            smoothed = FollowAudio(smoothed, level, audio_settings.smoothing, dt);
         }
     }
-
-    audio_bar_edge_cached = 0.05f / audio_settings.falloff;
 
     const float boost = audio_settings.peak_boost;
     QImage picture(kColumns, history ? kRows : 1, QImage::Format_RGBA8888);
@@ -561,71 +503,25 @@ void FolderVolumeEffect::PrepareAudioSpectrogram()
     volume_field_.SetMedia(picture, false);
 }
 
-/** The five newest beats, each a wave on its way: params 14 and up, age and strength. */
-void FolderVolumeEffect::PrepareAudioPulses(const EffectGridAxisHalfExtents& half, float detail, float size,
-                                            float (&params)[24])
+/** The five newest hits after the look's own params, newest first: age and strength of each, then the number of
+ *  each, then the note (0..1 round the scale) that sounded. Says how many params there are. */
+int FolderVolumeEffect::PrepareAudioPulses(float detail, float size, float (&params)[GpuField::kMaxParams])
 {
-    constexpr float kExplosionFill = 3.0f;
-    const bool classic = audio_settings.beat_wave_mode == AudioBeatWaveMode::ClassicWave;
-    const float radius = std::max(EffectGridMedianOfHalfExtents(half) * 1.7320508f * kExplosionFill, 1e-3f);
-    audio_radius_basis_cached = radius;
-    const float half_width = (0.006f + 0.048f / std::max(0.25f, audio_settings.falloff)) * std::clamp(size, 0.2f, 2.0f)
-                             / std::max(0.35f, tight_mul) * std::clamp(0.82f + 0.18f * detail, 0.65f, 1.2f);
-    audio_pulse_half_w_cached = radius * std::max(half_width, 0.0035f);
-    audio_max_travel_cached   = classic ? 1.35f * audio_settings.wave_spread : radius * (0.88f + 0.12f * size);
-    audio_pulse_speed_cached  = GetNormalizedSpeed() * speed_mul * audio_settings.wave_spread;
-    audio_pulse_decay_cached  = audio_settings.wave_decay * (classic ? 2.0f : 2.35f);
-    audio_pulse_hw_cached     = half.hw;
-    audio_pulse_hh_cached     = half.hh;
-    audio_pulse_hd_cached     = half.hd;
-    FillParams(params, 14, detail, size);
-
-    std::fill(std::begin(audio_packed_color_slots), std::end(audio_packed_color_slots), 0u);
+    const int own = FillParams(params, GpuField::kMaxParams - 4 * kPulses, detail, size);
     for(int i = 0; i < kPulses; ++i)
     {
         const int at = (int)audio_pulses.size() - 1 - i;
-        params[14 + i * 2] = at >= 0 ? time_sec - audio_pulses[(size_t)at].birth_time : -1.0f;
-        params[15 + i * 2] = at >= 0 ? audio_pulses[(size_t)at].strength : 0.0f;
-        audio_packed_color_slots[i] = at >= 0 ? audio_pulses[(size_t)at].color_slot : 0u;
+        const AudioPulseEntry pulse = at >= 0 ? audio_pulses[(size_t)at] : AudioPulseEntry{time_sec + 1.0f};
+        params[own + i * 2] = time_sec - pulse.birth_time;
+        params[own + i * 2 + 1] = pulse.strength;
+        params[own + kPulses * 2 + i] = (float)(pulse.number % 2520u); /* small enough to count with */
+        params[own + kPulses * 3 + i] = pulse.note_hue;
     }
-}
-
-/** The loudest notes: params 12 and up, hue and strength. */
-void FolderVolumeEffect::PrepareAudioNotes(float detail, float size, float (&params)[24])
-{
-    constexpr int kNotes = 4;
-    FillParams(params, 12, detail, size);
-    params[6]  = 0.0f;
-    params[21] = time_sec * speed_mul * GetNormalizedSpeed();
-    AudioInputManager* const audio = AudioInputManager::instance();
-    if(!audio->isRunning())
-    {
-        return;
-    }
-    const float drive = audio->getNoteDrive01();
-    params[6] = std::max(drive, audio->getBandSlowEnergyHz(2800.0f, 14000.0f));
-    int count = 0;
-    for(const AudioInputManager::NotePeak& note : audio->getActiveNotes())
-    {
-        if(count < kNotes && note.amp >= 0.10f)
-        {
-            const float hue = note.mean / 12.0f;
-            params[12 + count * 2] = hue - std::floor(hue);
-            params[13 + count * 2] = std::min(note.amp, 1.0f);
-            ++count;
-        }
-    }
-    if(count == 0 && drive > 0.05f)
-    {
-        params[12] = audio->getDominantNoteHue01();
-        params[13] = drive;
-        count = 1;
-    }
-    params[20] = (float)count;
+    return own + 4 * kPulses;
 }
 
 /** The look's own params, as its header lists them. */
-int FolderVolumeEffect::FillParams(float (&params)[24], int most, float detail, float size) const
+int FolderVolumeEffect::FillParams(float (&params)[GpuField::kMaxParams], int most, float detail, float size) const
 {
     const int count = std::min(most, (int)spec_.params.size());
     for(int i = 0; i < count; ++i)
@@ -672,10 +568,13 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
         return;
     }
 
-    float params[24] = {};
-    int count = 24;
+    float params[GpuField::kMaxParams] = {};
     if(spec_.uses_audio)
     {
+        if(!grid.IsPreview())
+        {
+            AudioInputManager::instance()->Listen();
+        }
         const bool first = audio_last_time == std::numeric_limits<float>::lowest();
         const float dt = first ? 0.0f : std::clamp(time_sec - audio_last_time, 0.0f, 0.1f);
         PrepareAudioLevels(dt);
@@ -697,18 +596,7 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
             PrepareAudioSpectrogram();
         }
     }
-    if(HasPulses())
-    {
-        PrepareAudioPulses(half, detail, size, params);
-    }
-    else if(spec_.audio_preset == "high_sparkle")
-    {
-        PrepareAudioNotes(detail, size, params);
-    }
-    else
-    {
-        count = FillParams(params, 24, detail, size);
-    }
+    const int count = HasPulses() ? PrepareAudioPulses(detail, size, params) : FillParams(params, GpuField::kMaxParams, detail, size);
     PrepareLook(params, count);
 }
 
@@ -730,10 +618,13 @@ void FolderVolumeEffect::ResetAudio()
     audio_band_mid = 0.0f;
     audio_band_hi = 0.0f;
     audio_time_boost = 0.0f;
+    audio_parts.fill(0.0f);
+    audio_notes.fill(0.0f);
     audio_smoothed_bands.clear();
     audio_spectrogram_history.clear();
     audio_pulses.clear();
     audio_beat_detector = {};
+    audio_drop_detector = {};
     audio_beats = 0u;
     audio_beat_color = 0.0f;
 }
@@ -829,6 +720,7 @@ void FolderVolumeEffect::LoadSettings(const nlohmann::json& settings)
         AudioReactiveLoadFromJson(audio_settings, settings);
         ResetAudio();
         AudioReactiveUi::SyncSettings(GetCustomSettingsHost(), audio_settings);
+        AudioReactiveUi::SyncSettings(color_controls_group, audio_settings);
     }
     if(spec_.uses_media)
     {

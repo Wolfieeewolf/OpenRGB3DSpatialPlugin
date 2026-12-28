@@ -7,7 +7,7 @@
 #include <QTimer>
 #include <vector>
 
-class QSlider;
+class AudioMixerStrip;
 
 namespace Ui {
 class AudioInputPanel;
@@ -15,7 +15,7 @@ class AudioInputPanel;
 
 class OpenRGB3DSpatialTab;
 
-/** Where the sound comes from, how loud, and the equalizer: the same for all audio effects. */
+/** Where the sound comes from, and the mixer: the same for all audio effects. */
 class AudioInputPanel : public QGroupBox
 {
     Q_OBJECT
@@ -29,18 +29,16 @@ public:
     void shutDown();
 
 private:
-    void addEqSliders();
+    void addMixer();
     void loadSettings();
     void saveSettings();
-    void restoreDefaults();
-    void resetEq();
-    void setListening(bool listening);
-    void showLevels(float level);
+    void resetMixer();
+    void showSound();
 
     Ui::AudioInputPanel* ui = nullptr;
     OpenRGB3DSpatialTab* tab_ = nullptr;
-    std::vector<QSlider*> eq_sliders_;
-    QTimer save_timer_; /**< one write per drag of a slider */
+    std::vector<AudioMixerStrip*> strips_; /**< in the order of AudioMixer::Channel */
+    QTimer save_timer_; /**< one write per drag of a fader */
 };
 
 #endif

@@ -25,7 +25,7 @@ inline QWidget* NewEffectPanel(const char* panel_object_name = nullptr)
     }
     QVBoxLayout* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
+    layout->setSpacing(6);
     return panel;
 }
 

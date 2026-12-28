@@ -10,6 +10,7 @@
 #include <QImage>
 #include <QPointer>
 #include <QString>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -158,14 +159,13 @@ private:
     void FillLook(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec);
     void FillPulseColors(struct GpuRoomGridOverlayLayer& out, int stops) const;
 
-    int FillParams(float (&params)[24], int most, float detail, float size) const;
+    int FillParams(float (&params)[GpuField::kMaxParams], int most, float detail, float size) const;
     void PrepareMedia(float size);
     QImage ScaledMedia(int width, int height);
     void PrepareAudioLevels(float dt);
     void PrepareAudioBands(float dt);
     void PrepareAudioSpectrogram();
-    void PrepareAudioPulses(const EffectGridAxisHalfExtents& half, float detail, float size, float (&params)[24]);
-    void PrepareAudioNotes(float detail, float size, float (&params)[24]);
+    int PrepareAudioPulses(float detail, float size, float (&params)[GpuField::kMaxParams]);
     void ResetAudio();
 
     /** This frame's time and params to the look; says on screen when it can't run. */
@@ -175,6 +175,7 @@ private:
     void ShowMediaError();
     void PublishDisplayFrame(const QImage& src);
     void ApplyGifPlaybackSpeed();
+    void AddColorRows(QVBoxLayout* layout) override;
     void BindMediaAmbienceBlock(class QVBoxLayout* layout);
     /** Hide the controls the chosen mode has no use for (header `@chooser:`). */
     void ShowControlsForMode();
@@ -211,10 +212,11 @@ private:
     float audio_band_mid = 0.0f;
     float audio_band_hi = 0.0f;
     float audio_time_boost = 0.0f;
+    std::array<float, AudioMixer::kChannels> audio_parts{};
+    std::array<float, 12> audio_notes{}; /* how much of each note of the scale sounds */
 
     float audio_band_count_cached = 0.0f;
     float audio_roll_phase_cached = 0.0f;
-    float audio_bar_edge_cached = 0.02f;
     std::vector<float> audio_smoothed_bands;
     std::vector<std::vector<float>> audio_spectrogram_history; /* a ring of rows */
     int audio_spectrogram_newest = 0;
@@ -225,23 +227,16 @@ private:
     {
         float birth_time = 0.0f;
         float strength = 0.0f;
-        std::uint32_t color_slot = 0u;
+        std::uint32_t number = 0u;
+        float note_hue = 0.0f;
     };
     static constexpr int kPulses = 5; /* as many as the shader draws */
     AudioBeatDetector audio_beat_detector;
+    AudioDropDetector audio_drop_detector;
     std::vector<AudioPulseEntry> audio_pulses;
     std::uint32_t audio_beats = 0u;
     float audio_beat_color = 0.0f; /* follows audio_beats, without jumps */
     float audio_note_hue = 0.0f;   /* follows the loudest note */
-    std::uint32_t audio_packed_color_slots[kPulses] = {};
-    float audio_radius_basis_cached = 1.0f;
-    float audio_pulse_half_w_cached = 0.05f;
-    float audio_max_travel_cached = 1.0f;
-    float audio_pulse_speed_cached = 0.0f;
-    float audio_pulse_hw_cached = 1.0f;
-    float audio_pulse_hh_cached = 1.0f;
-    float audio_pulse_hd_cached = 1.0f;
-    float audio_pulse_decay_cached = 2.0f;
 
     QPointer<ShaderErrorLabel> error_label;
     QPushButton* browse_button = nullptr;

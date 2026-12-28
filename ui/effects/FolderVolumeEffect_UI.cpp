@@ -38,33 +38,9 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     slider_rows_.assign(spec_.sliders.size(), nullptr);
     combo_boxes_.assign(spec_.combos.size(), nullptr);
 
-    QVBoxLayout* step_target = layout;
-
-    if(spec_.uses_audio)
+    if(spec_.uses_audio && (!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty()))
     {
-        AudioReactiveUi::AppendListenSection(layout, audio_settings, this, on_changed);
-
-        if(HasPulses())
-        {
-            AudioReactiveUi::AppendWaveSection(layout, audio_settings, this, on_changed);
-        }
-
-        if(!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty())
-        {
-            QVBoxLayout* effect_body = EffectUiRows::AppendSectionBody(layout, QStringLiteral("Effect"));
-            QWidget* effect_section = EffectUiRows::NewEffectPanel();
-            effect_section->setObjectName(
-                QString::fromStdString(spec_.class_name + "EffectSettings"));
-            step_target = EffectUiRows::PanelLayout(effect_section);
-            if(effect_body)
-            {
-                effect_body->addWidget(effect_section);
-            }
-            else
-            {
-                layout->addWidget(effect_section);
-            }
-        }
+        EffectUiRows::AppendSectionBody(layout, QStringLiteral("Effect"));
     }
 
     if(spec_.uses_media)
@@ -87,7 +63,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         if(step.kind == 2)
         {
             const FolderVolumeSpec::Combo& combo = spec_.combos[(size_t)step.index];
-            EffectLabeledComboRow* row = EffectUiRows::AppendComboRow(step_target, combo.label);
+            EffectLabeledComboRow* row = EffectUiRows::AppendComboRow(layout, combo.label);
             QComboBox* box = row->combo();
             combo_boxes_[(size_t)step.index] = box;
             box->setToolTip(combo.tip);
@@ -112,7 +88,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         }
         if(step.kind == 0)
         {
-            EffectLabeledComboRow* pattern_row = EffectUiRows::AppendComboRow(step_target, spec_.pattern_label);
+            EffectLabeledComboRow* pattern_row = EffectUiRows::AppendComboRow(layout, spec_.pattern_label);
             pattern_row->setObjectName(QStringLiteral("patternRow"));
             pattern_combo = pattern_row->combo();
             for(int i = 0; i < (int)spec_.patterns.size(); ++i)
@@ -144,7 +120,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
             continue;
         }
         EffectSliderRow* row = EffectUiRows::AppendSliderRow(
-            step_target,
+            layout,
             slider.label,
             slider.min,
             slider.max,
@@ -165,30 +141,28 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     }
     if(spec_.uses_audio)
     {
-        AudioReactiveUi::FeelOptions feel;
-        feel.beats = HasPulses();
-        if(spec_.audio_preset == "level")
+        AudioReactiveUi::MusicRows rows;
+        rows.source = HasPulses() || UsesParam("audio_fill");
+        rows.range  = !spec_.audio_media.empty();
+        rows.lag    = !HasPulses() || UsesParam("audio_fill");
+        AudioReactiveUi::AppendMusicSection(layout, audio_settings, this, on_changed, rows);
+        if(UsesParam("audio_pulse_decay"))
         {
-            feel.edge_label = QStringLiteral("Fill edge:");
-            feel.edge_tip = QStringLiteral("Steepness of the lit region versus dark below the fill boundary.");
+            AudioReactiveUi::AppendWaveSection(layout, audio_settings, this, on_changed, UsesParam("audio_sharpness"));
         }
-        else if(spec_.audio_preset == "high_sparkle")
-        {
-            feel.edge_label = QStringLiteral("Shell edge:");
-            feel.edge_tip = QStringLiteral("Thickness / steepness of the hull and particle glow.");
-        }
-        else if(UsesParam("audio_falloff") || UsesParam("audio_bar_edge"))
-        {
-            feel.edge_label = QStringLiteral("Bar edge:");
-            feel.edge_tip = QStringLiteral("How sharp the tops of the bars are.");
-        }
-        AudioReactiveUi::AppendFeelSection(layout, audio_settings, this, on_changed, feel);
-        AudioReactiveUi::AppendColorSection(layout, audio_settings, this, on_changed);
     }
     error_label = new ShaderErrorLabel(panel);
     layout->addWidget(error_label);
     AddWidgetToParent(panel, parent);
     ShowControlsForMode();
+}
+
+void FolderVolumeEffect::AddColorRows(QVBoxLayout* layout)
+{
+    if(spec_.finish_audio)
+    {
+        AudioReactiveUi::AppendColorRow(layout, audio_settings, this, [this]() { emit ParametersChanged(); });
+    }
 }
 
 bool FolderVolumeEffect::UsesParam(const char* name) const
@@ -390,30 +364,27 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     {
         return audio_fill_cached;
     }
+    if(name.rfind("audio_part ", 0) == 0)
+    {
+        const int channel = AudioChannelNamed(name.substr(11));
+        return channel < 0 ? 0.0f : ApplyAudioIntensity(audio_parts[(size_t)channel], audio_settings);
+    }
+    if(name.rfind("audio_note ", 0) == 0)
+    {
+        const size_t note = (size_t)std::clamp(QString::fromStdString(name.substr(11)).toInt(), 0, 11);
+        return ApplyAudioIntensity(audio_notes[note], audio_settings);
+    }
+    if(name == "audio_build")       { return audio_drop_detector.Build(); }
+    if(name == "audio_drop")        { return audio_drop_detector.Drop(); }
+    if(name == "audio_beat_run")    { return audio_beat_color; }
     if(name == "audio_band_count")  { return audio_band_count_cached; }
     if(name == "audio_roll_phase")  { return audio_roll_phase_cached; }
-    if(name == "audio_bar_edge")    { return audio_bar_edge_cached; }
-    if(name == "audio_falloff")     { return audio_settings.falloff; }
-    if(name == "audio_beat_mode")   { return (float)audio_settings.beat_wave_mode; }
-    if(name == "audio_pulse_speed") { return audio_pulse_speed_cached; }
-    if(name == "audio_radius_basis"){ return audio_radius_basis_cached; }
-    if(name == "audio_pulse_half_w"){ return audio_pulse_half_w_cached; }
-    if(name == "audio_max_travel")  { return audio_max_travel_cached; }
-    if(name == "audio_pulse_decay") { return audio_pulse_decay_cached; }
-    if(name == "audio_pulse_hw")    { return audio_pulse_hw_cached; }
-    if(name == "audio_pulse_hh")    { return audio_pulse_hh_cached; }
-    if(name == "audio_pulse_hd")    { return audio_pulse_hd_cached; }
-    if(name == "audio_time_e")
-    {
-        return time_sec * GetNormalizedSpeed() * speed_mul;
-    }
+    if(name == "audio_sharpness")   { return audio_settings.sharpness; }
+    if(name == "audio_pulse_speed") { return GetNormalizedSpeed() * speed_mul * audio_settings.wave_spread; }
+    if(name == "audio_pulse_decay") { return 2.0f * audio_settings.wave_decay; }
     if(name == "size_audio")
     {
         return std::max(0.35f, GetNormalizedSize());
-    }
-    if(name == "audio_wave_freq")
-    {
-        return std::max(0.2f, 0.35f + GetNormalizedFrequency() * 2.2f * tight_mul);
     }
     if(name == "audio_bass")
     {

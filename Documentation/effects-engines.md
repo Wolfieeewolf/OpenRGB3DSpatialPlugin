@@ -102,7 +102,7 @@ Both give light, place on the colours, how white hot, ready for `finish: light`.
 
 **Where the lights are:** Volume, Audio, Media and Shader Field layers tune themselves to the setup (**Effect fills: Automatic**), so a look suits a desk as well as a whole room without knowing about it:
 
-- they fill a box round the lights they are for; its middle replaces the Spatial Anchor,
+- they fill a box round the lights they are for; its middle is the Spatial Anchor while that is on Automatic, any other anchor moves it,
 - each light is as bright as the space half way to its neighbours (`ControllerTransform::light_gap`), in the colour of its own place, so small things don't slip between lights far apart; a device with one light stands for a tenth of the box,
 - with few lights along the box (`GridContext3D::light_fineness`) Detail is lowered and Size raised. The sliders stay where the user put them.
 
@@ -157,7 +157,9 @@ Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_t
 
 ## Audio engine
 
-**Runs:** One FFT/bands/onset service (`engines/audio/AudioInputManager`) feeding Volume fields via `engines/folder-volume` (`global: audio`, `finish: audio`).  
+**Runs:** `engines/audio/AudioMixer` splits what plays into six channels (kick, snare, hi-hats, bass, vocals, melody), each with a level and its hits. `AudioInputManager` captures the sound and applies the faders of the mixer panel. Volume fields use it via `engines/folder-volume` (`global: audio`, `finish: audio` or `finish: light`); **Listen to** picks the channel. It listens while a look with `global: audio` runs (`AudioInputManager::Listen`).  
+**Each channel by itself:** `param: audio_part kick` (or `snare`, `hats`, `bass`, `vocals`, `melody`) is how loud it is, 0..1; `audio_fill` is the one under **Listen to**. `audio_note 0` to `audio_note 11` is how much of each note of the scale sounds. `audio_build` rises while the bass is away, and `audio_drop` jumps up when it comes back. `audio_beat_run` counts the hits and glides from one to the next; `audio_tboost` is a clock that runs faster when it is loud.  
+**Looks that go by hits** (`audio_preset: beat`, `low_punch` or `notes`): after the look's own `param:` lines come the five newest hits, newest first: age and strength of each (age below 0: none), then the number of each, then the note that sounded (0..1 round the scale).  
 **Library category / AppData content:** Audio (`effects/audio/*.fs`).
 
 ## Reactive engine

@@ -69,4 +69,4 @@ GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fa
 | Travel delay, mixing screens, smoothing | **CPU** | Each light's own last colours |
 | Viewport plane preview | **GPU** (upload of the same frame) | Display only |
 
-Reach and travel always radiate from **each display plane's centre** (not the layer Spatial Anchor); screen UVs always come from that plane. Span/falloff/time-to-edge use the live grid AABB × `grid_scale_mm`. The CPU also keeps **analysis** (FFT / bands / onset in `AudioInputManager`) and game telemetry; what follows from it for each light is in the layer shaders.
+Reach and travel always radiate from **each display plane's centre** (not the layer Spatial Anchor); screen UVs always come from that plane. Span/falloff/time-to-edge use the live grid AABB × `grid_scale_mm`. The CPU also keeps **analysis** (`AudioMixer`) and game telemetry; what follows from it for each light is in the layer shaders.

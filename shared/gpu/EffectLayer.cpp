@@ -67,7 +67,7 @@ static Values::Layer LayerValues(const GpuRoomGridOverlayLayer& layer)
     b.after[0] = layer.output_gain;
     b.after[1] = layer.output_gamma;
     b.after[2] = layer.output_cells;
-    b.after[3] = (float)layer.surfaces;
+    b.after[3] = (float)(layer.surfaces + (layer.inside_box ? 64 : 0));
     CopyMat3(b.rot, layer.rot_inv);
     for(int i = 0; i < b.palette_count; ++i)
     {

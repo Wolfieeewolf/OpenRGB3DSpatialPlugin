@@ -4,10 +4,9 @@
 #include "layers/bands.glsl"
 /* u_own, set by FolderVolumeEffect::FillLook: */
 #define EDGE_FADE u_own[0].x
-#define PULSE_FROM int(u_own[0].y)  /* what picks the colour, see pulseColor */
-#define PULSE_BOOST u_own[0].z
-#define PULSE_RAINBOW u_own[0].w    /* those colours are hues, whatever the palette */
-#define PULSE_SLOT(i) u_own[1 + (i) / 4][(i) % 4] /* 12 colours */
+#define MUSIC_PICKS (u_own[0].y > 0.5) /* one colour for all of it, see musicColor */
+#define MUSIC_COLOR u_own[0].z
+#define MUSIC_HUE (u_own[0].w > 0.5)   /* that colour is a hue, whatever the palette */
 
 #ifdef LIGHTS
 vec3 volumeSample(vec3 p01)
@@ -44,20 +43,14 @@ float edgeShade(vec3 world)
     return 1.0 - EDGE_FADE * smoothstep(0.0, 1.0, max(out01.x, out01.y));
 }
 
-/* Audio looks: "Pulse colour". */
-void pulseColor(inout Finish f, vec3 samp)
+/* Audio looks: "Music picks". */
+void musicColor(inout Finish f)
 {
-    int from = PULSE_FROM;
-    if(from == 0) return;                          /* along the shape, as the look says */
-    f.gloss = f.value;                             /* samp.z is not a gloss in these looks */
-    if(from == 5) return;                          /* the same, */
-    if(from == 1) { f.t = samp.z; return; }        /* but the sparkles keep it there */
-    if(from == 6) f.t = samp.y;                    /* the hue of the note */
-    else if(from == 4) f.t = PULSE_SLOT(clamp(int(samp.y * 12.0), 0, 11)); /* each note its own */
-    else if(from == 3) f.t = PULSE_SLOT(clamp(int(samp.z * 5.0), 0, 4));   /* each beat its own */
-    else f.t = PULSE_SLOT(0);                      /* 2: one for all */
+    if(!MUSIC_PICKS) return; /* along the shape, as the look says */
+    f.t = MUSIC_COLOR;
+    f.gloss = f.value;
     f.scroll = false;
-    f.use_palette = f.use_palette && PULSE_RAINBOW == 0.0;
+    f.use_palette = f.use_palette && !MUSIC_HUE;
     if(!f.use_palette) f.t -= u_layer.hue_scroll / 360.0; /* stays as it is */
 }
 
@@ -70,7 +63,7 @@ vec3 volumeColor(vec3 samp, vec2 band)
         return applyHueSat(u_layer.material_rich != 0 || most <= 0.0 ? samp : samp / most * flatLight(most));
     }
     Finish f = readFinish(samp);
-    if(u_layer.finish == 7) pulseColor(f, samp);
+    if(u_layer.finish == 7) musicColor(f);
     f.t = f.t * band.y + band.x;
     if(f.use_palette && !f.scroll) f.t = thereAndBack(f.t);
     return finishColor(f);
@@ -79,7 +72,6 @@ vec3 volumeColor(vec3 samp, vec2 band)
 vec3 layerColor(vec3 world, vec3 p01)
 {
     vec3 samp = volumeSample(p01);
-    if(u_layer.finish == 7) samp.x = min(samp.x * PULSE_BOOST, 1.0);
     float shade = depthShade(p01) * edgeShade(world) * u_layer.brightness;
     if(u_layer.pat_on != 0)
     {

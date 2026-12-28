@@ -411,25 +411,36 @@ void OpenRGB3DSpatialTab::RefreshMappedLightsAnchor()
     mapped_lights_anchor_valid_ = false;
 }
 
-OpenRGB3DSpatialTab::StackOrigin OpenRGB3DSpatialTab::ChosenStackOrigin() const
+OpenRGB3DSpatialTab::StackOrigin OpenRGB3DSpatialTab::ChosenStackOrigin(const SpatialEffect3D& effect) const
 {
-    const int chosen = effectOriginCombo()->currentIndex() >= 0
-                           ? effectOriginCombo()->currentData().toInt()
-                           : -1;
+    int chosen = effectOriginCombo()->currentIndex() >= 0 ? effectOriginCombo()->currentData().toInt() : kAnchorAutomatic;
+    if(chosen == kAnchorAutomatic && !effect.UseLightsGrid())
+    {
+        /* Where the user sits, so that effects and game lighting are seen from there. */
+        const std::vector<std::unique_ptr<VirtualReferencePoint3D>>::const_iterator user = std::find_if(reference_points.begin(), reference_points.end(),
+                                       [](const std::unique_ptr<VirtualReferencePoint3D>& point) {
+                                           return point && point->GetType() == REF_POINT_USER;
+                                       });
+        chosen = user != reference_points.end() ? (int)(user - reference_points.begin()) : kAnchorAutomatic;
+    }
     StackOrigin origin;
-    if(chosen == -2)
+    if(chosen == kAnchorRoom)
+    {
+        origin.mode = REF_MODE_ROOM_CENTER;
+    }
+    else if(chosen == kAnchorLayerLights)
     {
         origin.mode = REF_MODE_TARGET_ZONE_CENTER;
     }
-    else if(chosen == -3)
+    else if(chosen == kAnchorCorner)
     {
         origin.mode = REF_MODE_WORLD_ORIGIN;
     }
-    else if(chosen == -4)
+    else if(chosen == kAnchorLights)
     {
         origin.mode = REF_MODE_LED_CENTROID;
     }
-    else if(chosen >= 0 && chosen < (int)reference_points.size())
+    else if(chosen >= 0 && chosen < (int)reference_points.size() && reference_points[(size_t)chosen])
     {
         origin.mode  = REF_MODE_CUSTOM_POINT;
         origin.point = reference_points[(size_t)chosen]->GetPosition();
@@ -443,7 +454,7 @@ void OpenRGB3DSpatialTab::ApplyStackOriginComboToEffect(SpatialEffect3D* effect)
     {
         return;
     }
-    const StackOrigin origin = ChosenStackOrigin();
+    const StackOrigin origin = ChosenStackOrigin(*effect);
     if(origin.mode == REF_MODE_LED_CENTROID)
     {
         RefreshMappedLightsAnchor();

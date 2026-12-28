@@ -29,6 +29,37 @@
 - Imported models are drawn whole, however big they are, in the 3D view and in the small preview.
 - What you select in the 3D view has a thicker outline, so it is easier to spot.
 
+### Music
+- **Bass Punch** is a new effect: every kick jumps up your walls, blasts out with sparks, rolls a wall of air past
+  you, or cracks the floor open. Pick the side it comes from, or let the kicks take turns. Needs the new
+  `bass-punch.fs` from the presets.
+- The plugin listens to music in a new way: it splits the sound into **kick, snare, hi-hats, bass, vocals and
+  melody**, and each effect picks the part it follows under **Listen to**. It adjusts to loud and quiet music by
+  itself. A new **mixer** under Audio Input shows what each part hears, with a fader for each. It takes the place of
+  Amplitude, Decay and the equalizer, and effects no longer have Low Hz and High Hz unless they show a spectrum.
+  Saved audio effects start on their usual part again.
+- **Audio Pulse** is a new effect: a clean ring with every beat, ripples at your lights, a wall of light that splits both
+  ways, or a star of beams. Its six old beat waves are gone.
+- **Note Sparkle** is a new effect: every note of the tune twinkles at your lights, lets go fireflies, floats up like a
+  lantern, or circles round you. In **Chord** the notes that sound share your lights out between them.
+- **Audio Solo** is new, for one part of the music on one controller: a glow, a meter, a runner for every hit, or
+  sparkles. Add it once for each controller and give each its own **Listen to**.
+- **Audio Sprites** is new: lights that move with the music. One glides round in lofi mode, runs along your strips and
+  steps on with every beat, zips from light to light, or floats up as bubbles. **Flow** follows the tune, not the beat.
+- **Audio Club**, **Audio Concert**, **Audio Party** and **Audio Chill** are new. Club has a dance floor, lasers, a
+  tunnel, and a build-up that opens at the drop. Concert has a stage wash, spotlights, flame jets and a crowd with
+  its lights up. Party has chasing bulbs, a mirror ball, confetti and jelly blobs. Chill is for the background and has a
+  **Game mood** that follows what you play.
+- **Audio Stage** is new: bass at your floor lights, hi-hats at the ceiling and the rest in between. It works out where
+  your lights are, and you can turn it round.
+- **Audio Paint Brush** lights far more of your lights, also on a desk.
+- **Audio Level** has waves across the top that move with **Speed**.
+- Listening starts by itself when an audio effect runs and stops a few seconds after the last one, so **Start
+  Listening** and **Stop** are gone. So are the level bar and the spectrum picture: the mixer shows what it hears.
+- Audio effects have fewer settings, under **Effect**, **Music** and **Wave**. Gone are **Trigger lag**, **Fill edge**,
+  **Bar edge** and **Shell edge**, and the sliders that did nothing. **Pulse colour** is now **Music picks** on the
+  Colour tab.
+
 ### Movies and actions all round you
 - The Action Editor has a new **Movie** section with 34 real 3D effects that fill the room round you: explosion,
   gunfire, laser bolts, fly-by, hyperspace, meteors, portal, thunder, blizzard, tornado, underwater, a big wave,
@@ -70,7 +101,7 @@
   lights the shapes get larger and simpler. Layers you saved before do this as well. For the whole room, set
   **Effect fills** to **Whole room** under **Bounds and shape**.
 - **Height bands** change the colours the way their settings say, for every effect, Reactive too.
-- **Audio** effects colour the lights as they colour the grid, and **Pulse colour** works in all of them.
+- **Audio** effects colour the lights as they colour the grid, and **Music picks** (was **Pulse colour**) works in all of them.
 - **Emitter + relay:** devices cast softer shadows, and the room's walls count when you switch
   on **Walls count too** (this switch did nothing before).
 - **Minecraft Room Ambilight:** the room grid shows the game all around you. It used to guess from the lights
@@ -116,6 +147,8 @@
   world no longer flashes as if you were hurt, and saving settings doesn't reconnect. Install both with this version.
 
 ### Fixed
+- **Resolution** below 100% no longer lights up the whole room when an effect fills only a part of it, and lights at
+  the edge of the effect stay on.
 - Picking **Rainbow** gives a rainbow, and your own colours show, in every effect. Several looks (the
   hologram box, Plasma, Hex Lattice, Spiral and more) only showed a few shades.
 - Some settings went back to their defaults when a profile loaded: speed, brightness, smoothing, pattern
@@ -219,7 +252,8 @@
 - **Setup wizard:** measures the room, where you sit, your screens, devices and strips step by
   step, with pictures and "What to do" notes on each step, guided strip drawing, and a
   **Test** step before Finish.
-- The default **Spatial Anchor** is the User reference point (where you sit).
+- **Spatial anchor** starts on **Automatic**: the middle of the lights an effect fits itself to, or where you sit when it
+  fills the whole room. Any other choice moves the middle of every effect that has one, however it is fitted.
 - Room size tops out at 10 m.
 
 ### Custom controllers

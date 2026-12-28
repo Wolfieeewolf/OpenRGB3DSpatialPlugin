@@ -870,7 +870,8 @@ void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
     layer_has_placement_ = visible;
     effectZoneLabel()->setVisible(visible);
     effectZoneCombo()->setVisible(visible);
-    ShowAnchorIfUsed();
+    originLabel()->setVisible(visible);
+    effectOriginCombo()->setVisible(visible);
     effectBoundsLabel()->setVisible(visible);
     placement_->setVolumeControlsVisible(visible);
     effectBoundsCombo()->setVisible(visible);
@@ -880,19 +881,10 @@ void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
         visible && current_effect_ui && current_effect_ui->GetEffectInfo().show_room_output_control);
 }
 
-void OpenRGB3DSpatialTab::ShowAnchorIfUsed()
-{
-    const EffectInstance3D* layer = SelectedLayer();
-    const bool used = layer_has_placement_ && !(layer && layer->effect->UseLightsGrid());
-    originLabel()->setVisible(used);
-    effectOriginCombo()->setVisible(used);
-}
-
 void OpenRGB3DSpatialTab::setStackLayerVolumeToolsChromeVisible(bool unlocked)
 {
     effectVolumeShapeLabel()->setVisible(unlocked);
     effectVolumeShapeCombo()->setVisible(unlocked);
-    ShowAnchorIfUsed();
 }
 
 bool OpenRGB3DSpatialTab::PlaybackUsesScreenMirror() const
@@ -1385,7 +1377,7 @@ nlohmann::json OpenRGB3DSpatialTab::BuildEffectProfileJson() const
     profile_json["playing"] = effect_running || resume_playback_pending_;
     profile_json["selected_stack_index"] = effectStackList()->currentRow();
 
-    profile_json["origin_item_data"] = effectOriginCombo()->currentData().toInt();
+    profile_json["spatial_anchor"] = effectOriginCombo()->currentData().toInt();
 
     return profile_json;
 }
@@ -1421,17 +1413,16 @@ bool OpenRGB3DSpatialTab::ApplyEffectProfileJson(const nlohmann::json& profile_j
 
         /* Restore Spatial Anchor before selecting/seeding layers so Mapped lights
            is already on the combo when their controls and boxes are made. */
-        if(profile_json.contains("origin_item_data") && profile_json["origin_item_data"].is_number_integer())
+        if(profile_json.contains("spatial_anchor") && profile_json["spatial_anchor"].is_number_integer())
         {
-            const int ref_data = profile_json["origin_item_data"].get<int>();
+            const int ref_data = profile_json["spatial_anchor"].get<int>();
             const int idx = effectOriginCombo()->findData(QVariant(ref_data));
             if(idx >= 0)
             {
                 QSignalBlocker b(effectOriginCombo());
                 effectOriginCombo()->setCurrentIndex(idx);
-                origin_explicit_ = true;
             }
-            if(ref_data == -4)
+            if(ref_data == kAnchorLights)
             {
                 RefreshMappedLightsAnchor();
             }

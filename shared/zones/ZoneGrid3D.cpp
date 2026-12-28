@@ -125,16 +125,16 @@ std::vector<Vector3D> SpreadOut(const std::vector<Vector3D>& lights)
         middle.y += lights[i].y;
         middle.z += lights[i].z;
     }
-    std::vector<Vector3D> spots;
+    std::vector<std::size_t> picked;
     if(looked.empty())
     {
-        return spots;
+        return {};
     }
     const float share = 1.0f / (float)looked.size();
     Vector3D from{middle.x * share, middle.y * share, middle.z * share};
     std::vector<float> away(looked.size(), std::numeric_limits<float>::max());
     bool first = true;
-    while(spots.size() < GridContext3D::kLightSpots)
+    while(picked.size() < GridContext3D::kLightSpots)
     {
         std::size_t furthest = 0;
         for(std::size_t i = 0; i < looked.size(); ++i)
@@ -150,12 +150,19 @@ std::vector<Vector3D> SpreadOut(const std::vector<Vector3D>& lights)
             break;
         }
         from = looked[furthest];
-        spots.push_back(from);
+        picked.push_back(furthest);
         if(first)
         {
             std::fill(away.begin(), away.end(), std::numeric_limits<float>::max());
             first = false;
         }
+    }
+    /* In the order of the lights, so a look can go along a strip and on to the next device. */
+    std::sort(picked.begin(), picked.end());
+    std::vector<Vector3D> spots;
+    for(std::size_t i : picked)
+    {
+        spots.push_back(looked[i]);
     }
     return spots;
 }
@@ -253,6 +260,7 @@ std::unique_ptr<GridContext3D> MakeLayerGrid(const SpatialEffect3D& effect,
                                                                           : own_box ? *target
                                                                                     : room);
     grid->zone_centre     = target->zone_centre;
+    grid->room_centre     = room.room_centre;
     grid->mapped_lights   = room.mapped_lights;
     grid->light_spots     = target->light_spots;
     grid->light_fineness  = target->light_fineness;

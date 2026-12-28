@@ -66,7 +66,8 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->zoneCombo->setToolTip(
         tr("The lights this layer is for: all of them, one zone or one device."));
     ui->originCombo->setToolTip(
-        tr("Where the effect has its middle: where you sit, the middle of the room or the middle of your lights."));
+        tr("Where the effects come from, for all layers. It doesn't change what they fill. Automatic: the middle of the "
+           "lights an effect fits itself to, or where you sit when it fills the whole room."));
     ui->boundsCombo->setToolTip(
         tr("The space this layer's effect fills. Automatic suits most setups, from one keyboard to a whole room."));
 
@@ -74,10 +75,6 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->zoneCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectZoneChanged);
 
-    ui->originCombo->addItem(tr("Middle of the room"), QVariant(-1));
-    ui->originCombo->addItem(tr("Middle of my lights"), QVariant(-4));
-    ui->originCombo->addItem(tr("Middle of this layer's lights"), QVariant(-2));
-    ui->originCombo->addItem(tr("Corner of the room"), QVariant(-3));
     connect(ui->originCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectOriginChanged);
 

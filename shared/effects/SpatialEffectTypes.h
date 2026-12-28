@@ -30,6 +30,7 @@ enum ReferencePointType
 enum ReferenceMode
 {
     REF_MODE_ROOM_CENTER    = 0,
+    REF_MODE_BOX_CENTER     = 1, /* the middle of what the effect fills */
     REF_MODE_CUSTOM_POINT   = 2,
     REF_MODE_TARGET_ZONE_CENTER = 3,
     REF_MODE_WORLD_ORIGIN   = 4,

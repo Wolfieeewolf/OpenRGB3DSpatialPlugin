@@ -521,7 +521,7 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     where_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     effectZoneLabel()->setText(tr("Lights"));
     where_form->addRow(effectZoneLabel(), effectZoneCombo());
-    originLabel()->setText(tr("Centre"));
+    originLabel()->setText(tr("Spatial anchor"));
     where_form->addRow(originLabel(), effectOriginCombo());
     AlignCaptionLabels({effectZoneLabel(), originLabel()});
     for(QComboBox* combo : {effectZoneCombo(), effectOriginCombo()})
@@ -918,7 +918,7 @@ void OpenRGB3DSpatialTab::PopulateEffectLibrary()
         {
             item->setToolTip(tr(
                 "Adds this audio-reactive effect as its own stack layer. "
-                "Use Audio Input below to start capture; set Low/High Hz in the effect settings."));
+                "It listens to what your PC plays; pick another source under Audio Input."));
         }
         else if(!r.source.isEmpty())
         {
@@ -1092,10 +1092,11 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
     bool restore_signals = effectOriginCombo()->blockSignals(true);
     effectOriginCombo()->clear();
 
-    effectOriginCombo()->addItem(tr("Middle of the room"), QVariant(-1));
-    effectOriginCombo()->addItem(tr("Middle of my lights"), QVariant(-4));
-    effectOriginCombo()->addItem(tr("Middle of this layer's lights"), QVariant(-2));
-    effectOriginCombo()->addItem(tr("No anchor (world 0,0,0)"), QVariant(-3));
+    effectOriginCombo()->addItem(tr("Automatic"), QVariant(kAnchorAutomatic));
+    effectOriginCombo()->addItem(tr("Middle of the room"), QVariant(kAnchorRoom));
+    effectOriginCombo()->addItem(tr("Middle of my lights"), QVariant(kAnchorLights));
+    effectOriginCombo()->addItem(tr("Middle of this layer's lights"), QVariant(kAnchorLayerLights));
+    effectOriginCombo()->addItem(tr("Corner of the room"), QVariant(kAnchorCorner));
 
     for(size_t i = 0; i < reference_points.size(); i++)
     {
@@ -1111,31 +1112,7 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
         effectOriginCombo()->addItem(display, QVariant((int)i));
     }
 
-    /* Default Spatial Anchor: the User reference point (where you sit), so effects and
-       game lighting read from your seat. Room box when there is no User point. */
-    int default_data = -1;
-    for(size_t i = 0; i < reference_points.size(); i++)
-    {
-        if(reference_points[i] && reference_points[i]->GetType() == REF_POINT_USER)
-        {
-            default_data = (int)i;
-            break;
-        }
-    }
-    int restore_index = origin_explicit_ ? effectOriginCombo()->findData(desired_selection) : -1;
-    if(restore_index < 0)
-    {
-        restore_index = effectOriginCombo()->findData(QVariant(default_data));
-    }
-    if(restore_index < 0)
-    {
-        restore_index = effectOriginCombo()->findData(QVariant(-1));
-    }
-    if(restore_index < 0)
-    {
-        restore_index = 0;
-    }
-    effectOriginCombo()->setCurrentIndex(restore_index);
+    effectOriginCombo()->setCurrentIndex(std::max(0, effectOriginCombo()->findData(desired_selection)));
     effectOriginCombo()->blockSignals(restore_signals);
 }
 
@@ -1169,8 +1146,6 @@ void OpenRGB3DSpatialTab::effectOriginChanged(int index)
     {
         return;
     }
-    origin_explicit_ = true;
-
     EffectInstance3D* layer = SelectedLayer();
     if(layer)
     {
@@ -1192,7 +1167,6 @@ void OpenRGB3DSpatialTab::effectBoundsChanged(int index)
     if(layer && index >= 0)
     {
         layer->effect->SetEffectBoundsMode(effectBoundsCombo()->itemData(index).toInt());
-        ShowAnchorIfUsed();
         LayerSettingsChanged(*layer);
     }
 }

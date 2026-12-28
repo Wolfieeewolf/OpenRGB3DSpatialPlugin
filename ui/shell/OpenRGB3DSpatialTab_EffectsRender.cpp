@@ -361,8 +361,6 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         }
     }
 
-    const StackOrigin stack_origin = ChosenStackOrigin();
-
     std::vector<RenderEffectSlot> active_effects;
     active_effects.reserve(effect_stack.size());
 
@@ -404,6 +402,7 @@ void OpenRGB3DSpatialTab::RenderEffectStack()
         {
             continue;
         }
+        const StackOrigin stack_origin = ChosenStackOrigin(*effect);
         effect->SetReferenceMode(stack_origin.mode);
         if(stack_origin.mode == REF_MODE_CUSTOM_POINT)
         {

@@ -161,6 +161,7 @@ struct GpuRoomGridOverlayLayer
     float output_gamma = 1.0f;
     float output_cells = 0.0f; /* 0: no blocks */
     int surfaces = 63;         /* SURF_* */
+    bool inside_box = false;   /* nothing outside room_min .. room_max */
     int volume_shape = 0; /* VOLUME_SHAPE_* */
     bool volume_tools = false;
 };

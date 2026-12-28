@@ -375,13 +375,19 @@ private:
     void UpdateProfileDirtyBanner();
     /** Bake Mapped lights hub from current controller layout (fixed ref like room box). */
     void RefreshMappedLightsAnchor();
-    /** What the Spatial Anchor list says: the effects' centre. */
+    /** The Spatial Anchor list: a reference point, or one of these. */
+    static constexpr int kAnchorRoom = -1;
+    static constexpr int kAnchorLayerLights = -2;
+    static constexpr int kAnchorCorner = -3;
+    static constexpr int kAnchorLights = -4;
+    static constexpr int kAnchorAutomatic = -5;
+    /** What the list says for this effect. */
     struct StackOrigin
     {
-        ReferenceMode mode = REF_MODE_ROOM_CENTER;
+        ReferenceMode mode = REF_MODE_BOX_CENTER;
         Vector3D      point{0.0f, 0.0f, 0.0f}; /* REF_MODE_CUSTOM_POINT */
     };
-    StackOrigin ChosenStackOrigin() const;
+    StackOrigin ChosenStackOrigin(const SpatialEffect3D& effect) const;
     void ApplyStackOriginComboToEffect(SpatialEffect3D* effect);
     GridContext3D RoomGrid() const;
     /** The room, with where the Spatial Anchor "Mapped lights" is. */
@@ -457,8 +463,6 @@ private:
     void RefreshPlacement();
     void PlacementBoxEdited();
     void PlacementFillRoom();
-    /** An effect that fits itself round the lights has its middle there: no Spatial Anchor to pick. */
-    void ShowAnchorIfUsed();
     void PlacementFitToZone();
     void PlacementPlaceBox();
     void LoadStackEffectControls(EffectInstance3D* instance);
@@ -627,9 +631,6 @@ private:
     /** Fixed Spatial Anchor for Mapped lights — centre of controllers when last baked. */
     Vector3D mapped_lights_anchor_{};
     bool     mapped_lights_anchor_valid_ = false;
-    /** False until the user picks a Spatial Anchor or a profile restores one; until then
-        the combo follows the default (the User reference point, else Room box). */
-    bool     origin_explicit_ = false;
 
     PluginCard*                 layer_card_ = nullptr;
     PluginChipButton*           layer_play_ = nullptr;

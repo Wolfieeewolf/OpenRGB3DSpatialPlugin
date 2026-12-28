@@ -164,15 +164,10 @@ namespace Geometry3D
         return resolution_pct >= 100u ? 0 : (int)std::lround(2.0f * std::exp2(5.0f * resolution_pct / 100.0f));
     }
 
-    /** To the middle of its block; what is outside 0..1 stays outside. */
+    /** To the middle of its block; there are blocks outside 0..1 too. */
     inline float BlockMiddle01(float t, int blocks)
     {
-        float block = std::floor(t * blocks);
-        if(t >= 0.0f && t <= 1.0f)
-        {
-            block = std::min(block, (float)(blocks - 1));
-        }
-        return (block + 0.5f) / blocks;
+        return (std::floor(t * blocks) + 0.5f) / blocks;
     }
 
 }

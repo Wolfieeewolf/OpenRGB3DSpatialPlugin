@@ -342,7 +342,7 @@ HEADERS += \
     ui/widgets/RoomOutputDeviceCard.h \
     ui/widgets/EffectUiRows.h \
     ui/widgets/MediaTextureAmbienceBlock.h \
-    ui/widgets/AudioEqBandColumn.h \
+    ui/widgets/AudioMixerStrip.h \
     ui/widgets/EffectControlsRoot.h \
     engines/shader-field/ShaderField.h \
     shared/PlayerEngines.h \
@@ -360,6 +360,7 @@ HEADERS += \
     engines/shader-field/SpatialShaderCatalog.h \
     ui/widgets/AudioReactiveUi.h \
     engines/audio/AudioInputManager.h \
+    engines/audio/AudioMixer.h \
     engines/reactive/ReactiveInputTypes.h \
     engines/reactive/ReactiveKeyMap.h \
     engines/reactive/ReactiveInputManager.h \
@@ -558,7 +559,7 @@ SOURCES += \
     ui/widgets/EffectRoomOutputPanel.cpp \
     ui/widgets/RoomOutputDeviceCard.cpp \
     ui/widgets/MediaTextureAmbienceBlock.cpp \
-    ui/widgets/AudioEqBandColumn.cpp \
+    ui/widgets/AudioMixerStrip.cpp \
     engines/folder-volume/FolderVolumeEffect.cpp \
     ui/effects/FolderVolumeEffect_UI.cpp \
     engines/folder-volume/FolderVolumeSpec.cpp \
@@ -589,6 +590,7 @@ SOURCES += \
     ui/widgets/ScreenMirrorMonitorPanel.cpp \
     shared/SpatialPatternKernels/SpatialPatternKernels.cpp \
     engines/audio/AudioInputManager.cpp \
+    engines/audio/AudioMixer.cpp \
     engines/audio/AudioReactiveCommon.cpp \
     engines/audio/AudioInputManager_Wasapi.cpp \
     engines/audio/AudioInputManager_Unix.cpp
@@ -719,7 +721,7 @@ FORMS += \
     ui/forms/ReferencePointDialog.ui \
     ui/forms/DisplayPlaneDialog.ui \
     ui/forms/StripKernelColormapPanel.ui \
-    ui/forms/AudioEqBandColumn.ui \
+    ui/forms/AudioMixerStrip.ui \
     ui/forms/CustomControllerPreviewDialog.ui \
     ui/forms/CaptureZonesWidget.ui \
     ui/forms/SpatialControllerCardWidget.ui \

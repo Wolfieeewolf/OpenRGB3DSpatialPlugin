@@ -45,7 +45,9 @@ struct GridContext3D
     float center_x, center_y, center_z;
     float grid_scale_mm;
 
-    /** What the Spatial Anchors "Mapped lights" and "Target zone" mean here; the middle until set. */
+    /** What the Spatial Anchors "Middle of the room", "Middle of my lights" and "Middle of this layer's
+     *  lights" mean here; the middle until set. */
+    Vector3D room_centre;
     Vector3D mapped_lights;
     Vector3D zone_centre;
 
@@ -82,7 +84,7 @@ struct GridContext3D
         center_x = (min_x + max_x) / 2.0f;
         center_y = (min_y + max_y) / 2.0f;
         center_z = (min_z + max_z) / 2.0f;
-        mapped_lights = zone_centre = {center_x, center_y, center_z};
+        room_centre = mapped_lights = zone_centre = {center_x, center_y, center_z};
     }
 };
 
@@ -659,7 +661,7 @@ protected:
     QComboBox*          plane_combo = nullptr;
     QComboBox*          room_layout_combo = nullptr;
 
-    ReferenceMode       reference_mode = REF_MODE_ROOM_CENTER;
+    ReferenceMode       reference_mode = REF_MODE_BOX_CENTER;
     Vector3D            custom_reference_point = {0.0f, 0.0f, 0.0f};
 
     void AddWidgetToParent(QWidget* w, QWidget* container);
@@ -753,6 +755,8 @@ private slots:
 
 private:
     void CreateColorControls();
+    /** Rows of the effect's own on the Colour tab. */
+    virtual void AddColorRows(QVBoxLayout* /*layout*/) {}
     void ConnectCommonEffectControlSignals();
     void CreateColorButton(RGBColor color);
     void RemoveLastColorButton();

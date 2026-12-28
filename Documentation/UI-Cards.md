@@ -101,8 +101,8 @@ so every tab is equally compact.
   all of them (`PluginCardSection::setOnEveryTab`). The blend is set from the layer row's blend button. An engine can report its own state for the chip
   (`SpatialEffect3D::CardStatusText`): Minecraft shows "Mod linked" / "Waiting for the mod", Movie
   Sync "Playing" / "Waiting for a player", Screen Mirror "Capturing"; others show Running / Stopped.
-- **Lights and Centre** (the zone and the Spatial Anchor) sit under the quick sliders, always in view: which LEDs the layer uses and
-  where the effect is centred. Anchor is hidden while the effect fits itself to the lights.
+- **Lights and Spatial anchor** sit under the quick sliders, always in view: which LEDs the layer uses and
+  where the effect is centred. **Automatic** is the middle of the lights when the effect fits itself to them, else the User point.
 - **Placement tile** (`ui/effects/EffectPlacementSection`), on the Placement tab: first a choice,
   **All lights** or **Only in a box** (also on the layer row's right-click menu). For a box,
   **Move | Size | Turn** picks which three sliders show: centre (left-right, height, front-back, in cm

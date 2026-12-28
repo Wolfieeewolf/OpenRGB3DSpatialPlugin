@@ -51,6 +51,22 @@ struct CoMem
 };
 } // namespace
 
+/** One channel of a frame into left and right. Surround sound is folded down. */
+static void AddToSides(float* sides, float sample, int channel, int channels)
+{
+    constexpr float kFolded = 0.7f;
+    const bool middle = channels == 1 || (channels >= 6 && (channel == 2 || channel == 3)); /* centre and subwoofer */
+    const float part = channels == 1 || (channel < 2 && !middle) ? sample : sample * kFolded;
+    if(middle || channel % 2 == 0)
+    {
+        sides[0] += part;
+    }
+    if(middle || channel % 2 == 1)
+    {
+        sides[1] += part;
+    }
+}
+
 static ComPtr<IMMDeviceEnumerator> Enumerator()
 {
     ComPtr<IMMDeviceEnumerator> enumerator;
@@ -118,8 +134,9 @@ private:
     /** The effects go dark instead of staying at the last sound. */
     void FeedSilence(int ms)
     {
-        mono.assign((size_t)(rate * ms / 1000), 0);
-        manager->FeedPCM16(mono.data(), (int)mono.size());
+        const int frames = rate * ms / 1000;
+        stereo.assign((size_t)frames * 2, 0.0f);
+        manager->Feed(stereo.data(), frames);
     }
 
     HRESULT Capture(bool* logged)
@@ -207,21 +224,19 @@ private:
             {
                 return hr;
             }
-            mono.assign(frames, 0);
+            stereo.assign((size_t)frames * 2, 0.0f);
             if(!(flags & AUDCLNT_BUFFERFLAGS_SILENT))
             {
-                for(int16_t& out : mono)
+                for(size_t i = 0; i < (size_t)frames; ++i)
                 {
-                    float sum = 0.0f;
                     for(int c = 0; c < channels; ++c, data += bytes)
                     {
-                        sum += ReadSample(data, bytes, is_float);
+                        AddToSides(&stereo[i * 2], ReadSample(data, bytes, is_float), c, channels);
                     }
-                    out = (int16_t)(std::clamp(sum / (float)channels, -1.0f, 1.0f) * 32767.0f);
                 }
             }
             capture->ReleaseBuffer(frames);
-            manager->FeedPCM16(mono.data(), (int)mono.size());
+            manager->Feed(stereo.data(), (int)frames);
         }
         client->Stop();
         return S_OK;
@@ -230,7 +245,7 @@ private:
     AudioInputManager* const manager;
     const Device device;
     int rate = 48000;
-    std::vector<int16_t> mono;
+    std::vector<float> stereo;
     std::atomic<bool> stopping{false};
     std::thread thread; /* last: it uses all the others */
 };

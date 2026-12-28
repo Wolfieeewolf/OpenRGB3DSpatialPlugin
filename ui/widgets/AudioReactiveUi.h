@@ -15,21 +15,20 @@ struct AudioReactiveSettings3D;
 namespace AudioReactiveUi
 {
 
-void AppendListenSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
-                         const std::function<void()>& on_changed);
-void AppendWaveSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
-                       const std::function<void()>& on_changed);
-
-struct FeelOptions
+/** What an effect has a use for. */
+struct MusicRows
 {
-    bool beats = false; /**< smoothing is about finding the beats */
-    QString edge_label; /**< no such row when empty */
-    QString edge_tip;
+    bool source = false; /**< a channel of the mixer */
+    bool range  = false; /**< a part of the spectrum */
+    bool lag    = false; /**< not when it only goes by hits */
 };
-void AppendFeelSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
-                       const std::function<void()>& on_changed, const FeelOptions& options);
-void AppendColorSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
-                        const std::function<void()>& on_changed);
+void AppendMusicSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
+                        const std::function<void()>& on_changed, const MusicRows& rows);
+void AppendWaveSection(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
+                       const std::function<void()>& on_changed, bool sharpness);
+/** What picks the colour, for the looks that leave that to the engine. */
+void AppendColorRow(QVBoxLayout* layout, AudioReactiveSettings3D& cfg, QObject* owner,
+                    const std::function<void()>& on_changed);
 
 /** Shows `cfg` in the rows below `host`. */
 void SyncSettings(QWidget* host, const AudioReactiveSettings3D& cfg);

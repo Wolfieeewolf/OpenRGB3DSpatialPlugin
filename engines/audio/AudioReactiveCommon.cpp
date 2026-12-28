@@ -1,90 +1,55 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "AudioReactiveCommon.h"
-#include "AudioInputManager.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
-/* A beat has to stand out from the bass that goes on. */
-static constexpr float kSustainReject = 0.82f;
-
-void ApplyAudioRegisterRole(AudioReactiveSettings3D& cfg, AudioRegisterRole role)
-{
-    struct Feel
-    {
-        int low_hz;
-        int high_hz;
-        float smoothing;
-        float peak_boost;
-        float least_falloff;
-    };
-    static constexpr Feel kFeels[] = {
-        {40, 180, 0.52f, 1.22f, 1.0f},
-        {200, 4000, 0.62f, 1.12f, 1.0f},
-        {2800, 14000, 0.72f, 1.18f, 1.05f},
-        {40, 12000, 0.55f, 1.08f, 1.1f}
-    };
-    const Feel& feel = kFeels[(size_t)role];
-    cfg.register_role = role;
-    cfg.low_hz = feel.low_hz;
-    cfg.high_hz = feel.high_hz;
-    cfg.smoothing = feel.smoothing;
-    cfg.peak_boost = feel.peak_boost;
-    cfg.falloff = std::max(cfg.falloff, feel.least_falloff);
-}
+/* As they are saved; in the order of AudioSource. */
+static constexpr const char* kSourceNames[] = {"everything", "drums", "kick", "snare", "hats", "bass", "vocals", "melody"};
 
 AudioReactiveSettings3D AudioReactiveDefaults(const std::string& preset)
 {
     AudioReactiveSettings3D cfg;
-    if(preset == "level")
+    if(preset == "beat")
     {
-        ApplyAudioRegisterRole(cfg, AudioRegisterRole::Mid);
-        cfg.falloff = 0.82f;
-    }
-    else if(preset == "beat")
-    {
-        ApplyAudioRegisterRole(cfg, AudioRegisterRole::Low);
-        cfg.falloff = 1.0f;
-        cfg.wave_decay = 1.15f;
+        cfg.source = AudioSource::Drums;
+        cfg.wave_decay = 0.8f;
     }
     else if(preset == "low_punch")
     {
-        ApplyAudioRegisterRole(cfg, AudioRegisterRole::Low);
-        cfg.smoothing = 0.50f;
-        cfg.peak_boost = 1.28f;
-        cfg.falloff = 1.05f;
+        cfg.source = AudioSource::Kick;
         cfg.wave_spread = 1.05f;
         cfg.wave_decay = 1.05f;
     }
-    else if(preset == "high_sparkle")
+    else if(preset == "stage")
     {
-        ApplyAudioRegisterRole(cfg, AudioRegisterRole::High);
-        cfg.peak_boost = 1.22f;
-        cfg.falloff = 1.05f;
-        cfg.pulse_color_mode = AudioPulseColorMode::FollowNotes;
+        cfg.smoothing = 0.75f;
     }
-    else
+    else if(preset == "chill")
     {
-        cfg.smoothing = 0.58f;
-        cfg.falloff = 1.15f;
+        cfg.smoothing = 0.92f;
+    }
+    else if(preset == "notes")
+    {
+        cfg.source = AudioSource::Melody;
     }
     return cfg;
 }
 
 void AudioReactiveSaveToJson(nlohmann::json& j, const AudioReactiveSettings3D& cfg)
 {
+    j["listen_to"] = kSourceNames[(size_t)cfg.source];
     j["low_hz"] = cfg.low_hz;
     j["high_hz"] = cfg.high_hz;
     /* Not "smoothing": that key is the Output shaping slider in the same JSON object. */
     j["audio_smoothing"] = cfg.smoothing;
-    j["falloff"] = cfg.falloff;
     j["peak_boost"] = cfg.peak_boost;
-    j["register_role"] = (int)cfg.register_role;
     j["pulse_color_mode"] = (int)cfg.pulse_color_mode;
-    j["beat_wave_mode"] = (int)cfg.beat_wave_mode;
     j["wave_spread"] = cfg.wave_spread;
     j["wave_decay"] = cfg.wave_decay;
+    j["wave_sharpness"] = cfg.sharpness;
 }
 
 template<typename T>
@@ -99,114 +64,116 @@ static void Read(const nlohmann::json& settings, const char* key, T low, T high,
 
 void AudioReactiveLoadFromJson(AudioReactiveSettings3D& cfg, const nlohmann::json& settings)
 {
+    const nlohmann::json::const_iterator source = settings.find("listen_to");
+    for(size_t i = 0; source != settings.end() && i < std::size(kSourceNames); ++i)
+    {
+        if(*source == kSourceNames[i])
+        {
+            cfg.source = (AudioSource)i;
+        }
+    }
     Read(settings, "low_hz", 20, 20000, &cfg.low_hz);
     Read(settings, "high_hz", cfg.low_hz, 20000, &cfg.high_hz);
     Read(settings, "audio_smoothing", 0.0f, 0.99f, &cfg.smoothing);
-    Read(settings, "falloff", 0.2f, 5.0f, &cfg.falloff);
     Read(settings, "peak_boost", 0.25f, 5.0f, &cfg.peak_boost);
-    Read(settings, "register_role", AudioRegisterRole::Low, AudioRegisterRole::Mixed, &cfg.register_role);
     Read(settings, "pulse_color_mode", AudioPulseColorMode::PerBeatCycle, AudioPulseColorMode::FollowNotes, &cfg.pulse_color_mode);
-    Read(settings, "beat_wave_mode", AudioBeatWaveMode::ClassicWave, AudioBeatWaveMode::RecedingClear, &cfg.beat_wave_mode);
     Read(settings, "wave_spread", 0.25f, 8.0f, &cfg.wave_spread);
     Read(settings, "wave_decay", 0.12f, 8.0f, &cfg.wave_decay);
+    Read(settings, "wave_sharpness", 0.2f, 5.0f, &cfg.sharpness);
 }
 
-float AudioNoiseGate(float level)
+int AudioChannelNamed(const std::string& name)
 {
-    level = std::clamp(level, 0.0f, 1.0f);
-    const float open = std::clamp((level - 0.10f) / 0.12f, 0.0f, 1.0f);
-    return level * open * open * (3.0f - 2.0f * open);
+    for(int channel = 0; channel < AudioMixer::kChannels; ++channel)
+    {
+        if(name == kSourceNames[channel + (int)AudioSource::Kick])
+        {
+            return channel;
+        }
+    }
+    return -1;
+}
+
+float AudioSourceLevel(const AudioMixer::Sound& sound, AudioSource source)
+{
+    const std::array<float, AudioMixer::kChannels>& channels = sound.channels;
+    switch(source)
+    {
+    case AudioSource::Drums:
+        return std::max({channels[AudioMixer::Kick], channels[AudioMixer::Snare], 0.5f * channels[AudioMixer::Hats]});
+    case AudioSource::Kick:
+        return channels[AudioMixer::Kick];
+    case AudioSource::Snare:
+        return channels[AudioMixer::Snare];
+    case AudioSource::Hats:
+        return channels[AudioMixer::Hats];
+    case AudioSource::Bass:
+        return channels[AudioMixer::Bass];
+    case AudioSource::Vocals:
+        return channels[AudioMixer::Vocals];
+    case AudioSource::Melody:
+        return channels[AudioMixer::Melody];
+    case AudioSource::Everything:
+        break;
+    }
+    return sound.level;
 }
 
 float ApplyAudioIntensity(float level, const AudioReactiveSettings3D& cfg)
 {
-    return std::pow(std::min(AudioNoiseGate(level) * cfg.peak_boost, 1.0f), cfg.falloff);
+    return std::clamp(level * cfg.peak_boost, 0.0f, 1.0f);
 }
 
-float ApplyAudioVisualIntensity(float level, const AudioReactiveSettings3D& cfg)
+float FollowAudio(float value, float target, float lag, float dt)
 {
-    const float shaped = ApplyAudioIntensity(level, cfg);
-    return cfg.register_role == AudioRegisterRole::Low ? std::sqrt(shaped) : shaped;
+    constexpr float kMostRise = 7.0f; /* a second: from dark to full in four or five frames, so it never strobes */
+    const float frames = dt * 30.0f * (target > value ? 2.0f : 1.0f);
+    const float next = target + (value - target) * std::pow(std::clamp(lag, 0.0f, 0.99f), frames);
+    return std::min(next, value + kMostRise * dt);
 }
 
-/** The sound in the range. Notes help, but the range stays what counts. */
-static float DriveLevel(const AudioReactiveSettings3D& cfg)
+void AudioDropDetector::Next(float dt, const AudioMixer::Sound& sound)
 {
-    const AudioInputManager* const audio = AudioInputManager::instance();
-    const float low = (float)cfg.low_hz;
-    const float high = (float)cfg.high_hz;
-    const float level = audio->getBandSlowEnergyHz(low, high);
-    switch(cfg.register_role)
+    constexpr float kShortest = 2.5f; /* seconds: less is only a rest between two beats */
+    const bool bass = std::max(sound.channels[AudioMixer::Kick], sound.channels[AudioMixer::Bass]) > 0.45f;
+    if(bass)
     {
-    case AudioRegisterRole::Low:
-        return std::max(0.0f, audio->getBandTransientEnergyHz(low, high) - kSustainReject * level);
-    case AudioRegisterRole::Mid:
-        return 0.58f * level + 0.42f * std::max(audio->getNoteEnergyInHz(low, high), 0.88f * audio->getNoteDrive01());
-    case AudioRegisterRole::High:
-        return 0.62f * level + 0.38f * std::max(audio->getNoteEnergyInHz(low, high), audio->getNoteDrive01());
-    case AudioRegisterRole::Mixed:
-        break;
+        back_ = without_ > kShortest ? 1.0f : back_;
+        without_ = 0.0f;
     }
-    return 0.85f * level + 0.15f * audio->getNoteDrive01();
-}
-
-static float OnsetLevel(const AudioReactiveSettings3D& cfg)
-{
-    const AudioInputManager* const audio = AudioInputManager::instance();
-    return cfg.register_role == AudioRegisterRole::Low
-        ? audio->getBandOnsetLevel((float)cfg.low_hz, (float)cfg.high_hz)
-        : audio->getOnsetLevel();
-}
-
-float SampleAudioVisualLevel(const AudioReactiveSettings3D& cfg)
-{
-    const float level = DriveLevel(cfg);
-    /* Only bass gets a small lift from its beats; the others would flash. */
-    return cfg.register_role == AudioRegisterRole::Low ? std::max(level, OnsetLevel(cfg) * 0.22f) : level;
-}
-
-float AudioBeatDetector::Next(float dt, const AudioReactiveSettings3D& cfg, float threshold)
-{
-    const float keep = std::min(cfg.smoothing, 0.85f);
-    const float now = OnsetLevel(cfg);
-    onset_ = keep * onset_ + (1.0f - keep) * now;
-    if(hold_ > 0.0f)
+    else
     {
-        hold_ -= dt;
-        return 0.0f;
+        without_ = sound.level > 0.05f ? without_ + dt : 0.0f;
     }
-    armed_ = armed_ || onset_ < threshold * 0.52f;
+    const float wound_up = std::clamp((without_ - 1.0f) / 7.0f, 0.0f, 1.0f);
+    build_ = FollowAudio(build_, wound_up, 0.8f, dt);
+    back_ *= std::exp(-dt / 2.5f);
+    drop_ = FollowAudio(drop_, back_, 0.5f, dt);
+}
 
-    const bool hit = armed_ && (onset_ >= threshold || now >= threshold * 1.08f);
-    /* Loud bass alone is no beat; it only helps one that is nearly there. */
-    const float drive = ApplyAudioVisualIntensity(DriveLevel(cfg), cfg);
-    const bool helped = cfg.register_role == AudioRegisterRole::Low && drive >= 0.30f && onset_ >= threshold * 0.70f;
-    if(!hit && !helped)
+float AudioBeatDetector::Next(float dt, const AudioMixer::Sound& sound, const AudioReactiveSettings3D& cfg, float threshold)
+{
+    const auto listens = [&cfg](size_t channel) {
+        const bool drum = channel == (size_t)AudioMixer::Kick || channel == (size_t)AudioMixer::Snare;
+        return cfg.source == AudioSource::Everything || cfg.source == AudioSource::Drums
+                   ? drum
+                   : (int)channel == (int)cfg.source - (int)AudioSource::Kick;
+    };
+    float strength = 0.0f;
+    for(size_t c = 0; c < seen_.size(); ++c)
+    {
+        if(sound.hits[c] != seen_[c] && !first_ && listens(c))
+        {
+            strength = std::max(strength, std::min(1.0f, sound.strength[c] * cfg.peak_boost));
+        }
+        seen_[c] = sound.hits[c];
+    }
+    first_ = false;
+    hold_ = std::max(0.0f, hold_ - dt);
+    if(strength < threshold || strength <= 0.0f || hold_ > 0.0f)
     {
         return 0.0f;
     }
-
-    const float smooth = ApplyAudioVisualIntensity(onset_, cfg);
-    const float sharp = ApplyAudioVisualIntensity(now, cfg);
-    float strength = smooth;
-    if(hit)
-    {
-        strength = std::max(strength, sharp * 0.88f);
-    }
-    if(helped)
-    {
-        strength = std::max(strength, drive * 0.72f);
-    }
-    if(hit && helped)
-    {
-        strength = std::max(strength, (drive + std::max(smooth, sharp)) * 0.48f);
-    }
-    strength = std::min(strength * 1.05f, 1.0f);
-    if(strength < 0.08f)
-    {
-        return 0.0f;
-    }
-    hold_ = 0.20f;
-    armed_ = false;
+    hold_ = 0.32f;
     return strength;
 }

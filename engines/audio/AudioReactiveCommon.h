@@ -3,79 +3,90 @@
 #ifndef AUDIOREACTIVECOMMON_H
 #define AUDIOREACTIVECOMMON_H
 
+#include "AudioMixer.h"
+
 #include <nlohmann/json.hpp>
+#include <array>
+#include <cstdint>
 #include <string>
 
-/** What an effect listens for. Low waits for beats, the others follow how loud it is. */
-enum class AudioRegisterRole : int
+/** What an effect listens to: a channel of the mixer, or several. */
+enum class AudioSource : int
 {
-    Low = 0,  /**< kick, bass */
-    Mid = 1,  /**< voice, melody */
-    High = 2, /**< sparkle, notes */
-    Mixed = 3
+    Everything = 0,
+    Drums = 1, /**< all drums; its hits are the kick and the snare */
+    Kick = 2,
+    Snare = 3,
+    Hats = 4,
+    Bass = 5,
+    Vocals = 6,
+    Melody = 7
 };
 
 enum class AudioPulseColorMode : int
 {
     PerBeatCycle = 0,
     Uniform = 1,
-    SpatialAlongRing = 2,
+    AlongShape = 2,
     FollowNotes = 3
-};
-
-/** The audio pulse shaders count the same way. */
-enum class AudioBeatWaveMode : int
-{
-    ClassicWave = 0,
-    FlashThenWave = 1,
-    WaveOnBeat = 2,
-    FlashOnBeat = 3,
-    OffBeatWave = 4,
-    RecedingClear = 5
 };
 
 struct AudioReactiveSettings3D
 {
-    int low_hz = 40;
-    int high_hz = 12000;
+    AudioSource source = AudioSource::Everything;
+    int low_hz = 40;          /**< what a spectrum shows */
+    int high_hz = 16000;
     float smoothing = 0.55f;  /**< 0 .. 0.99 */
-    float falloff = 1.1f;     /**< 0.2 .. 5 */
     float peak_boost = 1.08f; /**< 0.25 .. 5 */
     float wave_spread = 1.0f; /**< 0.25 .. 8 */
     float wave_decay = 1.0f;  /**< 0.12 .. 8 */
-    AudioRegisterRole register_role = AudioRegisterRole::Mixed;
-    AudioPulseColorMode pulse_color_mode = AudioPulseColorMode::SpatialAlongRing;
-    AudioBeatWaveMode beat_wave_mode = AudioBeatWaveMode::ClassicWave;
+    float sharpness = 1.0f;   /**< of the waves, 0.2 .. 5 */
+    AudioPulseColorMode pulse_color_mode = AudioPulseColorMode::AlongShape;
 };
 
-/** What a look starts with: its `audio_preset` (level, beat, low_punch, high_sparkle; anything else is the spectrum). */
+/** What a look starts with: its `audio_preset` (beat, low_punch or notes for looks that go by hits; stage, chill). */
 AudioReactiveSettings3D AudioReactiveDefaults(const std::string& preset);
-/** The range and the feel that go with a role. */
-void ApplyAudioRegisterRole(AudioReactiveSettings3D& cfg, AudioRegisterRole role);
 
 void AudioReactiveSaveToJson(nlohmann::json& j, const AudioReactiveSettings3D& cfg);
 void AudioReactiveLoadFromJson(AudioReactiveSettings3D& cfg, const nlohmann::json& settings);
 
-/** How loud it is in the look's range, 0..1. */
-float SampleAudioVisualLevel(const AudioReactiveSettings3D& cfg);
-/** Takes background noise away: softly closed below 0.10, open from 0.22. */
-float AudioNoiseGate(float level);
-/** A level as the look shows it: no hiss, sensitivity and edge on top. */
+/** The channel with this name in a look (kick, snare, hats, bass, vocals, melody); -1 for none. */
+int AudioChannelNamed(const std::string& name);
+/** How loud the source is, 0..1. */
+float AudioSourceLevel(const AudioMixer::Sound& sound, AudioSource source);
+/** A level as the look shows it, with the sensitivity on top. */
 float ApplyAudioIntensity(float level, const AudioReactiveSettings3D& cfg);
-/** The same for what moves; bass more eagerly. */
-float ApplyAudioVisualIntensity(float level, const AudioReactiveSettings3D& cfg);
+/** One step towards `target`: down as slowly as `lag` (0 .. 0.99) says, up in half the time, but never at once. */
+float FollowAudio(float value, float target, float lag, float dt);
 
-/** Finds the beats, never more than five a second. */
+/** Dance music takes the bass away, winds up, and brings it back. */
+class AudioDropDetector
+{
+public:
+    void Next(float dt, const AudioMixer::Sound& sound);
+    /** 0..1: how long the music has gone on without its bass. */
+    float Build() const { return build_; }
+    /** 1 when the bass comes back after that, then slowly down. */
+    float Drop() const { return drop_; }
+
+private:
+    float without_ = 0.0f; /* seconds */
+    float back_ = 0.0f;
+    float build_ = 0.0f;
+    float drop_ = 0.0f;
+};
+
+/** Hands on the hits of the source, never more than three a second. */
 class AudioBeatDetector
 {
 public:
-    /** How strong the beat is that falls in this frame, 0 for none. `threshold` 0..1. */
-    float Next(float dt, const AudioReactiveSettings3D& cfg, float threshold);
+    /** How strong the hit is that falls in this frame, 0 for none. Weaker ones than `threshold` (0..1) don't count. */
+    float Next(float dt, const AudioMixer::Sound& sound, const AudioReactiveSettings3D& cfg, float threshold);
 
 private:
-    float onset_ = 0.0f;
+    std::array<std::uint32_t, AudioMixer::kChannels> seen_{};
     float hold_ = 0.0f;
-    bool  armed_ = true;
+    bool  first_ = true;
 };
 
 #endif

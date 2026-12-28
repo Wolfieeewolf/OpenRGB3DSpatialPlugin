@@ -523,6 +523,7 @@ void SpatialEffect3D::CreateColorControls()
                 },
                 [this]() { emit ParametersChanged(); });
         }
+        AddColorRows(tint);
         AlignCaptionLabels({
             color_hue_row_ ? color_hue_row_->captionLabel() : nullptr,
             color_sat_row_ ? color_sat_row_->captionLabel() : nullptr,
@@ -899,7 +900,7 @@ void SpatialEffect3D::ApplyControlVisibility()
     SetControlGroupVisibility(frequency_slider, "Frequency:", info.show_frequency_control);
     SetControlGroupVisibility(detail_slider, "Detail:", info.show_detail_control);
     SetControlGroupVisibility(size_slider, "Pattern size:", info.show_size_control);
-    SetControlGroupVisibility(fps_slider, "FPS:", info.show_fps_control);
+    SetControlGroupVisibility(fps_slider, "Updates/s:", info.show_fps_control);
     SetControlGroupVisibility(thickness_slider, "Thickness:", info.show_thickness_control);
     SetControlGroupVisibility(edge_fade_slider, "Edge fade:", info.show_edge_fade_control);
     SetControlGroupVisibility(count_slider, "Count:", info.show_count_control);

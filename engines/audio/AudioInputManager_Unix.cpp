@@ -3,7 +3,7 @@
 /* Linux and macOS audio capture. Windows uses WASAPI (AudioInputManager_Wasapi.cpp).
 
    Linux: PulseAudio and PipeWire (through pipewire-pulse) both answer "pactl" and "parec",
-   which most desktops install by default. "parec" turns any source into a plain 16-bit mono
+   which most desktops install by default. "parec" turns any source into a plain 16-bit stereo
    stream, and the ".monitor" sources are the loopback of each output, like WASAPI loopback.
    Using the tools keeps the plugin free of extra libraries OpenRGB does not ship.
 
@@ -138,8 +138,9 @@ QStringList AudioInputManager::listInputDevices()
 void AudioInputManager::readParec()
 {
     parec_pending.append(parec->readAllStandardOutput());
-    /* An odd trailing byte waits for its other half. */
-    const qsizetype whole = parec_pending.size() - parec_pending.size() % (qsizetype)sizeof(int16_t);
+    /* What is left of a frame waits for its rest. */
+    constexpr qsizetype kFrame = 2 * (qsizetype)sizeof(int16_t);
+    const qsizetype whole = parec_pending.size() - parec_pending.size() % kFrame;
     if(whole <= 0)
     {
         return;
@@ -147,7 +148,12 @@ void AudioInputManager::readParec()
     std::vector<int16_t> samples((size_t)whole / sizeof(int16_t));
     std::memcpy(samples.data(), parec_pending.constData(), (size_t)whole);
     parec_pending.remove(0, whole);
-    FeedPCM16(samples.data(), (int)samples.size());
+    std::vector<float> stereo(samples.size());
+    for(size_t i = 0; i < samples.size(); ++i)
+    {
+        stereo[i] = (float)samples[i] / 32768.0f;
+    }
+    Feed(stereo.data(), (int)(stereo.size() / 2));
 }
 
 void AudioInputManager::StartCapture(const Device& device)
@@ -166,7 +172,7 @@ void AudioInputManager::StartCapture(const Device& device)
                 LOG_WARNING("[Audio] parec stopped (exit %d): %s", code,
                             parec->readAllStandardError().trimmed().constData());
                 QMutexLocker lock(&mutex);
-                now = Analysis();
+                now = AudioMixer::Sound();
             });
 
     SetSampleRate(kParecRate);
@@ -174,7 +180,7 @@ void AudioInputManager::StartCapture(const Device& device)
                  {QStringLiteral("--device=") + device.id,
                   QStringLiteral("--format=s16le"),
                   QStringLiteral("--rate=%1").arg(kParecRate),
-                  QStringLiteral("--channels=1"),
+                  QStringLiteral("--channels=2"),
                   QStringLiteral("--latency-msec=20"),
                   QStringLiteral("--client-name=OpenRGB 3D Spatial"),
                   QStringLiteral("--stream-name=Audio effects")});

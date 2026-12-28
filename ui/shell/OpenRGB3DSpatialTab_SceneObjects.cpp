@@ -502,11 +502,14 @@ void OpenRGB3DSpatialTab::EraseReferencePoint(int ref_index)
     }
     SelectedObjectErased(SceneObjectKind::ReferencePoint, ref_index);
     {
-        /* The Spatial Anchor list counts them too. Losing the picked one goes back to the default. */
+        /* The Spatial Anchor list counts them too. Losing the picked one goes back to Automatic. */
         QComboBox* const anchors = effectOriginCombo();
         const QSignalBlocker block(anchors);
         const int entry = anchors->findData(ref_index);
-        origin_explicit_ = origin_explicit_ && anchors->currentIndex() != entry;
+        if(anchors->currentIndex() == entry)
+        {
+            anchors->setCurrentIndex(0);
+        }
         anchors->removeItem(entry);
         for(int i = 0; i < anchors->count(); i++)
         {
