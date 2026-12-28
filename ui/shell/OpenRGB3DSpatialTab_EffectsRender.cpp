@@ -138,6 +138,7 @@ static void RefreshGpuRoomGridOverlay(LEDViewport3D* viewport,
         {
             continue;
         }
+        slot.effect->FillOverlayOutput(layer, *prepared_grids[effect_idx]);
         slot.effect->AddPatternPicture(layer, prepared_grids[effect_idx]->IsPreview());
         layer.blend_mode = (int)slot.blend_mode;
         gpu_layers.push_back(std::move(layer));

@@ -240,6 +240,7 @@ struct EffectInfo3D
     bool show_edge_fade_control = false;
     bool show_count_control = false;
     bool show_plane_control = false;
+    bool show_room_layout_control = false;
     bool show_room_output_control = true;
     bool supports_height_bands = false;
     /** The effect knows where it starts (a screen, a key): the stack's Spatial Anchor leaves it alone. */
@@ -366,6 +367,7 @@ public:
     int GetEdgeFade() const { return (int)effect_edge_fade; }
     int GetInstanceCount() const { return (int)effect_instance_count; }
     int GetPlane() const { return effect_plane; }
+    int GetRoomLayout() const { return GetEffectInfo().show_room_layout_control ? effect_room_layout : 0; }
     int GetSurfaceMask() const { return effect_surface_mask; }
     void SetSurfaceMaskFlag(int flag, bool enabled);
     Vector3D GetReferencePointGrid(const GridContext3D& grid) const;
@@ -445,6 +447,10 @@ public:
     }
 
     RGBColor PostProcessColorGrid(RGBColor color) const;
+    /** The room grid's share of the same: Output and Surfaces. */
+    void FillOverlayOutput(GpuRoomGridOverlayLayer& out, const GridContext3D& grid) const;
+    float OutputGain() const;
+    float OutputGamma() const;
 
     Vector3D GetEffectOriginGrid(const GridContext3D& grid) const;
 
@@ -627,6 +633,7 @@ protected:
 
     int                 effect_path_axis = 1;
     int                 effect_plane = 1;
+    int                 effect_room_layout = 0; /* RoomLayout::Mode */
     int                 effect_surface_mask = SURF_ALL;
 
     int                 effect_offset_x = 0;
@@ -650,6 +657,7 @@ protected:
 
     QComboBox*          path_axis_combo = nullptr;
     QComboBox*          plane_combo = nullptr;
+    QComboBox*          room_layout_combo = nullptr;
 
     ReferenceMode       reference_mode = REF_MODE_ROOM_CENTER;
     Vector3D            custom_reference_point = {0.0f, 0.0f, 0.0f};
@@ -721,7 +729,7 @@ protected:
     /** World-space delta from origin → volume-local (inverse rotation + unshear). */
     Vector3D VolumeWorldDeltaToLocal(float dx, float dy, float dz) const;
     /** The box's proportions, and where the lights and the room's corners are in it, for a field's shader. */
-    void DescribeRoom(GpuField& field, const GridContext3D& grid) const;
+    void DescribeRoom(GpuField& field, const GridContext3D& grid, int room_layout) const;
     /** From the room to 0..1 in the effect's box (rotation, shear, half-extents). The box's shape, and so
      *  what is outside it, is up to layer.glsl. */
     GpuField::Place VolumePlace(const GridContext3D& grid) const;

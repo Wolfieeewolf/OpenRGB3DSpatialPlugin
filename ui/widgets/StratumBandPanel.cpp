@@ -2,129 +2,140 @@
 
 #include "StratumBandPanel.h"
 #include "EffectSliderPromote.h"
-#include "ui_StratumBandPanel.h"
+#include "EffectUiRows.h"
+#include "PluginSegmented.h"
 
 #include <QComboBox>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
+#include <utility>
 
-static void PopulateMotionKindCombo(QComboBox* combo)
+static QLabel* MakeHint(const QString& text, QWidget* parent)
 {
-    combo->addItem(QStringLiteral("Off"), 0);
-    combo->addItem(QStringLiteral("Scroll room X"), 1);
-    combo->addItem(QStringLiteral("Scroll room Y"), 2);
-    combo->addItem(QStringLiteral("Scroll room Z"), 3);
-    combo->addItem(QStringLiteral("Phase drift CW"), 4);
-    combo->addItem(QStringLiteral("Phase drift CCW"), 5);
-    combo->addItem(QStringLiteral("Roll (around origin)"), 6);
+    QLabel* hint = new QLabel(text, parent);
+    hint->setWordWrap(true);
+    hint->setForegroundRole(QPalette::PlaceholderText);
+    return hint;
 }
 
 StratumBandPanel::StratumBandPanel(QWidget* parent)
     : QWidget(parent)
-    , ui(new Ui::StratumBandPanel)
 {
-    ui->setupUi(this);
-    bindWidgetsFromUi();
-
-    layout_combo_->addItem(QStringLiteral("Single field"), 0);
-    layout_combo_->addItem(QStringLiteral("Per height band (floor · mid · ceiling)"), 1);
-
-    ui->floorBandCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(0)));
-    ui->midBandCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(1)));
-    ui->ceilingBandCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(2)));
-    ui->motionFloorCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(0)));
-    ui->motionMidCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(1)));
-    ui->motionCeilingCaption->setText(QStringLiteral("%1:").arg(EffectStratumBlend::BandNameUi(2)));
-
-    for(QComboBox* combo : motion_kind_combo_)
+    QVBoxLayout* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+    layout->addWidget(MakeHint(tr("The colours can move in their own way at the floor, in the middle and at the ceiling. "
+                                  "They melt into each other in between."), this));
+    same_ = new PluginSegmentButton(tr("Same everywhere"), this);
+    same_->setToolTip(tr("The effect as it is, at every height"));
+    different_ = new PluginSegmentButton(tr("Different by height"), this);
+    different_->setToolTip(tr("Set the floor, the middle and the ceiling one by one"));
+    layout->addLayout(PluginMakeSegmented({same_, different_}, this));
+    PluginSegmentButton* const modes[2] = {same_, different_};
+    for(int mode = 0; mode < 2; ++mode)
     {
-        PopulateMotionKindCombo(combo);
+        connect(modes[mode], &QAbstractButton::clicked, this, [this, mode]() {
+            setLayoutMode(mode);
+            emit bandParametersChanged();
+        });
     }
 
-    connect(layout_combo_, &QComboBox::currentIndexChanged, this, [this]() {
-        layout_mode_ = layout_combo_->currentData().toInt();
-        updateBandGroupVisibility();
+    rows_ = new QWidget(this);
+    layout->addWidget(rows_);
+    QVBoxLayout* rows = new QVBoxLayout(rows_);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(6);
+    example_ = EffectUiRows::AppendComboRow(rows, tr("Start from:"));
+    example_->combo()->setToolTip(tr("Sets all three heights to an example that you can change after"));
+    example_->combo()->addItems({tr("Choose an example..."), tr("All the same"), tr("Layers of colour"),
+                                 tr("Ceiling against floor"), tr("Swirling ceiling"), tr("Fine floor, wide ceiling")});
+    connect(example_->combo(), &QComboBox::activated, this, &StratumBandPanel::useExample);
+
+    band_buttons_[2] = new PluginSegmentButton(tr("Ceiling"), rows_);
+    band_buttons_[1] = new PluginSegmentButton(tr("Middle"), rows_);
+    band_buttons_[0] = new PluginSegmentButton(tr("Floor"), rows_);
+    rows->addLayout(PluginMakeSegmented({band_buttons_[2], band_buttons_[1], band_buttons_[0]}, this));
+    for(int band = 0; band < 3; ++band)
+    {
+        connect(band_buttons_[band], &QAbstractButton::clicked, this, [this, band]() {
+            band_ = band;
+            syncWidgetsFromModel();
+        });
+    }
+
+    movement_ = EffectUiRows::AppendComboRow(rows, tr("Colours:"));
+    movement_->combo()->setToolTip(tr("What the colours do at this height"));
+    /* Their place in the list is what is saved: SpatialEffect3D::FillOverlayBands. */
+    movement_->combo()->addItems({tr("As the effect does"), tr("Change from left to right"), tr("Change from floor to ceiling"),
+                                  tr("Change from front to back"), tr("Move on over time"), tr("Move back over time"),
+                                  tr("Swirl round the middle")});
+    amount_ = EffectUiRows::AppendSliderRow(rows, tr("How much:"), 0, 200, 100, tr("How strong or how fast that is"));
+    shift_ = EffectUiRows::AppendSliderRow(rows, tr("Colour shift:"), -180, 180, 0,
+                                           tr("Starts this height further along the colours"));
+    spread_ = EffectUiRows::AppendSliderRow(rows, tr("Colour spread:"), 25, 300, 100,
+                                            tr("Lower: few, wide colours. Higher: many colours close together."));
+    speed_ = EffectUiRows::AppendSliderRow(rows, tr("Colour speed:"), 0, 200, 100,
+                                           tr("How fast the effect's own colour change runs here. Needs Frequency above 0."));
+    amount_->setSuffix(QStringLiteral("%"));
+    shift_->setSuffix(QString(QChar(0x00B0)));
+    spread_->setSuffix(QStringLiteral("%"));
+    speed_->setSuffix(QStringLiteral("%"));
+    AlignCaptionLabels({example_->captionLabel(), movement_->captionLabel(), amount_->captionLabel(), shift_->captionLabel(),
+                        spread_->captionLabel(), speed_->captionLabel()}, 96);
+
+    connect(movement_->combo(), &QComboBox::currentIndexChanged, this, [this](int kind) {
+        tuning_.motion_kind[(std::size_t)band_] = kind;
+        amount_->setVisible(kind != 0);
         emit bandParametersChanged();
     });
-
-    for(int i = 0; i < 3; i++)
+    const std::pair<EffectSliderRow*, std::array<int, 3>*> sliders[] = {{amount_, &tuning_.motion_rate},
+                                                                        {shift_, &tuning_.phase_deg},
+                                                                        {spread_, &tuning_.tight},
+                                                                        {speed_, &tuning_.speed}};
+    for(const std::pair<EffectSliderRow*, std::array<int, 3>*>& row : sliders)
     {
-        connect(speed_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.speed[(size_t)i] = v;
-            emit bandParametersChanged();
-        });
-        connect(tight_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.tight[(size_t)i] = v;
-            emit bandParametersChanged();
-        });
-        connect(phase_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.phase_deg[(size_t)i] = v;
-            emit bandParametersChanged();
-        });
-        connect(motion_kind_combo_[i], qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i]() {
-            tuning_.motion_kind[(size_t)i] = motion_kind_combo_[i]->currentData().toInt();
-            emit bandParametersChanged();
-        });
-        connect(motion_rate_sl_[i], &QSlider::valueChanged, this, [this, i](int v) {
-            tuning_.motion_rate[(size_t)i] = v;
+        std::array<int, 3>* const values = row.second;
+        connect(row.first->slider(), &QSlider::valueChanged, this, [this, values](int value) {
+            (*values)[(std::size_t)band_] = value;
             emit bandParametersChanged();
         });
     }
-
     syncWidgetsFromModel();
 }
 
-StratumBandPanel::~StratumBandPanel()
+/** `example`: its place in the list. */
+void StratumBandPanel::useExample(int example)
 {
-    delete ui;
-}
-
-void StratumBandPanel::bindWidgetsFromUi()
-{
-    layout_combo_ = ui->layoutCombo;
-    group_ = ui->bandTuningGroup;
-    motion_group_ = ui->motionGroup;
-
-    QSlider* speed_src[3] = {ui->speedSliderFloor, ui->speedSliderMid, ui->speedSliderCeiling};
-    QLabel* speed_lbl_src[3] = {ui->speedLabelFloor, ui->speedLabelMid, ui->speedLabelCeiling};
-    QSlider* tight_src[3] = {ui->tightSliderFloor, ui->tightSliderMid, ui->tightSliderCeiling};
-    QLabel* tight_lbl_src[3] = {ui->tightLabelFloor, ui->tightLabelMid, ui->tightLabelCeiling};
-    QSlider* phase_src[3] = {ui->phaseSliderFloor, ui->phaseSliderMid, ui->phaseSliderCeiling};
-    QLabel* phase_lbl_src[3] = {ui->phaseLabelFloor, ui->phaseLabelMid, ui->phaseLabelCeiling};
-    QSlider* rate_src[3] = {ui->motionRateSliderFloor, ui->motionRateSliderMid, ui->motionRateSliderCeiling};
-    QLabel* rate_lbl_src[3] = {ui->motionRateLabelFloor, ui->motionRateLabelMid, ui->motionRateLabelCeiling};
-
-    for(int i = 0; i < 3; i++)
+    if(example == 0)
     {
-        EffectSliderRow* speed_row = PromoteSliderLabelInGrid(ui->bandGrid, speed_src[i], speed_lbl_src[i]);
-        EffectSliderRow* tight_row = PromoteSliderLabelInGrid(ui->bandGrid, tight_src[i], tight_lbl_src[i],
-                                                               QStringLiteral("%"));
-        EffectSliderRow* phase_row = PromoteSliderLabelInGrid(ui->bandGrid, phase_src[i], phase_lbl_src[i],
-                                                               QString(QChar(0x00B0)));
-        EffectSliderRow* rate_row = PromoteSliderLabelInGrid(ui->motionGrid, rate_src[i], rate_lbl_src[i],
-                                                              QStringLiteral("%"));
-        speed_sl_[i] = speed_row ? speed_row->slider() : nullptr;
-        tight_sl_[i] = tight_row ? tight_row->slider() : nullptr;
-        phase_sl_[i] = phase_row ? phase_row->slider() : nullptr;
-        motion_rate_sl_[i] = rate_row ? rate_row->slider() : nullptr;
+        return;
     }
-
-    motion_kind_combo_[0] = ui->motionKindFloor;
-    motion_kind_combo_[1] = ui->motionKindMid;
-    motion_kind_combo_[2] = ui->motionKindCeiling;
-
-    AlignCaptionLabels({ui->floorBandCaption, ui->midBandCaption, ui->ceilingBandCaption}, 72);
-    AlignCaptionLabels({ui->motionFloorCaption, ui->motionMidCaption, ui->motionCeilingCaption}, 72);
-}
-
-void StratumBandPanel::updateBandGroupVisibility()
-{
-    const bool per_band = layout_mode_ == 1;
-    group_->setVisible(per_band);
-    motion_group_->setVisible(per_band);
+    tuning_ = {};
+    if(example == 2)
+    {
+        tuning_.phase_deg = {{-110, 0, 110}};
+    }
+    else if(example == 3)
+    {
+        tuning_.motion_kind = {{4, 0, 5}};
+        tuning_.motion_rate = {{150, 100, 150}};
+    }
+    else if(example == 4)
+    {
+        tuning_.motion_kind = {{0, 0, 6}};
+        tuning_.motion_rate = {{100, 100, 200}};
+    }
+    else if(example == 5)
+    {
+        tuning_.tight = {{250, 100, 40}};
+    }
+    syncWidgetsFromModel();
+    emit bandParametersChanged();
 }
 
 void StratumBandPanel::setLayoutMode(int m)
@@ -141,21 +152,20 @@ void StratumBandPanel::setTuning(const EffectStratumBlend::BandTuningPct& t)
 
 void StratumBandPanel::syncWidgetsFromModel()
 {
+    same_->setChecked(layout_mode_ == 0);
+    different_->setChecked(layout_mode_ == 1);
+    rows_->setVisible(layout_mode_ == 1);
+    band_buttons_[band_]->setChecked(true);
+    const std::size_t band = (std::size_t)band_;
     {
-        /* The entries' data is their place in the list, here and for the motion. */
-        QSignalBlocker b(layout_combo_);
-        layout_combo_->setCurrentIndex(layout_mode_);
+        const QSignalBlocker block(example_->combo());
+        const QSignalBlocker block_movement(movement_->combo());
+        example_->combo()->setCurrentIndex(0);
+        movement_->combo()->setCurrentIndex(std::clamp(tuning_.motion_kind[band], 0, 6));
     }
-    updateBandGroupVisibility();
-    for(int i = 0; i < 3; i++)
-    {
-        SyncEffectSliderValue(speed_sl_[i], tuning_.speed[(size_t)i]);
-        SyncEffectSliderValue(tight_sl_[i], tuning_.tight[(size_t)i]);
-        SyncEffectSliderValue(phase_sl_[i], tuning_.phase_deg[(size_t)i]);
-        {
-            QSignalBlocker bm(motion_kind_combo_[i]);
-            motion_kind_combo_[i]->setCurrentIndex(std::clamp(tuning_.motion_kind[(size_t)i], 0, 6));
-        }
-        SyncEffectSliderValue(motion_rate_sl_[i], tuning_.motion_rate[(size_t)i]);
-    }
+    amount_->setVisible(tuning_.motion_kind[band] != 0);
+    SyncEffectSliderValue(amount_->slider(), tuning_.motion_rate[band]);
+    SyncEffectSliderValue(shift_->slider(), tuning_.phase_deg[band]);
+    SyncEffectSliderValue(spread_->slider(), tuning_.tight[band]);
+    SyncEffectSliderValue(speed_->slider(), tuning_.speed[band]);
 }

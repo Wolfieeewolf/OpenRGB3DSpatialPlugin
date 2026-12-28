@@ -4,6 +4,8 @@
 
 #include "Colors.h"
 #include "Geometry3DUtils.h"
+#include "GpuRoomGridOverlay.h"
+#include "RoomLayout.h"
 #include <algorithm>
 #include <cmath>
 
@@ -175,15 +177,12 @@ void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridCo
     const float sx = std::max(1e-6f, grid.max_x - grid.min_x);
     const float sy = std::max(1e-6f, grid.max_y - grid.min_y);
     const float sz = std::max(1e-6f, grid.max_z - grid.min_z);
-    /* Unclamped: snap to the same cell lattice but keep LEDs outside the room outside,
-       so the effect's own "outside = unlit" test still sees them. */
-    float nx = GridAxisToUnitUnclamped(x, grid.min_x, grid.max_x);
-    float ny = GridAxisToUnitUnclamped(y, grid.min_y, grid.max_y);
-    float nz = GridAxisToUnitUnclamped(z, grid.min_z, grid.max_z);
-    constexpr int kVirtualCells = 128;
-    Geometry3D::QuantizeNormalizedAxis01(nx, resolution_pct, kVirtualCells);
-    Geometry3D::QuantizeNormalizedAxis01(ny, resolution_pct, kVirtualCells);
-    Geometry3D::QuantizeNormalizedAxis01(nz, resolution_pct, kVirtualCells);
+    /* Unclamped: LEDs outside the room stay outside, so the effect's own "outside = unlit" test still
+       sees them. */
+    const int blocks = Geometry3D::SamplingBlocks(resolution_pct);
+    const float nx = Geometry3D::BlockMiddle01(GridAxisToUnitUnclamped(x, grid.min_x, grid.max_x), blocks);
+    const float ny = Geometry3D::BlockMiddle01(GridAxisToUnitUnclamped(y, grid.min_y, grid.max_y), blocks);
+    const float nz = Geometry3D::BlockMiddle01(GridAxisToUnitUnclamped(z, grid.min_z, grid.max_z), blocks);
     x = grid.min_x + nx * sx;
     y = grid.min_y + ny * sy;
     z = grid.min_z + nz * sz;
@@ -240,9 +239,32 @@ float SpatialEffect3D::CalculateProgress(float time) const
     return time * GetMotionHz();
 }
 
+float SpatialEffect3D::OutputGain() const
+{
+    return std::pow(effect_intensity / 200.0f, 0.7f) * 1.7f;
+}
+
+float SpatialEffect3D::OutputGamma() const
+{
+    /* 0 leaves it as it is, higher is more contrast. */
+    return std::pow(2.0f, effect_sharpness / 100.0f);
+}
+
+void SpatialEffect3D::FillOverlayOutput(GpuRoomGridOverlayLayer& out, const GridContext3D& grid) const
+{
+    out.output_gain  = OutputGain();
+    out.output_gamma = OutputGamma();
+    out.output_cells = UsesSpatialSamplingQuantization() ? (float)Geometry3D::SamplingBlocks(effect_sampling_resolution) : 0.0f;
+    out.surfaces     = effect_surface_mask;
+    const float low[3]  = {grid.min_x, grid.min_y, grid.min_z};
+    const float high[3] = {grid.max_x, grid.max_y, grid.max_z};
+    std::copy(low, low + 3, out.room_min);
+    std::copy(high, high + 3, out.room_max);
+}
+
 RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
 {
-    const float factor = std::pow(effect_intensity / 200.0f, 0.7f) * 1.7f * (effect_brightness / 100.0f);
+    const float factor = OutputGain() * (effect_brightness / 100.0f);
     if(factor <= 0.0f)
     {
         return 0x00000000;
@@ -253,8 +275,7 @@ RGBColor SpatialEffect3D::PostProcessColorGrid(RGBColor color) const
 
     if(effect_sharpness != 0)
     {
-        /* 0 leaves it as it is, higher is more contrast. */
-        const float gamma = std::pow(2.0f, effect_sharpness / 100.0f);
+        const float gamma = OutputGamma();
         const float lum = 0.299f * r + 0.587f * g + 0.114f * b;
         if(lum > 0.25f)
         {
@@ -334,18 +355,29 @@ Vector3D SpatialEffect3D::PlaceOf(const GpuField::Place& place, const Vector3D& 
     return {at[0], at[1], at[2]};
 }
 
-void SpatialEffect3D::DescribeRoom(GpuField& field, const GridContext3D& grid) const
+void SpatialEffect3D::DescribeRoom(GpuField& field, const GridContext3D& grid, int room_layout) const
 {
     EffectGridAxisHalfExtents half{1.0f, 1.0f, 1.0f};
     GetVolumeHalfExtents(grid, half.hw, half.hh, half.hd);
     const float med = std::max(EffectGridMedianOfHalfExtents(half), 1e-4f);
-    field.SetProportions(std::max(0.25f, 2.0f * half.hw / med), std::max(0.25f, 2.0f * half.hh / med),
-                         std::max(0.25f, 2.0f * half.hd / med));
+    const Vector3D shape = RoomLayout::Proportions(room_layout, {std::max(0.25f, 2.0f * half.hw / med),
+                                                                 std::max(0.25f, 2.0f * half.hh / med),
+                                                                 std::max(0.25f, 2.0f * half.hd / med)});
+    field.SetProportions(shape.x, shape.y, shape.z);
+    field.SetRoomLayout(room_layout);
     const GpuField::Place place = VolumePlace(grid);
     std::vector<Vector3D> lights;
     for(const Vector3D& spot : grid.light_spots)
     {
-        lights.push_back(PlaceOf(place, spot));
+        const Vector3D at = RoomLayout::At(room_layout, PlaceOf(place, spot));
+        /* A mirrored room puts two lights in one place: the gap between them says nothing. */
+        const bool taken = std::any_of(lights.begin(), lights.end(), [&at](const Vector3D& other) {
+            return std::fabs(other.x - at.x) + std::fabs(other.y - at.y) + std::fabs(other.z - at.z) < 0.01f;
+        });
+        if(room_layout == RoomLayout::AsMade || !taken)
+        {
+            lights.push_back(at);
+        }
     }
     field.SetLights(lights, PlaceOf(place, {grid.min_x, grid.min_y, grid.min_z}),
                     PlaceOf(place, {grid.max_x, grid.max_y, grid.max_z}));

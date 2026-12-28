@@ -106,7 +106,7 @@ void GridSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->overlayStepSlider->setRange(1, 24);
 
     ui->overlayBrightSlider->setToolTip(
-        "Display gain for overlay points only (100% matches computed LED/light levels).");
+        "How bright the overlay dots are on screen (100% looks like the real lights). Does not change the lights.");
     ui->overlayPointSlider->setToolTip(
         QStringLiteral("Size of each overlay dot (1\u201312)."));
     ui->overlayStepSlider->setToolTip(

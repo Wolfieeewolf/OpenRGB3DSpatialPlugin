@@ -5,6 +5,7 @@
 #include "PluginSegmented.h"
 #include "PluginTheme.h"
 
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 static QDoubleSpinBox* MakeSpin(QWidget* parent, double min, double max, const QString& suffix, const QString& tip)
 {
@@ -55,10 +57,10 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     rows->setContentsMargins(0, 0, 0, 0);
     rows->setSpacing(8);
 
-    /* All lights | Box in the room */
+    /* All lights | Only in a box */
     whole_room_ = new PluginSegmentButton(tr("All lights"), volume_rows_);
     whole_room_->setToolTip(tr("The layer lights every LED it is for."));
-    in_box_ = new PluginSegmentButton(tr("Box in the room"), volume_rows_);
+    in_box_ = new PluginSegmentButton(tr("Only in a box"), volume_rows_);
     in_box_->setToolTip(tr("The layer only lights inside a box. Drag the box in the 3D view or use the sliders."));
     rows->addLayout(PluginMakeSegmented({whole_room_, in_box_}, this));
     connect(whole_room_, &QAbstractButton::clicked, this, [this]() {
@@ -74,7 +76,7 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
         }
     });
 
-    room_hint_ = new QLabel(tr("Lights every light it is for. Choose \"Box in the room\" to light only part of the room."),
+    room_hint_ = new QLabel(tr("Lights every light it is for. Choose \"Only in a box\" to light just a part of the room."),
                             volume_rows_);
     room_hint_->setWordWrap(true);
     room_hint_->setForegroundRole(QPalette::PlaceholderText);
@@ -85,6 +87,25 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
     QVBoxLayout* box_layout = new QVBoxLayout(box_rows_);
     box_layout->setContentsMargins(0, 0, 0, 0);
     box_layout->setSpacing(6);
+    QLabel* box_hint = new QLabel(tr("Only the lights inside the box light up. Start with a quick spot, then drag the box in the "
+                                     "3D view or use the sliders."),
+                                  box_rows_);
+    box_hint->setWordWrap(true);
+    box_hint->setForegroundRole(QPalette::PlaceholderText);
+    box_layout->addWidget(box_hint);
+    quick_spot_ = new QComboBox(box_rows_);
+    quick_spot_->setAccessibleName(tr("Quick spot"));
+    quick_spot_->setToolTip(tr("Puts the box in one part of the room"));
+    quick_spot_->addItems({tr("Choose..."), tr("Left half"), tr("Right half"), tr("Front half"), tr("Back half"), tr("Lower half"),
+                           tr("Upper half"), tr("Middle of the room")});
+    PluginUiGuardWheel(quick_spot_);
+    connect(quick_spot_, &QComboBox::activated, this, &EffectPlacementSection::putInQuickSpot);
+    QHBoxLayout* quick_row = new QHBoxLayout();
+    quick_row->setContentsMargins(0, 0, 0, 0);
+    quick_row->addWidget(new QLabel(tr("Quick spot"), box_rows_));
+    quick_row->addWidget(quick_spot_, 1);
+    box_layout->addLayout(quick_row);
+
     tool_buttons_[Move] = new PluginSegmentButton(tr("Move"), box_rows_);
     tool_buttons_[Size] = new PluginSegmentButton(tr("Size"), box_rows_);
     tool_buttons_[Turn] = new PluginSegmentButton(tr("Turn"), box_rows_);
@@ -167,8 +188,8 @@ EffectPlacementSection::EffectPlacementSection(QWidget* parent)
 
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->setContentsMargins(0, 0, 0, 0);
-    fit_zone_ = new QPushButton(tr("Fit to zone"), box_rows_);
-    fit_zone_->setToolTip(tr("Size the box to the LEDs in this layer's zone"));
+    fit_zone_ = new QPushButton(tr("Fit round my lights"), box_rows_);
+    fit_zone_->setToolTip(tr("Puts the box tightly round the lights this layer is for"));
     buttons->addWidget(fit_zone_);
     buttons->addStretch(1);
     box_layout->addLayout(buttons);
@@ -194,6 +215,7 @@ void EffectPlacementSection::setTool(Tool tool)
 void EffectPlacementSection::setRoomSize(double width_cm, double height_cm, double depth_cm)
 {
     const double room[3] = {width_cm, height_cm, depth_cm};
+    std::copy(room, room + 3, room_cm_);
     for(int i = 0; i < 3; i++)
     {
         const int top = std::max(10, (int)std::lround(room[i]));
@@ -206,6 +228,31 @@ void EffectPlacementSection::setRoomSize(double width_cm, double height_cm, doub
             }
         }
     }
+}
+
+/** `spot`: its place in the list. */
+void EffectPlacementSection::putInQuickSpot(int spot)
+{
+    /* Left to right, up and front to back: where the middle is and how long, as a part of the room. */
+    static const double kSpots[][6] = {{0.25, 0.5, 0.5, 0.5, 1.0, 1.0}, {0.75, 0.5, 0.5, 0.5, 1.0, 1.0},
+                                       {0.5, 0.5, 0.25, 1.0, 1.0, 0.5}, {0.5, 0.5, 0.75, 1.0, 1.0, 0.5},
+                                       {0.5, 0.25, 0.5, 1.0, 0.5, 1.0}, {0.5, 0.75, 0.5, 1.0, 0.5, 1.0},
+                                       {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}};
+    quick_spot_->setCurrentIndex(0);
+    if(spot < 1 || spot > (int)std::size(kSpots))
+    {
+        return;
+    }
+    const double* const at = kSpots[spot - 1];
+    Box b;
+    b.x_cm = at[0] * room_cm_[0];
+    b.y_cm = at[1] * room_cm_[1];
+    b.z_cm = at[2] * room_cm_[2];
+    b.w_cm = at[3] * room_cm_[0];
+    b.h_cm = at[4] * room_cm_[1];
+    b.d_cm = at[5] * room_cm_[2];
+    setBox(b, false);
+    emit boxEdited();
 }
 
 void EffectPlacementSection::setBox(const Box& b, bool fills_room)

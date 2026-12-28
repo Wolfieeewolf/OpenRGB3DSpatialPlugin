@@ -34,6 +34,7 @@ struct Layer
     vec4 room_min;
     vec4 room_max;
     vec4 shear;
+    vec4 after;          /* overlay only, Output and Surfaces: gain, gamma, blocks across the room, SURF_* */
     vec4 rot[3];         /* columns */
     vec4 palette[16];    /* the effect's, then the pattern's */
 };
@@ -76,6 +77,7 @@ UNIFORMS(0) Grid
     float u_wave_min_sigma; /* overlay only: thinnest ring that still shows on the grid */
     float u_grid_scale_mm;
     float u_grid_brightness; /* 1 for all but the last layer */
+    int u_grid_last;         /* overlay only: 1 goes to the screen next, 2 without its unlit dots */
 };
 TEXTURE(1) sampler2D u_points;
 #ifdef LIGHTS
@@ -205,13 +207,61 @@ void main()
     frag_color = vec4(clamp(color, 0.0, 1.0), g_alpha);
 }
 #else
+/* An LED at half its number looks far brighter than a screen at half: lift the dim colours to match.
+   The hue stays, black stays black. */
+vec3 asLedLooks(vec3 color)
+{
+    float most = max(color.r, max(color.g, color.b));
+    return most > 1e-4 ? color * pow(min(most, 1.0), -0.55) : color;
+}
+
+/* Like SpatialEffect3D::PostProcessColorGrid. */
+vec3 afterOutput(vec3 color)
+{
+    color = min(color * u_layer.after.x, vec3(1.0));
+    float lum = dot(color, vec3(0.299, 0.587, 0.114));
+    return lum > 0.001 && u_layer.after.y != 1.0 ? min(color * pow(lum, u_layer.after.y - 1.0), vec3(1.0)) : color;
+}
+
+/* Like SpatialEffect3D::IsPointOnActiveSurface: the nearest side of the room has to be ticked. */
+bool onSurface(vec3 world)
+{
+    int mask = int(u_layer.after.w + 0.5);
+    if(mask == 63) return true;
+    vec3 low = world - u_layer.room_min.xyz;
+    vec3 high = u_layer.room_max.xyz - world;
+    float best = low.y;
+    int side = 1;
+    if(high.y < best) { best = high.y; side = 2; }
+    if(low.x < best) { best = low.x; side = 4; }
+    if(high.x < best) { best = high.x; side = 8; }
+    if(low.z < best) { best = low.z; side = 16; }
+    if(high.z < best) { side = 32; }
+    return (mask / side) % 2 == 1;
+}
+
+/* Like ApplySpatialSamplingQuantization: everything in one block shows the colour of its middle. */
+vec3 blockMiddle(vec3 world)
+{
+    float cells = u_layer.after.z;
+    if(cells <= 0.0) return world;
+    vec3 size = max(u_layer.room_max.xyz - u_layer.room_min.xyz, vec3(1e-4));
+    vec3 at = clamp((world - u_layer.room_min.xyz) / size, 0.0, 1.0);
+    return u_layer.room_min.xyz + (min(floor(at * cells), cells - 1.0) + 0.5) / cells * size;
+}
+
 void main()
 {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec3 position = texelFetch(u_points, texel, 0).xyz;
     vec3 below = (u_layer.first != 0) ? vec3(0.0) : texelFetch(u_below, texel, 0).rgb;
     vec3 p01;
-    vec3 color = worldToP01(position, p01) ? layerColor(position, p01) : vec3(0.0);
-    frag_color = vec4(blendRgb(below, color, u_layer.blend) * u_grid_brightness, 1.0);
+    bool lit = onSurface(position);
+    position = blockMiddle(position);
+    vec3 color = lit && worldToP01(position, p01) ? afterOutput(layerColor(position, p01)) : vec3(0.0);
+    color = blendRgb(below, color, u_layer.blend);
+    if(u_grid_last != 0) color = asLedLooks(color);
+    bool unlit = max(color.r, max(color.g, color.b)) < 0.03;
+    frag_color = vec4(color * u_grid_brightness, u_grid_last == 2 && unlit ? 0.0 : 1.0);
 }
 #endif

@@ -169,6 +169,7 @@ HEADERS += \
     engines/screen-mirror/DisplayPlaneCaptureLabels.h \
     shared/zones/Geometry3DUtils.h \
     shared/utils/TransformJson.h \
+    shared/RoomLayout.h \
     shared/StripPatternSurface.h \
     ui/widgets/MinecraftStatusCard.h \
     ui/widgets/GameWrapperStatusCard.h \
@@ -717,7 +718,6 @@ FORMS += \
     ui/forms/CustomControllerDialog.ui \
     ui/forms/ReferencePointDialog.ui \
     ui/forms/DisplayPlaneDialog.ui \
-    ui/forms/StratumBandPanel.ui \
     ui/forms/StripKernelColormapPanel.ui \
     ui/forms/AudioEqBandColumn.ui \
     ui/forms/CustomControllerPreviewDialog.ui \

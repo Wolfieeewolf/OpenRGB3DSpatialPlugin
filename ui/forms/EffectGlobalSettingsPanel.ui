@@ -21,7 +21,7 @@
    <item row="1" column="0">
     <widget class="QLabel" name="zoneLabel">
      <property name="text">
-      <string>Zone:</string>
+      <string>Which lights:</string>
      </property>
      <property name="alignment">
       <set>Qt::AlignRight|Qt::AlignVCenter</set>
@@ -44,13 +44,13 @@
    <item row="2" column="0">
     <widget class="QLabel" name="originLabel">
      <property name="text">
-      <string>Spatial Anchor:</string>
+      <string>Centre point:</string>
      </property>
      <property name="alignment">
       <set>Qt::AlignRight|Qt::AlignVCenter</set>
      </property>
      <property name="toolTip">
-      <string>Where patterns attach in space for this layer. Room box center maps across the full room; other anchors use origin-based coordinates (see Room output below).</string>
+      <string>Where the effect has its middle</string>
      </property>
     </widget>
    </item>
@@ -90,13 +90,13 @@
    <item row="4" column="0">
     <widget class="QLabel" name="volumeShapeLabel">
      <property name="text">
-      <string>Volume shape:</string>
+      <string>Box shape:</string>
      </property>
      <property name="alignment">
       <set>Qt::AlignRight|Qt::AlignVCenter</set>
      </property>
      <property name="toolTip">
-      <string>Hard occupancy bound for this layer (tight fit). Box, sphere, cylinder, cone, or tetrahedron. Resize with the viewport gizmo.</string>
+      <string>The shape of the box: only lights inside it light up</string>
      </property>
     </widget>
    </item>

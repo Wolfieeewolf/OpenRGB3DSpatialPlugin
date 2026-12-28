@@ -108,6 +108,11 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
     info.show_edge_fade_control = spec_.show_edge;
     info.show_count_control = spec_.show_count;
     info.show_plane_control = spec_.show_plane;
+    /* These have a Layout of their own. */
+    info.show_room_layout_control = !spec_.uses_media
+                                    && std::none_of(spec_.combos.begin(), spec_.combos.end(), [](const FolderVolumeSpec::Combo& combo) {
+                                           return QString::fromStdString(combo.key).endsWith(QStringLiteral("_layout"));
+                                       });
     info.supports_height_bands = spec_.height_bands;
     return info;
 }
@@ -657,7 +662,7 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     room_xmax = high.x;
     room_ymax = high.y;
     room_zmax = high.z;
-    DescribeRoom(volume_field_, grid);
+    DescribeRoom(volume_field_, grid, GetRoomLayout());
 
     const float detail = std::max(0.05f, GetScaledDetail()) * tight_mul;
     const float size = GetNormalizedSize();

@@ -222,18 +222,36 @@
     </layout>
    </item>
    <item>
+    <layout class="QHBoxLayout" name="roomLayoutRow">
+     <item>
+      <widget class="QLabel" name="roomLayoutCaption">
+       <property name="text">
+        <string>Layout:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="roomLayoutCombo">
+       <property name="toolTip">
+        <string>How the effect is laid out in the room: as it was made, wrapped round the walls, mirrored, turned over and so on.</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
     <layout class="QHBoxLayout" name="planeRow">
      <item>
       <widget class="QLabel" name="planeCaption">
        <property name="text">
-        <string>Projection:</string>
+        <string>Facing:</string>
        </property>
       </widget>
      </item>
      <item>
       <widget class="QComboBox" name="planeCombo">
        <property name="toolTip">
-        <string>Which plane the look maps onto: Floor X–Z, Front wall X–Y, or Side wall Z–Y.</string>
+        <string>Which side of the room the effect faces: the floor, the front wall or a side wall.</string>
        </property>
       </widget>
      </item>
@@ -334,43 +352,6 @@
      </item>
      <item>
       <widget class="QLabel" name="countLabel">
-       <property name="minimumSize">
-        <size>
-         <width>30</width>
-         <height>0</height>
-        </size>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="fpsRow">
-     <item>
-      <widget class="QLabel" name="fpsCaption">
-       <property name="text">
-        <string>FPS:</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QSlider" name="fpsSlider">
-       <property name="minimum">
-        <number>1</number>
-       </property>
-       <property name="maximum">
-        <number>120</number>
-       </property>
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="toolTip">
-        <string>Effect refresh rate (1–120 Hz). When an effect is running, the plugin timer uses this layer’s value (single effect) or the maximum across enabled stack layers so motion stays smooth.</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="fpsLabel">
        <property name="minimumSize">
         <size>
          <width>30</width>

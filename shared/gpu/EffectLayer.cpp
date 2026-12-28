@@ -8,7 +8,7 @@
 #include <cstring>
 #include <utility>
 
-static_assert(sizeof(EffectLayer::Values::Layer) == 464, "must match layer.glsl");
+static_assert(sizeof(EffectLayer::Values::Layer) == 480, "must match layer.glsl");
 static_assert(sizeof(EffectLayer::Values::Screen) == 1200, "must match layer.glsl");
 
 namespace EffectLayer
@@ -64,6 +64,10 @@ static Values::Layer LayerValues(const GpuRoomGridOverlayLayer& layer)
     Copy3(b.room_max, layer.room_max);
     const float shear[3] = {layer.shear_xy, layer.shear_xz, layer.shear_yz};
     Copy3(b.shear, shear);
+    b.after[0] = layer.output_gain;
+    b.after[1] = layer.output_gamma;
+    b.after[2] = layer.output_cells;
+    b.after[3] = (float)layer.surfaces;
     CopyMat3(b.rot, layer.rot_inv);
     for(int i = 0; i < b.palette_count; ++i)
     {

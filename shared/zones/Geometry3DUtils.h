@@ -158,15 +158,21 @@ namespace Geometry3D
         return {p.x * inv_sx, p.y * inv_sy, p.z * inv_sz};
     }
 
-    inline void QuantizeNormalizedAxis01(float& t, unsigned int resolution_pct, int virtual_cells = 128)
+    /** Blocks along each side of the room for Output's Sampling: 2 at 0 %, 11 half way, 0 (none) at 100 %. */
+    inline int SamplingBlocks(unsigned int resolution_pct)
     {
-        if(resolution_pct >= 100u)
+        return resolution_pct >= 100u ? 0 : (int)std::lround(2.0f * std::exp2(5.0f * resolution_pct / 100.0f));
+    }
+
+    /** To the middle of its block; what is outside 0..1 stays outside. */
+    inline float BlockMiddle01(float t, int blocks)
+    {
+        float block = std::floor(t * blocks);
+        if(t >= 0.0f && t <= 1.0f)
         {
-            return;
+            block = std::min(block, (float)(blocks - 1));
         }
-        const float q = resolution_pct / 100.0f;
-        const float steps = std::max(2.0f, 4.0f + q * q * (float)(std::max(2, virtual_cells) - 4));
-        t = std::floor(t * steps) / steps;
+        return (block + 0.5f) / blocks;
     }
 
 }

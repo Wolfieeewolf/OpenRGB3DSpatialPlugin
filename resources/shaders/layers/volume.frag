@@ -64,7 +64,11 @@ void pulseColor(inout Finish f, vec3 samp)
 /* band: how a height band shifts the colours, and how close together it puts them. */
 vec3 volumeColor(vec3 samp, vec2 band)
 {
-    if(u_layer.finish == 0) return samp;
+    if(u_layer.finish == 0)
+    {
+        float most = max(samp.x, max(samp.y, samp.z));
+        return applyHueSat(u_layer.material_rich != 0 || most <= 0.0 ? samp : samp / most * flatLight(most));
+    }
     Finish f = readFinish(samp);
     if(u_layer.finish == 7) pulseColor(f, samp);
     f.t = f.t * band.y + band.x;

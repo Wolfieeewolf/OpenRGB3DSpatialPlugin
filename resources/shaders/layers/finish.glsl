@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* From what volumeMain gives (intensity, hue, gloss...) to the colour a light shows. Colours are degrees of
-   hue or a place on the palette. Flat: colour x intensity. Rich: shade and highlights that keep the
+   hue or a place on the palette. Flat: the plain colour wherever there is light. Rich: shade and highlights that keep the
    authored hue. */
 vec3 rainbowHue(float hue_deg)
 {
@@ -71,6 +71,7 @@ vec3 rgb2hsv(vec3 c)
 
 vec3 applyHueSat(vec3 rgb)
 {
+    if(u_layer.hue_shift == 0.0 && u_layer.sat_mul == 1.0) return rgb;
     vec3 hsv = rgb2hsv(rgb);
     hsv.x = fract(hsv.x + u_layer.hue_shift / 360.0);
     hsv.y = clamp(hsv.y * max(u_layer.sat_mul, 0.0), 0.0, 1.0);
@@ -151,6 +152,12 @@ float thereAndBack(float t)
     return 1.0 - abs(mod(t, 2.0) - 1.0);
 }
 
+/* Flat: one brightness for all of a shape, only its edge is soft. */
+float flatLight(float light)
+{
+    return smoothstep(0.08, 0.45, light);
+}
+
 vec3 finishColor(Finish f)
 {
     if(f.value < f.cut) return vec3(0.0);
@@ -161,7 +168,6 @@ vec3 finishColor(Finish f)
     {
         if(u_layer.finish == 6) color = wheelColor(f.t + scroll);
         else color = samplePalette(f.scroll ? thereAndBack(f.t + 2.0 * scroll) : f.t);
-        if(rich) color = applyHueSat(color);
     }
     else
     {
@@ -169,15 +175,20 @@ vec3 finishColor(Finish f)
         float hue = u_layer.finish == 9 ? 2.0 * f.t : f.t;
         color = (rich && u_layer.finish != 9) ? spectralIridescent(f.t + scroll, f.value, f.gloss) : rainbowHue((hue + scroll) * 360.0);
     }
-    if(u_layer.finish == 9) return (rich ? mix(color, vec3(1.0), f.gloss) : color) * f.lift;
-    return rich ? litMaterial(color, f.lift, f.gloss) : color * f.lift;
+    color = applyHueSat(color);
+    if(!rich) return color * flatLight(f.lift);
+    if(u_layer.finish == 9) return mix(color, vec3(1.0), f.gloss) * f.lift;
+    return litMaterial(color, f.lift, f.gloss);
 }
 
 /* The value each finish multiplies its colour by: the shape, when a pattern supplies the colour. */
 float finishValue(vec3 samp)
 {
-    if(u_layer.finish == 0) return clamp(max(samp.x, max(samp.y, samp.z)), 0.0, 1.0);
-    Finish f = readFinish(samp);
-    if(u_layer.finish == 7) return (f.value < f.cut) ? 0.0 : f.lift;
-    return clamp(f.lift, 0.0, 1.0);
+    float light = max(samp.x, max(samp.y, samp.z));
+    if(u_layer.finish != 0)
+    {
+        Finish f = readFinish(samp);
+        light = (u_layer.finish == 7 && f.value < f.cut) ? 0.0 : f.lift;
+    }
+    return u_layer.material_rich != 0 ? clamp(light, 0.0, 1.0) : flatLight(light);
 }

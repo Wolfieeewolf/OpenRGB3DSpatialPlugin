@@ -16,7 +16,8 @@ struct FieldBlock
     float           params[GpuField::kMaxParams][4];
     GpuField::Place place;
     int             projection;
-    int             pad[3];
+    int             room_layout;
+    int             pad[2];
     float           lights[GpuField::kMaxLights + 2][4];
     float           proportions[4];
 };
@@ -189,6 +190,7 @@ bool GpuField::Prepare(float time_sec, const float* params, int count)
     FieldBlock block = {};
     block.place      = Place();
     block.projection = -1;
+    block.room_layout = room_layout_;
     block.time    = time_sec;
     block.edge    = (float)size_.width();
     block.size[0] = (float)size_.width();

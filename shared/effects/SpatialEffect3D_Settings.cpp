@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "SpatialEffect3D.h"
+#include "RoomLayout.h"
 #include "ListIndex.h"
 
 #include "Colors.h"
@@ -313,6 +314,7 @@ nlohmann::json SpatialEffect3D::SaveSettings() const
     j["edge_fade"] = effect_edge_fade;
     j["instance_count"] = effect_instance_count;
     j["plane"] = effect_plane;
+    j["room_layout"] = effect_room_layout;
     j["surface_mask"] = effect_surface_mask;
     j["offset_x"] = effect_offset_x;
     j["offset_y"] = effect_offset_y;
@@ -619,6 +621,11 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         effect_plane = std::clamp(settings["plane"].get<int>(), 0, 2);
     }
+    effect_room_layout = 0;
+    if(settings.contains("room_layout") && settings["room_layout"].is_number_integer())
+    {
+        effect_room_layout = std::clamp(settings["room_layout"].get<int>(), 0, RoomLayout::kModes - 1);
+    }
     if(settings.contains("surface_mask") && settings["surface_mask"].is_number_integer())
     {
         effect_surface_mask = settings["surface_mask"].get<int>() & SURF_ALL;
@@ -656,6 +663,11 @@ void SpatialEffect3D::LoadSettings(const nlohmann::json& settings)
     {
         const QSignalBlocker block(plane_combo);
         plane_combo->setCurrentIndex(effect_plane);
+    }
+    if(room_layout_combo)
+    {
+        const QSignalBlocker block(room_layout_combo);
+        room_layout_combo->setCurrentIndex(effect_room_layout);
     }
 
     SyncEffectSliderValue(speed_slider, (int)effect_speed);

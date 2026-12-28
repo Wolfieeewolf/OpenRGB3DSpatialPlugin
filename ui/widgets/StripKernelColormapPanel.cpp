@@ -17,17 +17,17 @@ const char* StripKernelColormapPanel::UnfoldLabel(int m)
 {
     switch(m)
     {
-    case 0: return "Along X";
-    case 1: return "Along Y";
-    case 2: return "Along Z";
-    case 3: return "Plane XZ (angled)";
-    case 4: return "Radial XZ";
-    case 5: return "Diagonal x+y+z";
-    case 6: return "Manhattan";
-    case 7: return "Effect animation only";
-    case 8: return "Static room (angle)";
+    case 0: return "Left to right";
+    case 1: return "Floor to ceiling";
+    case 2: return "Front to back";
+    case 3: return "Across the floor, at an angle";
+    case 4: return "Round the middle";
+    case 5: return "Corner to corner";
+    case 6: return "Out from the middle";
+    case 7: return "The same everywhere";
+    case 8: return "Standing still, at an angle";
     case 9: return "Around the walls";
-    default: return "Along X";
+    default: return "Left to right";
     }
 }
 
@@ -50,13 +50,14 @@ StripKernelColormapPanel::StripKernelColormapPanel(QWidget* parent)
     connect(ui->kernelCombo, &QComboBox::currentIndexChanged, this,
             &StripKernelColormapPanel::colormapChanged);
     connect(ui->colorFromCombo, &QComboBox::currentIndexChanged, this,
-            &StripKernelColormapPanel::colormapChanged);
-    ui->unfoldCombo->setAccessibleName(tr("Layout"));
+            &StripKernelColormapPanel::onLayoutChanged);
+    ui->unfoldCombo->setAccessibleName(tr("Which way the pattern runs"));
     connect(ui->unfoldCombo, &QComboBox::currentIndexChanged, this,
             &StripKernelColormapPanel::onLayoutChanged);
     connect(repeats_row_->slider(), &QSlider::valueChanged, this, &StripKernelColormapPanel::colormapChanged);
     connect(dir_row_->slider(), &QSlider::valueChanged, this, &StripKernelColormapPanel::colormapChanged);
 
+    ui->hintLabel->setForegroundRole(QPalette::PlaceholderText);
     refreshSecondaryEnabled();
 }
 
@@ -67,22 +68,22 @@ StripKernelColormapPanel::~StripKernelColormapPanel()
 
 void StripKernelColormapPanel::populateCombos()
 {
-    ui->sourceCombo->addItem(QStringLiteral("Effect Colours"));
-    ui->sourceCombo->addItem(QStringLiteral("Pattern"));
+    ui->sourceCombo->addItem(QStringLiteral("Plain colours"));
+    ui->sourceCombo->addItem(QStringLiteral("Moving pattern"));
     ui->sourceCombo->setItemData(
-        0, QStringLiteral("Paint the effect with rainbow / colour stops."), Qt::ToolTipRole);
+        0, QStringLiteral("The effect in its colours."), Qt::ToolTipRole);
     ui->sourceCombo->setItemData(
         1,
-        QStringLiteral("Stamp a pattern kernel onto the lit surface — motion and layout; Colour from chooses the palette."),
+        QStringLiteral("The effect keeps its shape; a pattern moves through it."),
         Qt::ToolTipRole);
 
-    ui->colorFromCombo->addItem(QStringLiteral("Pattern"));
-    ui->colorFromCombo->addItem(QStringLiteral("Effect"));
+    ui->colorFromCombo->addItem(QStringLiteral("The pattern's own"));
+    ui->colorFromCombo->addItem(QStringLiteral("From Colours below"));
     ui->colorFromCombo->setItemData(
-        0, QStringLiteral("Use the kernel's authored palette."), Qt::ToolTipRole);
+        0, QStringLiteral("The colours that come with the pattern."), Qt::ToolTipRole);
     ui->colorFromCombo->setItemData(
         1,
-        QStringLiteral("Use Look/Custom/Rainbow with Hue/Sat and Flat/Rich; pattern supplies motion and shade."),
+        QStringLiteral("The colours you choose under Colours."),
         Qt::ToolTipRole);
 
     for(int i = 0; i < SpatialPatternKernelCount(); i++)
@@ -169,8 +170,14 @@ void StripKernelColormapPanel::refreshSecondaryEnabled()
     ui->colorFromCombo->setVisible(on);
     ui->repeatsCaption->setVisible(on);
     repeats_row_->setVisible(on);
-    ui->unfoldCombo->setEnabled(on);
-    dir_row_->setEnabled(on && !disable_angle);
+    ui->unfoldCaption->setVisible(on);
+    ui->unfoldCombo->setVisible(on);
+    ui->dirCaption->setVisible(on && !disable_angle);
+    dir_row_->setVisible(on && !disable_angle);
+    ui->hintLabel->setText(!on ? tr("The effect in the colours you choose here.")
+                           : colorFrom() == ColorFromEffect
+                               ? tr("The effect keeps its shape. The pattern moves through it, in the colours below.")
+                               : tr("The effect keeps its shape. The pattern moves through it, in its own colours."));
 }
 
 void StripKernelColormapPanel::onLayoutChanged()

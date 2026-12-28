@@ -38,8 +38,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
                                                        effect_brightness,
                                                        effect_frequency,
                                                        effect_detail,
-                                                       effect_size,
-                                                       effect_fps);
+                                                       effect_size);
     motion_pattern_group->setToolTip(
         QStringLiteral("How fast and how large the pattern moves."));
 
@@ -48,11 +47,12 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
     frequency_slider = motion_pattern_group->frequencySlider();
     detail_slider = motion_pattern_group->detailSlider();
     size_slider = motion_pattern_group->sizeSlider();
-    fps_slider = motion_pattern_group->fpsSlider();
     path_axis_combo = motion_pattern_group->pathAxisCombo();
     path_axis_combo->setCurrentIndex(std::clamp(effect_path_axis, 0, 2));
     plane_combo = motion_pattern_group->planeCombo();
     plane_combo->setCurrentIndex(std::clamp(effect_plane, 0, 2));
+    room_layout_combo = motion_pattern_group->roomLayoutCombo();
+    room_layout_combo->setCurrentIndex(effect_room_layout);
     thickness_slider = motion_pattern_group->thicknessSlider();
     edge_fade_slider = motion_pattern_group->edgeFadeSlider();
     count_slider = motion_pattern_group->countSlider();
@@ -74,7 +74,7 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
 
     CreateColorControls();
     PluginUiAddSectionBlock(main_layout, QStringLiteral("Colours"),
-                   QStringLiteral("Base colours (Rainbow/Stops) plus optional pattern-kernel colour modifiers."),
+                   QStringLiteral("The effect's colours, or a pattern that moves through it."),
                    color_controls_group,
                    &colors_patterns_section);
     PluginCardSection::SetTabFor(colors_patterns_section, QStringLiteral("Colour"));
@@ -87,10 +87,8 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
     QVBoxLayout* advanced_body = advanced->body();
 
     surfaces_group = new EffectSurfacesPanel(effect_surface_mask, this);
-    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Surfaces"),
-                            QStringLiteral("Optional: only light LEDs near the selected room shells (floor, ceiling, walls). "
-                                           "All checked = no surface filter. "
-                                           "To run the effect on part of the room (strips, desk, one wall), set the layer's zone and bounds."),
+    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Parts of the room"),
+                            QStringLiteral("Which sides of the room this effect lights up."),
                             surfaces_group,
                             &surfaces_section);
     PluginCardSection::SetTabFor(surfaces_section, QStringLiteral("Room"));
@@ -98,25 +96,26 @@ void SpatialEffect3D::CreateCommonEffectControls(QWidget* parent)
     EffectOutputPanel* output_shaping_group = new EffectOutputPanel(effect_intensity,
                                                        effect_sharpness,
                                                        effect_smoothing,
-                                                       effect_sampling_resolution);
+                                                       effect_sampling_resolution,
+                                                       effect_fps);
     output_shaping_group->setToolTip(
-        QStringLiteral("Final contrast and level before colours; pair with Brightness above."));
+        QStringLiteral("The last touch before the colours go to the lights."));
 
     intensity_slider = output_shaping_group->intensitySlider();
     sharpness_slider = output_shaping_group->sharpnessSlider();
     smoothing_slider = output_shaping_group->smoothingSlider();
     sampling_resolution_slider = output_shaping_group->samplingResolutionSlider();
+    fps_slider = output_shaping_group->fpsSlider();
 
     PluginUiAddSectionBlock(advanced_body, QStringLiteral("Output"),
-                   QStringLiteral("Final contrast and level before colours; pair with Brightness at the top of the card."),
+                   QStringLiteral("The last touch before the colours go to the lights."),
                    output_shaping_group,
                    &output_shaping_section);
     PluginCardSection::SetTabFor(output_shaping_section, QStringLiteral("Colour"));
 
     band_modulation_settings_host = new EffectCustomHost();
-    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Height bands"),
-                   QStringLiteral("Floor / mid / ceiling: blend pattern speed, tightness, and phase, plus optional per-band "
-                                  "room scroll, phase drift, or roll so calm effects still move across the room."),
+    PluginUiAddSectionBlock(advanced_body, QStringLiteral("Floor, middle and ceiling"),
+                   QStringLiteral("Let the colours move in their own way at each height."),
                    band_modulation_settings_host,
                    &band_modulation_section);
     PluginCardSection::SetTabFor(band_modulation_section, QStringLiteral("Room"));
@@ -171,9 +170,9 @@ QWidget* SpatialEffect3D::TakeQuickControls(QWidget* parent)
     }
 
     const bool motion_left = info.show_frequency_control
-        || info.show_detail_control || info.show_size_control || info.show_fps_control
+        || info.show_detail_control || info.show_size_control
         || info.show_thickness_control || info.show_edge_fade_control || info.show_count_control
-        || info.show_path_axis_control || info.show_plane_control;
+        || info.show_path_axis_control || info.show_plane_control || info.show_room_layout_control;
     motion_section->setVisible(motion_left);
     return quick;
 }
@@ -210,6 +209,7 @@ void SpatialEffect3D::ConnectCommonEffectControlSignals()
     connect(count_slider, &QSlider::valueChanged, this, &SpatialEffect3D::OnParameterChanged);
     connect(path_axis_combo, &QComboBox::currentIndexChanged, this, &SpatialEffect3D::OnParameterChanged);
     connect(plane_combo, &QComboBox::currentIndexChanged, this, &SpatialEffect3D::OnParameterChanged);
+    connect(room_layout_combo, &QComboBox::currentIndexChanged, this, &SpatialEffect3D::OnParameterChanged);
     connect(detail_slider, &QSlider::valueChanged, this, &SpatialEffect3D::OnParameterChanged);
     connect(size_slider, &QSlider::valueChanged, this, &SpatialEffect3D::OnParameterChanged);
     connect(fps_slider, &QSlider::valueChanged, this, &SpatialEffect3D::OnParameterChanged);
@@ -343,7 +343,7 @@ void SpatialEffect3D::SyncColorControlVisibilityForPatternMode()
     const bool show_color_chrome = !pattern_owns_palette;
     if(colour_section_caption_)
     {
-        colour_section_caption_->setVisible(show_color_chrome);
+        colour_section_caption_->setVisible(show_color_chrome && UseEffectStripColormap());
     }
     if(colour_block_widget_)
     {
@@ -438,8 +438,8 @@ void SpatialEffect3D::RefreshHuePaletteSwatches()
         swatch->setFocusPolicy(Qt::NoFocus);
         swatch->setCursor(Qt::ArrowCursor);
         swatch->setToolTip(QStringLiteral(
-            "Live preview after Hue/Sat — matches LEDs/overlay (read-only)."));
-        swatch->setAccessibleName(QStringLiteral("After Hue stop %1").arg(index + 1));
+            "What this colour looks like after Hue and Saturation."));
+        swatch->setAccessibleName(QStringLiteral("Resulting colour %1").arg(index + 1));
         const int insert_pos = hue_palette_layout_->count() > 0
             ? hue_palette_layout_->count() - 1
             : 0;
@@ -456,7 +456,7 @@ void SpatialEffect3D::RefreshHuePaletteSwatches()
         const int b = (int)RGBGetBValue(preview);
         PluginUiSetRgbSwatchButton(hue_palette_buttons_[i], r, g, b);
         hue_palette_buttons_[i]->setAccessibleName(
-            QStringLiteral("After Hue stop %1").arg((int)i + 1));
+            QStringLiteral("Resulting colour %1").arg((int)i + 1));
     }
 }
 
@@ -491,7 +491,7 @@ void SpatialEffect3D::CreateColorControls()
             (double)color_hue_shift_deg_,
             0,
             1.0,
-            QStringLiteral("Hue shift in degrees. Applies as a tint on Look/Custom; still works on Flat. After Hue strip live-previews the result."));
+            QStringLiteral("Turns every colour along the rainbow. 0 leaves them as they are."));
         if(color_hue_row_)
         {
             color_hue_row_->setSuffix(QStringLiteral("°"));
@@ -505,13 +505,13 @@ void SpatialEffect3D::CreateColorControls()
         }
         color_sat_row_ = EffectUiRows::AppendDoubleSliderRow(
             tint,
-            QStringLiteral("Sat:"),
+            QStringLiteral("Saturation:"),
             0.0,
             2.0,
             (double)color_sat_mul_,
             2,
             0.05,
-            QStringLiteral("Saturation multiplier (1.00 = authored). After Hue strip live-previews the result."));
+            QStringLiteral("How strong the colours are: 0 is white, 1 leaves them as they are."));
         if(color_sat_row_)
         {
             color_sat_row_->bindValueChanged(this,
@@ -556,8 +556,7 @@ void SpatialEffect3D::CreateColorButton(RGBColor color)
     color_button->setMinimumSize(40, 30);
     color_button->setMaximumSize(40, 30);
     color_button->setToolTip(QStringLiteral(
-        "Authored stop (base). Click or Enter/Space when focused to open the OpenRGB colour wheel. "
-        "Colours menu → Edit stop. After Hue strip shows Hue/Sat preview."));
+        "Click to change this colour."));
     color_button->setAccessibleName(
         QStringLiteral("Colour stop %1").arg((int)color_buttons.size() + 1));
     color_button->setFocusPolicy(Qt::StrongFocus);
@@ -644,19 +643,17 @@ void SpatialEffect3D::ShowColorsContextMenu(const QPoint& pos)
         return;
     }
     QMenu menu(panel);
-    QAction* look_act = menu.addAction(QStringLiteral("Source: Look"));
-    QAction* custom_act = menu.addAction(QStringLiteral("Source: Custom"));
-    QAction* rainbow_act = menu.addAction(QStringLiteral("Source: Rainbow"));
+    QAction* look_act = menu.addAction(QStringLiteral("Effect's own colours"));
+    QAction* custom_act = menu.addAction(QStringLiteral("My colours"));
+    QAction* rainbow_act = menu.addAction(QStringLiteral("Rainbow"));
     menu.addSeparator();
-    QAction* flat_act = menu.addAction(QStringLiteral("Style: Flat (Basic)"));
+    QAction* flat_act = menu.addAction(QStringLiteral("Style: Flat"));
     QAction* rich_act = menu.addAction(QStringLiteral("Style: Rich"));
     menu.addSeparator();
-    QAction* add_act = menu.addAction(QStringLiteral("Add stop"));
-    QAction* rem_act = menu.addAction(QStringLiteral("Remove stop"));
-    QAction* edit_act = menu.addAction(QStringLiteral("Edit stop…"));
-    QAction* reset_act = menu.addAction(QStringLiteral("Reset to Look"));
-    QAction* hue_hint = menu.addAction(QStringLiteral("After Hue = live preview (read-only)"));
-    hue_hint->setEnabled(false);
+    QAction* add_act = menu.addAction(QStringLiteral("Add a colour"));
+    QAction* rem_act = menu.addAction(QStringLiteral("Remove the last colour"));
+    QAction* edit_act = menu.addAction(QStringLiteral("Change colour…"));
+    QAction* reset_act = menu.addAction(QStringLiteral("Back to the effect's own"));
     edit_act->setEnabled(!colors.empty() && color_source_ != ColorSourceRainbow);
     look_act->setCheckable(true);
     custom_act->setCheckable(true);
@@ -888,7 +885,7 @@ void SpatialEffect3D::ShowCommonControl(const std::string& name, bool visible)
     }
     else if(name == "plane")
     {
-        SetRowVisible(plane_combo, QStringLiteral("Projection:"), visible);
+        SetRowVisible(plane_combo, QStringLiteral("Facing:"), visible);
     }
 }
 
@@ -906,7 +903,8 @@ void SpatialEffect3D::ApplyControlVisibility()
     SetControlGroupVisibility(edge_fade_slider, "Edge fade:", info.show_edge_fade_control);
     SetControlGroupVisibility(count_slider, "Count:", info.show_count_control);
     SetRowVisible(path_axis_combo, QStringLiteral("Path:"), info.show_path_axis_control);
-    SetRowVisible(plane_combo, QStringLiteral("Projection:"), info.show_plane_control);
+    SetRowVisible(plane_combo, QStringLiteral("Facing:"), info.show_plane_control);
+    SetRowVisible(room_layout_combo, QStringLiteral("Layout:"), info.show_room_layout_control);
 
     if(color_controls_group)
     {
@@ -969,6 +967,7 @@ void SpatialEffect3D::OnParameterChanged()
     effect_instance_count      = (unsigned int)count_slider->value();
     effect_path_axis           = path_axis_combo->currentIndex();
     effect_plane               = plane_combo->currentIndex();
+    effect_room_layout         = room_layout_combo->currentIndex();
     effect_intensity           = (unsigned int)intensity_slider->value();
     effect_sharpness           = (unsigned int)sharpness_slider->value();
     effect_smoothing           = (unsigned int)smoothing_slider->value();

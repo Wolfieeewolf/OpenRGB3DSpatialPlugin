@@ -23,7 +23,7 @@
      <item>
       <widget class="QLabel" name="surfaceLookCaption">
        <property name="text">
-        <string>Apply as:</string>
+        <string>Paint with:</string>
        </property>
        <property name="alignment">
         <set>Qt::AlignRight|Qt::AlignVCenter</set>
@@ -33,14 +33,21 @@
      <item>
       <widget class="QComboBox" name="sourceCombo">
        <property name="toolTip">
-        <string>Effect Colours = Look/Custom/Rainbow on the lit shape. Pattern = kernel motion/layout (Colour from chooses palette vs effect colours).</string>
+        <string>Plain colours: the effect in its colours. Moving pattern: the effect keeps its shape, and a pattern moves through it.</string>
        </property>
        <property name="accessibleName">
-        <string>Apply as</string>
+        <string>Paint with</string>
        </property>
       </widget>
      </item>
     </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="hintLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
    </item>
    <item>
     <widget class="QWidget" name="secondaryPanel">
@@ -70,14 +77,14 @@
       <item row="1" column="0">
        <widget class="QLabel" name="colorFromCaption">
         <property name="text">
-         <string>Colour from:</string>
+         <string>Its colours:</string>
         </property>
        </widget>
       </item>
       <item row="1" column="1" colspan="2">
        <widget class="QComboBox" name="colorFromCombo">
         <property name="toolTip">
-         <string>Pattern = kernel palette. Effect = Look/Custom/Rainbow with Hue/Sat and Flat/Rich; the pattern supplies motion and shade.</string>
+         <string>The colours that come with the pattern, or the ones you choose under Colours.</string>
         </property>
         <property name="accessibleName">
          <string>Pattern colour from</string>
@@ -87,7 +94,7 @@
       <item row="2" column="0">
        <widget class="QLabel" name="unfoldCaption">
         <property name="text">
-         <string>Projection:</string>
+         <string>Runs:</string>
         </property>
        </widget>
       </item>
@@ -97,7 +104,7 @@
       <item row="3" column="0">
        <widget class="QLabel" name="repeatsCaption">
         <property name="text">
-         <string>Density:</string>
+         <string>Repeats:</string>
         </property>
        </widget>
       </item>

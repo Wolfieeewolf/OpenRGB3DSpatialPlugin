@@ -518,9 +518,9 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     where_form->setHorizontalSpacing(8);
     where_form->setVerticalSpacing(4);
     where_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    effectZoneLabel()->setText(tr("Zone"));
+    effectZoneLabel()->setText(tr("Lights"));
     where_form->addRow(effectZoneLabel(), effectZoneCombo());
-    originLabel()->setText(tr("Anchor"));
+    originLabel()->setText(tr("Centre"));
     where_form->addRow(originLabel(), effectOriginCombo());
     for(QComboBox* combo : {effectZoneCombo(), effectOriginCombo()})
     {
@@ -549,8 +549,8 @@ void OpenRGB3DSpatialTab::bindUiPanels()
     layer_card_->body()->addWidget(placement_);
     /* Zone, spatial anchor, bounds, shape and room output get their own tile under the
        box, on the same tab. */
-    anchor_tile_ = new PluginCardSection(tr("Bounds and shape"), layer_card_);
-    anchor_tile_->setHeaderToolTip(tr("Which span the effect samples, the shape of its box, and room output."));
+    anchor_tile_ = new PluginCardSection(tr("Size and shape"), layer_card_);
+    anchor_tile_->setHeaderToolTip(tr("How much of the room the effect fills, and the shape of its box."));
     layer_card_->body()->addWidget(anchor_tile_);
     ui->detailContentLayout->removeWidget(ui->effectGlobalSettingsPanel);
     anchor_tile_->body()->addWidget(ui->effectGlobalSettingsPanel);
@@ -1088,9 +1088,9 @@ void OpenRGB3DSpatialTab::UpdateEffectOriginCombo()
     bool restore_signals = effectOriginCombo()->blockSignals(true);
     effectOriginCombo()->clear();
 
-    effectOriginCombo()->addItem(tr("Room box center"), QVariant(-1));
-    effectOriginCombo()->addItem(tr("Mapped lights center"), QVariant(-4));
-    effectOriginCombo()->addItem(tr("Target zone center"), QVariant(-2));
+    effectOriginCombo()->addItem(tr("Middle of the room"), QVariant(-1));
+    effectOriginCombo()->addItem(tr("Middle of my lights"), QVariant(-4));
+    effectOriginCombo()->addItem(tr("Middle of this layer's lights"), QVariant(-2));
     effectOriginCombo()->addItem(tr("No anchor (world 0,0,0)"), QVariant(-3));
 
     for(size_t i = 0; i < reference_points.size(); i++)

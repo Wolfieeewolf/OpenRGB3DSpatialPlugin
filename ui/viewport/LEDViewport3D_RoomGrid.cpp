@@ -310,6 +310,7 @@ void LEDViewport3D::fillEffectGridColors()
         passes.push_back({}); /* no layers: every point black, plain guide dots */
     }
     passes.front().layer.first = 1;
+    passes.back().grid_last = overlay_layers_.empty() ? 1 : 2;
     passes.back().grid_brightness = room_grid_brightness;
 
     if(!gridColorsOutdated(passes.data(), passes.size() * sizeof(EffectLayer::Values)))

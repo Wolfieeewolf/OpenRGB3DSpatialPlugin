@@ -42,10 +42,10 @@
    <item>
     <widget class="QLabel" name="colourSectionCaption">
      <property name="text">
-      <string>Colour</string>
+      <string>Colours</string>
      </property>
      <property name="toolTip">
-      <string>Look / Custom / Rainbow stops, Flat or Rich style, and Hue/Sat tint. Hidden when Pattern uses its own palette.</string>
+      <string>Which colours the effect uses.</string>
      </property>
      <property name="accessibleName">
       <string>Colour section</string>
@@ -78,7 +78,7 @@
         <item>
          <widget class="QLabel" name="sourceCaption">
           <property name="text">
-           <string>Source:</string>
+           <string>Use:</string>
           </property>
           <property name="alignment">
            <set>Qt::AlignRight|Qt::AlignVCenter</set>
@@ -88,19 +88,19 @@
         <item>
          <widget class="QComboBox" name="sourceCombo">
           <property name="toolTip">
-           <string>Look = authored effect ramp. Custom = your colour stops. Rainbow = full spectrum. Mouse, keyboard (Tab/arrows), and the Colours context menu all change this.</string>
+           <string>Effect's own: the colours it was made with. My colours: the ones you pick below. Rainbow: every colour there is.</string>
           </property>
           <property name="accessibleName">
            <string>Colour source</string>
           </property>
           <item>
            <property name="text">
-            <string>Look</string>
+            <string>Effect's own</string>
            </property>
           </item>
           <item>
            <property name="text">
-            <string>Custom</string>
+            <string>My colours</string>
            </property>
           </item>
           <item>
@@ -123,7 +123,7 @@
         <item>
          <widget class="QComboBox" name="styleCombo">
           <property name="toolTip">
-           <string>Flat = simple colour × intensity (Basic). Rich = shade, highlights, and denser materials. Both stay available — pick what you like. Mouse, keyboard, and the Colours context menu.</string>
+           <string>Rich: glows, fades out softly and has bright highlights. Flat: one plain, even colour wherever the effect is.</string>
           </property>
           <property name="accessibleName">
            <string>Colour style</string>
@@ -168,10 +168,10 @@
         <item>
          <widget class="QPushButton" name="resetLookButton">
           <property name="text">
-           <string>Reset to Look</string>
+           <string>Back to the effect's own</string>
           </property>
           <property name="toolTip">
-           <string>Restore the effect's authored Look colours and Source=Look. Click, Enter when focused, or Colours menu → Reset to Look.</string>
+           <string>Throw away your own colours and use the ones the effect was made with</string>
           </property>
           <property name="accessibleName">
            <string>Reset to Look colours</string>
@@ -223,7 +223,7 @@
             <string>+</string>
            </property>
            <property name="toolTip">
-            <string>Add a colour stop (mouse). Keyboard: focus then Enter/Space. Colours menu → Add stop.</string>
+            <string>Add a colour</string>
            </property>
            <property name="accessibleName">
             <string>Add colour stop</string>
@@ -242,7 +242,7 @@
             <string>-</string>
            </property>
            <property name="toolTip">
-            <string>Remove the last colour stop (mouse). Keyboard: Delete while stops focused. Colours menu → Remove stop.</string>
+            <string>Remove the last colour</string>
            </property>
            <property name="accessibleName">
             <string>Remove colour stop</string>
@@ -268,7 +268,7 @@
       <item>
        <widget class="QWidget" name="huePaletteWidget">
         <property name="toolTip">
-         <string>Live preview after Hue/Sat — matches LEDs/overlay (read-only).</string>
+         <string>What your colours look like after Hue and Saturation</string>
         </property>
         <layout class="QVBoxLayout" name="huePaletteRowLayout">
          <property name="spacing">
@@ -289,13 +289,13 @@
          <item>
           <widget class="QLabel" name="huePaletteCaption">
            <property name="text">
-            <string>After Hue:</string>
+            <string>Result:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignVCenter</set>
            </property>
            <property name="toolTip">
-            <string>Live preview after Hue/Sat — matches LEDs/overlay (read-only). Shown when Colour is visible and Hue/Sat is not default.</string>
+            <string>What your colours look like after Hue and Saturation</string>
            </property>
           </widget>
          </item>

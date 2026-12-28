@@ -39,7 +39,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Global intensity multiplier (0 = off, 100 = normal, 200 = 2x)</string>
+        <string>Pushes the effect up or down: 100 is normal, higher makes the dim parts brighter too. A light that is already full stays as it is.</string>
        </property>
       </widget>
      </item>
@@ -60,7 +60,7 @@
      <item>
       <widget class="QLabel" name="sharpnessCaption">
        <property name="text">
-        <string>Sharpness:</string>
+        <string>Contrast:</string>
        </property>
       </widget>
      </item>
@@ -76,7 +76,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Contrast: 0 = natural (recommended for Room Ambilight), higher = crisper. Does not darken at low values.</string>
+        <string>0 is natural. Higher makes the dim parts darker, so the bright ones stand out.</string>
        </property>
       </widget>
      </item>
@@ -113,7 +113,7 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Ease the lights from one colour to the next (0 = off). Higher is calmer and slower to follow.</string>
+        <string>How softly the lights change from one colour to the next. 0 is off, 100 takes about two seconds. Shows on the lights, not in the 3D view.</string>
        </property>
       </widget>
      </item>
@@ -134,7 +134,7 @@
      <item>
       <widget class="QLabel" name="samplingCaption">
        <property name="text">
-        <string>Sampling:</string>
+        <string>Resolution:</string>
        </property>
       </widget>
      </item>
@@ -150,12 +150,49 @@
         <enum>Qt::Horizontal</enum>
        </property>
        <property name="toolTip">
-        <string>Global sampling detail (100 = full, 0 = blocky). Image/GIF layers: UV quantization (× per-media Resolution). Other effects: LED positions snap to a coarser grid in room bounds (retro / low-res look).</string>
+        <string>100 is full detail. Lower turns the room into bigger and bigger blocks of one colour, for a retro look.</string>
        </property>
       </widget>
      </item>
      <item>
       <widget class="QLabel" name="samplingResolutionLabel">
+       <property name="minimumSize">
+        <size>
+         <width>30</width>
+         <height>0</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="fpsRow">
+     <item>
+      <widget class="QLabel" name="fpsCaption">
+       <property name="text">
+        <string>Updates/s:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QSlider" name="fpsSlider">
+       <property name="minimum">
+        <number>1</number>
+       </property>
+       <property name="maximum">
+        <number>120</number>
+       </property>
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="toolTip">
+        <string>How many times a second the lights change. 30 is smooth for most effects, 60 for fast ones; more is rarely visible. The highest of all your layers counts.</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="fpsLabel">
        <property name="minimumSize">
         <size>
          <width>30</width>

@@ -28,6 +28,7 @@ QVBoxLayout* EffectControlsRoot::mainLayout() const
 #include "ui_EffectSurfacesPanel.h"
 
 #include <QCheckBox>
+#include <QPushButton>
 #include <QSignalBlocker>
 
 EffectSurfacesPanel::EffectSurfacesPanel(int surface_mask, SpatialEffect3D* host, QWidget* parent)
@@ -42,6 +43,26 @@ EffectSurfacesPanel::EffectSurfacesPanel(int surface_mask, SpatialEffect3D* host
                {ui->surfaceWallZmCheck, SURF_WALL_ZM},
                {ui->surfaceWallZpCheck, SURF_WALL_ZP}};
     showMask(surface_mask);
+    const std::pair<QPushButton*, int> quick[] = {{ui->surfaceAllButton, SURF_ALL},
+                                                  {ui->surfaceWallsButton, SURF_ALL & ~(SURF_FLOOR | SURF_CEIL)},
+                                                  {ui->surfaceFlatButton, SURF_FLOOR | SURF_CEIL}};
+    for(const std::pair<QPushButton*, int>& choice : quick)
+    {
+        const int mask = choice.second;
+        connect(choice.first, &QPushButton::clicked, this, [this, mask]() {
+            /* Tick first, so that there is always one left. */
+            for(const bool on : {true, false})
+            {
+                for(const std::pair<QCheckBox*, int>& check : checks_)
+                {
+                    if(((mask & check.second) != 0) == on)
+                    {
+                        check.first->setChecked(on);
+                    }
+                }
+            }
+        });
+    }
     if(!host)
     {
         return;
@@ -67,6 +88,7 @@ EffectSurfacesPanel::~EffectSurfacesPanel()
     delete ui;
 }
 #include "EffectMotionPanel.h"
+#include "RoomLayout.h"
 
 #include "EffectSliderPromote.h"
 #include "ui_EffectMotionPanel.h"
@@ -80,7 +102,6 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
                                      unsigned int frequency,
                                      unsigned int detail,
                                      unsigned int size,
-                                     unsigned int fps,
                                      QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectMotionPanel)
@@ -92,14 +113,17 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     ui->frequencySlider->setValue((int)frequency);
     ui->detailSlider->setValue((int)detail);
     ui->sizeSlider->setValue((int)size);
-    ui->fpsSlider->setValue((int)fps);
-    ui->pathAxisCombo->addItem(QStringLiteral("X (left/right)"));
-    ui->pathAxisCombo->addItem(QStringLiteral("Y (up/down)"));
-    ui->pathAxisCombo->addItem(QStringLiteral("Z (depth)"));
+    ui->pathAxisCombo->addItem(QStringLiteral("Left and right"));
+    ui->pathAxisCombo->addItem(QStringLiteral("Up and down"));
+    ui->pathAxisCombo->addItem(QStringLiteral("Front to back"));
     ui->pathAxisCombo->setCurrentIndex(1);
-    ui->planeCombo->addItem(QStringLiteral("Floor (X\u2013Z)"));
-    ui->planeCombo->addItem(QStringLiteral("Front wall (X\u2013Y)"));
-    ui->planeCombo->addItem(QStringLiteral("Side wall (Z\u2013Y)"));
+    for(int mode = 0; mode < RoomLayout::kModes; ++mode)
+    {
+        ui->roomLayoutCombo->addItem(QString::fromLatin1(RoomLayout::Name(mode)));
+    }
+    ui->planeCombo->addItem(QStringLiteral("Floor"));
+    ui->planeCombo->addItem(QStringLiteral("Front wall"));
+    ui->planeCombo->addItem(QStringLiteral("Side wall"));
     ui->planeCombo->setCurrentIndex(1);
     ui->thicknessSlider->setValue(15);
     ui->edgeFadeSlider->setValue(0);
@@ -110,7 +134,6 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     frequency_row_ = PromoteSliderLabelToEffectRow(ui->frequencyRow, ui->frequencySlider, ui->frequencyLabel);
     detail_row_ = PromoteSliderLabelToEffectRow(ui->detailRow, ui->detailSlider, ui->detailLabel);
     size_row_ = PromoteSliderLabelToEffectRow(ui->sizeRow, ui->sizeSlider, ui->sizeLabel);
-    fps_row_ = PromoteSliderLabelToEffectRow(ui->fpsRow, ui->fpsSlider, ui->fpsLabel);
     thickness_row_ = PromoteSliderLabelToEffectRow(ui->thicknessRow, ui->thicknessSlider, ui->thicknessLabel,
                                                     QStringLiteral("%"));
     edge_fade_row_ = PromoteSliderLabelToEffectRow(ui->edgeFadeRow, ui->edgeFadeSlider, ui->edgeFadeLabel,
@@ -118,8 +141,9 @@ EffectMotionPanel::EffectMotionPanel(unsigned int speed,
     count_row_ = PromoteSliderLabelToEffectRow(ui->countRow, ui->countSlider, ui->countLabel);
 
     AlignCaptionLabels({ui->speedCaption, ui->brightnessCaption, ui->frequencyCaption, ui->detailCaption,
-                        ui->sizeCaption, ui->fpsCaption, ui->thicknessCaption,
-                        ui->edgeFadeCaption, ui->countCaption, ui->pathCaption, ui->planeCaption},
+                        ui->sizeCaption, ui->thicknessCaption,
+                        ui->edgeFadeCaption, ui->countCaption, ui->pathCaption, ui->planeCaption,
+                        ui->roomLayoutCaption},
                        96);
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
@@ -135,7 +159,7 @@ QSlider* EffectMotionPanel::brightnessSlider() const { return brightness_row_->s
 QSlider* EffectMotionPanel::frequencySlider() const { return frequency_row_->slider(); }
 QSlider* EffectMotionPanel::detailSlider() const { return detail_row_->slider(); }
 QSlider* EffectMotionPanel::sizeSlider() const { return size_row_->slider(); }
-QSlider* EffectMotionPanel::fpsSlider() const { return fps_row_->slider(); }
+QComboBox* EffectMotionPanel::roomLayoutCombo() const { return ui->roomLayoutCombo; }
 QComboBox* EffectMotionPanel::pathAxisCombo() const { return ui->pathAxisCombo; }
 QComboBox* EffectMotionPanel::planeCombo() const { return ui->planeCombo; }
 QSlider* EffectMotionPanel::thicknessSlider() const { return thickness_row_->slider(); }
@@ -149,6 +173,7 @@ EffectOutputPanel::EffectOutputPanel(unsigned int intensity,
                                      unsigned int sharpness,
                                      unsigned int smoothing,
                                      unsigned int sampling_resolution,
+                                     unsigned int fps,
                                      QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::EffectOutputPanel)
@@ -159,15 +184,18 @@ EffectOutputPanel::EffectOutputPanel(unsigned int intensity,
     ui->sharpnessSlider->setValue((int)sharpness);
     ui->smoothingSlider->setValue((int)smoothing);
     ui->samplingResolutionSlider->setValue((int)sampling_resolution);
+    ui->fpsSlider->setValue((int)fps);
 
     intensity_row_ = PromoteSliderLabelToEffectRow(ui->intensityRow, ui->intensitySlider, ui->intensityLabel);
     sharpness_row_ = PromoteSliderLabelToEffectRow(ui->sharpnessRow, ui->sharpnessSlider, ui->sharpnessLabel);
     smoothing_row_ = PromoteSliderLabelToEffectRow(ui->smoothingRow, ui->smoothingSlider, ui->smoothingLabel);
     sampling_row_ = PromoteSliderLabelToEffectRow(ui->samplingRow, ui->samplingResolutionSlider,
                                                     ui->samplingResolutionLabel);
+    fps_row_ = PromoteSliderLabelToEffectRow(ui->fpsRow, ui->fpsSlider, ui->fpsLabel);
 
     AlignCaptionLabels(
-        {ui->intensityCaption, ui->sharpnessCaption, ui->smoothingCaption, ui->samplingCaption}, 110);
+        {ui->intensityCaption, ui->sharpnessCaption, ui->smoothingCaption, ui->samplingCaption,
+         ui->fpsCaption}, 110);
 }
 
 EffectOutputPanel::~EffectOutputPanel()
@@ -179,6 +207,7 @@ QSlider* EffectOutputPanel::intensitySlider() const { return intensity_row_->sli
 QSlider* EffectOutputPanel::sharpnessSlider() const { return sharpness_row_->slider(); }
 QSlider* EffectOutputPanel::smoothingSlider() const { return smoothing_row_->slider(); }
 QSlider* EffectOutputPanel::samplingResolutionSlider() const { return sampling_row_->slider(); }
+QSlider* EffectOutputPanel::fpsSlider() const { return fps_row_->slider(); }
 
 #include "EffectColorPanel.h"
 
@@ -199,7 +228,7 @@ EffectColorPanel::EffectColorPanel(int color_source, int material_rich, QWidget*
         heading.setBold(true);
         ui->colourSectionCaption->setFont(heading);
     }
-    AlignCaptionLabels({ui->sourceCaption, ui->styleCaption}, 48);
+    AlignCaptionLabels({ui->sourceCaption, ui->styleCaption}, 60);
     initCombos(color_source, material_rich);
 }
 

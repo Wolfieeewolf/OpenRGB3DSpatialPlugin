@@ -50,15 +50,17 @@ Same job → same wording across engines. Look-specific knobs stay look-specific
 
 | Job | Caption | Used by |
 |-----|---------|---------|
-| Map a 2D look onto the occupancy box | **Projection:** | Shader Field, Media texture-projection, Patterns strip unfold |
-| Which shell LEDs may light | **Surfaces** | Volume `global: surface` |
+| Map a 2D look onto the occupancy box | **Projection:** | Shader Field, Media texture-projection |
+| Lay any 3D look out differently in its box | **Layout:** | Volume and Audio without a Layout of their own (`shared/RoomLayout.h`, `roomLayoutAt` in `effects/volume.glsl`) |
+| Which way a moving pattern runs | **Runs:** | Moving pattern (strip kernels) |
+| Which shell LEDs may light | **Parts of the room** | Volume `global: surface` |
 | Which axis motion/fill travels | **Path:** | Volume/Audio `global: path` |
 | Pulse plane/axis geometry | **Orientation:** | Reactive |
 | Distance falloff from emitters/planes | **Reach:** | Screen Mirror |
 | Wipe / action travel | **Direction:** | Actions, some Volume combos |
-| Which face a look aims at | **Aim:** | Rotating cone (not the Surfaces mask) |
+| Which face a look aims at | **Aim:** | Rotating cone (not the Parts of the room mask) |
 
-Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form captions use a trailing colon; sentence case unless a proper noun.
+Do **not** call Layout / Parts of the room / Path / Orientation / Reach “Projection”. Form captions use a trailing colon; sentence case unless a proper noun.
 
 ---
 
@@ -66,7 +68,7 @@ Do **not** call Surfaces / Path / Orientation / Reach “Projection”. Form cap
 
 **Runs:** soft 3D fields via `shared/gpu/GpuField` hosted by `engines/folder-volume` (FolderVolume). LEDs use **true** `volumeMain` at their own spot; the finish (surface/hex/rainbow/…, `resources/shaders/layers/finish.glsl`), height bands and patterns follow in the layer shader (`layers/volume.frag`), one copy for LEDs and room grid. The room grid gets the field as an atlas of cells. Fail closed without the GPU.
 
-**Colours:** Source **Look | Custom | Rainbow** × Style **Flat | Rich**. Flat keeps simple colour×intensity (and classic HSV rainbow); Rich adds shade/highlight materials and spectral rainbow. Default is Look+Rich. Hue/Sat tint; Reset to Look restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
+**Colours:** Use **Effect's own | My colours | Rainbow** × Style **Flat | Rich**. Flat is one even colour wherever there is light, with a soft edge; Rich fades like light and adds shade, highlights and spectral rainbow. Default is Effect's own + Rich. Hue and Saturation tint both, rainbow too; Back to the effect's own restores authored `colors:`. Pack gloss in `out_color.b` for Rich tips (Flat ignores `.b`).
 
 **Library category / AppData content:** Volume (`effects/volume/*.fs` — presets repo / plugin data root, not the C++ tree).
 

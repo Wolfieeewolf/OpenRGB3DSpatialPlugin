@@ -39,6 +39,8 @@ public:
     void SetParticles(int count);
     /** How long the box is each way, for light and round things in it. */
     void SetProportions(float x, float y, float z);
+    /** Volume: RoomLayout::Mode, how the look is laid out in the box. */
+    void SetRoomLayout(int mode) { room_layout_ = mode; }
     /** Volume: where lights are, 0..1 in the box, and the room's corners there. After SetProportions. */
     void SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high);
     /** `label` names the shader in the log. */
@@ -80,6 +82,7 @@ private:
     const Kind                         kind_;
     std::shared_ptr<EffectGpu::Shader> shader_;
     int                                swarm_ = 0;  /* SetParticles; 0: none */
+    int                                room_layout_ = 0;
     float                              proportions_[3] = {1.0f, 1.0f, 1.0f};
     /* field.glsl: u_lights, u_lights_low, u_lights_high */
     float                              lights_[kMaxLights + 2][4] = {};

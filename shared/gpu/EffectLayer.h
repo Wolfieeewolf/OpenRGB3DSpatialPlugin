@@ -31,6 +31,7 @@ struct Values
         float room_min[4];
         float room_max[4];
         float shear[4];
+        float after[4];
         float rot[3][4];
         float palette[2 * GpuRoomGridOverlayLayer::kMaxPalette][4]; /* the effect's, then the pattern's */
     };
@@ -58,7 +59,8 @@ struct Values
     float  wave_min_sigma;
     float  grid_scale_mm;
     float  grid_brightness;
-    float  pad[2];
+    int    grid_last;
+    float  pad;
 };
 Values ValuesOf(const GpuRoomGridOverlayLayer& layer);
 

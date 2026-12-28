@@ -15,45 +15,89 @@
    <property name="bottomMargin">
     <number>0</number>
    </property>
-   <item row="0" column="0">
+   <item row="0" column="0" colspan="2">
+    <widget class="QLabel" name="surfaceHint">
+     <property name="text">
+      <string>Only the ticked parts light up. Each light belongs to the side it is closest to.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item row="1" column="0" colspan="2">
+    <layout class="QHBoxLayout" name="surfaceQuickRow">
+     <item>
+      <widget class="QPushButton" name="surfaceAllButton">
+       <property name="text">
+        <string>Everything</string>
+       </property>
+       <property name="toolTip">
+        <string>Light up every part of the room</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="surfaceWallsButton">
+       <property name="text">
+        <string>Walls</string>
+       </property>
+       <property name="toolTip">
+        <string>Only the four walls</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="surfaceFlatButton">
+       <property name="text">
+        <string>Floor + ceiling</string>
+       </property>
+       <property name="toolTip">
+        <string>Only the floor and the ceiling</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item row="2" column="0">
     <widget class="QCheckBox" name="surfaceFloorCheck">
      <property name="text">
       <string>Floor</string>
      </property>
     </widget>
    </item>
-   <item row="0" column="1">
+   <item row="2" column="1">
     <widget class="QCheckBox" name="surfaceCeilingCheck">
      <property name="text">
       <string>Ceiling</string>
      </property>
     </widget>
    </item>
-   <item row="0" column="2">
+   <item row="3" column="0">
     <widget class="QCheckBox" name="surfaceWallXmCheck">
      <property name="text">
-      <string>Wall -X</string>
+      <string>Left wall</string>
      </property>
     </widget>
    </item>
-   <item row="1" column="0">
+   <item row="3" column="1">
     <widget class="QCheckBox" name="surfaceWallXpCheck">
      <property name="text">
-      <string>Wall +X</string>
+      <string>Right wall</string>
      </property>
     </widget>
    </item>
-   <item row="1" column="1">
+   <item row="4" column="0">
     <widget class="QCheckBox" name="surfaceWallZmCheck">
      <property name="text">
-      <string>Wall -Z</string>
+      <string>Front wall</string>
      </property>
     </widget>
    </item>
-   <item row="1" column="2">
+   <item row="4" column="1">
     <widget class="QCheckBox" name="surfaceWallZpCheck">
      <property name="text">
-      <string>Wall +Z</string>
+      <string>Back wall</string>
      </property>
     </widget>
    </item>

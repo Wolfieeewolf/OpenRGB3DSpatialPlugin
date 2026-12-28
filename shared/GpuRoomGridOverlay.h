@@ -156,6 +156,11 @@ struct GpuRoomGridOverlayLayer
     float shear_xy = 0.0f;
     float shear_xz = 0.0f;
     float shear_yz = 0.0f;
+    /** Room grid only: what Output and Surfaces do to the lights (SpatialEffect3D::FillOverlayOutput). */
+    float output_gain = 1.0f;
+    float output_gamma = 1.0f;
+    float output_cells = 0.0f; /* 0: no blocks */
+    int surfaces = 63;         /* SURF_* */
     int volume_shape = 0; /* VOLUME_SHAPE_* */
     bool volume_tools = false;
 };

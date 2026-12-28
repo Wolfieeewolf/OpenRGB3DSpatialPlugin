@@ -65,14 +65,7 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     ui->zoneCombo->setToolTip(
         tr("The lights this layer is for: all of them, one zone or one device."));
     ui->originCombo->setToolTip(
-        tr("Spatial Anchor for this layer (fixed hubs, like Room box / world origin). "
-           "Not used while the effect fills its space automatically. "
-           "Default: your User reference point (where you sit), else Room box center. "
-           "Room box center: geometric centre of the room. "
-           "Mapped lights center: baked centre of controllers on the layout so desk clusters "
-           "get a tight focus even in a large empty room; moving devices walks through the field. "
-           "Rebaked when you start effects, load a layout, add/remove controllers, or pick this mode. "
-           "Target zone center anchors to the zone box."));
+        tr("Where the effect has its middle: where you sit, the middle of the room or the middle of your lights."));
     ui->boundsCombo->setToolTip(
         tr("The space this layer's effect fills. Automatic suits most setups, from one keyboard to a whole room."));
 
@@ -80,10 +73,10 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
     connect(ui->zoneCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectZoneChanged);
 
-    ui->originCombo->addItem(tr("Room box center"), QVariant(-1));
-    ui->originCombo->addItem(tr("Mapped lights center"), QVariant(-4));
-    ui->originCombo->addItem(tr("Target zone center"), QVariant(-2));
-    ui->originCombo->addItem(tr("No anchor (world 0,0,0)"), QVariant(-3));
+    ui->originCombo->addItem(tr("Middle of the room"), QVariant(-1));
+    ui->originCombo->addItem(tr("Middle of my lights"), QVariant(-4));
+    ui->originCombo->addItem(tr("Middle of this layer's lights"), QVariant(-2));
+    ui->originCombo->addItem(tr("Corner of the room"), QVariant(-3));
     connect(ui->originCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectOriginChanged);
 
@@ -95,14 +88,13 @@ void EffectGlobalSettingsPanel::bindTab(OpenRGB3DSpatialTab* tab)
         Qt::ToolTipRole);
     ui->boundsCombo->addItem(tr("Whole room"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_GLOBAL));
     ui->boundsCombo->setItemData(1, tr("The effect fills the room, also where there are no lights."), Qt::ToolTipRole);
-    ui->boundsCombo->addItem(tr("Tight round the zone"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_TARGET_ZONE));
+    ui->boundsCombo->addItem(tr("Tight round its lights"), QVariant((int)SpatialEffect3D::BOUNDS_MODE_TARGET_ZONE));
     ui->boundsCombo->setItemData(2, tr("The effect ends exactly at the outermost lights of the layer's zone."), Qt::ToolTipRole);
     connect(ui->boundsCombo, &QComboBox::currentIndexChanged, tab,
             &OpenRGB3DSpatialTab::effectBoundsChanged);
 
     ui->volumeShapeCombo->setToolTip(
-        tr("Hard occupancy bound for this layer (tight fit, no exterior soft buffer). "
-           "Resize and place with the viewport gizmo."));
+        tr("The shape of the box: only lights inside it light up."));
     ui->volumeShapeCombo->addItem(tr("Box"), QVariant((int)SpatialEffect3D::VOLUME_SHAPE_BOX));
     ui->volumeShapeCombo->addItem(tr("Sphere"), QVariant((int)SpatialEffect3D::VOLUME_SHAPE_SPHERE));
     ui->volumeShapeCombo->addItem(tr("Cylinder"), QVariant((int)SpatialEffect3D::VOLUME_SHAPE_CYLINDER));

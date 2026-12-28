@@ -6,6 +6,7 @@
 #include "Colors.h"
 #include "EffectStratumBlend.h"
 #include "SpatialKernelColormap.h"
+#include "RoomLayout.h"
 #include "StripPatternSurface.h"
 #include "gpu/EffectLayer.h"
 #include "Geometry3DUtils.h"
@@ -74,7 +75,7 @@ void SpatialEffect3D::PreparePattern(float time_sec, const GridContext3D& grid)
                                    + QString::fromUtf8(EffectGpu::ShaderFile("pattern_color.glsl")),
                                QString::fromLatin1(SpatialPatternKernelId(kernel)));
     }
-    DescribeRoom(pattern_field_, grid);
+    DescribeRoom(pattern_field_, grid, RoomLayout::AsMade);
 
     const int layout = GetEffectStripColormapUnfold();
     const float detail_norm = std::clamp(0.35f + GetNormalizedDetail() * 1.2f, 0.25f, 2.5f);
@@ -279,9 +280,9 @@ std::vector<RGBColor> SpatialEffect3D::TakeLights(const LightSet& set, bool canv
             rgb[i + 2u] = from[2];
         }
     }
-    /* Half way up the slider is a quick 1/8 s, the top a slow 1/2 s. */
+    /* A quarter up the slider is a quick 1/8 s, half way 1/2 s, the top a slow 2 s. */
     const float amount = std::min(100u, GetSmoothing()) / 100.0f;
-    return light_smoothing_[canvas ? 1 : 0].Next(rgb, 500.0f * amount * amount);
+    return light_smoothing_[canvas ? 1 : 0].Next(rgb, 2000.0f * amount * amount);
 }
 
 void SpatialEffect3D::FillOverlayVolumeFrame(GpuRoomGridOverlayLayer& out, const GridContext3D& grid)

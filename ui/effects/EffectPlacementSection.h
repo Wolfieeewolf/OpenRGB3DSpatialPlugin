@@ -4,6 +4,7 @@
 #include "PluginCardSection.h"
 
 class PluginSegmentButton;
+class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QSlider;
@@ -13,7 +14,7 @@ class QWidget;
 /** "Placement" in the layer card (Documentation/UI-Cards.md). First a choice: the layer lights the
     whole room, or a box in the room. For a box: its centre (left-right, height, front-back from the
     room's front-left floor corner), size and rotation in cm and degrees, kept in step with the box
-    in the 3D view, plus Fit to zone. */
+    in the 3D view, plus quick spots and a fit round the lights. */
 class EffectPlacementSection : public PluginCardSection
 {
     Q_OBJECT
@@ -50,6 +51,10 @@ signals:
     void toolChanged(int tool);
 
 private:
+    void putInQuickSpot(int spot);
+
+    QComboBox* quick_spot_ = nullptr;
+    double room_cm_[3] = {100.0, 100.0, 100.0};
     void updateSummary();
 
     QWidget* volume_rows_ = nullptr;
