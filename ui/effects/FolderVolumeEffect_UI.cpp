@@ -377,8 +377,7 @@ float FolderVolumeEffect::ParamValue(const std::string& name, float detail, floa
     if(name == "audio_build")       { return audio_drop_detector.Build(); }
     if(name == "audio_drop")        { return audio_drop_detector.Drop(); }
     if(name == "audio_beat_run")    { return audio_beat_color; }
-    if(name == "audio_band_count")  { return audio_band_count_cached; }
-    if(name == "audio_roll_phase")  { return audio_roll_phase_cached; }
+    if(name == "audio_roll")        { return audio_spectrum_roll; }
     if(name == "audio_sharpness")   { return audio_settings.sharpness; }
     if(name == "audio_pulse_speed") { return GetNormalizedSpeed() * speed_mul * audio_settings.wave_spread; }
     if(name == "audio_pulse_decay") { return 2.0f * audio_settings.wave_decay; }

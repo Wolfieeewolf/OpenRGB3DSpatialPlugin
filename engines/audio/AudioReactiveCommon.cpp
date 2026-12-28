@@ -27,6 +27,10 @@ AudioReactiveSettings3D AudioReactiveDefaults(const std::string& preset)
     {
         cfg.smoothing = 0.75f;
     }
+    else if(preset == "spectrum")
+    {
+        cfg.smoothing = 0.82f;
+    }
     else if(preset == "chill")
     {
         cfg.smoothing = 0.92f;

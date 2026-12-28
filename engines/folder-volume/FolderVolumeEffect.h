@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QString>
 #include <array>
+#include <deque>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -163,8 +164,7 @@ private:
     void PrepareMedia(float size);
     QImage ScaledMedia(int width, int height);
     void PrepareAudioLevels(float dt);
-    void PrepareAudioBands(float dt);
-    void PrepareAudioSpectrogram();
+    void PrepareAudioSpectrum(float dt);
     int PrepareAudioPulses(float detail, float size, float (&params)[GpuField::kMaxParams]);
     void ResetAudio();
 
@@ -215,13 +215,11 @@ private:
     std::array<float, AudioMixer::kChannels> audio_parts{};
     std::array<float, 12> audio_notes{}; /* how much of each note of the scale sounds */
 
-    float audio_band_count_cached = 0.0f;
-    float audio_roll_phase_cached = 0.0f;
-    std::vector<float> audio_smoothed_bands;
-    std::vector<std::vector<float>> audio_spectrogram_history; /* a ring of rows */
-    int audio_spectrogram_newest = 0;
-    std::vector<float> audio_column_smoothed;
-    float audio_last_spectrogram_push = std::numeric_limits<float>::lowest();
+    typedef std::array<float, AudioMixer::kColumns> SpectrumRow;
+    SpectrumRow audio_spectrum_now{};
+    SpectrumRow audio_spectrum_caps{};
+    std::deque<SpectrumRow> audio_spectrum_past; /* newest first */
+    float audio_spectrum_roll = 0.0f;            /* 0..1 of the way to the next row */
 
     struct AudioPulseEntry
     {

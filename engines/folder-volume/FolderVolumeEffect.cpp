@@ -375,17 +375,6 @@ static int ColumnOfHz(int hz)
     return std::min((int)(t * (float)AudioMixer::kColumns), AudioMixer::kColumns - 1);
 }
 
-/** Levels as grey pixels, boosted. */
-static void PaintLevels(QImage& picture, int row, const std::vector<float>& levels, float boost)
-{
-    for(int x = 0; x < picture.width(); ++x)
-    {
-        const float level = x < (int)levels.size() ? levels[(size_t)x] : 0.0f;
-        const int g = (int)std::lround(std::clamp(level * boost, 0.0f, 1.0f) * 255.0f);
-        picture.setPixel(x, row, qRgba(g, g, g, 255));
-    }
-}
-
 /** How loud it is, and the colour for "Per beat" and "Follow notes" where the look has no beats or notes of
  *  its own. dt: seconds since the frame before; 0 for the first, and for a second picture of the same moment. */
 void FolderVolumeEffect::PrepareAudioLevels(float dt)
@@ -434,72 +423,54 @@ void FolderVolumeEffect::PrepareAudioLevels(float dt)
     audio_fill_cached = ApplyAudioIntensity(audio_smoothed, audio_settings);
 }
 
-/** One pixel per band of the spectrum. */
-void FolderVolumeEffect::PrepareAudioBands(float dt)
-{
-    constexpr int kPerBar = 4;
-    const AudioMixer::Sound sound = AudioInputManager::instance()->Hear();
-    const int first = ColumnOfHz(std::min(audio_settings.low_hz, audio_settings.high_hz)) / kPerBar;
-    const int last = ColumnOfHz(std::max(audio_settings.low_hz, audio_settings.high_hz)) / kPerBar;
-    const int count = last - first + 1;
-    audio_smoothed_bands.resize((size_t)count, 0.0f);
-    for(int i = 0; i < count; ++i)
-    {
-        const std::array<float, AudioMixer::kColumns>::const_iterator bar = sound.spectrum.begin() + (first + i) * kPerBar;
-        float& level = audio_smoothed_bands[(size_t)i];
-        level = FollowAudio(level, *std::max_element(bar, bar + kPerBar), audio_settings.smoothing, dt);
-    }
-    QImage picture(count, 1, QImage::Format_RGBA8888);
-    PaintLevels(picture, 0, audio_smoothed_bands, audio_settings.peak_boost);
-    volume_field_.SetMedia(picture, false);
-
-    audio_band_count_cached = (float)count;
-    audio_roll_phase_cached = std::fmod(time_sec * (SliderRaw("roll_speed") / 100.0f) * speed_mul + 1000.0f, 1.0f);
-}
-
-/** The spectrum now, or how it was: newest in the top row. */
-void FolderVolumeEffect::PrepareAudioSpectrogram()
+/** The picture behind u_media: a column for every pitch, low to high. Top row: how loud each is now (red) and its
+ *  cap, that falls slowly (green). Below it how loud they were, newest first; Speed says how fast that rolls on. */
+void FolderVolumeEffect::PrepareAudioSpectrum(float dt)
 {
     constexpr int kColumns = AudioMixer::kColumns;
-    constexpr int kRows = 72;
-    const bool history = ComboIndex("display_mode") == 1;
-    /* Scroll speed 50 lets one row in 60 times a second. */
-    const float push_interval = (history ? 50.0f / std::max(5.0f, (float)SliderRaw("scroll_speed")) : 1.0f) / 60.0f;
-    if(audio_spectrogram_history.size() != kRows)
+    constexpr int kPast = 72;
+    constexpr float kRowsPerSecond = 60.0f; /* at Speed 100 */
+    constexpr float kCapFall = 0.35f;
+    if(audio_spectrum_past.size() != kPast)
     {
-        audio_spectrogram_history.assign(kRows, std::vector<float>(kColumns, 0.0f));
-        audio_column_smoothed.assign(kColumns, 0.0f);
-        audio_spectrogram_newest = 0;
-        audio_last_spectrogram_push = std::numeric_limits<float>::lowest();
+        audio_spectrum_past.assign(kPast, {});
+        audio_spectrum_now.fill(0.0f);
+        audio_spectrum_caps.fill(0.0f);
     }
 
-    const bool jumped_back = time_sec < audio_last_spectrogram_push;
-    if(jumped_back || time_sec - audio_last_spectrogram_push >= push_interval)
+    const AudioMixer::Sound sound = AudioInputManager::instance()->Hear();
+    const float first = (float)ColumnOfHz(std::min(audio_settings.low_hz, audio_settings.high_hz));
+    const float last = (float)ColumnOfHz(std::max(audio_settings.low_hz, audio_settings.high_hz));
+    for(int x = 0; x < kColumns; ++x)
     {
-        const float dt = jumped_back ? 0.0f : std::min(time_sec - audio_last_spectrogram_push, 0.1f);
-        audio_last_spectrogram_push = time_sec;
-        const AudioMixer::Sound sound = AudioInputManager::instance()->Hear();
-        const int first = ColumnOfHz(std::min(audio_settings.low_hz, audio_settings.high_hz));
-        const int last = ColumnOfHz(std::max(audio_settings.low_hz, audio_settings.high_hz));
-        audio_spectrogram_newest = (audio_spectrogram_newest + 1) % kRows;
-        std::vector<float>& row = audio_spectrogram_history[(size_t)audio_spectrogram_newest];
-        for(int col = 0; col < kColumns; ++col)
+        /* The pitches that were picked fill the whole picture. */
+        const float at = first + (last - first) * (float)x / (float)(kColumns - 1);
+        const size_t low = (size_t)at;
+        const size_t high = std::min(low + 1, sound.spectrum.size() - 1);
+        const float level = sound.spectrum[low] + (sound.spectrum[high] - sound.spectrum[low]) * (at - (float)low);
+        float& now = audio_spectrum_now[(size_t)x];
+        float& cap = audio_spectrum_caps[(size_t)x];
+        now = FollowAudio(now, level, audio_settings.smoothing, dt);
+        cap = std::max(now, cap - kCapFall * dt);
+    }
+    audio_spectrum_roll += dt * kRowsPerSecond * GetMotionSeconds(1.0f) * speed_mul;
+    for(; audio_spectrum_roll >= 1.0f; audio_spectrum_roll -= 1.0f)
+    {
+        audio_spectrum_past.pop_back();
+        audio_spectrum_past.push_front(audio_spectrum_now);
+    }
+
+    const auto shade = [this](float level) {
+        return (int)std::lround(std::clamp(level * audio_settings.peak_boost, 0.0f, 1.0f) * 255.0f);
+    };
+    QImage picture(kColumns, 1 + kPast, QImage::Format_RGBA8888);
+    for(int x = 0; x < kColumns; ++x)
+    {
+        picture.setPixel(x, 0, qRgba(shade(audio_spectrum_now[(size_t)x]), shade(audio_spectrum_caps[(size_t)x]), 0, 255));
+        for(int row = 0; row < kPast; ++row)
         {
-            const float level = col >= first && col <= last ? sound.spectrum[(size_t)col] : 0.0f;
-            row[(size_t)col] = level;
-            float& smoothed = audio_column_smoothed[(size_t)col];
-            smoothed = FollowAudio(smoothed, level, audio_settings.smoothing, dt);
+            picture.setPixel(x, 1 + row, qRgba(shade(audio_spectrum_past[(size_t)row][(size_t)x]), 0, 0, 255));
         }
-    }
-
-    const float boost = audio_settings.peak_boost;
-    QImage picture(kColumns, history ? kRows : 1, QImage::Format_RGBA8888);
-    for(int age = 0; age < picture.height(); ++age)
-    {
-        PaintLevels(picture, age,
-                    history ? audio_spectrogram_history[(size_t)((audio_spectrogram_newest - age + kRows) % kRows)]
-                            : audio_column_smoothed,
-                    boost);
     }
     volume_field_.SetMedia(picture, false);
 }
@@ -588,13 +559,9 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
                                           }),
                            audio_pulses.end());
         audio_last_time = time_sec;
-        if(spec_.audio_media == "bands")
+        if(spec_.audio_media == "spectrum")
         {
-            PrepareAudioBands(dt);
-        }
-        else if(spec_.audio_media == "spectrogram")
-        {
-            PrepareAudioSpectrogram();
+            PrepareAudioSpectrum(dt);
         }
     }
     const int count = HasPulses() ? PrepareAudioPulses(detail, size, params) : FillParams(params, GpuField::kMaxParams, detail, size);
@@ -621,8 +588,8 @@ void FolderVolumeEffect::ResetAudio()
     audio_time_boost = 0.0f;
     audio_parts.fill(0.0f);
     audio_notes.fill(0.0f);
-    audio_smoothed_bands.clear();
-    audio_spectrogram_history.clear();
+    audio_spectrum_past.clear();
+    audio_spectrum_roll = 0.0f;
     audio_pulses.clear();
     audio_beat_detector = {};
     audio_drop_detector = {};

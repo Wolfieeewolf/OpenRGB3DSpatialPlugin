@@ -877,7 +877,11 @@ void SpatialEffect3D::SetControlGroupVisibility(QSlider* slider, const QString& 
 
 void SpatialEffect3D::ShowCommonControl(const std::string& name, bool visible)
 {
-    if(name == "detail")
+    if(name == "speed")
+    {
+        SetControlGroupVisibility(speed_slider, "Speed:", visible);
+    }
+    else if(name == "detail")
     {
         SetControlGroupVisibility(detail_slider, "Detail:", visible);
     }

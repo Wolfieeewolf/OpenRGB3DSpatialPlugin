@@ -52,6 +52,9 @@
   **Game mood** that follows what you play.
 - **Follow music** is new on every effect that isn't made for music: pick Kick, Bass, Vocals or another part, and the
   effect hurries on and glows up with it. Choose movement, light or both, and how strong.
+- **Audio Equalizer** is new and takes the place of **Spectrum Bars** and **Audio Strip Visualizer**. Bars stand all
+  round your room with caps that fall slowly, hills of sound roll through it, trails run on through your lights, or
+  every light simply glows with its own pitch. Choose which way the pitches run and where the bass is.
 - **Audio Stage** is new: bass at your floor lights, hi-hats at the ceiling and the rest in between. It works out where
   your lights are, and you can turn it round.
 - **Audio Paint Brush** lights far more of your lights, also on a desk.

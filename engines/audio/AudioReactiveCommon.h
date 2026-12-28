@@ -44,7 +44,7 @@ struct AudioReactiveSettings3D
     AudioPulseColorMode pulse_color_mode = AudioPulseColorMode::AlongShape;
 };
 
-/** What a look starts with: its `audio_preset` (beat, low_punch or notes for looks that go by hits; stage, chill). */
+/** What a look starts with: its `audio_preset` (beat, low_punch or notes for looks that go by hits; stage, spectrum, chill). */
 AudioReactiveSettings3D AudioReactiveDefaults(const std::string& preset);
 
 void AudioReactiveSaveToJson(nlohmann::json& j, const AudioReactiveSettings3D& cfg);

@@ -4,6 +4,7 @@
 
 #include <QMutexLocker>
 #include <algorithm>
+#include <cmath>
 
 AudioInputManager* AudioInputManager::instance()
 {
@@ -97,10 +98,44 @@ void AudioInputManager::setFader(int channel, float gain)
     }
 }
 
+/** The faders on the spectrum: where channels share a pitch, the louder one there has the most say. */
+static void MixSpectrum(AudioMixer::Sound& heard, const std::array<float, AudioMixer::kChannels>& faders)
+{
+    struct Range
+    {
+        float low_hz;
+        float high_hz;
+    };
+    /* In the order of AudioMixer::Channel. */
+    static constexpr std::array<Range, AudioMixer::kChannels> kRanges = {{
+        {40.0f, 125.0f}, {170.0f, 7000.0f}, {5000.0f, 16000.0f}, {40.0f, 260.0f}, {200.0f, 4000.0f}, {200.0f, 8000.0f}}};
+    const float octaves = std::log2(AudioMixer::kHighHz / AudioMixer::kLowHz);
+    for(size_t x = 0; x < heard.spectrum.size(); ++x)
+    {
+        const float at = octaves * ((float)x + 0.5f) / (float)heard.spectrum.size();
+        float all = 0.0f;
+        float kept = 0.0f;
+        for(size_t c = 0; c < kRanges.size(); ++c)
+        {
+            /* Fades out over half an octave past its ends. */
+            const float below = std::log2(kRanges[c].low_hz / AudioMixer::kLowHz) - at;
+            const float above = at - std::log2(kRanges[c].high_hz / AudioMixer::kLowHz);
+            const float here = std::clamp(1.0f - 2.0f * std::max(below, above), 0.0f, 1.0f) * (0.05f + heard.channels[c]);
+            all += here;
+            kept += here * faders[c];
+        }
+        if(all > 0.0f)
+        {
+            heard.spectrum[x] = std::min(1.0f, heard.spectrum[x] * kept / all);
+        }
+    }
+}
+
 AudioMixer::Sound AudioInputManager::Hear() const
 {
     QMutexLocker lock(&mutex);
     AudioMixer::Sound heard = now;
+    MixSpectrum(heard, faders);
     float before = 0.0f;
     float after = 0.0f;
     for(size_t c = 0; c < faders.size(); ++c)
