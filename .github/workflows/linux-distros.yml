@@ -34,17 +34,17 @@ jobs:
           - name: Arch
             image: archlinux:latest
             setup: >-
-              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-tools mesa glu libpipewire
+              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-shadertools qt6-tools vulkan-headers mesa libpipewire
               openrgb python xorg-server-xvfb imagemagick xdotool openbox ttf-dejavu
           - name: CachyOS
             image: cachyos/cachyos:latest
             setup: >-
-              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-tools mesa glu libpipewire
+              pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-shadertools qt6-tools vulkan-headers mesa libpipewire
               openrgb python xorg-server-xvfb imagemagick xdotool openbox ttf-dejavu
           - name: Fedora 44
             image: fedora:44
             setup: >-
-              dnf install -y gcc-c++ make git cmake qt6-qtbase-devel qt6-qttools-devel mesa-libGLU-devel
+              dnf install -y gcc-c++ make git cmake qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtshadertools-devel qt6-qttools-devel vulkan-headers
               pipewire-devel zlib-devel python3 xorg-x11-server-Xvfb ImageMagick xdotool openbox dejavu-sans-fonts
               $HIDAPI_RELEASE/hidapi-hotplug-0.15.0-3.fc43.x86_64.rpm
               $OPENRGB_RELEASE/openrgb_1.1_x86_64_f44_8e16de2.rpm
@@ -56,8 +56,8 @@ jobs:
               $OPENRGB_RELEASE/openrgb_1.1_amd64_trixie_8e16de2.deb
               $HIDAPI_RELEASE/libhidapi-hotplug-hidraw0_0.15.0-1_trixie_amd64.deb
               $HIDAPI_RELEASE/libhidapi-hotplug-libusb0_0.15.0-1_trixie_amd64.deb &&
-              apt-get install -y build-essential git cmake qt6-base-dev qt6-tools-dev libgl-dev
-              libglu1-mesa-dev libpipewire-0.3-dev zlib1g-dev python3 xvfb xauth imagemagick xdotool
+              apt-get install -y build-essential git cmake qt6-base-dev qt6-base-private-dev qt6-shadertools-dev qt6-tools-dev libvulkan-dev
+              libpipewire-0.3-dev zlib1g-dev python3 xvfb xauth imagemagick xdotool
               openbox fonts-dejavu-core /tmp/*.deb
     steps:
       - name: Install the build tools and OpenRGB

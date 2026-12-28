@@ -33,7 +33,7 @@ jobs:
           version: '6.8.3'
           arch: win64_msvc2022_64
           cache: true
-          modules: ''
+          modules: 'qtshadertools'
 
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -70,13 +70,13 @@ jobs:
           sudo bash scripts/ci/install-linux-deps.sh 6
 
       # Must be the AppImage's own Qt, to the last digit: Qt stops the program when the Qt
-      # libraries we add (Network, OpenGLWidgets) are another version.
+      # libraries we add (Network, ShaderTools) are another version.
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.2'
           arch: linux_gcc_64
           cache: true
-          modules: ''
+          modules: 'qtshadertools'
 
       - name: Build Assimp
         run: bash scripts/build-assimp.sh
@@ -96,7 +96,7 @@ jobs:
       - name: Start OpenRGB with it
         run: |
           sudo apt-get install -y -qq xvfb imagemagick xdotool openbox libxcb-cursor0 libfuse2t64
-          for lib in Network OpenGLWidgets; do
+          for lib in Network ShaderTools; do
             cp -L "$QT_ROOT_DIR/lib/libQt6${lib}.so.6" .
             patchelf --set-rpath '$ORIGIN' "libQt6${lib}.so.6"
           done
@@ -107,7 +107,7 @@ jobs:
             chmod +x OpenRGB.AppImage
             env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH xvfb-run -a -s "-screen 0 1600x1000x24" \
               bash scripts/ci/start_test_x11.sh --plugin libOpenRGB3DSpatialPlugin.so \
-              --plugin libQt6Network.so.6 --plugin libQt6OpenGLWidgets.so.6 \
+              --plugin libQt6Network.so.6 --plugin libQt6ShaderTools.so.6 \
               --out "start-test/${file%/*}" -- ./OpenRGB.AppImage || failed=1
           done
           exit $failed
@@ -134,7 +134,7 @@ jobs:
           target: desktop
           arch: clang_64
           cache: true
-          modules: ''
+          modules: 'qtshadertools'
           aqtversion: '>=3.2.0'
 
       - name: Build Assimp
@@ -159,13 +159,13 @@ jobs:
           curl -fsSLo openrgb.zip "$OPENRGB_RELEASE/OpenRGB_1.1_MacOS_ARM64_8e16de2.zip"
           mkdir app && ditto -xk openrgb.zip app
           find app -path "*QtCore.framework*" -name Info.plist -exec plutil -extract CFBundleVersion raw {} \;
-          for fw in QtNetwork QtOpenGLWidgets; do
+          for fw in QtNetwork QtShaderTools; do
             cp -R "$QT_ROOT_DIR/lib/${fw}.framework" .
             codesign --force --sign - "${fw}.framework/Versions/A"
           done
           env -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u QT_PLUGIN_PATH \
             python3 scripts/ci/start_test.py --plugin libOpenRGB3DSpatialPlugin.dylib \
-            --plugin QtNetwork.framework --plugin QtOpenGLWidgets.framework --out start-test \
+            --plugin QtNetwork.framework --plugin QtShaderTools.framework --out start-test \
             --screenshot "screencapture -x '{}'" \
             -- "$(find app -path '*/Contents/MacOS/OpenRGB' | head -1)"
 

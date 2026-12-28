@@ -1,7 +1,7 @@
 name: Release
 
 # One zip per OS (packaging/READ ME FIRST - <OS>.txt explains it): the plugin plus the
-# two Qt modules OpenRGB does not ship (Network and OpenGLWidgets):
+# two Qt modules OpenRGB does not ship (Network and ShaderTools):
 #   OpenRGB3DSpatial_<v>_Windows_64.zip          OpenRGB3DSpatialPlugin.dll (x64, Qt 6.8.3 MSVC) + 2 DLLs
 #   OpenRGB3DSpatial_<v>_Linux_AppImage_64.zip   libOpenRGB3DSpatialPlugin.so (amd64, Qt 6.8.2, as the AppImage has) + 2 .so.6
 #   OpenRGB3DSpatial_<v>_macOS.zip               libOpenRGB3DSpatialPlugin.dylib (universal) + Qt frameworks
@@ -39,7 +39,7 @@ jobs:
           version: '6.8.3'
           arch: win64_msvc2022_64
           cache: true
-          modules: ''
+          modules: 'qtshadertools'
 
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -61,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item "$env:QT_ROOT_DIR\bin\Qt6Network.dll" release\
-          Copy-Item "$env:QT_ROOT_DIR\bin\Qt6OpenGLWidgets.dll" release\
+          Copy-Item "$env:QT_ROOT_DIR\bin\Qt6ShaderTools.dll" release\
 
       - uses: actions/upload-artifact@v6
         with:
@@ -69,7 +69,7 @@ jobs:
           path: |
             release/OpenRGB3DSpatialPlugin.dll
             release/Qt6Network.dll
-            release/Qt6OpenGLWidgets.dll
+            release/Qt6ShaderTools.dll
           if-no-files-found: error
 
   build-linux:
@@ -87,13 +87,13 @@ jobs:
           sudo bash scripts/ci/install-linux-deps.sh 6
 
       # Must be the AppImage's own Qt, to the last digit: Qt stops the program when the Qt
-      # libraries we add (Network, OpenGLWidgets) are another version.
+      # libraries we add (Network, ShaderTools) are another version.
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.2'
           arch: linux_gcc_64
           cache: true
-          modules: ''
+          modules: 'qtshadertools'
 
       - name: Build Assimp
         run: bash scripts/build-assimp.sh
@@ -107,7 +107,7 @@ jobs:
       # different Qt version and will not load next to the AppImage's Qt.
       - name: Collect Qt libraries OpenRGB does not ship
         run: |
-          for lib in Network OpenGLWidgets; do
+          for lib in Network ShaderTools; do
             cp -L "$QT_ROOT_DIR/lib/libQt6${lib}.so.6" "libQt6${lib}.so.6"
             patchelf --set-rpath '$ORIGIN' "libQt6${lib}.so.6"
           done
@@ -119,7 +119,7 @@ jobs:
           path: |
             libOpenRGB3DSpatialPlugin.so
             libQt6Network.so.6
-            libQt6OpenGLWidgets.so.6
+            libQt6ShaderTools.so.6
           if-no-files-found: error
 
   build-macos:
@@ -145,7 +145,7 @@ jobs:
           target: desktop
           arch: clang_64
           cache: true
-          modules: ''
+          modules: 'qtshadertools'
           aqtversion: '>=3.2.0'
 
       - name: Build Assimp
@@ -165,7 +165,7 @@ jobs:
         if: matrix.arch == 'arm64'
         run: |
           mkdir -p qtfw
-          for fw in QtNetwork QtOpenGLWidgets; do
+          for fw in QtNetwork QtShaderTools; do
             cp -R "$QT_ROOT_DIR/lib/${fw}.framework" qtfw/
             rm -rf "qtfw/${fw}.framework/Headers" "qtfw/${fw}.framework/Versions/A/Headers"
             codesign --force --sign - "qtfw/${fw}.framework/Versions/A"
@@ -302,10 +302,10 @@ jobs:
             echo "$d"
           }
           d=$(pack Windows_64 Windows "Copy into your OpenRGB folder")
-          cp artifacts/windows/Qt6Network.dll artifacts/windows/Qt6OpenGLWidgets.dll "$d/1 - Copy into your OpenRGB folder/"
+          cp artifacts/windows/Qt6Network.dll artifacts/windows/Qt6ShaderTools.dll "$d/1 - Copy into your OpenRGB folder/"
           cp artifacts/windows/OpenRGB3DSpatialPlugin.dll "$d/2 - Install in OpenRGB/"
           d=$(pack Linux_AppImage_64 Linux "Copy into your OpenRGB plugins folder")
-          cp artifacts/linux/libQt6Network.so.6 artifacts/linux/libQt6OpenGLWidgets.so.6 "$d/1 - Copy into your OpenRGB plugins folder/"
+          cp artifacts/linux/libQt6Network.so.6 artifacts/linux/libQt6ShaderTools.so.6 "$d/1 - Copy into your OpenRGB plugins folder/"
           cp artifacts/linux/libOpenRGB3DSpatialPlugin.so "$d/2 - Install in OpenRGB/"
           d=$(pack macOS macOS "Copy into your OpenRGB plugins folder")
           unzip -q artifacts/qtfw-macos/macOS-Qt-frameworks.zip -d "$d/1 - Copy into your OpenRGB plugins folder/"
