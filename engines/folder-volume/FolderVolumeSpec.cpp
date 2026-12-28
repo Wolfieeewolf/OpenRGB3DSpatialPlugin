@@ -260,10 +260,6 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         {
             spec.shader_override = val.toStdString();
         }
-        else if(key == QLatin1String("media_layout"))
-        {
-            spec.media_layout = val.toStdString();
-        }
         else if(key == QLatin1String("instances"))
         {
             spec.effect_instances = std::max(0, val.toInt());

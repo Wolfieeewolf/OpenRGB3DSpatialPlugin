@@ -22,6 +22,9 @@
   graphics card much less.
 - Bubbles and Particle Field look the same on every computer, whichever graphics API
   it uses. Compared with before they fall in other places.
+- Media effects are new: **Picture Room** puts your picture or GIF round the walls, on one side, over you as a sky, or
+  only its colours in the room; **Picture Shapes** turns it into a lantern, a tunnel, sailing pictures or growing
+  shapes. They replace Texture projection and Omni shape texture, and need the new presets.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
   dots, and uses less memory. It shows more than one Screen Mirror, Reactive or Minecraft layer at

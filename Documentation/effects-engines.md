@@ -50,7 +50,7 @@ Same job → same wording across engines. Look-specific knobs stay look-specific
 
 | Job | Caption | Used by |
 |-----|---------|---------|
-| Map a 2D look onto the occupancy box | **Projection:** | Shader Field, Media texture-projection |
+| Map a 2D look onto the occupancy box | **Projection:** | Shader Field |
 | Lay any 3D look out differently in its box | **Layout:** | Volume and Audio without a Layout of their own (`shared/RoomLayout.h`, `roomLayoutAt` in `effects/volume.glsl`) |
 | Which way a moving pattern runs | **Runs:** | Moving pattern (strip kernels) |
 | Which shell LEDs may light | **Parts of the room** | Volume `global: surface` |
@@ -82,7 +82,7 @@ category: Volume
 
 | Header keys | Meaning |
 |-------------|---------|
-| `media_layout:` | `projection` or `omni` selects the shared media prepare codec (required on those media looks — not inferred from `class_name`) |
+| `global: media` | A picture or GIF the user picks, in `u_media` (an example until then). A `picture_sharp` slider says how fine it is, a `gif_speed` slider how fast a GIF plays; the body does the rest |
 | `finish: light` | `out_color` = how much light, its place on the colours, how white hot: fades to black the way light does, no lift or gloss. For looks that light the room |
 | `speed:` | What Speed starts at (0 when left out) |
 | `particles:` | Thousands of glowing particles (up to 16384) drawn into the room, see below |

@@ -335,7 +335,7 @@ public:
     void MountSettingsUi(QWidget* parent, SpatialEffectSettingsLayout layout);
     virtual void ApplyControlVisibility();
 
-    virtual void SetSpeed(unsigned int speed) { effect_speed = speed; }
+    void SetSpeed(unsigned int speed) { effect_speed = speed; }
     unsigned int GetSpeed() const { return effect_speed; }
     unsigned int GetTargetFPS() const { return effect_fps; }
 
@@ -370,7 +370,6 @@ public:
     float GetScaledDetail() const;
     unsigned int GetSmoothing() const { return effect_smoothing; }
     unsigned int GetSamplingResolution() const { return effect_sampling_resolution; }
-    unsigned int CombineMediaSampling(unsigned int local_detail_percent) const;
 
     void SetReferenceMode(ReferenceMode mode) { reference_mode = mode; }
     int GetPathAxis() const { return effect_path_axis; }

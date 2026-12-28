@@ -342,7 +342,6 @@ HEADERS += \
     ui/widgets/EffectRoomOutputPanel.h \
     ui/widgets/RoomOutputDeviceCard.h \
     ui/widgets/EffectUiRows.h \
-    ui/widgets/MediaTextureAmbienceBlock.h \
     ui/widgets/AudioMixerStrip.h \
     ui/widgets/EffectControlsRoot.h \
     engines/shader-field/ShaderField.h \
@@ -559,7 +558,6 @@ SOURCES += \
     ui/widgets/RoomSpatialLightSettingsPanel.cpp \
     ui/widgets/EffectRoomOutputPanel.cpp \
     ui/widgets/RoomOutputDeviceCard.cpp \
-    ui/widgets/MediaTextureAmbienceBlock.cpp \
     ui/widgets/AudioMixerStrip.cpp \
     engines/folder-volume/FolderVolumeEffect.cpp \
     ui/effects/FolderVolumeEffect_UI.cpp \
@@ -708,7 +706,6 @@ FORMS += \
     ui/forms/SceneObjectEditHostPanel.ui \
     ui/forms/ObjectCreatorTabPanel.ui \
     ui/forms/ControllerListPanel.ui \
-    ui/forms/MediaTextureAmbienceBlock.ui \
     ui/forms/ActionsPanel.ui \
     ui/forms/TriggersPanel.ui \
     ui/forms/ZonesPanel.ui \

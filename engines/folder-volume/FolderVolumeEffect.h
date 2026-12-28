@@ -7,6 +7,7 @@
 #include "gpu/GpuField.h"
 #include "AudioReactiveCommon.h"
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QPointer>
 #include <QString>
@@ -17,7 +18,6 @@
 #include <string>
 #include <vector>
 
-class QCheckBox;
 class EffectSliderRow;
 class QComboBox;
 class QLabel;
@@ -67,8 +67,6 @@ struct FolderVolumeSpec
     std::string audio_preset;
     std::string audio_media;
     std::string shader_override;
-    /** Header `media_layout:` — projection | omni (empty = generic media). */
-    std::string media_layout;
     /** Header `instances:` — when >0, forces SpatialEffect3D::effect_instance_count. */
     int effect_instances = 0;
     std::vector<std::string> params;
@@ -132,12 +130,10 @@ public:
     bool TryFillGpuRoomGridOverlayLayer(struct GpuRoomGridOverlayLayer& out,
                                         const GridContext3D& grid,
                                         float time_sec) override;
-    bool UsesSpatialSamplingQuantization() const override;
 
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
 
-    void SetSpeed(unsigned int speed) override;
 
 protected:
     bool FillLightsLayer(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec) override;
@@ -161,8 +157,9 @@ private:
     void FillPulseColors(struct GpuRoomGridOverlayLayer& out, int stops) const;
 
     int FillParams(float (&params)[GpuField::kMaxParams], int most, float detail, float size) const;
-    void PrepareMedia(float size);
-    QImage ScaledMedia(int width, int height);
+    void PrepareMedia();
+    static QImage ExamplePicture();
+    QImage ScaledMedia(const QSize& size);
     void PrepareAudioLevels(float dt);
     void PrepareAudioSpectrum(float dt);
     int PrepareAudioPulses(float detail, float size, float (&params)[GpuField::kMaxParams]);
@@ -174,9 +171,7 @@ private:
     void LoadMediaFile(const QString& path);
     void ShowMediaError();
     void PublishDisplayFrame(const QImage& src);
-    void ApplyGifPlaybackSpeed();
     void AddColorRows(QVBoxLayout* layout) override;
-    void BindMediaAmbienceBlock(class QVBoxLayout* layout);
     /** Hide the controls the chosen mode has no use for (header `@chooser:`). */
     void ShowControlsForMode();
     /** Show the loaded slider / combo / mode values; controls are built before settings load. */
@@ -239,17 +234,14 @@ private:
     QPointer<ShaderErrorLabel> error_label;
     QPushButton* browse_button = nullptr;
     QLabel* path_label = nullptr;
-    QCheckBox* tile_repeat_check = nullptr;
     QString media_path;
     QMovie* movie = nullptr;
     QTimer* gif_frame_timer = nullptr;
-    bool tile_repeat_enabled = false;
     QImage display_frame;
-    QImage previous_display_frame; /* GIF: melts into display_frame */
     QImage scaled_media_;
+    QImage melted_media_;
+    QElapsedTimer melted_clock_;
     qint64 scaled_from_ = 0;
-    qint64 last_gif_step_ms = 0;
-    int gif_step_interval_ms = 0;
 };
 
 #endif

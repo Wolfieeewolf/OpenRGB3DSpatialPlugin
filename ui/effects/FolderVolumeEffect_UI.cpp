@@ -3,11 +3,9 @@
 #include "FolderVolumeEffect.h"
 #include "EffectSliderRow.h"
 #include "EffectUiRows.h"
-#include "MediaTextureAmbienceBlock.h"
 #include "ShaderErrorLabel.h"
 #include "AudioReactiveUi.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -19,14 +17,6 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
-
-static bool IsMediaAmbienceSliderKey(const std::string& key)
-{
-    return key == "ambience_dist_falloff" || key == "ambience_falloff_curve"
-        || key == "ambience_edge_soft" || key == "ambience_propagation"
-        || key == "motion_scroll" || key == "motion_warp" || key == "motion_phase"
-        || key == "media_resolution";
-}
 
 void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
 {
@@ -49,7 +39,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         pick_row->setContentsMargins(0, 0, 0, 0);
         browse_button = new QPushButton(tr("Choose image / GIF..."), panel);
         browse_button->setObjectName(QStringLiteral("browseButton"));
-        path_label = new QLabel(media_path.isEmpty() ? tr("(no file)") : media_path, panel);
+        path_label = new QLabel(media_path.isEmpty() ? tr("(example picture)") : media_path, panel);
         path_label->setObjectName(QStringLiteral("pathLabel"));
         path_label->setWordWrap(true);
         path_label->setMinimumWidth(120);
@@ -115,10 +105,6 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         }
         const int i = step.index;
         const FolderVolumeSpec::Slider& slider = spec_.sliders[(size_t)i];
-        if(spec_.uses_media && IsMediaAmbienceSliderKey(slider.key))
-        {
-            continue;
-        }
         EffectSliderRow* row = EffectUiRows::AppendSliderRow(
             layout,
             slider.label,
@@ -134,10 +120,6 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
                 return slider.show_percent ? QString::number(value) + QStringLiteral("%") : QString::number(value);
             },
             [this]() { emit ParametersChanged(); });
-    }
-    if(spec_.uses_media)
-    {
-        BindMediaAmbienceBlock(layout);
     }
     if(spec_.uses_audio)
     {
@@ -209,6 +191,13 @@ void FolderVolumeEffect::ShowControlsForMode()
         if(!own)
         {
             ShowCommonControl(when.control, show);
+        }
+    }
+    for(size_t i = 0; i < slider_rows_.size(); ++i)
+    {
+        if(slider_rows_[i] && spec_.sliders[i].key == "gif_speed")
+        {
+            slider_rows_[i]->setVisible(movie != nullptr);
         }
     }
 }
@@ -432,20 +421,6 @@ int FolderVolumeEffect::ComboIndex(const std::string& key) const
     return 0;
 }
 
-bool FolderVolumeEffect::UsesSpatialSamplingQuantization() const
-{
-    return !spec_.uses_media;
-}
-
-void FolderVolumeEffect::SetSpeed(unsigned int speed)
-{
-    SpatialEffect3D::SetSpeed(speed);
-    if(spec_.uses_media)
-    {
-        ApplyGifPlaybackSpeed();
-    }
-}
-
 void FolderVolumeEffect::SyncCustomUiFromModel()
 {
     /* Signals blocked: a change signal here would save half-loaded settings. */
@@ -466,75 +441,13 @@ void FolderVolumeEffect::SyncCustomUiFromModel()
     {
         if(EffectSliderRow* row = slider_rows_[i].data())
         {
-            const bool percent = spec_.sliders[i].show_percent && !IsMediaAmbienceSliderKey(spec_.sliders[i].key);
+            const bool percent = spec_.sliders[i].show_percent;
             row->syncSliderValue(slider_values[i], [percent](int value) {
                 return percent ? QString::number(value) + QStringLiteral("%") : QString::number(value);
             });
         }
     }
     ShowControlsForMode();
-}
-
-void FolderVolumeEffect::BindMediaAmbienceBlock(QVBoxLayout* layout)
-{
-    const auto on_changed = [this]() { emit ParametersChanged(); };
-    const auto int_format = [](int v) { return QString::number(v); };
-    MediaTextureAmbienceBlock* media = new MediaTextureAmbienceBlock(layout->parentWidget());
-    media->setObjectName(QStringLiteral("mediaBlock"));
-    layout->addWidget(media);
-
-    const auto bind_slider = [&](EffectSliderRow* row, const char* key, const QString& caption, const QString& tip) {
-        int idx = -1;
-        for(size_t i = 0; i < spec_.sliders.size(); ++i)
-        {
-            if(spec_.sliders[i].key == key)
-            {
-                idx = (int)i;
-                break;
-            }
-        }
-        if(idx < 0)
-        {
-            return;
-        }
-        const FolderVolumeSpec::Slider& spec_slider = spec_.sliders[(size_t)idx];
-        slider_rows_[(size_t)idx] = row;
-        row->setCaptionText(caption);
-        row->configure(spec_slider.min, spec_slider.max, slider_values[(size_t)idx], tip);
-        row->bindValueChanged(
-            this,
-            [this, idx](int v) {
-                slider_values[(size_t)idx] = std::clamp(v, spec_.sliders[(size_t)idx].min, spec_.sliders[(size_t)idx].max);
-            },
-            int_format,
-            on_changed);
-    };
-
-    bind_slider(media->ambienceDistRow(), "ambience_dist_falloff", tr("Distance dim:"),
-                tr("Darkens LEDs farther from the effect origin."));
-    bind_slider(media->ambienceCurveRow(), "ambience_falloff_curve", tr("Falloff curve:"),
-                tr("Shapes how fast the vignette drops (soft to hard)."));
-    bind_slider(media->ambienceEdgeRow(), "ambience_edge_soft", tr("Edge fade:"),
-                tr("Fades toward room walls/floor/ceiling."));
-    bind_slider(media->ambiencePropRow(), "ambience_propagation", tr("Wave delay:"),
-                tr("Motion lags farther from the origin."));
-    bind_slider(media->motionScrollRow(), "motion_scroll", tr("Scroll:"),
-                tr("Pans the texture continuously. 0 = still."));
-    bind_slider(media->motionWarpRow(), "motion_warp", tr("Warp:"),
-                tr("Waves the UV. 0 = off."));
-    bind_slider(media->motionPhaseRow(), "motion_phase", tr("Phase:"),
-                tr("Steers scroll direction and warp tempo."));
-    bind_slider(media->mediaResolutionRow(), "media_resolution", tr("Resolution:"),
-                tr("Per-layer sampling (0 = blocky, 100 = full)."));
-
-    tile_repeat_check = media->tileRepeatCheck();
-    tile_repeat_check->setChecked(tile_repeat_enabled);
-    tile_repeat_check->setToolTip(tr(
-        "On = tile/repeat the image. Off = one copy (motion can still loop)."));
-    connect(tile_repeat_check, &QCheckBox::toggled, this, [this](bool on) {
-        tile_repeat_enabled = on;
-        emit ParametersChanged();
-    });
 }
 
 void FolderVolumeEffect::OnBrowseMedia()
@@ -551,20 +464,21 @@ void FolderVolumeEffect::OnBrowseMedia()
     LoadMediaFile(path);
 }
 
+/** The next frame, when the one on show has had its time. "GIF speed" 100 is as the GIF was made, 0 holds it. */
 void FolderVolumeEffect::OnGifFrameTimerTimeout()
 {
-    /* The timer runs only while a GIF is open. */
+    constexpr int kShortest = 20;
+    constexpr int kLookAgain = 200;
     const int frames = movie->frameCount();
-    if(frames <= 0)
+    const int speed = SliderRaw("gif_speed");
+    if(frames <= 0 || speed <= 0)
     {
-        gif_frame_timer->stop();
+        gif_frame_timer->start(kLookAgain);
         return;
     }
-    const int next = (movie->currentFrameNumber() + 1) % frames;
-    previous_display_frame = display_frame;
-    last_gif_step_ms = QDateTime::currentMSecsSinceEpoch();
-    [[maybe_unused]] const bool jumped = movie->jumpToFrame(next);
+    [[maybe_unused]] const bool jumped = movie->jumpToFrame((movie->currentFrameNumber() + 1) % frames);
     PublishDisplayFrame(movie->currentImage());
+    gif_frame_timer->start(std::max(kShortest, movie->nextFrameDelay() * 100 / speed));
 }
 
 void FolderVolumeEffect::ClearMovie()
@@ -579,9 +493,7 @@ void FolderVolumeEffect::ClearMovie()
         delete movie;
         movie = nullptr;
     }
-    last_gif_step_ms = 0;
-    gif_step_interval_ms = 0;
-    previous_display_frame = QImage();
+    melted_media_ = QImage();
 }
 
 void FolderVolumeEffect::PublishDisplayFrame(const QImage& src)
@@ -606,11 +518,11 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
     media_path = path;
     if(path_label)
     {
-        path_label->setText(path.isEmpty() ? tr("(no file)") : path);
+        path_label->setText(path.isEmpty() ? tr("(example picture)") : path);
     }
 
     ClearMovie();
-    display_frame = QImage();
+    display_frame = ExamplePicture();
 
     if(path.isEmpty())
     {
@@ -634,7 +546,7 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
         movie->setPaused(true);
         [[maybe_unused]] const bool jumped = movie->jumpToFrame(0);
         PublishDisplayFrame(movie->currentImage());
-        ApplyGifPlaybackSpeed();
+        gif_frame_timer->start(0);
     }
     else
     {
@@ -648,19 +560,6 @@ void FolderVolumeEffect::LoadMediaFile(const QString& path)
         PublishDisplayFrame(img);
     }
 
+    ShowControlsForMode();
     emit ParametersChanged();
-}
-
-void FolderVolumeEffect::ApplyGifPlaybackSpeed()
-{
-    /* Speed is the frames a second; 0 holds the frame. */
-    const unsigned int fps = GetSpeed();
-    if(!movie || fps == 0)
-    {
-        gif_frame_timer->stop();
-        gif_step_interval_ms = 0;
-        return;
-    }
-    gif_step_interval_ms = std::max(1, (int)std::lround(1000.0 / (double)fps));
-    gif_frame_timer->start(gif_step_interval_ms);
 }

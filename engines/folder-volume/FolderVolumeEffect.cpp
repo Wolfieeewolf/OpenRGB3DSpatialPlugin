@@ -9,8 +9,6 @@
 #include "AudioInputManager.h"
 #include "GpuRoomGridOverlay.h"
 
-#include <QCheckBox>
-#include <QDateTime>
 #include <QImage>
 #include <QPainter>
 #include <algorithm>
@@ -60,6 +58,7 @@ FolderVolumeEffect::FolderVolumeEffect(FolderVolumeSpec spec, QWidget* parent)
         gif_frame_timer = new QTimer(this);
         gif_frame_timer->setTimerType(Qt::PreciseTimer);
         connect(gif_frame_timer, &QTimer::timeout, this, &FolderVolumeEffect::OnGifFrameTimerTimeout);
+        display_frame = ExamplePicture();
     }
     if(spec_.uses_audio)
     {
@@ -83,6 +82,39 @@ void FolderVolumeEffect::LoadLook()
         SetLookColors(SpatialPatternKernelColors(pattern_index));
     }
     volume_field_.SetBody(body, shader_id);
+}
+
+/** Something to see before the user picks a picture: the sun going down over the sea. */
+QImage FolderVolumeEffect::ExamplePicture()
+{
+    constexpr int kWidth = 256;
+    constexpr int kHeight = 144;
+    constexpr int kHorizon = 84;
+    QImage picture(kWidth, kHeight, QImage::Format_RGB32);
+    QPainter painter(&picture);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    QLinearGradient sky(0, 0, 0, kHorizon);
+    sky.setColorAt(0.0, QColor(24, 16, 110));
+    sky.setColorAt(0.45, QColor(190, 30, 130));
+    sky.setColorAt(1.0, QColor(255, 120, 20));
+    painter.fillRect(0, 0, kWidth, kHorizon, sky);
+    QLinearGradient sea(0, kHorizon, 0, kHeight);
+    sea.setColorAt(0.0, QColor(230, 70, 60));
+    sea.setColorAt(0.35, QColor(20, 90, 170));
+    sea.setColorAt(1.0, QColor(0, 24, 80));
+    painter.fillRect(0, kHorizon, kWidth, kHeight - kHorizon, sea);
+    painter.setClipRect(0, 0, kWidth, kHorizon);
+    painter.setBrush(QColor(255, 225, 110));
+    painter.drawEllipse(QPoint(kWidth / 2, kHorizon - 10), 26, 26);
+    painter.setClipping(false);
+    painter.setBrush(QColor(255, 190, 90));
+    for(int y = kHorizon + 4; y < kHeight; y += 9)
+    {
+        const int half = 26 - (y - kHorizon) / 4;
+        painter.drawRect(kWidth / 2 - half, y, 2 * half, 4);
+    }
+    return picture;
 }
 
 FolderVolumeEffect::~FolderVolumeEffect()
@@ -260,10 +292,9 @@ bool FolderVolumeEffect::FillLightsLayer(GpuRoomGridOverlayLayer& out, const Gri
     return true;
 }
 
-/** The picture behind u_media, at most `width` x `height`: made again only when it has to be. */
-QImage FolderVolumeEffect::ScaledMedia(int width, int height)
+/** The picture behind u_media. The frames of a GIF melt into each other, so a wild one can't flash the lights. */
+QImage FolderVolumeEffect::ScaledMedia(const QSize& size)
 {
-    const QSize size(width, height);
     if(scaled_from_ != display_frame.cacheKey() || scaled_media_.size() != size)
     {
         scaled_from_  = display_frame.cacheKey();
@@ -271,100 +302,37 @@ QImage FolderVolumeEffect::ScaledMedia(int width, int height)
                             ? display_frame
                             : display_frame.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
-    const float smoothing = GetSmoothing() / 100.0f;
-    if(!movie || previous_display_frame.isNull() || smoothing <= 0.0f || gif_step_interval_ms <= 0
-       || last_gif_step_ms <= 0)
+    if(!movie)
     {
         return scaled_media_;
     }
-    const float elapsed_ms = (float)std::max<qint64>(0, QDateTime::currentMSecsSinceEpoch() - last_gif_step_ms);
-    const float a = std::clamp(elapsed_ms / std::max(1.0f, (float)gif_step_interval_ms * smoothing), 0.0f, 1.0f);
-    if(a >= 0.999f)
+    constexpr float kMeltSec = 0.15f;
+    constexpr float kMeltSmoothSec = 0.60f; /* more with Smoothing 100 */
+    const float elapsed = melted_clock_.isValid() ? (float)melted_clock_.restart() / 1000.0f : 0.0f;
+    if(melted_media_.size() != size)
     {
-        return scaled_media_;
+        melted_media_ = scaled_media_;
+        melted_clock_.start();
+        return melted_media_;
     }
-    QImage mix = previous_display_frame.size() == size
-                     ? previous_display_frame
-                     : previous_display_frame.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    QPainter painter(&mix);
-    painter.setOpacity(a);
+    QPainter painter(&melted_media_);
+    painter.setOpacity(1.0 - std::exp(-elapsed / (kMeltSec + kMeltSmoothSec * GetSmoothing() / 100.0f)));
     painter.drawImage(0, 0, scaled_media_);
-    return mix;
+    return melted_media_;
 }
 
-void FolderVolumeEffect::PrepareMedia(float size)
+/** The picture as fine as "Sharpness" asks: small and smooth suits lights far apart. */
+void FolderVolumeEffect::PrepareMedia()
 {
-    float vp[13] = {};
-    if(display_frame.isNull())
+    constexpr float kSoftest = 6.0f;
+    constexpr float kSharpest = 256.0f;
+    const float edge = kSoftest * std::pow(kSharpest / kSoftest, SliderRaw("picture_sharp") / 100.0f);
+    QSize size = display_frame.size();
+    if(std::max(size.width(), size.height()) > (int)edge)
     {
-        volume_field_.SetMedia(QImage(), false);
-        PrepareLook(vp, 13);
-        return;
+        size = size.scaled((int)edge, (int)edge, Qt::KeepAspectRatio).expandedTo(QSize(2, 2));
     }
-
-    const bool is_omni = spec_.media_layout == "omni";
-    const unsigned int eff_res = CombineMediaSampling((unsigned int)std::clamp(SliderRaw("media_resolution"), 0, 100));
-    const float q = eff_res / 100.0f;
-    const float steps_u = 4.0f + q * q * (float)(std::max(2, display_frame.width()) - 4);
-    const float steps_v = 4.0f + q * q * (float)(std::max(2, display_frame.height()) - 4);
-    const bool coarse = is_omni && eff_res < 100u;
-    volume_field_.SetMedia(ScaledMedia(coarse ? std::max(8, (int)std::lround(steps_u)) : display_frame.width(),
-                                       coarse ? std::max(8, (int)std::lround(steps_v)) : display_frame.height()),
-                           tile_repeat_enabled);
-
-    /* Speed reaches the shader through u_time (GetMotionSeconds), so the rates below are those of Speed 100. */
-    const bool still = GetSpeed() == 0;
-    const float tm = std::max(0.25f, tight_mul);
-    const float scroll_mul = SliderRaw("motion_scroll") / 100.0f;
-    const float warp_mul = SliderRaw("motion_warp") / 100.0f;
-    const float phase_mul = SliderRaw("motion_phase") / 100.0f;
-    const float size_m = std::max(0.08f, size);
-    const float freq = GetNormalizedFrequency();
-    const float detail_raw = std::max(0.05f, GetScaledDetail());
-    const float falloff = SliderRaw("ambience_dist_falloff") / 100.0f;
-    const float falloff_curve = SliderRaw("ambience_falloff_curve") / 100.0f;
-    const float edge_soft = SliderRaw("ambience_edge_soft") / 100.0f;
-    const float propagation = SliderRaw("ambience_propagation") / 100.0f;
-
-    if(spec_.media_layout == "projection")
-    {
-        const float freq_n = std::clamp(freq, 0.05f, 1.0f);
-        const float zoom = std::clamp(0.40f + 0.36f * size_m, 0.32f, 2.2f);
-        vp[0] = (float)std::clamp(ComboIndex("projection_mode"), 0, 3);
-        vp[1] = std::clamp((0.55f + 1.65f * freq_n) / zoom, 0.12f, 6.5f); /* tiles */
-        vp[2] = still ? 0.0f : scroll_mul * (0.70f + 0.18f * freq_n) * speed_mul;
-        vp[3] = phase_mul;
-        vp[4] = still ? 0.0f : warp_mul * (0.045f + 0.20f * std::min(1.0f, detail_raw * 0.12f)) / tm;
-        vp[5] = detail_raw * tm;
-        vp[6] = falloff;
-        vp[7] = falloff_curve;
-        vp[8] = edge_soft;
-        vp[9] = propagation;
-        vp[10] = std::max(2.0f, steps_u);
-        vp[11] = std::max(2.0f, steps_v) + (eff_res < 100u ? 1000.0f : 0.0f);
-        vp[12] = tile_repeat_enabled ? 1.0f : 0.0f;
-    }
-    else if(is_omni)
-    {
-        constexpr int kOmniShapeCount = 6;
-        const float spin = SliderRaw("spin_percent") / 100.0f;
-        const float spin_rate = still ? 0.0f : (0.25f + 2.6f * spin) * 1.10f * (0.55f + 1.35f * scroll_mul) * speed_mul;
-        const float zoom = std::clamp(0.55f + 0.28f * size_m, 0.40f, 2.0f);
-        vp[0] = (float)std::clamp(ComboIndex("base_shape"), 0, kOmniShapeCount - 1);
-        vp[1] = SliderRaw("morph_percent") / 100.0f;
-        vp[2] = std::clamp((0.55f + 1.65f * freq) / zoom, 0.12f, 6.5f); /* tiles */
-        vp[3] = spin_rate;
-        vp[4] = spin_rate * 0.71f;
-        vp[5] = still ? 0.0f : phase_mul * 1.55f + scroll_mul * 0.95f;
-        vp[6] = still ? 0.0f : warp_mul * (0.05f + 0.22f * std::min(1.0f, detail_raw * 0.12f)) / tm;
-        vp[7] = detail_raw;
-        vp[8] = falloff;
-        vp[9] = falloff_curve;
-        vp[10] = edge_soft;
-        vp[11] = std::clamp(0.16f + 1.15f * size_m, 0.12f, 1.65f) / tm; /* radius */
-        vp[12] = (tile_repeat_enabled ? 2.0f : 0.0f) + propagation;
-    }
-    PrepareLook(vp, 13);
+    volume_field_.SetMedia(ScaledMedia(size), true);
 }
 
 /** Which column of the spectrum a frequency is in. */
@@ -536,8 +504,7 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     const float size = GetNormalizedSize();
     if(spec_.uses_media)
     {
-        PrepareMedia(size);
-        return;
+        PrepareMedia();
     }
 
     float params[GpuField::kMaxParams] = {};
@@ -628,7 +595,6 @@ nlohmann::json FolderVolumeEffect::SaveSettings() const
     if(spec_.uses_media)
     {
         j["media_path"] = media_path.toStdString();
-        j["tile_repeat_enabled"] = tile_repeat_enabled;
     }
     return j;
 }
@@ -695,14 +661,6 @@ void FolderVolumeEffect::LoadSettings(const nlohmann::json& settings)
         if(settings.contains("media_path") && settings["media_path"].is_string())
         {
             LoadMediaFile(QString::fromStdString(settings["media_path"].get<std::string>()));
-        }
-        if(settings.contains("tile_repeat_enabled") && settings["tile_repeat_enabled"].is_boolean())
-        {
-            tile_repeat_enabled = settings["tile_repeat_enabled"].get<bool>();
-            if(tile_repeat_check)
-            {
-                tile_repeat_check->setChecked(tile_repeat_enabled);
-            }
         }
     }
 }

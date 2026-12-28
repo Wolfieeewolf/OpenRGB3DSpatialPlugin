@@ -159,13 +159,6 @@ float SpatialEffect3D::GetNormalizedScale() const
     return effect_scale / 100.0f;
 }
 
-unsigned int SpatialEffect3D::CombineMediaSampling(unsigned int local_detail_percent) const
-{
-    const unsigned int g = std::min(100u, effect_sampling_resolution);
-    const unsigned int l = std::min(100u, local_detail_percent);
-    return (unsigned int)std::clamp((int)((l * g + 50u) / 100u), 0, 100);
-}
-
 void ApplySpatialSamplingQuantization(float& x, float& y, float& z, const GridContext3D& grid, unsigned int resolution_pct)
 {
     if(resolution_pct >= 100u)
