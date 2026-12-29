@@ -4,6 +4,7 @@
 #include "EffectListManager3D.h"
 #include "MinecraftGame.h"
 #include "PlayerEngines.h"
+#include "PluginCardSection.h"
 #include "Game/GameTelemetryBridge.h"
 #include "GpuRoomGridOverlay.h"
 
@@ -16,26 +17,26 @@ void RegisterMinecraftEffects()
     {
         const char* class_name;
         const char* title;
-        std::uint32_t channel;
+        MinecraftGame::Shows shows;
     };
     static const Entry kEntries[] = {
-        {"MinecraftHealth", "Health", MinecraftGame::ChHealth},
-        {"MinecraftHunger", "Hunger", MinecraftGame::ChHunger},
-        {"MinecraftAir", "Air", MinecraftGame::ChAir},
-        {"MinecraftDurability", "Durability", MinecraftGame::ChDurability},
-        {"MinecraftDamage", "Damage flash", MinecraftGame::ChDamage},
-        {"MinecraftRoomAmbilight", "Room Ambilight", MinecraftGame::ChRoomAmbilight},
+        {"MinecraftHealth", "Health", MinecraftGame::Shows::Health},
+        {"MinecraftHunger", "Hunger", MinecraftGame::Shows::Hunger},
+        {"MinecraftAir", "Air", MinecraftGame::Shows::Air},
+        {"MinecraftDurability", "Durability", MinecraftGame::Shows::Durability},
+        {"MinecraftDamage", "Damage flash", MinecraftGame::Shows::Damage},
+        {"MinecraftRoomAmbilight", "Room Ambilight", MinecraftGame::Shows::RoomAmbilight},
     };
     for(const Entry& entry : kEntries)
     {
         EffectListManager3D::get()->RegisterEffect({
             entry.class_name, entry.title, "Game", "minecraft", "Minecraft",
-            [entry]() { return new MinecraftSubEffect3D(entry.channel, entry.title); }});
+            [entry]() { return new MinecraftSubEffect3D(entry.shows, entry.title); }});
     }
 }
 
-MinecraftSubEffect3D::MinecraftSubEffect3D(std::uint32_t channels, const char* effect_title)
-    : channels_(channels)
+MinecraftSubEffect3D::MinecraftSubEffect3D(MinecraftGame::Shows shows, const char* effect_title)
+    : shows_(shows)
     , effect_title_(effect_title)
 {
     effect_intensity = 85;
@@ -56,13 +57,9 @@ EffectInfo3D MinecraftSubEffect3D::GetEffectInfo() const
     info.show_surface_control = false;
     info.show_fps_control = false;
     info.show_detail_control = false;
+    /* The others are the same wherever they come from. */
+    info.keeps_own_origin = shows_ != MinecraftGame::Shows::Damage && shows_ != MinecraftGame::Shows::RoomAmbilight;
     return info;
-}
-
-void MinecraftSubEffect3D::ApplyControlVisibility()
-{
-    SpatialEffect3D::ApplyControlVisibility();
-    MinecraftGame::ApplyFabricGameEffectChrome(this);
 }
 
 QString MinecraftSubEffect3D::CardStatusText(int& level) const
@@ -89,9 +86,14 @@ void MinecraftSubEffect3D::SetupCustomUI(QWidget* parent)
 {
     QWidget* w = MinecraftGame::CreateEffectWidget(parent,
                                                    mc_settings_,
-                                                   channels_,
+                                                   shows_,
                                                    [this]() { emit ParametersChanged(); });
     AddWidgetToParent(w, parent);
+    /* The panel brings its own sections. */
+    if(PluginCardSection* const wrapper = qobject_cast<PluginCardSection*>(effect_specific_section))
+    {
+        wrapper->setFlat(true);
+    }
 }
 
 nlohmann::json MinecraftSubEffect3D::SaveSettings() const
@@ -136,8 +138,8 @@ void MinecraftSubEffect3D::FillLayer(GpuRoomGridOverlayLayer& out, const GridCon
     FillOverlayVolumeFrame(out, grid);
     const Vector3D origin = GetEffectOriginGrid(grid);
     const GameTelemetryBridge::TelemetrySnapshot& t =
-        MinecraftGame::PrepareRenderFrame(grid, mc_settings_, channels_, origin.x, origin.y, origin.z);
-    MinecraftGame::FillLayer(out, t, grid, mc_settings_, channels_, origin.x, origin.y, origin.z, for_lights);
+        MinecraftGame::PrepareRenderFrame(grid, mc_settings_, shows_, origin.x, origin.y, origin.z);
+    MinecraftGame::FillLayer(out, t, grid, mc_settings_, shows_, origin.x, origin.y, origin.z, for_lights);
 }
 
 /** Which of its device's lights each one is, for bars along a device. */

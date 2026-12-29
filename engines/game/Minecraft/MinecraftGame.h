@@ -17,12 +17,12 @@ namespace MinecraftGame
 {
 QWidget* CreateEffectWidget(QWidget* parent,
                             Settings& settings,
-                            std::uint32_t channels,
+                            Shows shows,
                             const std::function<void()>& on_changed);
 /** One telemetry copy per render frame (not per LED). Publishes room ambilight config once when active. */
 const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridContext3D& grid,
                                                                  const Settings& settings,
-                                                                 std::uint32_t channels,
+                                                                 Shows shows,
                                                                  float origin_x,
                                                                  float origin_y,
                                                                  float origin_z);
@@ -31,7 +31,7 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
                const GameTelemetryBridge::TelemetrySnapshot& telemetry,
                const GridContext3D& grid,
                const Settings& settings,
-               std::uint32_t channels,
+               Shows shows,
                float origin_x,
                float origin_y,
                float origin_z,

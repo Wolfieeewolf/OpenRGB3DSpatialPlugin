@@ -15,29 +15,28 @@ vec4 mcTexel(ivec2 at)
 vec4 mcTexel(ivec2 at) { return texelFetch(u_atlas, at, 0); }
 #endif
 
-/* How lit a bar is here; -1: this place has no bar. */
-float mcStripBr(vec3 world, float fill_end, float total_slots)
+/* How lit the vital is here: all of it, or its bar. */
+float mcVital(vec3 world)
 {
-    int flags = int(u_mc[0].x + 0.5);
-    /* Along the device's own lights: light x of y. */
-    vec4 light = LIGHT_OR(vec4(0.0));
-    if(total_slots >= 0.01 && (flags & 8) != 0 && light.y > 0.0)
+    int as = int(u_mc[0].y + 0.5);
+    bool other_way = (int(u_mc[0].x + 0.5) & 2) != 0;
+    float left = u_mc[2].x;
+    float fits = u_mc[2].y;
+    if(as == 2)
     {
-        float at = (flags & 2) != 0 ? light.y - 1.0 - light.x : light.x;
-        float width = total_slots / light.y;
-        return clamp((fill_end - at * width) / width, 0.0, 1.0);
+        /* Along the device's own lights: light x of y. The room grid has none: one colour. */
+        vec4 light = LIGHT_OR(vec4(0.0));
+        float at = other_way ? light.y - 1.0 - light.x : light.x;
+        return light.y > 0.0 ? clamp(left / fits * light.y - at, 0.0, 1.0) : 1.0;
     }
-    if(total_slots < 0.01 || (flags & 1) == 0) return -1.0;
-    int axis = int(u_mc[0].y + 0.5);
-    float lo = (axis == 1) ? u_layer.room_min.x : (axis == 2) ? u_layer.room_min.y : u_layer.room_min.z;
-    float hi = (axis == 1) ? u_layer.room_max.x : (axis == 2) ? u_layer.room_max.y : u_layer.room_max.z;
-    float p = (axis == 1) ? world.x : (axis == 2) ? world.y : world.z;
-    float span = hi - lo;
-    float u = (span < 1e-6) ? 0.5 : clamp((p - lo) / span, 0.0, 1.0);
-    if((flags & 2) != 0) u = 1.0 - u;
-    float center = (total_slots <= 1.0) ? 0.5 * total_slots : 0.5 + u * (total_slots - 1.0);
-    float overlap = max(0.0, min(center + 0.5, fill_end) - max(center - 0.5, 0.0));
-    return clamp(overlap, 0.0, 1.0);
+    if(as != 1) return 1.0;
+    int axis = int(u_mc[0].z + 0.5) - 1;
+    float span = u_layer.room_max[axis] - u_layer.room_min[axis];
+    if(span <= 1e-4) return 1.0;
+    float u = clamp((world[axis] - u_layer.room_min[axis]) / span, 0.0, 1.0);
+    if(other_way) u = 1.0 - u;
+    float center = fits <= 1.0 ? 0.5 * fits : 0.5 + u * (fits - 1.0);
+    return clamp(min(center + 0.5, left) - max(center - 0.5, 0.0), 0.0, 1.0);
 }
 
 /* How much of what the game shows in a light's direction belongs at the light itself, 1 block = 1 m:
@@ -48,20 +47,20 @@ float mcAtLight(float code, float light_blocks, float height)
 {
     float gap = max(0.0, code * 255.0 / 8.0 - light_blocks - 0.5) / 3.0;
     float near = 1.0 / (1.0 + gap * gap);
-    float span = u_layer.room_max.y - u_mc[15].y;
-    float up = span > 1e-4 ? smoothstep(0.3, 0.9, (height - u_mc[15].y) / span) : step(0.0, height - u_mc[15].y);
-    return mix(1.0, max(near, up), u_mc[18].z);
+    float span = u_layer.room_max.y - u_mc[5].y;
+    float up = span > 1e-4 ? smoothstep(0.3, 0.9, (height - u_mc[5].y) / span) : step(0.0, height - u_mc[5].y);
+    return mix(1.0, max(near, up), u_mc[8].z);
 }
 
 bool mcRoomSample(vec3 world, out vec3 rgb)
 {
     rgb = vec3(0.0);
-    if(u_mc[16].z < 0.5) return false;
-    float sc = u_mc[16].x;
-    int S = max(int(u_mc[16].y + 0.5), 1);
-    vec3 d = vec3((world.x - u_mc[15].x) * sc, (world.y - u_mc[15].y) * sc, (u_mc[15].z - world.z) * sc);
+    if(u_mc[6].z < 0.5) return false;
+    float sc = u_mc[6].x;
+    int S = max(int(u_mc[6].y + 0.5), 1);
+    vec3 d = vec3((world.x - u_mc[5].x) * sc, (world.y - u_mc[5].y) * sc, (u_mc[5].z - world.z) * sc);
     /* Facing: room forward turned toward the chosen display (RoomSampleFrameProtocol::ApplyHeading). */
-    float hd = radians(u_mc[18].x);
+    float hd = radians(u_mc[8].x);
     if(hd != 0.0)
     {
         float ch = cos(hd);
@@ -127,48 +126,25 @@ vec3 mcBoost(vec3 c, float amount)
 vec3 layerColor(vec3 world, vec3 p01)
 {
     int flags = int(u_mc[0].x + 0.5);
-    int health_mode = int(u_mc[0].z + 0.5);
-    vec3 col = vec3(0.0);
-    if(health_mode == 1)
-    {
-        col = u_mc[1].xyz;
-    }
-    else if(health_mode == 2)
-    {
-        float br = mcStripBr(world, u_mc[3].x, u_mc[3].y);
-        if(br < 0.0) col = u_mc[1].xyz;
-        else col = (br > 1e-3) ? u_mc[2].xyz * br : vec3(0.0);
-    }
-    KEEP_LOOP for(int k = 0; k < 3; ++k)
-    {
-        vec3 p = u_mc[7 + k].xyz;
-        if(p.z < 0.5) continue;
-        float m = p.x;
-        if(p.y > 0.5)
-        {
-            float br = mcStripBr(world, u_mc[10 + k].x, u_mc[10 + k].y);
-            m = (br < 0.0) ? m : clamp(br * m, 0.0, 1.0);
-        }
-        col = mix(col, u_mc[4 + k].xyz, m);
-    }
+    vec3 col = (flags & 1) != 0 ? u_mc[1].xyz * mcVital(world) : vec3(0.0);
     vec3 room;
     if(mcRoomSample(world, room))
     {
-        col = mcBoost(room, u_mc[18].y);
+        col = mcBoost(room, u_mc[8].y);
     }
-    float flash = u_mc[13].x;
+    float flash = u_mc[3].x;
     if(flash > 0.0)
     {
         float factor = 1.0;
         if((flags & 4) != 0)
         {
-            vec3 o = world - u_mc[17].xyz;
+            vec3 o = world - u_mc[7].xyz;
             float ol = length(o);
             if(ol > 1e-6)
             {
-                float align = clamp(dot(o / ol, u_mc[14].xyz), -1.0, 1.0);
-                float shaped = pow(clamp(0.5 * (align + 1.0), 0.0, 1.0), u_mc[13].z);
-                factor = (1.0 - u_mc[13].y) + u_mc[13].y * (0.10 + 0.90 * shaped);
+                float align = clamp(dot(o / ol, u_mc[4].xyz), -1.0, 1.0);
+                float shaped = pow(clamp(0.5 * (align + 1.0), 0.0, 1.0), u_mc[3].z);
+                factor = (1.0 - u_mc[3].y) + u_mc[3].y * (0.10 + 0.90 * shaped);
             }
         }
         col = mix(col, vec3(1.0, 0.0, 0.0), clamp(flash * factor, 0.0, 1.0));

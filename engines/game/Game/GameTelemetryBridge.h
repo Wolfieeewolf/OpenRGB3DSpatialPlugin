@@ -47,9 +47,6 @@ public:
         bool has_player_pose = false;
         float player_blocks_per_m = 1.0f;
         bool has_player_blocks_per_m = false;
-        float player_x = 0.0f;
-        float player_y = 0.0f;
-        float player_z = 0.0f;
         float forward_x = 0.0f;
         float forward_y = 0.0f;
         float forward_z = 1.0f;
@@ -67,8 +64,6 @@ public:
         bool has_health_state = false;
         float health = 100.0f;
         float health_max = 100.0f;
-        float hearts = 10.0f;
-        float hearts_max = 10.0f;
         float hunger = 20.0f;
         float hunger_max = 20.0f;
         float air = 300.0f;

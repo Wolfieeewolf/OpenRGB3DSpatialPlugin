@@ -140,6 +140,9 @@
 - **Minecraft Room Ambilight** puts the game in your room at its real size, 1 block = 1 metre: walls, ground and
   torches light up where they are, air stays dark, and the sky and far view show at the ceiling instead of in
   front of your face. **Real distance** sets how much; 0% is the old way. Needs the new Minecraft mod.
+- **Minecraft Health, Hunger, Air and Durability** share one simple choice: **Show as** one colour, a bar across the room
+  or a bar on each device. LEDs per heart did nothing and is gone, and so is gradient strength: use Brightness. Pick
+  your bar again after this update. **Damage flash** has clearer names, and no settings that do nothing.
 - Lights can no longer strobe: more than three flashes a second glide into a steady glow instead, in every
   effect, action, film and game.
 - A particle engine on the graphics card: thousands of sparks and flames that drift, swirl and light the whole

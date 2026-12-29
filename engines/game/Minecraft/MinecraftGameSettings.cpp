@@ -56,17 +56,9 @@ void SettingsToJson(const Settings& s, nlohmann::json& j)
     put_f(j, "room_ambilight_colour_boost", s.room_ambilight_colour_boost);
     put_f(j, "room_ambilight_real_distance", s.room_ambilight_real_distance);
     put_f(j, "damage_flash_strength", s.damage_flash_strength);
-    put_bool(j, "health_per_heart_strip", s.health_per_heart_strip);
-    put_bool(j, "health_per_heart_indexed", s.health_per_heart_indexed);
-    put_i(j, "health_leds_per_heart", s.health_leds_per_heart);
-    put_i(j, "health_strip_axis", s.health_strip_axis);
-    put_bool(j, "health_strip_invert", s.health_strip_invert);
-    put_bool(j, "hunger_per_strip", s.hunger_per_strip);
-    put_bool(j, "air_per_strip", s.air_per_strip);
-    put_bool(j, "durability_per_strip", s.durability_per_strip);
-    put_f(j, "hunger_mix", s.hunger_mix);
-    put_f(j, "air_mix", s.air_mix);
-    put_f(j, "durability_mix", s.durability_mix);
+    put_i(j, "vital_as", s.vital_as);
+    put_i(j, "bar_axis", s.bar_axis);
+    put_bool(j, "bar_reversed", s.bar_reversed);
     put_f(j, "damage_directional_mix", s.damage_directional_mix);
     put_f(j, "damage_dir_sharpness", s.damage_dir_sharpness);
 }
@@ -85,31 +77,16 @@ void SettingsFromJson(const nlohmann::json& j, Settings& s)
     s.room_ambilight_real_distance = std::clamp(get_f(j, "room_ambilight_real_distance", s.room_ambilight_real_distance),
                                                 0.0f, 1.0f);
     s.damage_flash_strength = get_f(j, "damage_flash_strength", s.damage_flash_strength);
-    s.health_per_heart_strip = get_bool(j, "health_per_heart_strip", s.health_per_heart_strip);
-    s.health_per_heart_indexed = get_bool(j, "health_per_heart_indexed", s.health_per_heart_indexed);
-    s.health_leds_per_heart = get_i(j, "health_leds_per_heart", s.health_leds_per_heart);
-    s.health_strip_axis = get_i(j, "health_strip_axis", s.health_strip_axis);
-    s.health_strip_invert = get_bool(j, "health_strip_invert", s.health_strip_invert);
-    s.hunger_per_strip = get_bool(j, "hunger_per_strip", s.hunger_per_strip);
-    s.air_per_strip = get_bool(j, "air_per_strip", s.air_per_strip);
-    s.durability_per_strip = get_bool(j, "durability_per_strip", s.durability_per_strip);
-    s.hunger_mix = get_f(j, "hunger_mix", s.hunger_mix);
-    s.air_mix = get_f(j, "air_mix", s.air_mix);
-    s.durability_mix = get_f(j, "durability_mix", s.durability_mix);
+    s.vital_as = std::clamp(get_i(j, "vital_as", s.vital_as), (int)VitalOneColour, (int)VitalBarPerDevice);
+    s.bar_axis = std::clamp(get_i(j, "bar_axis", s.bar_axis), 0, 3);
+    s.bar_reversed = get_bool(j, "bar_reversed", s.bar_reversed);
     s.damage_directional_mix = get_f(j, "damage_directional_mix", s.damage_directional_mix);
     s.damage_dir_sharpness = get_f(j, "damage_dir_sharpness", s.damage_dir_sharpness);
 
     s.damage_flash_decay_s = std::clamp(s.damage_flash_decay_s, 0.10f, 0.90f);
     s.damage_flash_strength = std::clamp(s.damage_flash_strength, 0.0f, 1.0f);
-
-    s.hunger_mix = std::clamp(s.hunger_mix, 0.0f, 1.0f);
-    s.air_mix = std::clamp(s.air_mix, 0.0f, 1.0f);
-    s.durability_mix = std::clamp(s.durability_mix, 0.0f, 1.0f);
     s.damage_directional_mix = std::clamp(s.damage_directional_mix, 0.0f, 1.0f);
     s.damage_dir_sharpness = std::clamp(s.damage_dir_sharpness, 0.5f, 5.0f);
-
-    s.health_leds_per_heart = std::max(1, std::min(32, s.health_leds_per_heart));
-    s.health_strip_axis = std::max(0, std::min(3, s.health_strip_axis));
 }
 
 }

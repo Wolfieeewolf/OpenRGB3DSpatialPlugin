@@ -8,7 +8,6 @@
 #include "MinecraftStatusCard.h"
 #include "PluginCardSection.h"
 #include "PluginUiUtils.h"
-#include "SpatialEffect3D.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -78,129 +77,65 @@ static QComboBox* AddComboRow(QVBoxLayout* layout, const QString& caption)
     return combo;
 }
 
-static void AddSpinRow(QVBoxLayout* layout,
-                       QWidget* panel,
-                       const QString& caption,
-                       int min,
-                       int max,
-                       int value,
-                       const std::function<void(int)>& apply,
-                       const QString& tooltip = QString())
+/** One colour or a bar, and which way the bar runs. */
+static void AddVitalRows(QVBoxLayout* layout, QWidget* panel, Settings& s)
 {
-    EffectLabeledSpinRow* row = EffectUiRows::AppendSpinRow(layout, caption, min, max, value, tooltip);
-    row->bindValueChanged(panel, apply);
+    QComboBox* const as = AddComboRow(layout, QObject::tr("Show as"));
+    as->addItems({QObject::tr("One colour"), QObject::tr("Bar across the room"), QObject::tr("Bar on each device")});
+    as->setToolTip(QObject::tr("One colour: every light changes from full to empty. Bar across the room: one big bar over all "
+                               "your lights. Bar on each device: every keyboard, strip or fan has its own bar."));
+    as->setCurrentIndex(s.vital_as);
+
+    QComboBox* const axis = AddComboRow(layout, QObject::tr("Bar runs"));
+    axis->addItems({QObject::tr("The longest way"), QObject::tr("Left to right"), QObject::tr("Floor to ceiling"),
+                    QObject::tr("Front to back")});
+    axis->setCurrentIndex(s.bar_axis);
+    QObject::connect(axis, &QComboBox::currentIndexChanged, panel, [&s](int now) { s.bar_axis = now; });
+
+    EffectCheckRow* const reversed = EffectUiRows::AppendCheckRow(layout, QObject::tr("Start from the other end"), s.bar_reversed);
+    reversed->bindToggled(panel, [&s](bool on) { s.bar_reversed = on; });
+
+    const std::function<void(int)> show = [axis, reversed](int now) {
+        axis->parentWidget()->setEnabled(now == VitalBarInRoom);
+        reversed->setEnabled(now != VitalOneColour);
+    };
+    show(s.vital_as);
+    QObject::connect(as, &QComboBox::currentIndexChanged, panel, [&s, show](int now) {
+        s.vital_as = now;
+        show(now);
+    });
 }
 
-static void AddCheckRow(QVBoxLayout* layout,
-                        QWidget* panel,
-                        const QString& text,
-                        bool checked,
-                        const std::function<void(bool)>& apply)
-{
-    EffectUiRows::AppendCheckRow(layout, text, checked)->bindToggled(panel, apply);
-}
-
-/** Which way a unit's LEDs run, for everything shown per strip. */
-static void AddStripDirectionRows(QVBoxLayout* layout, QWidget* panel, Settings& s)
-{
-    QComboBox* const axis = AddComboRow(layout, QStringLiteral("Strip axis"));
-    axis->addItem(QStringLiteral("Auto (longest span)"));
-    axis->addItem(QStringLiteral("Along X"));
-    axis->addItem(QStringLiteral("Along Y"));
-    axis->addItem(QStringLiteral("Along Z"));
-    axis->setCurrentIndex(std::clamp(s.health_strip_axis, 0, 3));
-    axis->setToolTip(QStringLiteral("Which way along the room the LEDs of one heart or unit are filled. "
-                                    "Auto takes the direction your lights stretch the furthest."));
-    QObject::connect(axis, &QComboBox::currentIndexChanged, panel,
-                     [&s](int idx) { s.health_strip_axis = idx; });
-    AddCheckRow(layout, panel, QStringLiteral("Invert strip direction"), s.health_strip_invert,
-                [&s](bool v) { s.health_strip_invert = v; });
-}
-
-static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, std::uint32_t channels)
+static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, Shows shows)
 {
     QWidget* const panel = new QWidget(parent);
     QVBoxLayout* const content_layout = new QVBoxLayout(panel);
     content_layout->setContentsMargins(0, 0, 0, 0);
 
-    QVBoxLayout* vitals_layout = content_layout;
-    if(HasChannel(channels, ChHealth) || HasChannel(channels, ChHunger) || HasChannel(channels, ChAir) || HasChannel(channels, ChDurability))
+    if(shows == Shows::Damage)
     {
-        vitals_layout = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Vitals"));
-        PluginCardSection::SetTabFor(vitals_layout->parentWidget(), QObject::tr("Game"));
-    }
-    if(HasChannel(channels, ChHealth))
-    {
-        AddCheckRow(vitals_layout, panel, QStringLiteral("One heart per stretch of strip"), s.health_per_heart_strip,
-                    [&s](bool v) { s.health_per_heart_strip = v; });
-
-        AddCheckRow(vitals_layout, panel, QStringLiteral("Use LED order (any controller)"), s.health_per_heart_indexed,
-                    [&s](bool v) { s.health_per_heart_indexed = v; });
-
-        AddSpinRow(vitals_layout,
-                   panel,
-                   QStringLiteral("LEDs per heart"),
-                   1,
-                   32,
-                   std::clamp(s.health_leds_per_heart, 1, 32),
-                   [&s](int v) { s.health_leds_per_heart = std::clamp(v, 1, 32); });
-        AddStripDirectionRows(vitals_layout, panel, s);
-    }
-    else if(HasChannel(channels, ChHunger) || HasChannel(channels, ChAir) || HasChannel(channels, ChDurability))
-    {
-        AddSpinRow(vitals_layout,
-                   panel,
-                   QStringLiteral("LEDs per unit"),
-                   1,
-                   32,
-                   s.health_leds_per_heart,
-                   [&s](int v) { s.health_leds_per_heart = v; },
-                   QStringLiteral("How many LEDs show one unit (food, breath bubble, durability point)."));
-        AddStripDirectionRows(vitals_layout, panel, s);
-    }
-    const QString strip_ref = HasChannel(channels, ChHealth)
-        ? QStringLiteral(" (uses strip/index settings above)")
-        : QStringLiteral(" (uses strip axis above)");
-
-    if(HasChannel(channels, ChHunger))
-    {
-        AddCheckRow(vitals_layout, panel,
-                    QStringLiteral("Per-strip hunger") + strip_ref,
-                    s.hunger_per_strip,
-                    [&s](bool v) { s.hunger_per_strip = v; });
-        AddPctSlider(vitals_layout, panel, QStringLiteral("Hunger gradient strength"), &s.hunger_mix);
-    }
-    if(HasChannel(channels, ChAir))
-    {
-        AddCheckRow(vitals_layout, panel,
-                    QStringLiteral("Per-strip air") + strip_ref,
-                    s.air_per_strip,
-                    [&s](bool v) { s.air_per_strip = v; });
-        AddPctSlider(vitals_layout, panel, QStringLiteral("Air gradient strength"), &s.air_mix);
-    }
-    if(HasChannel(channels, ChDurability))
-    {
-        AddCheckRow(vitals_layout, panel,
-                    QStringLiteral("Per-strip durability") + strip_ref,
-                    s.durability_per_strip,
-                    [&s](bool v) { s.durability_per_strip = v; });
-        AddPctSlider(vitals_layout, panel, QStringLiteral("Item durability gradient strength"), &s.durability_mix);
-    }
-
-    if(HasChannel(channels, ChDamage))
-    {
-        QVBoxLayout* damage_layout = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Damage"));
+        QVBoxLayout* damage_layout = EffectUiRows::AppendSectionBody(content_layout, QObject::tr("Damage"));
         PluginCardSection::SetTabFor(damage_layout->parentWidget(), QObject::tr("Game"));
-        AddPctSlider(damage_layout, panel, QStringLiteral("Directional hit (vs uniform)"), &s.damage_directional_mix);
-        AddSliderRow(damage_layout, panel, QStringLiteral("Damage direction sharpness"), 50, 500, (int)std::lround(s.damage_dir_sharpness * 100.0f),
-                     [&s](int x) { s.damage_dir_sharpness = std::clamp(x / 100.0f, 0.5f, 5.0f); },
-                     QStringLiteral("%"));
-        AddSliderRow(damage_layout, panel, QStringLiteral("Damage flash decay (ms)"), 100, 900, (int)std::lround(std::clamp(s.damage_flash_decay_s, 0.10f, 0.90f) * 1000.0f),
-                     [&s](int x) { s.damage_flash_decay_s = std::clamp(x / 1000.0f, 0.10f, 0.90f); });
-        AddPctSlider(damage_layout, panel, QStringLiteral("Damage flash strength"), &s.damage_flash_strength);
+        AddPctSlider(damage_layout, panel, QObject::tr("Strength"), &s.damage_flash_strength)
+            ->setToolTip(QObject::tr("How red a hit turns your lights. Hard hits always show more than small ones."));
+        AddSliderRow(damage_layout, panel, QObject::tr("Fade out"), 100, 900, (int)std::lround(s.damage_flash_decay_s * 1000.0f),
+                     [&s](int x) { s.damage_flash_decay_s = x / 1000.0f; }, QStringLiteral(" ms"));
+        EffectSliderRow* const side = AddPctSlider(damage_layout, panel, QObject::tr("From the hit's side"), &s.damage_directional_mix);
+        side->setToolTip(QObject::tr("How much stronger the red is on the side the hit came from. 0% = the whole room alike."));
+        EffectSliderRow* const focus = AddSliderRow(damage_layout, panel, QObject::tr("Focus"), 50, 500,
+                                                    (int)std::lround(s.damage_dir_sharpness * 100.0f),
+                                                    [&s](int x) { s.damage_dir_sharpness = x / 100.0f; }, QStringLiteral("%"));
+        focus->setToolTip(QObject::tr("Higher keeps the red closer to where the hit came from."));
+        focus->setEnabled(s.damage_directional_mix > 0.0f);
+        QObject::connect(side->spinBox(), &QSpinBox::valueChanged, focus, [focus](int now) { focus->setEnabled(now > 0); });
     }
-
-    if(HasChannel(channels, ChRoomAmbilight))
+    else if(shows != Shows::RoomAmbilight)
+    {
+        QVBoxLayout* vital_layout = EffectUiRows::AppendSectionBody(content_layout, QObject::tr("Look"));
+        PluginCardSection::SetTabFor(vital_layout->parentWidget(), QObject::tr("Game"));
+        AddVitalRows(vital_layout, panel, s);
+    }
+    else
     {
         QVBoxLayout* colour_layout = EffectUiRows::AppendSectionBody(content_layout, QStringLiteral("Game colours"));
         PluginCardSection::SetTabFor(colour_layout->parentWidget(), QObject::tr("Colour"));
@@ -300,7 +235,7 @@ static QWidget* CreateSettingsWidget(QWidget* parent, Settings& s, std::uint32_t
 
 QWidget* CreateEffectWidget(QWidget* parent,
                             Settings& settings,
-                            std::uint32_t channels,
+                            Shows shows,
                             const std::function<void()>& on_changed)
 {
     QWidget* w = new QWidget(parent);
@@ -316,35 +251,11 @@ QWidget* CreateEffectWidget(QWidget* parent,
     QObject::connect(status_card, &MinecraftStatusCard::summaryChanged, status, &PluginCardSection::setSummary);
     layout->addWidget(status);
 
-    QWidget* settings_widget = CreateSettingsWidget(w, settings, channels);
+    QWidget* settings_widget = CreateSettingsWidget(w, settings, shows);
     layout->addWidget(settings_widget);
     WireChildWidgetsToParametersChanged(settings_widget, on_changed);
 
     return w;
-}
-
-void ApplyFabricGameEffectChrome(SpatialEffect3D* effect)
-{
-    effect->SetControlGroupVisibility(effect->speed_slider, QStringLiteral("Speed:"), false);
-    effect->SetControlGroupVisibility(effect->frequency_slider, QStringLiteral("Frequency:"), false);
-    effect->SetControlGroupVisibility(effect->detail_slider, QStringLiteral("Detail:"), false);
-    effect->SetControlGroupVisibility(effect->size_slider, QStringLiteral("Pattern size:"), false);
-
-    effect->SetControlGroupVisibility(effect->brightness_slider, QStringLiteral("Brightness:"), true);
-    effect->SetControlGroupVisibility(effect->intensity_slider, QStringLiteral("Intensity:"), false);
-    effect->SetControlGroupVisibility(effect->sharpness_slider, QStringLiteral("Sharpness:"), false);
-
-    effect->surfaces_section->setVisible(false);
-    /* Game looks don't use the colour stops, pattern kernels or height bands. */
-    effect->colors_patterns_section->setVisible(false);
-    effect->band_modulation_section->setVisible(false);
-    /* The game panel brings its own sections; no "Effect-specific settings" wrapper. */
-    if(PluginCardSection* wrapper = qobject_cast<PluginCardSection*>(effect->effect_specific_section))
-    {
-        wrapper->setFlat(true);
-    }
-
-    effect->RefreshAdvancedSectionVisibility();
 }
 
 }

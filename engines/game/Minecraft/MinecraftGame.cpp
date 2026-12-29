@@ -24,19 +24,19 @@ static unsigned long long NowMs()
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-static RGBColor LerpColor(RGBColor a, RGBColor b, float t)
+/** Between two colours, as bright as they are: halfway from red to green is yellow, not brown. */
+static RGBColor MixColors(RGBColor a, RGBColor b, float t)
 {
-    t = std::clamp(t, 0.0f, 1.0f);
-    const int ar = (int)RGBGetRValue(a);
-    const int ag = (int)RGBGetGValue(a);
-    const int ab = (int)RGBGetBValue(a);
-    const int br = (int)RGBGetRValue(b);
-    const int bg = (int)RGBGetGValue(b);
-    const int bb = (int)RGBGetBValue(b);
-    const int rr = (int)(ar + (br - ar) * t);
-    const int rg = (int)(ag + (bg - ag) * t);
-    const int rb = (int)(ab + (bb - ab) * t);
-    return ToRGBColor(rr, rg, rb);
+    const float from[3] = {(float)RGBGetRValue(a), (float)RGBGetGValue(a), (float)RGBGetBValue(a)};
+    const float to[3]   = {(float)RGBGetRValue(b), (float)RGBGetGValue(b), (float)RGBGetBValue(b)};
+    float mix[3];
+    for(int i = 0; i < 3; ++i)
+    {
+        mix[i] = from[i] + (to[i] - from[i]) * t;
+    }
+    const float bright = *std::max_element(from, from + 3) * (1.0f - t) + *std::max_element(to, to + 3) * t;
+    const float gain   = bright / std::max(1.0f, *std::max_element(mix, mix + 3));
+    return ToRGBColor((int)(mix[0] * gain), (int)(mix[1] * gain), (int)(mix[2] * gain));
 }
 
 static float ComputeRoomToWorldScale(const GridContext3D& grid, float blocks_per_m)
@@ -54,7 +54,7 @@ static float ComputeRoomToWorldScale(const GridContext3D& grid, float blocks_per
 
 const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridContext3D& grid,
                                                                  const Settings& settings,
-                                                                 std::uint32_t channels,
+                                                                 Shows shows,
                                                                  float origin_x,
                                                                  float origin_y,
                                                                  float origin_z)
@@ -81,7 +81,7 @@ const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridConte
         snapshot = GameTelemetryBridge::GetTelemetrySnapshot();
     }
 
-    if(HasChannel(channels, ChRoomAmbilight) && !state.room_config_published)
+    if(shows == Shows::RoomAmbilight && !state.room_config_published)
     {
         const float blocks_per_m =
             snapshot.has_player_blocks_per_m ? snapshot.player_blocks_per_m : 1.0f;
@@ -93,28 +93,46 @@ const GameTelemetryBridge::TelemetrySnapshot& PrepareRenderFrame(const GridConte
     return snapshot;
 }
 
-static int ResolveHealthStripAxis(const GridContext3D& grid, int axis_in)
+/** 1..3: which way a bar runs. */
+static int BarAxis(const GridContext3D& grid, int chosen)
 {
-    if(axis_in >= 1 && axis_in <= 3)
+    if(chosen >= 1 && chosen <= 3)
     {
-        return axis_in;
+        return chosen;
     }
     if(grid.width >= grid.height && grid.width >= grid.depth)
     {
         return 1;
     }
-    if(grid.height >= grid.depth)
-    {
-        return 2;
-    }
-    return 3;
+    return grid.height >= grid.depth ? 2 : 3;
 }
 
-static bool HealthStripMappingUsable(const GridContext3D& grid, int axis_in)
+/** One of the player's vitals: how much of it is left, and its colours. */
+struct Vital
 {
-    const int axis = ResolveHealthStripAxis(grid, axis_in);
-    const float span = (axis == 1) ? grid.width : (axis == 2 ? grid.height : grid.depth);
-    return span > 1e-4f;
+    bool known;
+    float value;
+    float max;
+    RGBColor empty;
+    RGBColor full;
+};
+
+static Vital VitalOf(const GameTelemetryBridge::TelemetrySnapshot& t, Shows shows)
+{
+    switch(shows)
+    {
+        case Shows::Health:
+            return {t.has_health_state, t.health, t.health_max, ToRGBColor(255, 34, 0), ToRGBColor(34, 255, 0)};
+        case Shows::Hunger:
+            return {t.has_health_state, t.hunger, t.hunger_max, ToRGBColor(255, 32, 0), ToRGBColor(255, 224, 0)};
+        case Shows::Air:
+            return {t.has_health_state, t.air, t.air_max, ToRGBColor(255, 160, 0), ToRGBColor(64, 192, 255)};
+        case Shows::Durability:
+            return {t.has_health_state && t.has_item_durability, t.item_durability, t.item_durability_max,
+                    ToRGBColor(255, 0, 0), ToRGBColor(96, 255, 0)};
+        default:
+            return {false, 0.0f, 0.0f, 0, 0};
+    }
 }
 
 /** The middle of a cubemap texel, as a direction. */
@@ -268,88 +286,36 @@ static void Set(::GpuRoomGridOverlayLayer& out, int slot, RGBColor c)
 }
 
 /* What `own` holds for resources/shaders/layers/minecraft.frag:
- *  0  flags (1 bar along the room, 2 other way round, 4 directional damage, 8 bar along each device's
- *     own lights), bar axis 1..3, health mode
- *  1  health colour (uniform / no bar here)      2 health bar colour   3 health fill (end, slots)
- *  4..6  hunger / air / durability colour        7..9  (mix, as a bar, active)
- *  10..12 (fill end, total slots)                13 damage (flash, dir mix, sharpness)
- *   14 damage dir (in the room)                   15 cubemap origin    16 (scale, cubemap edge, has_frame)
- *  17 effect origin                              18 (heading in degrees, colour boost, real distance) */
+ *  0  flags (1 there is a vital, 2 its bar the other way round, 4 directional damage), VitalAs, bar axis 1..3
+ *  1  vital colour                               2  (how much is left, how much fits)
+ *  3  damage (flash, dir mix, sharpness)         4  damage dir (in the room)
+ *  5  cubemap origin                             6  (scale, cubemap edge, has_frame)
+ *  7  effect origin                              8  (heading in degrees, colour boost, real distance) */
 void FillLayer(::GpuRoomGridOverlayLayer& out,
                const GameTelemetryBridge::TelemetrySnapshot& t,
                const GridContext3D& grid,
                const Settings& s,
-               std::uint32_t channels,
+               Shows shows,
                float origin_x,
                float origin_y,
                float origin_z,
                bool for_lights)
 {
-    if(!for_lights && HasChannel(channels, ChRoomAmbilight))
+    if(!for_lights && shows == Shows::RoomAmbilight)
     {
         RoomSampleConfigPublisher::NoteGridDrawn();
     }
-    const float lph = (float)std::clamp(s.health_leds_per_heart, 1, 32);
-    /* A bar along each device's own lights has no place on the room grid: that shows one plain colour. */
-    const bool usable = !s.health_per_heart_indexed && HealthStripMappingUsable(grid, s.health_strip_axis);
-    int flags = (usable ? 1 : 0) | (s.health_strip_invert ? 2 : 0) | (s.health_per_heart_indexed ? 8 : 0);
-
-    int health_mode = 0;
-    if(HasChannel(channels, ChHealth) && t.has_health_state && t.hearts_max > 1e-4f)
+    int flags = 0;
+    const Vital vital = VitalOf(t, shows);
+    if(vital.known && vital.max > 1e-3f)
     {
-        const float max_h = std::max(t.hearts_max, 1e-4f);
-        const float cur_h = std::clamp(t.hearts, 0.0f, max_h);
-        const float filled_norm = std::clamp(cur_h / max_h, 0.0f, 1.0f);
-        const RGBColor low_health = (RGBColor)0x000022FF;
-        const RGBColor high_health = (RGBColor)0x0000FF22;
-        if(s.health_per_heart_strip)
-        {
-            health_mode = 2;
-            const float health_norm = (t.health_max > 0.01f) ? std::clamp(t.health / t.health_max, 0.0f, 1.0f) : filled_norm;
-            Set(out, 1, LerpColor(low_health, high_health, health_norm));
-            Set(out, 2, LerpColor(low_health, high_health, filled_norm));
-            Set(out, 3, cur_h * lph, max_h * lph, 0.0f);
-        }
-        else if(t.health_max > 0.01f)
-        {
-            health_mode = 1;
-            Set(out, 1, LerpColor(low_health, high_health, std::clamp(t.health / t.health_max, 0.0f, 1.0f)));
-        }
+        const float value = std::clamp(vital.value, 0.0f, vital.max);
+        flags = 1 | (s.bar_reversed ? 2 : 0);
+        Set(out, 1, MixColors(vital.empty, vital.full, value / vital.max));
+        Set(out, 2, value, vital.max, 0.0f);
     }
 
-    struct Bar
-    {
-        bool active;
-        bool per_strip;
-        float mix;
-        float value;
-        float max;
-        RGBColor lo;
-        RGBColor hi;
-    };
-    const Bar bars[3] = {
-        {HasChannel(channels, ChHunger) && t.has_health_state && t.hunger_max > 0.01f, s.hunger_per_strip, s.hunger_mix,
-         t.hunger, t.hunger_max, (RGBColor)0x000020FF, (RGBColor)0x0000E0FF},
-        {HasChannel(channels, ChAir) && t.has_health_state && t.air_max > 0.01f, s.air_per_strip, s.air_mix,
-         t.air, t.air_max, (RGBColor)0x0000A0FF, (RGBColor)0x00FFC040},
-        {HasChannel(channels, ChDurability) && t.has_health_state && t.has_item_durability && t.item_durability_max > 0.01f,
-         s.durability_per_strip, s.durability_mix, t.item_durability, t.item_durability_max,
-         (RGBColor)0x000000FF, (RGBColor)0x0000FF60},
-    };
-    for(int i = 0; i < 3; ++i)
-    {
-        const Bar& b = bars[i];
-        if(!b.active)
-        {
-            continue;
-        }
-        const float norm = std::clamp(b.value / b.max, 0.0f, 1.0f);
-        Set(out, 4 + i, LerpColor(b.lo, b.hi, norm));
-        Set(out, 7 + i, std::clamp(b.mix, 0.0f, 1.0f), b.per_strip ? 1.0f : 0.0f, 1.0f);
-        Set(out, 10 + i, std::clamp(b.value, 0.0f, b.max) * lph, b.max * lph, 0.0f);
-    }
-
-    if(HasChannel(channels, ChDamage) && t.has_damage_event && t.damage_received_ms != 0)
+    if(shows == Shows::Damage && t.has_damage_event && t.damage_received_ms != 0)
     {
         const unsigned long long now = NowMs();
         const unsigned long long elapsed_ms = (now > t.damage_received_ms) ? (now - t.damage_received_ms) : 0;
@@ -377,14 +343,14 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
         {
             flags |= 4;
         }
-        Set(out, 13, flash, std::clamp(s.damage_directional_mix, 0.0f, 1.0f), std::max(0.5f, s.damage_dir_sharpness));
-        Set(out, 14, lx, ly, lz);
+        Set(out, 3, flash, std::clamp(s.damage_directional_mix, 0.0f, 1.0f), std::max(0.5f, s.damage_dir_sharpness));
+        Set(out, 4, lx, ly, lz);
     }
-    Set(out, 0, (float)flags, (float)ResolveHealthStripAxis(grid, s.health_strip_axis), (float)health_mode);
-    Set(out, 17, origin_x, origin_y, origin_z);
+    Set(out, 0, (float)flags, (float)s.vital_as, (float)BarAxis(grid, s.bar_axis));
+    Set(out, 7, origin_x, origin_y, origin_z);
 
     const GameTelemetryBridge::RoomSampleFrameChannel& rs = t.room_sample;
-    if(HasChannel(channels, ChRoomAmbilight) && rs.has_frame && rs.rgba && rs.texel_flats && !rs.texel_flats->empty()
+    if(shows == Shows::RoomAmbilight && rs.has_frame && rs.rgba && rs.texel_flats && !rs.texel_flats->empty()
        && rs.rgba->size() >= rs.texel_flats->size() * 4u
        && RoomSampleFrameProtocol::IsCubemapLayout(rs.size_x, rs.size_y, rs.size_z, rs.flags))
     {
@@ -405,9 +371,9 @@ void FillLayer(::GpuRoomGridOverlayLayer& out,
             out.tex_h      = kGridEdge * 6;
             out.atlas_rgba = GridCubemap(rs, layout);
         }
-        Set(out, 15, rs.effect_origin_x, rs.effect_origin_y, rs.effect_origin_z);
-        Set(out, 16, std::clamp(rs.room_to_world_scale, 0.005f, 0.80f), (float)(for_lights ? rs.size_x : kGridEdge), 1.0f);
-        Set(out, 18, rs.heading_offset_deg, s.room_ambilight_colour_boost, s.room_ambilight_real_distance);
+        Set(out, 5, rs.effect_origin_x, rs.effect_origin_y, rs.effect_origin_z);
+        Set(out, 6, std::clamp(rs.room_to_world_scale, 0.005f, 0.80f), (float)(for_lights ? rs.size_x : kGridEdge), 1.0f);
+        Set(out, 8, rs.heading_offset_deg, s.room_ambilight_colour_boost, s.room_ambilight_real_distance);
     }
     if(out.atlas_rgba.empty())
     {

@@ -26,13 +26,9 @@ static float LerpFloat(float a, float b, float t)
 
 static void ApplyPlayerPoseEvent(GameTelemetryBridge::TelemetrySnapshot& telemetry, const nlohmann::json& msg)
 {
-    if(msg.contains("x") && msg.contains("y") && msg.contains("z") &&
-       msg.contains("fx") && msg.contains("fy") && msg.contains("fz") &&
+    if(msg.contains("fx") && msg.contains("fy") && msg.contains("fz") &&
        msg.contains("ux") && msg.contains("uy") && msg.contains("uz"))
     {
-        float nx = msg["x"].get<float>();
-        float ny = msg["y"].get<float>();
-        float nz = msg["z"].get<float>();
         float nfx = msg["fx"].get<float>();
         float nfy = msg["fy"].get<float>();
         float nfz = msg["fz"].get<float>();
@@ -41,9 +37,6 @@ static void ApplyPlayerPoseEvent(GameTelemetryBridge::TelemetrySnapshot& telemet
         float nuz = msg["uz"].get<float>();
         if(!telemetry.has_player_pose)
         {
-            telemetry.player_x = nx;
-            telemetry.player_y = ny;
-            telemetry.player_z = nz;
             telemetry.forward_x = nfx;
             telemetry.forward_y = nfy;
             telemetry.forward_z = nfz;
@@ -54,9 +47,6 @@ static void ApplyPlayerPoseEvent(GameTelemetryBridge::TelemetrySnapshot& telemet
         else
         {
             const float alpha = 0.35f;
-            telemetry.player_x = LerpFloat(telemetry.player_x, nx, alpha);
-            telemetry.player_y = LerpFloat(telemetry.player_y, ny, alpha);
-            telemetry.player_z = LerpFloat(telemetry.player_z, nz, alpha);
             telemetry.forward_x = LerpFloat(telemetry.forward_x, nfx, alpha);
             telemetry.forward_y = LerpFloat(telemetry.forward_y, nfy, alpha);
             telemetry.forward_z = LerpFloat(telemetry.forward_z, nfz, alpha);
@@ -78,8 +68,6 @@ static void ApplyHealthStateEvent(GameTelemetryBridge::TelemetrySnapshot& teleme
     telemetry.has_health_state = true;
     telemetry.health = msg.value("health", 100.0f);
     telemetry.health_max = std::max(1.0f, msg.value("health_max", 100.0f));
-    telemetry.hearts = msg.value("hearts", 10.0f);
-    telemetry.hearts_max = std::max(1e-3f, msg.value("hearts_max", 10.0f));
     telemetry.hunger = msg.value("hunger", 20.0f);
     telemetry.hunger_max = std::max(1.0f, msg.value("hunger_max", 20.0f));
     telemetry.air = msg.value("air", 300.0f);

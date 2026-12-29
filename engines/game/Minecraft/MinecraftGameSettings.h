@@ -5,22 +5,28 @@
 
 #include "RGBController.h"
 #include <nlohmann/json.hpp>
-#include <cstdint>
 
 namespace MinecraftGame
 {
 
-constexpr std::uint32_t ChHealth = 1u << 0;
-constexpr std::uint32_t ChHunger = 1u << 1;
-constexpr std::uint32_t ChAir = 1u << 2;
-constexpr std::uint32_t ChDurability = 1u << 3;
-constexpr std::uint32_t ChDamage = 1u << 4;
-constexpr std::uint32_t ChRoomAmbilight = 1u << 7;
-
-inline bool HasChannel(std::uint32_t mask, std::uint32_t bit)
+/** What one Minecraft effect shows. */
+enum class Shows
 {
-    return (mask & bit) != 0u;
-}
+    Health,
+    Hunger,
+    Air,
+    Durability,
+    Damage,
+    RoomAmbilight,
+};
+
+/** How health, hunger, air and the tool in your hand are shown. */
+enum VitalAs
+{
+    VitalOneColour = 0,
+    VitalBarInRoom = 1,
+    VitalBarPerDevice = 2,
+};
 
 struct Settings
 {
@@ -39,17 +45,10 @@ struct Settings
      *  0 = whatever the game shows in its direction, however far away. */
     float room_ambilight_real_distance = 1.0f;
     float damage_flash_strength = 1.0f;
-    bool health_per_heart_strip = false;
-    bool health_per_heart_indexed = false;
-    int health_leds_per_heart = 1;
-    int health_strip_axis = 0;
-    bool health_strip_invert = false;
-    bool hunger_per_strip = false;
-    bool air_per_strip = false;
-    bool durability_per_strip = false;
-    float hunger_mix = 0.45f;
-    float air_mix = 0.55f;
-    float durability_mix = 0.50f;
+    int vital_as = VitalOneColour;
+    /** Which way a bar runs through the room: 0 = the longest, 1..3 = X, Y, Z. */
+    int bar_axis = 0;
+    bool bar_reversed = false;
     float damage_directional_mix = 0.80f;
     float damage_dir_sharpness = 1.35f;
 };

@@ -171,8 +171,8 @@ Messages with another `version`, or missing one of those fields, are ignored.
 
 | `type` | Extra fields |
 |---|---|
-| `player_pose` | `x`, `y`, `z` (position), `fx`, `fy`, `fz` (forward), `ux`, `uy`, `uz` (up), optional `blocks_per_m` |
-| `health_state` | `health`, `health_max`, `hp_per_heart`, optional `hearts`, `hearts_max`; `hunger`, `hunger_max`; `air`, `air_max`; `item_durability_valid`, `item_durability`, `item_durability_max` |
+| `player_pose` | `fx`, `fy`, `fz` (forward), `ux`, `uy`, `uz` (up), optional `blocks_per_m` |
+| `health_state` | `health`, `health_max`; `hunger`, `hunger_max`; `air`, `air_max`; `item_durability_valid`, `item_durability`, `item_durability_max` |
 | `damage_event` | `amount`, `dir_x`, `dir_y`, `dir_z` (from the player's eyes to what hit them, in game axes; all 0 when nothing did, such as a fall) |
 
 Room Ambilight config (plugin → mod, the 128-byte `ConfigHeader`; layout in

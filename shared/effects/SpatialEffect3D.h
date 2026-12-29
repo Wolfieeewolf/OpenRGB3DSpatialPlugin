@@ -254,10 +254,6 @@ struct EffectInfo3D
 
 class SpatialEffect3D;
 
-namespace MinecraftGame {
-void ApplyFabricGameEffectChrome(SpatialEffect3D* effect);
-}
-
 class SpatialEffect3D : public QWidget
 {
     Q_OBJECT
@@ -560,8 +556,6 @@ protected:
     /** Show or hide one shared control by its `global:` name (detail, size, thickness, edge, count, path, plane). */
     void ShowCommonControl(const std::string& name, bool visible);
     void RefreshAdvancedSectionVisibility();
-
-    friend void MinecraftGame::ApplyFabricGameEffectChrome(SpatialEffect3D* effect);
 
     QWidget*            effect_controls_group = nullptr;
     QWidget*            custom_effect_settings_host = nullptr;
