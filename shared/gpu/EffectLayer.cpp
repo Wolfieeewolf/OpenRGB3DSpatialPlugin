@@ -31,7 +31,7 @@ const char* ShaderName(int kind)
     /* Same order as GpuRoomGridOverlayLayer::Kind. */
     static const char* const kNames[GpuRoomGridOverlayLayer::kKinds] = {
         "layers/volume.frag",    "layers/frame.frag",        "layers/screen_mirror.frag",
-        "layers/reactive.frag",  "layers/minecraft.frag",    "layers/game_wrapper.frag",
+        "layers/minecraft.frag", "layers/game_wrapper.frag",
     };
     return kind >= 0 && kind < GpuRoomGridOverlayLayer::kKinds ? kNames[kind] : nullptr;
 }
@@ -118,8 +118,6 @@ Values ValuesOf(const GpuRoomGridOverlayLayer& layer)
         v.screens[k] = ScreenValues(layer.screen_planes[(std::size_t)k]);
     }
     std::memcpy(v.own, layer.own, sizeof(v.own));
-    v.wave_count      = layer.data_rows;
-    v.wave_cycles     = layer.reactive_cycles;
     v.grid_scale_mm   = layer.grid_scale_mm;
     v.grid_brightness = 1.0f;
     return v;
@@ -143,9 +141,9 @@ static std::shared_ptr<EffectGpu::Shader> LightsShader(int kind)
     return shader;
 }
 
-static EffectGpu::InputRef MakePicture(int width, int height, bool floats, const void* pixels, std::size_t have)
+static EffectGpu::InputRef MakePicture(int width, int height, const void* pixels, std::size_t have)
 {
-    const std::size_t size = (std::size_t)std::max(0, width) * (std::size_t)std::max(0, height) * (floats ? 16u : 4u);
+    const std::size_t size = (std::size_t)std::max(0, width) * (std::size_t)std::max(0, height) * 4u;
     if(size == 0 || have < size)
     {
         return nullptr;
@@ -153,8 +151,7 @@ static EffectGpu::InputRef MakePicture(int width, int height, bool floats, const
     std::shared_ptr<EffectGpu::Input> input = std::make_shared<EffectGpu::Input>();
     input->width  = width;
     input->height = height;
-    input->floats = floats;
-    input->smooth = !floats;
+    input->smooth = true;
     input->pixels = QByteArray(static_cast<const char*>(pixels), (qsizetype)size);
     return input;
 }
@@ -165,12 +162,8 @@ static EffectGpu::InputRef PictureOf(const GpuRoomGridOverlayLayer& layer)
     {
         return layer.lights_picture;
     }
-    if(layer.kind == GpuRoomGridOverlayLayer::KindReactive)
-    {
-        return MakePicture(4, layer.data_rows, true, layer.data_f32.data(), layer.data_f32.size() * sizeof(float));
-    }
     const bool volume = layer.kind == GpuRoomGridOverlayLayer::KindVolumeAtlas;
-    return MakePicture(volume ? layer.atlas_n : layer.tex_w, volume ? layer.atlas_n * layer.atlas_n : layer.tex_h, false,
+    return MakePicture(volume ? layer.atlas_n : layer.tex_w, volume ? layer.atlas_n * layer.atlas_n : layer.tex_h,
                        layer.atlas_rgba.data(), layer.atlas_rgba.size());
 }
 
@@ -193,7 +186,7 @@ static EffectGpu::InputRef PatternAtLights(const GpuRoomGridOverlayLayer& layer,
     }
     const int rows = (count + EffectGpu::kRow - 1) / EffectGpu::kRow;
     found.resize((qsizetype)rows * EffectGpu::kRow * 4, '\0');
-    return MakePicture(EffectGpu::kRow, rows, false, found.constData(), (std::size_t)found.size());
+    return MakePicture(EffectGpu::kRow, rows, found.constData(), (std::size_t)found.size());
 }
 
 const EffectGpu::InputRef& Lights::List::Update(const std::vector<float>& now, int per_entry)

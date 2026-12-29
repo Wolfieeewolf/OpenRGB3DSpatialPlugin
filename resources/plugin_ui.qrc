@@ -28,7 +28,6 @@
         <file>shaders/layers/game_wrapper.frag</file>
         <file>shaders/layers/layer.glsl</file>
         <file>shaders/layers/minecraft.frag</file>
-        <file>shaders/layers/reactive.frag</file>
         <file>shaders/layers/screen_mirror.frag</file>
         <file>shaders/layers/volume.frag</file>
         <file>shaders/room_light.glsl</file>

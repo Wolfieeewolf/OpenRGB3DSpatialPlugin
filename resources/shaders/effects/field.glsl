@@ -14,7 +14,12 @@ UNIFORMS(0) Field
     vec4 u_lights_low;  /* xyz: the box they fill, 0..1. The whole room when no lights are known */
     vec4 u_lights_high; /* w of low: how many places; w of high: the usual gap between them, measured like u_shape */
     vec4 u_shape;       /* xyz: how long the box is each way. p01 * u_shape.xyz measures the same in every direction */
+    vec4 u_press_info;  /* key and button presses (global: presses). x: how many, y: how much is going on, 0..1, z: the newest one's number, gliding */
+    vec4 u_presses[64]; /* two each, newest first. xyz: where, 0..1 in the box, w: its age in u_time's seconds.
+                           Then real seconds since it was let go (0: still held), the gap between the lights of its
+                           device and how big that is (both measured like u_shape), and its number */
 };
+#define u_press_count int(u_press_info.x)
 #define u_atlas u_resolution
 #define u_width u_resolution.x
 #define u_light_count int(u_lights_low.w)

@@ -12,7 +12,7 @@ Room-scale 3D LED effects are rare compared to WLED matrix (2D) and 8³ LED cube
 | **2D** | `spatialMain(out, frag_coord)` + `u_time` / `u_resolution` / `u_params[0..3]` | Shader Field — `effects/shader-field/*.fs` |
 | **3D** | `volumeMain(out, p01)` soft field | Volume — AppData `effects/volume/<id>.fs` (or audio/media) via `engines/folder-volume` |
 
-Also: **Media** / **Audio** (Volume host + texture or FFT), **Reactive** / **Ambilight** (player codecs), **Games** (programmed packs). Details in [effects-engines.md](effects-engines.md).
+Also: **Media** / **Audio** / **Reactive** (Volume host + texture, FFT or key presses), **Ambilight** (player codec), **Games** (programmed packs). Details in [effects-engines.md](effects-engines.md).
 
 ## Triage
 

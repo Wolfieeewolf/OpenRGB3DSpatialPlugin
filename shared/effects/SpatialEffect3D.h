@@ -709,7 +709,7 @@ protected:
     /** Speed curve that drives motion: gentle 0..100 (0..~0.39), then steeper to 5x Speed 100
         at 200 (~1.96). Not clamped to 1 — use GetSpeed01() where a 0..1 range is required. */
     float GetNormalizedSpeed() const;
-    /** Speed mapped to 0..1 for consumers that clamp (Reactive wave speed, the `motion` token). */
+    /** Speed mapped to 0..1 for consumers that clamp. */
     float GetSpeed01() const;
     float GetNormalizedFrequency() const;
     /** Each frame, before Detail and Size are read: larger and simpler shapes where there are few lights. */

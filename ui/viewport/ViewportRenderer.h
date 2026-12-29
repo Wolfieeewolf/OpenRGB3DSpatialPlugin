@@ -140,7 +140,6 @@ public:
         LayerVolume,
         LayerFrame,
         LayerScreenMirror,
-        LayerReactive,
         LayerMinecraft,
         LayerGameWrapper,
         Light,

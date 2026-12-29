@@ -13,7 +13,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Patterns** | `effects/patterns/*.kernel` | Authors — pattern kernels |
 | **Triggers / Actions** | `triggers/effects/*.action.json` | Action Editor → Save for Triggers |
 | **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools: a script, or `shader:` with a `.fs` beside it that runs `volumeMain` at each LED on the GPU, with sliders of its own ([effect-event-maker.md](effect-event-maker.md)). Media samples the full prepared frame at LED UVs. |
-| **Reactive** | Player codec (no Effect Library folder) | HID input + waves |
+| **Reactive** | `effects/reactive/*.fs` | Authors — thin `.fs` that show key, mouse and gamepad presses |
 | **Ambilight** | Player codec (no Effect Library folder) | Screen Mirror capture |
 | **Movie Sync** | Player codec + `movie-sync/effects/`, `movie-sync/streams/` | Script API, VLC sidecars, browser extension (streaming), system media controls |
 | **Game** | Player codec (`integrations/minecraft/` mod sources) | Minecraft bridge |
@@ -22,7 +22,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 
 ### Registration (plugin Load)
 
-`RegisterPlayerEngines()` (`shared/PlayerEngines.cpp`) registers every engine: Reactive, Screen Mirror (Ambilight), Movie Sync, the Shader Field files, the Volume / Audio / Media files, Minecraft and the Game wrappers.
+`RegisterPlayerEngines()` (`shared/PlayerEngines.cpp`) registers every engine: Screen Mirror (Ambilight), Movie Sync, the Shader Field files, the Volume / Audio / Media / Reactive files, Minecraft and the Game wrappers.
 
 **Movie Sync:** add the effect to the stack and enable Script API. For VLC, cue timelines are **sidecars next to the video** (`Movie.movie_sync.json`); for streaming services they go in `movie-sync/streams/` and the browser extension ([integrations/browser-extension/](../integrations/browser-extension/)) reports what plays and where. The VLC scripts reach the plugin through OpenRGB's SDK server (start it in OpenRGB's **SDK Server** tab) and say in VLC's messages when it, the plugin or Movie Sync isn't there. Shared looks / VLC helper / authoring notes ship in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) under `movie-sync/`.
 
@@ -55,12 +55,11 @@ Same job → same wording across engines. Look-specific knobs stay look-specific
 | Which way a moving pattern runs | **Runs:** | Moving pattern (strip kernels) |
 | Which shell LEDs may light | **Parts of the room** | Volume `global: surface` |
 | Which axis motion/fill travels | **Path:** | Volume/Audio `global: path` |
-| Pulse plane/axis geometry | **Orientation:** | Reactive |
 | Distance falloff from emitters/planes | **Reach:** | Screen Mirror |
 | Wipe / action travel | **Direction:** | Actions, some Volume combos |
 | Which face a look aims at | **Aim:** | Rotating cone (not the Parts of the room mask) |
 
-Do **not** call Layout / Parts of the room / Path / Orientation / Reach “Projection”. Form captions use a trailing colon; sentence case unless a proper noun.
+Do **not** call Layout / Parts of the room / Path / Reach “Projection”. Form captions use a trailing colon; sentence case unless a proper noun.
 
 ---
 
@@ -166,10 +165,12 @@ Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_t
 
 ## Reactive engine
 
-**Player codec** registered at Load via `RegisterReactiveEngine()`.  
-Library category **Reactive**. No Effect Library content folder.
+**Runs:** Volume host (`engines/folder-volume`) + the presses (`global: presses`). A look draws them any way it likes; the plugin only says where each one was and when.  
+**What a look gets:** `u_press_count` presses in `u_presses`, newest first: place in the box, age, seconds since it was let go, light gap and size of the device, and a number. `u_press_info` says how much is going on ([field.glsl](../resources/shaders/effects/field.glsl)). It never learns which key it was.  
+**Keys and buttons:** `ReactiveInputManager` reads them only while such a look plays, and only from the ticked devices; `Presses` keeps the 32 newest. Never save, log or send a press.  
+**Library category / AppData content:** Reactive (`effects/reactive/*.fs`).
 
-**Spatial Anchor:** ignored — waves use device/key space, not the stack hub.
+**Spatial Anchor:** ignored — the light starts at the key.
 
 ## Ambilight engine (Screen Mirror)
 
@@ -214,9 +215,8 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 | Path | GPU | Notes |
 |------|-----|--------|
-| Volume / Audio / Media LEDs | Yes | The author's shader, then `layers/volume.frag` (finish, bands, patterns) |
+| Volume / Audio / Media / Reactive LEDs | Yes | The author's shader, then `layers/volume.frag` (finish, bands, patterns) |
 | Shader Field LEDs | Yes | Projection too (`layers/frame.frag`) |
-| Reactive LEDs | Yes | The waves of this frame are worked out on the CPU (one row each), their light in `layers/reactive.frag` |
 | Ambilight LEDs | Yes | `layers/screen_mirror.frag`; travel delay and smoothing on the CPU |
 | Minecraft LEDs | Yes | `layers/minecraft.frag`; Room Ambilight sends only the texels the lights use |
 | Game wrapper LEDs | Yes | `layers/game_wrapper.frag`; the game's calls are sorted into sources on the CPU |
@@ -241,7 +241,7 @@ Soft 3D density / plasma / shells     → Volume
 Image / GIF / texture projection      → Media
 Beat / FFT driven fields              → Audio
 Desktop / monitor glow                → Ambilight
-Keyboard / HID waves                  → Reactive
+Light from keys and buttons           → Reactive
 Film / streaming cues and looks       → Movie Sync (movie-sync/effects, movie-sync/streams)
 Minecraft world colours and vitals    → Game
 Chroma / amBX SDK proxy capture       → Game (Game Wrappers)

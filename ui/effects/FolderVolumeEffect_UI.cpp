@@ -5,6 +5,7 @@
 #include "EffectUiRows.h"
 #include "ShaderErrorLabel.h"
 #include "AudioReactiveUi.h"
+#include "PressesUi.h"
 
 #include <QComboBox>
 #include <QFileDialog>
@@ -28,7 +29,7 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     slider_rows_.assign(spec_.sliders.size(), nullptr);
     combo_boxes_.assign(spec_.combos.size(), nullptr);
 
-    if(spec_.uses_audio && (!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty()))
+    if((spec_.uses_audio || spec_.uses_presses) && (!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty()))
     {
         EffectUiRows::AppendSectionBody(layout, QStringLiteral("Effect"));
     }
@@ -132,6 +133,10 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
         {
             AudioReactiveUi::AppendWaveSection(layout, audio_settings, this, on_changed, UsesParam("audio_sharpness"));
         }
+    }
+    if(spec_.uses_presses)
+    {
+        PressesUi::AppendSection(layout, presses_, this, on_changed);
     }
     error_label = new ShaderErrorLabel(panel);
     layout->addWidget(error_label);
@@ -446,6 +451,10 @@ void FolderVolumeEffect::SyncCustomUiFromModel()
                 return percent ? QString::number(value) + QStringLiteral("%") : QString::number(value);
             });
         }
+    }
+    if(spec_.uses_presses)
+    {
+        PressesUi::Sync(GetCustomSettingsHost(), presses_);
     }
     ShowControlsForMode();
 }

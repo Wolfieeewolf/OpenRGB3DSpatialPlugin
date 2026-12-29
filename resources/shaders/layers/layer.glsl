@@ -72,9 +72,6 @@ UNIFORMS(0) Grid
     Screen u_screen[4];
     vec4 u_own[40];      /* what only this kind knows: set where the effect fills its layer */
     int u_screen_count;
-    int u_wave_count;
-    float u_wave_cycles;
-    float u_wave_min_sigma; /* overlay only: thinnest ring that still shows on the grid */
     float u_grid_scale_mm;
     float u_grid_brightness; /* 1 for all but the last layer */
     int u_grid_last;         /* overlay only: 1 goes to the screen next, 2 without its unlit dots */

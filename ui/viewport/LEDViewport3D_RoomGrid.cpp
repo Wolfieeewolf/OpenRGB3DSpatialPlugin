@@ -239,32 +239,21 @@ void LEDViewport3D::uploadPendingOverlayLayers()
     for(GpuRoomGridOverlayLayer& layer : pending_overlay_layers_)
     {
         OverlayLayerTextures& textures = overlay_textures_[overlay_layers_.size()];
-        if(layer.kind == GpuRoomGridOverlayLayer::KindReactive)
+        /* 2D frames (Shader Field frame, Screen Mirror stacked captures) are tex_w x tex_h. */
+        const bool volume = layer.kind == GpuRoomGridOverlayLayer::KindVolumeAtlas;
+        const int w = volume ? layer.atlas_n : layer.tex_w;
+        const int h = volume ? layer.atlas_n * layer.atlas_n : layer.tex_h;
+        if(w < (volume ? 2 : 1) || h < 1 || layer.atlas_rgba.size() < (std::size_t)w * (std::size_t)h * 4u)
         {
-            /* Wave list: 4 texels per wave. */
-            const int rows = std::max(1, layer.data_rows);
-            layer.data_f32.resize((std::size_t)rows * 16u, 0.0f);
-            renderer_.Upload(textures.atlas, ViewportRenderer::PixelFormat::Rgba32F, 4, rows, layer.data_f32.data());
+            continue;
         }
-        else
-        {
-            /* 2D frames (Shader Field frame, Screen Mirror stacked captures) are tex_w x tex_h. */
-            const bool volume = layer.kind == GpuRoomGridOverlayLayer::KindVolumeAtlas;
-            const int w = volume ? layer.atlas_n : layer.tex_w;
-            const int h = volume ? layer.atlas_n * layer.atlas_n : layer.tex_h;
-            if(w < (volume ? 2 : 1) || h < 1 || layer.atlas_rgba.size() < (std::size_t)w * (std::size_t)h * 4u)
-            {
-                continue;
-            }
-            renderer_.Upload(textures.atlas, ViewportRenderer::PixelFormat::Rgba8, w, h, layer.atlas_rgba.data());
-        }
+        renderer_.Upload(textures.atlas, ViewportRenderer::PixelFormat::Rgba8, w, h, layer.atlas_rgba.data());
         if(layer.pattern_on)
         {
             renderer_.Upload(textures.pattern, ViewportRenderer::PixelFormat::Rgba8, layer.pattern_n,
                              layer.pattern_n * layer.pattern_n, layer.pattern_rgba.data());
         }
         layer.atlas_rgba = std::vector<unsigned char>();
-        layer.data_f32 = std::vector<float>();
         layer.pattern_rgba = std::vector<unsigned char>();
         overlay_layers_.push_back(std::move(layer));
     }
@@ -289,21 +278,10 @@ bool LEDViewport3D::gridColorsOutdated(const void* values, std::size_t size)
 /* A pass for each layer, blended over the pass before it. */
 void LEDViewport3D::fillEffectGridColors()
 {
-    float grid_step = 1e-4f; /* the widest */
-    for(const std::vector<float>* axis : {&grid_xs_, &grid_ys_, &grid_zs_})
-    {
-        grid_step = std::max(grid_step,
-                             (axis->back() - axis->front()) / (float)std::max<std::size_t>(1, axis->size() - 1));
-    }
-
     std::vector<EffectLayer::Values> passes;
     for(const GpuRoomGridOverlayLayer& layer : overlay_layers_)
     {
         passes.push_back(EffectLayer::ValuesOf(layer));
-        /* Reactive rings are thin shells (sigma can be a few % of LED spacing). On a cubic lattice
-           only the points along the axes sit exactly on a sphere, so a thin ring reads as an X/Y/Z
-           cross. At least about one lattice step wide, the full shell shows. Room grid only. */
-        passes.back().wave_min_sigma = 0.75f * grid_step;
     }
     if(passes.empty())
     {

@@ -58,6 +58,7 @@ static void ReadGlobals(const QString& value, FolderVolumeSpec& spec)
         {"bands", &FolderVolumeSpec::height_bands},
         {"media", &FolderVolumeSpec::uses_media},
         {"audio", &FolderVolumeSpec::uses_audio},
+        {"presses", &FolderVolumeSpec::uses_presses},
     };
     for(const QString& word : value.split(QLatin1Char(' '), Qt::SkipEmptyParts))
     {
@@ -279,6 +280,7 @@ void RegisterFolderVolumeEffects()
         {"Volume", PluginSettingsPaths::VolumeEffectsDir(rm)},
         {"Audio", PluginSettingsPaths::AudioEffectsDir(rm)},
         {"Media", PluginSettingsPaths::MediaEffectsDir(rm)},
+        {"Reactive", PluginSettingsPaths::ReactiveEffectsDir(rm)},
     };
     for(const std::pair<const char*, filesystem::path>& folder : folders)
     {

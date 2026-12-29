@@ -7,6 +7,7 @@
 #include "LEDPosition3D.h"
 
 #include <QImage>
+#include <array>
 
 /**
  * One author's shader with its settings, for the whole effect engines family:
@@ -32,6 +33,7 @@ public:
     static constexpr int kFewParticles  = 64;
     static constexpr int kMaxParticles  = 16384;
     static constexpr int kMaxLights     = 32;
+    static constexpr int kMaxPresses    = 32;
 
     explicit GpuField(Kind kind) : kind_(kind) {}
 
@@ -43,6 +45,14 @@ public:
     void SetRoomLayout(int mode) { room_layout_ = mode; }
     /** Volume: where lights are, 0..1 in the box, and the room's corners there. After SetProportions. */
     void SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high);
+    /** One key or button: what u_presses in field.glsl holds. */
+    struct Press
+    {
+        float place[4];
+        float more[4];
+    };
+    /** Volume: newest first; how much is going on, 0..1; the newest one's number, without jumps. */
+    void SetPresses(const std::vector<Press>& presses, float busy, float turn);
     /** `label` names the shader in the log. */
     void SetBody(const QString& body, const QString& label);
     /** Volume: cells along one edge of the room grid's box. */
@@ -86,6 +96,9 @@ private:
     float                              proportions_[3] = {1.0f, 1.0f, 1.0f};
     /* field.glsl: u_lights, u_lights_low, u_lights_high */
     float                              lights_[kMaxLights + 2][4] = {};
+    /* field.glsl: u_press_info, u_presses */
+    float                              press_info_[4] = {};
+    std::array<Press, kMaxPresses>     presses_{};
     std::vector<EffectGpu::Stage>      stages_;     /* particleMain and what follows from it; mostly empty */
     std::uint64_t                      revision_ = 0; /* part of every key: no old shader's colours */
     bool                               ready_    = false;

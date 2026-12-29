@@ -359,6 +359,7 @@ HEADERS += \
     shared/effects/LightSmoothing.h \
     engines/shader-field/SpatialShaderCatalog.h \
     ui/widgets/AudioReactiveUi.h \
+    ui/widgets/PressesUi.h \
     engines/audio/AudioInputManager.h \
     engines/audio/AudioMixer.h \
     engines/reactive/ReactiveInputTypes.h \
@@ -366,7 +367,7 @@ HEADERS += \
     engines/reactive/ReactiveInputManager.h \
     engines/reactive/ReactiveInputLinux.h \
     engines/reactive/TypingPrivacyGuard.h \
-    engines/reactive/Reactive.h \
+    engines/reactive/Presses.h \
     engines/folder-volume/FolderVolumeEffect.h \
     engines/screen-mirror/ScreenMirror.h \
     engines/screen-mirror/ScreenMirror_Internal.h \
@@ -484,6 +485,7 @@ SOURCES += \
     ui/effects/EffectGlobalSettingsPanel.cpp \
     ui/audio/AudioInputPanel.cpp \
     ui/widgets/AudioReactiveUi.cpp \
+    ui/widgets/PressesUi.cpp \
     ui/effects/EffectControlsHostPanel.cpp \
     ui/shell/OpenRGB3DSpatialTab.cpp \
     ui/shell/PluginTheme.cpp \
@@ -576,8 +578,7 @@ SOURCES += \
     engines/shader-field/ShaderField.cpp \
     ui/effects/ShaderField_UI.cpp \
     engines/shader-field/SpatialShaderCatalog.cpp \
-    engines/reactive/Reactive.cpp \
-    ui/effects/Reactive_UI.cpp \
+    engines/reactive/Presses.cpp \
     engines/reactive/ReactiveKeyMap.cpp \
     engines/reactive/ReactiveInputManager.cpp \
     engines/reactive/ReactiveInputLinux.cpp \

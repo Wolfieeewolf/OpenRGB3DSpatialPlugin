@@ -56,8 +56,8 @@ The plugin is a **player**: library categories are engine names, and each engine
 
 `RegisterPlayerEngines()` (`shared/PlayerEngines.*`) registers every engine, at Load:
 
-1. **Reactive**, **Ambilight** (Screen Mirror) and **Movie Sync**.
-2. One row per `effects/shader-field/*.fs` (**Shader Field**) and per `effects/volume|audio|media/**/*.fs` (**Volume** / **Audio** / **Media**).
+1. **Ambilight** (Screen Mirror) and **Movie Sync**.
+2. One row per `effects/shader-field/*.fs` (**Shader Field**) and per `effects/volume|audio|media|reactive/**/*.fs` (**Volume** / **Audio** / **Media** / **Reactive**).
 3. Under **Game**: the Minecraft layers (Health, Hunger, Air, Durability, Damage, Room Ambilight) and the Game wrapper.
 
 A new look is a **file on an existing engine**. Only a new programmed Game pack gets a `Register…()` of its own there.
@@ -178,7 +178,7 @@ Before tagging a release, or after shader, engine or timeline changes:
 
 1. **Presets static check** (no OpenRGB needed): in the presets checkout run `python scripts/smoke_presets.py`. Add `--compile-glsl` (with `--qsb` and `--plugin`, see `--help`) to compile every shader with Qt's `qsb`.
 2. **CI:** the GitHub Build workflow must be green on Windows, Linux and macOS.
-3. **Manual pass with the grid overlay on:** one Volume look each of `finish: depth|hex|hsv|spiral|rgb`, one Audio look, Omni and Texture Projection, one Shader Field, one Reactive and one Screen Mirror layer, then a short timeline using Chase / Twinkle / Confetti / Blink / Alternating.
+3. **Manual pass with the grid overlay on:** one Volume look each of `finish: depth|hex|hsv|spiral|rgb`, one Audio look, one Media look, one Shader Field, one Reactive and one Screen Mirror layer, then a short timeline using Chase / Twinkle / Confetti / Blink / Alternating.
 4. **Sync your data folder** from the presets repo so your AppData copy isn't older than `master`.
 
 ## OpenRGB reference docs

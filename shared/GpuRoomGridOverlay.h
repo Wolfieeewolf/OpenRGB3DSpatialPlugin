@@ -7,7 +7,7 @@
 
 /** What one effect does everywhere in the room, for a shader to draw (shared/gpu/EffectLayer.h):
  *  at the points of the room grid, and for many effects at the lights too.
- *  Effects hand over plain pixels (atlas_rgba, data_f32, pattern_*); the 3D view uploads them
+ *  Effects hand over plain pixels (atlas_rgba, pattern_*); the 3D view uploads them
  *  into its own textures when it next draws. No GPU handles cross between the two.
  *  Atlas texels are what volumeMain gives — finish_mode maps them to display RGB. */
 struct GpuRoomGridOverlayLayer
@@ -47,13 +47,10 @@ struct GpuRoomGridOverlayLayer
                                  top-to-bottom; per-plane mapping + zones + crop +
                                  Reach falloff + grade in GLSL. The room grid shows the live
                                  frame: wave delay and smoothing are for the lights only. */
-        KindReactive = 3,     /* wave list in a 4 × N RGBA32F texture (data_f32); per-point
-                                 spread distance / look / glow / colour in GLSL. What is the same
-                                 everywhere in a wave comes from ComputeWaveFrame. */
-        KindMinecraft = 4,    /* vitals bars + damage flash + Room Ambilight cubemap; per-frame
+        KindMinecraft = 3,    /* vitals bars + damage flash + Room Ambilight cubemap; per-frame
                                  scalars in `own`, cubemap faces stacked in the RGBA8 texture
                                  (width S, height 6S). */
-        KindGameWrapper = 5,  /* what a game sends through a wrapper: its pictures stacked in the
+        KindGameWrapper = 4,  /* what a game sends through a wrapper: its pictures stacked in the
                                  texture, the rest in `own` */
         kKinds
     };
@@ -64,7 +61,7 @@ struct GpuRoomGridOverlayLayer
     /** From here on: height bands, for the kinds that have them (bands.glsl). */
     static constexpr int kBandSlots = 32;
 
-    /** Lights only (EffectLayer::Lights): used instead of atlas_rgba / data_f32, and not sent to
+    /** Lights only (EffectLayer::Lights): used instead of atlas_rgba, and not sent to
      *  the GPU again while it is the same object. */
     EffectGpu::InputRef lights_picture;
     /** Lights only: a list for the kind's own use. */
@@ -72,13 +69,6 @@ struct GpuRoomGridOverlayLayer
     /** Lights only (volumes and projected pictures): the author's shader, run at the lights before the
      *  layer is, instead of reading it from a picture. */
     std::shared_ptr<EffectGpu::Job> lights_first;
-
-    /** KindReactive: rows = waves, 4 RGBA32F texels per row (see Reactive overlay fill). */
-    std::vector<float> data_f32;
-    int data_rows = 0;
-    /** KindReactive colour: rainbow cycles (Size) and cyclic palette blend. */
-    float reactive_cycles = 1.0f;
-    static constexpr int kMaxReactiveWaves = 32;
 
     static constexpr int kMaxScreenPlanes = 4;
     static constexpr int kMaxScreenZones = 64;

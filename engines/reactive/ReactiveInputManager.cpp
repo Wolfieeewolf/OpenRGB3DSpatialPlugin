@@ -1295,7 +1295,7 @@ void ReactiveInputManager::CopyOriginEdgesForFrame(std::uint64_t frame_key,
             ev.source_key = MakeSourceKey(slot.packed, slot.vid, slot.pid);
             impl_->edge_frame.push_back(ev);
         }
-        /* Forget the raw presses as soon as they are turned into wave positions. */
+        /* Forget the raw presses as soon as they are turned into places. */
         impl_->edges.fill(EdgeSlot{});
         impl_->edge_head = 0;
         impl_->edge_count = 0;

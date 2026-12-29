@@ -18,6 +18,7 @@ Each feature owns its tree.
 | Soft 3D field `.fs` | `effects/volume/` | Effect library → Volume |
 | FFT / beat `.fs` | `effects/audio/` | Audio |
 | Image / GIF `.fs` | `effects/media/` | Media |
+| Key press `.fs` | `effects/reactive/` | Reactive |
 | Shadertoy-like `.fs` | `effects/shader-field/` | Shader Field |
 | Pattern `.kernel` | `effects/patterns/` | Patterns |
 | Action Editor Tools | `action-editor/toolbox/` | Action Editor → Tools |
@@ -34,7 +35,7 @@ Each feature owns its tree.
 …/OpenRGB3DSpatialPlugin/
   controllers/
   effects/
-    volume|audio|media|shader-field|patterns/
+    volume|audio|media|reactive|shader-field|patterns/
   action-editor/
     toolbox/
     gradients.json

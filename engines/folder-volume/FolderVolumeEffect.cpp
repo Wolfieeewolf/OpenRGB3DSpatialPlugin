@@ -141,11 +141,12 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
     info.show_count_control = spec_.show_count;
     info.show_plane_control = spec_.show_plane;
     /* These have a Layout of their own. */
-    info.show_room_layout_control = !spec_.uses_media
+    info.show_room_layout_control = !spec_.uses_media && !spec_.uses_presses
                                     && std::none_of(spec_.combos.begin(), spec_.combos.end(), [](const FolderVolumeSpec::Combo& combo) {
                                            return QString::fromStdString(combo.key).endsWith(QStringLiteral("_layout"));
                                        });
     info.supports_height_bands = spec_.height_bands;
+    info.keeps_own_origin = spec_.uses_presses;
     info.can_follow_music = !spec_.uses_audio;
     return info;
 }
@@ -506,6 +507,10 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     {
         PrepareMedia();
     }
+    if(spec_.uses_presses)
+    {
+        PreparePresses(grid);
+    }
 
     float params[GpuField::kMaxParams] = {};
     if(spec_.uses_audio)
@@ -533,6 +538,34 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     }
     const int count = HasPulses() ? PrepareAudioPulses(detail, size, params) : FillParams(params, GpuField::kMaxParams, detail, size);
     PrepareLook(params, count);
+}
+
+/** The presses to the look, measured like its box. */
+void FolderVolumeEffect::PreparePresses(const GridContext3D& grid)
+{
+    if(grid.IsPreview())
+    {
+        /* The presses belong to the lights that play. */
+        volume_field_.SetPresses({}, 0.0f, 0.0f);
+        return;
+    }
+    /* A press ends, however slow the effect is. */
+    const float pace = std::max(0.05f, GetMotionSeconds(1.0f));
+    const float room = std::hypot(grid.width, grid.height, grid.depth);
+    presses_.Next(time_sec, pace, room, grid.render_sequence);
+
+    EffectGridAxisHalfExtents half{1.0f, 1.0f, 1.0f};
+    GetVolumeHalfExtents(grid, half.hw, half.hh, half.hd);
+    const float unit = std::max(EffectGridMedianOfHalfExtents(half), 1e-4f);
+    const GpuField::Place place = VolumePlace(grid);
+    std::vector<GpuField::Press> list;
+    /* Newest first. */
+    for(std::vector<Presses::Press>::const_reverse_iterator it = presses_.List().rbegin(); it != presses_.List().rend(); ++it)
+    {
+        const Vector3D at = PlaceOf(place, it->place);
+        list.push_back({{at.x, at.y, at.z, it->age}, {it->let_go, it->gap / unit, it->device / unit, (float)(it->number % 2520u)}});
+    }
+    volume_field_.SetPresses(list, presses_.Busy(), presses_.Turn());
 }
 
 void FolderVolumeEffect::PrepareLook(const float* params, int count)
@@ -596,6 +629,10 @@ nlohmann::json FolderVolumeEffect::SaveSettings() const
     {
         j["media_path"] = media_path.toStdString();
     }
+    if(spec_.uses_presses)
+    {
+        presses_.Save(j);
+    }
     return j;
 }
 
@@ -647,6 +684,10 @@ void FolderVolumeEffect::LoadSettings(const nlohmann::json& settings)
             stored = (int)std::lround(settings[key].get<double>());
         }
         slider_values[i] = std::clamp(stored, spec_.sliders[i].min, spec_.sliders[i].max);
+    }
+    if(spec_.uses_presses)
+    {
+        presses_.Load(settings);
     }
     SyncCustomUiFromModel();
     if(spec_.uses_audio)

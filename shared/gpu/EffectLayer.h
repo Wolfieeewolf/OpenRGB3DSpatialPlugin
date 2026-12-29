@@ -54,13 +54,9 @@ struct Values
     Screen screens[GpuRoomGridOverlayLayer::kMaxScreenPlanes];
     float  own[GpuRoomGridOverlayLayer::kOwnSlots][4];
     int    screen_count;
-    int    wave_count;
-    float  wave_cycles;
-    float  wave_min_sigma;
     float  grid_scale_mm;
     float  grid_brightness;
     int    grid_last;
-    float  pad;
 };
 Values ValuesOf(const GpuRoomGridOverlayLayer& layer);
 

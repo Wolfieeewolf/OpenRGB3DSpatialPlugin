@@ -22,7 +22,7 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 * Emitter + relay room output: chosen devices (the emitters) light the others (the receivers) the way real light spills into a room. Light fades out with distance, mixes in linear light, and is blocked by walls, props and light blockers. Receivers follow whatever the emitters show: any effect, Action Editor shows, triggers or Movie Sync, whether or not the effect stack is playing. It uses the same falloff and colour mixing as the Real light overlay.
 * Audio-reactive effects
 * Screen Mirror (Ambilight): screen colours carried outward from the monitor into the room
-* Reactive effects: waves that start at the key, mouse button or gamepad button pressed
+* Reactive effects: light that starts at the key, mouse button or gamepad button pressed
 * Actions: a timeline editor for your own light shows
 * Triggers: play an action on a system or game event
 * Movie Sync: lighting cues in time with video in VLC and on streaming services (Netflix, Prime Video, Crunchyroll, Disney+, YouTube and others) through a browser extension, with a Now Playing panel

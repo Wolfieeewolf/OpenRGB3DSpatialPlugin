@@ -6,6 +6,7 @@
 #include "SpatialEffect3D.h"
 #include "gpu/GpuField.h"
 #include "AudioReactiveCommon.h"
+#include "Presses.h"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -40,6 +41,7 @@ struct FolderVolumeSpec
     bool finish_light = false;
     int speed = 0; /* what Speed starts at */
     bool uses_media = false;
+    bool uses_presses = false;
     bool rainbow = false;
     bool show_speed = false;
     bool show_brightness = false;
@@ -134,6 +136,8 @@ public:
     nlohmann::json SaveSettings() const override;
     void LoadSettings(const nlohmann::json& settings) override;
 
+    /** Null for a look that shows none. */
+    const Presses* ShownPresses() const { return spec_.uses_presses ? &presses_ : nullptr; }
 
 protected:
     bool FillLightsLayer(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec) override;
@@ -158,6 +162,7 @@ private:
 
     int FillParams(float (&params)[GpuField::kMaxParams], int most, float detail, float size) const;
     void PrepareMedia();
+    void PreparePresses(const GridContext3D& grid);
     static QImage ExamplePicture();
     QImage ScaledMedia(const QSize& size);
     void PrepareAudioLevels(float dt);
@@ -198,6 +203,8 @@ private:
     float room_zmin = 0.0f;
     float room_zmax = 1.0f;
     GpuField volume_field_{GpuField::Kind::Volume};
+
+    Presses presses_;
 
     AudioReactiveSettings3D audio_settings;
     float audio_last_time = std::numeric_limits<float>::lowest(); /* of the frame before */

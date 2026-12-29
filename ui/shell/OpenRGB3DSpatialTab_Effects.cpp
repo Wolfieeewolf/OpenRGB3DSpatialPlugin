@@ -8,7 +8,7 @@
 #include "EffectListManager3D.h"
 #include "ZoneGrid3D.h"
 #include "ScreenMirror.h"
-#include "Reactive.h"
+#include "FolderVolumeEffect.h"
 #include "ScreenCaptureManager.h"
 #include "ReactiveInputManager.h"
 #include "PluginLog.h"
@@ -873,8 +873,9 @@ void OpenRGB3DSpatialTab::setStackLayerGlobalChromeVisible(bool visible)
     layer_has_placement_ = visible;
     effectZoneLabel()->setVisible(visible);
     effectZoneCombo()->setVisible(visible);
-    originLabel()->setVisible(visible);
-    effectOriginCombo()->setVisible(visible);
+    const bool anchored = visible && !(current_effect_ui && current_effect_ui->GetEffectInfo().keeps_own_origin);
+    originLabel()->setVisible(anchored);
+    effectOriginCombo()->setVisible(anchored);
     effectBoundsLabel()->setVisible(visible);
     placement_->setVolumeControlsVisible(visible);
     effectBoundsCombo()->setVisible(visible);
@@ -915,12 +916,12 @@ void OpenRGB3DSpatialTab::SyncReactiveInputSession()
     bool gamepad = false;
     for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
     {
-        const Reactive* reactive = layer->enabled ? dynamic_cast<const Reactive*>(layer->effect.get()) : nullptr;
-        if(reactive)
+        const FolderVolumeEffect* look = layer->enabled ? dynamic_cast<const FolderVolumeEffect*>(layer->effect.get()) : nullptr;
+        if(const Presses* presses = look ? look->ShownPresses() : nullptr)
         {
-            keyboard = keyboard || reactive->SourceEnabled(ReactiveSourceKind::Keyboard);
-            mouse = mouse || reactive->SourceEnabled(ReactiveSourceKind::Mouse);
-            gamepad = gamepad || reactive->SourceEnabled(ReactiveSourceKind::Gamepad);
+            keyboard = keyboard || presses->ListensTo(ReactiveSourceKind::Keyboard);
+            mouse = mouse || presses->ListensTo(ReactiveSourceKind::Mouse);
+            gamepad = gamepad || presses->ListensTo(ReactiveSourceKind::Gamepad);
         }
     }
     mgr->setWantedKinds(keyboard, mouse, gamepad);

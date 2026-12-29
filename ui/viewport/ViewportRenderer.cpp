@@ -59,7 +59,6 @@ static const ProgramInfo kPrograms[ProgramCount] = {
     {"viewport/fill.vert", "layers/volume.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
     {"viewport/fill.vert", "layers/frame.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
     {"viewport/fill.vert", "layers/screen_mirror.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
-    {"viewport/fill.vert", "layers/reactive.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
     {"viewport/fill.vert", "layers/minecraft.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
     {"viewport/fill.vert", "layers/game_wrapper.frag", false, {0, 0, 0, 0}, 4, "layers/layer.glsl"},
     {"viewport/fill.vert", "viewport/grid_light.frag", false, {0, 0, 0, 0}, 3, nullptr},

@@ -25,6 +25,9 @@
 - Media effects are new: **Picture Room** puts your picture or GIF round the walls, on one side, over you as a sky, or
   only its colours in the room; **Picture Shapes** turns it into a lantern, a tunnel, sailing pictures or growing
   shapes. They replace Texture projection and Omni shape texture, and need the new presets.
+- Reactive is two new effects. **Press Waves**: every key and button sends ripples that bounce off your walls, blasts, or
+  walls of light. **Press Glow**: what you press glows while you hold it, spreads like ink, or throws sparks that
+  bounce on the floor. They need the new presets and replace the old Reactive effect; add them to your layers again.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
   dots, and uses less memory. It shows more than one Screen Mirror, Reactive or Minecraft layer at
@@ -170,7 +173,6 @@
 - A look that can't run says so under its settings, with the reason. It used to just stay dark.
 - The mouse hint in the 3D view can be read in a light theme. **Edit**, **Preview** and **Export** under Actions are
   off while there is no action to use them on.
-- Reactive applied **Brightness** twice: at 50 the lights were at a quarter. They are brighter now below 100.
 - Room Ambilight smoothing and the Screen Mirror travel delay depended on how busy the computer
   was. They take the time you set, and the delay uses much less memory.
 - An action script clip with an empty colour list could crash OpenRGB.
@@ -180,7 +182,6 @@
   presses that nothing has drawn after half a second. On Linux a missed answer from the system no
   longer counts as "screen unlocked".
 - Locking the PC with Win+L (or a "run as administrator" prompt) left keys lit as if still held.
-- Reactive **Pulse rate** goes up to 3 a second; faster pulses were a strobe.
 - With **Grid spacing** set to anything but 10 mm, positions shown and typed in mm were wrong, in the wizard too.
 - A room file that can't be opened is never saved over, and picking a damaged one can no longer crash OpenRGB.
 - A damaged room size in a saved layout could crash OpenRGB. The size is now held to 10 cm to 1 km.

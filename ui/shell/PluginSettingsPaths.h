@@ -93,6 +93,11 @@ inline filesystem::path MediaEffectsDir(OpenRGBPluginAPIInterface* rm)
     return EffectsDir(rm) / "media";
 }
 
+inline filesystem::path ReactiveEffectsDir(OpenRGBPluginAPIInterface* rm)
+{
+    return EffectsDir(rm) / "reactive";
+}
+
 inline filesystem::path ShaderFieldDir(OpenRGBPluginAPIInterface* rm)
 {
     return EffectsDir(rm) / "shader-field";

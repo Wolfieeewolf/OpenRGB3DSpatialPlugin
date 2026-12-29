@@ -20,6 +20,8 @@ struct FieldBlock
     int             pad[2];
     float           lights[GpuField::kMaxLights + 2][4];
     float           proportions[4];
+    float           press_info[4];
+    GpuField::Press presses[GpuField::kMaxPresses];
 };
 
 /* The volumes of light: cells along an edge (swarm.glsl), and how many layers one particle can fill. */
@@ -76,6 +78,15 @@ void GpuField::SetLights(const std::vector<Vector3D>& places, const Vector3D& ro
     const float ends[2][4] = {{low.x, low.y, low.z, (float)count},
                               {high.x, high.y, high.z, count > 0 ? gaps / (float)count : 0.0f}};
     std::memcpy(lights_[kMaxLights], ends, sizeof(ends));
+}
+
+void GpuField::SetPresses(const std::vector<Press>& presses, float busy, float turn)
+{
+    const std::size_t count = std::min(presses.size(), presses_.size());
+    std::copy(presses.begin(), presses.begin() + (std::ptrdiff_t)count, presses_.begin());
+    press_info_[0] = (float)count;
+    press_info_[1] = busy;
+    press_info_[2] = turn;
 }
 
 void GpuField::SetBody(const QString& body, const QString& label)
@@ -201,6 +212,8 @@ bool GpuField::Prepare(float time_sec, const float* params, int count)
     }
     std::copy(proportions_, proportions_ + 3, block.proportions);
     std::memcpy(block.lights, lights_, sizeof(lights_));
+    std::memcpy(block.press_info, press_info_, sizeof(press_info_));
+    std::memcpy(block.presses, presses_.data(), sizeof(presses_));
     values_ = QByteArray(reinterpret_cast<const char*>(&block), (qsizetype)sizeof(block));
     return true;
 }
