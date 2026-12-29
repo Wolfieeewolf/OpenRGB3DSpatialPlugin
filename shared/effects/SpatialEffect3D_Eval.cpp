@@ -408,7 +408,7 @@ void SpatialEffect3D::DescribeRoom(GpuField& field, const GridContext3D& grid, i
         }
     }
     field.SetLights(lights, PlaceOf(place, {grid.min_x, grid.min_y, grid.min_z}),
-                    PlaceOf(place, {grid.max_x, grid.max_y, grid.max_z}));
+                    PlaceOf(place, {grid.max_x, grid.max_y, grid.max_z}), effect_bounds_mode == (int)BOUNDS_MODE_GLOBAL);
 }
 
 GpuField::Place SpatialEffect3D::RoomPlace(const GridContext3D& grid)

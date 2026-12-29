@@ -25,9 +25,11 @@
 - Media effects are new: **Picture Room** puts your picture or GIF round the walls, on one side, over you as a sky, or
   only its colours in the room; **Picture Shapes** turns it into a lantern, a tunnel, sailing pictures or growing
   shapes. They replace Texture projection and Omni shape texture, and need the new presets.
-- Reactive is two new effects. **Press Waves**: every key and button sends ripples that bounce off your walls, blasts, or
+- Reactive is three new effects. **Press Pulse** is the one you know: one clean ring, filled wave, shock or tap from
+  every key, in many shapes. **Press Waves**: every key and button sends ripples that bounce off your walls, blasts, or
   walls of light. **Press Glow**: what you press glows while you hold it, spreads like ink, or throws sparks that
   bounce on the floor. They need the new presets and replace the old Reactive effect; add them to your layers again.
+- **Effect fills: Whole room** works on every effect again, also on the media, reactive and audio ones.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
   dots, and uses less memory. It shows more than one Screen Mirror, Reactive or Minecraft layer at

@@ -49,7 +49,7 @@ void GpuField::SetProportions(float x, float y, float z)
     proportions_[2] = z;
 }
 
-void GpuField::SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high)
+void GpuField::SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high, bool fill_room)
 {
     const int count = std::min((int)places.size(), kMaxLights);
     Vector3D low  = count > 0 ? places[0] : room_low;
@@ -74,6 +74,11 @@ void GpuField::SetLights(const std::vector<Vector3D>& places, const Vector3D& ro
         lights_[i][0] = at.x;
         lights_[i][1] = at.y;
         lights_[i][2] = at.z;
+    }
+    if(fill_room)
+    {
+        low  = room_low;
+        high = room_high;
     }
     const float ends[2][4] = {{low.x, low.y, low.z, (float)count},
                               {high.x, high.y, high.z, count > 0 ? gaps / (float)count : 0.0f}};

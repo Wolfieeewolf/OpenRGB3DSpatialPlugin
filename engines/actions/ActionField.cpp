@@ -100,7 +100,7 @@ static void ShowLights(GpuField& field, const Points& points)
         spot = {spot.x / shape.x, spot.y / shape.y, spot.z / shape.z};
     }
     field.SetProportions(shape.x, shape.y, shape.z);
-    field.SetLights(spots, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
+    field.SetLights(spots, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, false);
 }
 
 /** How much of its box a clip at its normal size takes up, to fill it from a centre here (0..1). */

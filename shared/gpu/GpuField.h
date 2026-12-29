@@ -43,8 +43,9 @@ public:
     void SetProportions(float x, float y, float z);
     /** Volume: RoomLayout::Mode, how the look is laid out in the box. */
     void SetRoomLayout(int mode) { room_layout_ = mode; }
-    /** Volume: where lights are, 0..1 in the box, and the room's corners there. After SetProportions. */
-    void SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high);
+    /** Volume: where lights are, 0..1 in the box, and the room's corners there. `fill_room`: the look fills all of
+     *  the room, not just the box round its lights. After SetProportions. */
+    void SetLights(const std::vector<Vector3D>& places, const Vector3D& room_low, const Vector3D& room_high, bool fill_room);
     /** One key or button: what u_presses in field.glsl holds. */
     struct Press
     {

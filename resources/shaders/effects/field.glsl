@@ -11,7 +11,7 @@ UNIFORMS(0) Field
     int u_projection;   /* from there to the flat picture (project.glsl); -1: the points are that already */
     int u_room_layout;  /* how the look is laid out in the box (volume.glsl) */
     vec4 u_lights[32];  /* xyz: places of lights, spread evenly over all of them and in their order, 0..1 in the box; the first u_light_count */
-    vec4 u_lights_low;  /* xyz: the box they fill, 0..1. The whole room when no lights are known */
+    vec4 u_lights_low;  /* xyz: the box to fill, 0..1: round the lights, or all of the room ("Effect fills", or no lights are known) */
     vec4 u_lights_high; /* w of low: how many places; w of high: the usual gap between them, measured like u_shape */
     vec4 u_shape;       /* xyz: how long the box is each way. p01 * u_shape.xyz measures the same in every direction */
     vec4 u_press_info;  /* key and button presses (global: presses). x: how many, y: how much is going on, 0..1, z: the newest one's number, gliding */

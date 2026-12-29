@@ -111,7 +111,7 @@ A box the user drew stays as it is. For looks that aim at lights, a Volume body 
 - `vfxLightPlace(r)`: one of them, picked with r = 0..1,
 - `vfxRun(layout, p01, turns, hue)`: which way a plain pattern runs through the room, for a **Layout** choice (round the walls, floor to ceiling, ...); it closes without a seam,
 - `vfxLightsNear(p01)`: 1 at the lights, 0 away from them. Light that lands on things belongs there and on the walls, not in the air,
-- `u_lights_low.xyz`, `u_lights_high.xyz`: the box they fill, and `u_light_gap`, the usual gap between places (measured like `u_shape`): make nothing much thinner than that, or it slips between them.
+- `u_lights_low.xyz`, `u_lights_high.xyz`: the box to fill (round the lights, or the whole room when the user picks that under **Effect fills**), and `u_light_gap`, the usual gap between places (measured like `u_shape`): make nothing much thinner than that, or it slips between them.
 
 **Spatial Anchor:** Volume (incl. Neon Grid), Audio, and Media follow the stack Spatial Anchor every LED frame. Origin-local UV recentres on the hub (`VolumePlace`). `sample: room` (Surface Ambient) keeps room-shell UV for the look; Scale / occupancy still gate it around the same hub. At **Scale 100%**, half-extents reach the farthest room face, so changing the hub recentres UV (0.5) but the lit box still fills the room — use Scale &lt; 100% or Position offset to see a tight translate.
 
