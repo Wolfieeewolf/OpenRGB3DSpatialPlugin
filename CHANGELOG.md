@@ -253,6 +253,9 @@
   (single-player only).
 - **LightFX** games light all 27 positions of the LightFX SDK (front to rear, left to right, low to
   high), with their fades and pulses. The panel shows them by the SDK's own names.
+- A game that uses two lighting systems at once: the panel stays on the system that has your lights (it used to
+  jump between the two, and a click could change the other one's map). Two different games running no longer
+  count as one game with two systems.
 - With a **Game wrapper capture** layer the lights start by themselves when a game starts sending;
   Stop keeps them off until the next game.
 - New games start on your **matching devices**: keyboard on keyboards, mouse on mice, and so on for

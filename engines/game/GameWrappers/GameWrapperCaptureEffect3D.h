@@ -85,7 +85,8 @@ private:
     void MountAmbxLane(QWidget* host);
     void MountFeelTab(QWidget* host);
     void ShowFeelPlaces();
-    void RefreshFeelTab(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live);
+    /** The meters on the Live tab (strongest anywhere) and the Feel tab (left and right). */
+    void RefreshWindAndRumble(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live);
     void MountSetupTab(QWidget* host);
     void MountSemanticWashLane(QWidget* host);
     void ApplySemanticWashCopy(GameWrapperCapture::FeedMode mode);
@@ -115,7 +116,6 @@ private:
     std::unique_ptr<Ui::GameWrapperCapturePanel> panel_ui_;
     std::unique_ptr<Ui::GameWrapperMapControls> map_ui_;
     GameWrapperBanner* banner_ = nullptr;
-    std::string banner_last_source_;
     /** Live · Lights · Feel · Setup. */
     QTabWidget* tabs_ = nullptr;
     QStackedWidget* live_stack_ = nullptr;

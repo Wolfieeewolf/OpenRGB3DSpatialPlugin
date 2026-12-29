@@ -145,8 +145,6 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     max_blend_check_->setChecked(s.max_blend);
     QObject::connect(max_blend_check_, &QCheckBox::toggled, this, [this, &s](bool on) {
         s.max_blend = on;
-        if(!s.active_game.empty())
-            s.game_profiles[s.active_game] = s.devices;
         emit ParametersChanged();
     });
 
@@ -158,8 +156,7 @@ void GameWrapperCaptureEffect3D::SetupCustomUI(QWidget* parent)
     RebuildTemplateMenu();
 
     auto persist = [this]() {
-        if(!capture_settings_.active_game.empty())
-            capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
+        GameWrapperCapture::SaveActiveGameMap(capture_settings_);
         RefreshProfileGamesCombo();
         emit ParametersChanged();
     };
@@ -262,10 +259,7 @@ void GameWrapperCaptureEffect3D::ConnectPicker(GameWrapperLightPicker* picker, s
             QSignalBlocker block(channel_rows_[channel].enable);
             channel_rows_[channel].enable->setChecked(true);
         }
-        if(!capture_settings_.active_game.empty())
-        {
-            capture_settings_.game_profiles[capture_settings_.active_game] = capture_settings_.devices;
-        }
+        GameWrapperCapture::SaveActiveGameMap(capture_settings_);
         RefreshDestButtonFor(channel);
         emit ParametersChanged();
     });
@@ -483,6 +477,7 @@ void GameWrapperCaptureEffect3D::ApplyLightsMode(GameWrapperCapture::FeedMode mo
         setup_picker_->setCurrentIndex(idx);
     lights_stack_->setCurrentIndex(mapped ? kLightsMap : kLightsAmbx);
     template_btn_->setVisible(mapped);
+    max_blend_check_->setVisible(!semantic); /* one colour never overlaps itself */
     RebuildAmbxPinRows(); /* amBX and LightFX name their places differently */
 
     const size_t kb_ch = static_cast<size_t>(GameLightingFormat::DeviceId::Keyboard);

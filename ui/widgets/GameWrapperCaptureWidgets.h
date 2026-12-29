@@ -356,40 +356,22 @@ private:
     QString art_key_;
 };
 
-/** Live amBX room radar: eight wedges round the seat (N at top).
- *  height_band 0/1/2 = Top/Mid/Bottom of the 9×3 cube; -1 max-blends all heights. */
+/** Live amBX room radar for one height of the room: eight wedges round the seat (N at top). */
 class AmbxCompassPreview : public QWidget
 {
 public:
-    explicit AmbxCompassPreview(QWidget* parent = nullptr)
-        : QWidget(parent)
+    AmbxCompassPreview(const QString& band_label, QWidget* parent)
+        : QWidget(parent), band_label_(band_label)
     {
-        setToolTip(QStringLiteral(
-            "amBX room radar, seen from above. The middle (C) is this layer's Spatial Anchor: pick a "
-            "User or Chair reference point there so C is you. N is the front wall ahead. Each room "
-            "LED takes the colour of the wedge it sits in, seen from the anchor."));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         setMinimumHeight(96);
         setFixedHeight(110);
     }
 
-    /** Footer under the radar ("Top" / "Mid" / "Bottom", or a longer hint). */
-    void setBandLabel(const QString& label)
+    /** @param height_band 0 = Top, 1 = Middle, 2 = Bottom of the 9 x 3 cube. */
+    void setFromCube(const GameLightingBridge::DeviceSample& sample, int height_band)
     {
-        if(band_label_ == label)
-            return;
-        band_label_ = label;
-        update();
-    }
-
-    /**
-     * @param height_band 0=Top, 1=Mid, 2=Bottom of the amBX 9×3 cube;
-     *                    -1 max-blends all three heights into one compass.
-     */
-    void setFromCube(const GameLightingBridge::DeviceSample& sample, int height_band = -1)
-    {
-        bool changed = (sample.active != active_) || (height_band != height_band_);
-        height_band_ = height_band;
+        bool changed = sample.active != active_;
         active_ = sample.active && GameWrapperCapture::IsAmbxCubeGrid(sample);
         if(!active_)
         {
@@ -412,26 +394,10 @@ public:
         {
             const int crow = compass / 3;
             const int ccol = compass % 3;
-            std::uint8_t br = 0, bg = 0, bb = 0;
-            if(height_band >= 0 && height_band < 3)
-            {
-                const int row = height_band * 3 + crow;
-                const std::size_t off = ((std::size_t)row * 3u + (std::size_t)ccol) * 3u;
-                br = sample.grid_rgb[off + 0];
-                bg = sample.grid_rgb[off + 1];
-                bb = sample.grid_rgb[off + 2];
-            }
-            else
-            {
-                for(int layer = 0; layer < 3; ++layer)
-                {
-                    const int row = layer * 3 + crow;
-                    const std::size_t off = ((std::size_t)row * 3u + (std::size_t)ccol) * 3u;
-                    br = std::max(br, sample.grid_rgb[off + 0]);
-                    bg = std::max(bg, sample.grid_rgb[off + 1]);
-                    bb = std::max(bb, sample.grid_rgb[off + 2]);
-                }
-            }
+            const std::size_t off = ((std::size_t)(height_band * 3 + crow) * 3u + (std::size_t)ccol) * 3u;
+            const std::uint8_t br = sample.grid_rgb[off + 0];
+            const std::uint8_t bg = sample.grid_rgb[off + 1];
+            const std::uint8_t bb = sample.grid_rgb[off + 2];
             if(rgb_[compass][0] != br || rgb_[compass][1] != bg || rgb_[compass][2] != bb)
             {
                 rgb_[compass][0] = br;
@@ -458,13 +424,10 @@ protected:
         const QPalette& pal = palette();
         p.fillRect(rect(), PluginTheme::TileFill(pal));
         const QColor edge = PluginTheme::Line(pal, 60, 70);
-        const QString waiting = band_label_.isEmpty()
-                                    ? QStringLiteral("amBX — waiting")
-                                    : band_label_ + QStringLiteral(" — waiting");
         if(!active_)
         {
             p.setPen(PluginTheme::MutedText(pal));
-            p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, waiting);
+            p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, band_label_ + QStringLiteral(" — waiting"));
             return;
         }
 
@@ -519,17 +482,13 @@ protected:
 
         p.setRenderHint(QPainter::Antialiasing, false);
         p.setPen(PluginTheme::MutedText(pal));
-        const QString foot = band_label_.isEmpty()
-                                 ? QStringLiteral("N = front wall")
-                                 : band_label_;
         p.drawText(QRect(0, height() - label_h, width(), label_h),
                    Qt::AlignHCenter | Qt::AlignVCenter,
-                   foot);
+                   band_label_);
     }
 
 private:
     bool active_ = false;
-    int height_band_ = -1;
     QString band_label_;
     std::uint8_t rgb_[9][3] = {};
 };

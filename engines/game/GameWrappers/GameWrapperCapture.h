@@ -252,6 +252,9 @@ struct SemanticWashCopy
 };
 const SemanticWashCopy& SemanticWashCopyFor(FeedMode mode);
 
+/** Keep the lights in use as the map of the game they are for. */
+void SaveActiveGameMap(Settings& settings);
+
 /** Switch to this game's map and fill in its default lights. */
 void SyncActiveGameProfile(Settings& settings, const std::string& live_source);
 

@@ -95,8 +95,7 @@ void GameWrapperStatusCard::setState(const QString& feed, unsigned packets_ok, u
 
     const bool sdk_ok = probeSdkServer();
     const bool live = feed == QLatin1String("live");
-    const bool hold = feed == QLatin1String("hold");
-    const bool active = live || hold || feed == QLatin1String("start");
+    const bool active = live || feed == QLatin1String("hold");
 
     if(!sdk_ok)
         card_->setStatus(QStringLiteral("No signal"), PluginTheme::Status::Off);

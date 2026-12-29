@@ -305,8 +305,7 @@ void GameWrapperCaptureEffect3D::MountAmbxLane(QWidget* host)
     static const char* kBandNames[3] = {"Top", "Middle", "Bottom"};
     for(int band = 0; band < 3; ++band)
     {
-        ambx_compass_[band] = new AmbxCompassPreview(radars);
-        ambx_compass_[band]->setBandLabel(QString::fromLatin1(kBandNames[band]));
+        ambx_compass_[band] = new AmbxCompassPreview(QString::fromLatin1(kBandNames[band]), radars);
         ambx_compass_[band]->setToolTip(
             QStringLiteral("%1 of the room. C is the Spatial Anchor; N is the wall in front of you.")
                 .arg(QString::fromLatin1(kBandNames[band])));
@@ -449,7 +448,7 @@ void GameWrapperCaptureEffect3D::MountFeelTab(QWidget* host)
     feel_kit_card_ = outputs;
 
     GameLightingBridge::LightingSnapshot none;
-    RefreshFeelTab(none, false);
+    RefreshWindAndRumble(none, false);
 }
 
 /** Put the outputs' saved places and strengths in the rows, without applying them again. */
@@ -468,7 +467,7 @@ void GameWrapperCaptureEffect3D::ShowFeelPlaces()
     }
 }
 
-void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live)
+void GameWrapperCaptureEffect3D::RefreshWindAndRumble(const GameLightingBridge::LightingSnapshot& snap, bool ambx_live)
 {
     feel_none_->setVisible(!ambx_live);
     {
@@ -482,21 +481,19 @@ void GameWrapperCaptureEffect3D::RefreshFeelTab(const GameLightingBridge::Lighti
     if(ambx_live && snap.has_ambx_aux)
     {
         feel_wind_->setLevels(SideMax(snap.ambx_fan, kLeft), SideMax(snap.ambx_fan, kRight), QString());
-        float best = 0.f;
-        std::uint8_t wave = 0;
-        for(int i = 0; i < 9; ++i)
-        {
-            if(snap.ambx_rumble[(std::size_t)i] > best)
-            {
-                best = snap.ambx_rumble[(std::size_t)i];
-                wave = snap.has_ambx_waveforms ? snap.ambx_rumble_wave[(std::size_t)i] : 0;
-            }
-        }
+        const std::size_t strongest = (std::size_t)(
+            std::max_element(snap.ambx_rumble.begin(), snap.ambx_rumble.end()) - snap.ambx_rumble.begin());
+        const float rumble = snap.ambx_rumble[strongest];
+        const std::uint8_t wave = snap.has_ambx_waveforms && rumble > 0.f ? snap.ambx_rumble_wave[strongest] : (std::uint8_t)0;
+        ambx_fan_meter_->setLevel(*std::max_element(snap.ambx_fan.begin(), snap.ambx_fan.end()));
+        ambx_rumble_meter_->setLevel(rumble, wave);
         feel_rumble_->setLevels(SideMax(snap.ambx_rumble, kLeft), SideMax(snap.ambx_rumble, kRight),
                                 QString::fromUtf8(AmbxWaveformLabel(wave)));
     }
     else
     {
+        ambx_fan_meter_->clear();
+        ambx_rumble_meter_->clear();
         feel_wind_->clear();
         feel_rumble_->clear();
     }

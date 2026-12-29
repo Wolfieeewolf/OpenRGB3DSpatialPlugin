@@ -23,7 +23,7 @@ public:
     explicit GameWrapperStatusCard(QWidget* parent = nullptr);
     ~GameWrapperStatusCard() override;
 
-    /** @param feed idle | start | hold | live */
+    /** @param feed idle | hold | live */
     void setState(const QString& feed, unsigned packets_ok, unsigned packets_err);
 
     /** OpenRGB's SDK server answers on port 6742. Last known answer; a new check starts in

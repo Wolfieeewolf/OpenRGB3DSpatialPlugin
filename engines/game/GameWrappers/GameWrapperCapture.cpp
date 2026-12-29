@@ -270,7 +270,7 @@ static device_type PlacedLightType(const ControllerTransform& light)
     return light.controller ? light.controller->GetDeviceType() : DEVICE_TYPE_UNKNOWN;
 }
 
-static void SaveActiveGameMap(Settings& s)
+void SaveActiveGameMap(Settings& s)
 {
     if(!s.active_game.empty())
     {

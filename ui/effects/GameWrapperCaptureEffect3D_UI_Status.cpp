@@ -31,32 +31,13 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         !snap.source.empty() && snap.HasContent();
     const bool feed_live = connected && session_active;
 
-    const GameWrapperCapture::FeedMode snap_mode =
-        GameWrapperCapture::DetectFeedMode(session_active ? snap.source : std::string{});
-    const GameWrapperCapture::FeedMode pending_mode =
-        GameWrapperCapture::DetectFeedMode(stats.last_source);
-    const bool pending_other =
-        pending_mode != GameWrapperCapture::FeedMode::Hub && pending_mode != snap_mode;
+    /* The game that has the lights. Another may be sending too, but it only waits its turn. */
+    const std::string live_source = session_active ? snap.source : std::string();
+    const GameWrapperCapture::FeedMode feed_mode = GameWrapperCapture::DetectFeedMode(live_source);
 
-    std::string mode_source;
-    if(session_active)
+    if(!live_source.empty())
     {
-        banner_last_source_ = snap.source;
-        mode_source = pending_other ? stats.last_source : snap.source;
-    }
-    else if(pending_other)
-    {
-        banner_last_source_ = stats.last_source;
-        mode_source = stats.last_source;
-    }
-    else
-    {
-        banner_last_source_.clear();
-    }
-
-    if(!mode_source.empty())
-    {
-        GameWrapperCapture::SyncActiveGameProfile(capture_settings_, mode_source);
+        GameWrapperCapture::SyncActiveGameProfile(capture_settings_, live_source);
         if(capture_settings_.active_game != prev_game)
         {
             RefreshProfileGamesCombo();
@@ -73,28 +54,26 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     }
 
     /* Remember which systems this game has spoken, for the "Game with two systems" tile. */
-    if(session_active && !capture_settings_.active_game.empty())
+    if(session_active)
     {
-        std::set<int>& seen = systems_seen_[GameWrapperCapture::PreferredGameKey(capture_settings_.active_game)];
+        const std::string game = GameWrapperCapture::PreferredGameKey(live_source);
+        std::set<int>& seen = systems_seen_[game];
         const std::size_t before = seen.size();
-        seen.insert((int)snap_mode);
-        if(pending_other)
-            seen.insert((int)pending_mode);
+        seen.insert((int)feed_mode);
+        if(GameWrapperCapture::PreferredGameKey(stats.last_source) == game)
+            seen.insert((int)GameWrapperCapture::DetectFeedMode(stats.last_source));
         if(seen.size() != before)
             RefreshPreferredSystemCombo();
     }
 
-    const QString src = QString::fromStdString(banner_last_source_);
-    const QString system = src.isEmpty()
-                               ? QString()
-                               : QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(banner_last_source_));
+    const QString src = QString::fromStdString(live_source);
+    const QString system = QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(live_source));
     banner_->setGame(system, GameArtLookup::ExeFromSource(src), feed_live);
     banner_->setWarning(status_card_->probeSdkServer()
                             ? QString()
                             : QStringLiteral("The SDK server is off, so games can't reach your lights. "
                                              "Turn it on in OpenRGB's SDK Server tab."));
 
-    const GameWrapperCapture::FeedMode feed_mode = GameWrapperCapture::DetectFeedMode(mode_source);
     if(feed_mode_ready_ && feed_mode != last_feed_mode_)
     {
         const bool leaving_game = last_feed_mode_ != GameWrapperCapture::FeedMode::Hub;
@@ -115,14 +94,12 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
     RebuildAmbxPinRows();
 
     {
-        const QString feed = !session_active && !pending_other ? QStringLiteral("idle")
-                             : feed_live                       ? QStringLiteral("live")
-                             : session_active                  ? QStringLiteral("hold")
-                                                               : QStringLiteral("start");
+        const QString feed = !session_active ? QStringLiteral("idle")
+                             : feed_live     ? QStringLiteral("live")
+                                             : QStringLiteral("hold");
         status_card_->setState(feed, stats.packets_valid, stats.packets_error);
 
         /* Layer card chip */
-        const QString vendor = QString::fromUtf8(GameWrapperCapture::VendorSystemLabel(mode_source));
         if(!status_card_->probeSdkServer())
         {
             card_text_ = QStringLiteral("SDK server off");
@@ -130,10 +107,10 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         }
         else if(feed_live)
         {
-            card_text_ = vendor.isEmpty() ? QStringLiteral("Live") : QStringLiteral("Live \u00b7 %1").arg(vendor);
+            card_text_ = system.isEmpty() ? QStringLiteral("Live") : QStringLiteral("Live \u00b7 %1").arg(system);
             card_level_ = 1;
         }
-        else if(session_active || pending_other)
+        else if(session_active)
         {
             card_text_ = QStringLiteral("Game quiet");
             card_level_ = 0;
@@ -188,29 +165,7 @@ void GameWrapperCaptureEffect3D::RefreshStatusLabel()
         last_feed_rgb_ = std::move(feed_rgb);
         emit ParametersChanged();
     }
-    /* Room fan / rumble meters (strongest anywhere) and the Feel tab (left / right) */
-    if(ambx_live && snap.has_ambx_aux)
-    {
-        float fmax = 0.f, rmax = 0.f;
-        std::uint8_t wave = 0;
-        for(int i = 0; i < 9; ++i)
-        {
-            fmax = std::max(fmax, snap.ambx_fan[(size_t)i]);
-            if(snap.ambx_rumble[(size_t)i] > rmax)
-            {
-                rmax = snap.ambx_rumble[(size_t)i];
-                wave = snap.has_ambx_waveforms ? snap.ambx_rumble_wave[(size_t)i] : 0;
-            }
-        }
-        ambx_fan_meter_->setLevel(fmax);
-        ambx_rumble_meter_->setLevel(rmax, wave);
-    }
-    else
-    {
-        ambx_fan_meter_->clear();
-        ambx_rumble_meter_->clear();
-    }
-    RefreshFeelTab(snap, ambx_live);
+    RefreshWindAndRumble(snap, ambx_live);
 
     const GameWrapperCapture::SemanticWashCopy& wash_copy =
         GameWrapperCapture::SemanticWashCopyFor(
