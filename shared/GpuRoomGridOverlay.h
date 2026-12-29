@@ -43,14 +43,10 @@ struct GpuRoomGridOverlayLayer
         KindVolumeAtlas = 0, /* n×n×n packed volume atlas (FolderVolume) */
         KindProjected2D = 1, /* 2D RGBA frame (row 0 = top) projected onto the effect box
                                 with `projection` — Shader Field */
-        KindScreenMirror = 2, /* capture frames of up to kMaxScreenPlanes display planes stacked
-                                 top-to-bottom; per-plane mapping + zones + crop +
-                                 Reach falloff + grade in GLSL. The room grid shows the live
-                                 frame: wave delay and smoothing are for the lights only. */
-        KindMinecraft = 3,    /* vitals bars + damage flash + Room Ambilight cubemap; per-frame
+        KindMinecraft = 2,    /* vitals bars + damage flash + Room Ambilight cubemap; per-frame
                                  scalars in `own`, cubemap faces stacked in the RGBA8 texture
                                  (width S, height 6S). */
-        KindGameWrapper = 4,  /* what a game sends through a wrapper: its pictures stacked in the
+        KindGameWrapper = 3,  /* what a game sends through a wrapper: its pictures stacked in the
                                  texture, the rest in `own` */
         kKinds
     };
@@ -70,37 +66,6 @@ struct GpuRoomGridOverlayLayer
      *  layer is, instead of reading it from a picture. */
     std::shared_ptr<EffectGpu::Job> lights_first;
 
-    static constexpr int kMaxScreenPlanes = 4;
-    static constexpr int kMaxScreenZones = 64;
-    /** KindScreenMirror: one display plane's mapping and grade. */
-    struct ScreenPlane
-    {
-        int frame_w = 0;
-        int frame_h = 0;
-        int row0 = 0;                 /* first texture row of this plane's frame */
-        float pos[3] = {};            /* plane centre (grid units) = Reach origin */
-        float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; /* world→local, row-major, from
-                                         TransformDisplayPlaneWorldToLocal */
-        float inv_scale[3] = {1, 1, 1};
-        float half_w = 1.0f;          /* grid units */
-        float half_h = 1.0f;
-        int zone_count = 0;           /* enabled zones; 0 = whole screen */
-        float zones[kMaxScreenZones][4] = {}; /* u_min, u_max, v_min, v_max */
-        float crop[4] = {0, 1, 0, 1}; /* u_lo, u_hi, v_lo, v_hi (black bars) */
-        float max_mm = 0.0f;
-        float coverage = 1.0f;
-        float softness = 0.0f;
-        float curve = 1.0f;
-        bool inverted = false;
-        float brightness = 1.0f;
-        float threshold = 0.0f;
-        float white_rolloff = 0.0f;
-        float white_rolloff_max = 1.0f;
-        float vibrance = 1.0f;
-        float gain[3] = {1, 1, 1};
-    };
-    std::vector<ScreenPlane> screen_planes;
-    float grid_scale_mm = 10.0f;
     int kind = KindVolumeAtlas;
     /** KindProjected2D only: frame size and ShaderField::ProjectionMode. */
     int tex_w = 0;

@@ -21,6 +21,7 @@ FolderVolumeEffect::FolderVolumeEffect(FolderVolumeSpec spec, QWidget* parent)
 {
     pattern_index = spec_.pattern_index_default;
     SpatialEffect3D::SetSpeed((unsigned int)spec_.speed);
+    effect_smoothing = (unsigned int)spec_.smoothing;
     SetEffectBoundsMode(BOUNDS_MODE_LIGHTS);
     combo_values.resize(spec_.combos.size());
     for(size_t i = 0; i < spec_.combos.size(); ++i)
@@ -141,12 +142,12 @@ EffectInfo3D FolderVolumeEffect::GetEffectInfo() const
     info.show_count_control = spec_.show_count;
     info.show_plane_control = spec_.show_plane;
     /* These have a Layout of their own. */
-    info.show_room_layout_control = !spec_.uses_media && !spec_.uses_presses
+    info.show_room_layout_control = !spec_.uses_media && !spec_.uses_presses && !spec_.uses_screens
                                     && std::none_of(spec_.combos.begin(), spec_.combos.end(), [](const FolderVolumeSpec::Combo& combo) {
                                            return QString::fromStdString(combo.key).endsWith(QStringLiteral("_layout"));
                                        });
     info.supports_height_bands = spec_.height_bands;
-    info.keeps_own_origin = spec_.uses_presses;
+    info.keeps_own_origin = spec_.uses_presses || spec_.uses_screens;
     info.can_follow_music = !spec_.uses_audio;
     return info;
 }
@@ -322,16 +323,20 @@ QImage FolderVolumeEffect::ScaledMedia(const QSize& size)
     return melted_media_;
 }
 
-/** The picture as fine as "Sharpness" asks: small and smooth suits lights far apart. */
-void FolderVolumeEffect::PrepareMedia()
+int FolderVolumeEffect::SharpnessPixels() const
 {
     constexpr float kSoftest = 6.0f;
     constexpr float kSharpest = 256.0f;
-    const float edge = kSoftest * std::pow(kSharpest / kSoftest, SliderRaw("picture_sharp") / 100.0f);
+    return (int)(kSoftest * std::pow(kSharpest / kSoftest, SliderRaw("picture_sharp") / 100.0f));
+}
+
+void FolderVolumeEffect::PrepareMedia()
+{
+    const int edge = SharpnessPixels();
     QSize size = display_frame.size();
-    if(std::max(size.width(), size.height()) > (int)edge)
+    if(std::max(size.width(), size.height()) > edge)
     {
-        size = size.scaled((int)edge, (int)edge, Qt::KeepAspectRatio).expandedTo(QSize(2, 2));
+        size = size.scaled(edge, edge, Qt::KeepAspectRatio).expandedTo(QSize(2, 2));
     }
     volume_field_.SetMedia(ScaledMedia(size), true);
 }
@@ -511,6 +516,10 @@ void FolderVolumeEffect::PrepareGpuFields(float time_sec, const GridContext3D& g
     {
         PreparePresses(grid);
     }
+    if(spec_.uses_screens)
+    {
+        PrepareScreens(grid);
+    }
 
     float params[GpuField::kMaxParams] = {};
     if(spec_.uses_audio)
@@ -566,6 +575,27 @@ void FolderVolumeEffect::PreparePresses(const GridContext3D& grid)
         list.push_back({{at.x, at.y, at.z, it->age}, {it->let_go, it->gap / unit, it->device / unit, (float)(it->number % 2520u)}});
     }
     volume_field_.SetPresses(list, presses_.Busy(), presses_.Turn());
+}
+
+void FolderVolumeEffect::PrepareScreens(const GridContext3D& grid)
+{
+    if(grid.IsPreview())
+    {
+        Screens::ShowExample(volume_field_, ExamplePicture(), {atlas_sx, atlas_sy, atlas_sz});
+        return;
+    }
+    screens_.Next(volume_field_, grid, VolumePlace(grid), SharpnessPixels(), GetTargetFPS());
+}
+
+QString FolderVolumeEffect::CardStatusText(int& level) const
+{
+    level = 0;
+    if(!spec_.uses_screens)
+    {
+        return QString();
+    }
+    level = ScreenCaptureManager::Instance().IsCaptureSessionActive() ? 1 : 0;
+    return level == 1 ? tr("Capturing") : tr("Not capturing");
 }
 
 void FolderVolumeEffect::PrepareLook(const float* params, int count)
@@ -633,6 +663,10 @@ nlohmann::json FolderVolumeEffect::SaveSettings() const
     {
         presses_.Save(j);
     }
+    if(spec_.uses_screens)
+    {
+        screens_.Save(j);
+    }
     return j;
 }
 
@@ -688,6 +722,10 @@ void FolderVolumeEffect::LoadSettings(const nlohmann::json& settings)
     if(spec_.uses_presses)
     {
         presses_.Load(settings);
+    }
+    if(spec_.uses_screens)
+    {
+        screens_.Load(settings);
     }
     SyncCustomUiFromModel();
     if(spec_.uses_audio)

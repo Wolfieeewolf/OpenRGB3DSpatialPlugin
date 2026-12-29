@@ -98,7 +98,7 @@ When `spacing_mm_*` is unset (≤ 0.001), layout uses **1.0 grid unit** per cell
 
 Reference points are RoomGrid positions. Effect origin modes (`REF_MODE_ROOM_CENTER`, custom point, LED centroid, etc.) resolve to grid units via `SpatialEffect3D::GetReferencePointGrid` / `GetEffectOriginGrid`.
 
-Stack **Spatial Anchor** is applied every LED frame (and on combo change) to Volume (incl. Neon Grid), Audio, Media, Shader Field, Movie Sync, and Minecraft. **Exceptions:** Screen Mirror Reach (display plane centres), Reactive (device/key space), and unlocked volume gizmos (gizmo owns origin until locked). `sample: room` looks keep room-shell UV but still use the hub for Scale / occupancy. At **Scale 100%**, half-extents reach the farthest room face — changing the hub recentres UV (0.5) while the lit box still fills the room; use Scale &lt; 100% or Position offset for a tight translate. Full matrix: [effects-engines.md](effects-engines.md) (Stack Spatial Anchor matrix).
+Stack **Spatial Anchor** is applied every LED frame (and on combo change) to Volume (incl. Neon Grid), Audio, Media, Shader Field, Movie Sync, and Minecraft. **Exceptions:** Ambilight (the light starts at the screens), Reactive (device/key space), and unlocked volume gizmos (gizmo owns origin until locked). `sample: room` looks keep room-shell UV but still use the hub for Scale / occupancy. At **Scale 100%**, half-extents reach the farthest room face — changing the hub recentres UV (0.5) while the lit box still fills the room; use Scale &lt; 100% or Position offset for a tight translate. Full matrix: [effects-engines.md](effects-engines.md) (Stack Spatial Anchor matrix).
 
 Effect offset sliders are **percent of half room size in grid units** (`effect_offset_x/y/z / 100 * half_w/h/d`) — not mm.
 
@@ -111,7 +111,7 @@ Effect offset sliders are **percent of half room size in grid units** (`effect_o
 
 Viewport and spatial lighting convert plane size with `MMToGridUnits(plane->GetWidthMM(), grid_scale_mm)` at use time.
 
-Screen Mirror Reach/wave radiate from each plane’s **`transform.position`** (plane centre). The screen UV (`smMapToScreen` in `resources/shaders/layers/screen_mirror.frag`) is a convex sphere map in plane-local space, with the plane size from `MMToGridUnits`; falloff distance is in mm (`grid_scale_mm`).
+Ambilight looks see every place from the middle of each screen (`Screens`, `screenPlace` in `resources/shaders/effects/field.glsl`): in metres, x to the right, y up and z out of the screen. Position, turn and size are those of the display plane; **Reach** and the wave run from the middle of the screen to the farthest light.
 
 ### 3.5 Effects and render frame
 

@@ -58,6 +58,7 @@ class PluginCard;
 class PluginCardSection;
 class PluginChipButton;
 class PositionAxisDragController;
+class Screens;
 class SceneObjectEditHostPanel;
 class SceneTransformPanel;
 class SetupWizardDialog;
@@ -509,7 +510,8 @@ private:
     int  settingsStackIndex() const;
     bool IsSceneObjectEditTabActive() const;
     void InitLedViewport();
-    bool PlaybackUsesScreenMirror() const;
+    /** The screens a layer that is switched on shows; null for none. */
+    static const Screens* ShownScreens(const EffectInstance3D& layer);
     void SyncScreenCaptureSession();
     void SyncReactiveInputSession();
     void UpdateAudioPanelVisibility();
@@ -680,7 +682,7 @@ private:
     void UpdateScenePropsList();
     void SyncDisplayPlaneManager();
     std::string FreeDisplayPlaneName(const std::string& name, const DisplayPlane3D* renamed = nullptr) const;
-    void RenameScreenMirrorDisplay(const std::string& from, const std::string& to);
+    void RenameShownDisplay(const std::string& from, const std::string& to);
     void NotifyDisplayPlaneChanged();
     void NotifyScenePropChanged();
     /** Our effects stopped: forget the colours they showed, so the 3D view shows each

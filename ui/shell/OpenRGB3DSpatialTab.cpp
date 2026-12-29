@@ -54,7 +54,7 @@
 #include "CustomControllerDialog.h"
 #include "DisplayPlaneManager.h"
 #include "ScenePropManager.h"
-#include "ScreenMirror.h"
+#include "FolderVolumeEffect.h"
 #include "SpatialLighting/SpatialLightingSceneProvider.h"
 #include "ZoneGrid3D.h"
 #include <algorithm>
@@ -409,10 +409,8 @@ void OpenRGB3DSpatialTab::InitLedViewport()
     viewport->SetScreenPreviewQuery([this](const std::string& screen, bool test_picture) {
         return std::any_of(effect_stack.begin(), effect_stack.end(),
                            [&screen, test_picture](const std::unique_ptr<EffectInstance3D>& layer) {
-                               const ScreenMirror* mirror = dynamic_cast<const ScreenMirror*>(layer->effect.get());
-                               return mirror && layer->enabled
-                                   && (test_picture ? mirror->ShouldShowCalibrationPattern(screen)
-                                                    : mirror->ShouldShowScreenPreview(screen));
+                               const Screens* const shown = ShownScreens(*layer);
+                               return shown && (test_picture ? shown->ShowsTestPicture(screen) : shown->ShowsPreview(screen));
                            });
     });
     viewport->ResetCameraToDefault();

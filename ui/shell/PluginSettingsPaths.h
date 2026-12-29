@@ -98,6 +98,11 @@ inline filesystem::path ReactiveEffectsDir(OpenRGBPluginAPIInterface* rm)
     return EffectsDir(rm) / "reactive";
 }
 
+inline filesystem::path AmbilightEffectsDir(OpenRGBPluginAPIInterface* rm)
+{
+    return EffectsDir(rm) / "ambilight";
+}
+
 inline filesystem::path ShaderFieldDir(OpenRGBPluginAPIInterface* rm)
 {
     return EffectsDir(rm) / "shader-field";

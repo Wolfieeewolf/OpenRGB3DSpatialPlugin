@@ -6,7 +6,6 @@
 /** Puts every effect in the list, the look files' too. Call once from Load(). */
 void RegisterPlayerEngines();
 
-void RegisterScreenMirrorEngine();
 void RegisterMovieSyncEngine();
 void RegisterShaderFieldEffects();
 void RegisterFolderVolumeEffects();

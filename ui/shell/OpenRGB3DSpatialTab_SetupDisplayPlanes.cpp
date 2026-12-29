@@ -54,15 +54,11 @@ std::string OpenRGB3DSpatialTab::FreeDisplayPlaneName(const std::string& name, c
     return free_name;
 }
 
-/** Screen Mirror layers keep their settings of a display that got another name. */
-void OpenRGB3DSpatialTab::RenameScreenMirrorDisplay(const std::string& from, const std::string& to)
+/** Layers keep their settings of a display that got another name. */
+void OpenRGB3DSpatialTab::RenameShownDisplay(const std::string& from, const std::string& to)
 {
     for(const std::unique_ptr<EffectInstance3D>& layer : effect_stack)
     {
-        if(layer->effect_class_name != "ScreenMirror")
-        {
-            continue;
-        }
         nlohmann::json settings = layer->effect ? layer->effect->SaveSettings() : layer->saved_settings;
         if(!settings.contains("monitor_settings") || !settings["monitor_settings"].contains(from))
         {
@@ -206,7 +202,7 @@ void OpenRGB3DSpatialTab::EditDisplayPlane(int plane_index)
         plane->SetName(name);
         if(name != old_name)
         {
-            RenameScreenMirrorDisplay(old_name, name);
+            RenameShownDisplay(old_name, name);
         }
         plane->SetWidthMM(dialog.widthMm());
         plane->SetHeightMM(dialog.heightMm());

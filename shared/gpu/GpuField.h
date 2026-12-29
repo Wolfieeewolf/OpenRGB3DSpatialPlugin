@@ -34,9 +34,17 @@ public:
     static constexpr int kMaxParticles  = 16384;
     static constexpr int kMaxLights     = 32;
     static constexpr int kMaxPresses    = 32;
+    static constexpr int kMaxScreens     = 4;
+    static constexpr int kScreenEdge     = 256; /* a screen's picture is no longer than this */
+    static constexpr int kScreenSoftEdge = 64;
 
     explicit GpuField(Kind kind) : kind_(kind) {}
 
+    /** From a point in the room to 0..1 in the field's box: rows of a matrix. */
+    struct Place
+    {
+        float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    };
     /** Volume: this many glowing particles (see swarm.glsl), instead of a few to read one by one. Before SetBody. */
     void SetParticles(int count);
     /** How long the box is each way, for light and round things in it. */
@@ -54,6 +62,19 @@ public:
     };
     /** Volume: newest first; how much is going on, 0..1; the newest one's number, without jumps. */
     void SetPresses(const std::vector<Press>& presses, float busy, float turn);
+    /** One screen: what u_screens in field.glsl holds. */
+    struct Screen
+    {
+        Place place;            /* from the box to metres from its middle: to its right, up, and out of it */
+        float half[2] = {1.0f, 1.0f};
+        float reach = 1.0f;
+        float brightness = 1.0f;
+        float pixels[4] = {};   /* how big its picture in the media is, and its small one */
+        float wave[4] = {};     /* seconds: how long its picture takes to the farthest place, between two
+                                   pictures of the past, and since the newest of those */
+    };
+    /** Volume: their pictures are the media. */
+    void SetScreens(const std::vector<Screen>& screens);
     /** `label` names the shader in the log. */
     void SetBody(const QString& body, const QString& label);
     /** Volume: cells along one edge of the room grid's box. */
@@ -69,11 +90,6 @@ public:
     bool IsReady() const { return ready_; }
     QString Error() const;
 
-    /** From a point in the room to 0..1 in the field's box: rows of a matrix. */
-    struct Place
-    {
-        float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
-    };
     /** Running the shader at points in the room: a job whose first input is their list. Screen:
      *  `projection` says how the flat picture lies in the box (project.glsl). Null while there is no
      *  shader. */
@@ -100,6 +116,9 @@ private:
     /* field.glsl: u_press_info, u_presses */
     float                              press_info_[4] = {};
     std::array<Press, kMaxPresses>     presses_{};
+    /* field.glsl: u_screen_count, u_screens */
+    int                                screen_count_ = 0;
+    std::array<Screen, kMaxScreens>    screens_{};
     std::vector<EffectGpu::Stage>      stages_;     /* particleMain and what follows from it; mostly empty */
     std::uint64_t                      revision_ = 0; /* part of every key: no old shader's colours */
     bool                               ready_    = false;

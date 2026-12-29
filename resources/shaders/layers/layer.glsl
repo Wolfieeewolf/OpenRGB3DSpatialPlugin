@@ -38,41 +38,13 @@ struct Layer
     vec4 rot[3];         /* columns */
     vec4 palette[16];    /* the effect's, then the pattern's */
 };
-/* One display plane of a Screen Mirror layer. */
-struct Screen
-{
-    int frame_w;
-    int frame_h;
-    int row0;            /* first row of this plane's frame in the stacked texture */
-    int zone_count;
-    float max_mm;
-    float coverage;
-    float softness;
-    float curve;
-    float brightness;
-    float threshold;
-    float white_rolloff;
-    float white_rolloff_max;
-    float vibrance;
-    int inverted;
-    vec2 half_size;
-    vec4 pos;
-    vec4 inv_scale;
-    vec4 gain;
-    vec4 crop;           /* u lo, u hi, v lo, v hi */
-    vec4 zones[64];      /* u min, u max, v min, v max */
-    vec4 rot[3];         /* columns; use as delta * mat3 (world to plane) */
-};
 UNIFORMS(0) Grid
 {
 #ifdef LIGHTS
     ivec4 u_run;
 #endif
     Layer u_layer;
-    Screen u_screen[4];
     vec4 u_own[40];      /* what only this kind knows: set where the effect fills its layer */
-    int u_screen_count;
-    float u_grid_scale_mm;
     float u_grid_brightness; /* 1 for all but the last layer */
     int u_grid_last;         /* overlay only: 1 goes to the screen next, 2 without its unlit dots */
 };

@@ -22,7 +22,10 @@ struct FieldBlock
     float           proportions[4];
     float           press_info[4];
     GpuField::Press presses[GpuField::kMaxPresses];
+    int             screen_count[4];
+    GpuField::Screen screens[GpuField::kMaxScreens];
 };
+static_assert(sizeof(GpuField::Screen) == 6 * 4 * sizeof(float), "must match field.glsl");
 
 /* The volumes of light: cells along an edge (swarm.glsl), and how many layers one particle can fill. */
 static constexpr int kSwarmFine   = 64;
@@ -92,6 +95,13 @@ void GpuField::SetPresses(const std::vector<Press>& presses, float busy, float t
     press_info_[0] = (float)count;
     press_info_[1] = busy;
     press_info_[2] = turn;
+}
+
+void GpuField::SetScreens(const std::vector<Screen>& screens)
+{
+    const std::size_t count = std::min(screens.size(), screens_.size());
+    std::copy(screens.begin(), screens.begin() + (std::ptrdiff_t)count, screens_.begin());
+    screen_count_ = (int)count;
 }
 
 void GpuField::SetBody(const QString& body, const QString& label)
@@ -219,6 +229,8 @@ bool GpuField::Prepare(float time_sec, const float* params, int count)
     std::memcpy(block.lights, lights_, sizeof(lights_));
     std::memcpy(block.press_info, press_info_, sizeof(press_info_));
     std::memcpy(block.presses, presses_.data(), sizeof(presses_));
+    block.screen_count[0] = screen_count_;
+    std::copy(screens_.begin(), screens_.end(), block.screens);
     values_ = QByteArray(reinterpret_cast<const char*>(&block), (qsizetype)sizeof(block));
     return true;
 }

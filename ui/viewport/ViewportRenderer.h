@@ -139,7 +139,6 @@ public:
         /* One effect layer; same order as GpuRoomGridOverlayLayer::Kind. */
         LayerVolume,
         LayerFrame,
-        LayerScreenMirror,
         LayerMinecraft,
         LayerGameWrapper,
         Light,

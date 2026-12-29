@@ -9,7 +9,6 @@
 #include "SpatialControllerEntryKey.h"
 #include "DisplayPlaneManager.h"
 #include "ScreenCaptureManager.h"
-#include "ScreenMirror.h"
 #include "ControllerLayout3D.h"
 #include "PluginLog.h"
 #include "CustomControllerDialog.h"

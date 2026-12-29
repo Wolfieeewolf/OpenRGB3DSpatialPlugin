@@ -239,7 +239,7 @@ void LEDViewport3D::uploadPendingOverlayLayers()
     for(GpuRoomGridOverlayLayer& layer : pending_overlay_layers_)
     {
         OverlayLayerTextures& textures = overlay_textures_[overlay_layers_.size()];
-        /* 2D frames (Shader Field frame, Screen Mirror stacked captures) are tex_w x tex_h. */
+        /* 2D frames (a Shader Field picture) are tex_w x tex_h. */
         const bool volume = layer.kind == GpuRoomGridOverlayLayer::KindVolumeAtlas;
         const int w = volume ? layer.atlas_n : layer.tex_w;
         const int h = volume ? layer.atlas_n * layer.atlas_n : layer.tex_h;

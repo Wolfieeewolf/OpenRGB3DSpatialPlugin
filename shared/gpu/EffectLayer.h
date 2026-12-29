@@ -35,28 +35,11 @@ struct Values
         float rot[3][4];
         float palette[2 * GpuRoomGridOverlayLayer::kMaxPalette][4]; /* the effect's, then the pattern's */
     };
-    struct Screen
-    {
-        int   frame_w, frame_h, row0, zone_count;
-        float max_mm, coverage, softness, curve;
-        float brightness, threshold, white_rolloff, white_rolloff_max;
-        float vibrance;
-        int   inverted;
-        float half_size[2];
-        float pos[4];
-        float inv_scale[4];
-        float gain[4];
-        float crop[4];
-        float zones[GpuRoomGridOverlayLayer::kMaxScreenZones][4];
-        float rot[3][4];
-    };
-    Layer  layer;
-    Screen screens[GpuRoomGridOverlayLayer::kMaxScreenPlanes];
-    float  own[GpuRoomGridOverlayLayer::kOwnSlots][4];
-    int    screen_count;
-    float  grid_scale_mm;
-    float  grid_brightness;
-    int    grid_last;
+    Layer layer;
+    float own[GpuRoomGridOverlayLayer::kOwnSlots][4];
+    float grid_brightness;
+    int   grid_last;
+    int   pad[2];
 };
 Values ValuesOf(const GpuRoomGridOverlayLayer& layer);
 

@@ -9,7 +9,6 @@
 #include <utility>
 
 static_assert(sizeof(EffectLayer::Values::Layer) == 480, "must match layer.glsl");
-static_assert(sizeof(EffectLayer::Values::Screen) == 1200, "must match layer.glsl");
 
 namespace EffectLayer
 {
@@ -30,8 +29,7 @@ const char* ShaderName(int kind)
 {
     /* Same order as GpuRoomGridOverlayLayer::Kind. */
     static const char* const kNames[GpuRoomGridOverlayLayer::kKinds] = {
-        "layers/volume.frag",    "layers/frame.frag",        "layers/screen_mirror.frag",
-        "layers/minecraft.frag", "layers/game_wrapper.frag",
+        "layers/volume.frag", "layers/frame.frag", "layers/minecraft.frag", "layers/game_wrapper.frag",
     };
     return kind >= 0 && kind < GpuRoomGridOverlayLayer::kKinds ? kNames[kind] : nullptr;
 }
@@ -80,45 +78,11 @@ static Values::Layer LayerValues(const GpuRoomGridOverlayLayer& layer)
     return b;
 }
 
-static Values::Screen ScreenValues(const GpuRoomGridOverlayLayer::ScreenPlane& p)
-{
-    Values::Screen b = {};
-    b.frame_w           = p.frame_w;
-    b.frame_h           = p.frame_h;
-    b.row0              = p.row0;
-    b.zone_count        = p.zone_count;
-    b.max_mm            = p.max_mm;
-    b.coverage          = p.coverage;
-    b.softness          = p.softness;
-    b.curve             = p.curve;
-    b.brightness        = p.brightness;
-    b.threshold         = p.threshold;
-    b.white_rolloff     = p.white_rolloff;
-    b.white_rolloff_max = p.white_rolloff_max;
-    b.vibrance          = p.vibrance;
-    b.inverted          = p.inverted ? 1 : 0;
-    b.half_size[0]      = p.half_w;
-    b.half_size[1]      = p.half_h;
-    Copy3(b.pos, p.pos);
-    Copy3(b.inv_scale, p.inv_scale);
-    Copy3(b.gain, p.gain);
-    std::memcpy(b.crop, p.crop, sizeof(b.crop));
-    std::memcpy(b.zones, p.zones, sizeof(b.zones));
-    CopyMat3(b.rot, p.rot);
-    return b;
-}
-
 Values ValuesOf(const GpuRoomGridOverlayLayer& layer)
 {
     Values v = {};
-    v.layer        = LayerValues(layer);
-    v.screen_count = std::min((int)layer.screen_planes.size(), GpuRoomGridOverlayLayer::kMaxScreenPlanes);
-    for(int k = 0; k < v.screen_count; ++k)
-    {
-        v.screens[k] = ScreenValues(layer.screen_planes[(std::size_t)k]);
-    }
+    v.layer = LayerValues(layer);
     std::memcpy(v.own, layer.own, sizeof(v.own));
-    v.grid_scale_mm   = layer.grid_scale_mm;
     v.grid_brightness = 1.0f;
     return v;
 }

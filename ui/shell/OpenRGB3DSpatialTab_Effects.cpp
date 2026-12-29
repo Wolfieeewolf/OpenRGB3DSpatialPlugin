@@ -7,7 +7,6 @@
 #include "EffectGlobalSettingsPanel.h"
 #include "EffectListManager3D.h"
 #include "ZoneGrid3D.h"
-#include "ScreenMirror.h"
 #include "FolderVolumeEffect.h"
 #include "ScreenCaptureManager.h"
 #include "ReactiveInputManager.h"
@@ -765,9 +764,9 @@ void OpenRGB3DSpatialTab::RefreshLayerTabs()
             names.push_back(tab);
         }
     }
-    if(names.isEmpty())
+    if(names.removeAll(first_tab) > 0 || names.isEmpty())
     {
-        names.push_back(first_tab);
+        names.push_front(first_tab);
     }
     if(layer_has_placement_)
     {
@@ -827,11 +826,9 @@ void OpenRGB3DSpatialTab::DisplayEffectInstanceDetails(EffectInstance3D* instanc
 
     current_effect_ui = ui_effect;
     ui_effect->SetVolumeToolsUnlocked(instance->volume_tools_unlocked);
-    if(ScreenMirror* screen_mirror = dynamic_cast<ScreenMirror*>(ui_effect))
+    if(FolderVolumeEffect* const look = dynamic_cast<FolderVolumeEffect*>(ui_effect))
     {
-        connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
-        connect(screen_mirror, &ScreenMirror::DisplaysChanged, this, &OpenRGB3DSpatialTab::RefreshLayerTabs);
-        QTimer::singleShot(200, screen_mirror, &ScreenMirror::RefreshMonitorStatus);
+        connect(this, &OpenRGB3DSpatialTab::GridLayoutChanged, look, &FolderVolumeEffect::RefreshScreens);
     }
 
     setStackLayerGlobalChromeVisible(settings_layout == SpatialEffectSettingsLayout::Full);
@@ -891,16 +888,18 @@ void OpenRGB3DSpatialTab::setStackLayerVolumeToolsChromeVisible(bool unlocked)
     effectVolumeShapeCombo()->setVisible(unlocked);
 }
 
-bool OpenRGB3DSpatialTab::PlaybackUsesScreenMirror() const
+const Screens* OpenRGB3DSpatialTab::ShownScreens(const EffectInstance3D& layer)
 {
-    return std::any_of(effect_stack.begin(), effect_stack.end(), [](const std::unique_ptr<EffectInstance3D>& layer) {
-        return layer->enabled && layer->effect_class_name == "ScreenMirror";
-    });
+    const FolderVolumeEffect* const look = layer.enabled ? dynamic_cast<const FolderVolumeEffect*>(layer.effect.get()) : nullptr;
+    return look ? look->ShownScreens() : nullptr;
 }
 
 void OpenRGB3DSpatialTab::SyncScreenCaptureSession()
 {
-    ScreenCaptureManager::Instance().SetCaptureSessionActive(effect_running && PlaybackUsesScreenMirror());
+    const bool shown = std::any_of(effect_stack.begin(), effect_stack.end(), [](const std::unique_ptr<EffectInstance3D>& layer) {
+        return ShownScreens(*layer) != nullptr;
+    });
+    ScreenCaptureManager::Instance().SetCaptureSessionActive(effect_running && shown);
 }
 
 void OpenRGB3DSpatialTab::SyncReactiveInputSession()
@@ -1065,7 +1064,7 @@ void OpenRGB3DSpatialTab::SyncEffectPlaybackTimer()
     {
         target_fps = std::max(target_fps, layer->GetEffectiveTargetFPS());
         /* Their picture changes with every frame of the screen or the game: at least 60. */
-        if(layer->enabled && (layer->effect_class_name == "ScreenMirror" || layer->effect_class_name == "MinecraftRoomAmbilight"))
+        if(ShownScreens(*layer) || (layer->enabled && layer->effect_class_name == "MinecraftRoomAmbilight"))
         {
             target_fps = std::max(target_fps, 60u);
         }

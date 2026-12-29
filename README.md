@@ -21,7 +21,7 @@ Some effects and parts of the interface are still being worked on. Bug reports a
 * Grid overlay in the 3D view with two modes: **Effect field** shows each room effect's own 3D shape exactly as the LEDs sample it, and **Real light** shows the room lit by what every LED is actually showing (all effects, Action Editor layers, blends, trails, triggers and Movie Sync combined), with an adjustable light reach
 * Emitter + relay room output: chosen devices (the emitters) light the others (the receivers) the way real light spills into a room. Light fades out with distance, mixes in linear light, and is blocked by walls, props and light blockers. Receivers follow whatever the emitters show: any effect, Action Editor shows, triggers or Movie Sync, whether or not the effect stack is playing. It uses the same falloff and colour mixing as the Real light overlay.
 * Audio-reactive effects
-* Screen Mirror (Ambilight): screen colours carried outward from the monitor into the room
+* Screen Mirror (Ambilight): what is on your screens lights the room
 * Reactive effects: light that starts at the key, mouse button or gamepad button pressed
 * Actions: a timeline editor for your own light shows
 * Triggers: play an action on a system or game event

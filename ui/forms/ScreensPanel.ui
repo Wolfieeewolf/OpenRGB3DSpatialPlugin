@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ScreensPanel</class>
+ <widget class="QWidget" name="ScreensPanel">
+  <layout class="QVBoxLayout" name="mainLayout">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item>
+    <widget class="QGroupBox" name="displayGroup">
+     <property name="title">
+      <string>Display</string>
+     </property>
+     <layout class="QVBoxLayout" name="displayLayout">
+      <item>
+       <layout class="QFormLayout" name="displayForm">
+        <item row="0" column="0">
+         <widget class="QLabel" name="displayCaption">
+          <property name="text">
+           <string>Settings of</string>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QComboBox" name="displayCombo"/>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="sourceCaption">
+          <property name="text">
+           <string>Shows</string>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <layout class="QHBoxLayout" name="sourceRow" stretch="1,0">
+          <item>
+           <widget class="QComboBox" name="sourceCombo"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="sourceRefreshButton">
+            <property name="text">
+             <string>Refresh</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="reachCaption">
+          <property name="text">
+           <string>Reach</string>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <widget class="EffectSliderRow" name="reachRow" native="true"/>
+        </item>
+        <item row="3" column="0">
+         <widget class="QLabel" name="brightnessCaption">
+          <property name="text">
+           <string>Brightness</string>
+          </property>
+         </widget>
+        </item>
+        <item row="3" column="1">
+         <widget class="EffectSliderRow" name="brightnessRow" native="true"/>
+        </item>
+        <item row="4" column="0">
+         <widget class="QLabel" name="waveCaption">
+          <property name="text">
+           <string>Wave to edge</string>
+          </property>
+         </widget>
+        </item>
+        <item row="4" column="1">
+         <widget class="EffectDoubleSliderRow" name="waveRow" native="true"/>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="buttonRow">
+        <item>
+         <widget class="QCheckBox" name="enabledCheck">
+          <property name="text">
+           <string>Enabled</string>
+          </property>
+          <property name="toolTip">
+           <string>Whether this display lights the room. Its settings stay either way.</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="buttonSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>8</width>
+            <height>0</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="addButton">
+          <property name="text">
+           <string>Add</string>
+          </property>
+          <property name="accessibleName">
+           <string>Add display</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removeButton">
+          <property name="text">
+           <string>Remove</string>
+          </property>
+          <property name="accessibleName">
+           <string>Remove display</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="displayStatusLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="noDisplaysLabel">
+     <property name="text">
+      <string>No display planes in the room yet. Add one first.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="blackBarsGroup">
+     <property name="title">
+      <string>Black Bars (Crop)</string>
+     </property>
+     <property name="toolTip">
+      <string>Cuts the black bars of a film off, so the lights get the picture itself.</string>
+     </property>
+     <layout class="QFormLayout" name="blackBarsForm">
+      <property name="leftMargin">
+       <number>8</number>
+      </property>
+      <property name="topMargin">
+       <number>12</number>
+      </property>
+      <property name="rightMargin">
+       <number>8</number>
+      </property>
+      <property name="bottomMargin">
+       <number>8</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QLabel" name="blackBarTopCaption">
+        <property name="text">
+         <string>Top:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="EffectSliderRow" name="blackBarTopRow" native="true"/>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="blackBarBottomCaption">
+        <property name="text">
+         <string>Bottom:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="EffectSliderRow" name="blackBarBottomRow" native="true"/>
+      </item>
+      <item row="2" column="0" colspan="2">
+       <widget class="QCheckBox" name="blackBarLinkVerticalCheck">
+        <property name="text">
+         <string>Link top &amp;&amp; bottom</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+        <property name="toolTip">
+         <string>When on, changing Top also sets Bottom (and the other way around).</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="blackBarLeftCaption">
+        <property name="text">
+         <string>Left:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="EffectSliderRow" name="blackBarLeftRow" native="true"/>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="blackBarRightCaption">
+        <property name="text">
+         <string>Right:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="EffectSliderRow" name="blackBarRightRow" native="true"/>
+      </item>
+      <item row="5" column="0" colspan="2">
+       <widget class="QCheckBox" name="blackBarLinkHorizontalCheck">
+        <property name="text">
+         <string>Link left &amp;&amp; right</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+        <property name="toolTip">
+         <string>When on, changing Left also sets Right (and the other way around).</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="zonesGroup">
+     <property name="title">
+      <string>Capture zones</string>
+     </property>
+     <property name="toolTip">
+      <string>Only what is inside a zone lights the room. Lights that show another part stay dark.</string>
+     </property>
+     <layout class="QVBoxLayout" name="zonesLayout">
+      <item>
+       <layout class="QHBoxLayout" name="zoneButtonsRow">
+        <item>
+         <widget class="QPushButton" name="addZoneButton">
+          <property name="text">
+           <string>+</string>
+          </property>
+          <property name="toolTip">
+           <string>Add another zone.</string>
+          </property>
+          <property name="maximumWidth">
+           <number>36</number>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removeZoneButton">
+          <property name="text">
+           <string>−</string>
+          </property>
+          <property name="toolTip">
+           <string>Remove the selected zone (Delete / Backspace also work). At least one zone must remain.</string>
+          </property>
+          <property name="maximumWidth">
+           <number>36</number>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="zoneButtonsSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>40</width>
+            <height>20</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QWidget" name="previewHost" native="true"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="previewGroup">
+     <property name="title">
+      <string>Preview</string>
+     </property>
+     <layout class="QFormLayout" name="previewForm">
+      <property name="leftMargin">
+       <number>8</number>
+      </property>
+      <property name="topMargin">
+       <number>12</number>
+      </property>
+      <property name="rightMargin">
+       <number>8</number>
+      </property>
+      <property name="bottomMargin">
+       <number>8</number>
+      </property>
+      <item row="0" column="0">
+       <widget class="QLabel" name="testPictureCaption">
+        <property name="text">
+         <string>Test picture:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QCheckBox" name="testPictureCheck">
+        <property name="text">
+         <string>Four colours instead of the screen</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="screenPreviewCaption">
+        <property name="text">
+         <string>Screen preview:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QCheckBox" name="screenPreviewCheck">
+        <property name="text">
+         <string>Show the picture in the 3D view</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="captureGroup">
+     <property name="title">
+      <string>Capture</string>
+     </property>
+     <layout class="QFormLayout" name="captureForm">
+      <item row="0" column="0">
+        <widget class="QLabel" name="backendCaption">
+         <property name="text">
+          <string>Capture API</string>
+         </property>
+        </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="backendCombo"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>EffectDoubleSliderRow</class>
+   <extends>QWidget</extends>
+   <header>EffectDoubleSliderRow.h</header>
+  </customwidget>
+  <customwidget>
+   <class>EffectSliderRow</class>
+   <extends>QWidget</extends>
+   <header>EffectSliderRow.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
+ <connections/>
+</ui>

@@ -5,7 +5,9 @@
 #include "EffectUiRows.h"
 #include "ShaderErrorLabel.h"
 #include "AudioReactiveUi.h"
+#include "PluginCardSection.h"
 #include "PressesUi.h"
+#include "ScreensPanel.h"
 
 #include <QComboBox>
 #include <QFileDialog>
@@ -29,7 +31,19 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     slider_rows_.assign(spec_.sliders.size(), nullptr);
     combo_boxes_.assign(spec_.combos.size(), nullptr);
 
-    if((spec_.uses_audio || spec_.uses_presses) && (!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty()))
+    if(spec_.uses_screens)
+    {
+        screens_panel_ = new ScreensPanel(screens_, panel);
+        layout->addWidget(screens_panel_);
+        connect(screens_panel_, &ScreensPanel::edited, this, &FolderVolumeEffect::ParametersChanged);
+        /* The panel brings tiles for a tab of its own, so the look's settings are a tile beside them. */
+        if(PluginCardSection* const wrapper = qobject_cast<PluginCardSection*>(effect_specific_section))
+        {
+            wrapper->setFlat(true);
+        }
+        layout = EffectUiRows::AppendSectionBody(layout, tr("Look"));
+    }
+    else if((spec_.uses_audio || spec_.uses_presses) && (!spec_.sliders.empty() || !spec_.combos.empty() || !spec_.patterns.empty()))
     {
         EffectUiRows::AppendSectionBody(layout, QStringLiteral("Effect"));
     }
@@ -142,6 +156,14 @@ void FolderVolumeEffect::SetupCustomUI(QWidget* parent)
     layout->addWidget(error_label);
     AddWidgetToParent(panel, parent);
     ShowControlsForMode();
+}
+
+void FolderVolumeEffect::RefreshScreens()
+{
+    if(screens_panel_)
+    {
+        screens_panel_->Refresh();
+    }
 }
 
 void FolderVolumeEffect::AddColorRows(QVBoxLayout* layout)
@@ -456,6 +478,7 @@ void FolderVolumeEffect::SyncCustomUiFromModel()
     {
         PressesUi::Sync(GetCustomSettingsHost(), presses_);
     }
+    RefreshScreens();
     ShowControlsForMode();
 }
 

@@ -49,7 +49,7 @@ struct CaptureWish
     int windows_backend = 0; /* 0 desktop duplication (DXGI) with GDI to fall back on, 1 DXGI only, 2 GDI only */
 };
 
-/** Captures screens, one thread each, while a Screen Mirror effect plays. */
+/** Captures screens, one thread each, while an effect that shows them plays. */
 class ScreenCaptureManager
 {
 public:

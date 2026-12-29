@@ -59,6 +59,7 @@ static void ReadGlobals(const QString& value, FolderVolumeSpec& spec)
         {"media", &FolderVolumeSpec::uses_media},
         {"audio", &FolderVolumeSpec::uses_audio},
         {"presses", &FolderVolumeSpec::uses_presses},
+        {"screens", &FolderVolumeSpec::uses_screens},
     };
     for(const QString& word : value.split(QLatin1Char(' '), Qt::SkipEmptyParts))
     {
@@ -236,6 +237,10 @@ static FolderVolumeSpec ReadSpec(const QString& path)
         {
             spec.speed = std::clamp(val.toInt(), 0, 200);
         }
+        else if(key == QLatin1String("smoothing"))
+        {
+            spec.smoothing = std::clamp(val.toInt(), 0, 100);
+        }
         else if(key == QLatin1String("resolution"))
         {
             /* How fine the room grid's picture is; the lights run the shader where they are. */
@@ -281,6 +286,7 @@ void RegisterFolderVolumeEffects()
         {"Audio", PluginSettingsPaths::AudioEffectsDir(rm)},
         {"Media", PluginSettingsPaths::MediaEffectsDir(rm)},
         {"Reactive", PluginSettingsPaths::ReactiveEffectsDir(rm)},
+        {"Ambilight", PluginSettingsPaths::AmbilightEffectsDir(rm)},
     };
     for(const std::pair<const char*, filesystem::path>& folder : folders)
     {

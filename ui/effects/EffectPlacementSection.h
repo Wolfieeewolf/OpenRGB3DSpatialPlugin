@@ -32,7 +32,7 @@ public:
     /** Shows the box without emitting boxEdited. fills_room: the layer covers the whole room. */
     void setBox(const Box& box, bool fills_room);
     Box box() const;
-    /** Hide the box rows and buttons for effects that don't use a volume (Screen Mirror). */
+    /** Hide the box rows and buttons for effects that don't use a volume. */
     void setVolumeControlsVisible(bool visible);
     /** Room size in cm: the sliders run wall to wall (typing can go past). */
     void setRoomSize(double width_cm, double height_cm, double depth_cm);

@@ -4,7 +4,6 @@
 
 void RegisterPlayerEngines()
 {
-    RegisterScreenMirrorEngine();
     RegisterMovieSyncEngine();
     RegisterShaderFieldEffects();
     RegisterFolderVolumeEffects();

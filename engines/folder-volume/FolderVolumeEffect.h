@@ -7,6 +7,7 @@
 #include "gpu/GpuField.h"
 #include "AudioReactiveCommon.h"
 #include "Presses.h"
+#include "Screens.h"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -25,6 +26,7 @@ class QLabel;
 class QMovie;
 class QPushButton;
 class QTimer;
+class ScreensPanel;
 class ShaderErrorLabel;
 
 struct FolderVolumeSpec
@@ -40,8 +42,10 @@ struct FolderVolumeSpec
     bool finish_rgb = false;
     bool finish_light = false;
     int speed = 0; /* what Speed starts at */
+    int smoothing = 0; /* what Smoothing starts at */
     bool uses_media = false;
     bool uses_presses = false;
+    bool uses_screens = false;
     bool rainbow = false;
     bool show_speed = false;
     bool show_brightness = false;
@@ -138,6 +142,10 @@ public:
 
     /** Null for a look that shows none. */
     const Presses* ShownPresses() const { return spec_.uses_presses ? &presses_ : nullptr; }
+    const Screens* ShownScreens() const { return spec_.uses_screens ? &screens_ : nullptr; }
+    /** The display planes changed. */
+    void RefreshScreens();
+    QString CardStatusText(int& level) const override;
 
 protected:
     bool FillLightsLayer(struct GpuRoomGridOverlayLayer& out, const GridContext3D& grid, float time_sec) override;
@@ -163,6 +171,9 @@ private:
     int FillParams(float (&params)[GpuField::kMaxParams], int most, float detail, float size) const;
     void PrepareMedia();
     void PreparePresses(const GridContext3D& grid);
+    void PrepareScreens(const GridContext3D& grid);
+    /** "Sharpness", as the longest side of a picture in pixels: small and smooth suits lights far apart. */
+    int SharpnessPixels() const;
     static QImage ExamplePicture();
     QImage ScaledMedia(const QSize& size);
     void PrepareAudioLevels(float dt);
@@ -205,6 +216,8 @@ private:
     GpuField volume_field_{GpuField::Kind::Volume};
 
     Presses presses_;
+    Screens screens_;
+    QPointer<ScreensPanel> screens_panel_;
 
     AudioReactiveSettings3D audio_settings;
     float audio_last_time = std::numeric_limits<float>::lowest(); /* of the frame before */

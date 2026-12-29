@@ -14,7 +14,7 @@ The player ships a **small set of engines** (power only). Authors drop **content
 | **Triggers / Actions** | `triggers/effects/*.action.json` | Action Editor → Save for Triggers |
 | **Action Editor Tools** | `action-editor/toolbox/` | Authors — `.fx` tools: a script, or `shader:` with a `.fs` beside it that runs `volumeMain` at each LED on the GPU, with sliders of its own ([effect-event-maker.md](effect-event-maker.md)). Media samples the full prepared frame at LED UVs. |
 | **Reactive** | `effects/reactive/*.fs` | Authors — thin `.fs` that show key, mouse and gamepad presses |
-| **Ambilight** | Player codec (no Effect Library folder) | Screen Mirror capture |
+| **Ambilight** | `effects/ambilight/*.fs` | Authors — thin `.fs` that show what is on the screens |
 | **Movie Sync** | Player codec + `movie-sync/effects/`, `movie-sync/streams/` | Script API, VLC sidecars, browser extension (streaming), system media controls |
 | **Game** | Player codec (`integrations/minecraft/` mod sources) | Minecraft bridge |
 
@@ -22,7 +22,7 @@ Shared hard services (FFT, HID input, screen capture, game telemetry) stay in th
 
 ### Registration (plugin Load)
 
-`RegisterPlayerEngines()` (`shared/PlayerEngines.cpp`) registers every engine: Screen Mirror (Ambilight), Movie Sync, the Shader Field files, the Volume / Audio / Media / Reactive files, Minecraft and the Game wrappers.
+`RegisterPlayerEngines()` (`shared/PlayerEngines.cpp`) registers every engine: Movie Sync, the Shader Field files, the Volume / Audio / Media / Reactive / Ambilight files, Minecraft and the Game wrappers.
 
 **Movie Sync:** add the effect to the stack and enable Script API. For VLC, cue timelines are **sidecars next to the video** (`Movie.movie_sync.json`); for streaming services they go in `movie-sync/streams/` and the browser extension ([integrations/browser-extension/](../integrations/browser-extension/)) reports what plays and where. The VLC scripts reach the plugin through OpenRGB's SDK server (start it in OpenRGB's **SDK Server** tab) and say in VLC's messages when it, the plugin or Movie Sync isn't there. Shared looks / VLC helper / authoring notes ship in the [presets repo](https://github.com/Wolfieeewolf/OpenRGB3DSpatialPresets) under `movie-sync/`.
 
@@ -55,7 +55,7 @@ Same job → same wording across engines. Look-specific knobs stay look-specific
 | Which way a moving pattern runs | **Runs:** | Moving pattern (strip kernels) |
 | Which shell LEDs may light | **Parts of the room** | Volume `global: surface` |
 | Which axis motion/fill travels | **Path:** | Volume/Audio `global: path` |
-| Distance falloff from emitters/planes | **Reach:** | Screen Mirror |
+| How far the light of a display goes | **Reach** | Screen Mirror, for each display |
 | Wipe / action travel | **Direction:** | Actions, some Volume combos |
 | Which face a look aims at | **Aim:** | Rotating cone (not the Parts of the room mask) |
 
@@ -84,6 +84,7 @@ category: Volume
 | `global: media` | A picture or GIF the user picks, in `u_media` (an example until then). A `picture_sharp` slider says how fine it is, a `gif_speed` slider how fast a GIF plays; the body does the rest |
 | `finish: light` | `out_color` = how much light, its place on the colours, how white hot: fades to black the way light does, no lift or gloss. For looks that light the room |
 | `speed:` | What Speed starts at (0 when left out) |
+| `smoothing:` | What Smoothing starts at (0 when left out) |
 | `particles:` | Thousands of glowing particles (up to 16384) drawn into the room, see below |
 | `instances:` | When >0, forces the effect instance count (e.g. searchlight cone default) |
 | `sample: room` | Wall/floor/ceiling UV (`RoomPlace`); default is origin-local occupancy |
@@ -172,18 +173,15 @@ Author body: versionless GLSL with `spatialMain(out, frag_coord)`; uniforms `u_t
 
 **Spatial Anchor:** ignored — the light starts at the key.
 
-## Ambilight engine (Screen Mirror)
+## Ambilight engine
 
-**Player codec** registered at Load via `RegisterScreenMirrorEngine()`.  
-Library category **Ambilight**. No Effect Library content folder.
+**Runs:** Volume host (`engines/folder-volume`) + the screens (`global: screens`). The plugin captures them and says where they are; a look decides what the lights make of them.  
+**What a look gets:** `u_screen_count` screens, four at most. `screenPlace(k, p01)` is a place seen from screen `k`, in metres from the middle of its picture; `screenHalf` is half its size; `screenAt` is its picture and `screenSoft` a soft one that can also show the past, for light that takes time to arrive ([field.glsl](../resources/shaders/effects/field.glsl)). `screenReach`, `screenBright` and `screenWave` are what the user set for that display. Black bars are cut off already, and what is outside the capture zones is black and see-through.  
+**A setting with a meaning of its own:** `slider: picture_sharp` is how fine the picture is (6 to 256 pixels).  
+**Capture:** `Screens` keeps the displays by the name of their display plane and asks `ScreenCaptureManager` for pictures only while such a look plays. Windows scales them on the graphics card (DXGI) before they are read back. The size follows from what lights can show: 640 × 360, or 960 × 540 while the 3D view shows the picture.  
+**Library category / AppData content:** Ambilight (`effects/ambilight/*.fs`).
 
-**GPU vs CPU:** DXGI capture + quality downscale are GPU (D3D11). The captured picture goes to the effects' QRhi, where `layers/screen_mirror.frag` does the plane UV, zones, reach/falloff and grade, for the lights and the room grid. On the CPU stay the travel delay (each light keeps its last few colours and shows the one that has reached it), mixing several screens, and smoothing. Default capture quality is **1080p** so DXGI GPU-scales before CPU readback; **Native** is opt-in for full-res.
-
-**Overlay:** stacked plane atlas, scaled to the nearest pixel, up to 4 planes, up to 640×360 each. It shows the newest picture: travel delay and smoothing are for the lights only.
-
-**Reach / wave origin:** always each **display plane’s centre**. Screen Mirror does **not** use the stack Spatial Anchor (explicit LED-frame exception alongside Reactive). That control is for Volume / Audio / Media / Shader Field / Movie Sync / Minecraft (and for `sample: room` occupancy).
-
-**Screen UV (`smMapToScreen` in `layers/screen_mirror.frag`):** **outside / convex** sphere map (Newell dual with `pz − 1`) from the plane centre — light reads as an extension of the screen pushing **out** into the room (not a concave cave into mid-frame). Trade-off: clips that dive *into* a tunnel will feel wrong; ambilight is meant to send light out from the glass, not recreate into-the-screen perspective. Reach / falloff owns 360° brightness; wave / time-to-edge still adds travel delay.
+**Spatial Anchor:** ignored — the light starts at the screens.
 
 ## Movie Sync engine
 
@@ -207,7 +205,7 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 | Shader Field | Yes — origin-local UV | Position offset forced on |
 | Movie Sync | Yes | Action clips: own `origin_ref` |
 | Minecraft (Game) | Yes | |
-| Screen Mirror | No | Reach = display plane centres |
+| Ambilight | No | The light starts at the screens |
 | Reactive | No | Device / key space |
 | Unlocked volume gizmo | Gizmo owns origin until locked | LED loop skips yank |
 
@@ -215,9 +213,8 @@ Minecraft under library category **Game**. Bridge mod sources: `integrations/min
 
 | Path | GPU | Notes |
 |------|-----|--------|
-| Volume / Audio / Media / Reactive LEDs | Yes | The author's shader, then `layers/volume.frag` (finish, bands, patterns) |
+| Volume / Audio / Media / Reactive / Ambilight LEDs | Yes | The author's shader, then `layers/volume.frag` (finish, bands, patterns) |
 | Shader Field LEDs | Yes | Projection too (`layers/frame.frag`) |
-| Ambilight LEDs | Yes | `layers/screen_mirror.frag`; travel delay and smoothing on the CPU |
 | Minecraft LEDs | Yes | `layers/minecraft.frag`; Room Ambilight sends only the texels the lights use |
 | Game wrapper LEDs | Yes | `layers/game_wrapper.frag`; the game's calls are sorted into sources on the CPU |
 | Emitter + relay receivers | Yes | `effects/relay.frag`, with the same light model as the Real light room grid (`room_light.glsl`). Rays against props and walls are worked out only when something moves |

@@ -369,11 +369,8 @@ HEADERS += \
     engines/reactive/TypingPrivacyGuard.h \
     engines/reactive/Presses.h \
     engines/folder-volume/FolderVolumeEffect.h \
-    engines/screen-mirror/ScreenMirror.h \
-    engines/screen-mirror/ScreenMirror_Internal.h \
-    engines/screen-mirror/ScreenMirrorWaveMath.h \
-    engines/screen-mirror/ScreenMirrorCalibrationPattern.h \
-    ui/widgets/ScreenMirrorMonitorPanel.h \
+    engines/screen-mirror/Screens.h \
+    ui/widgets/ScreensPanel.h \
     shared/SpatialPatternKernels/SpatialPatternKernels.h \
 
 SOURCES += \
@@ -583,11 +580,8 @@ SOURCES += \
     engines/reactive/ReactiveInputManager.cpp \
     engines/reactive/ReactiveInputLinux.cpp \
     engines/reactive/TypingPrivacyGuard.cpp \
-    engines/screen-mirror/ScreenMirror.cpp \
-    ui/effects/ScreenMirror_UI.cpp \
-    engines/screen-mirror/ScreenMirror_Render.cpp \
-    engines/screen-mirror/ScreenMirror_Settings.cpp \
-    ui/widgets/ScreenMirrorMonitorPanel.cpp \
+    engines/screen-mirror/Screens.cpp \
+    ui/widgets/ScreensPanel.cpp \
     shared/SpatialPatternKernels/SpatialPatternKernels.cpp \
     engines/audio/AudioInputManager.cpp \
     engines/audio/AudioMixer.cpp \
@@ -723,7 +717,6 @@ FORMS += \
     ui/forms/StripKernelColormapPanel.ui \
     ui/forms/AudioMixerStrip.ui \
     ui/forms/CustomControllerPreviewDialog.ui \
-    ui/forms/CaptureZonesWidget.ui \
     ui/forms/SpatialControllerCardWidget.ui \
     ui/forms/SpatialControllerCardList.ui \
     ui/forms/CustomControllerDeviceWidget.ui \
@@ -736,8 +729,7 @@ FORMS += \
     ui/forms/EffectInfoLabel.ui \
     ui/forms/EffectSectionHeading.ui \
     ui/forms/RoomSpatialLightSettingsPanel.ui \
-    ui/forms/ScreenMirrorPanel.ui \
-    ui/forms/ScreenMirrorMonitorSettings.ui \
+    ui/forms/ScreensPanel.ui \
     ui/forms/GameWrapperCapturePanel.ui \
     ui/forms/GameWrapperStatusCard.ui \
     ui/forms/GameWrapperMapControls.ui \

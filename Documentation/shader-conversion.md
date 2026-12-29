@@ -63,10 +63,10 @@ GPU for room fields, audio ones included, runs through `shared/gpu/GpuField` (fa
 | Stage | Where | Notes |
 |-------|--------|--------|
 | Desktop duplication | **GPU** (DXGI D3D11) | Prefer SDR BGRA; HDR formats refuse → GDI |
-| Capture downscale | **GPU** (D3D11 blit) when quality &lt; native | Cap (default 1080p) before CPU readback; publish the just-written staging buffer (Flush+Map) so LEDs are not stuck one present behind |
-| Full-res Native / GDI / Linux·mac grab | **CPU** | BitBlt or `QScreen::grabWindow` + box scale |
-| Plane UV, zones, falloff, grade | **GPU** (`layers/screen_mirror.frag`) | Lights and room grid alike |
-| Travel delay, mixing screens, smoothing | **CPU** | Each light's own last colours |
+| Capture downscale | **GPU** (D3D11 blit) | Before CPU readback; publish the just-written staging buffer (Flush+Map) so LEDs are not stuck one present behind |
+| GDI / Linux·mac grab | **CPU** | BitBlt or `QScreen::grabWindow` + box scale |
+| Black bars, zones, picture as fine as Sharpness asks | **CPU** (`Screens`) | One small sheet for all screens, with their last pictures for light that travels |
+| What each light shows | **GPU** (`effects/ambilight/*.fs`) | Lights and room grid alike |
 | Viewport plane preview | **GPU** (upload of the same frame) | Display only |
 
-Reach and travel always radiate from **each display plane's centre** (not the layer Spatial Anchor); screen UVs always come from that plane. Span/falloff/time-to-edge use the live grid AABB × `grid_scale_mm`. The CPU also keeps **analysis** (`AudioMixer`) and game telemetry; what follows from it for each light is in the layer shaders.
+The CPU also keeps **analysis** (`AudioMixer`) and game telemetry; what follows from it for each light is in the layer shaders.

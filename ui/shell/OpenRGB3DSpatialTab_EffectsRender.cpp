@@ -3,7 +3,6 @@
 #include "OpenRGB3DSpatialTab.h"
 #include "EffectListManager3D.h"
 #include "ZoneGrid3D.h"
-#include "ScreenMirror.h"
 #include "ScreenCaptureManager.h"
 #include "ReactiveInputManager.h"
 #include "ReactiveInputTypes.h"

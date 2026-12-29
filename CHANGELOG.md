@@ -29,6 +29,15 @@
   every key, in many shapes. **Press Waves**: every key and button sends ripples that bounce off your walls, blasts, or
   walls of light. **Press Glow**: what you press glows while you hold it, spreads like ink, or throws sparks that
   bounce on the floor. They need the new presets and replace the old Reactive effect; add them to your layers again.
+- **Screen Mirror** is new and has five modes: **Wrap around** is the one you know, **Closest edge** is like lights stuck
+  behind a TV, **Real light** lets the whole screen shine into the room, **Across your lights** spreads the picture over
+  one keyboard or panel, and **Mood** is one calm colour. **Highlights only** turns the background off, so just sabers,
+  spells, fire and explosions light the room. **Less white** is stronger, and **Ignore dark** is now **Hide dim light**.
+  Light can get dimmer with distance (**Fades with distance**), which did nothing before, and moving pictures no
+  longer sparkle. **Wave to edge** is in each display's settings, and the 3D view shows the wave now too. Your
+  displays, black bars, zones and wave carry over.
+  Colours, smoothing and brightness are set once for all displays. The resolution looks after itself, and falloff
+  curve, invert and edge softness are gone. It needs `effects/ambilight` from the new presets.
 - **Effect fills: Whole room** works on every effect again, also on the media, reactive and audio ones.
 - Effects light your room even if you never open the 3D tab.
 - The room grid overlay is lighter on the graphics card, most of all with several layers and big
@@ -137,11 +146,8 @@
   room (`particles:`).
 - Looks can be real light that reaches every LED in the room (`finish: light`), and can start moving at once
   (`speed:`).
-- Screen Mirror lost its **Wave decay** setting, which did nothing useful.
 - **Screen Mirror** starts with your main display only. **Add** and **Remove** choose which displays light the
-  room; **Enabled** still switches one off for a while. **Ambilight reach** starts at 100%.
-  Its settings are tiles like every other effect's, and the page tells what is really being captured.
-  Resolutions over 1080p are gone: lights never showed them.
+  room; **Enabled** still switches one off for a while.
 - Game wrapper cues swell and fade; none of them flash.
 - The tetrahedron volume shape shows on the room grid.
 - Rooms and profiles last saved before 0.4.0 can no longer be opened, and are left untouched. To keep one, open and
